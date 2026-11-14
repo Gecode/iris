@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Make `Data.toDzn()` quote an entry name that is not an identifier, and throw
+  `IllegalArgumentException` for a name that MiniZinc cannot quote (empty, or
+  with an apostrophe, line feed, carriage return, or NUL), as the Rust
+  renderer does. A read gives only Iris names, so read data is unchanged.
 - Add `dev.gecode:iris`, a native Java 27 implementation of Iris 0.1 in the
   module `dev.gecode.iris`, with no dependency but the JSpecify annotations. It
   parses and checks reader specs, reads input into columnar data under the work

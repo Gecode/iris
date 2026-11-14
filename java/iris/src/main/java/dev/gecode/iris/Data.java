@@ -88,7 +88,15 @@ public final class Data {
     return CanonicalJson.data(stored);
   }
 
-  /** {@return the dzn document (appendix B), which is empty for data without entries} */
+  /**
+   * Returns the dzn document (appendix B), which is empty for data without entries.
+   *
+   * <p>Read data has only Iris names, which appendix B.2 spells. The renderer quotes any other name
+   * that MiniZinc can quote (nonempty, without an apostrophe, line feed, carriage return, or NUL).
+   *
+   * @return the dzn document
+   * @throws IllegalArgumentException if an entry name cannot be quoted
+   */
   public String toDzn() {
     return Dzn.data(stored);
   }

@@ -13,6 +13,12 @@
 
 ### Library
 
+- Fix `Data::write_dzn` and `Data::to_dzn` for entry names that a host gave
+  and that are not identifiers: such a name, like `a b`, was written bare,
+  which is not valid dzn. It is now quoted, and a name that MiniZinc cannot
+  quote (empty, or with an apostrophe, line feed, carriage return, or NUL)
+  fails with `io::ErrorKind::InvalidInput` before anything is written. Read
+  data is unchanged.
 - Add a TypeScript printer to `gecode_iris_gen::view_code`;
   `Language::has_view` is true for every language.
 - Add Java and Kotlin printers to `gecode_iris_gen::view_code`;

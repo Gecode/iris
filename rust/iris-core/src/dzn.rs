@@ -16,16 +16,60 @@ impl Data {
     /// performs no execution and consumes no language work budget.
     /// I/O errors propagate; the destination may contain a partial document.
     /// Buffer the destination when partial output must not be published.
+    ///
+    /// Read data has only Iris names, which appendix B.2 spells. A name that
+    /// the host gave and that is not an identifier `[A-Za-z][A-Za-z0-9_]*`
+    /// is quoted like an underscore-leading name, as MiniZinc allows for any
+    /// nonempty name without an apostrophe, line feed, carriage return, or
+    /// NUL. Any other name fails with [`io::ErrorKind::InvalidInput`] before
+    /// anything is written.
     pub fn write_dzn(&self, out: &mut impl Write) -> io::Result<()> {
+        if let Some(entry) = self.entries.iter().find(|entry| !is_quotable(&entry.name)) {
+            return Err(unquotable_name(&entry.name));
+        }
         Writer::new(out).write_data(self)
     }
 
-    /// Render dzn into an owned byte vector, like [`Data::to_json`].
+    /// Render dzn into an owned byte vector, like [`Data::to_json`]. Names
+    /// fail as for [`Data::write_dzn`].
     pub fn to_dzn(&self) -> io::Result<Vec<u8>> {
         let mut out = Vec::new();
         self.write_dzn(&mut out)?;
         Ok(out)
     }
+}
+
+/// Whether `name` is a MiniZinc identifier that needs no quotes (§B.2).
+fn is_plain(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic())
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        && !KEYWORDS.contains(&name)
+}
+
+/// Whether MiniZinc accepts `name` between single quotes.
+fn is_quotable(name: &str) -> bool {
+    !name.is_empty()
+        && !name
+            .bytes()
+            .any(|byte| matches!(byte, b'\'' | b'\n' | b'\r' | 0))
+}
+
+/// The error for an entry name that dzn cannot spell, showing the name as a
+/// dzn string.
+fn unquotable_name(name: &str) -> io::Error {
+    let mut shown = Vec::new();
+    Writer::new(&mut shown)
+        .write_string(name)
+        .expect("writing to a vector cannot fail");
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!(
+            "entry name {} has no dzn form: a quoted name must be nonempty and contain no \
+             apostrophe, line feed, carriage return, or NUL",
+            String::from_utf8_lossy(&shown)
+        ),
+    )
 }
 
 struct Writer<'a, W> {
@@ -69,8 +113,7 @@ impl<'a, W: Write> Writer<'a, W> {
         self.out.write_all(bytes)
     }
     fn write_name(&mut self, name: &str) -> io::Result<()> {
-        let plain = name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-            && !KEYWORDS.contains(&name);
+        let plain = is_plain(name);
         if !plain {
             self.write_bytes(b"'")?;
         }

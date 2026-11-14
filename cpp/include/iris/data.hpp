@@ -118,7 +118,10 @@ public:
   /// Return the entries as a MiniZinc data file (Specification appendix B):
   /// one assignment per entry, each ending with a newline, or nothing
   /// without entries. The text is allocated from the memory resource of the
-  /// spec that read the data.
+  /// spec that read the data. Read data has only Iris names, which appendix
+  /// B.2 spells. The renderer quotes any other name that MiniZinc can quote
+  /// (nonempty, without an apostrophe, line feed, carriage return, or NUL)
+  /// and throws std::invalid_argument for the rest.
   [[nodiscard]] std::pmr::string dzn() const;
 
   /// Return the part of entry `name` that `path` selects

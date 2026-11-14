@@ -199,7 +199,9 @@ ctest --preset dev
 `ctest` runs the tests below. `spec-api` and `data-api` check the public
 API; `data-api` also checks the driver's JSON of data, and both outputs
 under every rounding mode. `budget` checks the exact budget limits that no
-conformance case reaches. `memory` checks the allocation hook: it replaces
+conformance case reaches. `dzn-names` checks how dzn spells entry names
+that no read gives: quoted when MiniZinc can quote them, and rejected
+otherwise. `memory` checks the allocation hook: it replaces
 the global `operator new` and checks that parsing, loading, reading,
 cataloging and rendering with a counting resource allocate from it alone,
 also on several threads and with the default resource, and return all of

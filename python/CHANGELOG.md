@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Document that `Data.to_dzn` quotes an entry name that is not an identifier
+  and raises `RuntimeError` for one that MiniZinc cannot quote. This follows a
+  fix in the Rust renderer for data a host builds; a read gives only Iris
+  names, so read data is unchanged.
+
 ## 0.1.0 - 2026-11-08
 
 - Add the `gecode-iris` package, imported as `gecode_iris`, which binds the Rust

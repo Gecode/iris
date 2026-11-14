@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Document that `Data.toDzn()` quotes an entry name that is not an identifier
+  and throws for one that MiniZinc cannot quote. This follows a fix in the
+  Rust renderer for data a host builds; a read gives only Iris names, so read
+  data is unchanged.
+
 ## 0.1.0 - 2026-11-08
 
 - Add the `gecode-iris` package, which runs the Rust reference implementation

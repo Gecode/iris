@@ -22,6 +22,15 @@ target_compile_features(iris-budget-test PRIVATE cxx_std_23)
 iris_set_warnings(iris-budget-test)
 add_test(NAME budget COMMAND iris-budget-test)
 
+# Entry names that no read gives. Data has no public constructor, so the
+# test calls the renderer's name function through the library's headers.
+add_executable(iris-dzn-names-test dzn_names_test.cpp)
+target_include_directories(iris-dzn-names-test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(iris-dzn-names-test PRIVATE iris::iris)
+set_target_properties(iris-dzn-names-test PROPERTIES CXX_EXTENSIONS OFF)
+iris_set_warnings(iris-dzn-names-test)
+add_test(NAME dzn-names COMMAND iris-dzn-names-test)
+
 # The allocation test replaces the global operator new, so it links the
 # library alone.
 add_executable(iris-memory-test memory_test.cpp)

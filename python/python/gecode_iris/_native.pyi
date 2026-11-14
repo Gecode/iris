@@ -90,7 +90,16 @@ class Data:
         """The canonical JSON document, ending in a newline."""
 
     def to_dzn(self) -> str:
-        """The MiniZinc data text defined in the Specification's appendix B."""
+        """The MiniZinc data text defined in the Specification's appendix B.
+
+        Read data has only Iris names, which appendix B.2 spells. The renderer
+        quotes any other name that MiniZinc can quote (nonempty, without an
+        apostrophe, line feed, carriage return, or NUL) and raises
+        ``RuntimeError`` for the rest.
+        """
 
 def run_cli(argv: Sequence[str]) -> int:
     """Run the ``iris`` command line on ``argv``, program name first; return its exit status."""
+
+def _data_with_names(names: Sequence[str]) -> Data:
+    """Data with the integer scalar entry ``1`` for each name, for tests of names that no read gives. Not part of the API."""

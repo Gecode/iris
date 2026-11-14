@@ -67,7 +67,11 @@ public final class Dzn {
 
   private Dzn() {}
 
-  /** Returns the document of {@code entries}. Stored strings are valid, so it has a UTF-8 form. */
+  /**
+   * Returns the document of {@code entries}. Stored strings are valid, so it has a UTF-8 form.
+   *
+   * @throws IllegalArgumentException if an entry name cannot be quoted (see {@link #isQuotable})
+   */
   public static String data(Map<String, Stored> entries) {
     StringBuilder out = new StringBuilder();
     entries.forEach((name, value) -> entry(out, name, value));
@@ -95,16 +99,51 @@ public final class Dzn {
   private static void assignmentStart(StringBuilder out, String name) {
     if (isPlain(name)) {
       out.append(name);
-    } else {
+    } else if (isQuotable(name)) {
       out.append('\'').append(name).append('\'');
+    } else {
+      throw unquotableName(name);
     }
     out.append(" = ");
   }
 
+  /** Returns whether {@code name} is a MiniZinc identifier that needs no quotes (§B.2). */
   private static boolean isPlain(String name) {
-    char first = name.charAt(0);
-    boolean isLetter = (first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z');
-    return isLetter && !RESERVED_NAMES.contains(name);
+    if (name.isEmpty() || !isAsciiLetter(name.charAt(0))) {
+      return false;
+    }
+    for (int k = 1; k < name.length(); k++) {
+      char c = name.charAt(k);
+      if (!isAsciiLetter(c) && !(c >= '0' && c <= '9') && c != '_') {
+        return false;
+      }
+    }
+    return !RESERVED_NAMES.contains(name);
+  }
+
+  private static boolean isAsciiLetter(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+  }
+
+  /**
+   * Returns whether MiniZinc accepts {@code name} between single quotes: it is nonempty and has no
+   * apostrophe, line feed, carriage return, or NUL. Read data has only Iris names, which always
+   * qualify; the check guards names that a read cannot give.
+   */
+  private static boolean isQuotable(String name) {
+    return !name.isEmpty()
+        && name.chars().noneMatch(c -> c == '\'' || c == '\n' || c == '\r' || c == 0);
+  }
+
+  /** Returns the error for an entry name that dzn cannot spell, showing it as a dzn string. */
+  private static IllegalArgumentException unquotableName(String name) {
+    StringBuilder shown = new StringBuilder();
+    string(shown, name);
+    return new IllegalArgumentException(
+        "entry name "
+            + shown
+            + " has no dzn form: a quoted name must be nonempty and contain no apostrophe, line"
+            + " feed, carriage return, or NUL");
   }
 
   /**

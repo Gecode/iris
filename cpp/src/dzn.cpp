@@ -36,6 +36,7 @@
 
 #include <iris/data.hpp>
 
+#include "dzn.hpp"
 #include "text.hpp"
 #include "value.hpp"
 
@@ -48,6 +49,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -350,9 +352,9 @@ void append_leaves(std::pmr::string &out, const Value &v, std::size_t from,
   }
 }
 
-/// Append name `n` to `out` as a MiniZinc identifier, quoted if it is not
-/// one (Specification §B.2)
-void append_name(std::pmr::string &out, const String &n) {
+/// Test whether `name` is a MiniZinc identifier that needs no quotes
+/// (Specification §B.2)
+bool is_plain(std::string_view name) {
   static constexpr std::array<std::string_view, 51> keywords = {
       "ann",        "annotation", "any",    "array",     "bool",     "case",
       "constraint", "default",    "diff",   "div",       "else",     "elseif",
@@ -363,15 +365,15 @@ void append_name(std::pmr::string &out, const String &n) {
       "set",        "solve",      "string", "subset",    "superset", "symdiff",
       "test",       "then",       "true",   "tuple",     "type",     "union",
       "var",        "where",      "xor"};
-  // MiniZinc identifiers start with a letter
-  if (!n.empty() && detail::is_letter(n[0]) &&
-      (std::ranges::find(keywords, n) == keywords.end())) {
-    out += n;
-    return;
-  }
-  out += '\'';
-  out += n;
-  out += '\'';
+  return !name.empty() && detail::is_letter(name[0]) &&
+         std::ranges::all_of(name.substr(1), detail::is_alnum) &&
+         (std::ranges::find(keywords, name) == keywords.end());
+}
+
+/// Test whether MiniZinc accepts `name` between single quotes
+bool is_quotable(std::string_view name) {
+  return !name.empty() && (name.find_first_of(std::string_view("'\n\r\0", 4)) ==
+                           std::string_view::npos);
 }
 
 /// Return the length of the first list at `level` of `v`, or 0 if there is
@@ -490,7 +492,7 @@ void append_entry(std::pmr::string &out, const detail::Entry &e) {
   const bool tuples = (v.depth() > 6) || !rectangular(v);
   if (tuples)
     append_tuple_type(out, e.name, v);
-  append_name(out, e.name);
+  detail::append_dzn_name(out, e.name);
   out += " = ";
   if (v.depth() == 0)
     append_leaf(out, v, 0);
@@ -502,6 +504,23 @@ void append_entry(std::pmr::string &out, const detail::Entry &e) {
 }
 
 } // namespace
+
+void detail::append_dzn_name(std::pmr::string &out, std::string_view name) {
+  if (is_plain(name)) {
+    out += name;
+  } else if (is_quotable(name)) {
+    out += '\'';
+    out += name;
+    out += '\'';
+  } else {
+    std::pmr::string shown;
+    append_string(shown, name);
+    throw std::invalid_argument(
+        "entry name " + std::string(shown) +
+        " has no dzn form: a quoted name must be nonempty and contain no "
+        "apostrophe, line feed, carriage return, or NUL");
+  }
+}
 
 std::pmr::string Data::dzn() const {
   std::pmr::memory_resource &memory = impl_->entries.get_allocator().memory();

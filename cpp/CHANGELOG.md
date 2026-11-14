@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Make `Data::dzn()` quote an entry name that is not an identifier, and throw
+  `std::invalid_argument` for a name that MiniZinc cannot quote (empty, or
+  with an apostrophe, line feed, carriage return, or NUL), as the Rust
+  renderer does. A read gives only Iris names, so read data is unchanged.
+
 ## 0.1.0 - 2026-11-09
 
 - Add the C++23 library `iris`, a native port of Gecode 6.5.0's reader that

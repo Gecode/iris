@@ -9,6 +9,7 @@ from typing import Any, Literal
 import pytest
 
 import gecode_iris as iris
+from gecode_iris import _native
 
 # Every value type at depths 0 to 3; `r` is ragged.
 SPEC = """
@@ -234,3 +235,29 @@ def test_catalog_data_supports_the_same_access() -> None:
 def test_repr_lists_entry_names() -> None:
     data = iris.Spec.parse("n:int row[n]:int").read(b"2 1 2")
     assert repr(data) == "<gecode_iris.Data: n, row>"
+
+
+def test_to_dzn_quotes_a_name_that_is_not_an_identifier() -> None:
+    data = _native._data_with_names(["a b", "x", "var"])
+    assert data.to_dzn() == "'a b' = 1;\nx = 1;\n'var' = 1;\n"
+
+
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [
+        ("", '""'),
+        ("a'b", '"a\'b"'),
+        ("a\nb", '"a\\nb"'),
+        ("a\rb", '"a\\x0db"'),
+        ("a\0b", '"a\\x00b"'),
+    ],
+)
+def test_to_dzn_rejects_a_name_dzn_cannot_quote(name: str, shown: str) -> None:
+    data = _native._data_with_names(["first", name])
+    message = (
+        f"entry name {shown} has no dzn form: a quoted name must be nonempty and contain no "
+        "apostrophe, line feed, carriage return, or NUL"
+    )
+    with pytest.raises(RuntimeError) as raised:
+        data.to_dzn()
+    assert str(raised.value) == message

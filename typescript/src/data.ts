@@ -182,7 +182,12 @@ export class Data {
     return renderJson(this.#buffer);
   }
 
-  /** The MiniZinc data text defined in the Specification's appendix B. */
+  /**
+   * The MiniZinc data text defined in the Specification's appendix B. Read
+   * data has only Iris names, which appendix B.2 spells. The renderer quotes
+   * any other name that MiniZinc can quote (nonempty, without an apostrophe,
+   * line feed, carriage return, or NUL) and throws an `Error` for the rest.
+   */
   toDzn(): string {
     return renderDzn(this.#buffer);
   }

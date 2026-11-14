@@ -1,4 +1,4 @@
-use gecode_iris_core::{Params, Spec};
+use gecode_iris_core::{Data, Entry, Params, Spec, Value};
 use iris_js::{SpecHandle, render_dzn, render_json, transfer};
 use serde_json::Value as Json;
 
@@ -159,5 +159,22 @@ fn decode_rejects_truncated_and_inconsistent_buffers() {
     assert_eq!(
         envelope(render_json(&encoded[..9]).unwrap_err())["kind"],
         "host"
+    );
+}
+
+#[test]
+fn dzn_quotes_a_name_dzn_can_quote_and_fails_on_one_it_cannot() {
+    let encode = |name: &str| {
+        let value = Value::from_ints(vec![1], vec![]).unwrap();
+        transfer::encode(&Data::from_entries(vec![Entry::new(name, value)]).unwrap()).unwrap()
+    };
+    assert_eq!(render_dzn(&encode("a b")).unwrap(), "'a b' = 1;\n");
+    let error = envelope(render_dzn(&encode("a'b")).unwrap_err());
+    assert_eq!(error["kind"], "host");
+    assert_eq!(error["category"], "internal");
+    assert_eq!(
+        error["message"],
+        "entry name \"a'b\" has no dzn form: a quoted name must be nonempty and contain no \
+         apostrophe, line feed, carriage return, or NUL"
     );
 }

@@ -60,7 +60,11 @@ def test_the_stub_declares_every_public_name_of_the_extension() -> None:
 def test_the_stub_declares_every_function_of_the_extension() -> None:
     from gecode_iris import _native
 
-    declared = {node.name for node in stub_tree().body if isinstance(node, ast.FunctionDef)}
+    declared = {
+        node.name
+        for node in stub_tree().body
+        if isinstance(node, ast.FunctionDef) and not node.name.startswith("_")
+    }
     runtime = {
         name
         for name, value in vars(_native).items()

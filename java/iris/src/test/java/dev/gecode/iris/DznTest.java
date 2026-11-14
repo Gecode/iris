@@ -1,8 +1,12 @@
 package dev.gecode.iris;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.gecode.iris.internal.read.Stored;
+import java.util.LinkedHashMap;
+import java.util.SequencedMap;
 import org.junit.jupiter.api.Test;
 
 /** What the dzn cases of the conformance suite leave out. */
@@ -110,5 +114,45 @@ class DznTest {
   @Test
   void escapesStringsByteByByte() {
     assertEquals("s = \"\\x1b\\t\\\\\\\"é\u007f\";\n", dzn("s:rest", "\u001b\t\\\"é\u007f\n"));
+  }
+
+  /** Returns the dzn of data whose entries have {@code names}, which a read cannot all give. */
+  private static String dznOfNames(String... names) {
+    SequencedMap<String, Stored> entries = new LinkedHashMap<>();
+    for (String name : names) {
+      entries.put(name, new Stored.Int(1));
+    }
+    return new Data(entries).toDzn();
+  }
+
+  @Test
+  void quotesANameThatIsNotAnIdentifier() {
+    assertEquals("'a b' = 1;\n", dznOfNames("a b"));
+    assertEquals("'a-b' = 1;\n'a.b' = 1;\n'aé' = 1;\n", dznOfNames("a-b", "a.b", "aé"));
+    assertEquals("'a\\b\t\"c%' = 1;\n", dznOfNames("a\\b\t\"c%"));
+    assertEquals(
+        "x = 1;\nVar = 1;\nannotation_2 = 1;\n'var' = 1;\n'_' = 1;\n'_name' = 1;\n'1a' = 1;\n",
+        dznOfNames("x", "Var", "annotation_2", "var", "_", "_name", "1a"));
+  }
+
+  @Test
+  void rejectsANameDznCannotQuote() {
+    String[][] cases = {
+      {"", "\"\""},
+      {"a'b", "\"a'b\""},
+      {"a\nb", "\"a\\nb\""},
+      {"a\rb", "\"a\\x0db\""},
+      {"a\0b", "\"a\\x00b\""},
+    };
+    for (String[] c : cases) {
+      IllegalArgumentException error =
+          assertThrows(IllegalArgumentException.class, () -> dznOfNames("first", c[0]));
+      assertEquals(
+          "entry name "
+              + c[1]
+              + " has no dzn form: a quoted name must be nonempty and contain no apostrophe, line"
+              + " feed, carriage return, or NUL",
+          error.getMessage());
+    }
   }
 }

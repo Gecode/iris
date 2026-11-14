@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { Spec } from "gecode-iris";
+import { Data, Spec } from "gecode-iris";
+import { SpecHandle } from "../wasm/iris_js.js";
 
 const SPEC = `
 n: int  safe[2]: int  unsafe[2]: int  bounds[2]: int
@@ -183,4 +184,35 @@ test("renders the canonical JSON and dzn bytes", () => {
   );
   assert.equal(dzn.toDzn(), readFileSync(new URL("expected.dzn", ragged), "utf8"));
   assert.match(data.toJSON(), /"value":\[-9223372036854775808,9223372036854775807\]/);
+});
+
+/**
+ * Data whose one entry has `name`, which no read can give: the transfer bytes
+ * of a read of `abc`, with the name's three bytes replaced. Data's constructor
+ * from transfer bytes is internal and absent from the declarations.
+ */
+function renamed(name: string): Data {
+  const encoder = new TextEncoder();
+  const bytes = SpecHandle.parse(encoder.encode("abc: int"), "<string>").read(
+    encoder.encode("1"),
+    "<input>",
+    [],
+  );
+  const at = bytes.findIndex((_, i) => String.fromCharCode(...bytes.subarray(i, i + 3)) === "abc");
+  bytes.set(encoder.encode(name), at);
+  assert.ok(hasFromTransfer(Data));
+  return Data.fromTransfer(bytes);
+}
+
+function hasFromTransfer(value: unknown): value is { fromTransfer(buffer: Uint8Array): Data } {
+  return typeof value === "function" && typeof Reflect.get(value, "fromTransfer") === "function";
+}
+
+test("quotes a name dzn can quote and throws for one it cannot", () => {
+  assert.equal(renamed("a b").toDzn(), "'a b' = 1;\n");
+  assert.throws(() => renamed("a'b").toDzn(), {
+    message:
+      'entry name "a\'b" has no dzn form: a quoted name must be nonempty and contain no ' +
+      "apostrophe, line feed, carriage return, or NUL",
+  });
 });

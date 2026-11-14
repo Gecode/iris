@@ -1,7 +1,9 @@
-use gecode_iris::{AccessError, Data, Value, ValueRef};
+use gecode_iris::{AccessError, ColumnError, Data, Entry, Value, ValueRef};
 use pyo3::{
     IntoPyObjectExt,
-    exceptions::{PyImportError, PyIndexError, PyKeyError, PyRuntimeError, PyTypeError},
+    exceptions::{
+        PyImportError, PyIndexError, PyKeyError, PyRuntimeError, PyTypeError, PyValueError,
+    },
     prelude::*,
     sync::PyOnceLock,
     types::{PyByteArray, PyDict, PyList, PyTuple, PyType},
@@ -124,8 +126,21 @@ impl PyData {
     }
 
     /// The MiniZinc data text defined in the Specification's appendix B.
+    ///
+    /// Read data has only Iris names, which appendix B.2 spells. The renderer
+    /// quotes any other name that MiniZinc can quote (nonempty, without an
+    /// apostrophe, line feed, carriage return, or NUL) and raises
+    /// ``RuntimeError`` for the rest.
     fn to_dzn(&self, py: Python<'_>) -> PyResult<String> {
-        let document = py.detach(|| self.0.to_dzn()).map_err(rendering_error)?;
+        let document = py.detach(|| self.0.to_dzn()).map_err(|error| {
+            // A name dzn cannot spell is the caller's input, so its message
+            // stands alone, as in the other implementations.
+            if error.kind() == std::io::ErrorKind::InvalidInput {
+                PyRuntimeError::new_err(error.to_string())
+            } else {
+                rendering_error(error)
+            }
+        })?;
         String::from_utf8(document).map_err(rendering_error)
     }
 
@@ -133,6 +148,26 @@ impl PyData {
         let names: Vec<&str> = self.0.entries().iter().map(|e| e.name()).collect();
         format!("<gecode_iris.Data: {}>", names.join(", "))
     }
+}
+
+/// Data with an integer scalar entry `1` for each of `names`, for tests of
+/// names that no read gives. Not part of the API.
+#[pyfunction(name = "_data_with_names")]
+pub fn data_with_names(names: Vec<String>) -> PyResult<PyData> {
+    let entries = names
+        .into_iter()
+        .map(|name| {
+            Ok(Entry::new(
+                name,
+                Value::from_ints(vec![1], vec![]).map_err(value_error)?,
+            ))
+        })
+        .collect::<PyResult<_>>()?;
+    Ok(PyData(Data::from_entries(entries).map_err(value_error)?))
+}
+
+fn value_error(error: ColumnError) -> PyErr {
+    PyValueError::new_err(error.to_string())
 }
 
 impl PyData {
