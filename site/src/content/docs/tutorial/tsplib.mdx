@@ -12,8 +12,10 @@ edge-weight section. The headers can come in any order, which is what
 `sections` is for. This step builds a reader for `EUC_2D` coordinates, then
 compares it with the full [TSPLIB library reader](/formats/tsplib/).
 
-All commands run from the repository root. Start with
-[DIMACS CNF](/tutorial/dimacs/) if captures and repeats are new to you.
+Start with [DIMACS CNF](/tutorial/dimacs/) if captures and repeats are new to
+you. In an empty directory, download the files of this part:
+
+<CheckedExample id="tutorial-tsplib-files" />
 
 ## Read keyword/value headers
 
@@ -22,8 +24,8 @@ Each sections arm has a line pattern. An ordinary arm must match once;
 The patterns below accept both `DIMENSION:3` and `DIMENSION : 3` because
 pattern spacing beside punctuation can be empty.
 
-<CheckedExample id="tsplib-headers-spec" title="site/examples/tutorial/tsplib-headers.iris" />
-<CheckedExample id="tsplib-headers-input" title="site/examples/tutorial/tsplib-headers.txt" />
+<CheckedExample id="tsplib-headers-spec" title="tsplib-headers.iris" />
+<CheckedExample id="tsplib-headers-input" title="tsplib-headers.txt" />
 <CheckedExample id="tsplib-headers" />
 
 `rest` captures the remaining matching text, including spaces within a name.
@@ -42,8 +44,8 @@ An arm's body can read subsequent input. The `NODE_COORD_SECTION` body reads
 must have been read before this body runs. Sections accept arms in any order,
 but they do not postpone a body until the names it uses are defined.
 
-<CheckedExample id="tsplib-coordinates-spec" title="site/examples/tutorial/tsplib-coordinates.iris" />
-<CheckedExample id="tsplib-coordinates-input" title="site/examples/tutorial/tsplib-coordinates.txt" />
+<CheckedExample id="tsplib-coordinates-spec" title="tsplib-coordinates.iris" />
+<CheckedExample id="tsplib-coordinates-input" title="tsplib-coordinates.txt" />
 <CheckedExample id="tsplib-coordinates" />
 
 The repeat produces three parallel arrays. Coordinates are floats even when
@@ -65,8 +67,8 @@ type requires. `defined` guards names whose arms may not have run. An omitted
 edge-weight type defaults to `EXPLICIT`; an omitted matrix layout defaults to
 `FULL_MATRIX` when the weight section runs.
 
-<CheckedExample id="tsplib-library-spec" title="formats/tsplib/tsplib.iris" />
-<CheckedExample id="tsplib-library-input" title="formats/tsplib/cases/euc-2d-five/input.txt" />
+<CheckedExample id="tsplib-library-spec" title="tsplib.iris" />
+<CheckedExample id="tsplib-library-input" title="euc-2d-five.txt" />
 <CheckedExample id="tsplib-library" />
 
 The data contains coordinates. The host computes distances for `EUC_2D`,

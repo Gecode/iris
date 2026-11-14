@@ -47,7 +47,8 @@ export async function collectFormatExamples(tools) {
   await copy('formats/GECODE-LICENSE.md', 'GECODE-LICENSE.md');
   await copy('LICENSE', 'LICENSE');
   const documentation = await collectDocumentationExamples({ tools, formats, execute, command });
-  return { formats, files, documentation };
+  for (const [path, bytes] of documentation.files) files.set(path, bytes);
+  return { formats, files, documentation: documentation.examples };
 
   async function collectCase(format, spec, id, source) {
     const path = `${source}/cases/${id}`;

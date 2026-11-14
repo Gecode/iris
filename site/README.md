@@ -8,7 +8,7 @@ then shows executable format examples. The format library renders every
 format’s README, highlighted reader spec, and cases with their real output.
 The Language Specification is rendered directly from `spec/`, with versioned
 chapter pages and error-code links shared with the language server.
-The introduction, tutorial, guides, tools, Rust, Python, TypeScript, C++ and Java pages use the same
+The introduction, tutorial, guides, tools, contributing, Rust, Python, TypeScript, C++ and Java pages use the same
 shell, and so do the Python API reference that pdoc generates, the C++ API
 reference that Doxygen generates, and the Java and Kotlin API references that
 Javadoc and Dokka generate.
@@ -34,7 +34,9 @@ npx astro check
 ```
 
 `check` first compares all example text and downloads with the current local
-CLI, then checks the hero’s UTF-8 ranges and data relationships. It also runs
+CLI and follows every workspace page from an empty directory (see
+[executable examples](#executable-examples)), then checks the hero’s UTF-8
+ranges and data relationships. It also runs
 Astro diagnostics, checks internal links and anchors against
 `dist/`, validates all built HTML, and checks text/control colour contrast.
 The Specification check compares prose, examples and grammar with their sources,
@@ -174,20 +176,31 @@ conformance uses the driver path reported by Cargo while showing the default
 repository-relative path. In-place formatting runs on a disposable copy.
 `CheckedExample.astro` marks commands, source snippets and outputs for the
 existing freshness checker, which requires each page's examples and rejects
-unmarked code blocks on these pages. The introduction reuses the format markers.
+unmarked code blocks on these pages. The introduction's input and reader spec
+panes reuse the format markers.
 
-
-The tutorial and guides extend that collector through
+The introduction, tutorial and guides extend that collector through
 `scripts/learning-examples.mjs`. Intermediate reader specs and inputs live in
 `examples/tutorial/` and `examples/guides/`; final tutorial readers come directly
-from the format library. Every collection checks each reader spec with the real
-CLI and checks formatting under `examples/`. It runs every displayed read,
-selection and catalog command, including expected failures. For each failure,
-the conformance driver also checks the expected error code, and the user CLI
-must emit no partial data. The same rendered-text markers cover all these
-pages, including diagnostics and the canonical error document in the errors
-guide. To add an example, register its required markers in `learningPages`,
-collect its sources and command result, then render them with `CheckedExample`.
+from the format library. Each of these pages is a workspace: its commands use
+bare file names and run in an empty directory that holds only the files the
+page names, which the site serves at `/examples/PAGE/`. The page shows a `curl`
+command that downloads them, and links to each file. Every collection checks
+each reader spec with the real CLI and checks formatting under `examples/`. It
+runs every displayed read, selection and catalog command in its workspace,
+including expected failures. For each failure, the conformance driver also
+checks the expected error code, and the user CLI must emit no partial data. The
+same rendered-text markers cover all these pages, including diagnostics and the
+canonical error document in the errors guide. To add an example, register its
+required markers in `workspaceExamples`, collect its sources and command result
+in the page's `inWorkspace` block, then render them with `CheckedExample`.
+
+`npm run check:workspaces`, part of `npm run check`, follows each workspace page
+of the build as a reader would. In an empty temporary directory it runs the
+page's download command against the build served on loopback, requires exactly
+the linked files with the served bytes, then runs every `iris` command the page
+shows with only the locally built `iris` on `PATH` and compares its output with
+the page. It needs `curl`.
 
 ## Rust guide
 

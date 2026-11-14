@@ -12,6 +12,11 @@ count operations defined by the Specification, independently of elapsed time
 and of how an implementation allocates memory. Each applies to a whole read
 or catalog operation.
 
+To run the commands below, download this guide's files into an empty
+directory:
+
+<CheckedExample id="guides-performance-files" />
+
 ## The two budgets
 
 Let `N` be the entire original input's byte length, including comments and bytes
@@ -36,11 +41,11 @@ and [expression charges](/specification/0.1/10-work-budgets/#103-expression-effo
 A zero-width array can still require many outer rows. This reader uses a
 parameter to choose how many empty rows to construct:
 
-<CheckedExample id="empty-rows-spec" title="site/examples/guides/empty-rows.iris" />
+<CheckedExample id="empty-rows-spec" title="empty-rows.iris" />
 
 Its input file is empty; no tokens are needed:
 
-<CheckedExample id="empty-rows-input" title="site/examples/guides/empty.txt (empty file)" />
+<CheckedExample id="empty-rows-input" title="empty.txt (empty file)" />
 <CheckedExample id="empty-rows" />
 
 `empty[rows][0]` adds `rows` idle units before constructing the empty structure.

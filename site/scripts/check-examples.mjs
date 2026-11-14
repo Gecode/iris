@@ -23,8 +23,8 @@ for (const format of formats) {
   requiredPages.set(`formats/${format.slug}/index.html`, markers);
 }
 requiredPages.set('introduction/index.html', new Set([
-  ...['input', 'spec', 'command', 'dzn'].map(part => `dimacs-cnf/three-variables/${part}`),
-  ...['input', 'command', 'diagnostic', 'error-code'].map(part => `dimacs-cnf/literal-out-of-range/${part}`),
+  ...['input', 'spec'].map(part => `dimacs-cnf/three-variables/${part}`),
+  ...['input', 'error-code'].map(part => `dimacs-cnf/literal-out-of-range/${part}`),
 ]));
 const seen = new Set();
 const documentationSeen = new Set();
@@ -110,7 +110,7 @@ function checkDocumentation(path, document) {
     documentationSeen.add(`${path}:${id}/${part}`);
   }
   // New documentation pages must not bypass freshness checks with an unmarked fence.
-  if (path === 'introduction/index.html' || path in documentationPages) {
+  if (path in documentationPages) {
     const main = descendants(document).find(node => node.tagName === 'main');
     for (const pre of descendants(main).filter(node => node.tagName === 'pre')) {
       const marked = descendants(pre).some(node => 'data-example' in attrs(node) || 'data-doc-example' in attrs(node));

@@ -12,7 +12,9 @@ operation per machine. An operation is a pair: machine number and duration.
 Machine numbers start at 0.
 
 Build on [repeats](/tutorial/dimacs/) and [sections](/tutorial/tsplib/).
-All commands run from the repository root.
+In an empty directory, download the files of this part:
+
+<CheckedExample id="tutorial-job-shop-files" />
 
 ## Read nested records
 
@@ -20,8 +22,8 @@ Use an outer repeat for jobs and an inner repeat for operations. `as jobs`
 names the list of job records; `each job` names an individual job for later
 checks. The inner names play the same roles for operations.
 
-<CheckedExample id="jobshop-records-spec" title="site/examples/tutorial/jobshop-records.iris" />
-<CheckedExample id="jobshop-records-input" title="site/examples/tutorial/jobshop.txt" />
+<CheckedExample id="jobshop-records-spec" title="jobshop-records.iris" />
+<CheckedExample id="jobshop-records-input" title="jobshop.txt" />
 <CheckedExample id="jobshop-records" />
 
 Each repeat adds one array level. `machine` and `duration` therefore have
@@ -40,8 +42,8 @@ every machine exactly once, also check that its machine numbers are distinct:
 with exactly `n_machines` operations, all in range, distinct numbers cover
 every machine.
 
-<CheckedExample id="jobshop-checks-spec" title="site/examples/tutorial/jobshop-checks.iris" />
-<CheckedExample id="jobshop-checks-input" title="site/examples/tutorial/jobshop.txt" />
+<CheckedExample id="jobshop-checks-spec" title="jobshop-checks.iris" />
+<CheckedExample id="jobshop-checks-input" title="jobshop.txt" />
 <CheckedExample id="jobshop-checks" />
 
 `check distinct(job.machine)` ranges over jobs. Within one job, `job.machine`
@@ -51,7 +53,7 @@ limit. The early count check is the library's bound on the job/machine product.
 
 A duplicate machine is in range but fails the record check:
 
-<CheckedExample id="jobshop-invalid-input" title="site/examples/guides/jobshop-invalid.txt" />
+<CheckedExample id="jobshop-invalid-input" title="jobshop-invalid.txt" />
 <CheckedExample id="jobshop-invalid" />
 
 The diagnostic names the first job and points at the position where that
@@ -69,8 +71,8 @@ several named instances. The library wraps the reader in `instances`, skips
 The count arm is `last`: its body reads the jobs, then sections end before
 the next instance's header.
 
-<CheckedExample id="jobshop-library-spec" title="formats/jobshop/jobshop.iris" />
-<CheckedExample id="jobshop-library-input" title="formats/jobshop/cases/or-library/input.txt" />
+<CheckedExample id="jobshop-library-spec" title="jobshop.iris" />
+<CheckedExample id="jobshop-library-input" title="or-library.txt" />
 <CheckedExample id="jobshop-library" />
 
 The `instance` parameter selects `handmade-or` by name. An `instances` block

@@ -1,12 +1,12 @@
 ---
 title: Introduction
-description: What a reader spec is, a first DIMACS CNF example with valid and invalid input, and where Iris comes from.
+description: What a reader spec is, how to install Iris, a first DIMACS CNF example with valid and invalid input, and where Iris comes from.
 editUrl: false
 prev: false
 next: false
 ---
+import CheckedExample from '../../components/docs/CheckedExample.astro';
 import ExamplePane from '../../components/home/ExamplePane.astro';
-import ExampleTerminal from '../../components/home/ExampleTerminal.astro';
 import { formatBySlug, caseById } from '../../data/formats';
 
 export const format = formatBySlug('dimacs-cnf');
@@ -29,6 +29,24 @@ and scheduling problems. Any line- and token-oriented text format is a
 candidate. The same reader spec works in the command-line tool, in a program
 that embeds an implementation, and in the [playground](/playground/).
 
+## Install
+
+The examples on this site use the `iris` command. Binary releases cover Linux,
+macOS and Windows. On Linux or macOS, the installer downloads the executable
+for your platform:
+
+<CheckedExample id="install-binary" />
+
+The [CLI page](/tools/cli/#install) describes the other ways to install it,
+including Cargo and the Windows installer. The Python package also provides the
+command. Run `iris --version` to check that it is on your `PATH`.
+
+To read files from a program, install the package for your language instead:
+`uv add gecode-iris` or `pip install gecode-iris` for [Python](/using/python/),
+`npm install gecode-iris` for [TypeScript](/using/typescript/), the
+`gecode-iris` crate for [Rust](/using/rust/), or the source archive on the
+release page for [C++](/using/cpp/).
+
 ## A first example: DIMACS CNF
 
 This small [DIMACS CNF](/formats/dimacs-cnf/) file describes a Boolean formula
@@ -49,15 +67,17 @@ stored. `stop "%"` handles the end marker used by SATLIB files.
   <ExamplePane source={format.spec.text} href={example.downloads.spec} label="Reader spec" exampleKey={key} representation="spec" highlighted compact />
 </div>
 
-To try this reader without installing anything,
+To try this reader in the browser,
 [open the example in the playground](/playground/?example=dimacs-cnf/three-variables).
-To run it locally, [build the CLI](/tools/cli/#build-from-source), then run
-this command from the repository root. The paths are the library's actual
-files. The `--dzn` option prints the data in MiniZinc's data format:
+To run it with the installed `iris`, download the reader spec and the inputs
+of this page into an empty directory:
 
-<div class="iris-format-library min-w-0">
-  <ExampleTerminal example={example} formatId={format.id} />
-</div>
+<CheckedExample id="introduction-files" />
+
+Then read the input. The `--dzn` option prints the data in MiniZinc's data
+format:
+
+<CheckedExample id="introduction-read" />
 
 The data has the two integer counts and `clause`, an array of integers with
 one row per clause. Rows can have different lengths, so the array is ragged.
@@ -77,9 +97,7 @@ The range on each literal rejects it. Iris stops at the first failure and
 reports the input position, the value it found, and the line of the reader spec
 that rejected it:
 
-<div class="iris-format-library min-w-0">
-  <ExampleTerminal example={invalid} formatId={format.id} error />
-</div>
+<CheckedExample id="introduction-rejected" />
 
 A failed read prints no partial data, and the CLI exits with status 1. Every
 failure also has a stable [error code](/specification/0.1/errors/), here

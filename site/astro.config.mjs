@@ -66,6 +66,7 @@ export default defineConfig({
       { label: 'Formats', collapsed: true, items: [{ label: 'Format library', link: '/formats/' }, ...formats.map(format => ({ label: format.title, link: `/formats/${format.slug}/` }))] },
       { label: 'Using Iris from', collapsed: true, items: ['using/rust', 'using/python', { label: 'Python API reference', link: '/using/python/api/' }, 'using/typescript', 'using/cpp', { label: 'C++ API reference', link: '/using/cpp/api/' }, 'using/java', { label: 'Java API reference', link: '/using/java/api/' }, { label: 'Kotlin API reference', link: '/using/java/kotlin-api/' }, 'using/other-implementations'] },
       { label: 'Tools', collapsed: true, items: ['tools', 'tools/cli', 'tools/formatter', 'tools/lsp', 'tools/editors', 'tools/agent-skill'] },
+      { label: 'Contributing', slug: 'contributing' },
       { label: 'Playground', link: '/playground/' },
     ],
   })],

@@ -11,8 +11,10 @@ A DIMACS CNF file starts with a `p cnf` header. It declares the number of
 Boolean variables and clauses. Each clause is a sequence of signed variable
 numbers followed by `0`. A negative number denotes a negated variable.
 
-Start with the header, then add the clause body. All commands below run from
-the repository root; see the [tutorial setup](/tutorial/#before-you-start).
+Start with the header, then add the clause body. In an empty directory,
+download the files of this part; see the [tutorial setup](/tutorial/#before-you-start).
+
+<CheckedExample id="tutorial-dimacs-files" />
 
 ## Capture the header
 
@@ -21,12 +23,12 @@ the two captures read integers and store them as `vars` and `clauses`.
 The ranges reject negative counts. `gecode.int_max` is a host constant, fixed
 at 2147483646, which the library reader uses as the upper bound.
 
-<CheckedExample id="dimacs-header-spec" title="site/examples/tutorial/dimacs-header.iris" />
+<CheckedExample id="dimacs-header-spec" title="dimacs-header.iris" />
 
 For now the input contains only a header. The reader spec must consume the
 whole input, so save the clauses for the next stage.
 
-<CheckedExample id="dimacs-header-input" title="site/examples/tutorial/dimacs-header.txt" />
+<CheckedExample id="dimacs-header-input" title="dimacs-header.txt" />
 <CheckedExample id="dimacs-header" />
 
 `--dzn` prints named MiniZinc data assignments. The two captures produce two
@@ -43,8 +45,8 @@ a comment in the reader spec itself. These are separate conventions.
 its sentinel, consuming the terminating `0` without storing it. The range
 `-vars..vars` checks each stored literal against the declared variable count.
 
-<CheckedExample id="dimacs-clauses-spec" title="site/examples/tutorial/dimacs-clauses.iris" />
-<CheckedExample id="dimacs-clauses-input" title="site/examples/tutorial/dimacs-clauses.txt" />
+<CheckedExample id="dimacs-clauses-spec" title="dimacs-clauses.iris" />
+<CheckedExample id="dimacs-clauses-input" title="dimacs-clauses.txt" />
 <CheckedExample id="dimacs-clauses" />
 
 Each list is one row of `clause`. Repetition adds another array level, so
@@ -62,13 +64,13 @@ Suppose your application accepts only nonempty clauses. Add a `check` after
 the repeat. In a check, `clause` denotes one record's list, so the condition
 runs once per clause. `size(clause)` means the same as `count(clause)`.
 
-<CheckedExample id="dimacs-nonempty-spec" title="site/examples/tutorial/dimacs-nonempty.iris" />
-<CheckedExample id="dimacs-nonempty-input" title="site/examples/tutorial/dimacs-clauses.txt" />
+<CheckedExample id="dimacs-nonempty-spec" title="dimacs-nonempty.iris" />
+<CheckedExample id="dimacs-nonempty-input" title="dimacs-clauses.txt" />
 <CheckedExample id="dimacs-nonempty" />
 
 An empty clause violates that policy:
 
-<CheckedExample id="dimacs-empty-input" title="site/examples/tutorial/dimacs-empty.txt" />
+<CheckedExample id="dimacs-empty-input" title="dimacs-empty.txt" />
 <CheckedExample id="dimacs-empty" />
 
 This is [E-CHECK-FAILED](/specification/0.1/errors/#e-check-failed).
@@ -85,8 +87,8 @@ input unavailable to reading, including the trailer's final zero.
 
 This is the complete [DIMACS CNF library reader](/formats/dimacs-cnf/):
 
-<CheckedExample id="dimacs-library-spec" title="formats/dimacs-cnf/dimacs-cnf.iris" />
-<CheckedExample id="dimacs-library-input" title="formats/dimacs-cnf/cases/three-variables/input.txt" />
+<CheckedExample id="dimacs-library-spec" title="dimacs-cnf.iris" />
+<CheckedExample id="dimacs-library-input" title="three-variables.txt" />
 <CheckedExample id="dimacs-library" />
 
 The library page includes a failing literal-range example and source downloads.

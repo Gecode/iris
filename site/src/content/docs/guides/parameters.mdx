@@ -11,12 +11,17 @@ A `param` introduces a value supplied by the caller. It consumes no input.
 The CLI accepts repeated `--param NAME=VALUE` options; the reader spec converts
 the supplied strings when their declarations execute.
 
+To run the commands below, download this guide's files into an empty
+directory:
+
+<CheckedExample id="guides-parameters-files" />
+
 ## Choose a default and check the result
 
 This reader sums a weight array once and compares the total with a capacity:
 
-<CheckedExample id="parameters-spec" title="site/examples/guides/parameters.iris" />
-<CheckedExample id="parameters-input" title="site/examples/guides/parameters.txt" />
+<CheckedExample id="parameters-spec" title="parameters.iris" />
+<CheckedExample id="parameters-input" title="parameters.txt" />
 
 Supply a capacity of 12:
 

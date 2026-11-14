@@ -12,13 +12,18 @@ contains literal text, captures and references to values already read.
 Matching is case-sensitive and deterministic. A line pattern is not a regular
 expression.
 
+To run the commands below, download this guide's files into an empty
+directory:
+
+<CheckedExample id="guides-patterns-files" />
+
 ## Capture fields and match a reference
 
 This reader captures a count and a label, reads that many point lines, then
 requires a matching end label:
 
-<CheckedExample id="patterns-spec" title="site/examples/guides/patterns.iris" />
-<CheckedExample id="patterns-input" title="site/examples/guides/patterns.txt" />
+<CheckedExample id="patterns-spec" title="patterns.iris" />
+<CheckedExample id="patterns-input" title="patterns.txt" />
 <CheckedExample id="patterns" />
 
 `{n:1..}` captures and bounds an integer. `{label:rest}` captures the remaining
@@ -39,7 +44,7 @@ in the Specification.
 
 The third line below omits the literal parentheses:
 
-<CheckedExample id="patterns-invalid-input" title="site/examples/guides/patterns-invalid.txt" />
+<CheckedExample id="patterns-invalid-input" title="patterns-invalid.txt" />
 <CheckedExample id="patterns-invalid" />
 
 This is [E-LINE-MATCH](/specification/0.1/errors/#e-line-match). The active

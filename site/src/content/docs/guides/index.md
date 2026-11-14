@@ -7,8 +7,9 @@ next: false
 ---
 
 Each guide explains one part of a reader spec with an input and the CLI's
-actual output. Commands run from the repository root with `iris` on your `PATH`;
-see [building the CLI](/tools/cli/#build-from-source).
+actual output. Each guide starts with a command that downloads its files into
+an empty directory, where its commands run with `iris` on your `PATH`; see
+[installing the CLI](/introduction/#install).
 
 - [Patterns](/guides/patterns/): match headers, capture typed fields and refer
   to a value already read.

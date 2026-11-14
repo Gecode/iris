@@ -13,13 +13,18 @@ fresh local frame. A read returns one instance's data. A catalog reports the
 file's instance count, the usable names, and the first rejection in each
 instance.
 
+To run the commands below, download this guide's files into an empty
+directory:
+
+<CheckedExample id="guides-instances-files" />
+
 ## Describe one instance per pass
 
 The block must be the last statement of the reader spec. Put checks inside it
 so they apply to each instance:
 
-<CheckedExample id="instances-spec" title="site/examples/guides/instances.iris" />
-<CheckedExample id="instances-input" title="site/examples/guides/instances.txt" />
+<CheckedExample id="instances-spec" title="instances.iris" />
+<CheckedExample id="instances-input" title="instances.txt" />
 
 The second instance has a negative value. Its check rejects it; the other two
 remain usable. See

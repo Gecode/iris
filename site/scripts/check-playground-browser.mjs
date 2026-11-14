@@ -1,32 +1,20 @@
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import { readFile, stat, mkdir } from 'node:fs/promises';
-import { resolve, extname } from 'node:path';
+import { mkdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { siteDirectory, buildExampleTools, collectFormatExamples } from './format-examples.mjs';
+import { buildExampleTools, collectFormatExamples } from './format-examples.mjs';
+import { serveBuild } from './static-server.mjs';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : 'playwright');
 const { formats } = await collectFormatExamples(buildExampleTools());
 const screenshotDirectory = process.env.PLAYGROUND_SCREENSHOTS;
 if (screenshotDirectory) await mkdir(screenshotDirectory, { recursive: true });
-const dist = resolve(siteDirectory, 'dist');
 let server, browser;
 try {
   let origin = process.env.PLAYGROUND_URL;
   if (!origin) {
-    server = createServer(async (req, res) => {
-      try {
-        const path = resolve(dist, '.' + decodeURIComponent(new URL(req.url, 'http://localhost').pathname));
-        if (path !== dist && !path.startsWith(dist + '/')) { res.writeHead(403).end(); return; }
-        const file = (await stat(path)).isDirectory() ? resolve(path, 'index.html') : path;
-        const bytes = await readFile(file);
-        const mime = { '.wasm': 'application/wasm', '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png' }[extname(file)] ?? 'application/octet-stream';
-        res.writeHead(200, { 'Content-Type': mime }); res.end(bytes);
-      } catch { res.writeHead(404).end(); }
-    });
-    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    origin = `http://127.0.0.1:${server.address().port}`;
+    server = await serveBuild();
+    origin = server.origin;
   }
   browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || undefined, headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
@@ -225,5 +213,5 @@ try {
   assert(requests.every(request => request.method === 'GET' && !request.body), 'Sources were sent to a server');
   console.log(`Browser acceptance passed: exact integers; latest edits/typing; Format; check/read carets; budget/Stop/timeout recovery; sharing/history; ${formats.reduce((n, f) => n + f.cases.length, 0)} presets; keyboard/overlay; 1440/390/320 light/dark; no JS. WASM MIME application/wasm. ${screenshotDirectory ? `Screenshots: ${screenshotDirectory}` : ''}`);
   await context.close();
-} finally { await browser?.close(); if (server) await new Promise(resolve => server.close(resolve)); }
+} finally { await browser?.close(); await server?.close(); }
 async function instanceValue(page) { return page.locator('#play-instance').inputValue(); }

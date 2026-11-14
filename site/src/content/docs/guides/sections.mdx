@@ -11,13 +11,18 @@ Use `sections` for lines identified by keywords. Arms match in whatever order
 the lines appear, and an arm's body runs as soon as it matches. This suits
 headers whose order varies, as in [TSPLIB](/formats/tsplib/).
 
+To run the commands below, download this guide's files into an empty
+directory:
+
+<CheckedExample id="guides-sections-files" />
+
 ## Read headers and a body
 
 This coordinate reader requires a dimension, an edge-weight type and a
 coordinate section. Only the name is optional.
 
-<CheckedExample id="tsplib-coordinates-spec" title="site/examples/tutorial/tsplib-coordinates.iris" />
-<CheckedExample id="tsplib-coordinates-input" title="site/examples/tutorial/tsplib-coordinates.txt" />
+<CheckedExample id="tsplib-coordinates-spec" title="tsplib-coordinates.iris" />
+<CheckedExample id="tsplib-coordinates-input" title="tsplib-coordinates.txt" />
 <CheckedExample id="tsplib-coordinates" />
 
 The coordinate body uses `n`, so `DIMENSION` must occur before
@@ -40,7 +45,7 @@ even with `until "EOF"`. On completion, a missing required arm reports
 
 A repeated dimension is an error even when its value is unchanged:
 
-<CheckedExample id="sections-repeated-input" title="site/examples/guides/sections-repeated.txt" />
+<CheckedExample id="sections-repeated-input" title="sections-repeated.txt" />
 <CheckedExample id="sections-repeated" />
 
 This is [E-SECTIONS-REPEATED](/specification/0.1/errors/#e-sections-repeated).

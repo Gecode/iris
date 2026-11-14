@@ -16,7 +16,8 @@ export const documentationPages = {
   ...typescriptPages,
   ...cppPages,
   ...javaPages,
-  'tools/cli/index.html': ['install-binary', 'install-cargo', 'build-cli', 'check', 'read-default', 'read-summary', 'read-json', 'read-dzn', 'read-param', 'list', 'list-dzn', 'fmt', 'fmt-check', 'fmt-diff', 'build-driver', 'conformance'],
+  'tools/cli/index.html': ['install-binary', 'install-cargo', 'check', 'read-default', 'read-summary', 'read-json', 'read-dzn', 'read-param', 'list', 'list-dzn', 'fmt', 'fmt-check', 'fmt-diff'],
+  'contributing/index.html': ['build-cli', 'build-driver', 'conformance'],
   'tools/formatter/index.html': ['format-before', 'format-after', 'format-stdin'],
   'tools/lsp/index.html': ['sample-directive'],
   'tools/editors/index.html': ['build-jetbrains'],
@@ -24,6 +25,7 @@ export const documentationPages = {
 };
 
 // Called by the format collector: one build, one set of generated files, one check.
+// Returns the examples and the files to serve, keyed by their path below /examples/.
 export async function collectDocumentationExamples({ tools, formats, execute, command }) {
   const examples = {};
   const add = (id, code, language = 'sh', output) => {
@@ -76,13 +78,14 @@ export async function collectDocumentationExamples({ tools, formats, execute, co
   add('rust-dependency', '[dependencies]\ngecode-iris = "0.1"', 'toml');
   add('install-binary', 'curl -LsSf https://github.com/Gecode/iris/releases/download/rust-v0.1.0/rust-installer.sh | sh');
   add('install-cargo', 'cargo install gecode-iris-cli --locked');
-  Object.assign(examples, await collectLearningExamples({ tools, execute, command }));
+  const learning = await collectLearningExamples({ tools, execute, command });
+  Object.assign(examples, learning.examples);
   Object.assign(examples, await collectPythonExamples({ tools, execute }));
   Object.assign(examples, await collectTypescriptExamples({ tools, execute }));
   Object.assign(examples, await collectRustExamples());
   Object.assign(examples, await collectCppExamples({ tools, execute }));
   Object.assign(examples, await collectJavaExamples({ tools, execute }));
-  return examples;
+  return { examples, files: learning.files };
 
   async function addReadmeCommand(id, path, code) {
     ok((await readSource(path)).includes(`\n${code}\n`), `${path}: documented command changed`);

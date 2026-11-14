@@ -19,11 +19,12 @@ it accepts, and the data returned by the real CLI.
 
 ## Before you start
 
-[Build the CLI](/tools/cli/#build-from-source) and put `iris` on your `PATH`.
-All commands run from the Iris repository root. The intermediate reader specs
-and inputs are files in `site/examples/tutorial/`. You can edit those files in
-a local checkout or copy the displayed text into files of your own and adjust
-the command paths. Inputs and reader specs must be UTF-8.
+[Install the CLI](/introduction/#install) so that `iris` is on your `PATH`.
+Start each part in an empty directory. Its first command downloads the reader
+specs and inputs it uses, and each file can also be saved from its link. The
+commands that follow run in that directory. Edit the files there as you read,
+or copy the displayed text into files of your own. Inputs and reader specs
+must be UTF-8.
 
 Each step finishes with the actual reader spec from the [format library](/formats/),
 including the checks and input conventions used by Gecode. The site runs every

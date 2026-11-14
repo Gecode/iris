@@ -11,13 +11,18 @@ Each repeat iteration forms a record. Its fields become columns in the data;
 nested repeats add array levels. Record names let a check refer to one record's
 fields together.
 
+To run the commands below, download this guide's files into an empty
+directory:
+
+<CheckedExample id="guides-records-and-checks-files" />
+
 ## Read jobs and check machine use
 
 Each job below has one operation per machine. The inner repeat reads a machine
 number and duration for each operation:
 
-<CheckedExample id="jobshop-checks-spec" title="site/examples/tutorial/jobshop-checks.iris" />
-<CheckedExample id="jobshop-checks-input" title="site/examples/tutorial/jobshop.txt" />
+<CheckedExample id="jobshop-checks-spec" title="jobshop-checks.iris" />
+<CheckedExample id="jobshop-checks-input" title="jobshop.txt" />
 <CheckedExample id="jobshop-checks" />
 
 The data has `machine` and `duration` columns of depth 2. There are no record
@@ -48,7 +53,7 @@ and [checks and failure witnesses](/specification/0.1/08-expressions-and-checks/
 
 The first job in this input uses machine 0 twice:
 
-<CheckedExample id="jobshop-invalid-input" title="site/examples/guides/jobshop-invalid.txt" />
+<CheckedExample id="jobshop-invalid-input" title="jobshop-invalid.txt" />
 <CheckedExample id="jobshop-invalid" />
 
 [E-CHECK-FAILED](/specification/0.1/errors/#e-check-failed) points at the saved

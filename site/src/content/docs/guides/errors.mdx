@@ -12,15 +12,20 @@ was active. Start with the message, then compare the marked input with that
 statement. The first visible mismatch may come from an earlier wrong count
 or an extra token consumed in a previous record.
 
+To run the commands below, download this guide's files into an empty
+directory:
+
+<CheckedExample id="guides-errors-files" />
+
 ## Follow a real check failure
 
 This reader checks that each job uses every machine once:
 
-<CheckedExample id="jobshop-checks-spec" title="site/examples/tutorial/jobshop-checks.iris" />
+<CheckedExample id="jobshop-checks-spec" title="jobshop-checks.iris" />
 
 The first job below uses machine 0 twice:
 
-<CheckedExample id="jobshop-invalid-input" title="site/examples/guides/jobshop-invalid.txt" />
+<CheckedExample id="jobshop-invalid-input" title="jobshop-invalid.txt" />
 <CheckedExample id="jobshop-invalid" />
 
 Read the diagnostic in three parts:

@@ -1,0 +1,48 @@
+---
+title: Contributing
+description: Build the iris command from a checkout and run the conformance suite against a driver.
+editUrl: false
+prev: false
+next: false
+---
+import CheckedExample from '../../components/docs/CheckedExample.astro';
+
+The rest of this site needs only an [installed](/introduction/#install) `iris`
+command or package. This page is for working on Iris itself, or on an
+implementation of it, from a checkout of the
+[repository](https://github.com/Gecode/iris). Its `AGENTS.md` lists the build
+and test commands of every component.
+
+## Build the CLI from source
+
+Use Rust 1.88 or newer with Cargo. In the repository's `rust/` directory, run:
+
+<CheckedExample id="build-cli" />
+
+The executable is `rust/target/debug/iris` relative to the repository root
+(`iris.exe` on Windows). If you set `CARGO_TARGET_DIR`, use that directory's
+`debug` subdirectory instead. Add the executable's directory to `PATH` to use
+it in place of an installed `iris`.
+
+## Run conformance cases
+
+The conformance runner compares an implementation's driver with the language-neutral
+cases. Build the Rust driver in `rust/`:
+
+<CheckedExample id="build-driver" />
+
+Then run from the repository root, with `iris` on `PATH` and the default Cargo
+target directory. If you changed `CARGO_TARGET_DIR`, adjust the driver path:
+
+<CheckedExample id="conformance" />
+
+Explicit roots are relative to the current directory. With no root, the default
+is `conformance/cases/0.1`. `--filter` selects a path substring; `--version` defaults
+to `0.1`; `--timeout` defaults to 30 seconds per case. `--driver-id` selects precise
+known-failure annotations for that driver. Rust needs no exemptions.
+The driver argument is a command string parsed with shell quoting, without shell
+execution or expansion.
+
+See the [conformance suite](https://github.com/Gecode/iris/blob/main/conformance/README.md)
+for its driver protocol and case format. The CLI's exit statuses for
+conformance are on the [CLI page](/tools/cli/#errors-and-exit-status).
