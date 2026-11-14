@@ -13,6 +13,13 @@
 
 ### Library
 
+- Fix gecode-iris-syntax's `format` and `format_range` taking time
+  exponential in the nesting depth on nested index expressions, and on array
+  dimensions that hold them, that still overflow the line after wrapping. A
+  wrapped subscript or dimension that still overflows on its own lines now
+  keeps its breaks, two columns deeper, instead of being laid out again, so
+  output can differ for such expressions at narrow widths. No reader spec in
+  the repository changes.
 - Fix `Data::write_dzn` and `Data::to_dzn` for entry names that a host gave
   and that are not identifiers: such a name, like `a b`, was written bare,
   which is not valid dzn. It is now quoted, and a name that MiniZinc cannot

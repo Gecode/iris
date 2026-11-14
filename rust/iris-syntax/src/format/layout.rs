@@ -18,6 +18,9 @@ pub(super) struct Layout<'a> {
     pub atoms: Vec<Atom<'a>>,
     pub gaps: Vec<Gap>,
     pub width: usize,
+    /// The number of expression nodes laid out so far, counted once per
+    /// visit, so that tests can bound the formatter's work by the tree's size.
+    pub laid_out_nodes: usize,
 }
 
 impl<'a> Layout<'a> {
@@ -44,6 +47,7 @@ impl<'a> Layout<'a> {
             atoms,
             gaps,
             width,
+            laid_out_nodes: 0,
         };
         for i in 1..layout.atoms.len() {
             if !layout.atoms[i].trailing_comment
@@ -72,6 +76,10 @@ impl<'a> Layout<'a> {
 
     pub fn significant(&self, span: Range<usize>) -> Vec<usize> {
         span.filter(|&i| self.atoms[i].kind != K::Comment).collect()
+    }
+
+    pub fn last_significant(&self, span: Range<usize>) -> Option<usize> {
+        span.rev().find(|&i| self.atoms[i].kind != K::Comment)
     }
 
     pub fn set_line(&mut self, index: usize, indent: usize) {
@@ -108,6 +116,15 @@ impl<'a> Layout<'a> {
     pub fn set_indent(&mut self, span: Range<usize>, indent: usize) {
         for gap in &mut self.gaps[span] {
             gap.indent = indent;
+        }
+    }
+
+    /// Adds `extra` to the indent of every line break in `span`.
+    pub fn indent_breaks(&mut self, span: Range<usize>, extra: usize) {
+        for gap in &mut self.gaps[span] {
+            if gap.line {
+                gap.indent += extra;
+            }
         }
     }
 

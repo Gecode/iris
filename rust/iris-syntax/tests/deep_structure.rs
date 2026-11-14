@@ -161,18 +161,14 @@ fn nesting_at_the_limits_fits_a_small_stack() {
             "-(".repeat(127) + "n" + &")".repeat(127),
             "x[".repeat(127) + "0" + &"]".repeat(127),
         ];
-        for (number, expression) in expressions.iter().enumerate() {
+        for expression in &expressions {
             let source = format!(
                 "n: int\nx[1]: int\n{}let y = {expression}\n{}",
                 "if n == 1 {\n".repeat(256),
                 "}\n".repeat(256)
             );
             depth(&source);
-            // Nested index expressions take exponential time to format once
-            // they overflow the line, so the last one is only parsed.
-            if number + 1 < expressions.len() {
-                formatted(&source);
-            }
+            formatted(&source);
         }
         let else_if = format!(
             "n: int\nif n == 0 {{\n}}{} else if n == 255 {{\n  let y = {}\n}}\n",

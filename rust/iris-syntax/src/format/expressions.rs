@@ -21,11 +21,16 @@ pub(super) fn is_expression(kind: K) -> bool {
 /// One step of laying out an expression. Steps run in the order in which a
 /// recursive walk would reach them; the walk keeps its own stack, as left
 /// operands nest far deeper than any thread's stack (Specification §5.12).
+///
+/// A wrap that runs after the children moves the breaks they already set and
+/// never lays them out again: laying them out again would double the work at
+/// every nesting level.
 enum Step {
     Format(SyntaxNode, usize),
     /// After a dimension's children: wrap it if it still overflows.
     WrapDimension(SyntaxNode, usize),
-    /// After an index expression's children: break around a complex index.
+    /// After an index expression's children: break around a complex index if
+    /// the expression still overflows.
     WrapIndex(SyntaxNode, usize),
 }
 
@@ -46,25 +51,11 @@ impl Layout<'_> {
         while let Some(step) = pending.pop() {
             match step {
                 Step::Format(node, indent) => {
+                    self.laid_out_nodes += 1;
                     self.format_expression_step(&node, indent, &mut pending)
                 }
-                Step::WrapDimension(node, indent) => {
-                    if self.overflows(self.atom_range(&node))
-                        && node.children().any(|child| !is_atomic(&child))
-                    {
-                        self.wrap_delimited(&node, indent, &mut pending);
-                    }
-                }
-                Step::WrapIndex(node, indent) => {
-                    let span = self.atom_range(&node);
-                    let index = node.children().nth(1).expect("clean index has subscript");
-                    if self.overflows(span.clone()) && !is_atomic(&index) {
-                        let sig = self.significant(span);
-                        self.set_line(self.atom_range(&index).start, indent + 2);
-                        self.set_line(*sig.last().unwrap(), indent);
-                        pending.push(Step::Format(index, indent + 2));
-                    }
-                }
+                Step::WrapDimension(node, indent) => self.wrap_dimension(&node, indent),
+                Step::WrapIndex(node, indent) => self.wrap_index(&node, indent),
             }
         }
     }
@@ -168,19 +159,64 @@ impl Layout<'_> {
     }
 
     fn wrap_delimited(&mut self, node: &SyntaxNode, indent: usize, pending: &mut Vec<Step>) {
+        if self.break_delimiters(node, indent) {
+            push_in_order(pending, node.children(), indent + 2);
+        }
+    }
+
+    fn wrap_dimension(&mut self, node: &SyntaxNode, indent: usize) {
+        if self.overflows(self.atom_range(node))
+            && node.children().any(|child| !is_atomic(&child))
+            && self.break_delimiters(node, indent)
+        {
+            for child in node.children() {
+                self.deepen_if_overflowing(&child);
+            }
+        }
+    }
+
+    fn wrap_index(&mut self, node: &SyntaxNode, indent: usize) {
+        let index = node.children().nth(1).expect("clean index has subscript");
+        if is_atomic(&index) {
+            return;
+        }
         let span = self.atom_range(node);
-        let sig = self.significant(span.clone());
+        if self.overflows(span.clone()) {
+            let close = self
+                .last_significant(span)
+                .expect("clean index has a closing bracket");
+            self.set_line(self.atom_range(&index).start, indent + 2);
+            self.set_line(close, indent);
+            self.deepen_if_overflowing(&index);
+        }
+    }
+
+    /// Puts a delimited group's content on its own lines at `indent + 2` and
+    /// its closing delimiter at `indent`. Returns false, changing nothing, for
+    /// an empty group and for a dimension of plain atoms.
+    fn break_delimiters(&mut self, node: &SyntaxNode, indent: usize) -> bool {
+        let sig = self.significant(self.atom_range(node));
         if sig.len() < 3
             || (node.kind() == K::Dimension
                 && node
                     .children()
                     .all(|child| matches!(child.kind(), K::Literal | K::Name | K::HostConstant)))
         {
-            return;
+            return false;
         }
         self.set_line(sig[1], indent + 2);
         self.set_line(*sig.last().unwrap(), indent);
-        push_in_order(pending, node.children(), indent + 2);
+        true
+    }
+
+    /// After a wrap moved an expression that is already laid out two columns
+    /// deeper, moves the breaks inside it with it if it still overflows, as
+    /// laying it out again at the deeper indent would.
+    fn deepen_if_overflowing(&mut self, node: &SyntaxNode) {
+        let span = self.atom_range(node);
+        if self.overflows(span.clone()) {
+            self.indent_breaks(span.start + 1..span.end, 2);
+        }
     }
 
     pub fn move_expression(&mut self, node: &SyntaxNode, indent: usize) {
@@ -232,4 +268,66 @@ fn binary_operator(node: &SyntaxNode) -> crate::SyntaxToken {
         .filter_map(|element| element.into_token())
         .find(|token| token.kind() == K::Punct)
         .expect("clean binary has operator")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Layout;
+    use crate::{LanguageVersion, SyntaxKind, lexer, parse};
+
+    /// Nested blocks whose 102-column indentation exceeds every tested width,
+    /// so every wrapped subscript still overflows on its own line.
+    const BLOCKS: usize = 51;
+
+    fn tokens(source: &str) -> Vec<(SyntaxKind, String)> {
+        lexer::lex(source, "nesting test".into())
+            .tokens
+            .into_iter()
+            .filter(|token| token.kind != SyntaxKind::Whitespace)
+            .map(|token| (token.kind, source[token.range].to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn nested_index_layout_is_linear() {
+        for levels in [16, 32, 64] {
+            let index = "x[".repeat(levels) + "0" + &"]".repeat(levels);
+            for width in [40, 80, 100] {
+                for statement in [format!("let y = {index}"), format!("y[{index}]: int")] {
+                    let source = format!(
+                        "n: int\nx[1]: int\n{}{statement}\n{}",
+                        "if n == 1 {\n".repeat(BLOCKS),
+                        "}\n".repeat(BLOCKS)
+                    );
+                    let parsed =
+                        parse(source.as_bytes(), "nesting test", LanguageVersion::V0_1).unwrap();
+                    assert!(parsed.diagnostics().is_empty(), "{statement}");
+                    let root = parsed.syntax();
+                    let mut layout = Layout::new(&source, &root, width);
+                    layout.format_document(&root);
+                    let nodes = root.descendants().count();
+                    assert!(
+                        layout.laid_out_nodes <= nodes,
+                        "{levels} levels at width {width}: laid out {} times for {nodes} nodes \
+                         in {statement}",
+                        layout.laid_out_nodes
+                    );
+                    let output = layout.render_document();
+                    assert_eq!(tokens(&output), tokens(&source), "{statement}");
+                    let options = crate::FormatOptions { line_width: width };
+                    let again = crate::format(
+                        output.as_bytes(),
+                        "nesting test",
+                        LanguageVersion::V0_1,
+                        options,
+                    )
+                    .unwrap();
+                    assert_eq!(
+                        again, output,
+                        "{levels} levels at width {width}: {statement}"
+                    );
+                }
+            }
+        }
+    }
 }
