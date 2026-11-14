@@ -1,3 +1,4 @@
+use super::diagnostics::{ErrorOutput, Failure};
 use clap::Args;
 use gecode_iris_core::{Data, Spec};
 use std::{
@@ -15,19 +16,18 @@ pub struct Arguments {
     /// Render catalog data as dzn instead of the instance listing.
     #[arg(long)]
     dzn: bool,
+    #[command(flatten)]
+    errors: ErrorOutput,
 }
 pub fn run(arguments: Arguments) -> u8 {
     match list(&arguments) {
         Ok(()) => 0,
-        Err(error) => {
-            eprintln!("{error}");
-            1
-        }
+        Err(failure) => arguments.errors.report(failure),
     }
 }
-fn list(arguments: &Arguments) -> Result<(), Box<dyn std::error::Error>> {
-    let source =
-        std::fs::read(&arguments.spec).map_err(|e| format!("{}: {e}", arguments.spec.display()))?;
+fn list(arguments: &Arguments) -> Result<(), Failure> {
+    let source = std::fs::read(&arguments.spec)
+        .map_err(|e| Failure::other(format!("{}: {e}", arguments.spec.display())))?;
     let spec = Spec::parse(&source, &arguments.spec.to_string_lossy())?;
     let params = arguments.params.params();
     let mut out = io::stdout().lock();

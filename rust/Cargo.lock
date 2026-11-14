@@ -339,6 +339,7 @@ dependencies = [
  "gecode-iris-sema",
  "gecode-iris-syntax",
  "lsp-server",
+ "regex",
  "serde",
  "serde_json",
  "similar",

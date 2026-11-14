@@ -64,8 +64,9 @@ export async function collectFormatExamples(tools) {
     const params = Object.entries(parameters).map(([name, value]) => ({ name, value }));
     const paramArgs = params.flatMap(({ name, value }) => ['--param', `${name}=${value}`]);
     const args = mode => ['read', spec.path, input.path, `--${mode}`, ...paramArgs];
-    const commands = { readJson: command(args('json')), readDzn: command(args('dzn')), readSummary: command(args('summary')), errorJson: names.includes('error.json') ? command(['read', spec.path, input.path, '--params', JSON.stringify(parameters)], 'iris-driver') : null };
-    const result = await readCaseResult(tools, { path, spec, input, parameters, args, names });
+    const errorArgs = ['read', spec.path, input.path, '--error-format', 'json', ...paramArgs];
+    const commands = { readJson: command(args('json')), readDzn: command(args('dzn')), readSummary: command(args('summary')), errorJson: names.includes('error.json') ? command(errorArgs) : null };
+    const result = await readCaseResult(tools, { path, spec, input, parameters, args, errorArgs, names });
     let catalog = null;
     if (['jobshop', 'sudoku'].includes(format.id)) {
       const listArgs = ['list', spec.path, input.path];
@@ -113,7 +114,7 @@ function command(args, executable = 'iris') {
   return [executable, ...args].map(arg => /^[\w./=:-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`).join(' ');
 }
 
-async function readCaseResult(tools, { path, spec, input, parameters, args, names }) {
+async function readCaseResult(tools, { path, spec, input, parameters, args, errorArgs, names }) {
   let result;
   if (names.includes('expected.json')) {
     const json = execute(tools.iris, args('json'), 0).stdout;
@@ -124,6 +125,7 @@ async function readCaseResult(tools, { path, spec, input, parameters, args, name
     const failure = execute(tools.iris, args('dzn'), 1, true);
     strictEqual(failure.stdout, '', `${path}: error printed stdout`);
     if (!failure.stderr) throw new Error(`${path}: missing diagnostic`);
+    strictEqual(execute(tools.iris, errorArgs, 1, true).stderr, `${driver.stdout}\n`, `${path}: --error-format json differs from the driver`);
     const error = JSON.parse(driver.stdout);
     const expected = JSON.parse(await readFile(resolve(repository, path, 'error.json'), 'utf8'));
     for (const field of ['code', 'record_path']) deepStrictEqual(error[field], expected[field], `${path}: ${field}`);

@@ -19,6 +19,7 @@ cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris path/to/input.tx
 cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris path/to/input.txt --summary
 cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris path/to/input.txt --json --param instance=2
 cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris path/to/input.txt --dzn
+cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris path/to/input.txt --error-format json
 cargo run --locked -p gecode-iris-cli -- list path/to/spec.iris path/to/input.txt
 cargo run --locked -p gecode-iris-cli -- list path/to/spec.iris path/to/input.txt --dzn
 cargo run --locked -p gecode-iris-cli -- fmt path/to/spec.iris
@@ -30,18 +31,44 @@ cargo run --locked -p gecode-iris-cli -- conformance target/debug/iris-driver ..
 cargo test --locked -p gecode-iris-cli
 cargo test --locked -p gecode-iris-cli --test complete
 cargo test --locked -p gecode-iris-cli --test gen
+cargo test --locked -p gecode-iris-cli --test diagnostics
 cargo test --locked -p iris-driver --test parse_conformance -- --nocapture
 ```
 
 `iris check SPEC` prints `SPEC: ok`, optionally with the format name, and exits
 0. A language error exits 1 and prints a Gecode-compatible location/message
-header followed by a source excerpt and caret. The added excerpt is a CLI
+header, with the error code in brackets at its end, followed by a source
+excerpt and caret. The added excerpt is a CLI
 presentation choice: Gecode's parse diagnostics have only the header. Reported
 virtual capture lines remain in the header; the excerpt uses the raw source.
 The renderer escapes control characters in diagnostic text and excerpts.
 Usage errors exit 2; file acquisition and resource failures exit 1.
 `iris --version` reports the Cargo package version and supported language versions
 (currently `iris 0.1.0 (languages: 0.1)`).
+
+## Error output
+
+`iris check`, `read` and `list` print diagnostics on standard error, so standard
+output carries only results. `--error-format human`, the default, prints the
+text described here, whose first line ends with the error code, such as
+`[E-EXPECTED-VALUE]`; `iris gen` prints a rejected spec's error the same way. `--error-format json` prints the canonical error document
+that the conformance driver writes, on one line, matching
+[error.schema.json](../../spec/schema/error.schema.json); the commands stop at
+the first error, so there is at most one. A failure outside the language, such
+as an unreadable file or a write error, has no code and prints as text in both
+formats. The option is not called `--json` because `read --json` already
+selects the data output, and the two combine: `read --json --error-format json`
+prints a data document on success and an error document on failure. Clap's
+help and usage errors are text.
+
+| Status | Meaning |
+|---|---|
+| 0 | Success. |
+| 1 | An Iris error, or a file, resource or output failure. |
+| 2 | A usage error, such as a missing operand or an unknown option value. |
+
+`tests/diagnostics.rs` checks the codes in the text and validates the JSON
+against the schema.
 
 The command runs in the library: `gecode_iris_cli::run(args)` takes the process
 arguments, program name first, and returns the exit status as a `u8`. It
@@ -54,7 +81,8 @@ README](../../python/README.md#the-iris-command)).
 
 ## Reading input
 
-`iris read SPEC FILE... [--summary|--json|--dzn] [--param NAME=VALUE]...`
+`iris read SPEC FILE... [--summary|--json|--dzn] [--param NAME=VALUE]...
+[--error-format human|json]`
 defaults to `--summary`. Each file has a header with its path and optional
 format name. Entries follow in definition order: name, value type, scalar
 value or array shape. As in `gecode-instance -summary`, arrays show the outer
@@ -71,13 +99,13 @@ without headers or extra separators; summaries retain each file's header.
 Output is buffered until all files have been read successfully. Split assignments at the first `=`; the remainder is the exact
 string value. Repeated keys replace their earlier values without moving their
 supplied positions. Parameters apply to every file. Runtime language errors
-exit 1 with an input location, bounded excerpt, byte-position caret, and active
-reader-spec line. No partial read data is printed. File/serialization failures
+exit 1 with an input location, message and code, bounded excerpt,
+byte-position caret, and active reader-spec line. No partial read data is printed. File/serialization failures
 exit 1; usage errors exit 2.
 
-`iris list SPEC FILE... [--param NAME=VALUE]` matches Gecode's `-list`: print
-each file's instance count, then numbered names when all are usable, with first
-rejection summaries in `(failed: MESSAGE)`. Without usable names, only failed
+`iris list SPEC FILE... [--param NAME=VALUE] [--error-format human|json]`
+matches Gecode's `-list`: print each file's instance count, then numbered names
+when all are usable, with first rejection summaries in `(failed: MESSAGE)`. Without usable names, only failed
 instances get individual lines. Catalog traverses every instance even when the
 caller supplies a selector. Add `--dzn` to render that catalog data with the
 same writer as `iris-driver catalog --format dzn`, without listing headers. The

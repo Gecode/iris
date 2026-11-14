@@ -138,12 +138,19 @@ for its driver protocol and case format.
 
 ## Errors and exit status
 
-Checks and reads exit 0 on success, 1 for language, file or resource errors, and
-2 for incorrect usage. Diagnostics show a location, a source excerpt and a caret;
-read errors also identify the active reader-spec line. A failed read prints no
-partial data. The [format library](/formats/dimacs-cnf/#case-literal-out-of-range)
+`iris check`, `read` and `list` exit 0 on success, 1 for language, file or
+resource errors, and 2 for incorrect usage. A diagnostic goes to standard error and shows a location, the message
+and its error code in brackets, then a source excerpt and a caret; read errors
+also identify the active reader-spec line. A failed read prints no partial
+data. The [format library](/formats/dimacs-cnf/#case-literal-out-of-range)
 shows a real failed read; the [Specification](/specification/0.1/errors/)
 defines the error codes and their order.
+
+Add `--error-format json` to `check`, `read` or `list` to print the error as a
+[canonical error document](/guides/errors/#find-the-stable-error-code) on one
+line of standard error instead. The exit status does not change. A failure
+that is not an Iris error, such as a file that cannot be opened, has no code
+and stays text in both formats.
 
 For conformance, exit 1 means a failure or unexpected pass; exit 2 also covers
 configuration, case-loading and zero-selection errors.

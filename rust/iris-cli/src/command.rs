@@ -1,12 +1,12 @@
 //! The `iris` command line, run from arguments to an exit status.
-use crate::{CheckFailure, check_spec, format_name, render_error};
 use clap::{Parser, Subcommand};
 use std::{
     ffi::OsString,
     io::{self, Write},
-    path::PathBuf,
 };
+mod check;
 mod conformance;
+mod diagnostics;
 mod fmt;
 mod generate;
 mod list;
@@ -28,7 +28,7 @@ enum Command {
     /// List instances, names, and rejection summaries.
     List(list::Arguments),
     /// Check a reader spec without reading input.
-    Check { spec: PathBuf },
+    Check(check::Arguments),
     /// Format reader specs in place, or preview changes.
     Fmt(fmt::Arguments),
     /// Generate code from a reader spec.
@@ -68,7 +68,7 @@ fn dispatch(command: Command) -> u8 {
         Command::Conformance(arguments) => conformance::run(arguments),
         Command::Read(arguments) => read::run(arguments),
         Command::List(arguments) => list::run(arguments),
-        Command::Check { spec } => check(spec),
+        Command::Check(arguments) => check::run(arguments),
         Command::Fmt(arguments) => fmt::run(arguments),
         Command::Gen(arguments) => generate::run(arguments),
         Command::Lsp => match gecode_iris_lsp::run_stdio() {
@@ -78,33 +78,5 @@ fn dispatch(command: Command) -> u8 {
                 1
             }
         },
-    }
-}
-
-fn check(spec: PathBuf) -> u8 {
-    let origin = spec.to_string_lossy();
-    let bytes = match std::fs::read(&spec) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            eprintln!("{origin}: {error}");
-            return 1;
-        }
-    };
-    match check_spec(&bytes, &origin) {
-        Ok(checked) => {
-            let suffix = format_name(&checked.parsed)
-                .filter(|n| !n.is_empty())
-                .map_or_else(String::new, |n| format!(" (format {n})"));
-            println!("{origin}: ok{suffix}");
-            0
-        }
-        Err(CheckFailure::Language(error)) => {
-            eprintln!("{}", render_error(&error, &bytes));
-            1
-        }
-        Err(error) => {
-            eprintln!("{origin}: {error}");
-            1
-        }
     }
 }

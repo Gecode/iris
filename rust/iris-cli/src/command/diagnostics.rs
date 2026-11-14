@@ -1,0 +1,116 @@
+//! How `check`, `read`, `list` and `gen` report a failure on standard error.
+//!
+//! Standard output carries only results, so diagnostics in either format go to
+//! standard error, and `read --json` output stays a data document.
+use clap::{Args, ValueEnum};
+use std::{fmt, io};
+
+/// The `--error-format` option of the commands that report Iris errors. The
+/// default, human-readable text, also serves commands without the option.
+#[derive(Args, Default)]
+pub(super) struct ErrorOutput {
+    /// Print an Iris error as text with its code, or as a canonical error
+    /// document on one line. Either goes to standard error.
+    #[arg(long = "error-format", value_enum, default_value_t = ErrorFormat::Human)]
+    format: ErrorFormat,
+}
+#[derive(Clone, Copy, Default, ValueEnum)]
+enum ErrorFormat {
+    #[default]
+    Human,
+    Json,
+}
+
+/// Why a command failed.
+pub(super) enum Failure {
+    /// An Iris error, with its code and its text for people: the reader-spec
+    /// excerpt of a check, or the error's own text for a read.
+    Language {
+        error: gecode_iris_core::Error,
+        text: String,
+    },
+    /// A failure outside the language, such as a file that cannot be opened.
+    /// It has no code and prints as text in both formats.
+    Other(String),
+}
+
+impl ErrorOutput {
+    /// Prints `failure` on standard error and returns the exit status of a
+    /// failure, 1.
+    pub(super) fn report(&self, failure: Failure) -> u8 {
+        let report = match (failure, self.format) {
+            (Failure::Language { error, text }, ErrorFormat::Human) => {
+                with_code(&text, error.code.as_str())
+            }
+            (Failure::Language { error, .. }, ErrorFormat::Json) => {
+                let document = error
+                    .to_json()
+                    .expect("an error document holds only strings and integers");
+                String::from_utf8(document).expect("serde_json writes UTF-8")
+            }
+            (Failure::Other(message), _) => message,
+        };
+        eprintln!("{report}");
+        1
+    }
+}
+
+/// Appends `[CODE]` to the first line of an error's text, the line that names
+/// its location and message.
+fn with_code(text: &str, code: &str) -> String {
+    match text.split_once('\n') {
+        Some((header, rest)) => format!("{header} [{code}]\n{rest}"),
+        None => format!("{text} [{code}]"),
+    }
+}
+
+impl From<gecode_iris_core::Failure> for Failure {
+    fn from(failure: gecode_iris_core::Failure) -> Self {
+        match failure {
+            gecode_iris_core::Failure::Language(error) => Self::Language {
+                text: error.to_string(),
+                error,
+            },
+            other => Self::Other(other.to_string()),
+        }
+    }
+}
+impl From<io::Error> for Failure {
+    fn from(error: io::Error) -> Self {
+        Self::other(error)
+    }
+}
+impl From<serde_json::Error> for Failure {
+    fn from(error: serde_json::Error) -> Self {
+        Self::other(error)
+    }
+}
+impl Failure {
+    /// The failure of a reader spec that `source` holds, shown with its excerpt.
+    pub(super) fn spec(error: &gecode_iris_sema::Error, source: &[u8]) -> Self {
+        Self::Language {
+            text: crate::render_error(error, source),
+            error: gecode_iris_core::Error::from_spec(error),
+        }
+    }
+    pub(super) fn other(message: impl fmt::Display) -> Self {
+        Self::Other(message.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_code;
+
+    #[test]
+    fn code_ends_the_first_line() {
+        assert_eq!(
+            with_code("a.iris:2: bad\n2 | x\n  | ^", "E-SPEC-TYPE"),
+            "a.iris:2: bad [E-SPEC-TYPE]\n2 | x\n  | ^"
+        );
+        assert_eq!(
+            with_code("a.iris: no parameter 'n'", "E-PARAM-UNKNOWN"),
+            "a.iris: no parameter 'n' [E-PARAM-UNKNOWN]"
+        );
+    }
+}

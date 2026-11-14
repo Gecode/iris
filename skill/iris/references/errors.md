@@ -9,7 +9,7 @@ obvious from the message.
 is read). They name the reader-spec line:
 
 ```text
-spec.iris:2: unknown type 'wrd'
+spec.iris:2: unknown type 'wrd' [E-SPEC-UNKNOWN-TYPE]
 2 | repeat n {x:int y:wrd}
   |                      ^
 ```
@@ -19,7 +19,7 @@ the input line with a caret, the execution path, and the spec line that was
 running:
 
 ```text
-input.txt:4:1: expected int, found 'query'
+input.txt:4:1: expected int, found 'query' [E-EXPECTED-VALUE]
      4 | query 4
        | ^
 while reading: repeat [2 of 3] > args
@@ -36,7 +36,9 @@ spec: spec.iris:4
 A check failure points at the start of the failing record and names it:
 `check failed for record 2 of 'edges': self-loops are not allowed`.
 
-The CLI prints messages, not error codes, and never prints partial data.
+The first line ends with the error code, which the Specification's errors
+chapter lists. `--error-format json` prints the error as a canonical JSON
+document on standard error instead. The CLI never prints partial data.
 Both kinds exit with status 1; usage errors exit with 2.
 
 ## Where the real cause is

@@ -80,6 +80,16 @@
 
 ### CLI
 
+- `iris check`, `read`, `list` and `gen` end the first line of a diagnostic
+  with the error code, as in `input.txt:2:3: expected an int in -3..3, found '4'
+  [E-EXPECTED-VALUE]` (one line in the output). Scripts that match the whole
+  first line need updating; the rest of the text is unchanged.
+- Add `--error-format json` to `iris check`, `read` and `list`, which prints
+  an Iris error as the canonical error document of `spec/schema`, the one the
+  conformance driver writes, on one line of standard error. Failures without
+  a code, such as an unreadable file, stay text. `--error-format human` is the
+  default. Exit statuses are unchanged: 0 for success, 1 for a failure, 2 for
+  a usage error.
 - Add `iris gen --lang rust SPEC`, which prints a module of declared handles of
   a text spec, of the types the spec builder returns. A name without one value
   type and depth gets a `DynField`. No handle is named `spec`, the field of

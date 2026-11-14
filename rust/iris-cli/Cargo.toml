@@ -34,4 +34,5 @@ similar = "2.7"
 
 [dev-dependencies]
 lsp-server = "0.10.0"
+regex = "1.13"
 tempfile = "3"

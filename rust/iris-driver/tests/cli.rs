@@ -96,7 +96,9 @@ fn check_exit_and_caret() {
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
     let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(stderr.starts_with(&format!("{path}:2: unexpected character '@'\n")));
+    assert!(stderr.starts_with(&format!(
+        "{path}:2: unexpected character '@' [E-SPEC-CHARACTER]\n"
+    )));
     assert!(stderr.contains("2 | let y=@\n  |       ^"));
     for args in [vec![], vec!["check"], vec!["unknown"]] {
         let output = check(&args);
@@ -223,7 +225,7 @@ fn read_json_and_instance_caret() {
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
         format!(
-            "{input}:1:1: expected int, found 'oops'\n     1 | oops\n       | ^\nwhile reading: x\nspec: {path}:1\n"
+            "{input}:1:1: expected int, found 'oops' [E-EXPECTED-VALUE]\n     1 | oops\n       | ^\nwhile reading: x\nspec: {path}:1\n"
         )
     );
     let output = driver(&["read", &path, input]);

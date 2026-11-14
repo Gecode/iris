@@ -43,7 +43,12 @@ fn errors_keep_cli_bytes_and_host_distinctions() {
     else {
         panic!()
     };
-    assert_eq!(result["diagnostic"], format!("{error}\n"));
+    let text = error.to_string();
+    let (header, rest) = text.split_once('\n').unwrap();
+    assert_eq!(
+        result["diagnostic"],
+        format!("{header} [E-EXPECTED-VALUE]\n{rest}\n")
+    );
     assert_eq!(
         result["errorJson"],
         String::from_utf8(error.to_json().unwrap()).unwrap()

@@ -55,7 +55,8 @@ def test_check_renders_a_language_error(tmp_path: Path) -> None:
     result = iris("check", str(spec))
     assert (result.returncode, result.stdout) == (1, b"")
     assert result.stderr.decode() == (
-        f"{spec}:1: expected '..' or '..<' after the lower bound of a range, found 'of'\n"
+        f"{spec}:1: expected '..' or '..<' after the lower bound of a range, found 'of'"
+        " [E-SPEC-SYNTAX]\n"
         "1 | x: array[k] of int\n"
         "  |             ^\n"
     )
@@ -74,11 +75,24 @@ def test_read_json_reports_an_input_error() -> None:
     assert (result.returncode, result.stdout) == (1, b"")
     assert result.stderr == (
         b"formats/dimacs-cnf/cases/literal-out-of-range/input.txt:2:3:"
-        b" expected an int in -3..3, found '4'\n"
+        b" expected an int in -3..3, found '4' [E-EXPECTED-VALUE]\n"
         b"     2 | 1 4 0\n"
         b"       |   ^\n"
         b"while reading: repeat [1 of 1] > clause\n"
         b"spec: formats/dimacs-cnf/dimacs-cnf.iris:7\n"
+    )
+
+
+def test_read_error_format_json_prints_the_canonical_error() -> None:
+    input_path = "formats/dimacs-cnf/cases/literal-out-of-range/input.txt"
+    result = iris("read", DIMACS, input_path, "--json", "--error-format", "json")
+    assert (result.returncode, result.stdout) == (1, b"")
+    assert result.stderr == (
+        b'{"code":"E-EXPECTED-VALUE","message":"expected an int in -3..3, found \'4\'",'
+        b'"input_location":{"origin":"formats/dimacs-cnf/cases/literal-out-of-range/input.txt",'
+        b'"line":2,"column":3},'
+        b'"spec_location":{"origin":"formats/dimacs-cnf/dimacs-cnf.iris","line":7,"column":null},'
+        b'"context":"repeat [1 of 1] > clause","record_path":null}\n'
     )
 
 

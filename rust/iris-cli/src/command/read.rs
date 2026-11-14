@@ -1,3 +1,4 @@
+use super::diagnostics::{ErrorOutput, Failure};
 use clap::Args;
 use gecode_iris_core::{Params, Spec};
 use std::{
@@ -22,6 +23,8 @@ pub struct Arguments {
     /// Print MiniZinc data using the Specification's exact dzn spelling.
     #[arg(long)]
     dzn: bool,
+    #[command(flatten)]
+    errors: ErrorOutput,
 }
 pub fn run(arguments: Arguments) -> u8 {
     match read(&arguments) {
@@ -32,10 +35,7 @@ pub fn run(arguments: Arguments) -> u8 {
                 1
             }
         },
-        Err(error) => {
-            eprintln!("{error}");
-            1
-        }
+        Err(failure) => arguments.errors.report(failure),
     }
 }
 #[derive(Args)]
@@ -60,9 +60,9 @@ impl Parameters {
         params
     }
 }
-fn read(arguments: &Arguments) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    let source =
-        std::fs::read(&arguments.spec).map_err(|e| format!("{}: {e}", arguments.spec.display()))?;
+fn read(arguments: &Arguments) -> Result<Vec<u8>, Failure> {
+    let source = std::fs::read(&arguments.spec)
+        .map_err(|e| Failure::other(format!("{}: {e}", arguments.spec.display())))?;
     let spec = Spec::parse(&source, &arguments.spec.to_string_lossy())?;
     let params = arguments.params.params();
     let format = if arguments.json || arguments.dzn {

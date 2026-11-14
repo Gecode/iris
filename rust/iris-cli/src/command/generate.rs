@@ -1,5 +1,9 @@
 //! `iris gen`: generate code from a reader spec.
-use crate::{CheckFailure, CheckedSpec, check_spec, render_error};
+use super::{
+    check::load_spec,
+    diagnostics::{ErrorOutput, Failure},
+};
+use crate::CheckedSpec;
 use clap::{
     Arg, Args, Command as ClapCommand, Subcommand,
     builder::{PossibleValue, PossibleValuesParser, TypedValueParser},
@@ -9,7 +13,7 @@ use gecode_iris_gen::{Language, ViewError, builder_code, view_code};
 use std::ffi::OsStr;
 use std::{
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 #[derive(Args)]
@@ -114,39 +118,10 @@ pub(super) fn run(arguments: Arguments) -> u8 {
 }
 
 /// Prints what `generate` makes of the spec at `path`, once the spec is checked.
-fn print_code(
-    path: &std::path::Path,
-    generate: impl FnOnce(&CheckedSpec) -> Result<String, ViewError>,
-) -> u8 {
-    let origin = path.to_string_lossy();
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            eprintln!("{origin}: {error}");
-            return 1;
-        }
-    };
-    let checked = match check_spec(&bytes, &origin) {
-        Ok(checked) => checked,
-        Err(CheckFailure::Language(error)) => {
-            eprintln!("{}", render_error(&error, &bytes));
-            return 1;
-        }
-        Err(error) => {
-            eprintln!("{origin}: {error}");
-            return 1;
-        }
-    };
-    let code = match generate(&checked) {
+fn print_code(path: &Path, generate: impl FnOnce(&CheckedSpec) -> Result<String, ViewError>) -> u8 {
+    let code = match generated_code(path, generate) {
         Ok(code) => code,
-        Err(ViewError::Spec(error)) => {
-            eprintln!("{}", render_error(&error, &bytes));
-            return 1;
-        }
-        Err(error) => {
-            eprintln!("iris gen: {error}");
-            return 1;
-        }
+        Err(failure) => return ErrorOutput::default().report(failure),
     };
     match io::stdout().write_all(code.as_bytes()) {
         Ok(()) => 0,
@@ -155,4 +130,14 @@ fn print_code(
             1
         }
     }
+}
+fn generated_code(
+    path: &Path,
+    generate: impl FnOnce(&CheckedSpec) -> Result<String, ViewError>,
+) -> Result<String, Failure> {
+    let (checked, source) = load_spec(path)?;
+    generate(&checked).map_err(|error| match error {
+        ViewError::Spec(error) => Failure::spec(&error, &source),
+        other => Failure::other(format!("iris gen: {other}")),
+    })
 }

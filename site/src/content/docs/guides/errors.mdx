@@ -1,6 +1,6 @@
 ---
 title: Errors
-description: Read CLI diagnostic locations and carets, then inspect canonical error codes and record paths.
+description: Read CLI diagnostic locations, carets and error codes, and print canonical error documents as JSON.
 editUrl: false
 prev: false
 next: false
@@ -25,7 +25,8 @@ The first job below uses machine 0 twice:
 
 Read the diagnostic in three parts:
 
-- The first line gives the input path, line and byte column, then the message.
+- The first line gives the input path, line and byte column, then the message
+  and its error code.
 - The excerpt and caret mark the input position. A record check uses the saved
   record start, so the caret can precede the duplicate token itself.
 - `spec:` gives the reader-spec path and active statement's line. An active
@@ -37,11 +38,11 @@ bad token. Record numbers in diagnostic messages start at 1.
 
 ## Find the stable error code
 
-The `iris` command prints a human-readable diagnostic, without an error code.
-`--json` selects data output on success; it does not change errors into JSON.
-Build the [conformance driver](/tools/cli/#run-conformance-cases) to get
-a canonical error document for the same failing read. Put `iris-driver` on
-your `PATH` alongside `iris`:
+The first line of a diagnostic ends with the error code in brackets, here
+`[E-CHECK-FAILED]`. For a program, add `--error-format json` to `iris check`,
+`read` or `list`: the error is then printed as a canonical error document on
+one line. Like the text form it goes to standard error, so standard output
+holds only data and the exit status stays 1:
 
 <CheckedExample id="jobshop-error-json" />
 

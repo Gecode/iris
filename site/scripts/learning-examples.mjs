@@ -83,8 +83,11 @@ export async function collectLearningExamples({ tools, execute, command }) {
   await addReading('parameters', `${guides}/parameters.iris`, `${guides}/parameters.txt`, ['--param', 'capacity=12']);
   addCommand('parameters-default', ['read', `${guides}/parameters.iris`, `${guides}/parameters.txt`, '--dzn'], 'E-CHECK-FAILED');
   addCommand('parameters-type', ['read', `${guides}/parameters.iris`, `${guides}/parameters.txt`, '--dzn', '--param', 'capacity=12.5'], 'E-PARAM-TYPE');
-  const errorArgs = ['read', `${tutorial}/jobshop-checks.iris`, `${guides}/jobshop-invalid.txt`];
-  examples['jobshop-error-json'] = { code: command(errorArgs, 'iris-driver'), language: 'sh', output: execute(tools.driver, errorArgs, 1).stdout };
+  const errorArgs = ['read', `${tutorial}/jobshop-checks.iris`, `${guides}/jobshop-invalid.txt`, '--error-format', 'json'];
+  const errorJson = execute(tools.iris, errorArgs, 1, true);
+  strictEqual(errorJson.stdout, '', 'jobshop-error-json: failed read must not print partial data');
+  strictEqual(JSON.parse(errorJson.stderr).code, 'E-CHECK-FAILED', 'jobshop-error-json: wrong error kind');
+  examples['jobshop-error-json'] = { code: command(errorArgs), language: 'sh', output: errorJson.stderr };
   await addReading('empty-rows', `${guides}/empty-rows.iris`, `${guides}/empty.txt`);
   addCommand('empty-rows-budget', ['read', `${guides}/empty-rows.iris`, `${guides}/empty.txt`, '--dzn', '--param', 'rows=1048577'], 'E-BUDGET');
   return examples;

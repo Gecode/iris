@@ -111,7 +111,7 @@ pub fn check(request_json: &str) -> String {
         if let Some(error) = analysis.first_error() {
             let core_error = gecode_iris_core::Error::from_spec(error);
             return Ok(
-                json!({"kind":"language", "code":error.code.as_str(), "diagnostic":format!("{}\n", gecode_iris_sema::render_error(error, request.spec.as_bytes())), "range":presentation::range(error.range, &request.spec), "specLocation":core_error.spec_location(), "errorJson":error_json(&core_error), "colors":colors}),
+                json!({"kind":"language", "code":error.code.as_str(), "diagnostic":cli_diagnostic(&gecode_iris_sema::render_error(error, request.spec.as_bytes()), error.code.as_str()), "range":presentation::range(error.range, &request.spec), "specLocation":core_error.spec_location(), "errorJson":error_json(&core_error), "colors":colors}),
             );
         }
         let suffix = parsed
@@ -178,6 +178,14 @@ fn host(category: &str, message: &str) -> Value {
 fn error_json(error: &gecode_iris_core::Error) -> String {
     String::from_utf8(error.to_json().expect("serializable diagnostic")).expect("JSON is UTF-8")
 }
+/// The text `iris` prints for an Iris error: `text` with `[CODE]` at the end
+/// of its first line. `npm run check:wasm` compares the two byte for byte.
+fn cli_diagnostic(text: &str, code: &str) -> String {
+    match text.split_once('\n') {
+        Some((header, rest)) => format!("{header} [{code}]\n{rest}\n"),
+        None => format!("{text} [{code}]\n"),
+    }
+}
 fn output_failure(_: impl std::fmt::Display) -> Value {
     host(
         "resource",
@@ -187,7 +195,7 @@ fn output_failure(_: impl std::fmt::Display) -> Value {
 fn language_failure(error: Failure) -> Value {
     match error {
         Failure::Language(error) => {
-            json!({"kind":"language", "code":error.code.as_str(), "errorJson":error_json(&error), "diagnostic":format!("{error}\n"), "inputLocation":error.input_location(), "specLocation":error.spec_location(), "inputSpan":error.input_span().map(|span| json!({"start":span.bytes.start, "end":span.bytes.end})), "specSpan":error.spec_span().map(|span| json!({"start":usize::from(span.start()), "end":usize::from(span.end())}))})
+            json!({"kind":"language", "code":error.code.as_str(), "errorJson":error_json(&error), "diagnostic":cli_diagnostic(&error.to_string(), error.code.as_str()), "inputLocation":error.input_location(), "specLocation":error.spec_location(), "inputSpan":error.input_span().map(|span| json!({"start":span.bytes.start, "end":span.bytes.end})), "specSpan":error.spec_span().map(|span| json!({"start":usize::from(span.start()), "end":usize::from(span.end())}))})
         }
         Failure::Unsupported(error) => json!({"kind":"unsupported", "message":error.to_string()}),
         other => host("resource", &other.to_string()),
