@@ -21,7 +21,7 @@ tags; [§11](PLAN.md#11-milestones) defines the release milestones.
 | C++ | `cpp-vVERSION` | Released: 0.1.0 as a source archive on GitHub; vcpkg and Conan planned |
 | JetBrains plugin | `jetbrains-vVERSION` | Plugin built and verified; Marketplace publication planned for M7 |
 | VS Code extension | `vscode-vVERSION` | Not built yet |
-| Documentation site | No version tag; deploys from `main` | Deployment configured; production setup and live verification required |
+| Documentation site | No version tag; deploys from `main` | Deploys to iris.gecode.dev from a push to `main` that touches a path the [site workflow](.github/workflows/site.yml) watches, once its build and checks pass, and only when the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets are set |
 
 The Rust crates and the Python and TypeScript packages share one version,
 because the packages build in the Rust crates from the same commit. Release the

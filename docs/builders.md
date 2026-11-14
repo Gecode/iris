@@ -14,8 +14,8 @@ The Rust builder exists, as the `gecode-iris-build` crate re-exported by
 `gecode_iris::build`, and its section below is compiled as a test. The
 Python builder exists too, as the `gecode_iris.build` module, and its section
 shows its API. So does the TypeScript builder, the `gecode-iris/build` entry
-point, whose jobshop example runs as a test. The other languages' APIs do not exist yet: their code is
-sketches, and the names in it are illustrative. The principles are the part to follow. Each implementation
+point, whose jobshop example runs as a test. The C++, Java, and Kotlin builders exist as well, each tested in its
+implementation. The principles are the part to follow. Each implementation
 chooses final names in its own idiom, and its API guide on the site documents
 them. [PLAN.md §8.15](../PLAN.md#815-spec-builders)
 gives the deliverables and the milestone.

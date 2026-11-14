@@ -1,9 +1,8 @@
 # spec
 
 This directory holds the Iris Language Specification, the normative document
-for each language version. The [0.1 chapter index](0.1/README.md) separates
-completed chapters from planned chapters, the formal grammar, and the error
-code registry. `1.0/` follows once the 1.0 design starts.
+for each language version. The [0.1 chapter index](0.1/README.md) lists the
+chapters, the formal grammar, and the error code registry. `1.0/` follows once the 1.0 design starts.
 
 The Draft 2020-12 schemas for [data](schema/data.schema.json) and
 [errors](schema/error.schema.json) check the canonical JSON encodings. Their

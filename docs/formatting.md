@@ -1,8 +1,8 @@
 # Formatting reader specs
 
 This guide defines the style for `iris fmt`. It covers Iris 0.1 reader
-specs. The formatter is planned; the guide comes first, so the format
-library is written in this style from the start. The rules marked R1–R14
+specs. The guide was written before the formatter, so the format library
+was in this style from the start; `iris fmt` implements it. The rules marked R1–R14
 below were decided on 2026-11-01; [Decisions](#decisions) records the
 alternatives considered and the evidence behind each.
 
@@ -866,5 +866,6 @@ columns
 ```
 
 Both pairs parsed and produced identical dzn bytes. These checks support
-the examples; the formatter implementation still needs the same-tree,
-idempotence, and conformance-result checks described in PLAN.md §8.12.
+the examples. The formatter itself is checked by the `repository_formatting`
+test, which reports same-tree and idempotence counts at several widths, and
+by the `guide_examples` test, which checks the pairs in this guide.

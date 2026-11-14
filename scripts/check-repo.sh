@@ -11,6 +11,25 @@ capitalized_name=IR'IS'
 # extended regular expression matching the allowed line. One per line; empty today.
 name_exceptions=''
 
+# Phrases that contradicted the release state. Each is a fixed string matched
+# case-sensitively in tracked files outside changelogs and this script.
+stale_phrases=(
+  'Iris is in planning'
+  'Nothing is implemented and there are no releases yet'
+  'is disabled until milestone M7'
+  'Publication on docs.rs is planned'
+  'not published yet; vcpkg and Conan'
+  'no release assets are published yet'
+  'JetBrains plugin spike'
+  "The other languages' APIs do not exist yet"
+  'completed chapters from planned chapters'
+  'production setup and live verification required'
+  'crate (not yet published)'
+  'but not available yet'
+  'The formatter is planned'
+  'the formatter implementation still needs'
+)
+
 check_required_files() {
   local file
   for file in README.md LICENSE AGENTS.md CONTEXT.md PLAN.md docs/adr/README.md; do
@@ -274,8 +293,28 @@ check_markdown_links() {
   done < <(git ls-files -z -- '*.md')
 }
 
+check_stale_phrases() {
+  local phrase matches status file line content
+  for phrase in "${stale_phrases[@]}"; do
+    status=0
+    matches=$(git -c core.quotePath=false grep -I -nF -e "$phrase" -- . \
+      ':(exclude)scripts/check-repo.sh' ':(exclude,glob)**/CHANGELOG.md') || status=$?
+    if [[ $status -gt 1 ]]; then
+      printf 'Stale phrase check: git grep failed (exit %s)\n' "$status" >&2
+      failed=1
+      return
+    fi
+    [[ -n "$matches" ]] || continue
+    while IFS=: read -r file line content; do
+      printf '%s:%s: contradicts the release state: %s\n' "$file" "$line" "$phrase" >&2
+    done <<< "$matches"
+    failed=1
+  done
+}
+
 check_required_files
 check_name
+check_stale_phrases
 check_markdown_links
 if [[ $failed -ne 0 ]]; then
   exit 1

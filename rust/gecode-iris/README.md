@@ -7,8 +7,8 @@ It re-exports all public items from [gecode-iris-core](../iris-core/README.md) a
 provides the `iris!` macro from [gecode-iris-macros](../iris-macros/README.md), and
 `gecode_iris::build` from [gecode-iris-build](../iris-build/README.md); these are its
 three direct dependencies. The package name is `gecode-iris`; Rust
-imports it as `gecode_iris`. No library-name override is needed. Publication
-is disabled until milestone M7, as for the other workspace crates.
+imports it as `gecode_iris`. No library-name override is needed. Version 0.1.0
+is published on crates.io, as are the other publishable crates of the workspace.
 
 The crate-level example parses a reader spec, reads input, and accesses an
 integer scalar and a borrowed integer row. The `iris!` examples check a spec

@@ -16,7 +16,11 @@ repository makes it a standalone project with its own versions:
 
 ## Status
 
-Iris is in planning. Nothing is implemented and there are no releases yet.
+Iris 0.1 is implemented. Version 0.1.0 is released for Rust (crates on
+crates.io and CLI binaries on GitHub), Python (PyPI), TypeScript (npm), and
+C++ (a source archive on GitHub). The Java and Kotlin libraries, the JetBrains
+plugin, the VS Code extension, and the skill package are not released yet.
+[`RELEASING.md`](RELEASING.md) lists the state of each component, and
 [`PLAN.md`](PLAN.md) describes the goals, the architecture, every
 deliverable, and the milestones.
 

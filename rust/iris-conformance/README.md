@@ -90,4 +90,5 @@ and counts per strategy, request and outcome kind. Usage and I/O errors exit
 `tests/differential_generator.rs` checks that most generated specs are valid
 and read.
 
-Publication is disabled until milestone M7, as for the other workspace crates.
+Version 0.1.0 is published on crates.io, as are the other publishable crates of
+the workspace.

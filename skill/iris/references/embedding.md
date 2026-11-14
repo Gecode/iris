@@ -92,7 +92,7 @@ FILE...` reads files like `iris read`.
 
 ## Rust
 
-The Iris repository's `rust/gecode-iris` crate (not yet published) is the
+The Iris repository's `rust/gecode-iris` crate, published on crates.io, is the
 reference implementation's API:
 
 ```rust
@@ -104,8 +104,21 @@ assert_eq!(data.int("n")?, 3);
 assert_eq!(data.ints("row", &[])?, &[10, 20, 30]);
 ```
 
-## Python, Java, Kotlin, standalone C++
+## Python
 
-Planned (Python binds the Rust crate; C++ and Java are native
-implementations), but not available yet. Until they exist, run the `iris`
-CLI and parse its JSON.
+The `gecode-iris` package on PyPI binds the Rust crate
+(`uv pip install gecode-iris`, or `pip install gecode-iris`); import it as
+`gecode_iris`.
+
+## Standalone C++
+
+The native C++ library is released as a source archive on GitHub
+(`iris-cpp-VERSION.tar.gz` under the `cpp-vVERSION` release). Build it
+through CMake's FetchContent of the archive URL, or install it and use
+`find_package(iris)`; either way, link `iris::iris`.
+
+## Java and Kotlin
+
+The native Java library and its Kotlin module are implemented in the Iris
+repository but not yet published to Maven Central. Until they are, build
+them from `java/` or run the `iris` CLI and parse its JSON.

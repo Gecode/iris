@@ -12,7 +12,9 @@ pull requests.
 
 The script checks the required files (`README.md`, `LICENSE`, `AGENTS.md`,
 `CONTEXT.md`, `PLAN.md`, and `docs/adr/README.md`), name spelling in tracked
-text files, and relative links in tracked `.md` files. It reports all
+text files, stale release claims, and relative links in tracked `.md` files.
+The stale release check fails on any phrase in `stale_phrases`, removed
+because it contradicted the release state; changelogs are exempt. It reports all
 violations with file names and line numbers where available, then exits
 non-zero if any check fails. Untracked files, including `.zdev/` and
 `.cache/`, are excluded naturally by Git; the script does not read them.
