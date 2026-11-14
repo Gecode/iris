@@ -45,11 +45,11 @@ impl PyData {
         key: &Bound<'py, PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
         match Key::extract(key)? {
-            Key::Name(name) => to_python(py, self.value(&name)?, &mut Vec::new()),
+            Key::Name(name) => to_python(py, whole(self.value(&name)?)),
             Key::Handle(handle) => match self.find(&handle.name) {
                 Some(value) => {
                     handle.check(value)?;
-                    to_python(py, value, &mut Vec::new())
+                    to_python(py, whole(value))
                 }
                 None if handle.required => Err(PyKeyError::new_err(handle.name)),
                 None => Ok(py.None().into_bound(py)),
@@ -98,23 +98,24 @@ impl PyData {
         let key = Key::extract(key)?;
         let name = key.name();
         let value = self.keyed(&key)?;
-        let mut path = resolve(value, &indices).map_err(|e| access_error(name, &indices, e))?;
-        if value.select(&path).map_err(internal_error)?.depth() == 0 {
+        let path = resolve(value, &indices).map_err(|e| access_error(name, &indices, e))?;
+        let row = value.select(&path).map_err(internal_error)?;
+        if row.depth() == 0 {
             return Err(access_error(name, &indices, AccessError::ExpectedArray));
         }
         if let Some(numpy) = import_numpy(py)?
-            && let Some(rectangle) = rectangle(value, &path).map_err(internal_error)?
+            && let Some(rectangle) = rectangle(row).map_err(internal_error)?
         {
             return rectangle.into_ndarray(&numpy);
         }
-        to_python(py, value, &mut path)
+        to_python(py, row)
     }
 
     /// All entries as a `dict` from name to value, in entry order.
     fn to_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let dict = PyDict::new(py);
         for entry in self.0.entries() {
-            dict.set_item(entry.name(), to_python(py, entry.value(), &mut Vec::new())?)?;
+            dict.set_item(entry.name(), to_python(py, whole(entry.value()))?)?;
         }
         Ok(dict)
     }
@@ -296,35 +297,92 @@ fn resolve(value: &Value, indices: &[isize]) -> Result<Vec<usize>, AccessError> 
     Ok(path)
 }
 
-/// Copies the value at `path` into a scalar or nested lists.
-fn to_python<'py>(
-    py: Python<'py>,
-    value: &Value,
-    path: &mut Vec<usize>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let row = value.select(path).map_err(internal_error)?;
+/// The whole of `value`, as a row to copy.
+fn whole(value: &Value) -> ValueRef<'_> {
+    value
+        .select(&[])
+        .expect("the empty path selects the whole value")
+}
+
+/// Copies a scalar or an array row into a scalar or nested lists.
+///
+/// The lists still being filled live in a vector rather than in native stack
+/// frames, so an array of any depth converts on any thread.
+fn to_python<'py>(py: Python<'py>, row: ValueRef<'_>) -> PyResult<Bound<'py, PyAny>> {
+    if let Some(copy) = flat_copy(py, row)? {
+        return Ok(copy);
+    }
+    let mut open = vec![OpenList::new(py, row)];
+    loop {
+        let innermost = open
+            .last_mut()
+            .expect("the outermost list returns when filled");
+        if let Some(element) = innermost.next_element() {
+            match flat_copy(py, element)? {
+                Some(copy) => innermost.list.append(copy)?,
+                None => open.push(OpenList::new(py, element)),
+            }
+            continue;
+        }
+        let filled = open.pop().expect("the loop just read it").list;
+        match open.last() {
+            Some(outer) => outer.list.append(filled)?,
+            None => return Ok(filled.into_any()),
+        }
+    }
+}
+
+/// The copy of a scalar or an integer row, which need no nested lists, or
+/// `None` for any other row.
+fn flat_copy<'py>(py: Python<'py>, row: ValueRef<'_>) -> PyResult<Option<Bound<'py, PyAny>>> {
     if row.depth() == 0 {
-        return match row.value_type() {
-            "int" => row.as_int().map_err(internal_error)?.into_bound_py_any(py),
+        let scalar = match row.value_type() {
+            "int" => row
+                .as_int()
+                .map_err(internal_error)?
+                .into_bound_py_any(py)?,
             "float" => row
                 .as_float()
                 .map_err(internal_error)?
-                .into_bound_py_any(py),
-            _ => row.as_str().map_err(internal_error)?.into_bound_py_any(py),
+                .into_bound_py_any(py)?,
+            _ => row
+                .as_str()
+                .map_err(internal_error)?
+                .into_bound_py_any(py)?,
         };
+        return Ok(Some(scalar));
     }
     if row.depth() == 1
         && let Ok(ints) = row.as_ints()
     {
-        return PyList::new(py, ints).map(Bound::into_any);
+        return Ok(Some(PyList::new(py, ints)?.into_any()));
     }
-    let list = PyList::empty(py);
-    for index in 0..row.size().map_err(internal_error)? {
-        path.push(index);
-        list.append(to_python(py, value, path)?)?;
-        path.pop();
+    Ok(None)
+}
+
+/// A list that receives copies of the elements of `row`, in order.
+struct OpenList<'py, 'a> {
+    list: Bound<'py, PyList>,
+    row: ValueRef<'a>,
+    /// The index of the next element to hand out.
+    next: usize,
+}
+
+impl<'py, 'a> OpenList<'py, 'a> {
+    fn new(py: Python<'py>, row: ValueRef<'a>) -> Self {
+        Self {
+            list: PyList::empty(py),
+            row,
+            next: 0,
+        }
     }
-    Ok(list.into_any())
+
+    /// The first element not yet handed out, or `None` when all have been.
+    fn next_element(&mut self) -> Option<ValueRef<'a>> {
+        let element = self.row.get(self.next)?;
+        self.next += 1;
+        Some(element)
+    }
 }
 
 /// numpy, or `None` when it cannot be imported.
@@ -348,59 +406,59 @@ enum Leaves<'a> {
     String(Vec<&'a str>),
 }
 
-/// The array at `path` as a rectangle, or `None` when it is ragged.
-fn rectangle<'a>(value: &'a Value, path: &[usize]) -> Result<Option<Rectangle<'a>>, AccessError> {
-    // The first row at each level gives the shape; the walk checks the others.
-    let depth = value.select(path)?.depth();
-    let mut shape = Vec::with_capacity(depth);
-    let mut first = path.to_vec();
-    while shape.len() < depth {
-        let size = value.select(&first)?.size()?;
-        shape.push(size);
-        if size == 0 {
-            shape.resize(depth, 0);
-        }
-        first.push(0);
+/// The array `row` as a rectangle, or `None` when it is ragged.
+fn rectangle(row: ValueRef<'_>) -> Result<Option<Rectangle<'_>>, AccessError> {
+    // The first row at each level gives the shape; `collect` checks the others.
+    let mut shape = Vec::with_capacity(row.depth());
+    let mut first = row;
+    while first.depth() > 0 {
+        shape.push(first.size()?);
+        let Some(element) = first.get(0) else {
+            shape.resize(row.depth(), 0);
+            break;
+        };
+        first = element;
     }
-    let mut leaves = match value.value_type() {
+    let mut leaves = match row.value_type() {
         "int" => Leaves::Int(Vec::new()),
         "float" => Leaves::Float(Vec::new()),
         _ => Leaves::String(Vec::new()),
     };
-    let rectangular = collect(value, &mut path.to_vec(), &shape, &mut leaves)?;
+    let rectangular = collect(row, &shape, &mut leaves)?;
     Ok(rectangular.then_some(Rectangle { shape, leaves }))
 }
 
-/// Appends the leaves under `path` if each row's size matches `shape`.
+/// Appends the leaves of the array `row`, in row-major order, if the size of
+/// each of its rows matches `shape`.
+///
+/// The rows still to visit live in a vector rather than in native stack
+/// frames, so an array of any depth is checked on any thread.
 fn collect<'a>(
-    value: &'a Value,
-    path: &mut Vec<usize>,
+    row: ValueRef<'a>,
     shape: &[usize],
     leaves: &mut Leaves<'a>,
 ) -> Result<bool, AccessError> {
-    let row = value.select(path)?;
-    let Some((&width, inner)) = shape.split_first() else {
-        match leaves {
-            Leaves::Int(v) => v.push(row.as_int()?),
-            Leaves::Float(v) => v.push(row.as_float()?),
-            Leaves::String(v) => v.push(row.as_str()?),
+    // Rows are pushed last to first, so they are popped in row-major order.
+    let mut pending = vec![row];
+    while let Some(row) = pending.pop() {
+        let depth = row.depth();
+        if depth == 0 {
+            match leaves {
+                Leaves::Int(v) => v.push(row.as_int()?),
+                Leaves::Float(v) => v.push(row.as_float()?),
+                Leaves::String(v) => v.push(row.as_str()?),
+            }
+            continue;
         }
-        return Ok(true);
-    };
-    if row.size()? != width {
-        return Ok(false);
-    }
-    if let (Leaves::Int(v), []) = (&mut *leaves, inner) {
-        v.extend_from_slice(row.as_ints()?);
-        return Ok(true);
-    }
-    for index in 0..width {
-        path.push(index);
-        let rectangular = collect(value, path, inner, leaves)?;
-        path.pop();
-        if !rectangular {
+        let width = shape[shape.len() - depth];
+        if row.size()? != width {
             return Ok(false);
         }
+        if let (Leaves::Int(v), 1) = (&mut *leaves, depth) {
+            v.extend_from_slice(row.as_ints()?);
+            continue;
+        }
+        pending.extend((0..width).rev().map(|index| row.row(index)));
     }
     Ok(true)
 }

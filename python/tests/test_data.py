@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pickle
 import sys
+import threading
+from collections.abc import Callable
 from typing import Any, Literal
 
 import pytest
@@ -224,6 +226,90 @@ def test_array_with_numpy_gives_empty_arrays_a_zero_shape() -> None:
         array = data.array(name)
         assert isinstance(array, numpy.ndarray)
         assert array.shape == (0,) * ndim
+
+
+# The language bounds neither the number of array dimensions (Specification
+# §5.12) nor their cost when none is zero (§10.2), so the reader accepts an
+# array of any depth. This one is ten times deeper than the array that once
+# crashed a thread with a 64 KiB stack.
+DEEP = 10_000
+DEEP_SPEC = f"""
+x{"[1]" * DEEP}:int
+repeat 2 {{ k:int  ragged[k]{"[1]" * DEEP}:int }}
+"""
+SMALL_STACK = 64 * 1024
+
+
+@pytest.fixture(scope="module")
+def deep_data() -> iris.Data:
+    return iris.Spec.parse(DEEP_SPEC).read(b"7  1 8  2 9 10")
+
+
+def on_small_stack(convert: Callable[[], object]) -> object:
+    """What `convert` returns, or the exception it raises, when it runs on a
+    thread with a 64 KiB stack."""
+    outcome: list[object] = []
+
+    def run() -> None:
+        try:
+            outcome.append(convert())
+        except Exception as error:  # noqa: BLE001 - the caller inspects any exception
+            outcome.append(error)
+
+    previous = threading.stack_size(SMALL_STACK)
+    try:
+        thread = threading.Thread(target=run)
+        thread.start()
+    finally:
+        threading.stack_size(previous)
+    thread.join()
+    return outcome[0]
+
+
+def innermost(value: object, depth: int) -> object:
+    """The only leaf of `depth` nested one-element lists, found without
+    recursion."""
+    for _ in range(depth):
+        assert isinstance(value, list)
+        assert len(value) == 1
+        value = value[0]
+    return value
+
+
+@pytest.mark.parametrize(
+    "convert",
+    [
+        lambda data: data["x"],
+        lambda data: data.to_dict()["x"],
+        lambda data: data.array("x"),
+    ],
+    ids=["item", "to_dict", "array"],
+)
+def test_deep_arrays_convert_on_a_small_stack(
+    deep_data: iris.Data, without_numpy: None, convert: Callable[[iris.Data], object]
+) -> None:
+    value = on_small_stack(lambda: convert(deep_data))
+    assert innermost(value, DEEP) == 7
+
+
+def test_deep_ragged_arrays_convert_on_a_small_stack(deep_data: iris.Data) -> None:
+    value = on_small_stack(lambda: deep_data["ragged"])
+    assert isinstance(value, list)
+    assert [innermost(row, DEEP) for row in value[0]] == [8]
+    assert [innermost(row, DEEP) for row in value[1]] == [9, 10]
+
+
+def test_deep_ragged_arrays_with_numpy_convert_on_a_small_stack(deep_data: iris.Data) -> None:
+    pytest.importorskip("numpy")
+    value = on_small_stack(lambda: deep_data.array("ragged"))
+    assert isinstance(value, list)
+    assert [innermost(row, DEEP) for row in value[1]] == [9, 10]
+
+
+def test_deep_rectangular_arrays_with_numpy_raise_on_a_small_stack(deep_data: iris.Data) -> None:
+    pytest.importorskip("numpy")
+    # numpy has fewer dimensions than this array, and says so.
+    assert isinstance(on_small_stack(lambda: deep_data.array("x")), ValueError)
 
 
 def test_catalog_data_supports_the_same_access() -> None:

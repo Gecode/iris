@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { Worker } from "node:worker_threads";
 import { Data, Spec } from "gecode-iris";
 import { SpecHandle } from "../wasm/iris_js.js";
 
@@ -112,6 +114,61 @@ test("copies values deeper than the call stack", () => {
       .toString(),
     "7",
   );
+});
+
+// The language bounds neither the number of array dimensions (Specification
+// §5.12) nor their cost when none is zero (§10.2), so the reader accepts an
+// array of any depth. A Worker cannot start with the 64 KiB stack of the
+// Python test, since Node's own start-up needs more than 0.25 MiB, so this one
+// gets 0.5 MiB and first checks that a plain recursion as deep as the array
+// overflows it.
+const SMALL_STACK_WORKER = `
+const { parentPort, workerData } = require("node:worker_threads");
+const { deep } = workerData;
+function recurse(levels) {
+  return levels === 0 ? 0 : 1 + recurse(levels - 1);
+}
+let recursionOverflows = false;
+try {
+  recurse(deep);
+} catch (error) {
+  recursionOverflows = error instanceof RangeError;
+}
+function innermost(value, levels) {
+  for (let level = 0; level < levels; level++) {
+    if (!Array.isArray(value) || value.length !== 1) {
+      throw new Error("expected a one-element array at level " + level);
+    }
+    value = value[0];
+  }
+  return value;
+}
+import(workerData.entry).then(({ Spec }) => {
+  const nested = "[1]".repeat(deep);
+  const data = Spec.parse("x" + nested + ":int  repeat 2 { k:int  ragged[k]" + nested + ":int }")
+    .read("7  1 8  2 9 10");
+  const ragged = data.value("ragged");
+  parentPort.postMessage({
+    recursionOverflows,
+    leaves: [
+      innermost(data.value("x"), deep),
+      innermost(data.value("x", [], { bigint: true }), deep),
+      innermost(data.toObject().x, deep),
+      ...ragged.flat().map((row) => innermost(row, deep)),
+    ],
+  });
+});
+`;
+
+test("copies values of any depth on a small stack", async () => {
+  const worker = new Worker(SMALL_STACK_WORKER, {
+    eval: true,
+    workerData: { deep: 10_000, entry: import.meta.resolve("gecode-iris") },
+    resourceLimits: { stackSizeMb: 0.5 },
+  });
+  const [message]: unknown[] = await once(worker, "message");
+  await worker.terminate();
+  assert.deepEqual(message, { recursionOverflows: true, leaves: [7, 7n, 7, 8, 9, 10] });
 });
 
 test("returns number only within the safe integer range", () => {

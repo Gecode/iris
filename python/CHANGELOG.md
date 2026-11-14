@@ -6,6 +6,11 @@
   and raises `RuntimeError` for one that MiniZinc cannot quote. This follows a
   fix in the Rust renderer for data a host builds; a read gives only Iris
   names, so read data is unchanged.
+- Convert arrays of any depth to Python objects without native recursion.
+  `data[name]`, `Data.to_dict` and `Data.array` used one native stack frame
+  per array level, so an array of 1,000 dimensions crashed a thread with a
+  64 KiB stack. The values and their types are unchanged. With numpy, an array
+  deeper than numpy allows still raises numpy's `ValueError`.
 
 ## 0.1.0 - 2026-11-08
 
