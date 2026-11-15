@@ -45,19 +45,19 @@ jobs:
         shell: bash
         working-directory: typescript
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
           cache-dependency-path: typescript/package-lock.json
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
       - name: Cache wasm-bindgen CLI
         id: bindings
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/iris-typescript-tools/wasm-bindgen-0.2.129
           key: typescript-wasm-bindgen-${{ runner.os }}-${{ runner.arch }}-0.2.129
@@ -67,7 +67,7 @@ jobs:
       - name: Add wasm-bindgen CLI to PATH
         run: echo "$HOME/.cache/iris-typescript-tools/wasm-bindgen-0.2.129/bin" >> "$GITHUB_PATH"
       - name: Cache Cargo artifacts
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -117,7 +117,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/package"
           npm pack --pack-destination "$RUNNER_TEMP/package"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.os == 'ubuntu-latest' && matrix.node == '26'
         with:
           name: npm-package
@@ -139,18 +139,18 @@ jobs:
         shell: bash
         working-directory: typescript
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '26'
           cache: npm
           cache-dependency-path: typescript/package-lock.json
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           targets: wasm32-unknown-unknown
       - name: Cache wasm-bindgen CLI
         id: bindings
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/iris-typescript-tools/wasm-bindgen-0.2.129
           key: typescript-wasm-bindgen-${{ runner.os }}-${{ runner.arch }}-0.2.129
@@ -160,7 +160,7 @@ jobs:
       - name: Add wasm-bindgen CLI to PATH
         run: echo "$HOME/.cache/iris-typescript-tools/wasm-bindgen-0.2.129/bin" >> "$GITHUB_PATH"
       - name: Cache Cargo artifacts
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry

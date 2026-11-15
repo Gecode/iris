@@ -312,9 +312,63 @@ check_stale_phrases() {
   done
 }
 
+# Reads file names on standard input and prints one line per `uses` value that
+# is neither local (`./...`) nor pinned to a full commit. It walks the parsed
+# YAML, so every form of mapping counts and text inside scalars never does.
+read -r -d '' action_pin_program <<'RUBY' || true
+pinned = /\A[^@:\s]+@[0-9a-f]{40}\z/
+STDIN.each_line(chomp: true) do |file|
+  begin
+    stream = Psych.parse_stream(File.read(file), filename: file)
+  rescue Psych::SyntaxError => error
+    puts "#{file}: cannot parse YAML: #{error.message}"
+    next
+  end
+  unpinned = []
+  pending = [stream]
+  until pending.empty?
+    node = pending.pop
+    if node.is_a?(Psych::Nodes::Mapping)
+      node.children.each_slice(2) do |key, value|
+        next unless key.is_a?(Psych::Nodes::Scalar) && key.value == 'uses'
+        reference = value.value if value.is_a?(Psych::Nodes::Scalar)
+        next if reference && (reference.start_with?('./') || reference.match?(pinned))
+        unpinned << [value.start_line + 1, reference || '(not a string)']
+      end
+    end
+    pending.concat(node.children) if node.children
+  end
+  unpinned.sort.each do |line, reference|
+    puts "#{file}:#{line}: pin the action to a full commit SHA: #{reference}"
+  end
+end
+RUBY
+
+# A pinned reference names a full commit; a local one follows the calling commit.
+check_action_pins() {
+  local files violations status=0
+  files=$(git -c core.quotePath=false ls-files -- '.github/*.yml' '.github/*.yaml')
+  [[ -n "$files" ]] || return 0
+  if ! command -v ruby > /dev/null; then
+    printf 'Action pin check: ruby is required to parse the workflows\n' >&2
+    failed=1
+    return
+  fi
+  violations=$(printf '%s\n' "$files" | ruby -ryaml -e "$action_pin_program") || status=$?
+  if [[ $status -ne 0 ]]; then
+    printf 'Action pin check: ruby failed (exit %s)\n' "$status" >&2
+    failed=1
+  fi
+  if [[ -n "$violations" ]]; then
+    printf '%s\n' "$violations" >&2
+    failed=1
+  fi
+}
+
 check_required_files
 check_name
 check_stale_phrases
+check_action_pins
 check_markdown_links
 if [[ $failed -ne 0 ]]; then
   exit 1

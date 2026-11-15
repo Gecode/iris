@@ -1,0 +1,16 @@
+version: 2
+updates:
+  # Proposes new commits for the actions pinned in .github/workflows and
+  # updates the version comment beside each pin.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # cargo-dist generates this workflow from dist-workspace.toml, where its
+    # pins live; `dist generate --check` would reject an edit to the file.
+    exclude-paths:
+      - .github/workflows/rust-v-release.yml
+    groups:
+      actions:
+        patterns:
+          - '*'

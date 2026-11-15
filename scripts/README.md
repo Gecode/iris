@@ -12,9 +12,21 @@ pull requests.
 
 The script checks the required files (`README.md`, `LICENSE`, `AGENTS.md`,
 `CONTEXT.md`, `PLAN.md`, and `docs/adr/README.md`), name spelling in tracked
-text files, stale release claims, and relative links in tracked `.md` files.
+text files, stale release claims, action pins in GitHub workflows, and
+relative links in tracked `.md` files.
 The stale release check fails on any phrase in `stale_phrases`, removed
-because it contradicted the release state; changelogs are exempt. It reports all
+because it contradicted the release state; changelogs are exempt.
+The action pin check parses the tracked `.yml` and `.yaml` files under
+`.github/` with Ruby's YAML library, which ships with Ruby on macOS and on
+GitHub's Ubuntu runners. It finds every `uses` key in any form of mapping,
+ignoring text inside scalars and comments, and fails on a file it cannot parse
+and on every reference that is not local
+(`./...`) or names a full 40-character commit (`owner/repo@SHA`, with the
+version in a trailing comment by convention). Tags, branches, short SHAs and
+`docker://` references fail. Dependabot (`.github/dependabot.yml`) proposes
+new pins; the pins of the cargo-dist workflow `rust-v-release.yml` live in
+`dist-workspace.toml` instead, so update them there and run
+`dist generate --mode ci` from `rust/`. It reports all
 violations with file names and line numbers where available, then exits
 non-zero if any check fails. Untracked files, including `.zdev/` and
 `.cache/`, are excluded naturally by Git; the script does not read them.

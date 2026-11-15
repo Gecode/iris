@@ -36,15 +36,15 @@ jobs:
     env:
       CARGO_FUZZ_VERSION: 0.13.2
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # cargo-fuzz needs nightly; rust/rust-toolchain.toml keeps stable for
       # everything else, so each command here selects +nightly.
-      - uses: dtolnay/rust-toolchain@nightly
+      - uses: dtolnay/rust-toolchain@2c76c034f9e32a5d6e2c104dc4df23a22476db04 # nightly
         with:
           components: rustfmt, clippy
       # Nightly changes daily, so caching the fuzz build would rarely help.
       - name: Cache cargo-fuzz and crate sources
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/bin/cargo-fuzz
@@ -66,7 +66,7 @@ jobs:
         run: cargo +nightly fuzz run --sanitizer none ${{ matrix.target }} -- -max_total_time=120 -max_len=8192 -timeout=60
       - name: Upload failing inputs
         if: failure()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: fuzz-${{ matrix.target }}-artifacts
           path: rust/fuzz/artifacts/
