@@ -27,6 +27,11 @@ import org.jspecify.annotations.Nullable;
  * A parsed reader spec, checked against every parse-time rule of the Specification.
  *
  * <p>A spec is immutable, so threads can share it.
+ *
+ * <p>Parsing, reading and cataloging run on a shared pool of threads with large stacks, at most one
+ * per available processor; further calls wait for a thread. A caller that is interrupted before or
+ * while it waits throws {@link java.util.concurrent.CancellationException} with its interrupt
+ * status set, and its work stops.
  */
 public final class Spec {
   static {

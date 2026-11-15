@@ -21,6 +21,7 @@ import dev.gecode.iris.internal.syntax.Parser;
 import dev.gecode.iris.internal.syntax.Resolver;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -106,9 +107,9 @@ class SpecTest {
   }
 
   @Test
-  void keepsTheInterruptOfTheCaller() {
+  void anInterruptedCallerIsCancelledAndKeepsItsInterrupt() {
     Thread.currentThread().interrupt();
-    Spec.parse("let a = 1");
+    assertThrows(CancellationException.class, () -> Spec.parse("let a = 1"));
     assertTrue(Thread.interrupted());
   }
 

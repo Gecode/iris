@@ -56,6 +56,7 @@ public final class Lexer {
   private List<Token> tokens() {
     List<Token> tokens = new ArrayList<>();
     while (skipSpace()) {
+      LargeStack.stopIfInterrupted();
       tokens.add(token());
     }
     tokens.add(Token.of(Token.Kind.END, "", line, false));

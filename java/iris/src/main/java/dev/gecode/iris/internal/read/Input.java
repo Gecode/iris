@@ -2,6 +2,7 @@ package dev.gecode.iris.internal.read;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import dev.gecode.iris.internal.syntax.LargeStack;
 import dev.gecode.iris.internal.syntax.Numbers;
 import java.util.ArrayList;
 import java.util.List;
@@ -263,6 +264,7 @@ final class Input {
       lineStart = skippedLineStart;
       return;
     }
+    LargeStack.stopIfInterrupted();
     int from = position;
     skipToToken();
     skippedFrom = from;

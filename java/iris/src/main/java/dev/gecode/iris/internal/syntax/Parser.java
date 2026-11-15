@@ -179,6 +179,7 @@ public final class Parser {
   }
 
   private Token next() {
+    LargeStack.stopIfInterrupted();
     Token token = peek();
     if (position + 1 < tokens.size()) {
       position++;

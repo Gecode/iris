@@ -170,6 +170,7 @@ public final class OutputEntries {
   }
 
   private void collect(Stmt statement) {
+    LargeStack.stopIfInterrupted();
     switch (statement) {
       case Stmt.Declaration s ->
           define(s, s.name(), Kind.READ, reading(s.type(), s.dimensions().size()));
@@ -294,6 +295,7 @@ public final class OutputEntries {
   }
 
   private void infer(Stmt statement) {
+    LargeStack.stopIfInterrupted();
     switch (statement) {
       case Stmt.Declaration s -> publish(s);
       case Stmt.ListRead s -> publish(s);
@@ -452,6 +454,7 @@ public final class OutputEntries {
   private Facts facts(Expr expression) {
     Facts facts = Facts.UNKNOWN;
     for (Expr node : expression.leftSpine()) {
+      LargeStack.stopIfInterrupted();
       facts = factsOver(facts, node);
     }
     return facts;

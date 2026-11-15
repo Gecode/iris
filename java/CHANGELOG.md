@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Run deep work on at most one large-stack thread per available processor
+  instead of one per concurrent call; further calls wait for a thread. A caller
+  of `Spec.parse`, `read`, `catalog` or `reader` that is interrupted before or
+  while it waits now throws `CancellationException` with its interrupt status
+  set, and its work stops, where it used to wait for the work to finish.
 - Make `Data.toDzn()` quote an entry name that is not an identifier, and throw
   `IllegalArgumentException` for a name that MiniZinc cannot quote (empty, or
   with an apostrophe, line feed, carriage return, or NUL), as the Rust

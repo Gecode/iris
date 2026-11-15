@@ -5,6 +5,7 @@ import dev.gecode.iris.IrisError;
 import dev.gecode.iris.IrisException;
 import dev.gecode.iris.Location;
 import dev.gecode.iris.internal.access.Access;
+import dev.gecode.iris.internal.syntax.LargeStack;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -172,6 +173,7 @@ final class Execution {
 
   /** Accounts for {@code units} of work that read no input (§10.2). */
   void chargeIdle(long units) {
+    LargeStack.stopIfInterrupted();
     if (!budget.chargeIdle(units)) {
       throw failure(ErrorCode.BUDGET, "too many repetitions or empty rows without reading input");
     }
@@ -179,6 +181,7 @@ final class Execution {
 
   /** Accounts for visiting {@code units} values in expressions (§10.3). */
   void chargeEffort(long units) {
+    LargeStack.stopIfInterrupted();
     if (!budget.chargeEffort(units)) {
       throw failure(ErrorCode.BUDGET, "the expressions do too much work for the size of the input");
     }

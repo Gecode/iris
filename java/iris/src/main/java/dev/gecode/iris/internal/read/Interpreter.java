@@ -15,6 +15,7 @@ import dev.gecode.iris.internal.syntax.Ast.ReadingType;
 import dev.gecode.iris.internal.syntax.Ast.RepeatCount;
 import dev.gecode.iris.internal.syntax.Ast.Stmt;
 import dev.gecode.iris.internal.syntax.Ast.Terminators;
+import dev.gecode.iris.internal.syntax.LargeStack;
 import dev.gecode.iris.internal.syntax.Numbers;
 import dev.gecode.iris.internal.syntax.Resolution;
 import dev.gecode.iris.internal.syntax.Utf8;
@@ -162,6 +163,7 @@ public final class Interpreter {
   }
 
   private void run(Stmt statement) {
+    LargeStack.stopIfInterrupted();
     execution.setSpecLine(statement.line());
     switch (statement) {
       case Stmt.Comment s -> input.addComments(s.prefixes());

@@ -231,6 +231,12 @@ and the site check compares them with this file, so change both together.
 The legal nesting of §5.12 needs up to about 900 KiB of stack on a JVM, so
 `Spec.parse`, `Spec.read` and `Spec.catalog` run on a shared pool of threads
 with 4 MiB stacks (`LargeStack`). A legal spec parses and reads whatever stack the caller has.
+The pool has one thread per available processor, as the work never blocks; further
+calls wait for a thread. A caller interrupted before or while it waits stops and throws
+`CancellationException` with its interrupt status set. The abandoned work stops at
+its next check: the lexer and parser check at each token, resolution and the analysis
+of output entries at each statement and expression node, and the reader at each
+statement, skipped token and budget charge.
 
 §5.12 bounds parsing, not the tree. Left operands can chain for tens of
 thousands of nodes, as in `(((1+1)+1)+1)`, and aliases can chain to any length.

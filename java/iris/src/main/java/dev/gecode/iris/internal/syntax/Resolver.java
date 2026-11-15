@@ -141,6 +141,7 @@ public final class Resolver {
   }
 
   private void define(Stmt statement) {
+    LargeStack.stopIfInterrupted();
     switch (statement) {
       case Stmt.Declaration s -> define(s.name());
       case Stmt.ListRead s -> define(s.name());
@@ -273,6 +274,7 @@ public final class Resolver {
 
   /** Resolves the components of {@code statement} before its bodies, in the order of §11.2. */
   private void visit(Stmt statement) {
+    LargeStack.stopIfInterrupted();
     line = statement.line();
     inCheck = statement instanceof Stmt.Check;
     checkRecords.clear();
@@ -417,6 +419,7 @@ public final class Resolver {
   /** Resolves {@code expression}, a whole array if {@code whole}, and returns its records. */
   private @Nullable Records resolve(Expr expression, boolean whole) {
     if (expression instanceof Expr.Name name) {
+      LargeStack.stopIfInterrupted();
       return name(name, whole);
     }
     Records records = null;
@@ -428,6 +431,7 @@ public final class Resolver {
 
   /** Resolves {@code node}, whose left operand, if it has one, has the records {@code left}. */
   private @Nullable Records resolveOver(@Nullable Records left, Expr node) {
+    LargeStack.stopIfInterrupted();
     return switch (node) {
       case Expr.Name e -> name(e, false);
       case Expr.Field e -> field(e, left);
