@@ -154,7 +154,7 @@ impl Interpreter<'_, '_> {
         if n != dimensions[1] {
             return Err(self.error_text(
                 ErrorCode::Layout,
-                &["layout ", name, " needs a square matrix"],
+                &["layout ", &shown_text(name), " needs a square matrix"],
             ));
         }
         // Symmetric column traversals have the same output order as these row traversals.
@@ -164,9 +164,10 @@ impl Interpreter<'_, '_> {
             "UPPER_DIAG_ROW" | "LOWER_DIAG_COL" => (true, true),
             "LOWER_DIAG_ROW" | "UPPER_DIAG_COL" => (false, true),
             _ => {
-                return Err(
-                    self.error_text(ErrorCode::Layout, &["unknown matrix layout '", name, "'"])
-                );
+                return Err(self.error_text(
+                    ErrorCode::Layout,
+                    &["unknown matrix layout '", &shown_text(name), "'"],
+                ));
             }
         };
         let size = self.array_size(dimensions)?;

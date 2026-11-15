@@ -8,7 +8,8 @@ use gecode_iris_sema::{
     DefinitionId, DefinitionKind, ReferenceId, RepeatId, Resolution, SemanticModel,
 };
 use gecode_iris_syntax::{
-    DecodedString, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange, TextSize,
+    DecodedString, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange, TextSize, shown_len,
+    shown_text,
 };
 use std::{collections::HashMap, sync::Arc};
 
@@ -549,7 +550,7 @@ impl<'s, 'i> Interpreter<'s, 'i> {
                 self.types.get(definition).cloned().ok_or_else(|| {
                     self.error_text(
                         ErrorCode::TypeUndefined,
-                        &["the type '", name, "' is not defined yet"],
+                        &["the type '", &shown_text(name), "' is not defined yet"],
                     )
                 })?
             }
@@ -685,12 +686,28 @@ impl<'s, 'i> Interpreter<'s, 'i> {
             ),
             _ => "a value".into(),
         };
-        let mut message = format!("expected {description}, found '");
-        self.input.control.push_text(&mut message, token.bytes)?;
-        message.push('\'');
+        let mut message = format!("expected {description}, found ");
+        self.push_quoted_token(&mut message, token.bytes)?;
         let mut error = self.language_error_at(ErrorCode::ExpectedValue, message, token.start)?;
         error.set_input_end(token.end.offset);
         Ok(error)
+    }
+    /// Appends `token` to `message` in single quotes as a message shows it
+    /// (see [`shown_len`]), so that a message has a bounded length whatever the
+    /// token's.
+    pub(crate) fn push_quoted_token(
+        &self,
+        message: &mut String,
+        token: &[u8],
+    ) -> Result<(), crate::cancellation::Cancelled> {
+        let end = shown_len(token);
+        message.push('\'');
+        self.input.control.push_text(message, &token[..end])?;
+        if end < token.len() {
+            message.push_str("...");
+        }
+        message.push('\'');
+        Ok(())
     }
     pub(crate) fn matches_token(
         &self,
@@ -771,7 +788,7 @@ impl<'s, 'i> Interpreter<'s, 'i> {
                 ExecutionContext::Repeat(index) => self.repeats[*index].context(),
                 ExecutionContext::Section(range) => Some(control.text_message(&[
                     "section \"",
-                    &self.spec.index.patterns[range].source,
+                    &shown_text(&self.spec.index.patterns[range].source),
                     "\"",
                 ])?),
             };
@@ -786,7 +803,7 @@ impl<'s, 'i> Interpreter<'s, 'i> {
             if !context.is_empty() {
                 context.push_str(" > ");
             }
-            control.push_text(&mut context, name.as_bytes())?;
+            control.push_text(&mut context, shown_text(name).as_bytes())?;
         }
         Ok((!context.is_empty()).then_some(context))
     }
@@ -970,30 +987,35 @@ mod cancellation_tests {
         }
     }
     #[test]
-    fn cancellation_inside_repeat_terminator_diagnostic() {
+    fn repeat_terminator_diagnostic_quotes_the_terminator_in_part() {
         let source = format!("repeat until \"{}\" {{x:int}}", "a".repeat(16 * SCAN_CHUNK));
         let spec = Spec::parse(source.as_bytes(), "spec").unwrap();
         let node = spec.parsed.syntax().first_child().unwrap();
         let mut reader = Interpreter::new(&spec, Input::new(b"", "input")).unwrap();
-        // Prepare before observing, so only the EOF diagnostic can reach the gate.
         reader.begin_repeat(&node).unwrap();
-        cancel_at(20, |control| {
-            reader.input.control = control;
-            reader.begin_iteration()
-        });
+        let Err(Failure::Language(error)) = reader.begin_iteration() else {
+            panic!("expected a language error");
+        };
+        assert_eq!(
+            error.message(),
+            format!("expected '{}...' before end of input", "a".repeat(100))
+        );
     }
     #[test]
-    fn cancellation_expect_uses_the_prepared_literal() {
+    fn expect_uses_the_prepared_literal() {
         let mut spec = Spec::parse(b"expect \"a\"", "spec").unwrap();
-        // Give the prepared value distinct content: cancellation in its quote
-        // then proves that execution uses the index rather than decoding again.
-        *spec.index.string_literals.values_mut().next().unwrap() = "a".repeat(16 * SCAN_CHUNK);
+        // Give the prepared value distinct content: its quote then proves that
+        // execution uses the index rather than decoding again.
+        *spec.index.string_literals.values_mut().next().unwrap() = "b".repeat(16 * SCAN_CHUNK);
         let node = spec.parsed.syntax().first_child().unwrap();
         let mut reader = Interpreter::new(&spec, Input::new(b"", "input")).unwrap();
-        cancel_at(20, |control| {
-            reader.input.control = control;
-            reader.execute_expect(&node)
-        });
+        let Err(Failure::Language(error)) = reader.execute_expect(&node) else {
+            panic!("expected a language error");
+        };
+        assert_eq!(
+            error.message(),
+            format!("expected '{}...', found end of input", "b".repeat(100))
+        );
     }
     #[test]
     fn cancellation_inside_section_execution_context() {

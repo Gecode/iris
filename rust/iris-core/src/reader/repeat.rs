@@ -296,7 +296,7 @@ impl Interpreter<'_, '_> {
             ErrorCode::ValueTypeMix => "mixes strings and numbers",
             _ => unreachable!("column construction error"),
         };
-        self.error_text(code, &["'", name, "' ", detail])
+        self.error_text(code, &["'", &shown_text(name), "' ", detail])
     }
     pub(super) fn admit_count(
         &mut self,

@@ -40,7 +40,7 @@ impl Interpreter<'_, '_> {
                     .find(|t| t.kind() == K::String)
                     .map(|t| &self.spec.index.string_literals[&t.text_range()])
                     .filter(|text| !text.is_empty())
-                    .map(|text| self.input.control.copy_text(text))
+                    .map(|text| self.input.control.copy_text(&shown_text(text)))
                     .transpose()?
                     .unwrap_or_else(|| {
                         format!(
@@ -214,7 +214,7 @@ fn failure(
         let text = &evaluator.reader.spec.index.string_literals[&token.text_range()];
         if !text.is_empty() {
             message.push_str(": ");
-            control.push_text(&mut message, text.as_bytes())?;
+            control.push_text(&mut message, shown_text(text).as_bytes())?;
         }
     }
     let mut error = evaluator.reader.language_error_at(
@@ -271,17 +271,8 @@ fn failure_explanation(
             .and_then(|r| evaluator.reader.spec.analysis.model.repeats()[r.0].list_definition)
         {
             explanation.push('\'');
-            control.push_text(
-                &mut explanation,
-                evaluator
-                    .reader
-                    .spec
-                    .analysis
-                    .model
-                    .definition(id)
-                    .name
-                    .as_bytes(),
-            )?;
+            let name = &evaluator.reader.spec.analysis.model.definition(id).name;
+            control.push_text(&mut explanation, shown_text(name).as_bytes())?;
             explanation.push('\'');
         } else {
             let label = array_name(&witness.domain, control)?;
@@ -308,7 +299,10 @@ fn failure_explanation(
                     .list_definition
                     .expect("named");
                 explanation.push('\'');
-                control.push_text(&mut explanation, model.definition(id).name.as_bytes())?;
+                control.push_text(
+                    &mut explanation,
+                    shown_text(&model.definition(id).name).as_bytes(),
+                )?;
                 explanation.push('\'');
                 if level > 0 {
                     explanation.push_str(" in ");
@@ -317,7 +311,7 @@ fn failure_explanation(
         }
         if !named {
             explanation.push('\'');
-            control.push_text(&mut explanation, dependency.label.as_bytes())?;
+            control.push_text(&mut explanation, shown_text(&dependency.label).as_bytes())?;
             explanation.push('\'');
         }
         if position.is_none() {
@@ -340,7 +334,7 @@ fn array_name(
         node = expression(&node);
     }
     if node.kind() == K::Name {
-        return control.text_message(&["'", tokens(&node)[0].text(), "'"]);
+        return control.text_message(&["'", &shown_text(tokens(&node)[0].text()), "'"]);
     }
     if node.kind() == K::Field {
         let mut base = expression(&node);
@@ -352,7 +346,13 @@ fn array_name(
                 .into_iter()
                 .find(|t| t.kind() == K::Ident)
                 .expect("resolved field name");
-            return control.text_message(&["'", tokens(&base)[0].text(), ".", field.text(), "'"]);
+            return control.text_message(&[
+                "'",
+                &shown_text(tokens(&base)[0].text()),
+                ".",
+                &shown_text(field.text()),
+                "'",
+            ]);
         }
     }
     Ok("the array".into())

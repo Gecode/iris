@@ -36,6 +36,7 @@
 
 #include "lexer.hpp"
 
+#include "excerpt.hpp"
 #include "fail.hpp"
 #include "numbers.hpp"
 #include "text.hpp"
@@ -177,12 +178,12 @@ private:
     if (is_float) {
       const std::optional<double> v = parse_float(t.text);
       if (!v)
-        fail(ErrorCode::SpecNumber, "bad number " + t.text);
+        fail(ErrorCode::SpecNumber, "bad number " + shown_text(t.text));
       t.float_value = *v;
     } else {
       const std::optional<std::int64_t> v = parse_int(t.text);
       if (!v)
-        fail(ErrorCode::SpecNumber, "bad number " + t.text);
+        fail(ErrorCode::SpecNumber, "bad number " + shown_text(t.text));
       t.int_value = *v;
     }
   }

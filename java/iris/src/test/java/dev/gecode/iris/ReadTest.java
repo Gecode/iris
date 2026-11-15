@@ -234,6 +234,67 @@ class ReadTest {
   }
 
   @Test
+  void aMessageQuotesAtMostTheFirstHundredBytesOfInput() {
+    String token = "a".repeat(1 << 20);
+    IrisException failure =
+        assertThrows(IrisException.class, () -> Spec.parse("x: int", "spec").read(token, "input"));
+    assertEquals(
+        "input:1:1: expected int, found '" + "a".repeat(100) + "...'", failure.getMessage());
+    assertEquals(
+        "expected int, found '" + "a".repeat(99) + "...'",
+        errorOf("x: int", "a".repeat(99) + "é", Params.of()).message());
+    assertEquals(
+        "expected int, found '" + "a".repeat(100) + "'",
+        errorOf("x: int", "a".repeat(100), Params.of()).message());
+    assertEquals(
+        "unexpected input after the end of the spec: '" + "b".repeat(100) + "...'",
+        errorOf("x: int", "1 " + "b".repeat(200), Params.of()).message());
+  }
+
+  @Test
+  void aMessageQuotesAtMostTheFirstHundredBytesOfALongValueOrSpecToken() {
+    String layout = "q".repeat(1 << 20);
+    IrisError value = errorOf("f: word  w[2][2]: int layout f", layout + " 1 2 3 4", Params.of());
+    assertEquals("unknown matrix layout '" + "q".repeat(100) + "...'", value.message());
+    assertTrue(value.toJson().length() < 2048);
+    IrisError shape =
+        errorOf("f: word  w[2][3]: int layout f", layout + " 1 2 3 4 5 6", Params.of());
+    assertEquals("layout " + "q".repeat(100) + "... needs a square matrix", shape.message());
+    assertTrue(shape.toJson().length() < 2048);
+    String binding = "b".repeat(1 << 20);
+    IrisError comprehension = errorOf("let result = sum(" + binding + " in 1: 0)", "", Params.of());
+    assertEquals(
+        "'sum(" + "b".repeat(100) + "... in ...)' needs an array", comprehension.message());
+    assertTrue(comprehension.toJson().length() < 2048);
+    String type = "t".repeat(1 << 20);
+    IrisError named = errorOf("type " + type + " = int\nx: " + type, "oops", Params.of());
+    assertEquals("expected " + "t".repeat(100) + "... (int), found 'oops'", named.message());
+    assertTrue(named.toJson().length() < 2048);
+    IrisError token =
+        assertThrows(IrisException.class, () -> Spec.parse(layout + "\n", "spec")).error();
+    assertEquals("unknown statement '" + "q".repeat(100) + "...'", token.message());
+    assertTrue(token.toJson().length() < 2048);
+    assertEquals(
+        "check failed: " + "m".repeat(100) + "...",
+        errorOf("check 0 \"" + "m".repeat(1 << 20) + "\"", "", Params.of()).message());
+    assertEquals(
+        "expected a line matching \"" + "p".repeat(100) + "...\", found end of input",
+        errorOf("line \"" + "p".repeat(1 << 20) + "\"", "", Params.of()).message());
+  }
+
+  @Test
+  void columnsCountBytesWhateverTheLine() {
+    assertEquals(
+        new Location("input", 1, 1_000_000),
+        errorOf("x: int", " ".repeat(999_999) + "bad", Params.of()).inputLocation());
+    assertEquals(
+        new Location("input", 1, 3), errorOf("x: int", "\t\tbad", Params.of()).inputLocation());
+    assertEquals(
+        new Location("input", 1, 7),
+        errorOf("a: word x: int", "語é bad", Params.of()).inputLocation());
+  }
+
+  @Test
   void anExceptionPrefersTheInputLocation() {
     Spec spec = Spec.parse("a: int", "spec");
     var failure = assertThrows(IrisException.class, () -> spec.read("x", "input"));

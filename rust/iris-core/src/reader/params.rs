@@ -42,7 +42,7 @@ impl Interpreter<'_, '_> {
                     ErrorCode::ParamType,
                     &[
                         "parameter '",
-                        &name,
+                        &shown_text(&name),
                         "' must be ",
                         if kind == Some("int") {
                             "an integer"
@@ -50,7 +50,7 @@ impl Interpreter<'_, '_> {
                             "a number"
                         },
                         ", not '",
-                        text,
+                        &shown_text(text),
                         "'",
                     ],
                 )
@@ -59,7 +59,7 @@ impl Interpreter<'_, '_> {
             default.ok_or_else(|| {
                 self.error_text(
                     ErrorCode::ParamMissing,
-                    &["parameter '", &name, "' must be given"],
+                    &["parameter '", &shown_text(&name), "' must be given"],
                 )
             })?
         };

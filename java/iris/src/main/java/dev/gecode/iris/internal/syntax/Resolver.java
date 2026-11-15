@@ -30,6 +30,9 @@ import org.jspecify.annotations.Nullable;
  * expressions of the statements (§8.12).
  */
 public final class Resolver {
+  /** The most names of fields that an error message lists. */
+  private static final int LISTED_FIELDS = 6;
+
   private final @Nullable String origin;
 
   /** All definitions, in source order, but never of {@code _}. */
@@ -207,7 +210,9 @@ public final class Resolver {
         throw failureAt(
             ErrorCode.SPEC_NAME_CONFLICT,
             binding.line(),
-            "'" + binding.name() + "' is bound by a comprehension but is also a name in the spec");
+            "'"
+                + Utf8.shown(binding.name())
+                + "' is bound by a comprehension but is also a name in the spec");
       }
     }
   }
@@ -218,7 +223,7 @@ public final class Resolver {
         throw failureAt(
             ErrorCode.SPEC_NAME_CONFLICT,
             type.line(),
-            "'" + type.name() + "' names a type, so it cannot also name a value");
+            "'" + Utf8.shown(type.name()) + "' names a type, so it cannot also name a value");
       }
     }
   }
@@ -232,7 +237,7 @@ public final class Resolver {
         throw failureAt(
             ErrorCode.SPEC_NAME_CONFLICT,
             repeat.line(),
-            "'" + repeat.each() + "' cannot name both the list and each record");
+            "'" + Utf8.shown(repeat.each()) + "' cannot name both the list and each record");
       }
       checkRecordName(repeat.each(), repeat, preceding);
       if (repeat.list() != null) {
@@ -252,13 +257,15 @@ public final class Resolver {
     }
     if (preceding.contains(name)) {
       throw failureAt(
-          ErrorCode.SPEC_NAME_CONFLICT, repeat.line(), "'" + name + "' already names records");
+          ErrorCode.SPEC_NAME_CONFLICT,
+          repeat.line(),
+          "'" + Utf8.shown(name) + "' already names records");
     }
     if (isDefined(name)) {
       throw failureAt(
           ErrorCode.SPEC_NAME_CONFLICT,
           repeat.line(),
-          "'" + name + "' names records, so it cannot also be defined");
+          "'" + Utf8.shown(name) + "' names records, so it cannot also be defined");
     }
   }
 
@@ -364,9 +371,9 @@ public final class Resolver {
         throw failure(
             ErrorCode.SPEC_CHECK_SCOPE,
             "a check can only range over the records of one repeat, but '"
-                + checkRecords.get(Math.min(k, deepest)).label()
+                + Utf8.shown(checkRecords.get(Math.min(k, deepest)).label())
                 + "' and '"
-                + checkRecords.get(Math.max(k, deepest)).label()
+                + Utf8.shown(checkRecords.get(Math.max(k, deepest)).label())
                 + "' are defined in different repeats");
       }
     }
@@ -408,9 +415,9 @@ public final class Resolver {
     throw failure(
         ErrorCode.SPEC_RECORD_VALUE,
         "'"
-            + repeat.list()
+            + Utf8.shown(repeat.list())
             + "' is a list of records, not a value; use size("
-            + repeat.list()
+            + Utf8.shown(repeat.list())
             + "), an index, or a field of a record, as in '"
             + example(repeat, true)
             + "'");
@@ -498,7 +505,8 @@ public final class Resolver {
   private Records listName(String name, NamedRepeat list) {
     if (repeats.contains(list.repeat())) {
       throw failure(
-          ErrorCode.SPEC_RECORD_SCOPE, "'" + name + "' cannot be used inside its own repeat");
+          ErrorCode.SPEC_RECORD_SCOPE,
+          "'" + Utf8.shown(name) + "' cannot be used inside its own repeat");
     }
     if (beyond(list.repeats()).isEmpty()) {
       return new Records(list.repeat(), true);
@@ -508,11 +516,13 @@ public final class Resolver {
     throw failure(
         ErrorCode.SPEC_RECORD_SCOPE,
         "'"
-            + name
+            + Utf8.shown(name)
             + "' is a list in each record of the repeat around it; "
             + (outer == null
-                ? "name each of these records with 'each' and use its field '" + name + "'"
-                : "use '" + outer + "." + name + "'"));
+                ? "name each of these records with 'each' and use its field '"
+                    + Utf8.shown(name)
+                    + "'"
+                : "use '" + Utf8.shown(outer) + "." + Utf8.shown(name) + "'"));
   }
 
   /**
@@ -526,7 +536,7 @@ public final class Resolver {
         throw failure(
             ErrorCode.SPEC_RECORD_SCOPE,
             "'"
-                + name
+                + Utf8.shown(name)
                 + "' is each record of a repeat, so only checks can use it outside that"
                 + " repeat");
       }
@@ -552,7 +562,7 @@ public final class Resolver {
         throw failure(
             ErrorCode.SPEC_CHECK_SCOPE,
             "'"
-                + name
+                + Utf8.shown(name)
                 + "' is defined in several repeats, or inside and outside a repeat, so a check"
                 + " here cannot range over its records");
       }
@@ -578,12 +588,12 @@ public final class Resolver {
       throw failure(
           ErrorCode.SPEC_FIELD,
           "only records have fields such as '."
-              + name
+              + Utf8.shown(name)
               + "'; to name each record of a repeat, write 'repeat n as nodes { each node ... }'"
               + " and use 'node."
-              + name
+              + Utf8.shown(name)
               + "' or 'nodes[0]."
-              + name
+              + Utf8.shown(name)
               + "'");
     }
     Stmt.Repeat repeat = base.repeat();
@@ -591,17 +601,21 @@ public final class Resolver {
       throw failure(
           ErrorCode.SPEC_FIELD,
           "'"
-              + repeat.list()
+              + Utf8.shown(repeat.list())
               + "' is a list of records, so '."
-              + name
+              + Utf8.shown(name)
               + "' needs one of them: use '"
-              + repeat.list()
+              + Utf8.shown(repeat.list())
               + "[i]."
-              + name
+              + Utf8.shown(name)
               + "', or "
               + (repeat.each() == null
                   ? "name each record with 'each' in the repeat and use its field"
-                  : "'" + repeat.each() + "." + name + "' for each record"));
+                  : "'"
+                      + Utf8.shown(repeat.each())
+                      + "."
+                      + Utf8.shown(name)
+                      + "' for each record"));
     }
     NamedRepeat nested = nestedList(repeat, name);
     if (nested != null) {
@@ -621,14 +635,15 @@ public final class Resolver {
       throw failure(
           ErrorCode.SPEC_RECORD_SCOPE,
           "'"
-              + name
+              + Utf8.shown(name)
               + "' is inside a repeat without a list name in the records of '"
               + recordsName(repeat)
               + "'; name that list with 'as' to reach it");
     }
     if (repeats.contains(nested.repeat())) {
       throw failure(
-          ErrorCode.SPEC_RECORD_SCOPE, "'" + name + "' cannot be used inside its own repeat");
+          ErrorCode.SPEC_RECORD_SCOPE,
+          "'" + Utf8.shown(name) + "' cannot be used inside its own repeat");
     }
     return nested;
   }
@@ -649,7 +664,7 @@ public final class Resolver {
           "the records of '"
               + recordsName(repeat)
               + "' have no field '"
-              + name
+              + Utf8.shown(name)
               + "'"
               + (known.isEmpty() ? " (they have none)" : " (they have " + known + ")"));
     }
@@ -657,7 +672,7 @@ public final class Resolver {
       throw failure(
           ErrorCode.SPEC_FIELD,
           "'"
-              + name
+              + Utf8.shown(name)
               + "' is defined inside and outside the repeat of '"
               + recordsName(repeat)
               + "', so it cannot be a field of its records");
@@ -666,7 +681,7 @@ public final class Resolver {
       if (isIncomplete(definition, repeat)) {
         throw failure(
             ErrorCode.SPEC_RECORD_SCOPE,
-            "the field '" + name + "' cannot be used inside the repeat that reads it");
+            "the field '" + Utf8.shown(name) + "' cannot be used inside the repeat that reads it");
       }
     }
   }
@@ -701,7 +716,7 @@ public final class Resolver {
     if (lists.containsKey(binding) || eachNames.containsKey(binding)) {
       throw failure(
           ErrorCode.SPEC_NAME_CONFLICT,
-          "'" + binding + "' is bound by a comprehension but names records");
+          "'" + Utf8.shown(binding) + "' is bound by a comprehension but names records");
     }
     Records domain = resolve(comprehension.domain(), true);
     if (domain != null && !domain.isList()) {
@@ -777,11 +792,16 @@ public final class Resolver {
    * Messages
    */
 
-  private static @Nullable String recordsName(Stmt.Repeat repeat) {
-    return repeat.list() == null ? repeat.each() : repeat.list();
+  /** Returns the name of the records of {@code repeat}, as an error message quotes it. */
+  private static String recordsName(Stmt.Repeat repeat) {
+    String name = repeat.list() == null ? repeat.each() : repeat.list();
+    return Utf8.shown(name);
   }
 
-  /** Returns the names that the records of {@code repeat} have. */
+  /**
+   * Returns the names that the records of {@code repeat} have, as an error message lists them: at
+   * most {@link #LISTED_FIELDS}, each as {@link Utf8#shown} quotes it.
+   */
   private String fields(Stmt.Repeat repeat) {
     Set<String> names = new LinkedHashSet<>();
     for (Definition definition : definitions) {
@@ -796,14 +816,25 @@ public final class Resolver {
         names.add(named.repeat().list());
       }
     }
-    return String.join(", ", names);
+    List<String> shown = new ArrayList<>();
+    for (String name : names) {
+      if (shown.size() == LISTED_FIELDS) {
+        shown.add("...");
+        break;
+      }
+      shown.add(Utf8.shown(name));
+    }
+    return String.join(", ", shown);
   }
 
   /** Returns an example of a field of a record of {@code repeat}, through its list if asked. */
   private String example(Stmt.Repeat repeat, boolean throughList) {
     String fields = fields(repeat);
     int comma = fields.indexOf(',');
-    String record = throughList || repeat.each() == null ? repeat.list() + "[0]" : repeat.each();
+    String record =
+        throughList || repeat.each() == null
+            ? Utf8.shown(repeat.list()) + "[0]"
+            : Utf8.shown(repeat.each());
     if (fields.isEmpty()) {
       return record;
     }

@@ -187,3 +187,25 @@ fn a_block_owns_what_follows_its_statements() {
     assert_eq!(error.message, "missing '}'");
     assert_eq!(error.owner.map(usize::from), Some(2));
 }
+#[test]
+fn rendered_excerpts_place_the_caret_by_cells() {
+    let render = |source: &str| {
+        let error = error(source.as_bytes());
+        gecode_iris_sema::render_error(&error, source.as_bytes())
+    };
+    let text = render("\tlet x=\"語\" @");
+    assert!(
+        text.ends_with(&format!(
+            "1 |         let x=\"語\" @\n  | {}^",
+            " ".repeat(19)
+        )),
+        "{text}"
+    );
+    let source = format!("let x={}@", " ".repeat(999_990));
+    let text = render(&source);
+    assert!(text.len() < 1024, "{} bytes of text", text.len());
+    assert!(
+        text.ends_with(&format!("{}...\n  | {}^", " ".repeat(94), " ".repeat(100))),
+        "{text}"
+    );
+}

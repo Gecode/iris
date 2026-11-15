@@ -297,3 +297,44 @@ fn quoted_named_selection_and_string_parameter_preserve_spaces() {
     assert!(text.contains("label: string \"hello world\""));
     client.shutdown();
 }
+
+/// The message of the one diagnostic for a sample with `input` read by `spec`.
+fn sample_message(input: &[u8], spec: &str) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("input"), input).unwrap();
+    let uri = file_uri(&dir.path().join("reader.iris"));
+    let mut client = Client::new(json!({}));
+    client.open(&uri, 1, &format!("# iris: sample input\n{spec}\n"));
+    let diagnostics = client.diagnostics(&uri, Some(1)).diagnostics;
+    client.shutdown();
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    diagnostics[0].message.clone()
+}
+
+#[test]
+fn sample_carets_count_display_cells() {
+    let message = sample_message(b"\t\tbad", "x:int");
+    assert!(
+        message.contains(&format!("\n{0}bad\n{0}^", " ".repeat(16))),
+        "{message}"
+    );
+    let message = sample_message("語é bad".as_bytes(), "a:word x:int");
+    assert!(message.contains("\n語é bad\n    ^"), "{message}");
+    let mut input = " ".repeat(99_999).into_bytes();
+    input.extend_from_slice(b"bad");
+    let message = sample_message(&input, "x:int");
+    assert!(
+        message.contains(&format!("\n{}...\n{}^", " ".repeat(100), " ".repeat(100))),
+        "{message}"
+    );
+}
+
+#[test]
+fn sample_messages_quote_a_long_value_in_part() {
+    let message = sample_message("a".repeat(1 << 20).as_bytes(), "x:int");
+    assert!(
+        message.contains(&format!("found '{}...'", "a".repeat(100))),
+        "{message}"
+    );
+    assert!(message.len() < 1024, "{} bytes", message.len());
+}

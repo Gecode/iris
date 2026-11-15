@@ -174,14 +174,135 @@ void returns_errors() {
   check(thrown, "missing file");
 }
 
+/// Return the input column of `error`, if it has one
+std::optional<std::size_t> input_column(const iris::Error &error) {
+  const std::optional<iris::Location> &at = error.input_location();
+  return at ? at->column : std::nullopt;
+}
+
+/// Return the excerpt and caret lines of the diagnostic of `error`
+std::string excerpt_lines(const iris::Error &error) {
+  const std::string_view text = error.what();
+  const std::size_t first = text.find('\n') + 1;
+  const std::size_t third = text.find('\n', text.find('\n', first) + 1);
+  return std::string(text.substr(first, third - first));
+}
+
+/// Check the excerpt and caret of long tokens, far columns, tabs and wide
+/// characters with `spec`, which reads one int
+void shows_excerpts_and_carets(const iris::Spec &spec) {
+  // The longest diagnostic these checks accept
+  constexpr std::size_t bound = 1024;
+  const std::string token(std::size_t{1} << 20, 'a');
+  const auto long_token = spec.try_read_text(token, "input.txt");
+  check(!long_token &&
+            (long_token.error().message() ==
+             "expected int, found '" + std::string(100, 'a') + "...'") &&
+            (std::string_view(long_token.error().what()).size() < bound),
+        "long token quoted in part");
+  if (!long_token)
+    check(excerpt_lines(long_token.error()) ==
+              "     1 | " + std::string(100, 'a') + "...\n       | ^",
+          "long token excerpt");
+  const auto cut_token =
+      spec.try_read_text(std::string(99, 'a') + "\xc3\xa9", "input.txt");
+  check(!cut_token && (cut_token.error().message() ==
+                       "expected int, found '" + std::string(99, 'a') + "...'"),
+        "quoted token cut at a character boundary");
+
+  const auto far =
+      spec.try_read_text(std::string(999'999, ' ') + "bad", "input.txt");
+  check(!far && (input_column(far.error()) == 1'000'000) &&
+            (std::string_view(far.error().what()).size() < bound),
+        "far column bounded");
+  if (!far)
+    check(excerpt_lines(far.error()) == "     1 | " + std::string(100, ' ') +
+                                            "...\n       | " +
+                                            std::string(100, ' ') + "^",
+          "far column caret under the cut");
+
+  const auto tabs = spec.try_read_text("\t\tbad", "input.txt");
+  check(!tabs && (input_column(tabs.error()) == 3), "tab column");
+  if (!tabs)
+    check(excerpt_lines(tabs.error()) == "     1 | " + std::string(16, ' ') +
+                                             "bad\n       | " +
+                                             std::string(16, ' ') + "^",
+          "tabs expanded under the caret");
+
+  const iris::Spec word = iris::Spec::parse("a: word x: int", "spec.iris");
+  const auto wide = word.try_read_text("\xe8\xaa\x9e\xc3\xa9 bad", "input.txt");
+  check(!wide && (input_column(wide.error()) == 7), "wide column");
+  if (!wide)
+    check(excerpt_lines(wide.error()) ==
+              "     1 | \xe8\xaa\x9e\xc3\xa9 bad\n       |     ^",
+          "wide characters take two cells");
+  const auto controls = word.try_read_text("a\x01\x7f bad", "input.txt");
+  check(!controls && (input_column(controls.error()) == 5), "control column");
+  if (!controls)
+    check(excerpt_lines(controls.error()) ==
+              "     1 | a\\u{1}\\u{7f} bad\n       | " + std::string(13, ' ') +
+                  "^",
+          "control characters escaped");
+}
+
+/// Check that messages quote long values, spec tokens and check texts in
+/// part, and that their diagnostics and JSON stay short
+void quotes_long_text_in_part() {
+  constexpr std::size_t bound = 2048;
+  const std::string q(std::size_t{1} << 20, 'q');
+  const iris::Spec layout =
+      iris::Spec::parse("f: word  w[2][2]: int layout f", "spec.iris");
+  const auto value = layout.try_read_text(q + " 1 2 3 4", "input.txt");
+  check(!value && (value.error().message() ==
+                   "unknown matrix layout '" + std::string(100, 'q') + "...'"),
+        "long layout value quoted in part");
+  if (!value)
+    check((std::string_view(value.error().what()).size() < bound) &&
+              (iris::driver::encode_error(value.error()).size() < bound),
+          "long layout value diagnostic and JSON bounded");
+  const iris::Spec rectangle =
+      iris::Spec::parse("f: word  w[2][3]: int layout f", "spec.iris");
+  const auto shape = rectangle.try_read_text(q + " 1 2 3 4 5 6", "input.txt");
+  check(!shape &&
+            (shape.error().message() ==
+             "layout " + std::string(100, 'q') + "... needs a square matrix"),
+        "long layout of a rectangular matrix quoted in part");
+  if (!shape)
+    check(iris::driver::encode_error(shape.error()).size() < bound,
+          "long layout of a rectangular matrix JSON bounded");
+  const iris::Spec named =
+      iris::Spec::parse("type " + q + " = int\nx: " + q, "spec.iris");
+  const auto typed = named.try_read_text("oops", "input.txt");
+  check(!typed && (typed.error().message().size() < bound),
+        "long type name quoted in part");
+  if (!typed)
+    check(iris::driver::encode_error(typed.error()).size() < bound,
+          "long type name JSON bounded");
+  const auto token = iris::Spec::try_parse(q + "\n", "spec.iris");
+  check(!token && (token.error().message() ==
+                   "unknown statement '" + std::string(100, 'q') + "...'"),
+        "long spec token quoted in part");
+  if (!token)
+    check((std::string_view(token.error().what()).size() < bound) &&
+              (iris::driver::encode_error(token.error()).size() < bound),
+          "long spec token diagnostic and JSON bounded");
+  const iris::Spec checked =
+      iris::Spec::parse("check 0 \"" + q + "\"", "spec.iris");
+  const auto failed = checked.try_read_text("", "input.txt");
+  check(!failed && (failed.error().message() ==
+                    "check failed: " + std::string(100, 'q') + "..."),
+        "long check text quoted in part");
+}
+
 void shows_diagnostics() {
   const iris::Spec spec = iris::Spec::parse("x: int", "spec.iris");
   const auto failed = spec.try_read_text("\nabc \t\n", "input.txt");
-  check(!failed && (failed.error().excerpt() == "abc"), "excerpt");
+  check(!failed && (failed.error().excerpt() == "abc     "),
+        "excerpt with a tab expanded");
   if (!failed)
     check(std::string_view(failed.error().what()) ==
               "input.txt:2:1: " + failed.error().message() +
-                  "\n     2 | abc"
+                  "\n     2 | abc     "
                   "\n       | ^"
                   "\n  while reading: x"
                   "\n  spec: spec.iris:1",
@@ -190,6 +311,8 @@ void shows_diagnostics() {
   const auto cut = spec.try_read_text(long_line, "input.txt");
   check(!cut && (cut.error().excerpt() == std::string(100, 'y') + "..."),
         "excerpt cut after 100 bytes");
+  shows_excerpts_and_carets(spec);
+  quotes_long_text_in_part();
 
   // An earlier rejection in the instance may explain the error
   const iris::Spec instances = iris::Spec::parse(

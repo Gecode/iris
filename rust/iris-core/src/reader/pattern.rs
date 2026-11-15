@@ -160,13 +160,13 @@ impl<'i> Interpreter<'_, 'i> {
             let message = if find {
                 self.input.control.text_message(&[
                     "no line matching \"",
-                    &pattern.source,
+                    &shown_text(&pattern.source),
                     "\" found",
                 ])?
             } else {
                 self.input.control.text_message(&[
                     "expected a line matching \"",
-                    &pattern.source,
+                    &shown_text(&pattern.source),
                     "\"",
                     if self.input.peek_byte().is_none() {
                         ", found end of input"
@@ -220,11 +220,11 @@ impl<'i> Interpreter<'_, 'i> {
                 Item::Ellipsis => offset = line.bytes.len(),
                 Item::Reference(name) => {
                     let value = self.lookup(name.id).ok_or_else(|| {
-                        match self
-                            .input
-                            .control
-                            .text_message(&["'", name, "' is not defined yet"])
-                        {
+                        match self.input.control.text_message(&[
+                            "'",
+                            &shown_text(name),
+                            "' is not defined yet",
+                        ]) {
                             Ok(message) => {
                                 self.error_at(ErrorCode::NameUndefined, message, line.start)
                             }
@@ -242,7 +242,7 @@ impl<'i> Interpreter<'_, 'i> {
                             ErrorCode::PatternReference,
                             self.input.control.text_message(&[
                                 "'",
-                                name,
+                                &shown_text(name),
                                 "' must be a string or an integer",
                             ])?,
                             line.start,
@@ -385,7 +385,7 @@ impl<'i> Interpreter<'_, 'i> {
                     ErrorCode::ExpectedToken,
                     self.input.control.text_message(&[
                         "expected '",
-                        expected,
+                        &shown_text(expected),
                         "', found end of input",
                     ])?,
                 ));
@@ -395,12 +395,12 @@ impl<'i> Interpreter<'_, 'i> {
                 .control
                 .equal_bytes(token.bytes, expected.as_bytes())?
             {
-                let mut message =
-                    self.input
-                        .control
-                        .text_message(&["expected '", expected, "', found '"])?;
-                self.input.control.push_text(&mut message, token.bytes)?;
-                message.push('\'');
+                let mut message = self.input.control.text_message(&[
+                    "expected '",
+                    &shown_text(expected),
+                    "', found ",
+                ])?;
+                self.push_quoted_token(&mut message, token.bytes)?;
                 let mut error =
                     self.language_error_at(ErrorCode::ExpectedToken, message, token.start)?;
                 error.set_input_end(token.end.offset);

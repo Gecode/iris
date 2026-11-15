@@ -198,8 +198,8 @@ public final class Parser {
   private static String describe(Token token) {
     return switch (token.kind()) {
       case END -> "end of spec";
-      case STRING -> "\"" + token.text() + "\"";
-      case IDENTIFIER, INTEGER, FLOAT, PUNCTUATION -> "'" + token.text() + "'";
+      case STRING -> "\"" + Utf8.shown(token.text()) + "\"";
+      case IDENTIFIER, INTEGER, FLOAT, PUNCTUATION -> "'" + Utf8.shown(token.text()) + "'";
     };
   }
 
@@ -263,7 +263,7 @@ public final class Parser {
       throw failure(
           ErrorCode.SPEC_NAME,
           "'"
-              + name
+              + Utf8.shown(name)
               + "' cannot be defined: names starting with '"
               + Lexer.HOST_PREFIX
               + "' are Gecode constants");
@@ -421,7 +421,9 @@ public final class Parser {
       case "type" -> typeDefinition(line);
       default ->
           throw failureAt(
-              ErrorCode.SPEC_SYNTAX, line, "unknown statement '" + keyword.text() + "'");
+              ErrorCode.SPEC_SYNTAX,
+              line,
+              "unknown statement '" + Utf8.shown(keyword.text()) + "'");
     };
   }
 
@@ -495,10 +497,11 @@ public final class Parser {
   private Stmt typeDefinition(int line) {
     String name = keptName("a type name");
     if (baseKind(name) != null || name.equals("alphabet")) {
-      throw failure(ErrorCode.SPEC_NAME_CONFLICT, "'" + name + "' is a base type");
+      throw failure(ErrorCode.SPEC_NAME_CONFLICT, "'" + Utf8.shown(name) + "' is a base type");
     }
     if (visibleTypes.containsKey(name)) {
-      throw failure(ErrorCode.SPEC_NAME_CONFLICT, "the type '" + name + "' is already defined");
+      throw failure(
+          ErrorCode.SPEC_NAME_CONFLICT, "the type '" + Utf8.shown(name) + "' is already defined");
     }
     expectPunctuation("=");
     var definition = new Stmt.TypeDefinition(definedTypes.size(), line, name, type());
@@ -655,7 +658,7 @@ public final class Parser {
     if (peek().kind() != Token.Kind.END) {
       throw failure(
           ErrorCode.SPEC_PATTERN,
-          "unexpected " + describe(peek()) + " in the capture type '" + text + "'");
+          "unexpected " + describe(peek()) + " in the capture type '" + Utf8.shown(text) + "'");
     }
     tokens = specTokens;
     position = specPosition;
@@ -723,7 +726,8 @@ public final class Parser {
       return lower;
     }
     if (lower instanceof Expr.Name unknown) {
-      throw failure(ErrorCode.SPEC_UNKNOWN_TYPE, "unknown type '" + unknown.name() + "'");
+      throw failure(
+          ErrorCode.SPEC_UNKNOWN_TYPE, "unknown type '" + Utf8.shown(unknown.name()) + "'");
     }
     throw failure(
         ErrorCode.SPEC_SYNTAX,
@@ -876,7 +880,7 @@ public final class Parser {
               ErrorCode.SPEC_CONSTANT,
               name.line(),
               "unknown Gecode constant '"
-                  + name.text()
+                  + Utf8.shown(name.text())
                   + "' (known: gecode.int_max, gecode.int_min)");
     };
   }
@@ -919,7 +923,7 @@ public final class Parser {
     if (enclosingBindings.contains(binding)) {
       throw failure(
           ErrorCode.SPEC_NAME_CONFLICT,
-          "'" + binding + "' is already bound by an enclosing comprehension");
+          "'" + Utf8.shown(binding) + "' is already bound by an enclosing comprehension");
     }
     expectKeyword("in");
     Expr domain = expression(0);
@@ -966,7 +970,9 @@ public final class Parser {
                   "'" + text + "' needs the form " + text + "(x in a: e)");
           default ->
               throw failureAt(
-                  ErrorCode.SPEC_FUNCTION, name.line(), "unknown function '" + text + "'");
+                  ErrorCode.SPEC_FUNCTION,
+                  name.line(),
+                  "unknown function '" + Utf8.shown(text) + "'");
         };
     boolean accepted =
         switch (function) {

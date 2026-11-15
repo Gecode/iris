@@ -3,6 +3,7 @@
 //! Syntax acceptance does not include name resolution or type checking.
 mod checks;
 mod diagnostic;
+mod excerpt;
 mod format;
 mod lexer;
 mod parser;
@@ -13,6 +14,7 @@ use std::{fmt, sync::Arc};
 
 pub use checks::{ParseCheck, ParseCheckKind};
 pub use diagnostic::{Diagnostic, DiagnosticCode, DiagnosticPhase, SourceLocation};
+pub use excerpt::{Excerpt, SHOWN_BYTES, shown_len, shown_text};
 pub use format::{FormatEdit, FormatError, FormatOptions, RangeFormat, format, format_range};
 pub use rowan::{TextRange, TextSize, WalkEvent};
 pub use syntax::{IrisLanguage, SyntaxKind};

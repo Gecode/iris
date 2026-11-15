@@ -166,3 +166,24 @@ package, and builds and runs it again through FetchContent of the archive by
 from `PATH` and the compiler that `CXX` names, works in a temporary directory
 that it removes unless `WORKDIR` is given, and exits non-zero at the first
 failure. The C++ release workflow runs both scripts.
+
+## Generate the wide-character tables
+
+From any directory:
+
+```bash
+python3 -I scripts/east-asian-width.py [--check] [EastAsianWidth.txt]
+```
+
+Error excerpts place their caret by display cells, and a character whose
+East_Asian_Width is W or F takes two. The script writes the ranges of those
+characters from one copy of Unicode's `EastAsianWidth.txt` to both
+`rust/iris-syntax/src/excerpt/wide.rs` and `cpp/src/wide.hpp`, so the Rust
+and C++ implementations count the same cells. It pins Unicode 17.0.0: without
+a path it downloads that version's file, and with or without one it fails
+unless the file has that version's SHA-256. `--check` writes nothing and
+exits non-zero when a committed table differs from what the script would
+write. Moving to a new Unicode version means changing `UNICODE_VERSION` and
+`SOURCE_SHA256` in the script and running it. The test
+`repository_wide_tables` of gecode-iris-syntax checks that the two committed
+tables hold the same ranges and name the same version.

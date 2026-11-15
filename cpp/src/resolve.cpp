@@ -35,6 +35,7 @@
 // 599f977b7855dba2a1a5f67db1892722372067d3.
 
 #include "ast.hpp"
+#include "excerpt.hpp"
 #include "fail.hpp"
 
 #include <algorithm>
@@ -210,10 +211,11 @@ private:
     for (std::size_t j = 0; j < i; j++)
       if ((lists_[j].repeat->list == n) || (lists_[j].repeat->each == n))
         fail_at(ErrorCode::SpecNameConflict, origin_, r->line,
-                "'" + n + "' already names records");
+                "'" + shown_text(n) + "' already names records");
     if (std::ranges::contains(definitions_, n, &Definition::name))
       fail_at(ErrorCode::SpecNameConflict, origin_, r->line,
-              "'" + n + "' names records, so it cannot also be defined");
+              "'" + shown_text(n) +
+                  "' names records, so it cannot also be defined");
   }
   /// Check that the names of the records of repeats are not used otherwise
   void check_lists() const {
@@ -222,7 +224,8 @@ private:
       check_name(r->list, i);
       if (r->each == r->list)
         fail_at(ErrorCode::SpecNameConflict, origin_, r->line,
-                "'" + r->each + "' cannot name both the list and each record");
+                "'" + shown_text(r->each) +
+                    "' cannot name both the list and each record");
       check_name(r->each, i);
     }
   }
@@ -240,9 +243,9 @@ private:
     });
     return (l == lists_.end()) ? nullptr : &*l;
   }
-  /// Return the name of the records of repeat `r`, for messages
-  static const String &records_name(const Stmt *r) {
-    return r->list.empty() ? r->each : r->list;
+  /// Return the name of the records of repeat `r` as a message shows it
+  static String records_name(const Stmt *r) {
+    return shown_text(r->list.empty() ? r->each : r->list);
   }
   /// Test whether `n` is bound by a comprehension
   [[nodiscard]] bool is_bound(const String &n) const {
@@ -257,28 +260,37 @@ private:
       return nullptr;
     if (m->repeats.back() != r)
       fail(ErrorCode::SpecRecordScope,
-           "'" + n +
+           "'" + shown_text(n) +
                "' is inside a repeat without a list name in the records of '" +
                records_name(r) + "'; name that list with 'as' to reach it");
     if (std::ranges::contains(repeats_, m->repeat))
       fail(ErrorCode::SpecRecordScope,
-           "'" + n + "' cannot be used inside its own repeat");
+           "'" + shown_text(n) + "' cannot be used inside its own repeat");
     return m;
   }
-  /// Return the names that the records of repeat `r` have, for messages
+  /// Return the names that the records of repeat `r` have, as a message
+  /// lists them: the first listed_fields of them, each as a message shows
+  /// it, followed by `, ...` when there are more
   [[nodiscard]] String fields(const Stmt *r) const {
-    Seq<String> f;
+    static constexpr std::size_t listed_fields = 6;
+    // Collecting one more than are listed tells whether there are more
+    Seq<std::string_view> f;
+    const auto add = [&](std::string_view name) {
+      if ((f.size() <= listed_fields) && !std::ranges::contains(f, name))
+        f.push_back(name);
+    };
     for (const Definition &d : definitions_)
       if (std::ranges::contains(d.repeats, r))
-        f.push_back(d.name);
+        add(d.name);
     for (const NamedRepeat &l : lists_)
       if (!l.repeats.empty() && (l.repeats.back() == r) &&
           !l.repeat->list.empty())
-        f.push_back(l.repeat->list);
+        add(l.repeat->list);
     String s;
-    for (auto i = f.begin(); i != f.end(); ++i)
-      if (std::find(f.begin(), i, *i) == i)
-        s += (s.empty() ? "" : ", ") + *i;
+    for (std::size_t i = 0; i < std::min(f.size(), listed_fields); ++i)
+      s += (s.empty() ? "" : ", ") + shown_text(f[i]);
+    if (f.size() > listed_fields)
+      s += ", ...";
     return s;
   }
   /// Return an example of a field of a record of repeat `r`, through its
@@ -286,7 +298,8 @@ private:
   [[nodiscard]] String example(const Stmt *r, bool list) const {
     const String f = fields(r);
     const std::size_t c = f.find(',');
-    const String x = (list || r->each.empty()) ? r->list + "[0]" : r->each;
+    const String x = (list || r->each.empty()) ? shown_text(r->list) + "[0]"
+                                               : shown_text(r->each);
     return f.empty() ? x : x + "." + ((c == String::npos) ? f : f.substr(0, c));
   }
   /// Test whether definition `d` of a field of the records of repeat `r` is
@@ -308,19 +321,20 @@ private:
     if (!inside) {
       const String known = fields(r);
       fail(ErrorCode::SpecField,
-           "the records of '" + records_name(r) + "' have no field '" + f +
-               "'" +
+           "the records of '" + records_name(r) + "' have no field '" +
+               shown_text(f) + "'" +
                (known.empty() ? String(" (they have none)")
                               : " (they have " + known + ")"));
     }
     if (outside)
       fail(ErrorCode::SpecField,
-           "'" + f + "' is defined inside and outside the repeat of '" +
+           "'" + shown_text(f) +
+               "' is defined inside and outside the repeat of '" +
                records_name(r) + "', so it cannot be a field of its records");
     for (const Definition &d : definitions_)
       if ((d.name == f) && incomplete(d, r))
         fail(ErrorCode::SpecRecordScope,
-             "the field '" + f +
+             "the field '" + shown_text(f) +
                  "' cannot be used inside the repeat that reads it");
   }
   /// Check that `e` is not a record or a list of records
@@ -334,9 +348,11 @@ private:
                "' is not a value; use one of its fields, as in '" +
                example(r, false) + "'");
     fail(ErrorCode::SpecRecordValue,
-         "'" + r->list + "' is a list of records, not a value; use size(" +
-             r->list + "), an index, or a field of a record, as in '" +
-             example(r, true) + "'");
+         "'" + shown_text(r->list) +
+             "' is a list of records, not a value; use size(" +
+             shown_text(r->list) +
+             "), an index, or a field of a record, as in '" + example(r, true) +
+             "'");
   }
 
   /// Resolve the expressions of the statements in `b`
@@ -403,8 +419,8 @@ private:
       if (!is_prefix(s.records[i].repeats, s.records[deepest].repeats))
         fail(ErrorCode::SpecCheckScope,
              "a check can only range over the records of one repeat, but '" +
-                 s.records[std::min(i, deepest)].label + "' and '" +
-                 s.records[std::max(i, deepest)].label +
+                 shown_text(s.records[std::min(i, deepest)].label) + "' and '" +
+                 shown_text(s.records[std::max(i, deepest)].label) +
                  "' are defined in different repeats");
   }
 
@@ -463,17 +479,18 @@ private:
     e.record_list = true;
     if (std::ranges::contains(repeats_, l.repeat))
       fail(ErrorCode::SpecRecordScope,
-           "'" + e.s + "' cannot be used inside its own repeat");
+           "'" + shown_text(e.s) + "' cannot be used inside its own repeat");
     if (beyond(l.repeats).empty())
       return;
     // One list for each record of the repeat around it
     const String &outer = l.repeats.back()->each;
+    const String name = shown_text(e.s);
     fail(ErrorCode::SpecRecordScope,
-         "'" + e.s + "' is a list in each record of the repeat around it; " +
+         "'" + name + "' is a list in each record of the repeat around it; " +
              (outer.empty() ? "name each of these records with 'each' and use "
                               "its field '" +
-                                  e.s + "'"
-                            : "use '" + outer + "." + e.s + "'"));
+                                  name + "'"
+                            : "use '" + shown_text(outer) + "." + name + "'"));
   }
   /**
    * Resolve name `e` of each record of `l`
@@ -487,7 +504,7 @@ private:
       return;
     if (!lifting())
       fail(ErrorCode::SpecRecordScope,
-           "'" + e.s +
+           "'" + shown_text(e.s) +
                "' is each record of a repeat, so only checks can use it "
                "outside that repeat");
     Repeats o = beyond(l.repeats);
@@ -500,20 +517,23 @@ private:
     resolve(base, false);
     const Stmt *r = base.records;
     const String &f = e.s;
+    const String field = shown_text(f);
     if (r == nullptr)
       fail(ErrorCode::SpecField,
-           "only records have fields such as '." + f +
+           "only records have fields such as '." + field +
                "'; to name each record of a repeat, write 'repeat n as nodes "
                "{ each node ... }' and use 'node." +
-               f + "' or 'nodes[0]." + f + "'");
+               field + "' or 'nodes[0]." + field + "'");
     if (base.record_list)
       fail(ErrorCode::SpecField,
-           "'" + r->list + "' is a list of records, so '." + f +
-               "' needs one of them: use '" + r->list + "[i]." + f + "', or " +
+           "'" + shown_text(r->list) + "' is a list of records, so '." + field +
+               "' needs one of them: use '" + shown_text(r->list) + "[i]." +
+               field + "', or " +
                (r->each.empty()
                     ? "name each record with 'each' in the repeat and use its "
                       "field"
-                    : "'" + r->each + "." + f + "' for each record"));
+                    : "'" + shown_text(r->each) + "." + field +
+                          "' for each record"));
     if (const NamedRepeat *m = nested_list(r, f)) {
       e.records = m->repeat;
       e.record_list = true;
@@ -576,7 +596,8 @@ private:
   void comprehension(Expr &e) {
     if (names_records(e.var))
       fail(ErrorCode::SpecNameConflict,
-           "'" + e.var + "' is bound by a comprehension but names records");
+           "'" + shown_text(e.var) +
+               "' is bound by a comprehension but names records");
     Expr &a = *e.args[0];
     resolve(a, true);
     if ((a.records != nullptr) && !a.record_list)
@@ -616,7 +637,7 @@ private:
       Repeats o = beyond(d.repeats);
       if (found && (o != outside))
         fail(ErrorCode::SpecCheckScope,
-             "'" + n +
+             "'" + shown_text(n) +
                  "' is defined in several repeats, or inside and outside a "
                  "repeat, so a check here cannot range over its records");
       outside = std::move(o);

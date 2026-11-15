@@ -130,7 +130,7 @@ impl<'a> Evaluator<'a, '_, '_> {
     pub(crate) fn undefined(&self, name: &str) -> Failure {
         self.reader.error_text(
             ErrorCode::NameUndefined,
-            &["'", name, "' is not defined yet"],
+            &["'", &shown_text(name), "' is not defined yet"],
         )
     }
     pub(crate) fn field(
@@ -151,7 +151,7 @@ impl<'a> Evaluator<'a, '_, '_> {
         let mut view = self.record_field(root, record)?.ok_or_else(|| {
             self.reader.error_text(
                 ErrorCode::FieldUndefined,
-                &["'", &name, "' is not defined in this record"],
+                &["'", &shown_text(&name), "' is not defined in this record"],
             )
         })?;
         if view.level > 0 {

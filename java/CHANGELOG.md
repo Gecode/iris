@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- An error message quotes at most the first 100 bytes of each input token or
+  value, reader-spec token, name, pattern, literal and check text it names,
+  followed by `...` when cut, and lists at most six record fields or repeat
+  terminators, as the Rust and C++ implementations do, so its text, and the
+  catalog's summary of a rejection, has a bounded length whatever the input's
+  or reader spec's.
 - Run deep work on at most one large-stack thread per available processor
   instead of one per concurrent call; further calls wait for a thread. A caller
   of `Spec.parse`, `read`, `catalog` or `reader` that is interrupted before or

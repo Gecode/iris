@@ -337,7 +337,7 @@ impl Interpreter<'_, '_> {
         }
         Err(self.error_text(
             ErrorCode::NameUndefined,
-            &["'", name, "' is not defined yet"],
+            &["'", &shown_text(name), "' is not defined yet"],
         ))
     }
     pub(super) fn eval_range_bound(

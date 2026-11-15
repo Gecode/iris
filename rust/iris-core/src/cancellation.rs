@@ -1,5 +1,6 @@
 //! Optional cooperative host cancellation, independent of language work budgets.
 use crate::HostError;
+use gecode_iris_syntax::shown_text;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -22,6 +23,8 @@ pub struct ReadOptions {
 
 pub(crate) const SCAN_CHUNK: usize = 64 * 1024;
 pub(crate) const VALUE_CHUNK: usize = 1024;
+/// The most alternatives that a message lists.
+const LISTED_ALTERNATIVES: usize = 6;
 
 // Internal loops can fail only by cancellation. Keep that boundary small;
 // convert to the public host error once it leaves the interpreter.
@@ -167,15 +170,21 @@ impl Control {
         }
         Ok(message)
     }
+    /// Returns the first [`LISTED_ALTERNATIVES`] of `alternatives` in single
+    /// quotes, each as a message shows it, separated by `or` and followed by
+    /// `or ...` when there are more.
     pub fn quoted_alternatives(&self, alternatives: &[String]) -> Result<String, Cancelled> {
         let mut message = String::new();
-        for (index, alternative) in alternatives.iter().enumerate() {
+        for (index, alternative) in alternatives.iter().take(LISTED_ALTERNATIVES).enumerate() {
             if index > 0 {
                 message.push_str(" or ");
             }
             message.push('\'');
-            self.push_text(&mut message, alternative.as_bytes())?;
+            self.push_text(&mut message, shown_text(alternative).as_bytes())?;
             message.push('\'');
+        }
+        if alternatives.len() > LISTED_ALTERNATIVES {
+            message.push_str(" or ...");
         }
         Ok(message)
     }
@@ -487,35 +496,46 @@ pub(crate) mod tests {
         calls.get()
     }
     #[test]
-    fn cancellation_while_quoting_spec_diagnostics() {
+    fn spec_diagnostics_quote_long_literals_in_part() {
         let long = "a".repeat(16 * SCAN_CHUNK);
-        for (template, bytes) in [
-            ("expect \"TEXT\"", b"".as_slice()),
-            ("expect \"TEXT\"", b"x".as_slice()),
-            ("check 0 \"TEXT\"", b"".as_slice()),
-            ("sections {\"TEXT\" {}}", b"x\n".as_slice()),
-            ("line \"TEXT\"", b"x\n".as_slice()),
-            ("find \"TEXT\"", b"x\n".as_slice()),
-            ("repeat until \"TEXT\" {x:int}", b"".as_slice()),
+        // The last field counts the copies a read makes of the literal to
+        // match against, each of which charges a checkpoint per chunk
+        for (template, bytes, copies) in [
+            ("expect \"TEXT\"", b"".as_slice(), 0),
+            ("expect \"TEXT\"", b"x".as_slice(), 0),
+            ("check 0 \"TEXT\"", b"".as_slice(), 0),
+            ("sections {\"TEXT\" {}}", b"x\n".as_slice(), 0),
+            ("line \"TEXT\"", b"x\n".as_slice(), 0),
+            ("find \"TEXT\"", b"x\n".as_slice(), 0),
+            ("repeat until \"TEXT\" {x:int}", b"".as_slice(), 1),
         ] {
             let short = template.replace("TEXT", "a");
             let source = template.replace("TEXT", &long);
-            let early = execution_checkpoints(&short, bytes) + 3;
-            let late = if template.starts_with("check") {
-                early + 2 * (long.len() / SCAN_CHUNK - 1)
-            } else {
-                execution_checkpoints(&source, bytes) - 3
+            // Quoting takes no work in proportion to the literal's length,
+            // which spans 16 scanning chunks
+            let (long_work, short_work) = (
+                execution_checkpoints(&source, bytes),
+                execution_checkpoints(&short, bytes),
+            );
+            let allowed = short_work + 2 + copies * 16;
+            assert!(long_work <= allowed, "{template}: {long_work} > {allowed}");
+            let spec = Spec::parse(source.as_bytes(), "spec").unwrap();
+            let Err(Failure::Language(error)) = spec.read(bytes, "input", &Params::new()) else {
+                panic!("{template}: expected a language error");
             };
-            // Early checkpoints lie inside quoting, and the late check covers
-            // the second copy retained as a check's rejection summary.
-            for checkpoint in [early, late] {
-                let spec = Spec::parse(source.as_bytes(), "spec").unwrap();
-                let mut reader = Interpreter::new(&spec, Input::new(bytes, "input")).unwrap();
-                cancel_at(checkpoint, |control| {
-                    reader.input.control = control;
-                    reader.read()
-                });
-            }
+            assert!(
+                error.message().contains(&format!("{}...", "a".repeat(100))),
+                "{template}: {}",
+                error.message()
+            );
+            assert!(error.to_string().len() < 2048, "{template}");
+            // Cancellation still stops the read at its last checkpoint
+            let last = execution_checkpoints(&source, bytes) - 1;
+            let mut reader = Interpreter::new(&spec, Input::new(bytes, "input")).unwrap();
+            cancel_at(last, |control| {
+                reader.input.control = control;
+                reader.read()
+            });
         }
     }
     #[test]

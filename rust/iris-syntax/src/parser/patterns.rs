@@ -1,5 +1,6 @@
 use super::{C, Check, K, PResult, Parser, Stream};
 use crate::lexer::{decode_string, is_name, lex};
+use crate::shown_text;
 use std::ops::Range;
 
 struct PatternItem {
@@ -162,7 +163,11 @@ impl Parser<'_> {
                 } else {
                     self.fail(
                         C::Pattern,
-                        format!("unexpected {} in the capture type '{text}'", self.found()),
+                        format!(
+                            "unexpected {} in the capture type '{}'",
+                            self.found(),
+                            shown_text(text)
+                        ),
                     )
                 }
             })
@@ -190,7 +195,10 @@ fn scan_pattern(text: &str) -> Result<Vec<PatternItem>, String> {
                 .bytes()
                 .all(|byte| matches!(byte, b' ' | b'\t'))
             {
-                return Err(format!("'...' must end the pattern \"{text}\""));
+                return Err(format!(
+                    "'...' must end the pattern \"{}\"",
+                    shown_text(text)
+                ));
             }
             offset = text.len();
             PatternItemKind::Ellipsis
@@ -202,13 +210,16 @@ fn scan_pattern(text: &str) -> Result<Vec<PatternItem>, String> {
             PatternItemKind::Blank
         } else if text.as_bytes()[offset] == b'{' {
             let end = offset
-                + text[offset..]
-                    .find('}')
-                    .ok_or_else(|| format!("unterminated capture in pattern \"{text}\""))?;
+                + text[offset..].find('}').ok_or_else(|| {
+                    format!("unterminated capture in pattern \"{}\"", shown_text(text))
+                })?;
             let inside = &text[offset + 1..end];
             let kind = if let Some(name) = inside.strip_prefix('$') {
                 if !is_name(name) {
-                    return Err(format!("missing or bad name in pattern \"{text}\""));
+                    return Err(format!(
+                        "missing or bad name in pattern \"{}\"",
+                        shown_text(text)
+                    ));
                 }
                 PatternItemKind::CurrentValue {
                     name: offset + 2..end,
@@ -218,8 +229,9 @@ fn scan_pattern(text: &str) -> Result<Vec<PatternItem>, String> {
                 let name = offset + 1..name_end;
                 if !name.is_empty() && !is_name(&text[name.clone()]) {
                     return Err(format!(
-                        "capture name '{}' in pattern \"{text}\" is not a name",
-                        &text[name.clone()]
+                        "capture name '{}' in pattern \"{}\" is not a name",
+                        shown_text(&text[name.clone()]),
+                        shown_text(text)
                     ));
                 }
                 let capture_type = (name_end < end).then_some(name_end + 1..end);

@@ -31,6 +31,15 @@ set_target_properties(iris-dzn-names-test PROPERTIES CXX_EXTENSIONS OFF)
 iris_set_warnings(iris-dzn-names-test)
 add_test(NAME dzn-names COMMAND iris-dzn-names-test)
 
+# The excerpt and quoting policy, at offsets that no read reports, through
+# the library's internal header.
+add_executable(iris-excerpt-test excerpt_test.cpp)
+target_include_directories(iris-excerpt-test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(iris-excerpt-test PRIVATE iris::iris)
+set_target_properties(iris-excerpt-test PROPERTIES CXX_EXTENSIONS OFF)
+iris_set_warnings(iris-excerpt-test)
+add_test(NAME excerpt COMMAND iris-excerpt-test)
+
 # The allocation test replaces the global operator new, so it links the
 # library alone.
 add_executable(iris-memory-test memory_test.cpp)
@@ -104,7 +113,8 @@ set(iris_compile_failures
   "pattern_unpaired_brace|pattern_has_an_unpaired_brace"
   "pattern_rest_of_line|pattern_spells_rest_of_line_as_text"
   "pow_using_directive|is ambiguous|C2872"
-  "bind_using_directive|is ambiguous|C2872")
+  "bind_using_directive|is ambiguous|C2872"
+  "error_details_positional|no viable conversion|could not convert|cannot convert|no matching|C2440|C2664")
 foreach(entry IN LISTS iris_compile_failures)
   string(FIND "${entry}" "|" bar)
   string(SUBSTRING "${entry}" 0 ${bar} case)

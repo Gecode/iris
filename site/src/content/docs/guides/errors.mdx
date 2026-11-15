@@ -37,9 +37,16 @@ Read the diagnostic in three parts:
 - `spec:` gives the reader-spec path and active statement's line. An active
   `while reading:` context, when present, identifies repeats, sections or fields.
 
-Columns count UTF-8 bytes. Control characters are escaped and long excerpts
-are cut. A caret marks a position; it does not always cover the whole
-bad token. Record numbers in diagnostic messages start at 1.
+Columns count UTF-8 bytes. The excerpt shows at most the first 100 bytes of
+the line and ends with `...` when it cuts the line. Tabs become spaces up to
+the next stop, every 8 cells, and other control characters are escaped. The
+caret sits under the character at the column, counting an East Asian wide
+character (East_Asian_Width W or F in Unicode 17.0.0) as two cells, or under
+the `...` when the column lies past the cut. It marks a position; it does not
+always cover the whole bad token. A message quotes at most the first 100
+bytes of each input token or value, and of each name, pattern or literal from
+the reader spec, followed by `...` when cut.
+Record numbers in diagnostic messages start at 1.
 
 ## Find the stable error code
 

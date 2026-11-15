@@ -294,3 +294,26 @@ fn lifecycle_errors_are_protocol_errors() {
             .contains("without shutdown")
     );
 }
+
+#[test]
+fn messages_quote_a_long_spec_token_in_part() {
+    let mut client = client();
+    let token = "q".repeat(1 << 20);
+    let shown = format!("{}...", "q".repeat(100));
+    for (index, (source, message)) in [
+        (format!("{token}\n"), format!("unknown statement '{shown}'")),
+        (
+            format!("\"{token}\"\n"),
+            format!("expected a statement, found \"{shown}\""),
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let uri = format!("untitled:long-token-{index}").parse().unwrap();
+        client.open(&uri, 1, &source);
+        let error = only_error(&client.diagnostics(&uri, Some(1)), "E-SPEC-SYNTAX");
+        assert_eq!(error.message, message);
+    }
+    client.shutdown();
+}

@@ -106,7 +106,8 @@ are cached only while the value frames remain unchanged. Accessor misuse returns
 `Failure` distinguishes language `Error`, host acquisition/resource failures,
 and reached features awaiting later tasks. `Error` preserves registered
 codes, input/spec locations and raw spans, context, and nullable record paths.
-Its display renders runtime excerpts and byte-position carets; `to_json`
+Its display renders runtime excerpts and carets as `gecode_iris_syntax::Excerpt`
+describes them; `to_json`
 renders the canonical error envelope. Data JSON uses shortest round-tripping
 float digits with the Specification's notation choice and signed-zero rule.
 

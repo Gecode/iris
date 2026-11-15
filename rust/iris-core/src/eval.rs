@@ -5,7 +5,7 @@ use crate::{
     value::LeafStorage,
 };
 use gecode_iris_sema::{DefinitionId, RepeatId};
-use gecode_iris_syntax::{SyntaxKind as K, SyntaxNode};
+use gecode_iris_syntax::{SyntaxKind as K, SyntaxNode, shown_text};
 use std::{
     cmp::Ordering,
     collections::{HashMap, HashSet},

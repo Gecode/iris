@@ -1,6 +1,6 @@
 use crate::{Error, ErrorCode as E, model::*, syntax::*};
 use gecode_iris_syntax::{
-    Parse, ParseCheck, ParseCheckKind as C, SyntaxKind as K, SyntaxNode, TextSize,
+    Parse, ParseCheck, ParseCheckKind as C, SyntaxKind as K, SyntaxNode, TextSize, shown_text,
 };
 use std::collections::HashMap;
 
@@ -73,7 +73,7 @@ impl StatementChecks<'_> {
             return Err(error(
                 event,
                 E::NameConflict,
-                format!("'{}' is a base type", definition.name),
+                format!("'{}' is a base type", shown_text(&definition.name)),
             ));
         }
         if visible_type(
@@ -87,7 +87,10 @@ impl StatementChecks<'_> {
             return Err(error(
                 event,
                 E::NameConflict,
-                format!("the type '{}' is already defined", definition.name),
+                format!(
+                    "the type '{}' is already defined",
+                    shown_text(&definition.name)
+                ),
             ));
         }
 
@@ -134,7 +137,7 @@ impl StatementChecks<'_> {
                     return Err(error(
                         event,
                         E::UnknownType,
-                        format!("unknown type '{}'", token.text()),
+                        format!("unknown type '{}'", shown_text(token.text())),
                     ));
                 };
                 let kind = self.type_kinds[&id];
@@ -284,7 +287,7 @@ impl StatementChecks<'_> {
                     E::NameConflict,
                     format!(
                         "'{}' is already bound by an enclosing comprehension",
-                        binding.name
+                        shown_text(&binding.name)
                     ),
                 ));
             }
@@ -315,7 +318,7 @@ impl StatementChecks<'_> {
                     E::NameConflict,
                     format!(
                         "'{}' is bound by a comprehension but is also a name in the spec",
-                        definition.name
+                        shown_text(&definition.name)
                     ),
                 );
                 diagnostic.location.line = line_of(self.parsed, definition.name_range.start());
@@ -332,7 +335,7 @@ impl StatementChecks<'_> {
                     E::NameConflict,
                     format!(
                         "'{}' names a type, so it cannot also name a value",
-                        definition.name
+                        shown_text(&definition.name)
                     ),
                 ));
             }

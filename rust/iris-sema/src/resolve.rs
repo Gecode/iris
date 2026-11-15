@@ -1,6 +1,9 @@
 //! Structural resolution in Specification §11.2 operand order.
 use crate::{Error, ErrorCode as E, check::at_node, model::*, syntax::*};
-use gecode_iris_syntax::{Parse, SyntaxKind as K, SyntaxNode, TextSize};
+use gecode_iris_syntax::{Parse, SyntaxKind as K, SyntaxNode, TextSize, shown_text};
+
+/// The most fields that a message lists.
+const LISTED_FIELDS: usize = 6;
 type Result<T = ()> = std::result::Result<T, Error>;
 
 pub(crate) fn resolve(parsed: &Parse, model: &mut SemanticModel, index: &SyntaxIndex) -> Result {
@@ -28,6 +31,7 @@ fn precheck(parsed: &Parse, model: &SemanticModel, index: &SyntaxIndex) -> Resul
                 continue;
             };
             let name = &model.definition(id).name;
+            let shown_name = shown_text(name);
             if position == 1
                 && repeat
                     .list_definition
@@ -37,7 +41,7 @@ fn precheck(parsed: &Parse, model: &SemanticModel, index: &SyntaxIndex) -> Resul
                     parsed,
                     &repeat.node,
                     E::NameConflict,
-                    format!("'{name}' cannot name both the list and each record"),
+                    format!("'{shown_name}' cannot name both the list and each record"),
                 ));
             }
             if preceding.contains(name) {
@@ -45,7 +49,7 @@ fn precheck(parsed: &Parse, model: &SemanticModel, index: &SyntaxIndex) -> Resul
                     parsed,
                     &repeat.node,
                     E::NameConflict,
-                    format!("'{name}' already names records"),
+                    format!("'{shown_name}' already names records"),
                 ));
             }
             if !index.ordinary_definitions(name).is_empty() {
@@ -53,7 +57,7 @@ fn precheck(parsed: &Parse, model: &SemanticModel, index: &SyntaxIndex) -> Resul
                     parsed,
                     &repeat.node,
                     E::NameConflict,
-                    format!("'{name}' names records, so it cannot also be defined"),
+                    format!("'{shown_name}' names records, so it cannot also be defined"),
                 ));
             }
         }
@@ -209,7 +213,7 @@ impl Resolver<'_> {
                 .repeats
                 .starts_with(&self.dependencies[i].repeats)
             {
-                return self.fail(E::CheckScope, format!("a check can only range over the records of one repeat, but '{}' and '{}' are defined in different repeats", self.dependencies[i.min(deepest)].label, self.dependencies[i.max(deepest)].label));
+                return self.fail(E::CheckScope, format!("a check can only range over the records of one repeat, but '{}' and '{}' are defined in different repeats", shown_text(&self.dependencies[i.min(deepest)].label), shown_text(&self.dependencies[i.max(deepest)].label)));
             }
         }
         self.model.checks.push(CheckInfo {
@@ -361,6 +365,7 @@ impl Resolver<'_> {
     fn resolve_name(&mut self, node: &SyntaxNode, whole: bool) -> Result<Denotation> {
         let token = first_ident(node).expect("name");
         let name = token.text();
+        let shown_name = shown_text(name);
         let mut projection = vec![];
         let (denotation, resolution) = if let Some((id, denotation)) = self
             .bound
@@ -381,7 +386,7 @@ impl Resolver<'_> {
                 if active {
                     return self.fail(
                         E::RecordScope,
-                        format!("'{name}' cannot be used inside its own repeat"),
+                        format!("'{shown_name}' cannot be used inside its own repeat"),
                     );
                 }
                 if !self
@@ -391,15 +396,17 @@ impl Resolver<'_> {
                     let parent = repeat.parent.expect("nested list");
                     let outer = self.each_name(parent);
                     let suggestion = if outer.is_empty() {
-                        format!("name each of these records with 'each' and use its field '{name}'")
+                        format!(
+                            "name each of these records with 'each' and use its field '{shown_name}'"
+                        )
                     } else {
-                        format!("use '{outer}.{name}'")
+                        format!("use '{outer}.{shown_name}'")
                     };
-                    return self.fail(E::RecordScope, format!("'{name}' is a list in each record of the repeat around it; {suggestion}"));
+                    return self.fail(E::RecordScope, format!("'{shown_name}' is a list in each record of the repeat around it; {suggestion}"));
                 }
             } else if !active {
                 if self.statement.kind() != K::Check {
-                    return self.fail(E::RecordScope, format!("'{name}' is each record of a repeat, so only checks can use it outside that repeat"));
+                    return self.fail(E::RecordScope, format!("'{shown_name}' is each record of a repeat, so only checks can use it outside that repeat"));
                 }
                 self.lift(name, self.beyond(&repeat.chain));
             }
@@ -420,7 +427,7 @@ impl Resolver<'_> {
                     .collect();
                 if let Some(first) = chains.first() {
                     if chains.iter().any(|c| c != first) {
-                        return self.fail(E::CheckScope, format!("'{name}' is defined in several repeats, or inside and outside a repeat, so a check here cannot range over its records"));
+                        return self.fail(E::CheckScope, format!("'{shown_name}' is defined in several repeats, or inside and outside a repeat, so a check here cannot range over its records"));
                     }
                     projection = first.clone();
                     self.lift(name, projection.clone());
@@ -443,15 +450,21 @@ impl Resolver<'_> {
         });
         Ok(denotation)
     }
+    /// The list name of the records of `r` as a message shows it, or nothing.
     fn list_name(&self, r: RepeatId) -> String {
         self.model.repeats[r.0]
             .list_definition
-            .map_or_else(String::new, |id| self.model.definition(id).name.clone())
+            .map_or_else(String::new, |id| self.shown_name(id))
     }
+    /// The name of each record of `r` as a message shows it, or nothing.
     fn each_name(&self, r: RepeatId) -> String {
         self.model.repeats[r.0]
             .each_definition
-            .map_or_else(String::new, |id| self.model.definition(id).name.clone())
+            .map_or_else(String::new, |id| self.shown_name(id))
+    }
+    /// The name of definition `id` as a message shows it.
+    fn shown_name(&self, id: DefinitionId) -> String {
+        shown_text(&self.model.definition(id).name).into_owned()
     }
     fn records_name(&self, r: RepeatId) -> String {
         let list = self.list_name(r);
@@ -461,20 +474,27 @@ impl Resolver<'_> {
             list
         }
     }
-    fn fields(&self, r: RepeatId) -> Vec<String> {
-        let mut fields: Vec<_> = self.model.repeats[r.0]
+    /// The names of the fields of the records of repeat `r`, as far as a
+    /// message lists them: at most one more than [`LISTED_FIELDS`], so that
+    /// [`known_fields`] can tell whether there are more.
+    fn fields(&self, r: RepeatId) -> Vec<&str> {
+        let own = self.model.repeats[r.0]
             .fields
             .iter()
-            .map(|f| f.name.clone())
-            .collect();
-        for nested in &self.model.repeats {
-            if nested.parent == Some(r)
-                && let Some(id) = nested.list_definition
-            {
-                let name = &self.model.definition(id).name;
-                if !fields.contains(name) {
-                    fields.push(name.clone());
-                }
+            .map(|f| f.name.as_str());
+        let lists = self.model.repeats.iter().filter_map(|nested| {
+            (nested.parent == Some(r))
+                .then_some(nested.list_definition)
+                .flatten()
+                .map(|id| self.model.definition(id).name.as_str())
+        });
+        let mut fields = Vec::new();
+        for name in own.chain(lists) {
+            if fields.len() > LISTED_FIELDS {
+                break;
+            }
+            if !fields.contains(&name) {
+                fields.push(name);
             }
         }
         fields
@@ -488,7 +508,7 @@ impl Resolver<'_> {
         };
         self.fields(r)
             .first()
-            .map_or(prefix.clone(), |f| format!("{prefix}.{f}"))
+            .map_or(prefix.clone(), |f| format!("{prefix}.{}", shown_text(f)))
     }
     fn resolve_field(&mut self, node: &SyntaxNode, base: Denotation) -> Result<Denotation> {
         let token = tokens(node)
@@ -496,12 +516,13 @@ impl Resolver<'_> {
             .find(|t| t.kind() == K::Ident)
             .expect("field token");
         let field = token.text();
+        let shown_field = shown_text(field);
         let r=match base {
-            Denotation::Value => return self.fail(E::Field,format!("only records have fields such as '.{field}'; to name each record of a repeat, write 'repeat n as nodes {{ each node ... }}' and use 'node.{field}' or 'nodes[0].{field}'")),
+            Denotation::Value => return self.fail(E::Field,format!("only records have fields such as '.{shown_field}'; to name each record of a repeat, write 'repeat n as nodes {{ each node ... }}' and use 'node.{shown_field}' or 'nodes[0].{shown_field}'")),
             Denotation::RecordList(r) => {
                 let list=self.list_name(r); let each=self.each_name(r);
-                let suggestion=if each.is_empty() {"name each record with 'each' in the repeat and use its field".into()} else {format!("'{each}.{field}' for each record")};
-                return self.fail(E::Field,format!("'{list}' is a list of records, so '.{field}' needs one of them: use '{list}[i].{field}', or {suggestion}"));
+                let suggestion=if each.is_empty() {"name each record with 'each' in the repeat and use its field".into()} else {format!("'{each}.{shown_field}' for each record")};
+                return self.fail(E::Field,format!("'{list}' is a list of records, so '.{shown_field}' needs one of them: use '{list}[i].{shown_field}', or {suggestion}"));
             }
             Denotation::Record(r)=>r,
         };
@@ -509,12 +530,12 @@ impl Resolver<'_> {
             let info = &self.model.repeats[nested.0];
             if info.chain[..info.chain.len() - 1].contains(&r) {
                 if info.parent != Some(r) {
-                    return self.fail(E::RecordScope,format!("'{field}' is inside a repeat without a list name in the records of '{}'; name that list with 'as' to reach it",self.records_name(r)));
+                    return self.fail(E::RecordScope,format!("'{shown_field}' is inside a repeat without a list name in the records of '{}'; name that list with 'as' to reach it",self.records_name(r)));
                 }
                 if self.repeats.contains(&nested) {
                     return self.fail(
                         E::RecordScope,
-                        format!("'{field}' cannot be used inside its own repeat"),
+                        format!("'{shown_field}' cannot be used inside its own repeat"),
                     );
                 }
                 let denotation = Denotation::RecordList(nested);
@@ -539,12 +560,12 @@ impl Resolver<'_> {
             let known = if fields.is_empty() {
                 "none".into()
             } else {
-                fields.join(", ")
+                known_fields(&fields)
             };
             return self.fail(
                 E::Field,
                 format!(
-                    "the records of '{}' have no field '{field}' (they have {known})",
+                    "the records of '{}' have no field '{shown_field}' (they have {known})",
                     self.records_name(r)
                 ),
             );
@@ -553,7 +574,7 @@ impl Resolver<'_> {
             .iter()
             .any(|id| !self.model.definition(*id).repeats.contains(&r))
         {
-            return self.fail(E::Field,format!("'{field}' is defined inside and outside the repeat of '{}', so it cannot be a field of its records",self.records_name(r)));
+            return self.fail(E::Field,format!("'{shown_field}' is defined inside and outside the repeat of '{}', so it cannot be a field of its records",self.records_name(r)));
         }
         for id in &definitions {
             let chain = &self.model.definition(*id).repeats;
@@ -571,7 +592,9 @@ impl Resolver<'_> {
             {
                 return self.fail(
                     E::RecordScope,
-                    format!("the field '{field}' cannot be used inside the repeat that reads it"),
+                    format!(
+                        "the field '{shown_field}' cannot be used inside the repeat that reads it"
+                    ),
                 );
             }
         }
@@ -589,10 +612,11 @@ impl Resolver<'_> {
     fn resolve_comprehension(&mut self, node: &SyntaxNode) -> Result<Denotation> {
         let id = self.index.definition_for(node).expect("binding");
         let name = self.model.definition(id).name.clone();
+        let shown_name = shown_text(&name);
         if self.index.structural(&name).is_some() {
             return self.fail(
                 E::NameConflict,
-                format!("'{name}' is bound by a comprehension but names records"),
+                format!("'{shown_name}' is bound by a comprehension but names records"),
             );
         }
         let args = expressions(node);
@@ -671,4 +695,19 @@ impl Resolver<'_> {
         }
         candidate
     }
+}
+/// `fields` as a message lists them: the first [`LISTED_FIELDS`], each as a
+/// message shows it, separated by commas and followed by `...` when there are
+/// more.
+fn known_fields(fields: &[&str]) -> String {
+    let mut known = fields
+        .iter()
+        .take(LISTED_FIELDS)
+        .map(|field| shown_text(field))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if fields.len() > LISTED_FIELDS {
+        known.push_str(", ...");
+    }
+    known
 }

@@ -158,13 +158,13 @@ public final class Lexer {
     if (text.chars().allMatch(Lexer::isDigit)) {
       OptionalLong value = Numbers.parseInteger(source, start, position);
       if (value.isEmpty()) {
-        throw failure(ErrorCode.SPEC_NUMBER, "bad number " + text);
+        throw failure(ErrorCode.SPEC_NUMBER, "bad number " + Utf8.shown(text));
       }
       return new Token(Token.Kind.INTEGER, text, value.getAsLong(), 0.0, line, glued);
     }
     OptionalDouble value = Numbers.parseFloat(source, start, position);
     if (value.isEmpty()) {
-      throw failure(ErrorCode.SPEC_NUMBER, "bad number " + text);
+      throw failure(ErrorCode.SPEC_NUMBER, "bad number " + Utf8.shown(text));
     }
     return new Token(Token.Kind.FLOAT, text, 0, value.getAsDouble(), line, glued);
   }

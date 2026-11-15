@@ -38,6 +38,7 @@
 #include <iris/handle.hpp>
 #include <iris/params.hpp>
 
+#include "excerpt.hpp"
 #include "numbers.hpp"
 #include "value.hpp"
 
@@ -382,7 +383,8 @@ ValueRef Data::at(std::string_view name,
                   std::span<const std::size_t> path) const {
   const std::optional<ValueRef> v = find(name);
   if (!v)
-    throw AccessError("no value named '" + std::string(name) + "'");
+    throw AccessError("no value named '" +
+                      std::string(detail::shown_text(name)) + "'");
   return v->at(path);
 }
 

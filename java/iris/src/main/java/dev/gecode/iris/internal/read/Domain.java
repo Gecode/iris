@@ -1,6 +1,7 @@
 package dev.gecode.iris.internal.read;
 
 import dev.gecode.iris.internal.syntax.Ast.ReadingKind;
+import dev.gecode.iris.internal.syntax.Utf8;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -45,7 +46,7 @@ record Domain(ReadingKind kind, @Nullable String typeName, Bounds bounds) {
   /** Returns a description of the values, for messages. */
   String describe() {
     String description = bounds.isBounded() ? describeRange() : describeKind();
-    return typeName == null ? description : typeName + " (" + description + ")";
+    return typeName == null ? description : Utf8.shown(typeName) + " (" + description + ")";
   }
 
   private String describeRange() {

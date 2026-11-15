@@ -2,7 +2,7 @@ use std::{ops::Range, sync::Arc};
 
 use crate::{
     Diagnostic, DiagnosticCode, DiagnosticPhase, SourceLocation, SyntaxKind as K,
-    diagnostic::text_range,
+    diagnostic::text_range, shown_text,
 };
 
 #[derive(Debug, Clone)]
@@ -113,8 +113,13 @@ pub(crate) fn lex(source: &str, origin: Arc<str>) -> Lexed {
                 code,
                 message: match code {
                     DiagnosticCode::String => string_error.expect("failed string scan"),
-                    DiagnosticCode::Number => format!("bad number {}", &source[start..offset]),
-                    _ => format!("unexpected character '{}'", &source[start..offset]),
+                    DiagnosticCode::Number => {
+                        format!("bad number {}", shown_text(&source[start..offset]))
+                    }
+                    _ => format!(
+                        "unexpected character '{}'",
+                        shown_text(&source[start..offset])
+                    ),
                 },
                 range: text_range(start, offset),
                 location: SourceLocation {
@@ -266,25 +271,47 @@ pub(crate) fn decode_string(text: &str) -> (String, Vec<usize>) {
     let mut boundaries = vec![1];
     let mut offset = 1;
     while offset < text.len() - 1 {
-        if text.as_bytes()[offset] == b'\\' {
-            let ch = match text.as_bytes()[offset + 1] {
-                b'n' => '\n',
-                b't' => '\t',
-                b'\\' => '\\',
-                b'"' => '"',
-                _ => unreachable!("only lexically valid strings are decoded"),
-            };
-            decoded.push(ch);
-            offset += 2;
-            boundaries.push(offset);
+        let escaped = text.as_bytes()[offset] == b'\\';
+        let (ch, next) = decode_string_character(text, offset);
+        decoded.push(ch);
+        if escaped {
+            boundaries.push(next);
         } else {
-            let ch = text[offset..].chars().next().expect("inside string");
-            decoded.push(ch);
-            for byte in 1..=ch.len_utf8() {
-                boundaries.push(offset + byte);
-            }
-            offset += ch.len_utf8();
+            boundaries.extend(offset + 1..=next);
         }
+        offset = next;
     }
     (decoded, boundaries)
+}
+
+/// The start of the lexically valid string literal `text`, decoded: its
+/// characters until more than `limit` bytes are decoded, so that a message can
+/// quote a long literal without decoding all of it.
+pub(crate) fn decode_string_start(text: &str, limit: usize) -> String {
+    let mut decoded = String::new();
+    let mut offset = 1;
+    while offset < text.len() - 1 && decoded.len() <= limit {
+        let (ch, next) = decode_string_character(text, offset);
+        decoded.push(ch);
+        offset = next;
+    }
+    decoded
+}
+
+/// The character of the string literal `text` that starts at `offset`, with
+/// escapes decoded, and the offset after its spelling.
+fn decode_string_character(text: &str, offset: usize) -> (char, usize) {
+    if text.as_bytes()[offset] == b'\\' {
+        let ch = match text.as_bytes()[offset + 1] {
+            b'n' => '\n',
+            b't' => '\t',
+            b'\\' => '\\',
+            b'"' => '"',
+            _ => unreachable!("only lexically valid strings are decoded"),
+        };
+        (ch, offset + 2)
+    } else {
+        let ch = text[offset..].chars().next().expect("inside string");
+        (ch, offset + ch.len_utf8())
+    }
 }

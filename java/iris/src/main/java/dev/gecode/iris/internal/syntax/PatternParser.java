@@ -114,7 +114,7 @@ final class PatternParser {
     flushLiteral();
     int end = source.indexOf('}', position);
     if (end < 0) {
-      throw failure("unterminated capture in pattern \"" + source + "\"");
+      throw failure("unterminated capture in pattern \"" + Utf8.shown(source) + "\"");
     }
     String text = source.substring(position + 1, end);
     position = end + 1;
@@ -125,7 +125,12 @@ final class PatternParser {
     int colon = text.indexOf(':');
     String name = colon < 0 ? text : text.substring(0, colon);
     if (!name.isEmpty() && !isName(name)) {
-      throw failure("capture name '" + name + "' in pattern \"" + source + "\" is not a name");
+      throw failure(
+          "capture name '"
+              + Utf8.shown(name)
+              + "' in pattern \""
+              + Utf8.shown(source)
+              + "\" is not a name");
     }
     String definedName = name.isEmpty() || name.equals("_") ? null : name;
     parts.add(new Part.UntypedCapture(definedName, colon < 0 ? "word" : text.substring(colon + 1)));
@@ -133,7 +138,7 @@ final class PatternParser {
 
   private void reference(String name) {
     if (!isName(name)) {
-      throw failure("missing or bad name in pattern \"" + source + "\"");
+      throw failure("missing or bad name in pattern \"" + Utf8.shown(source) + "\"");
     }
     add(new PatternItem.Reference(name));
   }
@@ -142,7 +147,7 @@ final class PatternParser {
     flushLiteral();
     int end = position + ANY_TEXT.length();
     if (!source.substring(end).chars().allMatch(c -> c == ' ' || c == '\t')) {
-      throw failure("'...' must end the pattern \"" + source + "\"");
+      throw failure("'...' must end the pattern \"" + Utf8.shown(source) + "\"");
     }
     add(new PatternItem.Rest());
     position = end;

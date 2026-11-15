@@ -97,7 +97,7 @@ impl Interpreter<'_, '_> {
                         ErrorCode::SectionsRepeated,
                         self.input.control.text_message(&[
                             "a second line matching \"",
-                            &pattern.source,
+                            &shown_text(&pattern.source),
                             &format!("\" (the first is on line {})", first.line),
                         ])?,
                         line.start,
@@ -106,7 +106,7 @@ impl Interpreter<'_, '_> {
                         error,
                         self.input.control.text_message(&[
                             "a second line matching \"",
-                            &pattern.source,
+                            &shown_text(&pattern.source),
                             "\"",
                         ])?,
                     )?;
@@ -139,7 +139,7 @@ impl Interpreter<'_, '_> {
             message.push('"');
             self.input.control.push_text(
                 &mut message,
-                self.spec.index.patterns[&arm.pattern].source.as_bytes(),
+                shown_text(&self.spec.index.patterns[&arm.pattern].source).as_bytes(),
             )?;
             message.push('"');
         }
@@ -188,7 +188,7 @@ impl Interpreter<'_, '_> {
             let position = state.seen[index].expect("matched arm");
             let end = self.input.control.text_message(&[
                 "the line matching \"",
-                &self.spec.index.patterns[&arm.pattern].source,
+                &shown_text(&self.spec.index.patterns[&arm.pattern].source),
                 "\"",
             ])?;
             self.finish_sections(position, &end)
@@ -207,7 +207,7 @@ impl Interpreter<'_, '_> {
                     ErrorCode::LineMatch,
                     self.input.control.text_message(&[
                         "expected a line matching \"",
-                        &self.spec.index.patterns[&arm.pattern].source,
+                        &shown_text(&self.spec.index.patterns[&arm.pattern].source),
                         "\" before ",
                         end,
                     ])?,
@@ -215,7 +215,7 @@ impl Interpreter<'_, '_> {
                 )?;
                 let summary = self.input.control.text_message(&[
                     "no line matching \"",
-                    &self.spec.index.patterns[&arm.pattern].source,
+                    &shown_text(&self.spec.index.patterns[&arm.pattern].source),
                     "\"",
                 ])?;
                 self.input.skip_to_data()?;

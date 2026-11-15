@@ -36,6 +36,7 @@
 
 #include "parser.hpp"
 
+#include "excerpt.hpp"
 #include "fail.hpp"
 #include "text.hpp"
 
@@ -123,7 +124,7 @@ CompiledPattern compile(const String &src, const String &origin,
       const std::size_t q = src.find('}', p);
       if (q == String::npos)
         fail_in(ErrorCode::SpecPattern, origin, line, owner,
-                "unterminated capture in pattern \"" + src + "\"");
+                "unterminated capture in pattern \"" + shown_text(src) + "\"");
       const String cap = src.substr(p + 1, q - p - 1);
       p = q + 1;
       if (cap.starts_with('$')) {
@@ -131,7 +132,7 @@ CompiledPattern compile(const String &src, const String &origin,
         it.text = cap.substr(1);
         if (!is_name(it.text))
           fail_in(ErrorCode::SpecPattern, origin, line, owner,
-                  "missing or bad name in pattern \"" + src + "\"");
+                  "missing or bad name in pattern \"" + shown_text(src) + "\"");
         pat.items.push_back(std::move(it));
         continue;
       }
@@ -140,8 +141,8 @@ CompiledPattern compile(const String &src, const String &origin,
       it.text = cap.substr(0, colon);
       if (!is_name(it.text) && !it.text.empty() && (it.text != "_"))
         fail_in(ErrorCode::SpecPattern, origin, line, owner,
-                "capture name '" + it.text + "' in pattern \"" + src +
-                    "\" is not a name");
+                "capture name '" + shown_text(it.text) + "' in pattern \"" +
+                    shown_text(src) + "\" is not a name");
       compiled.capture_types.push_back(
           (colon == String::npos) ? "word" : cap.substr(colon + 1));
       pat.items.push_back(std::move(it));
@@ -149,7 +150,7 @@ CompiledPattern compile(const String &src, const String &origin,
       flush(pat, lit);
       if (src.find_first_not_of(" \t", p + 3) != String::npos)
         fail_in(ErrorCode::SpecPattern, origin, line, owner,
-                "'...' must end the pattern \"" + src + "\"");
+                "'...' must end the pattern \"" + shown_text(src) + "\"");
       pat.items.emplace_back(Item::Kind::Any);
       p += 3;
     } else {
@@ -263,13 +264,13 @@ private:
     for (const BoundName &b : bound_all_)
       if (is_declared(b.name))
         fail_at(ErrorCode::SpecNameConflict, origin_, b.line,
-                "'" + b.name +
+                "'" + shown_text(b.name) +
                     "' is bound by a comprehension but is also a name in the "
                     "spec");
     for (const TypeName &t : types_all_)
       if (is_declared(t.name))
         fail_at(ErrorCode::SpecNameConflict, origin_, t.def->line,
-                "'" + t.name +
+                "'" + shown_text(t.name) +
                     "' names a type, so it cannot also name a value");
   }
 
@@ -293,8 +294,8 @@ private:
     if (t.kind == Token::Kind::End)
       return "end of spec";
     if (t.kind == Token::Kind::Str)
-      return "\"" + t.text + "\"";
-    return "'" + t.text + "'";
+      return "\"" + shown_text(t.text) + "\"";
+    return "'" + shown_text(t.text) + "'";
   }
   [[nodiscard]] bool keyword(std::string_view k) const {
     return (peek().kind == Token::Kind::Ident) && (peek().text == k);
@@ -334,7 +335,7 @@ private:
   String new_name(std::string_view what) {
     String n = ident(what);
     if (is_gecode_name(n))
-      fail(ErrorCode::SpecName, "'" + n +
+      fail(ErrorCode::SpecName, "'" + shown_text(n) +
                                     "' cannot be defined: names starting "
                                     "with '" +
                                     String(gecode_prefix) +
@@ -373,7 +374,8 @@ private:
     Type t = type();
     if (peek().kind != Token::Kind::End)
       fail(ErrorCode::SpecPattern, "unexpected " + describe(peek()) +
-                                       " in the capture type '" + text + "'");
+                                       " in the capture type '" +
+                                       shown_text(text) + "'");
     std::swap(toks_, sub);
     p_ = at;
     return t;
@@ -511,7 +513,8 @@ private:
     }
     const Keyword *e = statement_keyword(t.text);
     if (e == nullptr)
-      fail(ErrorCode::SpecSyntax, "unknown statement '" + t.text + "'");
+      fail(ErrorCode::SpecSyntax,
+           "unknown statement '" + shown_text(t.text) + "'");
     if (e->setting && (depth_ > 0))
       fail(ErrorCode::SpecPlacement,
            "the setting '" + t.text + "' must be at the top level of the spec");
@@ -621,7 +624,8 @@ private:
       Node<Expr> lo = expr();
       if (!punct("..") && !punct("..<")) {
         if (lo->kind == Expr::Kind::Name)
-          fail(ErrorCode::SpecUnknownType, "unknown type '" + lo->s + "'");
+          fail(ErrorCode::SpecUnknownType,
+               "unknown type '" + shown_text(lo->s) + "'");
         fail(ErrorCode::SpecSyntax,
              "expected '..' or '..<' after the lower bound of a range, found " +
                  describe(peek()));
@@ -716,10 +720,11 @@ private:
   void type_def(Stmt &s) {
     s.name = defined("a type name");
     if (is_base_type(s.name))
-      fail(ErrorCode::SpecNameConflict, "'" + s.name + "' is a base type");
+      fail(ErrorCode::SpecNameConflict,
+           "'" + shown_text(s.name) + "' is a base type");
     if (named_type(s.name) != nullptr)
       fail(ErrorCode::SpecNameConflict,
-           "the type '" + s.name + "' is already defined");
+           "the type '" + shown_text(s.name) + "' is already defined");
     expect_punct("=");
     s.type = type();
     const TypeName t{.name = s.name, .def = &s};
@@ -964,7 +969,8 @@ private:
       fail_on(ErrorCode::SpecFunction, line,
               "'" + f + "' needs the form " + f + "(x in a: e)");
     else
-      fail_on(ErrorCode::SpecFunction, line, "unknown function '" + f + "'");
+      fail_on(ErrorCode::SpecFunction, line,
+              "unknown function '" + shown_text(f) + "'");
     if (!ok)
       fail_on(ErrorCode::SpecFunction, line,
               "wrong arguments for function '" + f + "'");
@@ -988,7 +994,8 @@ private:
       known += (known.empty() ? "" : ", ") + String(c.name);
     }
     fail_on(ErrorCode::SpecConstant, line,
-            "unknown Gecode constant '" + n + "' (known: " + known + ")");
+            "unknown Gecode constant '" + shown_text(n) + "' (known: " + known +
+                ")");
   }
   /// Test whether a comprehension for function `f` comes next, after "f("
   [[nodiscard]] bool at_comprehension(std::string_view f) const {
@@ -1009,7 +1016,8 @@ private:
       fail(ErrorCode::SpecName, "'_' cannot be bound");
     if (std::ranges::contains(bound_, b.name))
       fail(ErrorCode::SpecNameConflict,
-           "'" + b.name + "' is already bound by an enclosing comprehension");
+           "'" + shown_text(b.name) +
+               "' is already bound by an enclosing comprehension");
     e->var = b.name;
     expect_keyword("in");
     // The name is bound in the body only

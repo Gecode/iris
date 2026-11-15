@@ -48,6 +48,7 @@ target_sources(iris
     src/data.cpp
     src/dzn.cpp
     src/error.cpp
+    src/excerpt.cpp
     src/eval.cpp
     src/lexer.cpp
     src/numbers.cpp

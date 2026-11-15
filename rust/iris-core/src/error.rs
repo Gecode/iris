@@ -1,8 +1,9 @@
 use crate::call_site::CallSite;
 use crate::input::{Input, Position};
-use gecode_iris_syntax::{TextRange, TextSize};
+use gecode_iris_syntax::{Excerpt, TextRange, TextSize, shown_text};
 use serde::Serialize;
-use std::{fmt, ops::Range};
+use std::fmt::{self, Write as _};
+use std::ops::Range;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorCode {
@@ -137,7 +138,7 @@ pub(crate) struct Details {
     /// Where the statement this error belongs to starts, when `spec_span` does
     /// not show it: the span can lie past that statement.
     pub owner: Option<TextSize>,
-    pub excerpt: Option<String>,
+    pub excerpt: Option<Excerpt>,
     pub call_site: Option<CallSite>,
 }
 impl Error {
@@ -173,7 +174,7 @@ impl Error {
     pub(crate) fn unknown_param(name: &str, origin: &str) -> Self {
         let mut result = Self::new(
             ErrorCode::ParamUnknown,
-            format!("the spec has no parameter '{name}'"),
+            format!("the spec has no parameter '{}'", shown_text(name)),
         );
         result.details.spec_location = Some(Location {
             origin: Some(origin.into()),
@@ -199,7 +200,11 @@ impl Error {
         result.details.input_span = Some(InputSpan {
             bytes: position.offset..position.offset,
         });
-        result.details.excerpt = Some(excerpt(input.bytes, position));
+        let line_start = position.offset - (position.column - 1);
+        result.details.excerpt = Some(Excerpt::new(
+            &input.bytes[line_start..],
+            position.column - 1,
+        ));
         if let Some((origin, line, range)) = statement {
             result.details.spec_location = Some(Location {
                 origin: Some(origin.into()),
@@ -223,8 +228,18 @@ impl Error {
     pub fn input_span(&self) -> Option<&InputSpan> {
         self.details.input_span.as_ref()
     }
+    /// The input line at the input location as the diagnostic shows it (see
+    /// [`Excerpt`]).
     pub fn excerpt(&self) -> Option<&str> {
-        self.details.excerpt.as_deref()
+        self.details
+            .excerpt
+            .as_ref()
+            .map(|excerpt| excerpt.text.as_str())
+    }
+    /// The cells before the caret under the [`excerpt`](Self::excerpt) (see
+    /// [`Excerpt`]).
+    pub fn caret(&self) -> Option<usize> {
+        self.details.excerpt.as_ref().map(|excerpt| excerpt.caret)
     }
     pub fn context(&self) -> Option<&str> {
         self.details.context.as_deref()
@@ -264,7 +279,7 @@ impl fmt::Display for Error {
             .or(self.details.spec_location.as_ref());
         if let Some(location) = location {
             if let Some(origin) = &location.origin {
-                write!(f, "{}:", safe_text(origin))?;
+                write!(f, "{}:", SafeText(origin))?;
             }
             if let Some(line) = location.line {
                 write!(f, "{line}:")?;
@@ -274,19 +289,21 @@ impl fmt::Display for Error {
             }
             write!(f, " ")?;
         }
-        write!(f, "{}", safe_text(&self.details.message))?;
-        if let Some(location) = &self.details.input_location {
-            if let Some(excerpt) = &self.details.excerpt {
-                write!(f, "\n{:>6} | {excerpt}", location.line.unwrap_or(1))?;
-            }
+        write!(f, "{}", SafeText(&self.details.message))?;
+        if let (Some(location), Some(excerpt)) =
+            (&self.details.input_location, &self.details.excerpt)
+        {
             write!(
                 f,
-                "\n       | {}^",
-                " ".repeat(location.column.unwrap_or(1) - 1)
+                "\n{:>6} | {}\n       | {:caret$}^",
+                location.line.unwrap_or(1),
+                excerpt.text,
+                "",
+                caret = excerpt.caret
             )?;
         }
         if let Some(context) = &self.details.context {
-            write!(f, "\nwhile reading: {}", safe_text(context))?;
+            write!(f, "\nwhile reading: {}", SafeText(context))?;
         }
         if self.details.input_location.is_some()
             && let Some(location) = &self.details.spec_location
@@ -294,47 +311,37 @@ impl fmt::Display for Error {
             write!(
                 f,
                 "\nspec: {}",
-                safe_text(location.origin.as_deref().unwrap_or(""))
+                SafeText(location.origin.as_deref().unwrap_or(""))
             )?;
             if let Some(line) = location.line {
                 write!(f, ":{line}")?;
             }
         }
         if let Some(site) = self.details.call_site {
-            write!(f, "\ncall site: {}", safe_text(&site.to_string()))?;
+            write!(f, "\ncall site: {}", SafeText(&site.to_string()))?;
         }
         if let Some(summary) = &self.details.earlier_rejection {
             write!(
                 f,
                 "\n  after an earlier error in the instance: {}",
-                safe_text(summary)
+                SafeText(summary)
             )?;
         }
         Ok(())
     }
 }
 impl std::error::Error for Error {}
-fn excerpt(bytes: &[u8], position: Position) -> String {
-    let start = position.offset - (position.column - 1);
-    let remaining = &bytes[start..bytes.len().min(start + 101)];
-    let length = remaining
-        .iter()
-        .position(|&b| b == b'\n')
-        .unwrap_or(remaining.len());
-    let mut text = safe_text(&String::from_utf8_lossy(&remaining[..length.min(100)]));
-    if length > 100 {
-        text.push_str("...");
-    }
-    text
-}
-fn safe_text(text: &str) -> String {
-    let mut escaped = String::new();
-    for character in text.chars() {
-        if character.is_control() {
-            escaped.extend(character.escape_default());
-        } else {
-            escaped.push(character);
+/// Text with its control characters escaped, written without a copy.
+struct SafeText<'a>(&'a str);
+impl fmt::Display for SafeText<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for character in self.0.chars() {
+            if character.is_control() {
+                write!(f, "{}", character.escape_default())?;
+            } else {
+                f.write_char(character)?;
+            }
         }
+        Ok(())
     }
-    escaped
 }

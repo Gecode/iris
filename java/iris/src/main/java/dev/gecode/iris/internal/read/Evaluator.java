@@ -14,6 +14,7 @@ import dev.gecode.iris.internal.syntax.Ast.UnaryOperator;
 import dev.gecode.iris.internal.syntax.Numbers;
 import dev.gecode.iris.internal.syntax.Resolution;
 import dev.gecode.iris.internal.syntax.Resolution.CheckRecord;
+import dev.gecode.iris.internal.syntax.Utf8;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -115,7 +116,8 @@ final class Evaluator {
    */
 
   private IrisException undefined(String name) {
-    return execution.failure(ErrorCode.NAME_UNDEFINED, "'" + name + "' is not defined yet");
+    return execution.failure(
+        ErrorCode.NAME_UNDEFINED, "'" + Utf8.shown(name) + "' is not defined yet");
   }
 
   private @Nullable Stored lookup(String name) {
@@ -129,7 +131,7 @@ final class Evaluator {
 
   private static String listName(Stmt.Repeat repeat) {
     String list = repeat.list();
-    return list == null ? "" : list;
+    return list == null ? "" : Utf8.shown(list);
   }
 
   private Stored name(Expr.Name e) {
@@ -261,7 +263,11 @@ final class Evaluator {
     if (part == null) {
       throw execution.failure(
           ErrorCode.FIELD_UNDEFINED,
-          "'" + e.name() + "' is not defined in this record of '" + listName(base.repeat()) + "'");
+          "'"
+              + Utf8.shown(e.name())
+              + "' is not defined in this record of '"
+              + listName(base.repeat())
+              + "'");
     }
     execution.chargeEffort(1L + part.leaves());
     return part;
@@ -608,8 +614,8 @@ final class Evaluator {
     }
     String prefix = isNested ? "an element of '" : "'";
     return switch (base) {
-      case Expr.Name name -> prefix + name.name() + "'";
-      case Expr.Field field -> prefix + field.name() + "'";
+      case Expr.Name name -> prefix + Utf8.shown(name.name()) + "'";
+      case Expr.Field field -> prefix + Utf8.shown(field.name()) + "'";
       default -> "the array";
     };
   }
@@ -635,10 +641,10 @@ final class Evaluator {
     if (list == null) {
       return hint
           + "name them, as in 'repeat n as nodes { each node ... }', and use 'nodes[0]."
-          + name.name()
+          + Utf8.shown(name.name())
           + "'";
     }
-    return hint + "use '" + list + "[0]." + name.name() + "'";
+    return hint + "use '" + Utf8.shown(list) + "[0]." + Utf8.shown(name.name()) + "'";
   }
 
   /** {@code a[i]}: element i, counted from 0, of the outermost list of {@code a}. */
@@ -697,7 +703,7 @@ final class Evaluator {
       if (!(value instanceof Stored.Array values)) {
         throw execution.failure(
             ErrorCode.FUNCTION_TYPE,
-            "'" + text(e.function()) + "(" + e.binding() + " in ...)' needs an array");
+            "'" + text(e.function()) + "(" + Utf8.shown(e.binding()) + " in ...)' needs an array");
       }
       array = values;
       count = values.size();
@@ -820,7 +826,7 @@ final class Evaluator {
     int first = -1;
     for (int k = 0; k < records.length; k++) {
       if (ranges(k, level)) {
-        String label = checkRecords.get(k).label();
+        String label = Utf8.shown(checkRecords.get(k).label());
         if (!(records[k] instanceof Stored.Array array)) {
           throw execution.failure(ErrorCode.CHECK_RECORDS, "'" + label + "' has no records");
         }
@@ -831,7 +837,7 @@ final class Evaluator {
           throw execution.failure(
               ErrorCode.CHECK_RECORDS,
               "'"
-                  + checkRecords.get(first).label()
+                  + Utf8.shown(checkRecords.get(first).label())
                   + "' and '"
                   + label
                   + "' have different numbers of records");
@@ -881,7 +887,7 @@ final class Evaluator {
     String message = text.isEmpty() ? "check failed" : "check failed for " + text;
     String explanation = check.message();
     if (explanation != null && !explanation.isEmpty()) {
-      message += ": " + explanation;
+      message += ": " + Utf8.shown(explanation);
     }
     // The lifted record indices, then the witnesses, outermost first.
     List<Integer> path = new ArrayList<>();
@@ -913,10 +919,10 @@ final class Evaluator {
   /** Describes the array of a comprehension, for messages. */
   private static String arrayName(Expr array) {
     if (array instanceof Expr.Name name) {
-      return "'" + name.name() + "'";
+      return "'" + Utf8.shown(name.name()) + "'";
     }
     if (array instanceof Expr.Field field && field.base() instanceof Expr.Name base) {
-      return "'" + base.name() + "." + field.name() + "'";
+      return "'" + Utf8.shown(base.name()) + "." + Utf8.shown(field.name()) + "'";
     }
     return "the array";
   }
@@ -928,10 +934,10 @@ final class Evaluator {
     for (int k = at.length - 1; k >= 0; k--) {
       text.append("record ").append(at[k] + 1).append(" of ");
       if (isNamed) {
-        text.append('\'').append(record.repeats().get(k).list()).append('\'');
+        text.append('\'').append(Utf8.shown(record.repeats().get(k).list())).append('\'');
         text.append(k > 0 ? " in " : "");
       }
     }
-    return isNamed ? text.toString() : text + "'" + record.label() + "'";
+    return isNamed ? text.toString() : text + "'" + Utf8.shown(record.label()) + "'";
   }
 }

@@ -5,6 +5,7 @@ import dev.gecode.iris.internal.read.Domain.Bounds;
 import dev.gecode.iris.internal.syntax.Ast.Expr;
 import dev.gecode.iris.internal.syntax.Ast.ReadingType;
 import dev.gecode.iris.internal.syntax.Ast.Stmt;
+import dev.gecode.iris.internal.syntax.Utf8;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -46,7 +47,7 @@ final class Domains {
         if (bounds == null) {
           throw execution.failure(
               ErrorCode.TYPE_UNDEFINED,
-              "the type '" + definition(named).name() + "' is not defined yet");
+              "the type '" + Utf8.shown(definition(named).name()) + "' is not defined yet");
         }
         yield bounds;
       }

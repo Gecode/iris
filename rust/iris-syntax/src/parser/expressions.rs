@@ -1,4 +1,5 @@
 use super::{C, Check, K, PResult, Parser};
+use crate::shown_text;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ExpressionForm {
@@ -151,7 +152,8 @@ impl Parser<'_> {
                 self.diagnostic_at(
                     C::Constant,
                     format!(
-                        "unknown Gecode constant '{name}' (known: gecode.int_max, gecode.int_min)"
+                        "unknown Gecode constant '{}' (known: gecode.int_max, gecode.int_min)",
+                        shown_text(&name)
                     ),
                     &token,
                 );
@@ -237,7 +239,7 @@ impl Parser<'_> {
                     "defined" | "count" | "size" | "min" | "max" | "sum" | "distinct" => {
                         format!("wrong arguments for function '{name}'")
                     }
-                    _ => format!("unknown function '{name}'"),
+                    _ => format!("unknown function '{}'", shown_text(name)),
                 },
                 callee,
             );

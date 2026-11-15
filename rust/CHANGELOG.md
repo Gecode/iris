@@ -30,6 +30,24 @@
 
 ### Library
 
+- Error excerpts follow one policy, `gecode_iris_syntax::Excerpt`, for read
+  errors and reader-spec errors alike: at most the first 100 bytes of the
+  line, cut at a character boundary, with tabs expanded to stops every 8
+  cells and other control characters escaped. The caret goes under the
+  character at the reported column, also when the column falls inside that
+  character, counting a character whose East_Asian_Width is W or F in
+  Unicode 17.0.0 as two cells, or under the `...` when the column lies past
+  the cut. `Error::caret` returns the caret's offset in cells, and the
+  language server's sample diagnostics place their caret by it. A read
+  error used to show a tab as `\t` and pad the caret with one space per byte
+  of the column, so an error at column 1,000,000 printed a million spaces.
+  Reported columns still count bytes.
+- An error message quotes at most the first 100 bytes of each input token or
+  value, reader-spec token, name, pattern, literal and check text it names,
+  followed by `...` when cut (`gecode_iris_syntax::shown_text` and
+  `SHOWN_BYTES`), and lists at most six record fields or repeat terminators,
+  so its text, its JSON, a language server diagnostic and a catalog's summary
+  of a rejection have a bounded length whatever the input's or reader spec's.
 - Fix gecode-iris-syntax's `format` and `format_range` taking time
   exponential in the nesting depth on nested index expressions, and on array
   dimensions that hold them, that still overflow the line after wrapping. A

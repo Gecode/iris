@@ -52,7 +52,9 @@
 
 namespace iris::detail {
 
-/// Return `s` in single quotes, with newlines and tabs escaped
+/// Return `s` as a message quotes it: in single quotes, with newlines and
+/// tabs escaped, and cut as shown_text cuts it, so that a message has a
+/// bounded length whatever the length of `s`
 String quote(std::string_view s);
 
 /**

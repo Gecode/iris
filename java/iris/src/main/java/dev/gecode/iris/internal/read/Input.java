@@ -21,6 +21,9 @@ final class Input {
   private static final byte SEPARATOR = 1;
   private static final byte SPLIT = 2;
 
+  /** The most bytes of input that an error message quotes. */
+  private static final int QUOTED_BYTES = 100;
+
   private final byte[] text;
   private final @Nullable String origin;
 
@@ -418,5 +421,22 @@ final class Input {
   /** Returns the valid UTF-8 from {@code from} up to {@code to} as a string. */
   String string(int from, int to) {
     return new String(text, from, to - from, UTF_8);
+  }
+
+  /**
+   * Returns the bytes {@code from} up to {@code to} in single quotes as {@link Execution#quote}
+   * does, cut after their first 100 bytes, at a character boundary, and then followed by {@code
+   * ...}, so that a message has a bounded length whatever the input's.
+   */
+  String quoted(int from, int to) {
+    if (to - from <= QUOTED_BYTES) {
+      return Execution.quoteWhole(string(from, to));
+    }
+    int end = from + QUOTED_BYTES;
+    // Step back from continuation bytes to the start of a character
+    while (end > from && (text[end] & 0xc0) == 0x80) {
+      end--;
+    }
+    return Execution.quoteWhole(string(from, end) + "...");
   }
 }

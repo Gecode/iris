@@ -35,6 +35,7 @@
 // 599f977b7855dba2a1a5f67db1892722372067d3.
 
 #include "eval.hpp"
+#include "excerpt.hpp"
 
 #include "numbers.hpp"
 
@@ -47,7 +48,7 @@ namespace iris::detail {
 
 String quote(std::string_view s) {
   String r = "'";
-  for (char c : s) {
+  for (char c : shown_text(s)) {
     if (c == '\n')
       r += "\\n";
     else if (c == '\t')
@@ -67,7 +68,7 @@ ReadSite Evaluator::site(const Place &at) const {
   ReadSite r{.input = Location{.origin = std::string(in.origin),
                                .line = at.line,
                                .column = at.column()},
-             .excerpt = in.excerpt(at.start),
+             .excerpt = in.excerpt(at),
              .spec = std::nullopt,
              .context = std::nullopt,
              .owner = std::nullopt};
@@ -105,7 +106,7 @@ void Evaluator::fail(ErrorCode code, std::string_view msg) const {
 }
 
 void Evaluator::fail(const ShapeError &e, const String &n) const {
-  fail(e.code, "'" + n + "': " + e.msg);
+  fail(e.code, quote(n) + ": " + e.msg);
 }
 
 void Evaluator::set(const String &n, Value &&v) {
@@ -150,7 +151,7 @@ const Value &Evaluator::ref(const Expr &e, Value &tmp) {
   if (e.kind == Expr::Kind::Name) {
     const Value *v = e.record ? records[*e.record] : lookup(e.s);
     if (v == nullptr)
-      fail(ErrorCode::NameUndefined, "'" + e.s + "' is not defined yet");
+      fail(ErrorCode::NameUndefined, quote(e.s) + " is not defined yet");
     return *v;
   }
   if (e.kind == Expr::Kind::Field)
@@ -168,7 +169,7 @@ Seq<std::size_t> Evaluator::record_path(std::size_t i) const {
 const Value &Evaluator::starts(const Stmt *r, const String &n) {
   const Value *v = lookup(record_starts(r->id));
   if (v == nullptr)
-    fail(ErrorCode::NameUndefined, "'" + n + "' is not defined yet");
+    fail(ErrorCode::NameUndefined, quote(n) + " is not defined yet");
   return *v;
 }
 
@@ -201,7 +202,7 @@ RecordRef Evaluator::records_of(const Expr &e) {
     // A list of records that a check ranges over
     if (records[*e.record] == nullptr)
       fail(ErrorCode::NameUndefined,
-           "'" + checked->records[*e.record].label + "' is not defined yet");
+           quote(checked->records[*e.record].label) + " is not defined yet");
     r.path = record_path(*e.record);
     return r;
   }
@@ -223,9 +224,10 @@ RecordRef Evaluator::records_of(const Expr &e) {
     std::int64_t k = index(*e.args[1]);
     std::size_t n = count_records(r);
     if ((k < 0) || std::cmp_greater_equal(k, n))
-      fail(ErrorCode::IndexRange,
-           "index " + to_string(k) + " is out of range for '" + r.repeat->list +
-               "' (size " + to_string(n) + ", indices start at 0)");
+      fail(ErrorCode::IndexRange, "index " + to_string(k) +
+                                      " is out of range for " +
+                                      quote(r.repeat->list) + " (size " +
+                                      to_string(n) + ", indices start at 0)");
     r.path.push_back(static_cast<std::size_t>(k));
     visit(1);
     return r;
@@ -236,20 +238,20 @@ RecordRef Evaluator::records_of(const Expr &e) {
 const Value &Evaluator::field(const Expr &e, Value &tmp) {
   if (e.record) {
     if (records[*e.record] == nullptr)
-      fail(ErrorCode::NameUndefined, "'" + e.s + "' is not defined yet");
+      fail(ErrorCode::NameUndefined, quote(e.s) + " is not defined yet");
     return *records[*e.record];
   }
   RecordRef r = records_of(*e.args[0]);
   const Value *v = lookup(e.s);
   if (v == nullptr)
-    fail(ErrorCode::NameUndefined, "'" + e.s + "' is not defined yet");
+    fail(ErrorCode::NameUndefined, quote(e.s) + " is not defined yet");
   if (r.path.empty())
     return *v;
   std::optional<Value::Position> at = v->locate(r.path);
   if (!at)
-    fail(ErrorCode::FieldUndefined, "'" + e.s +
-                                        "' is not defined in this record of '" +
-                                        r.repeat->list + "'");
+    fail(ErrorCode::FieldUndefined, quote(e.s) +
+                                        " is not defined in this record of " +
+                                        quote(r.repeat->list));
   tmp = v->part(*at);
   visit(std::uint64_t{1} + tmp.leaves());
   return tmp;
@@ -488,7 +490,7 @@ String Evaluator::indexed(const Expr &e) {
   }
   if ((a->kind != Expr::Kind::Name) && (a->kind != Expr::Kind::Field))
     return "the array";
-  return (nested ? "an element of '" : "'") + a->s + "'";
+  return (nested ? "an element of " : "") + quote(a->s);
 }
 
 std::int64_t Evaluator::index(const Expr &e) {
@@ -509,8 +511,8 @@ String Evaluator::scalar_hint(const Expr &e) const {
     return m +
            "name them, as in 'repeat n as nodes { each node ... }', and use "
            "'nodes[0]." +
-           e.s + "'";
-  return m + "use '" + l + "[0]." + e.s + "'";
+           shown_text(e.s) + "'";
+  return m + "use '" + shown_text(l) + "[0]." + shown_text(e.s) + "'";
 }
 
 Value Evaluator::subscript(const Expr &e) {
@@ -532,9 +534,9 @@ Value Evaluator::subscript(const Expr &e) {
 
 String Evaluator::array_name(const Expr &a) {
   if (a.kind == Expr::Kind::Name)
-    return "'" + a.s + "'";
+    return quote(a.s);
   if ((a.kind == Expr::Kind::Field) && (a.args[0]->kind == Expr::Kind::Name))
-    return "'" + a.args[0]->s + "." + a.s + "'";
+    return "'" + shown_text(a.args[0]->s) + "." + shown_text(a.s) + "'";
   return "the array";
 }
 
@@ -554,7 +556,7 @@ void Evaluator::explain(const Expr &e, const RecordRef &r, std::size_t i) {
   } else {
     const String &l = e.elements->list;
     w.text = "record " + n + " of " +
-             (l.empty() ? array_name(*e.args[0]) : "'" + l + "'");
+             (l.empty() ? array_name(*e.args[0]) : quote(l));
     w.pos = record_start(r, i);
   }
   why.push_back(std::move(w));
@@ -575,7 +577,7 @@ Value Evaluator::comprehension(const Expr &e) {
     a = &ref(source, ta);
     if (a->depth() == 0)
       fail(ErrorCode::FunctionType,
-           "'" + f + "(" + e.var + " in ...)' needs an array");
+           "'" + f + "(" + shown_text(e.var) + " in ...)' needs an array");
     n = a->size();
   }
   RecordRef elements;
@@ -669,14 +671,14 @@ bool Evaluator::check_records(const Stmt &s, std::optional<std::size_t> deepest,
     if (ranges(s, i, level)) {
       if (records[i]->depth() == 0)
         fail(ErrorCode::CheckRecords,
-             "'" + s.records[i].label + "' has no records");
+             quote(s.records[i].label) + " has no records");
       if (!first) {
         first = i;
         n = records[i]->size();
       } else if (records[i]->size() != n) {
-        fail(ErrorCode::CheckRecords,
-             "'" + s.records[*first].label + "' and '" + s.records[i].label +
-                 "' have different numbers of records");
+        fail(ErrorCode::CheckRecords, quote(s.records[*first].label) + " and " +
+                                          quote(s.records[i].label) +
+                                          " have different numbers of records");
       }
     }
   Seq<const Value *> outer(records);
@@ -724,9 +726,9 @@ String Evaluator::record_text(const Record &r, const Seq<std::size_t> &at) {
   for (std::size_t k = at.size(); k-- > 0;) {
     m += "record " + to_string(at[k] + 1) + " of ";
     if (named)
-      m += "'" + r.repeats[k]->list + "'" + (k > 0 ? " in " : "");
+      m += quote(r.repeats[k]->list) + (k > 0 ? " in " : "");
   }
-  return named ? m : m + "'" + r.label + "'";
+  return named ? m : m + quote(r.label);
 }
 
 Error Evaluator::failure(const Stmt &s, std::optional<std::size_t> deepest,
@@ -746,7 +748,7 @@ Error Evaluator::failure(const Stmt &s, std::optional<std::size_t> deepest,
   }
   m = "check failed" + (m.empty() ? "" : " for " + m);
   if (!s.message.empty())
-    m += ": " + s.message;
+    m += ": " + shown_text(s.message);
   // The lifted record indices, then the witnesses, outermost first
   Seq<std::size_t> path(at);
   for (std::size_t k = why.size(); k-- > 0;)

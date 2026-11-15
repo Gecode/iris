@@ -6,6 +6,7 @@ import dev.gecode.iris.IrisException;
 import dev.gecode.iris.Location;
 import dev.gecode.iris.internal.access.Access;
 import dev.gecode.iris.internal.syntax.LargeStack;
+import dev.gecode.iris.internal.syntax.Utf8;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -58,8 +59,16 @@ final class Execution {
     return input;
   }
 
-  /** Returns {@code text} in single quotes, with newlines and tabs escaped. */
+  /**
+   * Returns {@code text} in single quotes, with newlines and tabs escaped, and cut as {@link
+   * Utf8#shown} cuts it.
+   */
   static String quote(String text) {
+    return quoteWhole(Utf8.shown(text));
+  }
+
+  /** Returns {@code text} in single quotes, with newlines and tabs escaped, and not cut. */
+  static String quoteWhole(String text) {
     return "'" + text.replace("\n", "\\n").replace("\t", "\\t") + "'";
   }
 
@@ -139,7 +148,7 @@ final class Execution {
 
   /** Returns the error of a shape error of the value of {@code name}. */
   IrisException failure(ShapeError error, String name) {
-    return failure(error.code(), "'" + name + "': " + error.phrase());
+    return failure(error.code(), "'" + Utf8.shown(name) + "': " + error.phrase());
   }
 
   /** Returns the failed check {@code message} at {@code at} with the witness {@code path}. */

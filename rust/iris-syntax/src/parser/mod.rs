@@ -6,9 +6,10 @@ mod work;
 
 use crate::{
     Diagnostic, DiagnosticCode as C, DiagnosticPhase, ParseCheck, ParseCheckKind as Check,
-    SourceLocation, SyntaxKind as K, TextSize,
+    SHOWN_BYTES, SourceLocation, SyntaxKind as K, TextSize,
     diagnostic::text_range,
     lexer::{Lexed, Token},
+    shown_text,
 };
 use std::{borrow::Borrow, collections::HashMap, ops::Range, sync::Arc};
 pub(crate) use tree::BuiltTree;
@@ -276,8 +277,11 @@ impl Parser<'_> {
     fn found(&self) -> String {
         match self.kind() {
             None => "end of spec".into(),
-            Some(K::String) => format!("\"{}\"", crate::lexer::decode_string(self.text()).0),
-            _ => format!("'{}'", self.text()),
+            Some(K::String) => format!(
+                "\"{}\"",
+                shown_text(&crate::lexer::decode_string_start(self.text(), SHOWN_BYTES))
+            ),
+            _ => format!("'{}'", shown_text(self.text())),
         }
     }
     fn fail<T>(&mut self, code: C, message: impl Into<String>) -> PResult<T> {
@@ -303,7 +307,8 @@ impl Parser<'_> {
             return self.fail(
                 C::Name,
                 format!(
-                    "'{name}' cannot be defined: names starting with 'gecode.' are Gecode constants"
+                    "'{}' cannot be defined: names starting with 'gecode.' are Gecode constants",
+                    shown_text(&name)
                 ),
             );
         }
@@ -404,7 +409,10 @@ impl Parser<'_> {
         }
         if kind == K::Error {
             return if self.kind() == Some(K::Ident) {
-                self.fail(C::Syntax, format!("unknown statement '{}'", self.text()))
+                self.fail(
+                    C::Syntax,
+                    format!("unknown statement '{}'", shown_text(self.text())),
+                )
             } else {
                 self.fail(C::Syntax, "expected a statement")
             };

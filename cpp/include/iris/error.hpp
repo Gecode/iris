@@ -105,8 +105,10 @@ struct ErrorDetails {
   /// Where in the reader spec the error is: the statement that runs for a
   /// read-time error
   std::optional<Location> spec_location = std::nullopt;
-  /// The input line at the input location without trailing blanks, cut
-  /// after 100 bytes and then followed by `...`
+  /// The input line at the input location as the diagnostic shows it: at
+  /// most its first 100 bytes, cut at a character boundary and then
+  /// followed by `...`, with tabs expanded to spaces at stops 8 cells apart
+  /// and other control characters escaped, such as `\r` and `\u{0}`
   std::optional<std::string> excerpt = std::nullopt;
   /// The statements that run, outermost first and separated by ` > `, such
   /// as `repeat [2 of 5] > list clause`
@@ -119,6 +121,14 @@ struct ErrorDetails {
   /// The host code that wrote the statement the error belongs to, for a
   /// reader spec from a spec builder (see iris/build.hpp)
   std::optional<std::source_location> call_site = std::nullopt;
+  /// The cells before the caret under the excerpt: its display width before
+  /// the character that holds the input location, where a character whose
+  /// East_Asian_Width is W or F takes two cells and any other one, or the
+  /// cells before the `...` for a location past the bytes shown. Without it,
+  /// the caret goes under the column's byte of the excerpt. It is the last
+  /// member, so that positional initializers of the members before it
+  /// still compile.
+  std::optional<std::size_t> caret = std::nullopt;
 };
 
 /**

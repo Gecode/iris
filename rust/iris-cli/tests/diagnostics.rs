@@ -308,3 +308,38 @@ fn matches_pattern(pattern: &str, string: &str) -> bool {
     );
     regex::Regex::new(&translated).unwrap().is_match(string)
 }
+
+#[test]
+fn messages_quote_long_spec_and_input_text_in_part() {
+    let scratch = tempfile::tempdir().unwrap();
+    let path = |name: &str| scratch.path().join(name).to_str().unwrap().to_owned();
+    let long = "q".repeat(1 << 20);
+    let shown = format!("{}...", "q".repeat(100));
+    std::fs::write(path("token.iris"), format!("{long}\n")).unwrap();
+    std::fs::write(path("layout.iris"), "f: word  w[2][2]: int layout f\n").unwrap();
+    std::fs::write(path("layout.txt"), format!("{long} 1 2 3 4\n")).unwrap();
+    for (args, code, message) in [
+        (
+            vec!["check".to_owned(), path("token.iris")],
+            "E-SPEC-SYNTAX",
+            format!("unknown statement '{shown}'"),
+        ),
+        (
+            vec!["read".to_owned(), path("layout.iris"), path("layout.txt")],
+            "E-LAYOUT",
+            format!("unknown matrix layout '{shown}'"),
+        ),
+    ] {
+        let mut args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let human = iris(&args);
+        let human = text(&human.stderr);
+        assert!(human.contains(&message), "{human}");
+        assert!(human.len() < 2048, "{} bytes", human.len());
+        args.extend(["--error-format", "json"]);
+        let output = iris(&args);
+        let document: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(document["code"], code);
+        assert_eq!(document["message"], message);
+        assert!(output.stderr.len() < 2048, "{} bytes", output.stderr.len());
+    }
+}

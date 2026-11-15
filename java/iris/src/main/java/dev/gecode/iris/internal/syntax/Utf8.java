@@ -1,8 +1,40 @@
 package dev.gecode.iris.internal.syntax;
 
+import org.jspecify.annotations.Nullable;
+
 /** Strict UTF-8 validation and the byte positions it reports (§5.1). */
 public final class Utf8 {
+  /**
+   * The most bytes of a name, literal or input text that an error message quotes, as in the Rust
+   * implementation's {@code SHOWN_BYTES}.
+   */
+  public static final int SHOWN_BYTES = 100;
+
   private Utf8() {}
+
+  /**
+   * Returns {@code text} as an error message quotes it: whole if its UTF-8 encoding has at most
+   * {@link #SHOWN_BYTES} bytes, and otherwise cut after its first 100 bytes, at a character
+   * boundary, and followed by {@code ...}. The work is bounded whatever the length of {@code text}.
+   * A null {@code text} is shown as string concatenation shows it.
+   */
+  public static String shown(@Nullable String text) {
+    if (text == null) {
+      return "null";
+    }
+    int bytes = 0;
+    int k = 0;
+    while (k < text.length()) {
+      int point = text.codePointAt(k);
+      int width = point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+      if (bytes + width > SHOWN_BYTES) {
+        return text.substring(0, k) + "...";
+      }
+      bytes += width;
+      k += Character.charCount(point);
+    }
+    return text;
+  }
 
   /**
    * Returns the offset of the first byte of the first ill-formed subsequence of {@code text}, or -1

@@ -32,12 +32,16 @@ std::string diagnostic(const std::string &message,
   std::string text = primary ? position(*primary) + ": " + message : message;
   if (const std::optional<Location> &at = details.input_location) {
     const std::size_t line = at->line.value_or(1);
-    const std::size_t column = at->column.value_or(1);
+    const std::string excerpt = details.excerpt.value_or("");
+    // An error made without a caret puts it under the column, within the
+    // excerpt
+    const std::size_t caret = details.caret.value_or(
+        std::min(at->column.value_or(1) - 1, excerpt.size()));
     const std::string number = std::to_string(line);
     text += '\n' +
             std::string(6 - std::min<std::size_t>(6, number.size()), ' ') +
-            number + " | " + details.excerpt.value_or("");
-    text += "\n       | " + std::string(column - 1, ' ') + '^';
+            number + " | " + excerpt;
+    text += "\n       | " + std::string(caret, ' ') + '^';
   }
   if (details.context)
     text += "\n  while reading: " + *details.context;

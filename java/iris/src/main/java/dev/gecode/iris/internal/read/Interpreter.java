@@ -137,7 +137,7 @@ public final class Interpreter {
     for (String name : params.keySet()) {
       if (!resolution.parameters().contains(name)) {
         throw execution.specFailure(
-            ErrorCode.PARAM_UNKNOWN, "the spec has no parameter '" + name + "'");
+            ErrorCode.PARAM_UNKNOWN, "the spec has no parameter '" + Utf8.shown(name) + "'");
       }
     }
     // The whole input must be valid UTF-8 (§4.10).
@@ -150,9 +150,9 @@ public final class Interpreter {
     execution.setSpecLine(0);
     // Reading stops after the selected instance.
     if (!ignoresTrailing && !isSelectedRead && input.skipToData()) {
-      String rest = input.string(input.position(), input.contentEnd(input.position()));
+      String rest = input.quoted(input.position(), input.contentEnd(input.position()));
       throw execution.inputFailure(
-          ErrorCode.TRAILING_INPUT, "unexpected input after the end of the spec: " + quote(rest));
+          ErrorCode.TRAILING_INPUT, "unexpected input after the end of the spec: " + rest);
     }
   }
 
@@ -202,7 +202,7 @@ public final class Interpreter {
     if (given == null) {
       if (defaultValue == null) {
         throw execution.failure(
-            ErrorCode.PARAM_MISSING, "parameter '" + s.name() + "' must be given");
+            ErrorCode.PARAM_MISSING, "parameter '" + Utf8.shown(s.name()) + "' must be given");
       }
       execution.define(s.name(), defaultValue);
     } else {
@@ -234,7 +234,7 @@ public final class Interpreter {
     throw execution.failure(
         ErrorCode.PARAM_TYPE,
         "parameter '"
-            + name
+            + Utf8.shown(name)
             + "' must be "
             + (type == ValueType.INT ? "an integer" : "a number")
             + ", not "
@@ -249,7 +249,7 @@ public final class Interpreter {
 
   /** {@code x: type} and {@code x[d1][d2]...: type}. */
   private void declaration(Stmt.Declaration s) {
-    execution.enter(Context.of(s.name()));
+    execution.enter(Context.of(Utf8.shown(s.name())));
     Expr offsetExpression = s.offset();
     long offset = offsetExpression == null ? 0 : evaluator.offset(offsetExpression);
     Domain domain = domains.of(s.type());
@@ -290,7 +290,7 @@ public final class Interpreter {
 
   /** {@code list x: type until (eol | terminator)}. */
   private void list(Stmt.ListRead s) {
-    execution.enter(Context.of(s.name()));
+    execution.enter(Context.of(Utf8.shown(s.name())));
     Stored value = reader.list(s, domains.of(s.type()));
     execution.leave();
     store(s.name(), value);
@@ -302,7 +302,7 @@ public final class Interpreter {
       throw execution.failure(
           ErrorCode.LINE_MATCH,
           "expected a line matching \""
-              + s.pattern().source()
+              + Utf8.shown(s.pattern().source())
               + "\""
               + (input.isAtEnd() ? ", found end of input" : ""));
     }
@@ -313,7 +313,8 @@ public final class Interpreter {
     while (!matcher.match(s.pattern())) {
       if (!input.skipToData()) {
         throw execution.failure(
-            ErrorCode.FIND_MATCH, "no line matching \"" + s.pattern().source() + "\" found");
+            ErrorCode.FIND_MATCH,
+            "no line matching \"" + Utf8.shown(s.pattern().source()) + "\" found");
       }
       input.toEndOfLine();
     }
@@ -338,9 +339,9 @@ public final class Interpreter {
             ErrorCode.EXPECTED_TOKEN, "expected " + quote(token) + ", found end of input");
       }
       if (!input.isToken(token)) {
-        String found = input.string(input.position(), input.tokenEnd());
+        String found = input.quoted(input.position(), input.tokenEnd());
         throw execution.failure(
-            ErrorCode.EXPECTED_TOKEN, "expected " + quote(token) + ", found " + quote(found));
+            ErrorCode.EXPECTED_TOKEN, "expected " + quote(token) + ", found " + found);
       }
       input.moveOnLine(input.tokenEnd());
     }
@@ -381,9 +382,12 @@ public final class Interpreter {
     return false;
   }
 
-  /** Describes {@code terminators}, for messages. */
+  /** Describes {@code terminators}, for messages: at most six of them, each quoted in part. */
   private static String describe(Terminators terminators) {
-    return terminators.tokens().stream().map(Execution::quote).collect(Collectors.joining(" or "));
+    List<String> tokens = terminators.tokens();
+    String described =
+        tokens.stream().limit(6).map(Execution::quote).collect(Collectors.joining(" or "));
+    return tokens.size() > 6 ? described + " or ..." : described;
   }
 
   /*
@@ -441,7 +445,7 @@ public final class Interpreter {
     String message = s.message();
     return message == null || message.isEmpty()
         ? "check on line " + s.line() + " of the spec"
-        : message;
+        : Utf8.shown(message);
   }
 
   /*
@@ -644,7 +648,7 @@ public final class Interpreter {
   }
 
   private IrisException columnFailure(String name, ShapeError error) {
-    return execution.failure(error.code(), "'" + name + "' " + error.phrase());
+    return execution.failure(error.code(), "'" + Utf8.shown(name) + "' " + error.phrase());
   }
 
   /*
@@ -684,7 +688,7 @@ public final class Interpreter {
             ErrorCode.SECTIONS_UNEXPECTED, "unexpected line; expected one of " + expected(arms));
       }
       Arm arm = arms.get(found);
-      String source = arm.pattern().source();
+      String source = Utf8.shown(arm.pattern().source());
       if (seen[found] > 0) {
         int first = seen[found];
         reject(
@@ -731,7 +735,9 @@ public final class Interpreter {
   private static String expected(List<Arm> arms) {
     StringBuilder text = new StringBuilder();
     for (int k = 0; k < arms.size() && k < 6; k++) {
-      text.append(k > 0 ? ", \"" : "\"").append(arms.get(k).pattern().source()).append('"');
+      text.append(k > 0 ? ", \"" : "\"")
+          .append(Utf8.shown(arms.get(k).pattern().source()))
+          .append('"');
     }
     return arms.size() > 6 ? text + ", ..." : text.toString();
   }
@@ -741,7 +747,7 @@ public final class Interpreter {
       Arm arm = arms.get(k);
       if (!arm.optional() && seen[k] == 0) {
         execution.setOwnerLine(arm.line());
-        String source = arm.pattern().source();
+        String source = Utf8.shown(arm.pattern().source());
         Supplier<IrisException> error =
             () ->
                 execution.located(

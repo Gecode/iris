@@ -174,7 +174,7 @@ impl Interpreter<'_, '_> {
                 ErrorCode::InstanceNotFound,
                 self.input.control.text_message(&[
                     "there is no instance '",
-                    wanted,
+                    &shown_text(wanted),
                     &format!(
                         "' (the file has {count} instance{})",
                         if count == 1 { "" } else { "s" }

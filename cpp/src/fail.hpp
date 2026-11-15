@@ -50,7 +50,7 @@ namespace iris::detail {
 /// is not the one that runs
 struct ReadSite {
   Location input;
-  std::string excerpt;
+  Excerpt excerpt;
   std::optional<Location> spec;
   std::optional<std::string> context;
   std::optional<std::size_t> owner;
@@ -62,8 +62,9 @@ inline Error read_error(ErrorCode code, std::string_view message,
   Error error(code, std::string(message),
               {.input_location = std::move(site.input),
                .spec_location = std::move(site.spec),
-               .excerpt = std::move(site.excerpt),
-               .context = std::move(site.context)});
+               .excerpt = std::move(site.excerpt.text),
+               .context = std::move(site.context),
+               .caret = site.excerpt.caret});
   ErrorAccess::set_owner_line(error, site.owner);
   return error;
 }
@@ -76,9 +77,10 @@ inline Error check_error(std::string_view message, ReadSite site,
       ErrorCode::CheckFailed, std::string(message),
       {.input_location = std::move(site.input),
        .spec_location = std::move(site.spec),
-       .excerpt = std::move(site.excerpt),
+       .excerpt = std::move(site.excerpt.text),
        .context = std::move(site.context),
-       .record_path = std::vector<std::size_t>(path.begin(), path.end())});
+       .record_path = std::vector<std::size_t>(path.begin(), path.end()),
+       .caret = site.excerpt.caret});
   ErrorAccess::set_owner_line(error, site.owner);
   return error;
 }
@@ -87,12 +89,14 @@ inline Error check_error(std::string_view message, ReadSite site,
 /// input location alone (profile T)
 inline Error input_error(ErrorCode code, std::string_view message,
                          const Input &in) {
+  Excerpt excerpt = in.excerpt(in.here());
   return {code,
           std::string(message),
           {.input_location = Location{.origin = std::string(in.origin),
                                       .line = in.line,
                                       .column = in.here().column()},
-           .excerpt = in.excerpt(in.start)}};
+           .excerpt = std::move(excerpt.text),
+           .caret = excerpt.caret}};
 }
 
 /// Return the error `code` with `message` for the reader spec from `origin`

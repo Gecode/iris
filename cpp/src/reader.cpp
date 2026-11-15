@@ -37,6 +37,7 @@
 #include "reader.hpp"
 
 #include "eval.hpp"
+#include "excerpt.hpp"
 #include "numbers.hpp"
 #include "text.hpp"
 
@@ -118,7 +119,7 @@ struct Domain {
     if (range.bounded())
       d = "an int in " + (range.lo ? to_string(*range.lo) : "") + ".." +
           (range.hi ? to_string(*range.hi) : "");
-    return type.name.empty() ? d : type.name + " (" + d + ")";
+    return type.name.empty() ? d : shown_text(type.name) + " (" + d + ")";
   }
 };
 
@@ -180,7 +181,7 @@ public:
     for (const String &n : params_.names)
       if (std::ranges::find(known, n) == known.end())
         throw spec_error(ErrorCode::ParamUnknown,
-                         "the spec has no parameter '" + n + "'", spec.origin);
+                         "the spec has no parameter " + quote(n), spec.origin);
     // The whole input must be valid UTF-8 (Specification §4.10)
     if (std::optional<std::size_t> bad = find_invalid_utf8(in.text)) {
       in.advance(*bad);
@@ -413,7 +414,7 @@ private:
         if (s == t.named)
           return r;
       fail(ErrorCode::TypeUndefined,
-           "the type '" + t.name + "' is not defined yet");
+           "the type " + quote(t.name) + " is not defined yet");
     }
     Range r;
     if (t.lo)
@@ -497,7 +498,8 @@ private:
       return v;
     }
     if (n != m)
-      fail(ErrorCode::Layout, "layout " + f + " needs a square matrix");
+      fail(ErrorCode::Layout,
+           "layout " + shown_text(f) + " needs a square matrix");
     // Column-wise upper equals row-wise lower for symmetric matrices
     bool upper = false;
     bool diag = false;
@@ -672,13 +674,13 @@ private:
   String variable(const String &n) {
     const Value *v = lookup(n);
     if (v == nullptr)
-      fail(ErrorCode::NameUndefined, "'" + n + "' is not defined yet");
+      fail(ErrorCode::NameUndefined, quote(n) + " is not defined yet");
     if ((v->depth() == 0) && (v->type == ValueType::String))
       return v->strings[0];
     if ((v->depth() == 0) && (v->type == ValueType::Int))
       return to_string(v->ints[0]);
     fail(ErrorCode::PatternReference,
-         "'" + n + "' must be a string or an integer");
+         quote(n) + " must be a string or an integer");
   }
 
   /// Return where a capture of `type` starting at `c` of `l` ends
@@ -796,7 +798,7 @@ private:
     if (!v) {
       if (!s.expr)
         fail(ErrorCode::ParamMissing,
-             "parameter '" + s.name + "' must be given");
+             "parameter " + quote(s.name) + " must be given");
       set(s.name, std::move(d));
       return;
     }
@@ -819,15 +821,16 @@ private:
       return;
     }
     fail(ErrorCode::ParamType,
-         "parameter '" + s.name + "' must be " +
+         "parameter " + quote(s.name) + " must be " +
              (d.type == ValueType::Int ? "an integer" : "a number") + ", not " +
              quote(*v));
   }
 
   /// x: type and x[d1][d2]...: type
   void read(const Stmt &s) {
-    context.push_back(
-        Context{.text = s.name, .iteration = 0, .iterations = std::nullopt});
+    context.push_back(Context{.text = shown_text(s.name),
+                              .iteration = 0,
+                              .iterations = std::nullopt});
     std::int64_t o = offset(s);
     Domain d{.type = s.type, .range = range(s.type)};
     if (s.dims.empty()) {
@@ -856,8 +859,9 @@ private:
 
   /// list x: type until (eol | terminator)
   void list(const Stmt &s) {
-    context.push_back(
-        Context{.text = s.name, .iteration = 0, .iterations = std::nullopt});
+    context.push_back(Context{.text = shown_text(s.name),
+                              .iteration = 0,
+                              .iterations = std::nullopt});
     Value v(ValueType::Int);
     if (!spare_.empty()) {
       v = std::move(spare_.back());
@@ -958,7 +962,7 @@ private:
     if (match(s.pattern))
       return;
     fail(ErrorCode::LineMatch,
-         "expected a line matching \"" + s.pattern.source + "\"" +
+         "expected a line matching \"" + shown_text(s.pattern.source) + "\"" +
              (in.pos >= in.text.size() ? ", found end of input" : ""));
   }
   /// find "pattern": skip lines until one matches
@@ -966,7 +970,7 @@ private:
     while (!match(s.pattern)) {
       if (!in.skip_to_data())
         fail(ErrorCode::FindMatch,
-             "no line matching \"" + s.pattern.source + "\" found");
+             "no line matching \"" + shown_text(s.pattern.source) + "\" found");
       in.to_eol();
     }
   }
@@ -1025,11 +1029,16 @@ private:
       }
     return false;
   }
-  /// Describe the terminating tokens of `s`, for messages
+  /// Describe the terminating tokens of `s`, for messages: the first
+  /// listed_alternatives of them, followed by ` or ...` when there are more
   static String until_text(const Stmt &s) {
+    static constexpr std::size_t listed_alternatives = 6;
     String r;
-    for (std::size_t k = 0; k < s.words.size(); k++)
+    for (std::size_t k = 0; (k < s.words.size()) && (k < listed_alternatives);
+         k++)
       r += (k > 0 ? " or " : "") + quote(s.words[k]);
+    if (s.words.size() > listed_alternatives)
+      r += " or ...";
     return r;
   }
 
@@ -1074,7 +1083,7 @@ private:
       reject(std::move(*e),
              s.message.empty()
                  ? "check on line " + to_string(s.line) + " of the spec"
-                 : s.message);
+                 : shown_text(s.message));
   }
 
   /// Read instance `n` with the body `b` into a frame, and return it
@@ -1242,7 +1251,7 @@ private:
           else
             columns[i].add(e->value);
         } catch (const ShapeError &err) {
-          fail(err.code, "'" + names[i].name + "' " + err.msg);
+          fail(err.code, quote(names[i].name) + " " + err.msg);
         }
       }
       // A list read in each iteration then needs no new memory
@@ -1259,7 +1268,7 @@ private:
       try {
         set(names[i].name, columns[i].finish());
       } catch (const ShapeError &err) {
-        fail(err.code, "'" + names[i].name + "' " + err.msg);
+        fail(err.code, quote(names[i].name) + " " + err.msg);
       }
     starts.end_list();
     set(record_starts(s.id), std::move(starts));
@@ -1309,7 +1318,7 @@ private:
         String expected;
         for (std::size_t k = 0; (k < s.arms.size()) && (k < 6); k++) {
           expected += (k > 0) ? ", \"" : "\"";
-          expected += s.arms[k].pattern.source;
+          expected += shown_text(s.arms[k].pattern.source);
           expected += '"';
         }
         if (s.arms.size() > 6)
@@ -1319,7 +1328,8 @@ private:
       }
       const Arm &a = s.arms[*found];
       if (seen[*found] > 0) {
-        String m = "a second line matching \"" + a.pattern.source + "\"";
+        String m =
+            "a second line matching \"" + shown_text(a.pattern.source) + "\"";
         reject(located(ErrorCode::SectionsRepeated,
                        m + " (the first is on line " + to_string(seen[*found]) +
                            ")",
@@ -1329,13 +1339,14 @@ private:
         seen[*found] = at.line;
       }
       take(caps);
-      context.push_back(Context{.text = "section \"" + a.pattern.source + "\"",
-                                .iteration = 0,
-                                .iterations = std::nullopt});
+      context.push_back(
+          Context{.text = "section \"" + shown_text(a.pattern.source) + "\"",
+                  .iteration = 0,
+                  .iterations = std::nullopt});
       exec(a.body);
       context.pop_back();
       if (a.last) {
-        end = "the line matching \"" + a.pattern.source + "\"";
+        end = "the line matching \"" + shown_text(a.pattern.source) + "\"";
         end_at = at;
         break;
       }
@@ -1343,7 +1354,7 @@ private:
     for (std::size_t k = 0; k < s.arms.size(); k++)
       if (!s.arms[k].optional && (seen[k] == 0)) {
         String m = "expected a line matching \"";
-        m += s.arms[k].pattern.source;
+        m += shown_text(s.arms[k].pattern.source);
         m += "\" before ";
         m += end;
         owner_line = s.arms[k].line;
@@ -1351,8 +1362,8 @@ private:
         // At the end of the input, no later instance can be hidden
         if (!in.skip_to_data())
           throw std::move(e);
-        reject(std::move(e),
-               "no line matching \"" + s.arms[k].pattern.source + "\"");
+        reject(std::move(e), "no line matching \"" +
+                                 shown_text(s.arms[k].pattern.source) + "\"");
         return;
       }
   }

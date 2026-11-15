@@ -99,8 +99,8 @@ without headers or extra separators; summaries retain each file's header.
 Output is buffered until all files have been read successfully. Split assignments at the first `=`; the remainder is the exact
 string value. Repeated keys replace their earlier values without moving their
 supplied positions. Parameters apply to every file. Runtime language errors
-exit 1 with an input location, message and code, bounded excerpt,
-byte-position caret, and active reader-spec line. No partial read data is printed. File/serialization failures
+exit 1 with an input location, message and code, bounded excerpt, caret,
+and active reader-spec line. No partial read data is printed. File/serialization failures
 exit 1; usage errors exit 2.
 
 `iris list SPEC FILE... [--param NAME=VALUE] [--error-format human|json]`

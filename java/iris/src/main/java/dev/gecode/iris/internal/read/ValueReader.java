@@ -90,9 +90,8 @@ final class ValueReader {
       return execution.failure(
           ErrorCode.EXPECTED_VALUE, "expected " + what + ", found end of input");
     }
-    String found = input.string(input.position(), input.tokenEnd());
-    return execution.failure(
-        ErrorCode.EXPECTED_VALUE, "expected " + what + ", found " + quote(found));
+    String found = input.quoted(input.position(), input.tokenEnd());
+    return execution.failure(ErrorCode.EXPECTED_VALUE, "expected " + what + ", found " + found);
   }
 
   /**
@@ -157,10 +156,10 @@ final class ValueReader {
 
   /** Returns the failure for the bytes {@code from} up to {@code to} of the current line. */
   RuntimeException outside(Domain domain, int from, int to) {
-    String found = input.string(from, to);
+    String found = input.quoted(from, to);
     input.moveOnLine(from);
     return execution.failure(
-        ErrorCode.EXPECTED_VALUE, "expected " + domain.describe() + ", found " + quote(found));
+        ErrorCode.EXPECTED_VALUE, "expected " + domain.describe() + ", found " + found);
   }
 
   /** Reads one value of {@code domain}. */
@@ -267,7 +266,8 @@ final class ValueReader {
       return array(domain, new int[] {n, m}, offset);
     }
     if (n != m) {
-      throw execution.failure(ErrorCode.LAYOUT, "layout " + name + " needs a square matrix");
+      throw execution.failure(
+          ErrorCode.LAYOUT, "layout " + Utf8.shown(name) + " needs a square matrix");
     }
     // Column-wise upper equals row-wise lower for symmetric matrices.
     Triangle triangle =

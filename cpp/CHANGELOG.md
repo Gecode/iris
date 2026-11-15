@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Show an error's input excerpt and caret as the Rust implementation does:
+  the excerpt keeps trailing blanks, cuts at a character boundary, expands
+  tabs to stops every 8 cells and escapes other control characters, and the
+  caret goes under the character at the column, counting an East Asian wide
+  character as two cells, or under the `...` when the column lies past the
+  cut. A wide character is one whose East_Asian_Width is W or F in Unicode
+  17.0.0. The caret used to be padded with one space per byte of the column.
+- The new `ErrorDetails::caret` holds the caret's offset in cells. It is the
+  last member, so positional and designated aggregate initializers written
+  for the previous members still compile, but `ErrorDetails`, and with it
+  `Error`, is larger: code compiled against an earlier release must be
+  rebuilt (ABI change).
+- An error message quotes at most the first 100 bytes of each input token or
+  value, reader-spec token, name, pattern, literal and check text it names,
+  followed by `...` when cut, and lists at most six record fields or repeat
+  terminators, so its text, and the catalog's summary of a rejection, has a
+  bounded length whatever the input's or reader spec's.
 - Make `Data::dzn()` quote an entry name that is not an identifier, and throw
   `std::invalid_argument` for a name that MiniZinc cannot quote (empty, or
   with an apostrophe, line feed, carriage return, or NUL), as the Rust

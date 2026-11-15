@@ -8,6 +8,7 @@ import dev.gecode.iris.internal.syntax.Ast.PatternItem;
 import dev.gecode.iris.internal.syntax.Ast.ReadingKind;
 import dev.gecode.iris.internal.syntax.Ast.ReadingType;
 import dev.gecode.iris.internal.syntax.Numbers;
+import dev.gecode.iris.internal.syntax.Utf8;
 import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -114,12 +115,14 @@ final class PatternMatcher {
   private String referenced(String name) {
     return switch (execution.lookup(name)) {
       case null ->
-          throw execution.failure(ErrorCode.NAME_UNDEFINED, "'" + name + "' is not defined yet");
+          throw execution.failure(
+              ErrorCode.NAME_UNDEFINED, "'" + Utf8.shown(name) + "' is not defined yet");
       case Stored.Text value -> value.value();
       case Stored.Int value -> Long.toString(value.value());
       case Stored.Real _, Stored.Array _ ->
           throw execution.failure(
-              ErrorCode.PATTERN_REFERENCE, "'" + name + "' must be a string or an integer");
+              ErrorCode.PATTERN_REFERENCE,
+              "'" + Utf8.shown(name) + "' must be a string or an integer");
     };
   }
 

@@ -1,4 +1,5 @@
 use crate::cancellation::{Cancelled, Control, VALUE_CHUNK};
+use gecode_iris_syntax::shown_text;
 use std::{collections::HashMap, fmt};
 
 /// Owned typed leaves with cumulative row offsets, outermost level first.
@@ -86,7 +87,7 @@ pub enum AccessError {
 impl fmt::Display for AccessError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnknownEntry(name) => write!(f, "unknown entry '{name}'"),
+            Self::UnknownEntry(name) => write!(f, "unknown entry '{}'", shown_text(name)),
             Self::IndexOutOfBounds => f.write_str("path index out of bounds"),
             Self::ExpectedArray => f.write_str("expected an array"),
             Self::ExpectedInt => f.write_str("expected integer leaves"),
@@ -147,7 +148,7 @@ impl fmt::Display for ColumnError {
                 write!(f, "expected {expected} leaves, but there are {actual}")
             }
             Self::NonFiniteFloat => f.write_str("float leaves must be finite"),
-            Self::DuplicateEntry(name) => write!(f, "duplicate entry '{name}'"),
+            Self::DuplicateEntry(name) => write!(f, "duplicate entry '{}'", shown_text(name)),
         }
     }
 }

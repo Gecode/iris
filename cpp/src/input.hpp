@@ -37,6 +37,7 @@
 #pragma once
 
 #include "ast.hpp"
+#include "excerpt.hpp"
 #include "text.hpp"
 
 #include <array>
@@ -258,14 +259,10 @@ public:
   }
   /// Return the rest of the current line without trailing blanks
   [[nodiscard]] std::string_view rest() const { return line_from(pos); }
-  /// Return the line starting at `s` as an error shows it: without trailing
-  /// blanks, and cut after 100 bytes and then followed by `...`
-  [[nodiscard]] std::string excerpt(std::size_t s) const {
-    static constexpr std::size_t shown = 100;
-    const std::string_view content = line_from(s);
-    if (content.size() <= shown)
-      return std::string(content);
-    return std::string(content.substr(0, shown)) + "...";
+  /// Return the line of place `at` as an error shows it, with the caret at
+  /// its position (see Excerpt)
+  [[nodiscard]] Excerpt excerpt(const Place &at) const {
+    return Excerpt::of(text.substr(at.start), at.pos - at.start);
   }
   /// Return the current place
   [[nodiscard]] Place here() const {

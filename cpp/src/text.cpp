@@ -67,4 +67,25 @@ std::string_view first_character(std::string_view text) {
   return text.substr(0, sequence ? sequence->continuations + 1 : 1);
 }
 
+Character decode_character(std::string_view text) {
+  static constexpr Character replacement{.code = 0xfffd, .size = 1};
+  const auto lead = static_cast<unsigned char>(text[0]);
+  if (lead < 0x80)
+    return {.code = lead, .size = 1};
+  const std::optional<Sequence> sequence = sequence_after(lead);
+  if (!sequence || (text.size() < 2) ||
+      !is_between(static_cast<unsigned char>(text[1]), sequence->second_min,
+                  sequence->second_max))
+    return replacement;
+  // The payload bits of the lead byte: 5, 4 or 3 of them
+  char32_t code = lead & (0x7fU >> (sequence->continuations + 1));
+  for (std::size_t k = 1; k <= sequence->continuations; k++) {
+    if ((k >= text.size()) ||
+        !is_between(static_cast<unsigned char>(text[k]), 0x80, 0xbf))
+      return {.code = replacement.code, .size = k};
+    code = (code << 6) | (static_cast<unsigned char>(text[k]) & 0x3fU);
+  }
+  return {.code = code, .size = sequence->continuations + 1};
+}
+
 } // namespace iris::detail

@@ -85,4 +85,17 @@ std::optional<std::size_t> find_invalid_utf8(std::string_view text);
 /// not empty
 std::string_view first_character(std::string_view text);
 
+/// A character that starts some text, and the bytes it takes
+struct Character {
+  /// The code point, or U+FFFD for an ill-formed subsequence
+  char32_t code;
+  /// The bytes it takes
+  std::size_t size;
+};
+
+/// Return the character that starts `text`, which is not empty. An
+/// ill-formed subsequence decodes as U+FFFD over its maximal subpart, as
+/// Rust's `String::from_utf8_lossy` decodes it.
+Character decode_character(std::string_view text);
+
 } // namespace iris::detail

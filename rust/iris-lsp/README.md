@@ -104,7 +104,9 @@ unknown parameters, trailing input, and input-wide invalid UTF-8, highlight the
 directive. Messages identify the sample and include its input line/column,
 bounded excerpt, context and record path when available. Language codes retain
 their documentation links; tooling errors use `sample-directive` or `sample-file`.
-Each sample diagnostic is limited to 4 KiB, with at most 80 caret columns.
+The excerpt and caret are those of the CLI: the caret counts display cells,
+so it stays under the character at the column. Each sample diagnostic is
+limited to 4 KiB.
 
 One worker reads serially across documents and samples. Every accepted edit
 immediately cancels obsolete work and removes cached summaries; replacement

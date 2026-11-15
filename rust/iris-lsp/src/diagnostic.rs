@@ -89,12 +89,9 @@ pub(crate) fn sample_failure(
             location.line.unwrap_or(1),
             location.column.unwrap_or(1)
         ));
-        if let Some(excerpt) = error.excerpt() {
-            message.push_str(&format!(
-                "\n{}\n{}^",
-                crate::sample::bounded(excerpt, 500),
-                " ".repeat(location.column.unwrap_or(1).saturating_sub(1).min(80))
-            ));
+        // The excerpt is already bounded, and its caret counts display cells
+        if let (Some(excerpt), Some(caret)) = (error.excerpt(), error.caret()) {
+            message.push_str(&format!("\n{excerpt}\n{:caret$}^", ""));
         }
     }
     if let Some(context) = error.context() {
