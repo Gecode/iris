@@ -21,7 +21,7 @@
 //!
 //! The wasm32 export `instance_memory` is internal to the package and absent
 //! from its published declarations: it gives the instance's memory, which the
-//! package measures after each read. With the off-by-default `fault-injection`
+//! package measures after each call. With the off-by-default `fault-injection`
 //! feature, the internal export `armTrap` lets the package's tests force the
 //! trap that a bug would cause; the published module never has it.
 pub mod transfer;
@@ -40,6 +40,7 @@ pub struct SpecHandle {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 impl SpecHandle {
     pub fn parse(source: &[u8], origin: &str) -> Result<SpecHandle, String> {
+        trap_if_armed();
         Spec::parse(source, origin)
             .map(|spec| Self { spec })
             .map_err(failure_envelope)
@@ -68,6 +69,7 @@ impl SpecHandle {
 /// The canonical JSON document of encoded data, ending in a newline.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = renderJson))]
 pub fn render_json(data: &[u8]) -> Result<String, String> {
+    trap_if_armed();
     let document = decode(data)?.to_json().map_err(internal)?;
     String::from_utf8(document).map_err(internal)
 }
@@ -75,6 +77,7 @@ pub fn render_json(data: &[u8]) -> Result<String, String> {
 /// The dzn text of encoded data, as defined in the Specification's appendix B.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = renderDzn))]
 pub fn render_dzn(data: &[u8]) -> Result<String, String> {
+    trap_if_armed();
     let document = decode(data)?.to_dzn().map_err(internal)?;
     String::from_utf8(document).map_err(internal)
 }
@@ -89,8 +92,9 @@ pub fn instance_memory() -> wasm_bindgen::JsValue {
 #[cfg(all(target_arch = "wasm32", feature = "fault-injection"))]
 static TRAP_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Internal, for the package's tests: the next `read` or `catalog` traps with
-/// `unreachable`, as a panic does under `panic = "abort"`.
+/// Internal, for the package's tests: the next `parse`, `read`, `catalog`,
+/// `renderJson` or `renderDzn` traps with `unreachable`, as a panic does under
+/// `panic = "abort"`.
 #[cfg(all(target_arch = "wasm32", feature = "fault-injection"))]
 #[wasm_bindgen(js_name = armTrap)]
 pub fn arm_trap() {

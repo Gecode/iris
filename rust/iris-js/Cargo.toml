@@ -17,8 +17,8 @@ crate-type = ["cdylib", "rlib"]
 workspace = true
 
 [features]
-# Adds the armTrap export, which makes the next read or catalog trap. Only the
-# TypeScript package's test build enables it.
+# Adds the armTrap export, which makes the next parse, read, catalog or render
+# trap. Only the TypeScript package's test build enables it.
 fault-injection = []
 
 [dependencies]

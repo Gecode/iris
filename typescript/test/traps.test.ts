@@ -54,6 +54,50 @@ test("a stale spec disposes without freeing into the new instance", (context) =>
   assert.equal(free.mock.callCount(), 1);
 });
 
+for (const [format, render] of [
+  ["JSON", (data: Iris.Data) => data.toJSON()],
+  ["dzn", (data: Iris.Data) => data.toDzn()],
+] as const) {
+  test(`a trap while rendering ${format} leaves the module usable`, () => {
+    const spec = Spec.parse(COUNTED);
+    const data = spec.read("2 1 2");
+    const expected = render(data);
+    const before = activeMemory();
+    glue.armTrap();
+    assert.throws(
+      () => render(data),
+      (error: unknown) =>
+        error instanceof IrisInternalError && error.cause instanceof WebAssembly.RuntimeError,
+    );
+    assert.notEqual(activeMemory(), before);
+    assert.equal(render(data), expected);
+    assert.deepEqual(spec.read("2 3 4").ints("a"), [3, 4]);
+  });
+}
+
+test("a trap while parsing leaves the module usable", () => {
+  const spec = Spec.parse(COUNTED);
+  glue.armTrap();
+  assert.throws(() => Spec.parse(COUNTED), IrisInternalError);
+  assert.deepEqual(spec.read("1 2").ints("a"), [2]);
+  assert.deepEqual(Spec.parse(COUNTED).read("1 3").ints("a"), [3]);
+});
+
+for (const [operation, run] of [
+  ["parsing", () => Spec.parse(COUNTED)],
+  ["rendering JSON", (_spec: Iris.Spec, data: Iris.Data) => data.toJSON()],
+  ["rendering dzn", (_spec: Iris.Spec, data: Iris.Data) => data.toDzn()],
+  ["disposing", (spec: Iris.Spec) => spec[Symbol.dispose]()],
+] as const) {
+  test(`${operation} past the memory threshold leaves a fresh instance`, () => {
+    const spec = Spec.parse(COUNTED);
+    const data = spec.read("1 1");
+    growPastThreshold();
+    run(spec, data);
+    assert.equal(activeMemory().buffer.byteLength, freshBytes);
+  });
+}
+
 test("a failed replacement after a read keeps the read's result", (context) => {
   const spec = Spec.parse(COUNTED);
   growPastThreshold();

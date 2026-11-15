@@ -27,11 +27,11 @@ all come from gecode-iris-core.
   string.
 - The wasm32 export `instanceMemory()` is internal to the package and absent
   from its published declarations. It returns the instance's
-  `WebAssembly.Memory`, which the package measures after each read.
+  `WebAssembly.Memory`, which the package measures after each call.
 - The off-by-default `fault-injection` feature adds the internal export
-  `armTrap()`, which makes the next `read` or `catalog` trap with
-  `unreachable`, as a panic does. Only the package's test build enables it,
-  so the published module has no such export.
+  `armTrap()`, which makes the next `parse`, `read`, `catalog`, `renderJson`
+  or `renderDzn` trap with `unreachable`, as a panic does. Only the package's
+  test build enables it, so the published module has no such export.
 
 [`src/transfer.rs`](src/transfer.rs) documents the transfer layout. It aligns
 every numeric array to 8 bytes, so JavaScript views leaves and offsets in place

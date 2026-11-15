@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Release WebAssembly memory after `Spec.parse`, `Data.toJSON()` and
+  `Data.toDzn()`, as after `read` and `catalog`: when memory exceeds 64 MiB
+  after any call, the package replaces the instance. Rendering large data no
+  longer keeps memory until the next read.
+
 - Document that `Data.toDzn()` quotes an entry name that is not an identifier
   and throws for one that MiniZinc cannot quote. This follows a fix in the
   Rust renderer for data a host builds; a read gives only Iris names, so read

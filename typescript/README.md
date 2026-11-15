@@ -225,7 +225,7 @@ replaces the WebAssembly instance with a fresh one from the same compiled
 module, so later calls work, including calls on specs parsed before the trap.
 
 If creating the fresh instance fails, the call still throws its own error, or
-returns its result after a large read. The replacement stays pending and is
+returns its result after a call that leaves memory past the threshold. The replacement stays pending and is
 retried before the next call, which throws the failure if the retry fails too.
 
 ### Memory
@@ -243,8 +243,9 @@ with `using` or `spec[Symbol.dispose]()`. Calling `free()` is never required.
 ```
 
 WebAssembly memory grows but never shrinks. When memory exceeds 64 MiB after
-a `read` or `catalog` call, successful or not, the package replaces the
-instance with a fresh one, which releases the old memory. The threshold is
+any call into the module, successful or not, including `Spec.parse`, `read`,
+`catalog`, `toJSON()` and `toDzn()`, the package replaces the instance with a
+fresh one, which releases the old memory. The threshold is
 `MEMORY_THRESHOLD` in [`src/backend.ts`](src/backend.ts). A replacement is
 invisible to callers: each `Spec` keeps its text and origin, and parses them
 again in the new instance before its next call.
@@ -396,14 +397,16 @@ while the inline entry installs its module before the pending bytes arrive.
 Each reads the four-by-four case of
 [`formats/sudoku`](../formats/sudoku/README.md) and must print the case's
 expected JSON.
-[`test/resilience.test.ts`](test/resilience.test.ts) reads past the memory
-threshold with the published module and checks that specs parsed earlier keep
-working, that memory returns to a fresh instance's size, and that the old
-memory is garbage-collected; `npm test` runs Node with `--expose-gc` for it. It
-also checks that only the test build's module exports `armTrap`.
-[`test/traps.test.ts`](test/traps.test.ts) forces traps through the test build
-and makes instantiation fail to check that a failed replacement never hides a
-call's result or error. Both use the internal `instanceMemory` export of
+[`test/resilience.test.ts`](test/resilience.test.ts) reads, and renders as
+JSON and dzn, past the memory threshold with the published module and checks
+that specs parsed earlier keep working, that memory returns to a fresh
+instance's size, and that the old memory is garbage-collected; `npm test` runs
+Node with `--expose-gc` for it. It also checks that only the test build's
+module exports `armTrap`. [`test/traps.test.ts`](test/traps.test.ts) forces
+traps through the test build in parsing, reading and rendering, checks that
+every call replaces an instance whose memory is past the threshold, and makes
+instantiation fail to check that a failed replacement never hides a call's
+result or error. Both use the internal `instanceMemory` export of
 `rust/iris-js`, which the published declarations omit.
 [`test/examples.test.ts`](test/examples.test.ts) checks the examples of the
 site's [TypeScript guide](https://iris.gecode.dev/using/typescript/), which
@@ -520,8 +523,8 @@ The Rust crate follows the workspace's rustfmt and Clippy settings.
   declarations name no glue type, so the public declarations never import the
   glue.
 - `src/backend.ts` calls the glue's exports once a module is loaded, turns
-  failure envelopes into errors, replaces the instance after a trap or a large
-  read, and parses specs again in a new instance. A handle from a replaced
+  failure envelopes into errors, replaces the instance after a trap or after
+  any call that leaves memory past the threshold, and parses specs again in a new instance. A handle from a replaced
   instance is never freed into the new one.
 - `src/transfer.ts` decodes the binary layout documented in
   [`rust/iris-js/src/transfer.rs`](../rust/iris-js/src/transfer.rs).

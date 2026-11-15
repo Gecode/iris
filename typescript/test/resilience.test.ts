@@ -47,6 +47,18 @@ test("a small read keeps the instance", () => {
   assert.equal(activeMemory(), before);
 });
 
+test("rendering large data as JSON and dzn leaves a fresh instance each time", () => {
+  const spec = Spec.parse(COUNTED);
+  const data = spec.read(LARGE);
+  for (let round = 0; round < 3; round++) {
+    assert.ok(data.toJSON().length > MEMORY_THRESHOLD / 16);
+    assert.equal(activeMemory().buffer.byteLength, freshBytes);
+    assert.ok(data.toDzn().length > MEMORY_THRESHOLD / 16);
+    assert.equal(activeMemory().buffer.byteLength, freshBytes);
+  }
+  assert.deepEqual(spec.read("3 1 2 3").ints("a"), [1, 2, 3]);
+});
+
 test("the old memory is collected after a replacement", async () => {
   const gc = globalThis.gc;
   assert.ok(gc !== undefined, "run under node --expose-gc");

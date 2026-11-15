@@ -1,8 +1,8 @@
 // The only module that calls the WebAssembly glue's exports, once loading.ts
 // has installed its instance. It turns the failure envelopes of rust/iris-js
-// into JavaScript errors, replaces the instance after a trap or a read that
+// into JavaScript errors, replaces the instance after a trap or a call that
 // leaves memory past MEMORY_THRESHOLD, and parses specs again after a
-// replacement.
+// replacement. Every glue call goes through call(), so none can skip either.
 import {
   instanceMemory,
   renderDzn as renderDznGlue,
@@ -13,8 +13,8 @@ import { IrisError, IrisInternalError } from "./errors.js";
 import { completeReplacement, instanceGeneration, isLoaded, replaceInstance } from "./loading.js";
 
 /**
- * The size of WebAssembly memory, in bytes, past which a read or catalog call
- * replaces the instance, because WebAssembly memory never shrinks.
+ * The size of WebAssembly memory, in bytes, past which a call replaces the
+ * instance, because WebAssembly memory never shrinks.
  */
 export const MEMORY_THRESHOLD: number = 64 * 1024 * 1024;
 
@@ -40,11 +40,11 @@ export class BoundSpec {
 
   /** `params` holds name/value pairs, flattened in caller order. */
   read(input: Uint8Array, origin: string, params: string[]): Uint8Array {
-    return measured(() => this.#current().read(input, origin, params));
+    return call(() => this.#current().read(input, origin, params));
   }
 
   catalog(input: Uint8Array, origin: string, params: string[]): Uint8Array {
-    return measured(() => this.#current().catalog(input, origin, params));
+    return call(() => this.#current().catalog(input, origin, params));
   }
 
   dispose(): void {
@@ -87,17 +87,6 @@ function memoryBytes(): number {
   return memory.buffer.byteLength;
 }
 
-/** Runs a read or catalog call, then releases memory that grew past the threshold. */
-function measured<T>(operation: () => T): T {
-  try {
-    return call(operation);
-  } finally {
-    if (exceedsThreshold()) {
-      replaceOrDefer();
-    }
-  }
-}
-
 /** Whether memory is past the threshold, or cannot be measured. */
 function exceedsThreshold(): boolean {
   try {
@@ -121,6 +110,11 @@ function replaceOrDefer(): void {
   }
 }
 
+/**
+ * Runs one operation on the live instance after completing a pending
+ * replacement, turns its failures into errors, and then releases memory that
+ * grew past the threshold, whether the operation succeeded or not.
+ */
 function call<T>(operation: () => T): T {
   completeReplacement();
   try {
@@ -131,6 +125,10 @@ function call<T>(operation: () => T): T {
     }
     // Glue errors are not strings; they propagate unchanged.
     throw typeof thrown === "string" ? failure(thrown) : thrown;
+  } finally {
+    if (exceedsThreshold()) {
+      replaceOrDefer();
+    }
   }
 }
 
