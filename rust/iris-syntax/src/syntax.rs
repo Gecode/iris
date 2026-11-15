@@ -44,7 +44,3 @@ impl rowan::Language for IrisLanguage {
         kind.into()
     }
 }
-
-pub type SyntaxNode = rowan::SyntaxNode<IrisLanguage>;
-pub type SyntaxToken = rowan::SyntaxToken<IrisLanguage>;
-pub type SyntaxElement = rowan::SyntaxElement<IrisLanguage>;

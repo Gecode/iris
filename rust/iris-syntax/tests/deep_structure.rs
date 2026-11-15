@@ -2,7 +2,7 @@
 //! a walk with one frame per level. Each test runs on a small thread.
 
 use gecode_iris_syntax::{
-    FormatOptions, LanguageVersion, SyntaxKind as K, WalkEvent, format, parse,
+    FormatOptions, LanguageVersion, SyntaxKind as K, SyntaxNode, WalkEvent, format, parse,
 };
 
 const SMALL_STACK: usize = 2 * 1024 * 1024;
@@ -128,6 +128,105 @@ fn every_owner_of_a_deep_tree_frees_it_last() {
         drop(node);
         drop(tree);
     });
+}
+
+/// A node, token or text kept from a deep tree frees the tree safely after
+/// its `Parse` is gone.
+#[test]
+fn nodes_kept_beyond_their_parse_free_a_deep_tree() {
+    on_small_stack(|| {
+        let source = format!("let s = {}\n", mixed_spine(254));
+        let parse = || parse(source.as_bytes(), "deep.iris", LanguageVersion::V0_1).unwrap();
+
+        let parsed = parse();
+        let statement = parsed.syntax().last_child().unwrap();
+        drop(parsed);
+        assert_eq!(statement.kind(), K::Let);
+        assert!(depth_below(&statement) > 64_000);
+        drop(statement);
+
+        let parsed = parse();
+        let token = parsed.syntax().last_token().unwrap();
+        drop(parsed);
+        assert_eq!(token.kind(), K::Whitespace);
+        drop(token);
+
+        let parsed = parse();
+        let text = parsed.syntax().text();
+        drop(parsed);
+        assert_eq!(text.to_string(), source);
+        drop(text);
+    });
+}
+
+/// An iterator kept from a deep tree frees the tree safely after its `Parse`
+/// is gone, whether it is consumed by `count`, by a loop, in part, or not at
+/// all.
+fn iterator_kept_beyond_its_parse_frees_a_deep_tree<I: Iterator>(
+    iterator: impl Fn(&SyntaxNode) -> I + Send + 'static,
+) {
+    on_small_stack(move || {
+        let source = format!("let s = {}\n", mixed_spine(254));
+        let kept = || {
+            let parsed = parse(source.as_bytes(), "deep.iris", LanguageVersion::V0_1).unwrap();
+            let root = parsed.syntax();
+            iterator(&root)
+        };
+
+        assert!(kept().count() > 0);
+        let mut items = 0;
+        for item in kept() {
+            drop(item);
+            items += 1;
+        }
+        assert!(items > 0);
+        let mut partial = kept();
+        assert!(partial.next().is_some());
+        drop(partial);
+        drop(kept());
+    });
+}
+
+#[test]
+fn ancestors_kept_beyond_their_parse_free_a_deep_tree() {
+    iterator_kept_beyond_its_parse_frees_a_deep_tree(|root| root.last_child().unwrap().ancestors());
+}
+
+#[test]
+fn parent_ancestors_kept_beyond_their_parse_free_a_deep_tree() {
+    iterator_kept_beyond_its_parse_frees_a_deep_tree(|root| {
+        root.last_token().unwrap().parent_ancestors()
+    });
+}
+
+#[test]
+fn children_kept_beyond_their_parse_free_a_deep_tree() {
+    iterator_kept_beyond_its_parse_frees_a_deep_tree(SyntaxNode::children);
+    iterator_kept_beyond_its_parse_frees_a_deep_tree(SyntaxNode::children_with_tokens);
+}
+
+#[test]
+fn descendants_kept_beyond_their_parse_free_a_deep_tree() {
+    iterator_kept_beyond_its_parse_frees_a_deep_tree(SyntaxNode::descendants);
+    iterator_kept_beyond_its_parse_frees_a_deep_tree(SyntaxNode::descendants_with_tokens);
+}
+
+#[test]
+fn preorders_kept_beyond_their_parse_free_a_deep_tree() {
+    iterator_kept_beyond_its_parse_frees_a_deep_tree(SyntaxNode::preorder);
+    iterator_kept_beyond_its_parse_frees_a_deep_tree(SyntaxNode::preorder_with_tokens);
+}
+
+fn depth_below(node: &SyntaxNode) -> usize {
+    let (mut depth, mut deepest) = (0, 0);
+    for event in node.preorder() {
+        match event {
+            WalkEvent::Enter(_) => depth += 1,
+            WalkEvent::Leave(_) => depth -= 1,
+        }
+        deepest = deepest.max(depth);
+    }
+    deepest
 }
 
 #[test]

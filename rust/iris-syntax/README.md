@@ -20,9 +20,12 @@ assert!(parsed.diagnostics().is_empty());
 ```
 
 The version is an explicit parameter; only `LanguageVersion::V0_1` exists.
-`Parse` owns the green tree, diagnostics, version, and source origin.
-`syntax()` returns a rowan root. Public syntax kinds distinguish statements,
-types, expressions, and embedded pattern items. Pattern leaves retain the raw
+`Parse` shares the tree and owns the diagnostics, version, and source origin.
+`syntax()` returns the root `SyntaxNode`. Nodes, tokens, node text and the
+iterators over them wrap rowan's and keep their tree, so they may outlive the
+`Parse`; the last owner of a tree deeper than 256 levels frees it without
+recursion. Public syntax kinds distinguish statements, types, expressions, and
+embedded pattern items. Pattern leaves retain the raw
 source spelling, including quotes and escapes. Capture types use the same lexer,
 type parser, type-name visibility, and nesting counters as ordinary source.
 

@@ -47,7 +47,6 @@ pub fn analyze(parsed: &Parse) -> Analysis {
         infer::infer(&mut model, &index);
         output::collect(&mut model, &index);
     }
-    model.tree = Some(parsed.tree().clone());
     Analysis {
         model,
         diagnostics: error.into_iter().collect(),

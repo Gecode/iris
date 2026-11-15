@@ -10,6 +10,23 @@
   `spec` is the field `spec_2`. To migrate, replace `iris!(...)` with
   `iris!(...).spec` where a `Spec` is needed, or read through the handles:
   `data.get(value.n)` in place of `data.int("n")?`.
+- gecode-iris-syntax's `SyntaxNode`, `SyntaxToken` and `SyntaxElement` are
+  now types of the crate instead of aliases of rowan's, so that a node kept
+  after its `Parse` no longer overflows the stack when it frees a deep tree.
+  Each node, token and text keeps its `SyntaxTree`, and the last owner of a
+  tree deeper than 256 levels frees it without recursion. `SyntaxElement` is
+  an enum with `Node` and `Token` variants, `SyntaxNode::text` returns the
+  crate's `SyntaxText`, and the iterators of nodes and tokens are named types
+  of the crate that keep the tree too: `ancestors` and `parent_ancestors`
+  return `Ancestors`, `children` returns `Children`, `children_with_tokens`
+  returns `ChildrenWithTokens`, `descendants` returns `Descendants`,
+  `descendants_with_tokens` returns `DescendantsWithTokens`, and `preorder`
+  and `preorder_with_tokens` return `Preorder` and `PreorderWithTokens`. The
+  read-only navigation that the Iris crates use remains, with the same names;
+  rowan's access to green nodes, `clone_subtree`, the mutable-tree methods,
+  `siblings`, `token_at_offset` and `covering_element` are gone. To migrate, replace
+  `rowan::NodeOrToken::Node` and `Token` with `SyntaxElement::Node` and
+  `Token`.
 
 ### Library
 

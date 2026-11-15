@@ -90,16 +90,10 @@ impl Resolver<'_> {
         }
         Ok(())
     }
+    /// Statements nest up to 256 deep (Specification §5.12), so the work
+    /// that does not recurse stays out of this frame.
     fn visit_statement(&mut self, statement: &SyntaxNode) -> Result {
-        self.statement = statement.clone();
-        self.dependencies.clear();
-        self.repeats = self.model.scopes[self.index.scope_of(statement).0]
-            .repeats
-            .clone();
-        self.resolve_components(statement)?;
-        if statement.kind() == K::Check {
-            self.check_chain(statement)?;
-        }
+        self.resolve_statement(statement)?;
         for body in statement
             .children()
             .filter(|n| n.kind() == K::Block || n.kind() == K::If || n.kind() == K::Declaration)
@@ -114,6 +108,19 @@ impl Resolver<'_> {
             for body in arm.children().filter(|n| n.kind() == K::Block) {
                 self.visit(&body)?;
             }
+        }
+        Ok(())
+    }
+    /// Resolves `statement` without the statements nested in it.
+    fn resolve_statement(&mut self, statement: &SyntaxNode) -> Result {
+        self.statement = statement.clone();
+        self.dependencies.clear();
+        self.repeats = self.model.scopes[self.index.scope_of(statement).0]
+            .repeats
+            .clone();
+        self.resolve_components(statement)?;
+        if statement.kind() == K::Check {
+            self.check_chain(statement)?;
         }
         Ok(())
     }
@@ -313,21 +320,7 @@ impl Resolver<'_> {
     fn resolve_operand(&mut self, node: &SyntaxNode, whole: bool) -> Result<Denotation> {
         Ok(match node.kind() {
             K::Name => self.resolve_name(node, whole)?,
-            K::HostConstant => {
-                let token = first_ident(node).expect("host name");
-                let value = if token.text() == "gecode.int_max" {
-                    2147483646
-                } else {
-                    -2147483646
-                };
-                self.model.add_reference(Reference {
-                    name: token.text().into(),
-                    name_range: token.text_range(),
-                    resolution: Resolution::HostConstant(value),
-                    facts: ValueFacts::known(ValueType::Int, 0),
-                });
-                Denotation::Value
-            }
+            K::HostConstant => self.resolve_host_constant(node),
             K::Comprehension => self.resolve_comprehension(node)?,
             K::Call => {
                 let callee = first_ident(node).expect("callee");
@@ -349,6 +342,21 @@ impl Resolver<'_> {
                 Denotation::Value
             }
         })
+    }
+    fn resolve_host_constant(&mut self, node: &SyntaxNode) -> Denotation {
+        let token = first_ident(node).expect("host name");
+        let value = if token.text() == "gecode.int_max" {
+            2147483646
+        } else {
+            -2147483646
+        };
+        self.model.add_reference(Reference {
+            name: token.text().into(),
+            name_range: token.text_range(),
+            resolution: Resolution::HostConstant(value),
+            facts: ValueFacts::known(ValueType::Int, 0),
+        });
+        Denotation::Value
     }
     fn resolve_name(&mut self, node: &SyntaxNode, whole: bool) -> Result<Denotation> {
         let token = first_ident(node).expect("name");

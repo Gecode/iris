@@ -1,4 +1,4 @@
-use gecode_iris_syntax::{SyntaxNode, SyntaxTree, TextRange, TextSize};
+use gecode_iris_syntax::{SyntaxNode, TextRange, TextSize};
 use std::fmt;
 
 macro_rules! ids {
@@ -264,10 +264,6 @@ pub struct SemanticModel {
     pub(crate) checks: Vec<CheckInfo>,
     pub(crate) comprehensions: Vec<ComprehensionInfo>,
     pub(crate) output_entries: Vec<OutputEntry>,
-    /// The tree of the syntax nodes above. Declared last, so that it is
-    /// dropped after them and can free a deep tree without recursion when
-    /// the model outlives its `Parse`.
-    pub(crate) tree: Option<SyntaxTree>,
 }
 impl fmt::Debug for SemanticModel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
