@@ -293,6 +293,38 @@ check_markdown_links() {
   done < <(git ls-files -z -- '*.md')
 }
 
+# Documents must work on a fresh machine. Each exception is `path:pattern`: an
+# exact repository-relative path and an extended regular expression matching
+# an allowed path on that line.
+machine_path_pattern='(^|[^A-Za-z0-9._/-])/(tmp/iris-zdev|Users/[A-Za-z0-9._-]+|home/[A-Za-z0-9._-]+)'
+path_exceptions=(
+  'AGENTS.md:/Users/zayenz/gecode/gecode'
+)
+
+check_machine_paths() {
+  local matches status=0 file line content rest exception allowed
+  matches=$(git -c core.quotePath=false grep -I -nE -e "$machine_path_pattern" \
+    -- '*.md' '*.mdx') || status=$?
+  if [[ $status -gt 1 ]]; then
+    printf 'Machine path check: git grep failed (exit %s)\n' "$status" >&2
+    failed=1
+    return
+  fi
+  [[ -n "$matches" ]] || return 0
+  while IFS=: read -r file line content; do
+    rest=$content
+    for exception in "${path_exceptions[@]}"; do
+      [[ "$file" == "${exception%%:*}" ]] || continue
+      allowed=${exception#*:}
+      rest=$(printf '%s\n' "$rest" | sed -E "s#${allowed}##g")
+    done
+    if printf '%s\n' "$rest" | grep -qE -e "$machine_path_pattern"; then
+      printf '%s:%s: names a machine-specific path: %s\n' "$file" "$line" "$content" >&2
+      failed=1
+    fi
+  done <<< "$matches"
+}
+
 check_stale_phrases() {
   local phrase matches status file line content
   for phrase in "${stale_phrases[@]}"; do
@@ -367,6 +399,7 @@ check_action_pins() {
 
 check_required_files
 check_name
+check_machine_paths
 check_stale_phrases
 check_action_pins
 check_markdown_links

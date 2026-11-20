@@ -408,10 +408,11 @@ trip on Ubuntu. It runs on branch pushes and pull requests when `java/`,
 `conformance/`, `formats/`, `rust/` or the workflow changes, and it uploads the
 test reports of a failed build. A `java-vVERSION` tag runs it through
 [`java-release.yml`](../.github/workflows/java-release.yml), which then publishes
-the three artifacts to Maven Central. Lint both from the root:
+the three artifacts to Maven Central. Lint both from the root with
+[actionlint](../scripts/README.md#install-actionlint):
 
 ```sh
-/tmp/iris-zdev/actionlint .github/workflows/java.yml .github/workflows/java-release.yml
+actionlint .github/workflows/java.yml .github/workflows/java-release.yml
 ```
 
 ### Windows

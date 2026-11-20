@@ -95,7 +95,7 @@ The builder generator and its round trip, from `rust/`:
 cargo run --locked -p gecode-iris-cli -- gen builder --lang rust path/to/spec.iris
 cargo test --locked -p gecode-iris-gen
 cargo test --locked -p gecode-iris-cli --test gen
-cargo test --locked -p iris-conformance compare
+cargo test --locked -p gecode-iris-conformance compare
 cargo run --locked -p gecode-iris-conformance -- compare left.iris right.iris
 cargo test --locked -p gecode-iris --test builder_round_trip -- --nocapture
 ```
@@ -402,7 +402,7 @@ JSON before timing. From the repository root (with Hyperfine on `PATH`):
 bench_dir=/tmp/iris-performance
 mkdir -p "$bench_dir"
 export CARGO_TARGET_DIR="$bench_dir/target"
-cargo build --manifest-path rust/Cargo.toml --release --locked -p gecode-iris-cli --bins
+cargo build --manifest-path rust/Cargo.toml --release --locked -p gecode-iris-cli -p iris-driver --bins
 scripts/gecode-reference.sh
 eval "$(scripts/gecode-reference.sh --print-env)"
 adapter=$(conformance/adapters/gecode/build.sh)
@@ -461,10 +461,9 @@ Criterion probe also alternates predecessor and candidate reads within each
 sample to control for changing load. Reader specs, inputs and parameters stay
 outside timing; both reads and result destruction are timed.
 
-The task handoff at `/tmp/iris-zdev/rust-018-handoff.md` records every stage,
-raw Hyperfine output and samples, load snapshots, paired Criterion results,
-conformance and cancellation/budget/linear-work evidence. The generated input,
-JSON, profiles and temporary probes remain outside Git.
+The raw Hyperfine output and samples, load snapshots, paired Criterion
+results, generated input, JSON, profiles and temporary probes remain outside
+Git; rerun the recipe above to reproduce them.
 
 ## Fuzzing
 

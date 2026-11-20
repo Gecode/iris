@@ -12,8 +12,14 @@ pull requests.
 
 The script checks the required files (`README.md`, `LICENSE`, `AGENTS.md`,
 `CONTEXT.md`, `PLAN.md`, and `docs/adr/README.md`), name spelling in tracked
-text files, stale release claims, action pins in GitHub workflows, and
+text files, machine-specific paths in tracked Markdown, stale release claims,
+action pins in GitHub workflows, and
 relative links in tracked `.md` files.
+The path check fails on any tracked `.md` or `.mdx` file that names an absolute
+path in the agents' scratch directory `iris-zdev` under `/tmp`, or in a user's
+home directory under `/Users` or `/home`, so that every command
+works on a fresh machine. Its only exception, in `path_exceptions`, is the
+example Gecode checkout path in `AGENTS.md`.
 The stale release check fails on any phrase in `stale_phrases`, removed
 because it contradicted the release state; changelogs are exempt.
 The action pin check parses the tracked `.yml` and `.yaml` files under
@@ -59,6 +65,25 @@ Markdown links follow these conventions:
 This is a pragmatic CommonMark subset. HTML blocks, indented code blocks,
 tab-indented containers, block quotes inside lists, and reference definitions
 inside containers are not supported.
+
+## Install actionlint
+
+The workflow lint commands in `AGENTS.md` and the component READMEs run
+`actionlint` from `PATH`. Install the pinned release with actionlint's
+download script, which needs only Bash and curl, into a directory on `PATH`
+(here `$HOME/.local/bin`):
+
+```sh
+mkdir -p "$HOME/.local/bin"
+curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash \
+  | bash -s -- 1.7.12 "$HOME/.local/bin"
+```
+
+With Go, `go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12`
+installs the same version, and `brew install actionlint` installs the current
+one. Version 1.7.7 and older reject the `macos-15-intel` runner label that the
+workflows use. Then run `actionlint .github/workflows/NAME.yml`
+from the root.
 
 ## Build the Gecode reference
 

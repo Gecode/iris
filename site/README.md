@@ -375,7 +375,7 @@ existing build on loopback. CI installs managed Chromium; locally use installed
 Chrome without a browser download:
 
 ```sh
-PLAYWRIGHT_MODULE=/Users/zayenz/projects/web/zayenz.se/node_modules/playwright/index.mjs BROWSER_CHANNEL=chrome npm run check:browser
+PLAYWRIGHT_MODULE=/path/to/node_modules/playwright/index.mjs BROWSER_CHANNEL=chrome npm run check:browser
 ```
 
 Reading is debounced 200 ms. Stop and obsolete work terminate the worker;

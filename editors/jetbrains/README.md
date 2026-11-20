@@ -64,7 +64,7 @@ Kotlin's standard library comes from the IDE.
 
 In **Settings → Languages & Frameworks → Iris**, set **Executable path**
 to the absolute path of the `iris` binary, for example
-`/home/me/iris/rust/target/debug/iris`. Paths containing spaces need no
+`/opt/iris/bin/iris`. Paths containing spaces need no
 quotes. Enter only the path: the plugin adds the `lsp` argument and starts
 the process directly. Shell expressions and command-line arguments do not
 belong in this field.

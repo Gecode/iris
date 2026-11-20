@@ -5,7 +5,8 @@ milestone M2. Use the [case and driver contract](README.md) for every ported cas
 The reference is Gecode commit `599f977b7855dba2a1a5f67db1892722372067d3`.
 
 1. Read `test/instance.cpp` at that pin with
-   `git -C /Users/zayenz/gecode/gecode show 599f977b7855dba2a1a5f67db1892722372067d3:test/instance.cpp`.
+   `git -C GECODE show 599f977b7855dba2a1a5f67db1892722372067d3:test/instance.cpp`.
+   `GECODE` is a local clone of `https://github.com/Gecode/gecode`.
    Never change or build that checkout. Record the pin and assigned source lines.
 2. Enumerate every source test group and distinct execution, including loop
    iterations, helper calls, and trailing fails/rejects returns outside `CHECK`.
