@@ -6,32 +6,39 @@ on:
   push:
     branches:
       - '**'
-    paths:
+    paths: &paths
       - 'java/**'
+      # ./gradlew conformance and the format builder tests run every case in
+      # conformance/cases and formats.
       - 'conformance/**'
       - 'formats/**'
+      # Gradle runs the conformance runner and the iris CLI through Cargo,
+      # and the builder round trips are Rust tests of gecode-iris, so every
+      # crate those depend on counts. None of them builds iris-js, iris-wasm,
+      # iris-driver or the fuzz crate.
       - 'rust/**'
+      - '!rust/iris-js/**'
+      - '!rust/iris-wasm/**'
+      - '!rust/iris-driver/**'
+      - '!rust/fuzz/**'
       - 'rust-toolchain.toml'
       - '.github/actions/rust-toolchain/**'
+      # The guide examples' tests compare with the code on the Java guide.
       - 'site/src/content/docs/using/java.mdx'
       - '.github/workflows/java.yml'
   pull_request:
-    paths:
-      - 'java/**'
-      - 'conformance/**'
-      - 'formats/**'
-      - 'rust/**'
-      - 'rust-toolchain.toml'
-      - '.github/actions/rust-toolchain/**'
-      - 'site/src/content/docs/using/java.mdx'
-      - '.github/workflows/java.yml'
+    paths: *paths
 
 permissions:
   contents: read
 
+# Superseded runs on branches and pull requests are cancelled; runs on main
+# and on tags always finish. The prefix is literal: when a release workflow
+# calls this one, github.workflow names the caller, and a group equal to the
+# caller's would deadlock.
 concurrency:
-  group: java-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: java-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 # ./gradlew build runs the style checks, every test, the whole conformance
 # suite through the Rust runner, and the API reference, so each job needs Rust.

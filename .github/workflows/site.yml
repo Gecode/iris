@@ -2,35 +2,52 @@ name: Site
 
 on:
   push:
-    paths:
+    paths: &paths
       - 'site/**'
+      # The logo, favicon and social images.
       - 'brand/**'
+      # The format pages, playground examples and WASM checks read every
+      # format and its cases.
       - 'formats/**'
+      # The CLI page's conformance example runs the smoke suite.
+      - 'conformance/cases/0.1/smoke/**'
+      # npm run build compiles the iris CLI, iris-driver and iris-wasm, and
+      # the Rust guide's examples.
       - 'rust/**'
       - 'rust-toolchain.toml'
       - '.github/actions/rust-toolchain/**'
+      # The Python API reference builds the package with maturin and pdoc.
       - 'python/**'
+      # The TypeScript, C++ and Java guides show these examples and READMEs.
       - 'typescript/examples/**'
       - 'typescript/README.md'
-      - 'cpp/include/**'
       - 'cpp/examples/**'
-      - 'cpp/Doxyfile'
       - 'cpp/README.md'
+      - 'java/README.md'
+      # Doxygen documents cpp/include with cpp/Doxyfile.
+      - 'cpp/include/**'
+      - 'cpp/Doxyfile'
+      # Javadoc and Dokka run through the Gradle build, which configures
+      # every project in java/settings.gradle.kts (so every build script)
+      # and documents the main sources of iris, iris-kotlin and
+      # iris-processor; the Java guide's examples are in iris-examples, and
+      # it shows snippets of iris-processor's README.
+      - 'java/**/build.gradle.kts'
       - 'java/iris/src/main/**'
-      - 'java/iris/build.gradle.kts'
       - 'java/iris-kotlin/src/main/**'
-      - 'java/iris-kotlin/build.gradle.kts'
+      - 'java/iris-processor/src/main/**'
+      - 'java/iris-processor/README.md'
       - 'java/iris-examples/src/main/**'
-      - 'java/iris-examples/build.gradle.kts'
-      - 'java/iris-driver/build.gradle.kts'
-      - 'java/iris-jmh/build.gradle.kts'
       - 'java/build-logic/**'
       - 'java/gradle/**'
       - 'java/gradlew'
       - 'java/settings.gradle.kts'
       - 'java/gradle.properties'
-      - 'java/README.md'
+      # The Specification pages are rendered from spec/.
       - 'spec/**'
+      # The formatter page shows .editorconfig and docs/formatting.md, the
+      # home page and format sources show LICENSE, and the editors page uses
+      # the TextMate grammar and the JetBrains README.
       - '.editorconfig'
       - 'LICENSE'
       - 'editors/textmate/**'
@@ -38,50 +55,18 @@ on:
       - 'docs/formatting.md'
       - '.github/workflows/site.yml'
   pull_request:
-    paths:
-      - 'site/**'
-      - 'brand/**'
-      - 'formats/**'
-      - 'rust/**'
-      - 'rust-toolchain.toml'
-      - '.github/actions/rust-toolchain/**'
-      - 'python/**'
-      - 'typescript/examples/**'
-      - 'typescript/README.md'
-      - 'cpp/include/**'
-      - 'cpp/examples/**'
-      - 'cpp/Doxyfile'
-      - 'cpp/README.md'
-      - 'java/iris/src/main/**'
-      - 'java/iris/build.gradle.kts'
-      - 'java/iris-kotlin/src/main/**'
-      - 'java/iris-kotlin/build.gradle.kts'
-      - 'java/iris-examples/src/main/**'
-      - 'java/iris-examples/build.gradle.kts'
-      - 'java/iris-driver/build.gradle.kts'
-      - 'java/iris-jmh/build.gradle.kts'
-      - 'java/build-logic/**'
-      - 'java/gradle/**'
-      - 'java/gradlew'
-      - 'java/settings.gradle.kts'
-      - 'java/gradle.properties'
-      - 'java/README.md'
-      - 'spec/**'
-      - '.editorconfig'
-      - 'LICENSE'
-      - 'editors/textmate/**'
-      - 'editors/jetbrains/README.md'
-      - 'docs/formatting.md'
-      - '.github/workflows/site.yml'
+    paths: *paths
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Superseded runs on branches and pull requests are cancelled. Runs on main
+# and on tags always finish, so an active production deployment keeps
+# running and newer pushes wait.
 concurrency:
-  group: site-${{ github.event.pull_request.number || github.ref }}
-  # Keep an active production deployment running; newer pushes wait.
-  cancel-in-progress: false
+  group: site-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   build:

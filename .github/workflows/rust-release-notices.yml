@@ -14,6 +14,13 @@ on:
 permissions:
   contents: read
 
+# A called workflow runs in its caller's context. rust-v-release.yml, which
+# cargo-dist generates, has no group, so this literal one cannot equal it,
+# and it never cancels a release.
+concurrency:
+  group: rust-release-notices-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   check:
     name: Check notices in the archives

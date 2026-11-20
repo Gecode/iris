@@ -2,24 +2,36 @@ name: Fuzz
 
 on:
   push:
-    paths:
+    paths: &paths
+      # The fuzz crate depends on gecode-iris-core and gecode-iris-syntax,
+      # which depend on gecode-iris-sema and inherit from the workspace
+      # manifest. No other crate is in that closure.
       - 'rust/**'
+      - '!rust/gecode-iris/**'
+      - '!rust/iris-build/**'
+      - '!rust/iris-macros/**'
+      - '!rust/iris-gen/**'
+      - '!rust/iris-cli/**'
+      - '!rust/iris-conformance/**'
+      - '!rust/iris-driver/**'
+      - '!rust/iris-lsp/**'
+      - '!rust/iris-wasm/**'
+      - '!rust/iris-js/**'
+      # seed-corpus.py seeds the corpora from the cases.
       - 'conformance/cases/**'
       - 'formats/**'
       - '.github/workflows/fuzz.yml'
   pull_request:
-    paths:
-      - 'rust/**'
-      - 'conformance/cases/**'
-      - 'formats/**'
-      - '.github/workflows/fuzz.yml'
+    paths: *paths
 
 permissions:
   contents: read
 
+# Superseded runs on branches and pull requests are cancelled; runs on main
+# and on tags always finish.
 concurrency:
-  group: fuzz-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   fuzz:

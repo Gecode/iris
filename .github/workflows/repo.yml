@@ -1,9 +1,17 @@
 name: Repository
 
+# Unfiltered: check-repo.sh checks names, links and paths in every file, and
+# the notices depend on both Cargo workspaces and the npm package.
 on: [push, pull_request]
 
 permissions:
   contents: read
+
+# Superseded runs on branches and pull requests are cancelled; runs on main
+# and on tags always finish.
+concurrency:
+  group: repo-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   check:
@@ -17,9 +25,16 @@ jobs:
   # archives, the wheels and the npm package; see RELEASING.md.
   notices:
     runs-on: ubuntu-latest
+    env:
+      CARGO_ABOUT_VERSION: 0.9.3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Cache cargo-about
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-about
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-about-${{ env.CARGO_ABOUT_VERSION }}
       - name: Install cargo-about
-        run: cargo install cargo-about --locked --version 0.9.3 --features cli
+        run: command -v cargo-about || cargo install cargo-about --locked --version "$CARGO_ABOUT_VERSION" --features cli
       - name: Check the notices files
         run: python3 -I scripts/third-party-notices.py check

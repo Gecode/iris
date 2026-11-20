@@ -4,13 +4,32 @@ name: Dependencies
 # deny.toml: known advisories, licences, bans and sources. See RELEASING.md.
 on:
   push:
+    paths: &paths
+      # cargo-deny reads the lock file and the manifests of each workspace.
+      # python/Cargo.toml names crates in rust/ by path, so their manifests
+      # count for it too.
+      - 'rust/Cargo.lock'
+      - 'rust/**/Cargo.toml'
+      - 'python/Cargo.lock'
+      - 'python/Cargo.toml'
+      - 'deny.toml'
+      - 'rust-toolchain.toml'
+      - '.github/actions/rust-toolchain/**'
+      - '.github/workflows/dependencies.yml'
   pull_request:
+    paths: *paths
   # Advisories are published without any change here, so check weekly too.
   schedule:
     - cron: '23 5 * * 1'
 
 permissions:
   contents: read
+
+# Superseded runs on branches and pull requests are cancelled; runs on main
+# and on tags always finish.
+concurrency:
+  group: dependencies-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   deny:

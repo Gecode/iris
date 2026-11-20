@@ -6,30 +6,39 @@ on:
   push:
     branches:
       - '**'
-    paths:
+    paths: &paths
       - 'cpp/**'
+      # ctest's conformance tests and the differential job run every case
+      # in conformance/cases and formats.
       - 'conformance/**'
       - 'formats/**'
+      # ctest builds and runs the conformance runner in rust/, the builder
+      # round trip and the generated views are Rust tests of gecode-iris, and
+      # the differential job builds iris-driver, so every crate those depend
+      # on counts. None of them builds iris-js or iris-wasm. Of rust/fuzz,
+      # only the seed script is used, by the fuzz job.
       - 'rust/**'
+      - '!rust/iris-js/**'
+      - '!rust/iris-wasm/**'
+      - '!rust/fuzz/**'
+      - 'rust/fuzz/seed-corpus.py'
       - 'rust-toolchain.toml'
       - '.github/actions/rust-toolchain/**'
+      - '.github/actions/ccache/**'
       - '.github/workflows/cpp.yml'
   pull_request:
-    paths:
-      - 'cpp/**'
-      - 'conformance/**'
-      - 'formats/**'
-      - 'rust/**'
-      - 'rust-toolchain.toml'
-      - '.github/actions/rust-toolchain/**'
-      - '.github/workflows/cpp.yml'
+    paths: *paths
 
 permissions:
   contents: read
 
+# Superseded runs on branches and pull requests are cancelled; runs on main
+# and on tags always finish. The prefix is literal: when a release workflow
+# calls this one, github.workflow names the caller, and a group equal to the
+# caller's would deadlock.
 concurrency:
-  group: cpp-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: cpp-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 # The test, msvc and sanitizers jobs run ctest, whose conformance tests run
 # the whole suite through the driver with the runner in rust/, so each needs
@@ -84,6 +93,10 @@ jobs:
           key: cpp-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
           restore-keys: |
             cpp-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+      - uses: ./.github/actions/ccache
+        with:
+          build: test-${{ matrix.cxx }}
+          sources-hash: ${{ hashFiles('cpp/**') }}
       - name: Show compiler
         run: ${{ matrix.cxx }} --version
       # ctest's builder-round-trip test needs clang-format 22.1.8, and skips
@@ -101,6 +114,8 @@ jobs:
         run: cmake --build --preset dev
       - name: Test
         run: ctest --preset dev
+      - name: Show ccache statistics
+        run: ccache --show-stats
 
   msvc:
     name: Test (MSVC)
@@ -129,6 +144,9 @@ jobs:
           uv tool install clang-format==22.1.8
           uv tool dir --bin >> "$GITHUB_PATH"
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      # No ccache here: .github/actions/ccache supports Linux and macOS, and
+      # ccache caches MSVC objects only with embedded debug information
+      # (/Z7), which the dev preset does not select.
       - name: Cache Cargo artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -202,6 +220,10 @@ jobs:
           key: cpp-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
           restore-keys: |
             cpp-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+      - uses: ./.github/actions/ccache
+        with:
+          build: ${{ matrix.preset }}-${{ matrix.cxx }}
+          sources-hash: ${{ hashFiles('cpp/**') }}
       # The conformance tests run the sanitized driver, and the builder
       # round trip builds its programs sanitized.
       - name: Configure
@@ -212,6 +234,8 @@ jobs:
         run: cmake --build --preset ${{ matrix.preset }}
       - name: Test
         run: ctest --preset ${{ matrix.preset }}
+      - name: Show ccache statistics
+        run: ccache --show-stats
 
   lint:
     runs-on: ubuntu-24.04
@@ -287,6 +311,11 @@ jobs:
           key: cpp-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
           restore-keys: |
             cpp-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+      # The programs it compiles are generated from the corpus by iris-gen.
+      - uses: ./.github/actions/ccache
+        with:
+          build: builder-round-trip-${{ matrix.cxx }}
+          sources-hash: ${{ hashFiles('cpp/**', 'rust/iris-gen/**', 'conformance/cases/**', 'formats/**') }}
       - name: Round-trip the corpus
         env:
           CXX: ${{ matrix.cxx }}
@@ -303,6 +332,8 @@ jobs:
           IRIS_CLANG_FORMAT="$(command -v clang-format)" \
           IRIS_CLANG_TIDY="$(command -v clang-tidy)" \
             cargo test --locked -p gecode-iris --test cpp_views -- --ignored --nocapture
+      - name: Show ccache statistics
+        run: ccache --show-stats
 
   fuzz:
     name: Fuzz (${{ matrix.target }})
@@ -327,12 +358,18 @@ jobs:
           uv tool install cmake==4.4.4
           uv tool install ninja==1.13.0
           uv tool dir --bin >> "$GITHUB_PATH"
+      - uses: ./.github/actions/ccache
+        with:
+          build: fuzz-${{ matrix.target }}
+          sources-hash: ${{ hashFiles('cpp/**') }}
       - name: Configure
         env:
           CXX: clang++-20
         run: cmake --preset fuzz
       - name: Build
         run: cmake --build --preset fuzz --target iris-fuzz-${{ matrix.target }}
+      - name: Show ccache statistics
+        run: ccache --show-stats
       - name: Write seed corpora
         working-directory: .
         run: python3 -I rust/fuzz/seed-corpus.py
@@ -383,6 +420,10 @@ jobs:
             cpp-differential-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
       - name: Build the Rust driver and the runner
         run: cargo build --release --locked -p iris-driver -p gecode-iris-conformance
+      - uses: ./.github/actions/ccache
+        with:
+          build: differential
+          sources-hash: ${{ hashFiles('cpp/**') }}
       - name: Configure the sanitized C++ driver
         working-directory: cpp
         env:
@@ -391,6 +432,8 @@ jobs:
       - name: Build the sanitized C++ driver
         working-directory: cpp
         run: cmake --build --preset asan --target iris-driver
+      - name: Show ccache statistics
+        run: ccache --show-stats
       # Without abort_on_error a sanitizer report exits 1, the protocol's
       # status for a language error.
       - name: Compare for five minutes

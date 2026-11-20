@@ -1,9 +1,43 @@
 name: Conformance
 
-on: [push, pull_request]
+on:
+  push:
+    paths: &paths
+      # The workspace build, lints, tests and documentation, the MSRV checks
+      # and the builder round trip. rust/fuzz is a separate workspace.
+      - 'rust/**'
+      - '!rust/fuzz/**'
+      - 'rust-toolchain.toml'
+      - '.github/actions/rust-toolchain/**'
+      # Both drivers run every case; the Gecode adapter is built from
+      # conformance/adapters.
+      - 'conformance/**'
+      - 'formats/**'
+      # The Gecode reference that the adapter builds against.
+      - 'scripts/gecode-reference.sh'
+      # extract-examples checks spec/0.1, and the CLI's diagnostics tests
+      # validate against spec/schema/error.schema.json.
+      - 'spec/**'
+      # iris-syntax's repository tests parse and format every tracked .iris
+      # file, its guide test checks the pairs in docs/formatting.md, and its
+      # wide-table test compares the Rust table with the C++ one.
+      - '**/*.iris'
+      - 'docs/formatting.md'
+      - 'cpp/src/wide.hpp'
+      # iris fmt --check formats/ takes its width from the root .editorconfig.
+      - '.editorconfig'
+      - '.github/workflows/conformance.yml'
+  pull_request:
+    paths: *paths
 
 permissions:
   contents: read
+
+# Superseded runs on branches and pull requests are cancelled; runs on main
+# and on tags always finish.
+concurrency:
+  group: conformance-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   test:
@@ -21,6 +55,16 @@ jobs:
       - uses: ./.github/actions/rust-toolchain
         with:
           components: rust-src
+      - name: Cache Cargo artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: conformance-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          restore-keys: |
+            conformance-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
       - name: Read Gecode pin
         id: reference
         run: |
@@ -109,6 +153,16 @@ jobs:
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
       # rust-toolchain.toml pins the release toolchain, so name this one explicitly.
+      - name: Cache Cargo artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: conformance-msrv-cargo-${{ steps.msrv.outputs.version }}-${{ hashFiles('rust/Cargo.lock') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          restore-keys: |
+            conformance-msrv-cargo-${{ steps.msrv.outputs.version }}-${{ hashFiles('rust/Cargo.lock') }}-
       - name: Build Rust workspace
         run: cargo "+${{ steps.msrv.outputs.version }}" build --workspace --locked
       # The compile-fail snapshots record the pinned toolchain's messages. Overwriting them
@@ -128,6 +182,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/rust-toolchain
+      - name: Cache Cargo artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: conformance-round-trip-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          restore-keys: |
+            conformance-round-trip-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
       - name: Round-trip accepted reader specs through the Rust builder
         working-directory: rust
         run: cargo test --locked -p gecode-iris --test builder_round_trip -- --nocapture

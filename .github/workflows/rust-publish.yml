@@ -11,6 +11,12 @@ on:
 permissions:
   contents: read
 
+# A release is never cancelled: a second run for the same tag waits until the
+# first finishes. The workflow this one calls has a group of its own.
+concurrency:
+  group: rust-publish-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   check:
     name: Check tag and package crates

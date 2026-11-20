@@ -6,32 +6,38 @@ on:
   push:
     branches:
       - '**'
-    paths:
+    paths: &paths
       - 'typescript/**'
+      # The package compiles iris-js, the conformance runs use the runner,
+      # and the builder round trip and views are Rust tests of gecode-iris,
+      # so every crate those depend on counts. None of them builds
+      # iris-wasm, iris-driver or the fuzz crate.
       - 'rust/**'
+      - '!rust/iris-wasm/**'
+      - '!rust/iris-driver/**'
+      - '!rust/fuzz/**'
       - 'rust-toolchain.toml'
       - '.github/actions/rust-toolchain/**'
+      # The conformance runs, format builders, round trip and views read
+      # every case.
       - 'conformance/**'
       - 'formats/**'
       - '.github/workflows/typescript.yml'
+      # The test job checks the packed package with this script.
       - 'scripts/third-party-notices.py'
   pull_request:
-    paths:
-      - 'typescript/**'
-      - 'rust/**'
-      - 'rust-toolchain.toml'
-      - '.github/actions/rust-toolchain/**'
-      - 'conformance/**'
-      - 'formats/**'
-      - '.github/workflows/typescript.yml'
-      - 'scripts/third-party-notices.py'
+    paths: *paths
 
 permissions:
   contents: read
 
+# Superseded runs on branches and pull requests are cancelled; runs on main
+# and on tags always finish. The prefix is literal: when a release workflow
+# calls this one, github.workflow names the caller, and a group equal to the
+# caller's would deadlock.
 concurrency:
-  group: typescript-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: typescript-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   test:

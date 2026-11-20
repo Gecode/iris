@@ -1,0 +1,56 @@
+name: ccache
+description: >-
+  Installs ccache on a Linux or macOS runner, makes every CMake configuration
+  in the job compile C++ through it, and restores its cache, which is saved
+  when the job ends.
+inputs:
+  build:
+    description: >-
+      Names the build, such as the job and the compiler. Each build has its
+      own cache.
+    required: true
+  sources-hash:
+    description: >-
+      A hash of the files the build compiles. A new hash saves a new cache,
+      which starts from the newest cache of the same build.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Install ccache
+      shell: bash
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: '1'
+        HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      run: |
+        case "$RUNNER_OS" in
+          Linux) sudo apt-get update && sudo apt-get install -y --no-install-recommends ccache ;;
+          macOS) brew install ccache ;;
+          *) echo "::error::ccache is set up only on Linux and macOS runners"; exit 1 ;;
+        esac
+    # CMake reads CMAKE_CXX_COMPILER_LAUNCHER from the environment when it
+    # configures a new build directory, so the projects that ctest and the
+    # Rust tests configure use ccache too.
+    - name: Use ccache for C++
+      shell: bash
+      env:
+        CACHE_DIRECTORY: ${{ runner.temp }}/ccache
+      run: |
+        {
+          echo CMAKE_CXX_COMPILER_LAUNCHER=ccache
+          echo "CCACHE_DIR=$CACHE_DIRECTORY"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+          echo CCACHE_MAXSIZE=500M
+        } >> "$GITHUB_ENV"
+    - name: Restore ccache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/ccache
+        key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ inputs.build }}-${{ inputs.sources-hash }}
+        restore-keys: |
+          ccache-${{ runner.os }}-${{ runner.arch }}-${{ inputs.build }}-
+    # Zeroed here, the statistics at the end of the job count only its own
+    # compilations.
+    - name: Reset ccache statistics
+      shell: bash
+      run: ccache --zero-stats

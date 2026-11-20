@@ -11,17 +11,22 @@ name: Semver
 # in rust/Cargo.toml allows it. See RELEASING.md.
 on:
   push:
-    paths:
+    # Branches only: rust-publish.yml calls this for a release tag.
+    branches:
+      - '**'
+    paths: &paths
+      # The published crates. iris-driver, iris-wasm and iris-js are not
+      # published, and the fuzz crate is a separate workspace.
       - 'rust/**'
+      - '!rust/iris-driver/**'
+      - '!rust/iris-wasm/**'
+      - '!rust/iris-js/**'
+      - '!rust/fuzz/**'
       - 'rust-toolchain.toml'
       - '.github/workflows/semver.yml'
       - '.github/actions/rust-toolchain/**'
   pull_request:
-    paths:
-      - 'rust/**'
-      - 'rust-toolchain.toml'
-      - '.github/workflows/semver.yml'
-      - '.github/actions/rust-toolchain/**'
+    paths: *paths
   workflow_call:
     inputs:
       gate:
@@ -31,6 +36,14 @@ on:
 
 permissions:
   contents: read
+
+# Superseded runs on branches and pull requests are cancelled; runs on main
+# and on tags, including the release gate, always finish. The prefix is
+# literal: when rust-publish.yml calls this one, github.workflow names the
+# caller, and a group equal to the caller's would deadlock.
+concurrency:
+  group: semver-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   check:

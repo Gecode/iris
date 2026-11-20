@@ -2,24 +2,26 @@ name: TextMate
 
 on:
   push:
-    paths:
+    paths: &paths
       - 'editors/textmate/**'
+      # check-repo-specs tokenizes every tracked .iris file, and the
+      # negative grammar test reads the error.json beside each spec in
+      # conformance/cases and formats.
       - '**/*.iris'
       - 'conformance/cases/**/error.json'
-      - 'conformance/**'
-      - 'formats/**'
+      - 'formats/**/error.json'
       - '.github/workflows/textmate.yml'
   pull_request:
-    paths:
-      - 'editors/textmate/**'
-      - '**/*.iris'
-      - 'conformance/cases/**/error.json'
-      - 'conformance/**'
-      - 'formats/**'
-      - '.github/workflows/textmate.yml'
+    paths: *paths
 
 permissions:
   contents: read
+
+# Superseded runs on branches and pull requests are cancelled; runs on main
+# and on tags always finish.
+concurrency:
+  group: textmate-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   test:

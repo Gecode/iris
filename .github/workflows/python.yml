@@ -6,32 +6,38 @@ on:
   push:
     branches:
       - '**'
-    paths:
+    paths: &paths
       - 'python/**'
+      # The wheels compile gecode-iris and gecode-iris-cli, the conformance
+      # job runs the runner, and the builder round trip is a Rust test of
+      # gecode-iris, so every crate those depend on counts. None of them
+      # builds iris-js, iris-wasm, iris-driver or the fuzz crate.
       - 'rust/**'
+      - '!rust/iris-js/**'
+      - '!rust/iris-wasm/**'
+      - '!rust/iris-driver/**'
+      - '!rust/fuzz/**'
       - 'rust-toolchain.toml'
       - '.github/actions/rust-toolchain/**'
+      # The conformance runs, format builders and round trip read every case.
       - 'conformance/**'
       - 'formats/**'
       - '.github/workflows/python.yml'
+      # The notices job checks the wheels and sdist with this script.
       - 'scripts/third-party-notices.py'
   pull_request:
-    paths:
-      - 'python/**'
-      - 'rust/**'
-      - 'rust-toolchain.toml'
-      - '.github/actions/rust-toolchain/**'
-      - 'conformance/**'
-      - 'formats/**'
-      - '.github/workflows/python.yml'
-      - 'scripts/third-party-notices.py'
+    paths: *paths
 
 permissions:
   contents: read
 
+# Superseded runs on branches and pull requests are cancelled; runs on main
+# and on tags always finish. The prefix is literal: when a release workflow
+# calls this one, github.workflow names the caller, and a group equal to the
+# caller's would deadlock.
 concurrency:
-  group: python-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: python-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   lint:

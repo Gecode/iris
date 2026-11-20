@@ -112,8 +112,9 @@ python3 -I scripts/third-party-notices.py check-artifact typescript gecode-iris-
 
 The [dependencies workflow](.github/workflows/dependencies.yml) runs
 cargo-deny 0.20.2 with [deny.toml](deny.toml) over each Cargo workspace and its
-own lock file, `rust/` and `python/`, on every push and pull request and
-weekly, since an advisory can appear without a change here. It fails on a
+own lock file, `rust/` and `python/`, on every push and pull request that
+changes a lock file, a manifest, `deny.toml` or the toolchain pin, and weekly,
+since an advisory can appear without a change here. It fails on a
 known advisory or a yanked crate, a licence outside the allowed set, or a
 crate from anywhere but crates.io; duplicate versions and wildcard
 requirements are only warnings. The allowed licences are the set that
@@ -232,8 +233,9 @@ installer selection. There is no Homebrew tap, so releases ship no formula.
 ### Public API changes
 
 The [semver workflow](.github/workflows/semver.yml) runs cargo-semver-checks
-0.51.0 on every push and pull request that touches `rust/`, the toolchain pin
-or the workflow. It compares the public API of each crate that cargo publishes
+0.51.0 on every branch push and pull request that touches a published crate in
+`rust/`, the toolchain pin or the workflow; for a release tag,
+`rust-publish.yml` calls it. It compares the public API of each crate that cargo publishes
 from `rust/` with the newest release of that crate on crates.io that is not
 newer than the version in `rust/Cargo.toml`. That version also sets what the
 check allows: the released version or a patch bump such as 0.1.1 allows only

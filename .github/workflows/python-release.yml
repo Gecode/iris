@@ -10,6 +10,12 @@ on:
 permissions:
   contents: read
 
+# A release is never cancelled: a second run for the same tag waits until the
+# first finishes. The workflow this one calls has a group of its own.
+concurrency:
+  group: python-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   version:
     name: Check tag

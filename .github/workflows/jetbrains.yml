@@ -2,32 +2,40 @@ name: JetBrains
 
 on:
   push:
-    paths:
+    paths: &paths
       - 'editors/jetbrains/**'
+      # The plugin bundles the TextMate grammar.
       - 'editors/textmate/**'
+      # The tests run the language server, the iris binary of
+      # gecode-iris-cli, so every crate it depends on counts. It does not
+      # depend on gecode-iris, gecode-iris-build, gecode-iris-macros,
+      # iris-driver, iris-wasm, iris-js or the fuzz crate.
       - 'rust/**'
+      - '!rust/gecode-iris/**'
+      - '!rust/iris-build/**'
+      - '!rust/iris-macros/**'
+      - '!rust/iris-driver/**'
+      - '!rust/iris-wasm/**'
+      - '!rust/iris-js/**'
+      - '!rust/fuzz/**'
       - 'rust-toolchain.toml'
       - '.github/actions/rust-toolchain/**'
+      # The real-server test highlights and edits the DIMACS spec.
       - 'formats/**'
+      # The plugin's icon.
       - 'brand/favicon/favicon.svg'
       - '.github/workflows/jetbrains.yml'
   pull_request:
-    paths:
-      - 'editors/jetbrains/**'
-      - 'editors/textmate/**'
-      - 'rust/**'
-      - 'rust-toolchain.toml'
-      - '.github/actions/rust-toolchain/**'
-      - 'formats/**'
-      - 'brand/favicon/favicon.svg'
-      - '.github/workflows/jetbrains.yml'
+    paths: *paths
 
 permissions:
   contents: read
 
+# Superseded runs on branches and pull requests are cancelled; runs on main
+# and on tags always finish.
 concurrency:
-  group: jetbrains-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: jetbrains-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   test:
