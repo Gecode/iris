@@ -21,7 +21,7 @@ def main() -> int:
     parser.add_argument("--version", required=True)
     parser.add_argument("--format", choices=["json", "dzn"])
     args = parser.parse_args()
-    control = json.loads((args.spec.parent / "canned.json").read_text())
+    control = json.loads((args.spec.parent / "canned.json").read_text(encoding="utf-8"))
     assert args.operation == control["operation"]
     assert args.version == "0.1"
     assert args.spec.is_absolute()

@@ -1,3 +1,9 @@
+# Check out every file as committed, on every platform and whatever
+# core.autocrlf says. Conformance cases, format cases, recorded outputs and
+# reader specs are compared byte for byte, and some inputs end their lines
+# with CR LF on purpose.
+* -text
+
 # Release artifacts carry these files, and `scripts/third-party-notices.py
 # check-artifact` compares them byte for byte with the checkout. Keep LF on
 # every platform, so that a Windows build packs the same bytes. See

@@ -30,6 +30,9 @@ second sample or expectation directory. Each case follows the
 Its `spec.iris` is a relative file symlink to `../../<format>.iris`.
 This keeps a single reader spec per format, so case copies cannot drift.
 The runner supports file symlinks and discovers these cases from `formats/`.
+On Windows, clone with `git clone -c core.symlinks=true`, which needs
+Developer Mode or an elevated shell; without it Git writes each link as a file
+holding its target path, and the cases fail.
 
 All samples were written by hand for this repository and are freely
 redistributable under its [MIT license](../LICENSE). No benchmark instances

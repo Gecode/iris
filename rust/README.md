@@ -278,7 +278,8 @@ cargo run --locked -p gecode-iris-conformance -- run --driver "\"$PWD/target/deb
 
 The [conformance workflow](../.github/workflows/conformance.yml) runs both roots
 against Rust and the pinned Gecode adapter on every push and pull request, on
-Ubuntu and macOS. The workspace build supplies both the runner and `iris-driver`;
+Ubuntu and macOS, and against Rust alone on Windows, where it also runs the
+workspace tests. The workspace build supplies both the runner and `iris-driver`;
 Rust uses no driver ID or exemptions.
 
 Driver IDs select precise known-failure annotations and are independent of the

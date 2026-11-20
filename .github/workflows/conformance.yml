@@ -26,6 +26,9 @@ on:
       - 'cpp/src/wide.hpp'
       # iris fmt --check formats/ takes its width from the root .editorconfig.
       - '.editorconfig'
+      # The Windows job checks out every case and recording with the line
+      # endings that .gitattributes keeps.
+      - '.gitattributes'
       - '.github/workflows/conformance.yml'
   pull_request:
     paths: *paths
@@ -131,6 +134,60 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --workspace --no-deps --locked
+
+  # cargo-dist releases the CLI for Windows. The Gecode reference and adapter
+  # build only on Unix, so this job runs the Rust tests and the Rust driver
+  # without them.
+  windows:
+    name: Rust on Windows
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The format cases' spec.iris files are symlinks, which Git for Windows
+      # otherwise checks out as files holding the link's target path.
+      - name: Check out symlinks as symlinks
+        run: git config --global core.symlinks true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The compile-fail snapshots quote the standard library, from rust-src.
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          components: rust-src
+      - name: Cache Cargo artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: conformance-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          restore-keys: |
+            conformance-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+      - name: Build Rust workspace, runner and driver
+        working-directory: rust
+        run: cargo build --workspace --locked
+      # cygpath -m spells the driver D:/a/..., a path that both the runner's
+      # POSIX word splitting and Windows accept; $PWD is an MSYS path.
+      - name: Run Rust conformance cases
+        run: |
+          driver=$(cygpath -m "$PWD/rust/target/debug/iris-driver.exe")
+          (cd rust && cargo run --locked -p gecode-iris-conformance -- run --driver "\"$driver\"" ../conformance/cases/0.1)
+      - name: Run Rust format cases
+        run: |
+          driver=$(cygpath -m "$PWD/rust/target/debug/iris-driver.exe")
+          (cd rust && cargo run --locked -p gecode-iris-conformance -- run --driver "\"$driver\"" ../formats)
+      # The builder round trip formats the generated programs with rustfmt,
+      # which recurses on its main thread. Windows fixes that thread's stack at
+      # 1 MiB, too small for the deepest limit specs, and the round trip checks
+      # generated code that does not depend on the platform; the
+      # builder-round-trip job runs it.
+      - name: Test Rust workspace
+        working-directory: rust
+        run: cargo test --workspace --locked -- --skip accepted_specs_round_trip_through_the_rust_builder
+      - name: Test EditorConfig support
+        working-directory: rust
+        run: cargo test --locked -p gecode-iris-syntax --features editorconfig
 
   msrv:
     name: Minimum supported Rust version

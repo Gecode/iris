@@ -498,7 +498,8 @@ is 933 cases (155 parse, 731 read, 28 catalog, 19 dzn). No driver ID is needed:
 Rust must match the primary expectations without exemptions. The
 [conformance workflow](../../.github/workflows/conformance.yml) also runs both
 roots through `iris-conformance run` against the built driver on every push
-and pull request, on Ubuntu and macOS, alongside the Gecode adapter runs.
+and pull request, on Ubuntu and macOS alongside the Gecode adapter runs, and
+on Windows.
 
 ```sh
 cargo test --locked -p iris-driver --test read_conformance -- --nocapture

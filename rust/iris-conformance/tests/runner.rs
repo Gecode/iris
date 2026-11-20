@@ -16,9 +16,12 @@ fn fixtures(group: &str) -> PathBuf {
         .join(group)
 }
 
+/// The Python interpreter's command: Windows installs no `python3`.
+const PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
+
 fn driver() -> String {
     format!(
-        "python3 {}",
+        "{PYTHON} {}",
         shell_words::quote(
             &Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("tests/canned-driver.py")
@@ -886,7 +889,7 @@ fn command_prefix_and_paths_with_spaces_are_separate_arguments() {
     });
     let mut opts = options(path);
     opts.driver = format!(
-        "python3 {} --prefix {}",
+        "{PYTHON} {} --prefix {}",
         shell_words::quote(&script.to_string_lossy()),
         shell_words::quote("a b;$literal")
     );

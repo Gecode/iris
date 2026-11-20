@@ -15,6 +15,11 @@ import time
 from pathlib import Path
 
 
+def answer(text: str) -> None:
+    """Write bytes, so that Windows does not turn LF into CR LF."""
+    sys.stdout.buffer.write(text.encode())
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--skew", action="store_true")
@@ -28,7 +33,7 @@ def main() -> int:
     parser.add_argument("--format", choices=["json", "dzn"])
     args = parser.parse_args()
     if args.operation == "parse":
-        print(json.dumps({"iris": "0.1", "parsed": True}))
+        answer(json.dumps({"iris": "0.1", "parsed": True}) + "\n")
         return 0
     if args.exit is not None:
         return args.exit
@@ -39,10 +44,10 @@ def main() -> int:
     if args.skew and any(b":" in line for line in lines):
         value += 1
     if args.operation == "dzn" or args.format == "dzn":
-        sys.stdout.write(f"lines = {value};\n")
+        answer(f"lines = {value};\n")
     else:
         entry = {"name": "lines", "type": "int", "depth": 0, "value": value}
-        print(json.dumps({"iris": "0.1", "entries": [entry]}))
+        answer(json.dumps({"iris": "0.1", "entries": [entry]}) + "\n")
     return 0
 
 

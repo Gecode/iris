@@ -6,10 +6,13 @@ use gecode_iris_conformance::case::Case;
 use gecode_iris_conformance::differential;
 use tempfile::TempDir;
 
+/// The Python interpreter's command: Windows installs no `python3`.
+const PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
+
 fn fake_driver(options: &str) -> String {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/differential-driver.py");
     format!(
-        "python3 {} {options}",
+        "{PYTHON} {} {options}",
         shell_words::quote(&script.to_string_lossy())
     )
 }
