@@ -231,6 +231,24 @@ from `PATH` and the compiler that `CXX` names, works in a temporary directory
 that it removes unless `WORKDIR` is given, and exits non-zero at the first
 failure. The C++ release workflow runs both scripts.
 
+## Report a failed assurance run
+
+```bash
+python3 -I scripts/assurance-report.py --run-url URL --commit SHA \
+  --jobs NEEDS_JSON --artifacts DIR --artifact-ids JSONL
+```
+
+The [assurance workflow](../.github/workflows/assurance.yml) runs this when
+a job fails, and posts the Markdown it prints as the issue or comment. `DIR`
+holds the run's artifacts, one per subdirectory, as `actions/download-artifact`
+writes them; `JSONL` lists the run's artifacts as `{"name": ..., "id": ...}`
+lines, from which the script links each one; and `NEEDS_JSON` is the
+workflow's `needs` context, from which it lists each job's result. It inlines
+each artifact's files with bytes outside printable ASCII as `\xNN`, which
+`codecs.escape_decode` reverses, shows the head and tail of a file over
+1024 bytes, only counts libFuzzer's slow-unit reports, and stops before
+GitHub's limit on the length of an issue. It needs Python 3.10 or newer.
+
 ## Generate the wide-character tables
 
 From any directory:

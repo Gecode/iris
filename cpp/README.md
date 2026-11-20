@@ -384,6 +384,14 @@ targets with `fuzz/replay.cpp` in place of libFuzzer, as
 `build/dev/fuzz/iris-fuzz-parse FILE_OR_DIRECTORY...`, which runs them
 with any compiler.
 
+The [assurance workflow](../.github/workflows/assurance.yml) fuzzes each
+target for an hour twice a week, and runs the comparison below for half an
+hour. Each target's corpus is kept in the Actions cache: a job restores the
+newest, fuzzes with the seeds as the second directory, merges the first
+into an empty directory with `-merge=1`, and saves the result under a new
+key. See [rust/fuzz/README.md](../rust/fuzz/README.md#running) for how a
+failure is reported.
+
 ### Comparing with Rust
 
 `iris-conformance differential` generates cases, runs them through the Rust

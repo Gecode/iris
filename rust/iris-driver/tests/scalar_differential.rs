@@ -1297,7 +1297,10 @@ fn check_probes() -> Vec<Probe> {
                     3 => ("repeat 0 {x:int} check 0&&x>0".into(), String::new()),
                     4 => ("check x>0 repeat 0 {x:int}".into(), String::new()),
                     5 => (format!("repeat {n} {{x:int let y=x}} check y&&x"), values),
-                    6 => (format!("repeat {n} {{x:int}} check size((x))=={n}"), values),
+                    // A direct name in size lifts per record (Specification
+                    // C.5), unlike the reference; a comprehension counts the
+                    // column in both.
+                    6 => (format!("repeat {n} {{x:int}} check count(v in x:1)=={n}"), values),
                     7 => (format!("repeat {n} {{a[1]:int}} check count(a)==1"), values),
                     8 => (format!("repeat {n} {{a[1][0]:int}} check size(a[0])==0"), String::new()),
                     9 => (format!("repeat {n} as rows {{each row a[2]:int}} check size(row.a)==2"), vec!["1";n*2].join(" ")),

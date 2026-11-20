@@ -61,6 +61,15 @@ formatting and lints, then runs each target for two minutes on pushes and pull
 requests that touch `rust/`, the conformance cases, or the formats. It uploads
 failing inputs as artifacts.
 
+The [assurance workflow](../../.github/workflows/assurance.yml) runs each
+target, and each C++ target, for an hour on Mondays and Thursdays. Its
+corpora outlive the run: each job restores the newest corpus of its target
+from the Actions cache, adds the seeds, fuzzes, minimizes the corpus with
+`cargo fuzz cmin`, and saves it under a new key. A failure uploads the
+failing inputs and opens or comments on the one open issue titled
+"Scheduled assurance failed", which links the artifacts and inlines small
+inputs.
+
 ## Corpora
 
 `seed-corpus.py` generates the seeds from the reader specs and inputs in

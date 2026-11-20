@@ -1,0 +1,350 @@
+name: Assurance
+
+# Fuzzes every Rust and C++ target for an hour with corpora kept between
+# runs, compares the Rust driver with the pinned Gecode reference on the
+# curated probes and with the C++ driver for half an hour, and opens or
+# updates one issue when anything fails. The fuzz and C++ workflows run
+# the fuzzing and the C++ comparison for minutes on pushes.
+on:
+  schedule:
+    # Mondays and Thursdays at 03:17 UTC. GitHub evicts a cache that no run
+    # has read for seven days, so the corpora need a run at least that often.
+    - cron: '17 3 * * 1,4'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Runs never overlap, so each restores the corpora the previous one saved.
+# None is cancelled.
+concurrency:
+  group: assurance
+  cancel-in-progress: false
+
+# Forks skip every job: they would fuzz on their own minutes and could not
+# report to this repository.
+jobs:
+  rust-fuzz:
+    name: Fuzz Rust (${{ matrix.target }})
+    if: github.repository == 'Gecode/iris'
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [parse, format, read]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    env:
+      CARGO_FUZZ_VERSION: 0.13.2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # cargo-fuzz needs nightly; rust-toolchain.toml pins a stable release
+      # for everything else, so each command here selects +nightly.
+      - uses: dtolnay/rust-toolchain@2c76c034f9e32a5d6e2c104dc4df23a22476db04 # nightly
+      # The fuzz workflow saves this cache under the same key.
+      - name: Cache cargo-fuzz and crate sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-fuzz
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-${{ runner.arch }}-fuzz-${{ env.CARGO_FUZZ_VERSION }}-${{ hashFiles('rust/fuzz/Cargo.lock', 'rust/**/Cargo.toml') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-fuzz-${{ env.CARGO_FUZZ_VERSION }}-
+      - name: Install cargo-fuzz
+        run: command -v cargo-fuzz || cargo +nightly install cargo-fuzz --locked --version "$CARGO_FUZZ_VERSION"
+      # Each run saves its corpus under a new key and restores the newest.
+      - name: Restore corpus
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: rust/fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-rust-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fuzz-corpus-rust-${{ matrix.target }}-
+      - name: Write seed corpora
+        run: python3 -I fuzz/seed-corpus.py
+      - name: Fuzz ${{ matrix.target }} for an hour
+        run: cargo +nightly fuzz run --sanitizer none ${{ matrix.target }} -- -max_total_time=3600 -max_len=8192 -timeout=60
+      # A run that found a failure still grew the corpus. Minimizing keeps the
+      # inputs that reach each feature, which bounds the cache.
+      - name: Minimize corpus
+        if: '!cancelled()'
+        run: cargo +nightly fuzz cmin --sanitizer none ${{ matrix.target }} -- -max_len=8192 -timeout=60
+      - name: Save corpus
+        if: '!cancelled()'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: rust/fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-rust-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Upload failing inputs
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: fuzz-rust-${{ matrix.target }}
+          path: rust/fuzz/artifacts/${{ matrix.target }}/
+
+  cpp-fuzz:
+    name: Fuzz C++ (${{ matrix.target }})
+    if: github.repository == 'Gecode/iris'
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [parse, read]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+        working-directory: cpp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # libFuzzer ships in libclang-rt; Clang uses GCC 14's libstdc++.
+      - name: Install compiler
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-20 libclang-rt-20-dev g++-14
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - name: Install CMake and Ninja
+        run: |
+          uv tool install cmake==4.4.4
+          uv tool install ninja==1.13.0
+          uv tool dir --bin >> "$GITHUB_PATH"
+      # The same build as the C++ workflow's fuzz job, which shares the cache.
+      - uses: ./.github/actions/ccache
+        with:
+          build: fuzz-${{ matrix.target }}
+          sources-hash: ${{ hashFiles('cpp/**') }}
+      - name: Configure
+        env:
+          CXX: clang++-20
+        run: cmake --preset fuzz
+      - name: Build
+        run: cmake --build --preset fuzz --target iris-fuzz-${{ matrix.target }}
+      - name: Show ccache statistics
+        run: ccache --show-stats
+      - name: Restore corpus
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: cpp/build/fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-cpp-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fuzz-corpus-cpp-${{ matrix.target }}-
+      - name: Write seed corpora
+        working-directory: .
+        run: python3 -I rust/fuzz/seed-corpus.py
+      # New inputs go to the first directory; the seeds stay as written.
+      - name: Fuzz ${{ matrix.target }} for an hour
+        run: |
+          mkdir -p build/fuzz/corpus/${{ matrix.target }} build/fuzz/artifacts/${{ matrix.target }}
+          build/fuzz/fuzz/iris-fuzz-${{ matrix.target }} \
+            build/fuzz/corpus/${{ matrix.target }} ../rust/fuzz/corpus/${{ matrix.target }} \
+            -dict=fuzz/iris.dict -max_total_time=3600 -max_len=8192 -timeout=60 \
+            -artifact_prefix=build/fuzz/artifacts/${{ matrix.target }}/
+      # Merging into an empty directory keeps the inputs that reach each
+      # feature, which bounds the cache. The seeds are written anew each run.
+      - name: Minimize corpus
+        if: '!cancelled()'
+        run: |
+          rm -rf build/fuzz/corpus-merged
+          mkdir -p build/fuzz/corpus-merged/${{ matrix.target }}
+          build/fuzz/fuzz/iris-fuzz-${{ matrix.target }} -merge=1 -max_len=8192 -timeout=60 \
+            build/fuzz/corpus-merged/${{ matrix.target }} build/fuzz/corpus/${{ matrix.target }}
+          rm -rf build/fuzz/corpus/${{ matrix.target }}
+          mv build/fuzz/corpus-merged/${{ matrix.target }} build/fuzz/corpus/${{ matrix.target }}
+      - name: Save corpus
+        if: '!cancelled()'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: cpp/build/fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-cpp-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Upload failing inputs
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: fuzz-cpp-${{ matrix.target }}
+          path: cpp/build/fuzz/artifacts/${{ matrix.target }}/
+
+  # The curated probes of rust/iris-driver/tests/scalar_differential.rs. The
+  # reference reads and prints floats through iostreams, and with libstdc++
+  # it accepts subnormal and underflowing floats that the probes cover
+  # (conformance/adapters/gecode/libstdcxx-skips.txt), so this runs on macOS,
+  # whose libc++ follows the Specification.
+  gecode-differential:
+    name: Differential (Rust and Gecode)
+    if: github.repository == 'Gecode/iris'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/rust-toolchain
+      # Restored only: the conformance workflow saves the full workspace build
+      # under this key, and saving this smaller one first would replace it.
+      - name: Restore Cargo artifacts
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: conformance-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          restore-keys: |
+            conformance-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+      - name: Read Gecode pin
+        id: reference
+        run: |
+          # --print-env requires an installed reference, so read its pin before restoring.
+          sha=$(sed -n 's/^gecode_sha=//p' scripts/gecode-reference.sh)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      # The conformance workflow caches the same build under the same key.
+      - name: Cache Gecode reference
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/gecode/${{ steps.reference.outputs.sha }}
+          key: ${{ runner.os }}-${{ runner.arch }}-gecode-${{ steps.reference.outputs.sha }}-${{ hashFiles('scripts/gecode-reference.sh') }}
+      - name: Build Gecode reference
+        env:
+          EXPECTED_SHA: ${{ steps.reference.outputs.sha }}
+        run: |
+          scripts/gecode-reference.sh
+          eval "$(scripts/gecode-reference.sh --print-env)"
+          test "$GECODE_REFERENCE_SHA" = "$EXPECTED_SHA"
+      - name: Build Gecode adapter
+        run: |
+          adapter=$(conformance/adapters/gecode/build.sh)
+          echo "adapter=$adapter" >> "$GITHUB_ENV"
+      - name: Build the differential test
+        working-directory: rust
+        run: cargo test --locked -p iris-driver --test scalar_differential --no-run
+      # On a mismatch the test keeps its case directory under TMPDIR and
+      # prints the probe, so both land in the uploaded directory.
+      - name: Compare with the reference
+        working-directory: rust
+        run: |
+          mkdir -p "$RUNNER_TEMP/scalar-differential"
+          TMPDIR="$RUNNER_TEMP/scalar-differential" GECODE_ADAPTER="$adapter" \
+            cargo test --locked -p iris-driver --test scalar_differential -- --ignored --nocapture 2>&1 |
+            tee "$RUNNER_TEMP/scalar-differential/output.txt"
+      - name: Upload reproducer
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: gecode-differential
+          path: ${{ runner.temp }}/scalar-differential/
+          include-hidden-files: true
+
+  # The C++ workflow's differential job for half an hour instead of five
+  # minutes.
+  cpp-differential:
+    name: Differential (Rust and C++)
+    if: github.repository == 'Gecode/iris'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install compiler
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-20 libclang-rt-20-dev g++-14
+      - uses: ./.github/actions/rust-toolchain
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - name: Install CMake and Ninja
+        run: |
+          uv tool install cmake==4.4.4
+          uv tool install ninja==1.13.0
+          uv tool dir --bin >> "$GITHUB_PATH"
+      # Restored only, so that the C++ workflow keeps saving this cache.
+      - name: Restore Cargo artifacts
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: cpp-differential-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          restore-keys: |
+            cpp-differential-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+      - name: Build the Rust driver and the runner
+        run: cargo build --release --locked -p iris-driver -p gecode-iris-conformance
+      - uses: ./.github/actions/ccache
+        with:
+          build: differential
+          sources-hash: ${{ hashFiles('cpp/**') }}
+      - name: Configure the sanitized C++ driver
+        working-directory: cpp
+        env:
+          CXX: clang++-20
+        run: cmake --preset asan -DIRIS_CONFORMANCE_TESTS=OFF
+      - name: Build the sanitized C++ driver
+        working-directory: cpp
+        run: cmake --build --preset asan --target iris-driver
+      - name: Show ccache statistics
+        run: ccache --show-stats
+      # Without abort_on_error a sanitizer report exits 1, the protocol's
+      # status for a language error.
+      - name: Compare for half an hour
+        env:
+          ASAN_OPTIONS: abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:abort_on_error=1
+        run: |
+          target/release/iris-conformance differential \
+            --driver "\"$PWD/target/release/iris-driver\"" \
+            --driver "\"$PWD/../cpp/build/asan/iris-driver\"" \
+            --seed "$GITHUB_RUN_ID" --duration 1800 --jobs "$(nproc)" \
+            --keep "$RUNNER_TEMP/differential" \
+            ../conformance/cases/0.1 ../formats
+      - name: Upload reproducers
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: cpp-differential
+          path: ${{ runner.temp }}/differential/
+
+  # The one open issue with this title collects the failures: the first
+  # opens it, and later ones comment on it until someone closes it.
+  report:
+    name: Report failure
+    needs: [rust-fuzz, cpp-fuzz, gecode-differential, cpp-differential]
+    if: failure() && github.repository == 'Gecode/iris'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Lists this run's artifacts, to link each one.
+      actions: read
+      issues: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: Scheduled assurance failed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          path: ${{ runner.temp }}/artifacts
+      - name: Write the report
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+            --jq '.artifacts[] | {name, id} | tojson' > "$RUNNER_TEMP/artifact-ids.jsonl"
+          python3 -I scripts/assurance-report.py --run-url "$RUN_URL" --commit "$GITHUB_SHA" \
+            --jobs "$NEEDS" --artifacts "$RUNNER_TEMP/artifacts" \
+            --artifact-ids "$RUNNER_TEMP/artifact-ids.jsonl" > "$RUNNER_TEMP/report.md"
+      - name: Open or update the issue
+        run: |
+          number=$(gh issue list --state open --limit 1000 --json number,title \
+            --jq "map(select(.title == \"$TITLE\")) | first | .number // empty")
+          if [[ -n "$number" ]]; then
+            gh issue comment "$number" --body-file "$RUNNER_TEMP/report.md"
+          else
+            gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/report.md"
+          fi
