@@ -337,7 +337,16 @@ every handle reads with untyped access on each format case (see
 clang-format, and checks the views with clang-format and clang-tidy 22.1.8
 when they are found. `format-builders` reads every case of every format in
 `formats` through the format's builder in `examples/` (see
-[Guide examples](#guide-examples)) and fails unless each one passes. Run one alone with, for
+[Guide examples](#guide-examples)) and fails unless each one passes.
+`gecode-example-job-shop`, `-tsptw`, `-sudoku`, `-nonogram`, `-sat` and
+`-tsp` run the instance reading of Gecode's examples, ported to this library
+in `tests/gecode_examples`: each reads every case of its format through the
+port's embedded spec, compares the data or error with the case's canonical
+JSON (an error but for its message), and checks the port's accessors against
+untyped access and against values worked out by hand
+(see [the friction report](../docs/gecode-7-example-friction.md)).
+`gecode-example-views` checks that the ports' views are what
+`iris gen --lang cpp` prints. Run one alone with, for
 example, `ctest --preset dev -R read-conformance`. The first conformance run builds the
 runner with Cargo.
 
@@ -377,7 +386,8 @@ library exports the type information of `iris::Error`, `iris::AccessError`
 and `iris::build::BuildError`, without which `catch` does not match them
 outside the library on some platforms. On Windows, `memory` is left out: a
 DLL links its own `operator new`, so the test's replacement would not see
-the library's allocations.
+the library's allocations. The `gecode-example-` tests of the ports run, and
+`gecode-example-views`, which needs Cargo, does not.
 
 ## Guide examples
 
@@ -636,5 +646,8 @@ GitHub release (see [Install and use](#install-and-use)).
   `cpp-programs.cmake`, which runs the builder round trip and the generated
   views of `rust/`; `format_builder_driver.cpp` and `format-builders.cmake`,
   which read the format cases through the format builders;
+  `gecode_examples/`, the instance reading of Gecode's examples ported to
+  the library, with their tests and views, and `gecode-example-views.cmake`,
+  which compares the views with `iris gen`;
   `no-gecode.cmake`; `exported-types.cmake`, which checks the exception
   types a shared library exports; and `consumer/`, a project that uses the library.

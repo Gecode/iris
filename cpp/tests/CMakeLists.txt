@@ -236,6 +236,31 @@ if(iris_has_conformance)
         "-DREPOSITORY=${PROJECT_SOURCE_DIR}/.."
         -P "${CMAKE_CURRENT_SOURCE_DIR}/example.cmake")
   endforeach()
+
+  # The instance reading of Gecode's examples, ported to the library: each
+  # reads every case of its format and compares the result with the case's
+  # canonical JSON, through the driver's encoders. They run from the
+  # repository root, so that the origins in errors are those of the cases.
+  add_library(iris-gecode-example-support OBJECT
+    gecode_examples/cases.cpp ../driver/json.cpp)
+  target_include_directories(iris-gecode-example-support PUBLIC
+    "${PROJECT_SOURCE_DIR}/driver")
+  target_link_libraries(iris-gecode-example-support PUBLIC iris::iris)
+  set_target_properties(iris-gecode-example-support PROPERTIES CXX_EXTENSIONS OFF)
+  iris_set_warnings(iris-gecode-example-support)
+  foreach(example IN ITEMS job-shop tsptw sudoku nonogram sat tsp)
+    string(REPLACE "-" "_" stem "${example}")
+    add_executable(iris-gecode-example-${example}
+      "gecode_examples/${stem}_test.cpp")
+    target_link_libraries(iris-gecode-example-${example} PRIVATE
+      iris-gecode-example-support)
+    set_target_properties(iris-gecode-example-${example} PROPERTIES
+      CXX_EXTENSIONS OFF)
+    iris_set_warnings(iris-gecode-example-${example})
+    add_test(NAME gecode-example-${example}
+      COMMAND iris-gecode-example-${example}
+      WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/..")
+  endforeach()
 endif()
 
 # A driver that answers with the spec of the format's builder in examples/
@@ -285,6 +310,16 @@ if(IRIS_CONFORMANCE_TESTS)
       -P "${CMAKE_CURRENT_SOURCE_DIR}/format-builders.cmake")
   math(EXPR timeout "60 * ${IRIS_CONFORMANCE_CASE_TIMEOUT}")
   set_tests_properties(format-builders PROPERTIES TIMEOUT ${timeout})
+
+  # The views of the ported Gecode examples are what iris gen prints. The
+  # first test to run builds the CLI with cargo.
+  add_test(NAME gecode-example-views
+    COMMAND "${CMAKE_COMMAND}"
+      "-DREPOSITORY=${PROJECT_SOURCE_DIR}/.."
+      "-DCARGO=${IRIS_CARGO}"
+      "-DVIEWS=${CMAKE_CURRENT_SOURCE_DIR}/gecode_examples/views"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/gecode-example-views.cmake")
+  set_tests_properties(gecode-example-views PROPERTIES TIMEOUT 1800)
 
   # Tests of rust/ that generate C++ and build it with this build's
   # compiler: the builder round trip, every accepted corpus spec through a
