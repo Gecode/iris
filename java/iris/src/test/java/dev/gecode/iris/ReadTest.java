@@ -301,6 +301,30 @@ class ReadTest {
   }
 
   @Test
+  void anUnexpectedSymbolQuotesAtMostTheFirstHundredBytesOfTheAlphabetAndBlank() {
+    IrisError large =
+        errorOf("g[1][1]: alphabet \"" + "a".repeat(1 << 20) + "\"", "z", Params.of());
+    assertEquals(
+        "unexpected symbol 'z', expected one of '" + "a".repeat(100) + "...'", large.message());
+    assertTrue(large.toJson().length() < 2048);
+    IrisError blank =
+        errorOf("g[1][1]: alphabet \"a\" blank \"" + "b".repeat(1 << 20) + "\"", "z", Params.of());
+    assertEquals(
+        "unexpected symbol 'z', expected one of 'a" + "b".repeat(99) + "...'", blank.message());
+    assertTrue(blank.toJson().length() < 2048);
+    String a98 = "a".repeat(98);
+    assertEquals(
+        "unexpected symbol 'z', expected one of '" + a98 + "xy...'",
+        errorOf("g[1][1]: alphabet \"" + a98 + "\" blank \"xyw\"", "z", Params.of()).message());
+    assertEquals(
+        "unexpected symbol 'z', expected one of '" + a98 + "xy'",
+        errorOf("g[1][1]: alphabet \"" + a98 + "\" blank \"xy\"", "z", Params.of()).message());
+    assertEquals(
+        "unexpected symbol 'z', expected one of '" + a98 + "x...'",
+        errorOf("g[1][1]: alphabet \"" + a98 + "\" blank \"xé\"", "z", Params.of()).message());
+  }
+
+  @Test
   void columnsCountBytesWhateverTheLine() {
     assertEquals(
         new Location("input", 1, 1_000_000),

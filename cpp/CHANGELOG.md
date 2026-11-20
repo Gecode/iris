@@ -19,6 +19,9 @@
   followed by `...` when cut, and lists at most six record fields or repeat
   terminators, so its text, and the catalog's summary of a rejection, has a
   bounded length whatever the input's or reader spec's.
+- The unexpected-symbol error of an alphabet joins only the quoted start of
+  the alphabet and its blank, so it allocates a bounded amount however large
+  the alphabet is.
 - Make `Data::dzn()` quote an entry name that is not an identifier, and throw
   `std::invalid_argument` for a name that MiniZinc cannot quote (empty, or
   with an apostrophe, line feed, carriage return, or NUL), as the Rust

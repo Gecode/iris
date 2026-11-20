@@ -247,6 +247,44 @@ void shows_excerpts_and_carets(const iris::Spec &spec) {
 
 /// Check that messages quote long values, spec tokens and check texts in
 /// part, and that their diagnostics and JSON stay short
+void quotes_long_alphabet_in_part() {
+  constexpr std::size_t bound = 2048;
+  const std::string mib(std::size_t{1} << 20, 'a');
+  const auto symbol = [](const std::string &alphabet,
+                         const std::string &blank) {
+    const iris::Spec spec = iris::Spec::parse(
+        "g[1][1]: alphabet \"" + alphabet + "\" blank \"" + blank + "\"",
+        "spec.iris");
+    return spec.try_read_text("z", "input.txt");
+  };
+  const std::string prefix = "unexpected symbol 'z', expected one of '";
+  const auto large = symbol(mib, "");
+  check(!large && (large.error().message() ==
+                   prefix + std::string(100, 'a') + "...'"),
+        "long alphabet quoted in part");
+  if (!large)
+    check((std::string_view(large.error().what()).size() < bound) &&
+              (iris::driver::encode_error(large.error()).size() < bound),
+          "long alphabet diagnostic and JSON bounded");
+  const auto blank = symbol("a", std::string(std::size_t{1} << 20, 'b'));
+  check(!blank && (blank.error().message() ==
+                   prefix + "a" + std::string(99, 'b') + "...'"),
+        "long blank quoted in part");
+  if (!blank)
+    check(iris::driver::encode_error(blank.error()).size() < bound,
+          "long blank JSON bounded");
+  const std::string a98(98, 'a');
+  const auto across = symbol(a98, "xyw");
+  check(!across && (across.error().message() == prefix + a98 + "xy...'"),
+        "blank cut across the boundary");
+  const auto exact = symbol(a98, "xy");
+  check(!exact && (exact.error().message() == prefix + a98 + "xy'"),
+        "blank ending at the boundary");
+  const auto wide = symbol(a98, "x\xc3\xa9");
+  check(!wide && (wide.error().message() == prefix + a98 + "x...'"),
+        "blank character cut at the boundary");
+}
+
 void quotes_long_text_in_part() {
   constexpr std::size_t bound = 2048;
   const std::string q(std::size_t{1} << 20, 'q');
@@ -313,6 +351,7 @@ void shows_diagnostics() {
         "excerpt cut after 100 bytes");
   shows_excerpts_and_carets(spec);
   quotes_long_text_in_part();
+  quotes_long_alphabet_in_part();
 
   // An earlier rejection in the instance may explain the error
   const iris::Spec instances = iris::Spec::parse(

@@ -11,6 +11,9 @@
   terminators, as the Rust and C++ implementations do, so its text, and the
   catalog's summary of a rejection, has a bounded length whatever the input's
   or reader spec's.
+- The unexpected-symbol error of an alphabet joins only the quoted start of
+  the alphabet and its blank, so it allocates a bounded amount however large
+  the alphabet is.
 - Run deep work on at most one large-stack thread per available processor
   instead of one per concurrent call; further calls wait for a thread. A caller
   of `Spec.parse`, `read`, `catalog` or `reader` that is interrupted before or

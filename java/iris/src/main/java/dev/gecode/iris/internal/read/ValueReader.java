@@ -473,7 +473,7 @@ final class ValueReader {
           "unexpected symbol "
               + quote(found)
               + ", expected one of "
-              + quote(alphabet.symbols() + alphabet.blank()));
+              + quote(expectedSymbols(alphabet)));
     }
     long value = 0;
     if (entry != BLANK) {
@@ -486,6 +486,19 @@ final class ValueReader {
     }
     input.advance(input.position() + 1);
     return value;
+  }
+
+  /**
+   * Returns the start of the symbols of {@code alphabet} followed by its blank, as much as {@link
+   * Execution#quote} reads: each char holds at least one byte, so the first {@code SHOWN_BYTES + 1}
+   * chars decide the cut, and a failure costs a bounded amount whatever the size of the alphabet.
+   */
+  private static String expectedSymbols(ReadingType.Alphabet alphabet) {
+    int read = Utf8.SHOWN_BYTES + 1;
+    String symbols = alphabet.symbols();
+    String head = symbols.substring(0, Math.min(symbols.length(), read));
+    String blank = alphabet.blank();
+    return head + blank.substring(0, Math.min(blank.length(), read - head.length()));
   }
 
   private static int[] symbolTable(ReadingType.Alphabet alphabet) {

@@ -1400,9 +1400,15 @@ private:
                  "integer overflow in the value of a symbol");
           g.ints.push_back(*v);
         } else {
+          // A quote reads no more than shown_bytes + 1 bytes of its text,
+          // so only that much of the alphabet and blank is joined
+          constexpr std::size_t read = shown_bytes + 1;
+          const std::string_view alphabet(t.alphabet);
+          const std::string_view head = alphabet.substr(0, read);
+          String expected(head);
+          expected += std::string_view(t.blank).substr(0, read - head.size());
           fail(ErrorCode::Symbol, "unexpected symbol " + quote(String(1, ch)) +
-                                      ", expected one of " +
-                                      quote(t.alphabet + t.blank));
+                                      ", expected one of " + quote(expected));
         }
         in.advance(in.pos + 1);
       }
