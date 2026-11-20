@@ -1,0 +1,35 @@
+---
+title: Conformance
+description: How many conformance cases each implementation of Iris passes, by operation.
+editUrl: false
+prev: false
+next: false
+---
+import ConformanceMatrix from '../../../components/docs/ConformanceMatrix.astro';
+
+The [conformance suite](https://github.com/Gecode/iris/blob/main/conformance/README.md)
+holds the language-neutral cases of Iris 0.1, in `conformance/cases/0.1`, and
+the cases of the [format library](/formats/). Each case runs one operation
+through an implementation's driver: `parse` checks a reader spec, `read` reads
+an input into data, `catalog` lists a file's instances, and `dzn` renders data
+as MiniZinc. The runner compares each outcome with the case's expectation.
+
+<ConformanceMatrix />
+
+Each cell shows the passed cases of that operation. Every implementation of
+Iris must pass every case, with no exemptions. Gecode 6.5.0 is the reference
+for Iris 0.1, and its exempted cases are the
+[documented differences](/specification/0.1/appendix-c-differences/): a case
+records the outcome Gecode gives instead, or that the adapter cannot represent
+Gecode's result, and the run counts that case as exempted only when Gecode
+gives exactly that.
+
+## Where the counts come from
+
+The runner writes each row as JSON with `--counts-json PATH`. The files are in
+[`conformance/results`](https://github.com/Gecode/iris/blob/main/conformance/results/README.md),
+one per implementation. Each implementation's CI workflow runs the suite,
+writes its file again and fails when the file changes, so a row changes in the
+same commit as the code or cases it reflects. The site's checks compare every
+file with the current case tree and fail when a case was added, removed,
+renamed or given another operation since the file was written.

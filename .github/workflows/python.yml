@@ -288,8 +288,9 @@ jobs:
         if: ${{ matrix.conformance && matrix.python == '3.15' }}
         run: |
           driver="\"$PY\" -I \"$GITHUB_WORKSPACE/python/tests/conformance_driver.py\""
-          "$CLI" conformance "$driver" conformance/cases/0.1
-          "$CLI" conformance "$driver" formats
+          "$CLI" conformance "$driver" conformance/cases/0.1 formats --counts-json conformance/results/python.json
+          # The site's conformance page shows these counts.
+          git diff --exit-code -- conformance/results/python.json
       # JavaScript actions do not run in Alpine containers, so start one directly.
       - name: Test wheel in Alpine
         if: ${{ matrix.alpine }}

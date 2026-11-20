@@ -980,9 +980,12 @@ every language. In short:
 - **Releases:** one tag per component (`rust-v0.1.0`, `python-v0.1.0`,
   ...). Releases are automated from tags, and changelogs come from
   conventional commit scopes. History stays linear, with rebase only.
-- **CI:** GitHub Actions with path filters for each component, and a
-  `conformance` workflow that runs the suite against every implementation
-  and Gecode 6.5.0, and publishes a conformance matrix on the site.
+- **CI:** GitHub Actions with path filters for each component. Every
+  implementation's workflow runs the whole conformance suite, and the
+  `conformance` workflow runs it against Rust and Gecode 6.5.0. Each run
+  checks the counts recorded in `conformance/results`, which the site's
+  [conformance page](https://iris.gecode.dev/using/conformance/) shows as a
+  matrix of implementations and operations.
 - **Decisions:** ADRs in `docs/adr/`, starting with:
   1. Iris 0.1 is the Gecode 6.5.0 language, and Iris 1.0 is the language
      of Gecode 7.

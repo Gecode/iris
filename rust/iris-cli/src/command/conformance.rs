@@ -24,6 +24,9 @@ pub struct Arguments {
     /// Positive timeout in seconds per case.
     #[arg(long, default_value = "30", value_parser = parse_timeout)]
     timeout: Duration,
+    /// Write the counts by operation and area to this file as JSON.
+    #[arg(long, value_name = "PATH")]
+    counts_json: Option<PathBuf>,
 }
 
 pub fn run(arguments: Arguments) -> u8 {
@@ -36,10 +39,16 @@ pub fn run(arguments: Arguments) -> u8 {
         version: arguments.version,
         timeout: arguments.timeout,
     };
-    match gecode_iris_conformance::run(&options) {
-        Ok(report) => {
-            print!("{}", report.render());
-            report.exit_code()
+    match gecode_iris_conformance::run_with_counts(&options) {
+        Ok(run) => {
+            print!("{}", run.report.render());
+            if let Some(path) = arguments.counts_json
+                && let Err(error) = std::fs::write(&path, run.counts.to_json())
+            {
+                eprintln!("iris conformance: {}: {error}", path.display());
+                return 2;
+            }
+            run.report.exit_code()
         }
         Err(error) => {
             eprintln!("iris conformance: {error}");

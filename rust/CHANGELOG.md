@@ -210,6 +210,13 @@
   zsh, fish, PowerShell or Elvish, and `iris man-pages DIR`, which writes a man
   page for `iris` and each of its commands. The release archives include the
   bash, zsh and fish completions and the man pages in `share/`.
+- Add `--counts-json PATH` to `iris conformance` and `iris-conformance run`,
+  which writes the run's passed, failed, exempted and skipped cases by
+  operation and area as JSON, with the roots, the driver ID and a digest of
+  the case set (see `conformance/results/README.md`). gecode-iris-conformance
+  adds `run_with_counts`, which returns the report with these `Counts`. Cases
+  that `--skip` selects are now loaded like the others, so an invalid one
+  stops the run.
 
 ## 0.1.0 - 2026-11-06
 

@@ -140,6 +140,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--skip=[Report cases whose paths contain this text as skipped instead of running them; repeatable]:SKIP:_default' \
 '--version=[Language version used by the cases and driver]:VERSION:_default' \
 '--timeout=[Positive timeout in seconds per case]:TIMEOUT:_default' \
+'--counts-json=[Write the counts by operation and area to this file as JSON]:PATH:_files' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':driver -- Driver executable and optional prefix arguments, using shell quoting (no shell runs):_default' \

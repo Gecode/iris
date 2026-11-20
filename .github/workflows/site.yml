@@ -9,8 +9,11 @@ on:
       # The format pages, playground examples and WASM checks read every
       # format and its cases.
       - 'formats/**'
-      # The CLI page's conformance example runs the smoke suite.
-      - 'conformance/cases/0.1/smoke/**'
+      # The CLI page's conformance example runs the smoke suite, and the
+      # conformance page renders conformance/results and checks each file
+      # against every case.
+      - 'conformance/cases/**'
+      - 'conformance/results/**'
       # npm run build compiles the iris CLI, iris-driver and iris-wasm, and
       # the Rust guide's examples.
       - 'rust/**'

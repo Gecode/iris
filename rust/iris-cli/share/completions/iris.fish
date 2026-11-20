@@ -84,6 +84,7 @@ complete -c iris -n "__fish_iris_using_subcommand conformance" -l filter -d 'Sel
 complete -c iris -n "__fish_iris_using_subcommand conformance" -l skip -d 'Report cases whose paths contain this text as skipped instead of running them; repeatable' -r
 complete -c iris -n "__fish_iris_using_subcommand conformance" -l version -d 'Language version used by the cases and driver' -r
 complete -c iris -n "__fish_iris_using_subcommand conformance" -l timeout -d 'Positive timeout in seconds per case' -r
+complete -c iris -n "__fish_iris_using_subcommand conformance" -l counts-json -d 'Write the counts by operation and area to this file as JSON' -r -F
 complete -c iris -n "__fish_iris_using_subcommand conformance" -s h -l help -d 'Print help'
 complete -c iris -n "__fish_iris_using_subcommand completions" -s h -l help -d 'Print help'
 complete -c iris -n "__fish_iris_using_subcommand man-pages" -s h -l help -d 'Print help'

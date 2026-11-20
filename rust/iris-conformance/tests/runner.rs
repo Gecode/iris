@@ -1013,3 +1013,102 @@ fn deadline_includes_pipe_completion_after_direct_child_exit() {
     assert!(report.render().contains("timeout"));
     assert!(started.elapsed() < Duration::from_secs(15));
 }
+
+#[test]
+fn counts_json_tallies_operations_and_areas_wherever_the_roots_lie() {
+    let binary = env!("CARGO_BIN_EXE_iris-conformance");
+    let write_counts = |directory: &Path| {
+        let roots = ["passing", "known", "failing"].map(|group| {
+            let root = directory.join(group);
+            copy_directory(&fixtures(group), &root);
+            root
+        });
+        let counts = directory.join("counts.json");
+        let output = Command::new(binary)
+            .args(["run", "--driver", &driver(), "--driver-id", "canned"])
+            .args(["--skip", "passing/parse", "--counts-json"])
+            .arg(&counts)
+            .args(roots)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        fs::read_to_string(counts).unwrap()
+    };
+    let first = TempDir::new().unwrap();
+    let second = TempDir::new().unwrap();
+    let text = write_counts(first.path());
+    assert_eq!(text, write_counts(&second.path().join("elsewhere")));
+    assert!(text.ends_with("}\n"));
+    let mut counts: Value = serde_json::from_str(&text).unwrap();
+    let digest = counts["case_digest"].take();
+    let digest = digest.as_str().unwrap();
+    assert!(
+        digest.len() == 24
+            && digest.starts_with("fnv1a64:")
+            && digest[8..].bytes().all(|byte| byte.is_ascii_hexdigit()),
+        "{digest}"
+    );
+    fn tally(passed: u32, failed: u32, exempted: u32, skipped: u32) -> Value {
+        json!({"passed": passed, "failed": failed, "exempted": exempted, "skipped": skipped})
+    }
+    assert_eq!(
+        counts,
+        json!({
+            "schema": 1,
+            "version": "0.1",
+            "driver_id": "canned",
+            "roots": ["passing", "known", "failing"],
+            "case_digest": null,
+            "total": tally(5, 5, 2, 1),
+            "operations": {
+                "parse": tally(0, 0, 0, 1),
+                "read": tally(2, 5, 1, 0),
+                "catalog": tally(2, 0, 0, 0),
+                "dzn": tally(1, 0, 1, 0),
+            },
+            "areas": {
+                "failing": tally(0, 5, 0, 0),
+                "known": tally(0, 0, 2, 0),
+                "passing": tally(5, 0, 0, 1),
+            },
+        })
+    );
+}
+
+#[test]
+fn counts_json_digest_changes_with_the_case_set() {
+    let binary = env!("CARGO_BIN_EXE_iris-conformance");
+    let dir = fixture_copy("passing");
+    let output_dir = TempDir::new().unwrap();
+    let counts = output_dir.path().join("counts.json");
+    let digest = || {
+        let output = Command::new(binary)
+            .args(["run", "--driver", &driver(), "--counts-json"])
+            .arg(&counts)
+            .arg(dir.path())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let counts: Value = serde_json::from_slice(&fs::read(&counts).unwrap()).unwrap();
+        counts["case_digest"].as_str().unwrap().to_owned()
+    };
+    let before = digest();
+    fs::rename(dir.path().join("read"), dir.path().join("renamed")).unwrap();
+    assert_ne!(digest(), before);
+}
+
+#[test]
+fn counts_json_write_failure_is_a_usage_error() {
+    let output = Command::new(env!("CARGO_BIN_EXE_iris-conformance"))
+        .args(["run", "--driver", &driver(), "--counts-json"])
+        .arg(fixtures("passing").join("no-such-directory/counts.json"))
+        .arg(fixtures("passing"))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        String::from_utf8(output.stderr)
+            .unwrap()
+            .contains("counts.json")
+    );
+}

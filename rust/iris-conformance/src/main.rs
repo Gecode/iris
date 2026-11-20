@@ -54,6 +54,9 @@ enum Commands {
         version: String,
         #[arg(long, default_value = "30", value_parser = parse_timeout)]
         timeout: Duration,
+        /// Write the counts by operation and area to this file as JSON.
+        #[arg(long, value_name = "PATH")]
+        counts_json: Option<PathBuf>,
         #[arg(required = true)]
         cases_dir: Vec<PathBuf>,
     },
@@ -174,6 +177,7 @@ fn main() -> ExitCode {
             skip,
             version,
             timeout,
+            counts_json,
             cases_dir,
         } => {
             let options = RunOptions {
@@ -185,10 +189,16 @@ fn main() -> ExitCode {
                 version,
                 timeout,
             };
-            match gecode_iris_conformance::run(&options) {
-                Ok(report) => {
-                    print!("{}", report.render());
-                    ExitCode::from(report.exit_code())
+            match gecode_iris_conformance::run_with_counts(&options) {
+                Ok(run) => {
+                    print!("{}", run.report.render());
+                    if let Some(path) = counts_json
+                        && let Err(error) = std::fs::write(&path, run.counts.to_json())
+                    {
+                        eprintln!("error: {}: {error}", path.display());
+                        return ExitCode::from(2);
+                    }
+                    ExitCode::from(run.report.exit_code())
                 }
                 Err(error) => {
                     eprintln!("error: {error}");

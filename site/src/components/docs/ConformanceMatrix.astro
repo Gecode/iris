@@ -1,0 +1,45 @@
+---
+// The conformance counts of every implementation, one row each, from the
+// files in conformance/results. scripts/check-conformance.mjs fails when a
+// file no longer matches the case tree.
+import { caseCount, loadConformanceResults, operations } from '../../../scripts/conformance-results.mjs';
+
+const results = await loadConformanceResults();
+const total = caseCount(results[0].counts.total);
+
+interface Tally { passed: number; failed: number; exempted: number; skipped: number }
+
+/** The parts of a tally other than its passes, for the cell's second line. */
+function exceptions(tally: Tally) {
+  return ([['failed', tally.failed], ['exempted', tally.exempted], ['skipped', tally.skipped]] as const)
+    .filter(([, count]) => count > 0).map(([status, count]) => `${count} ${status}`).join(', ');
+}
+---
+<div class="my-6 max-w-full overflow-x-auto" data-conformance-matrix>
+  <table class="!table w-full min-w-[40rem] text-sm">
+    <caption class="pb-2 text-left text-iris-muted">Passed cases of {total}, by operation</caption>
+    <thead>
+      <tr>
+        <th scope="col">Implementation</th>
+        {operations.map(operation => <th scope="col" class="text-right"><code>{operation}</code></th>)}
+        <th scope="col" class="text-right">All</th>
+      </tr>
+    </thead>
+    <tbody>
+      {results.map(({ implementation, path, counts }) => {
+        const tallies = [...operations.map(operation => counts.operations[operation]), counts.total];
+        return <tr data-implementation={implementation.id}>
+          <th scope="row" class="text-left align-top font-normal">
+            <span class="font-semibold">{implementation.name}</span>
+            <span class="block text-iris-muted">{implementation.role}</span>
+            <a class="text-xs" href={`https://github.com/Gecode/iris/blob/main/${path}`}>Counts file</a>
+          </th>
+          {tallies.map(tally => <td class="text-right align-top tabular-nums">
+            {tally.passed}/{caseCount(tally)}
+            {exceptions(tally) && <span class="block text-iris-muted">{exceptions(tally)}</span>}
+          </td>)}
+        </tr>;
+      })}
+    </tbody>
+  </table>
+</div>

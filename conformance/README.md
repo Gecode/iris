@@ -414,7 +414,8 @@ From `rust/`:
 
 ```sh
 cargo run --locked -p gecode-iris-conformance -- run --driver '<command>' \
-  [--driver-id ID] [--filter PATTERN] [--skip PATTERN]... [--version 0.1] [--timeout SECONDS] <cases-dir>...
+  [--driver-id ID] [--filter PATTERN] [--skip PATTERN]... [--version 0.1] [--timeout SECONDS] \
+  [--counts-json PATH] <cases-dir>...
 ```
 
 The version defaults to `0.1`, the only supported selection. The timeout is
@@ -441,7 +442,7 @@ Summary: total=N pass=P xfail=K fail=F xpass=U unrepresentable=R
 ```
 
 Counts partition total. `--skip PATTERN`, repeatable, takes a literal substring like
-`--filter`. Selected cases whose paths contain it are not run. Each one prints `SKIP`
+`--filter`. Selected cases whose paths contain it are loaded but not run. Each one prints `SKIP`
 and its path, is left out of the counts, and the summary gains ` skipped=S`. A pattern
 that matches no selected case is a configuration error, so stale skips must be removed.
 CI uses it only for the Gecode adapter on Linux, with the list in
@@ -452,6 +453,12 @@ libstdc++, and that platform bug is not an appendix C difference. Runner exits: 
 errors. Help and version exit 0. A driver exit 2 is a case failure, hence runner
 exit 1. XFAIL and UNREPRESENTABLE lines include the driver ID, reason and any difference
 link. XPASS identifies a stale annotation and requires its removal.
+
+`--counts-json PATH` also writes the run's counts by operation and by area to
+`PATH`, in the document that [`results/README.md`](results/README.md) describes;
+a file that cannot be written is exit 2. `iris conformance` takes the same
+option. The files in [`results/`](results) are these counts for every
+implementation, and the site's conformance page shows them.
 
 Build the Rust workspace and run both roots from the repository root:
 

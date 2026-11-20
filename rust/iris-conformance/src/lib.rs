@@ -2,6 +2,7 @@
 pub mod canonical;
 pub mod case;
 pub mod compare;
+pub mod counts;
 pub mod differential;
 pub mod driver;
 pub mod examples;
@@ -13,6 +14,8 @@ use std::time::Duration;
 
 use canonical::{Outcome, OutcomeKind};
 use case::{Case, KnownFailureOutcome};
+use counts::CountedCase;
+pub use counts::Counts;
 use driver::{DriverCommand, DriverOutput};
 pub use report::{CaseResult, CaseStatus, RunReport};
 
@@ -38,43 +41,77 @@ impl std::fmt::Display for RunError {
 }
 impl std::error::Error for RunError {}
 
+/// A run's report and its counts by operation and area.
+#[derive(Debug)]
+pub struct CountedRun {
+    pub report: RunReport,
+    pub counts: Counts,
+}
+
 pub fn run(options: &RunOptions) -> Result<RunReport, RunError> {
+    run_with_counts(options).map(|run| run.report)
+}
+
+pub fn run_with_counts(options: &RunOptions) -> Result<CountedRun, RunError> {
     validate_options(options).map_err(RunError)?;
     let command = DriverCommand::parse(&options.driver).map_err(RunError)?;
-    let mut paths = case::discover(&options.roots, options.filter.as_deref()).map_err(RunError)?;
-    let mut report = RunReport::default();
-    if !options.skip.is_empty() {
-        let mut unused: Vec<&String> = options.skip.iter().collect();
-        let mut kept = Vec::new();
-        for path in paths {
-            let text = case::display_path(&path).map_err(RunError)?;
-            if options
-                .skip
-                .iter()
-                .any(|pattern| text.contains(pattern.as_str()))
-            {
-                unused.retain(|pattern| !text.contains(pattern.as_str()));
-                report.skipped.push(text);
-            } else {
-                kept.push(path);
-            }
-        }
-        if let Some(pattern) = unused.first() {
-            return Err(RunError(format!(
-                "skip pattern {pattern:?} matches no selected case"
-            )));
-        }
-        paths = kept;
-    }
+    let paths = case::discover(&options.roots, options.filter.as_deref()).map_err(RunError)?;
+    // The counts name each case by its path below its root.
+    let roots: Vec<PathBuf> = options
+        .roots
+        .iter()
+        .map(|root| {
+            root.canonicalize()
+                .map_err(|error| RunError(format!("{}: {error}", root.display())))
+        })
+        .collect::<Result<_, _>>()?;
     let cases: Vec<Case> = paths
         .iter()
         .map(|path| Case::load(path, &options.version))
         .collect::<Result<_, _>>()
         .map_err(RunError)?;
-    for case in cases {
-        report.cases.push(run_case(&command, &case, options));
+    let skips = skip_flags(&cases, &options.skip).map_err(RunError)?;
+    let mut report = RunReport::default();
+    let mut counted = Vec::new();
+    for (case, skip) in cases.iter().zip(skips) {
+        let status = if skip {
+            report.skipped.push(case.display_path.clone());
+            None
+        } else {
+            let result = run_case(&command, case, options);
+            let status = result.status;
+            report.cases.push(result);
+            Some(status)
+        };
+        counted.push(CountedCase {
+            path: case.path.clone(),
+            operation: case.operation,
+            status,
+        });
     }
-    Ok(report)
+    let counts = Counts::new(
+        &options.version,
+        options.driver_id.as_deref(),
+        &roots,
+        &counted,
+    );
+    Ok(CountedRun { report, counts })
+}
+
+/// Whether each case's path contains one of the `--skip` patterns. A pattern
+/// that matches no case is an error, so that stale skips are removed.
+fn skip_flags(cases: &[Case], patterns: &[String]) -> Result<Vec<bool>, String> {
+    let matches = |case: &Case, pattern: &String| case.display_path.contains(pattern.as_str());
+    if let Some(unused) = patterns
+        .iter()
+        .find(|pattern| !cases.iter().any(|case| matches(case, pattern)))
+    {
+        return Err(format!("skip pattern {unused:?} matches no selected case"));
+    }
+    Ok(cases
+        .iter()
+        .map(|case| patterns.iter().any(|pattern| matches(case, pattern)))
+        .collect())
 }
 
 fn run_case(command: &DriverCommand, case: &Case, options: &RunOptions) -> CaseResult {

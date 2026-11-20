@@ -18,7 +18,9 @@ module.
 
 The
 [conformance suite](https://github.com/Gecode/iris/blob/main/conformance/README.md)
-holds the language-neutral cases that every implementation must pass.
+holds the language-neutral cases that every implementation must pass. The
+[conformance page](/using/conformance/) shows how many of them each
+implementation and Gecode 6.5.0 pass, by operation.
 
 ## Gecode
 

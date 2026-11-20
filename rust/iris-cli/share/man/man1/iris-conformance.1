@@ -4,7 +4,7 @@
 .SH NAME
 iris\-conformance \- Run conformance cases against an implementation driver
 .SH SYNOPSIS
-\fBiris conformance\fR [\fB\-\-driver\-id\fR] [\fB\-\-filter\fR] [\fB\-\-skip\fR] [\fB\-\-version\fR] [\fB\-\-timeout\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIDRIVER\fR> [\fIROOTS\fR] 
+\fBiris conformance\fR [\fB\-\-driver\-id\fR] [\fB\-\-filter\fR] [\fB\-\-skip\fR] [\fB\-\-version\fR] [\fB\-\-timeout\fR] [\fB\-\-counts\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIDRIVER\fR> [\fIROOTS\fR] 
 .SH DESCRIPTION
 Run conformance cases against an implementation driver
 .SH OPTIONS
@@ -23,6 +23,9 @@ Language version used by the cases and driver
 .TP
 \fB\-\-timeout\fR \fI<TIMEOUT>\fR [default: 30]
 Positive timeout in seconds per case
+.TP
+\fB\-\-counts\-json\fR \fI<PATH>\fR
+Write the counts by operation and area to this file as JSON
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

@@ -105,12 +105,13 @@ jobs:
         run: npm run test:browser
       - name: Smoke test in workerd
         run: npm run test:workerd
-      - name: Run conformance cases with the Node driver
+      # The run writes the counts that the site's conformance page shows, and
+      # fails when the checked-in file differs.
+      - name: Run conformance and format cases with the Node driver
         working-directory: rust
-        run: cargo run --locked -p gecode-iris-conformance -- run --driver "\"$(command -v node)\" \"$PWD/../typescript/test/conformance-driver.ts\"" ../conformance/cases/0.1
-      - name: Run format cases with the Node driver
-        working-directory: rust
-        run: cargo run --locked -p gecode-iris-conformance -- run --driver "\"$(command -v node)\" \"$PWD/../typescript/test/conformance-driver.ts\"" ../formats
+        run: |
+          cargo run --locked -p gecode-iris-conformance -- run --driver "\"$(command -v node)\" \"$PWD/../typescript/test/conformance-driver.ts\"" --counts-json ../conformance/results/typescript.json ../conformance/cases/0.1 ../formats
+          git diff --exit-code -- ../conformance/results/typescript.json
       - name: Lint iris-js
         working-directory: rust
         run: cargo clippy -p iris-js --all-targets --locked -- -D warnings

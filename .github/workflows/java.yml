@@ -85,6 +85,15 @@ jobs:
             java-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
       - name: Build and test
         run: ./gradlew build
+      # ./gradlew build runs the cases in parallel batches. One more run of
+      # every case writes the counts that the site's conformance page shows,
+      # and fails when the checked-in file differs.
+      - name: Check conformance counts
+        if: runner.os == 'Linux'
+        working-directory: rust
+        run: |
+          cargo run --locked -p gecode-iris-conformance -- run --driver "\"$PWD/../java/iris-driver/build/install/iris-driver/bin/iris-driver\"" --counts-json ../conformance/results/java.json ../conformance/cases/0.1 ../formats
+          git diff --exit-code -- ../conformance/results/java.json
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0

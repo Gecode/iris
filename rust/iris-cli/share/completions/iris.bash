@@ -148,7 +148,7 @@ _iris() {
             return 0
             ;;
         iris__subcmd__conformance)
-            opts="-h --driver-id --filter --skip --version --timeout --help"
+            opts="-h --driver-id --filter --skip --version --timeout --counts-json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -171,6 +171,10 @@ _iris() {
                     return 0
                     ;;
                 --timeout)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --counts-json)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

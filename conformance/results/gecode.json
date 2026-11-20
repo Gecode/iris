@@ -1,0 +1,146 @@
+{
+  "schema": 1,
+  "version": "0.1",
+  "driver_id": "gecode-6.5.0-599f977b7855",
+  "roots": [
+    "0.1",
+    "formats"
+  ],
+  "case_digest": "fnv1a64:7e2d549ea9af92b8",
+  "total": {
+    "passed": 924,
+    "failed": 0,
+    "exempted": 9,
+    "skipped": 0
+  },
+  "operations": {
+    "parse": {
+      "passed": 153,
+      "failed": 0,
+      "exempted": 2,
+      "skipped": 0
+    },
+    "read": {
+      "passed": 725,
+      "failed": 0,
+      "exempted": 6,
+      "skipped": 0
+    },
+    "catalog": {
+      "passed": 28,
+      "failed": 0,
+      "exempted": 0,
+      "skipped": 0
+    },
+    "dzn": {
+      "passed": 18,
+      "failed": 0,
+      "exempted": 1,
+      "skipped": 0
+    }
+  },
+  "areas": {
+    "0.1/dzn": {
+      "passed": 4,
+      "failed": 0,
+      "exempted": 0,
+      "skipped": 0
+    },
+    "0.1/expressions": {
+      "passed": 113,
+      "failed": 0,
+      "exempted": 1,
+      "skipped": 0
+    },
+    "0.1/input": {
+      "passed": 16,
+      "failed": 0,
+      "exempted": 0,
+      "skipped": 0
+    },
+    "0.1/params-instances": {
+      "passed": 45,
+      "failed": 0,
+      "exempted": 0,
+      "skipped": 0
+    },
+    "0.1/pinned": {
+      "passed": 161,
+      "failed": 0,
+      "exempted": 0,
+      "skipped": 0
+    },
+    "0.1/reader-specs": {
+      "passed": 32,
+      "failed": 0,
+      "exempted": 0,
+      "skipped": 0
+    },
+    "0.1/smoke": {
+      "passed": 15,
+      "failed": 0,
+      "exempted": 0,
+      "skipped": 0
+    },
+    "0.1/spec-examples": {
+      "passed": 411,
+      "failed": 0,
+      "exempted": 8,
+      "skipped": 0
+    },
+    "0.1/structure": {
+      "passed": 36,
+      "failed": 0,
+      "exempted": 0,
+      "skipped": 0
+    },
+    "0.1/types": {
+      "passed": 64,
+      "failed": 0,
+      "exempted": 0,
+      "skipped": 0
+    },
+    "0.1/work-budgets": {
+      "passed": 13,
+      "failed": 0,
+      "exempted": 0,
+      "skipped": 0
+    },
+    "formats/dimacs-cnf": {
+      "passed": 2,
+      "failed": 0,
+      "exempted": 0,
+      "skipped": 0
+    },
+    "formats/jobshop": {
+      "passed": 3,
+      "failed": 0,
+      "exempted": 0,
+      "skipped": 0
+    },
+    "formats/nonogram": {
+      "passed": 2,
+      "failed": 0,
+      "exempted": 0,
+      "skipped": 0
+    },
+    "formats/sudoku": {
+      "passed": 2,
+      "failed": 0,
+      "exempted": 0,
+      "skipped": 0
+    },
+    "formats/tsplib": {
+      "passed": 3,
+      "failed": 0,
+      "exempted": 0,
+      "skipped": 0
+    },
+    "formats/tsptw": {
+      "passed": 2,
+      "failed": 0,
+      "exempted": 0,
+      "skipped": 0
+    }
+  }
+}

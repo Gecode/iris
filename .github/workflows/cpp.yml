@@ -55,6 +55,7 @@ jobs:
             os: ubuntu-24.04
             packages: g++-14
             cxx: g++-14
+            counts: true
           # Clang compiles against GCC 14's libstdc++.
           - compiler: Clang 20
             os: ubuntu-24.04
@@ -114,6 +115,15 @@ jobs:
         run: cmake --build --preset dev
       - name: Test
         run: ctest --preset dev
+      # ctest runs the cases in batches per operation. One more run of every
+      # case writes the counts that the site's conformance page shows, and
+      # fails when the checked-in file differs.
+      - name: Check conformance counts
+        if: matrix.counts
+        working-directory: rust
+        run: |
+          cargo run --locked -p gecode-iris-conformance -- run --driver "\"$PWD/../cpp/build/dev/iris-driver\"" --counts-json ../conformance/results/cpp.json ../conformance/cases/0.1 ../formats
+          git diff --exit-code -- ../conformance/results/cpp.json
       - name: Show ccache statistics
         run: ccache --show-stats
 

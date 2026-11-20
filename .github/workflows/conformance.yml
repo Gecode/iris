@@ -102,21 +102,24 @@ jobs:
         run: (cd rust && cargo run --locked -p gecode-iris-conformance -- extract-examples ../spec/0.1 ../conformance/cases/0.1/spec-examples --check)
       - name: Check formal grammar
         run: (cd rust && cargo run --locked -p gecode-iris-conformance -- check-grammar)
-      - name: Run Gecode conformance cases
+      # Each run writes its counts for the site's conformance page and fails
+      # when the checked-in file differs. The Linux skips change the Gecode
+      # counts, so only macOS writes them.
+      - name: Run Gecode conformance and format cases
         run: |
-          skips=()
+          options=(--counts-json ../conformance/results/gecode.json)
           if [[ "$RUNNER_OS" == Linux ]]; then
+            options=()
             while read -r pattern; do
-              [[ -z "$pattern" || "$pattern" == \#* ]] || skips+=(--skip "$pattern")
+              [[ -z "$pattern" || "$pattern" == \#* ]] || options+=(--skip "$pattern")
             done < conformance/adapters/gecode/libstdcxx-skips.txt
           fi
-          (cd rust && cargo run --locked -p gecode-iris-conformance -- run --driver "\"$adapter\"" --driver-id gecode-6.5.0-599f977b7855 "${skips[@]}" ../conformance/cases/0.1)
-      - name: Run Gecode format cases
-        run: (cd rust && cargo run --locked -p gecode-iris-conformance -- run --driver "\"$adapter\"" --driver-id gecode-6.5.0-599f977b7855 ../formats)
-      - name: Run Rust conformance cases
-        run: (cd rust && cargo run --locked -p gecode-iris-conformance -- run --driver "\"$PWD/target/debug/iris-driver\"" ../conformance/cases/0.1)
-      - name: Run Rust format cases
-        run: (cd rust && cargo run --locked -p gecode-iris-conformance -- run --driver "\"$PWD/target/debug/iris-driver\"" ../formats)
+          (cd rust && cargo run --locked -p gecode-iris-conformance -- run --driver "\"$adapter\"" --driver-id gecode-6.5.0-599f977b7855 "${options[@]}" ../conformance/cases/0.1 ../formats)
+          git diff --exit-code -- conformance/results/gecode.json
+      - name: Run Rust conformance and format cases
+        run: |
+          (cd rust && cargo run --locked -p gecode-iris-conformance -- run --driver "\"$PWD/target/debug/iris-driver\"" --counts-json ../conformance/results/rust.json ../conformance/cases/0.1 ../formats)
+          git diff --exit-code -- conformance/results/rust.json
       - name: Check Rust formatting
         working-directory: rust
         run: cargo fmt --all -- --check
