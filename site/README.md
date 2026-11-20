@@ -373,6 +373,28 @@ worker and WASM in `dist/_astro/`. No backend or deployment binding is needed.
 without these tools. Sources remain editable and the page explains the missing
 runtime. A normal build restores it; checks reject the disabled adapter.
 
+### Documentation-only development
+
+`npm run dev:docs` needs Node alone: no Rust, uv, Doxygen, Java or
+`rsvg-convert`. It passes `--docs-only` to each prepare script, which then
+skips its toolchain and writes a placeholder instead. Nothing else turns the
+mode on, so `npm run dev` and `npm run build` still run every tool and fail
+when one is missing. The mode leaves out:
+
+- the playground runtime, as above;
+- the Iris CLI build: format cases show their checked-in `expected.json` or
+  `error.json`, while dzn, summaries, diagnostics, catalogs and every
+  documentation example show a placeholder note, and their downloads hold the
+  same note;
+- the Python, C++, Java and Kotlin API references: each has a placeholder
+  index page and a placeholder page at every reference path that the site's
+  sources link to;
+- the social card `public/og-image.png`, which keeps any earlier rendering.
+
+The placeholders overwrite `src/generated/` and `public/examples/`. Run
+`npm run build` after a docs-only session, before `npm run check` or a
+preview; it regenerates both.
+
 `npm run check:wasm`, also part of `npm run check`, runs the optimized emitted
 binary against every freshly collected format case and compares complete CLI
 bytes. It also checks integer/float/Unicode/check/format probes and the share

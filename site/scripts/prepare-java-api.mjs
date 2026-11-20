@@ -4,6 +4,14 @@ import { posix, resolve } from 'node:path';
 import { parse, serialize } from 'parse5';
 import { parse as parseToml } from 'smol-toml';
 import { repository, siteDirectory } from './format-sources.mjs';
+import { docsOnly, placeholderReference, writeGenerated } from './docs-only.mjs';
+
+if (docsOnly) {
+  await writeGenerated('java-api.json', JSON.stringify({ javadoc: '(not run)', pages: await placeholderReference('/using/java/api/') }));
+  await writeGenerated('kotlin-api.json', JSON.stringify({ dokka: '(not run)', pages: await placeholderReference('/using/java/kotlin-api/') }));
+  console.log('Wrote placeholder Java and Kotlin API references for documentation-only development.');
+  process.exit(0);
+}
 
 // Runs Javadoc over dev.gecode:iris and dev.gecode:iris-processor and Dokka over
 // dev.gecode:iris-kotlin, its extensions and its spec builder, and keeps the

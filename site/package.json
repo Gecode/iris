@@ -29,7 +29,7 @@
     "check:java-api": "node scripts/check-java-api.mjs",
     "check:hero": "node --experimental-strip-types scripts/check-hero.mjs",
     "prepare:wasm": "node scripts/build-wasm.mjs",
-    "dev:docs": "npm run prepare:assets && npm run prepare:examples && npm run prepare:python-api && npm run prepare:cpp-api && npm run prepare:java-api && node scripts/build-wasm.mjs --disabled && astro dev",
+    "dev:docs": "node scripts/prepare-assets.mjs --docs-only && node scripts/prepare-examples.mjs --docs-only && node scripts/prepare-python-api.mjs --docs-only && node scripts/prepare-cpp-api.mjs --docs-only && node scripts/prepare-java-api.mjs --docs-only && node scripts/build-wasm.mjs --disabled && astro dev",
     "check:wasm": "node --experimental-strip-types scripts/check-wasm.mjs",
     "check:browser": "node scripts/check-playground-browser.mjs"
   },

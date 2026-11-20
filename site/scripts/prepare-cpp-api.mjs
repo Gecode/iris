@@ -4,6 +4,13 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { parse, serialize } from 'parse5';
 import { repository, siteDirectory } from './format-sources.mjs';
+import { docsOnly, placeholderReference, writeGenerated } from './docs-only.mjs';
+
+if (docsOnly) {
+  await writeGenerated('cpp-api.json', JSON.stringify({ doxygen: '(not run)', pages: await placeholderReference('/using/cpp/api/') }));
+  console.log('Wrote a placeholder C++ API reference for documentation-only development.');
+  process.exit(0);
+}
 
 // Runs Doxygen over the public C++ headers with cpp/Doxyfile, and keeps the
 // content of its namespace, class and main pages for the site's own shell.

@@ -1,13 +1,20 @@
 import { copyFile, mkdir, readFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { docsOnly } from './docs-only.mjs';
 
 const brand = new URL('../../brand/', import.meta.url);
 const publicDirectory = new URL('../public/', import.meta.url);
+// Documentation-only development (--docs-only) copies the brand files but skips
+// rsvg-convert; a social card from an earlier build stays, otherwise none exists.
 
 await copyBrand();
-await renderSocialCard();
-console.log('Prepared Iris brand assets and 1200×630 social card.');
+if (docsOnly) {
+  console.log('Prepared Iris brand assets; documentation-only development skips the social card.');
+} else {
+  await renderSocialCard();
+  console.log('Prepared Iris brand assets and 1200×630 social card.');
+}
 
 async function copyBrand() {
   await mkdir(new URL('brand/', publicDirectory), { recursive: true });

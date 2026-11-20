@@ -3,6 +3,14 @@ import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { repository, siteDirectory } from './format-sources.mjs';
+import { docsOnly, placeholderNote, writeGenerated } from './docs-only.mjs';
+
+if (docsOnly) {
+  const placeholder = { headings: [], html: `<p>${placeholderNote}</p>` };
+  await writeGenerated('python-api.json', JSON.stringify({ pdoc: '(not run)', ...placeholder, build: placeholder }));
+  console.log('Wrote a placeholder Python API reference for documentation-only development.');
+  process.exit(0);
+}
 
 // Builds the Python package from python/ and renders its API reference with the
 // pinned pdoc from python/pyproject.toml's docs group (see python/README.md).
