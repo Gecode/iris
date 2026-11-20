@@ -215,7 +215,7 @@ and the site check compares them with this file, so change both together.
 | Path | Contents |
 |---|---|
 | `iris/` | The library. `dev.gecode.iris` and the spec builder `dev.gecode.iris.build` are exported; `dev.gecode.iris.internal.syntax` holds the lexer, parser, resolver and output entries, and `dev.gecode.iris.internal.read` the reader. |
-| `iris-driver/` | The conformance driver, which is not published. It implements `parse`, `read`, `catalog` (`--format json|dzn`) and `dzn`. The JVM decodes arguments in the locale's encoding before `main` runs. Outside a UTF-8 locale on Linux, the driver reads the `--params` bytes from `/proc/self/cmdline`. It uses them only when every entry there decodes to the argument the JVM gave. Elsewhere it answers exit status 3 for non-ASCII `--params` instead of reading changed values. JSON escapes work in any locale. A macOS JVM decodes arguments as UTF-8 in every locale. [Windows](#windows) has a narrower guarantee. |
+| `iris-driver/` | The conformance driver, which is not published. It implements `parse`, `read`, `catalog` (`--format json|dzn`) and `dzn`. The JVM decodes arguments in the locale's encoding before `main` runs. Outside a UTF-8 locale on Linux, the driver reads the `--params` bytes from `/proc/self/cmdline`. It uses them only when every entry there decodes to the argument the JVM gave. Elsewhere it answers exit status 3 for non-ASCII `--params` instead of reading changed values. JSON escapes work in any locale. A macOS JVM decodes arguments as UTF-8 in every locale. [Windows](#windows) has a narrower guarantee. The JVM also names files in the locale's encoding, its `sun.jnu.encoding`, which no option changes: in an ASCII locale such as `C` or `POSIX` on Linux it can open no file whose path has a non-ASCII byte. So when the locale's character map is ASCII and the system has `C.UTF-8`, the POSIX start script `bin/iris-driver` runs the JVM with `LC_CTYPE`, or `LC_ALL` when that is set, as `C.UTF-8` (`src/launcher/locale.sh`). Paths spelled in UTF-8 then open as the Rust driver opens them, and ASCII paths are unchanged. A path that is not valid UTF-8 still fails, where the Rust driver passes its bytes through; it needs a locale whose encoding spells it, such as ISO-8859-1, which the start script leaves alone. Starting `java` directly, as `ConformanceSuite` does, keeps the locale. |
 | `iris-examples/` | The examples of the site's [Java and Kotlin guide](../site/src/content/docs/using/java.mdx), which are not published: sources in `src/main/java/examples` and `src/main/kotlin/examples`, each with its recorded `.out` beside it, among them a Java and a Kotlin builder for each format in `formats/`, and the `iris gen` commands of the views as `view.sh`. |
 | `iris-processor/` | The annotation processor `dev.gecode:iris-processor`, which writes the handles of `iris gen --lang java`, the parsed spec and a record for `@IrisSpec`. It has no module descriptor, since it reads the library's internal syntax packages. |
 | `iris-views/` | The tests of the views, which are not published: the views that `iris gen --lang java` and `--lang kotlin` print for every format and the specs in `specs/`, generated into the build, and the classes iris-processor writes for the same specs. |
@@ -467,8 +467,9 @@ the Rust standard library and the JDK launcher.
   value read is wrong. Either way such a case fails instead of passing. No
   `params.json` in `conformance/cases/0.1` or `formats` has a non-ASCII byte, so the
   suite does not reach this. A new case should spell such a value with JSON
-  escapes, which work everywhere. `theLauncherKeepsParamsInTheCLocale` runs only on
-  Linux and macOS. The library is not affected: `Params` takes Java strings.
+  escapes, which work everywhere. `theDriverKeepsParamsInTheCLocale` and
+  `theLauncherOpensUtf8PathsInTheCLocale` run only on Linux and macOS. The
+  library is not affected: `Params` takes Java strings.
 
 ## Benchmarks
 

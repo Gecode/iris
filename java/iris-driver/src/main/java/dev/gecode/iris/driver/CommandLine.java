@@ -19,8 +19,10 @@ import java.util.Optional;
  * <p>The JVM decodes {@code main}'s arguments with {@code sun.jnu.encoding}, the locale's encoding,
  * before {@code main} runs, so only ASCII is sure to survive outside a UTF-8 locale. On Linux the
  * kernel keeps the original bytes in {@code /proc/self/cmdline}: the launcher's arguments, then
- * {@code main}'s, each ended by a NUL byte. Changing the locale for the JVM instead would also
- * change how it decodes the paths of the request, which must stay in the locale's encoding.
+ * {@code main}'s, each ended by a NUL byte. The start script runs the JVM in {@code C.UTF-8} in
+ * place of an ASCII locale, where no non-ASCII path could open anyway. Other locales, such as
+ * ISO-8859-1, stay, as the paths of the request are in their encoding, and so does the locale of a
+ * JVM started directly.
  *
  * <p>On Windows {@code java} reads its command line in the ANSI code page, whatever the console's
  * code page is. Characters outside that code page have become other characters, often {@code ?},
