@@ -36,8 +36,9 @@ npx astro check
 `check` first compares all example text and downloads with the current local
 CLI and follows every workspace page from an empty directory (see
 [executable examples](#executable-examples)), then checks the hero’s UTF-8
-ranges and data relationships. It also runs
-Astro diagnostics, checks internal links and anchors against
+ranges and data relationships and that the guides mark every `iris` command
+that no release has (see [unreleased features](#unreleased-features)). It also
+runs Astro diagnostics, checks internal links and anchors against
 `dist/`, validates all built HTML, and checks text/control colour contrast.
 The Specification check compares prose, examples and grammar with their sources,
 requires every chapter link and heading anchor, and checks every registered
@@ -304,6 +305,34 @@ contrast checks, with no exclusions. `npm run check:java-api`, part of
 `npm run check`, compares the built pages with that output and requires every
 public type, every extension, the members the guide names, and the main pages of
 the Kotlin spec builder, all of whose pages its summary must reach.
+
+## Unreleased features
+
+The site deploys from `main`, so a guide can describe a feature that no release
+has yet. Wrap the body of such a section, below its heading, in
+`<Unreleased component="rust">` from `src/components/docs/Unreleased.astro`;
+without content the marker covers the whole page, as on the Java and Kotlin
+guide. The marker says "Not in a release yet" and names the first release with
+the feature, from `src/data/releases.json`: each component's name, tag prefix,
+latest release, and next version, or `null` while the next version is not
+decided.
+
+`npm run check:releases`, part of `npm run check`, reads every `iris` command
+in the built guides and compares its subcommands, options and option values
+with the command line of the latest release: the Python package's `iris` on the
+Python guide and the Rust CLI elsewhere. A command that release lacks must sit
+inside a marker for that component. The API references describe `main` and are
+skipped. The check also fails when a component has a tag newer than the release
+`releases.json` records, so a release cannot leave its markers behind. It reads
+the release tags with `git tag`, so a checkout needs the tags.
+
+`releases/cli/TAG.json` records the command line of each `rust-v` and
+`python-v` tag: every subcommand, its long options, and the values an option
+accepts. `node scripts/record-cli-release.mjs TAG [REF]` builds `iris` from the
+`rust/` tree of `REF`, which defaults to `TAG`, in a temporary directory and
+records its help. Give `REF` (such as `HEAD`) to record a release in its own
+commit before the tag exists. The newest recording of each line is the one the
+check uses, and it fails when a tag is newer than every recording.
 
 ## Playground
 

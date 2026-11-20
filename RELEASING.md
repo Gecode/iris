@@ -48,6 +48,17 @@ API links together with its versions. Keep historical measurements at their reco
 when preparing that release. Changelog generation from conventional commit
 scopes is planned in §9; it is not wired up now.
 
+The site deploys from `main`, so its guides mark each feature that no release
+has yet with a marker that names the first release to have it
+([site/README.md](site/README.md#unreleased-features)). In the release commit,
+remove the markers of the features the release ships. In
+[site/src/data/releases.json](site/src/data/releases.json), set the
+component's `released` to the new version and its `next` to the version after
+it, or to `null` while that version is not decided. For a `rust-v` or
+`python-v` tag, also record the release's command line from `site/` with
+`node scripts/record-cli-release.mjs TAG HEAD`. Once the tag exists,
+`npm run check:releases` fails until both are done.
+
 Use the existing component checks and successful CI as release evidence.
 Build and publication commands belong in the component guides below.
 

@@ -6,6 +6,7 @@ prev: false
 next: false
 ---
 import CheckedExample from '../../../components/docs/CheckedExample.astro';
+import Unreleased from '../../../components/docs/Unreleased.astro';
 
 Iris has a shared TextMate grammar and a JetBrains plugin. The
 [language server](/tools/lsp/) supplies diagnostics and editing features beyond
@@ -32,6 +33,8 @@ yourself. Highlighting alone does not validate a reader spec; use the
 describes its scope and tests.
 
 ## JetBrains
+
+<Unreleased component="jetbrains">
 
 The plugin registers the `.iris` file type and icon, loads the shared TextMate
 grammar, and starts `iris lsp` through the IntelliJ Platform LSP API.
@@ -71,3 +74,5 @@ how to build the server.
 The plugin can also download a matching server release from GitHub and verify
 its checksum and version. The plugin itself is not released yet; build it from
 the checkout as described above.
+
+</Unreleased>

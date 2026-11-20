@@ -6,6 +6,7 @@ prev: false
 next: false
 ---
 import CheckedExample from '../../../components/docs/CheckedExample.astro';
+import Unreleased from '../../../components/docs/Unreleased.astro';
 
 The `iris` command checks reader specs and reads text input using Iris 0.1.
 It also formats reader specs, starts the [language server](/tools/lsp/), and
@@ -116,18 +117,26 @@ cases of the conformance suite, which live in a checkout. See
 ## Errors and exit status
 
 `iris check`, `read` and `list` exit 0 on success, 1 for language, file or
-resource errors, and 2 for incorrect usage. A diagnostic goes to standard error and shows a location, the message
-and its error code in brackets, then a source excerpt and a caret; read errors
-also identify the active reader-spec line. A failed read prints no partial
-data. The [format library](/formats/dimacs-cnf/#case-literal-out-of-range)
+resource errors, and 2 for incorrect usage. A diagnostic goes to standard
+error and shows a location and the message, then a source excerpt and a caret;
+read errors also identify the active reader-spec line. A failed read prints no
+partial data. The [format library](/formats/dimacs-cnf/#case-literal-out-of-range)
 shows a real failed read; the [Specification](/specification/0.1/errors/)
 defines the error codes and their order.
+
+<Unreleased component="rust">
+
+The first line of a diagnostic ends with its error code in brackets, and a read
+error also shows the reader spec with a caret under the statement or expression
+that the error is about.
 
 Add `--error-format json` to `check`, `read` or `list` to print the error as a
 [canonical error document](/guides/errors/#find-the-stable-error-code) on one
 line of standard error instead. The exit status does not change. A failure
 that is not an Iris error, such as a file that cannot be opened, has no code
 and stays text in both formats.
+
+</Unreleased>
 
 For conformance, exit 1 means a failure or unexpected pass; exit 2 also covers
 configuration, case-loading and zero-selection errors.

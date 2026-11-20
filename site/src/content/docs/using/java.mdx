@@ -6,6 +6,9 @@ prev: false
 next: false
 ---
 import CheckedExample from '../../../components/docs/CheckedExample.astro';
+import Unreleased from '../../../components/docs/Unreleased.astro';
+
+<Unreleased component="java" />
 
 The `iris` library is a native Java implementation of Iris. Its only dependency
 is the JSpecify annotations. It passes the same conformance suite as the Rust
@@ -284,6 +287,8 @@ and `String?` for `name`. The
 
 ### Typed handles for a text spec
 
+<Unreleased component="rust">
+
 A reader spec written as an `.iris` file has no builder, but `iris gen --lang
 java SPEC` prints a class with a typed handle for each of its entries, named
 after the spec's file:
@@ -302,6 +307,11 @@ types for the same reason:
 
 <CheckedExample id="kotlin-view" />
 
+The `iris` command of the Python package prints the same handles from 0.1.0
+on, as in `uvx --from gecode-iris iris gen --lang java SPEC`.
+
+</Unreleased>
+
 ### Handles at compile time
 
 The annotation processor `dev.gecode:iris-processor` writes the same handles
@@ -319,7 +329,7 @@ compiler plugin's `annotationProcessorPaths`.
 
 On a top-level type annotated with `@IrisSpec`, the processor checks the spec
 and writes two classes beside the type: `JobshopHandles`, with the parsed spec
-as `spec`, the handles that `iris gen --lang java` prints, and a record reader
+as `spec`, the same handles as the class in the previous section, and a record reader
 as `reader`, and `JobshopData`, the record that `reader` reads. An invalid spec
 fails the compilation with the diagnostic at the annotation. A spec whose
 entries take more than 254 parameter slots in a record, where a `long` or
@@ -331,4 +341,4 @@ are laid out as google-java-format lays them out.
 
 The [processor's reference](/using/java/api/processor/) lists the annotation and
 its options. The processor runs in javac, so Kotlin code uses the handles of an
-annotated Java type, or the object that `iris gen --lang kotlin` prints.
+annotated Java type, or the Kotlin object of the previous section.

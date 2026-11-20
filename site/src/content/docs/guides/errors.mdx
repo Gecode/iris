@@ -6,6 +6,7 @@ prev: false
 next: false
 ---
 import CheckedExample from '../../../components/docs/CheckedExample.astro';
+import Unreleased from '../../../components/docs/Unreleased.astro';
 
 A diagnostic names where reading failed and the reader-spec statement that
 was active. Start with the message, then compare the marked input with that
@@ -26,7 +27,14 @@ This reader checks that each job uses every machine once:
 The first job below uses machine 0 twice:
 
 <CheckedExample id="jobshop-invalid-input" title="jobshop-invalid.txt" />
+
+<Unreleased component="rust">
+
 <CheckedExample id="jobshop-invalid" />
+
+Rust 0.1.0 prints this diagnostic without the error code and without the
+reader spec under the `spec:` line, and it pads the caret with one space per
+byte of the column.
 
 Read the diagnostic in three parts:
 
@@ -49,9 +57,14 @@ the `...` when the column lies past the cut. It marks a position; it does not
 always cover the whole bad token. A message quotes at most the first 100
 bytes of each input token or value, and of each name, pattern or literal from
 the reader spec, followed by `...` when cut.
+
+</Unreleased>
+
 Record numbers in diagnostic messages start at 1.
 
 ## Find the stable error code
+
+<Unreleased component="rust">
 
 The first line of a diagnostic ends with the error code in brackets, here
 `[E-CHECK-FAILED]`. For a program, add `--error-format json` to `iris check`,
@@ -66,6 +79,8 @@ The `code` is [E-CHECK-FAILED](/specification/0.1/errors/#e-check-failed).
 reader-spec locations have separate fields. Canonical documents are defined in
 [the data model](/specification/0.1/03-data-model/); location profiles and error
 ordering are in [the errors chapter](/specification/0.1/errors/).
+
+</Unreleased>
 
 ## Separate source errors from reading errors
 

@@ -6,6 +6,7 @@ prev: false
 next: false
 ---
 import CheckedExample from '../../../components/docs/CheckedExample.astro';
+import Unreleased from '../../../components/docs/Unreleased.astro';
 
 Rust is the reference implementation of Iris. The `gecode-iris` crate
 re-exports the public reader API from `gecode-iris-core`; import it as `gecode_iris`.
@@ -108,8 +109,8 @@ handle of a repeat's records: `job.get(machine)` prints `job.machine`, and
 records itself; `as_name("jobs")` gives the records a name for error messages.
 
 Rust's `a..b` excludes `b`, so it prints as Iris `a..<b`, and `a..=b` prints as
-Iris `a..b`. A handle or a host constant beside another bound needs `.ex()`, as
-in `lit(0)..n_machines.ex()`.
+Iris `a..b`. A handle beside another bound needs `.ex()`, as in
+`lit(0)..n_machines.ex()`.
 
 ### Typed data
 
@@ -143,7 +144,14 @@ uses the same idea for its two coordinate sections.
 
 ### The other formats
 
+<Unreleased component="rust">
+
+A host constant beside another bound needs `.ex()` too, as in
+`lit(0)..=gecode::INT_MAX.ex()`:
+
 <CheckedExample id="rust-build-dimacs_cnf" title="dimacs_cnf.rs" />
+
+</Unreleased>
 
 <CheckedExample id="rust-build-sudoku" title="sudoku.rs" />
 

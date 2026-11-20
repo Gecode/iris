@@ -1,0 +1,8 @@
+{
+  "rust": { "name": "Rust", "tagPrefix": "rust-v", "released": "0.1.0", "next": "0.2.0" },
+  "python": { "name": "Python", "tagPrefix": "python-v", "released": "0.1.0", "next": "0.2.0" },
+  "typescript": { "name": "TypeScript", "tagPrefix": "typescript-v", "released": "0.1.0", "next": "0.2.0" },
+  "cpp": { "name": "C++", "tagPrefix": "cpp-v", "released": "0.1.0", "next": null },
+  "java": { "name": "Java and Kotlin", "tagPrefix": "java-v", "released": null, "next": "0.1.0" },
+  "jetbrains": { "name": "JetBrains plugin", "tagPrefix": "jetbrains-v", "released": null, "next": "0.1.0" }
+}

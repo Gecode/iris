@@ -6,6 +6,7 @@ prev: false
 next: false
 ---
 import CheckedExample from '../../../components/docs/CheckedExample.astro';
+import Unreleased from '../../../components/docs/Unreleased.astro';
 
 The `gecode-iris` package binds the Rust reference implementation of Iris;
 import it as `gecode_iris`. Parsing, reading, errors, JSON and dzn all come
@@ -96,15 +97,21 @@ end in a newline.
 
 A language error raises `gecode_iris.Error`. Its `code` is the stable
 [error code](/specification/0.1/errors/) and `message` the message without a
-location. `input_location` and `spec_location` are each a
-`gecode_iris.Location` with `origin`, `line` and `column`, or `None`, and any of
-their fields can be `None`. `context` says what was being read. `line`, `column`
-and `origin` give the input location when there is one, and otherwise the
-reader spec location. `path` is the record path of a failed check over
-records. `str(error)` is the same diagnostic that the CLI prints, and
-`error.to_json()` returns the canonical error document.
+location. `line`, `column` and `origin` give the input location when there is
+one, and otherwise the reader spec location; any of them can be `None`. `path`
+is the record path of a failed check over records. `str(error)` is the same
+diagnostic that the CLI prints, and `error.to_json()` returns the canonical
+error document.
 
 <CheckedExample id="python-errors" title="errors.py" />
+
+<Unreleased component="python">
+
+`input_location` and `spec_location` give both locations. Each is a
+`gecode_iris.Location` with `origin`, `line` and `column`, or `None`, and any of
+their fields can be `None`. `context` says what was being read.
+
+</Unreleased>
 
 Host failures raise built-in exceptions and have no error code: a missing file
 raises `FileNotFoundError`, and other file access failures raise other

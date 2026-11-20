@@ -6,6 +6,7 @@ prev: false
 next: false
 ---
 import CheckedExample from '../../../components/docs/CheckedExample.astro';
+import Unreleased from '../../../components/docs/Unreleased.astro';
 
 The `gecode-iris` npm package runs the Rust reference implementation of Iris,
 compiled to WebAssembly. Parsing, reading, errors, JSON and dzn all come from
@@ -306,6 +307,8 @@ ordinary function that builds an expression:
 
 ### Typed handles for a text spec
 
+<Unreleased component="rust">
+
 A reader spec written as an `.iris` file has no builder, but
 `iris gen --lang typescript SPEC` prints a module with a typed handle for each
 of its entries:
@@ -319,6 +322,11 @@ The module imports only the `Handle` type, so it adds nothing to a bundle but
 the handles. An entry whose value type or depth differs between the places
 that define it gets a handle with the value type `"dyn"`, which returns a
 `Value | undefined`.
+
+The `iris` command of the Python package prints the same handles from 0.1.0
+on, as in `uvx --from gecode-iris iris gen --lang typescript SPEC`.
+
+</Unreleased>
 
 ## Release memory early
 

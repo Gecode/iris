@@ -6,6 +6,7 @@ prev: false
 next: false
 ---
 import CheckedExample from '../../../components/docs/CheckedExample.astro';
+import Unreleased from '../../../components/docs/Unreleased.astro';
 
 The `iris` library is a native C++23 implementation of Iris that needs only the
 standard library. It passes the same conformance suite as the Rust reference
@@ -243,6 +244,8 @@ ordinary C++ function template that builds an expression:
 
 ### Typed handles for a text spec
 
+<Unreleased component="rust">
+
 A reader spec written as an `.iris` file has no builder, but `iris gen --lang
 cpp SPEC` prints a header with a typed handle for each of its entries, in a
 namespace named after the spec's file:
@@ -253,6 +256,11 @@ Save the output as a header, such as `jobshop_view.hpp`, and read data with
 `data.get(jobshop::machine)` as with a builder's handles. An entry whose value
 type or depth differs between the places that define it gets an
 `iris::DynField`, which returns an optional `ValueRef`.
+
+The `iris` command of the Python package prints the same handles from 0.1.0
+on, as in `uvx --from gecode-iris iris gen --lang cpp SPEC`.
+
+</Unreleased>
 
 ## Supply the memory
 

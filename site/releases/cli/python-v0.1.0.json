@@ -1,0 +1,82 @@
+{
+  "tag": "python-v0.1.0",
+  "version": "iris 0.1.0 (languages: 0.1)",
+  "commands": {
+    "": {
+      "options": {
+        "--help": [],
+        "--version": []
+      }
+    },
+    "read": {
+      "options": {
+        "--param": [],
+        "--summary": [],
+        "--json": [],
+        "--dzn": [],
+        "--help": []
+      }
+    },
+    "list": {
+      "options": {
+        "--param": [],
+        "--dzn": [],
+        "--help": []
+      }
+    },
+    "check": {
+      "options": {
+        "--help": []
+      }
+    },
+    "fmt": {
+      "options": {
+        "--check": [],
+        "--diff": [],
+        "--stdin-filepath": [],
+        "--help": []
+      }
+    },
+    "gen": {
+      "options": {
+        "--lang": [
+          "rust",
+          "python",
+          "cpp",
+          "java",
+          "kotlin",
+          "typescript"
+        ],
+        "--help": []
+      }
+    },
+    "gen builder": {
+      "options": {
+        "--lang": [
+          "rust",
+          "python",
+          "cpp",
+          "java",
+          "kotlin",
+          "typescript"
+        ],
+        "--help": []
+      }
+    },
+    "lsp": {
+      "options": {
+        "--help": []
+      }
+    },
+    "conformance": {
+      "options": {
+        "--driver-id": [],
+        "--filter": [],
+        "--skip": [],
+        "--version": [],
+        "--timeout": [],
+        "--help": []
+      }
+    }
+  }
+}

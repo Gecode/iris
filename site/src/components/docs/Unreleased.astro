@@ -1,0 +1,18 @@
+---
+// Marks guide content that no release has yet and names the first release
+// that will have it. Wrap a section's body, below its heading; without
+// content, the marker covers the whole page. src/data/releases.json holds the
+// releases, and scripts/check-releases.mjs reads data-unreleased.
+import releases from '../../data/releases.json';
+
+interface Props { component: keyof typeof releases }
+const { component } = Astro.props;
+const release = releases[component];
+if (!release) throw new Error(`Unknown release component: ${component}`);
+const first = release.next ? `${release.name} ${release.next}` : `the next ${release.name} release, whose version is not decided yet`;
+const wrapsSection = Astro.slots.has('default');
+---
+<div data-unreleased={component} class="my-6 border-l-4 border-iris-orange pl-4">
+  <p class="text-sm text-iris-ink"><strong class="font-semibold text-iris-orange">Not in a release yet:</strong> {wrapsSection ? 'first' : 'everything on this page is first'} in {first}.</p>
+  <slot />
+</div>
