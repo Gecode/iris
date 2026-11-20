@@ -64,6 +64,7 @@ target_sources(iris
       include/iris/build.hpp
       include/iris/data.hpp
       include/iris/error.hpp
+      include/iris/export.hpp
       include/iris/handle.hpp
       include/iris/iris.hpp
       include/iris/params.hpp
@@ -75,6 +76,25 @@ set_target_properties(iris PROPERTIES
   VERSION ${PROJECT_VERSION}
   SOVERSION ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR})
 iris_set_warnings(iris)
+
+# The library exports only what IRIS_API marks in iris/export.hpp, in both
+# kinds, so a shared library that embeds the static one does not export its
+# internals either. CMake defines IRIS_BUILDING only while it compiles a
+# shared library, and users of a shared library get IRIS_SHARED, which on
+# Windows makes IRIS_API import. BUILD_SHARED_LIBS chooses the kind, and
+# CMAKE_POSITION_INDEPENDENT_CODE makes a static library position
+# independent.
+set_target_properties(iris PROPERTIES
+  CXX_VISIBILITY_PRESET hidden
+  VISIBILITY_INLINES_HIDDEN ON
+  DEFINE_SYMBOL IRIS_BUILDING)
+get_target_property(iris_type iris TYPE)
+if(iris_type STREQUAL "SHARED_LIBRARY")
+  set(iris_shared ON)
+  target_compile_definitions(iris INTERFACE IRIS_SHARED)
+else()
+  set(iris_shared OFF)
+endif()
 
 # The package that find_package(iris) finds: the target iris::iris, and a
 # version file that accepts requests for the same minor version, as every
@@ -118,6 +138,12 @@ if(PROJECT_IS_TOP_LEVEL)
       COMMAND "${CMAKE_COMMAND}" -E false
       VERBATIM)
   endif()
+endif()
+
+# Windows looks for a DLL beside the executable, so every executable below,
+# the tests, examples and fuzz targets, goes beside a shared iris.dll.
+if(WIN32 AND iris_shared)
+  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
 endif()
 
 if(IRIS_BUILD_TESTS)

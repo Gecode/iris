@@ -1,6 +1,7 @@
 #pragma once
 
 #include <iris/data.hpp>
+#include <iris/export.hpp>
 
 #include <concepts>
 #include <cstddef>
@@ -60,7 +61,7 @@ namespace detail {
 /// Access to the leaves of a value that the public views lack
 struct TypedAccess {
   /// Return the number of leaves of the whole value that `v` is part of
-  static std::size_t leaves(const ValueRef &v);
+  IRIS_API static std::size_t leaves(const ValueRef &v);
   /// Whether the leaves of the whole value of `v` have type `type`, or
   /// there are none
   static bool leaves_match(const ValueRef &v, ValueType type) {
@@ -70,7 +71,7 @@ struct TypedAccess {
 
 struct MakeArray;
 
-[[noreturn]] void throw_access(const char *message);
+[[noreturn]] IRIS_API void throw_access(const char *message);
 
 /// The view of a required handle with value type V and depth D
 template <class V, std::size_t D> struct ViewOf {

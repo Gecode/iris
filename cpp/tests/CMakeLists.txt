@@ -24,30 +24,64 @@ add_test(NAME budget COMMAND iris-budget-test)
 
 # Entry names that no read gives. Data has no public constructor, so the
 # test calls the renderer's name function through the library's headers.
+# A shared library hides that function, so there the test turns into the
+# proof that the library hides its internals: linking the test must fail
+# on the missing function, as GNU ld, lld, ld64 and link.exe report it.
 add_executable(iris-dzn-names-test dzn_names_test.cpp)
 target_include_directories(iris-dzn-names-test PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(iris-dzn-names-test PRIVATE iris::iris)
 set_target_properties(iris-dzn-names-test PROPERTIES CXX_EXTENSIONS OFF)
 iris_set_warnings(iris-dzn-names-test)
-add_test(NAME dzn-names COMMAND iris-dzn-names-test)
+if(iris_shared)
+  set_target_properties(iris-dzn-names-test PROPERTIES EXCLUDE_FROM_ALL ON)
+  set(hidden_function_errors
+    "undefined reference to[^\n]*append_dzn_name"
+    "undefined symbol: [^\n]*append_dzn_name"
+    "append_dzn_name[^\n]*\", referenced from"
+    "unresolved external symbol[^\n]*append_dzn_name")
+  add_test(NAME internal-symbols-hidden
+    COMMAND "${CMAKE_COMMAND}" --build "${PROJECT_BINARY_DIR}"
+      --target iris-dzn-names-test --config $<CONFIG>)
+  set_tests_properties(internal-symbols-hidden PROPERTIES
+    PASS_REGULAR_EXPRESSION "${hidden_function_errors}"
+    RESOURCE_LOCK iris-build-tree)
+else()
+  add_test(NAME dzn-names COMMAND iris-dzn-names-test)
+endif()
 
 # The excerpt and quoting policy, at offsets that no read reports, through
-# the library's internal header.
-add_executable(iris-excerpt-test excerpt_test.cpp)
-target_include_directories(iris-excerpt-test PRIVATE "${PROJECT_SOURCE_DIR}/src")
-target_link_libraries(iris-excerpt-test PRIVATE iris::iris)
-set_target_properties(iris-excerpt-test PROPERTIES CXX_EXTENSIONS OFF)
-iris_set_warnings(iris-excerpt-test)
-add_test(NAME excerpt COMMAND iris-excerpt-test)
+# the library's internal header, which a shared library hides.
+if(NOT iris_shared)
+  add_executable(iris-excerpt-test excerpt_test.cpp)
+  target_include_directories(iris-excerpt-test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+  target_link_libraries(iris-excerpt-test PRIVATE iris::iris)
+  set_target_properties(iris-excerpt-test PROPERTIES CXX_EXTENSIONS OFF)
+  iris_set_warnings(iris-excerpt-test)
+  add_test(NAME excerpt COMMAND iris-excerpt-test)
+endif()
+
+# The type information of the exceptions the library throws must be
+# exported, or catch would not match them outside a shared library on some
+# platforms. Only ELF lists it reliably: Apple's arm64 ABI hides it by
+# design and compares names, and Windows matches names as well.
+if(iris_shared AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_NM)
+  add_test(NAME exception-types-exported
+    COMMAND "${CMAKE_COMMAND}" "-DNM=${CMAKE_NM}" "-DLIBRARY=$<TARGET_FILE:iris>"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/exported-types.cmake")
+endif()
 
 # The allocation test replaces the global operator new, so it links the
-# library alone.
-add_executable(iris-memory-test memory_test.cpp)
-target_link_libraries(iris-memory-test PRIVATE iris::iris Threads::Threads)
-set_target_properties(iris-memory-test PROPERTIES CXX_EXTENSIONS OFF)
-iris_set_warnings(iris-memory-test)
-add_test(NAME memory COMMAND iris-memory-test)
-set_tests_properties(memory PROPERTIES TIMEOUT 120)
+# library alone. A Windows DLL takes operator new from its own copy of the
+# runtime's static part, so the replacement would not see the library's
+# allocations there, and the test would prove nothing.
+if(NOT (WIN32 AND iris_shared))
+  add_executable(iris-memory-test memory_test.cpp)
+  target_link_libraries(iris-memory-test PRIVATE iris::iris Threads::Threads)
+  set_target_properties(iris-memory-test PROPERTIES CXX_EXTENSIONS OFF)
+  iris_set_warnings(iris-memory-test)
+  add_test(NAME memory COMMAND iris-memory-test)
+  set_tests_properties(memory PROPERTIES TIMEOUT 120)
+endif()
 
 # Each public header compiles alone, and no public header names Gecode.
 get_target_property(iris_headers iris HEADER_SET)
@@ -81,14 +115,16 @@ iris_set_warnings(iris-build-test)
 add_test(NAME build-api COMMAND iris-build-test)
 # The call site of every statement and of the errors of a built spec. The
 # table of call sites is internal, so the test includes the library's
-# headers.
-add_executable(iris-build-call-sites-test build_call_sites_test.cpp)
-target_include_directories(iris-build-call-sites-test PRIVATE
-  "${PROJECT_SOURCE_DIR}/src")
-target_link_libraries(iris-build-call-sites-test PRIVATE iris::iris)
-set_target_properties(iris-build-call-sites-test PROPERTIES CXX_EXTENSIONS OFF)
-iris_set_warnings(iris-build-call-sites-test)
-add_test(NAME build-call-sites COMMAND iris-build-call-sites-test)
+# headers, and a shared library hides it.
+if(NOT iris_shared)
+  add_executable(iris-build-call-sites-test build_call_sites_test.cpp)
+  target_include_directories(iris-build-call-sites-test PRIVATE
+    "${PROJECT_SOURCE_DIR}/src")
+  target_link_libraries(iris-build-call-sites-test PRIVATE iris::iris)
+  set_target_properties(iris-build-call-sites-test PROPERTIES CXX_EXTENSIONS OFF)
+  iris_set_warnings(iris-build-call-sites-test)
+  add_test(NAME build-call-sites COMMAND iris-build-call-sites-test)
+endif()
 add_executable(iris-build-types-test build_types_test.cpp)
 target_link_libraries(iris-build-types-test PRIVATE iris::iris)
 set_target_properties(iris-build-types-test PROPERTIES CXX_EXTENSIONS OFF)
@@ -146,7 +182,8 @@ endforeach()
 
 # The consumer project builds and runs against an installed copy, through
 # find_package(iris), and through FetchContent of this source tree. Both
-# build with this build's compiler and flags.
+# build with this build's compiler and flags, and FetchContent builds the
+# library of this build's kind.
 if(IRIS_INSTALL)
   set(consumer_dir "${CMAKE_CURRENT_BINARY_DIR}/consumer")
   set(consumer_options
@@ -154,7 +191,8 @@ if(IRIS_INSTALL)
     "-DCMAKE_BUILD_TYPE=$<CONFIG>"
     "-DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS}"
     "-DCMAKE_EXE_LINKER_FLAGS=${CMAKE_EXE_LINKER_FLAGS}"
-    -DCMAKE_COMPILE_WARNING_AS_ERROR=ON)
+    -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+    "-DBUILD_SHARED_LIBS=${iris_shared}")
   if(CMAKE_OSX_SYSROOT)
     list(APPEND consumer_options "-DCMAKE_OSX_SYSROOT=${CMAKE_OSX_SYSROOT}")
   endif()

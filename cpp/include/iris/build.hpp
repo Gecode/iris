@@ -16,6 +16,7 @@
 
 #include <iris/data.hpp>
 #include <iris/error.hpp>
+#include <iris/export.hpp>
 #include <iris/handle.hpp>
 #include <iris/spec.hpp>
 
@@ -85,7 +86,7 @@ enum class BuildErrorKind {
  * error from parsing the emitted text keeps the text and the error, and
  * names the call that wrote the statement on the error's line.
  */
-class BuildError : public std::runtime_error {
+class IRIS_EXCEPTION BuildError : public std::runtime_error {
 public:
   /// Return what kind of mistake this is
   [[nodiscard]] BuildErrorKind kind() const { return kind_; }
@@ -98,7 +99,7 @@ public:
   /// Return the emitted text, for BuildErrorKind::Spec
   [[nodiscard]] const std::optional<std::string> &text() const { return text_; }
   /// Return the line of the emitted text that the language error is on
-  [[nodiscard]] std::optional<std::string_view> emitted_line() const;
+  [[nodiscard]] IRIS_API std::optional<std::string_view> emitted_line() const;
   /// Return the host call that made the mistake, if it is known
   [[nodiscard]] const std::optional<std::source_location> &call_site() const {
     return call_site_;
@@ -223,7 +224,7 @@ struct Op {
 
 using Ops = std::vector<Op>;
 
-void append(Ops &to, Ops &&from);
+IRIS_API void append(Ops &to, Ops &&from);
 
 struct AlphabetOption {
   enum class Kind : std::uint8_t { Blank, Strip, Base } kind = Kind::Blank;
@@ -330,60 +331,66 @@ enum class Computed : std::uint8_t { SkipLines, Index, If, ElseIf };
 
 enum class RepeatKind : std::uint8_t { Times, UntilEof, Until };
 
-std::string_view intern(std::string_view name);
-std::uint64_t next_binding();
+IRIS_API std::string_view intern(std::string_view name);
+IRIS_API std::uint64_t next_binding();
 
-std::shared_ptr<State> new_state();
-BuilderId builder_id(const State &state);
-std::size_t statement_count(const State &state);
-std::size_t open_block(State &state);
-void close_block(State &state, Site site);
-void check_last(State &state, std::size_t statement, Site site);
+IRIS_API std::shared_ptr<State> new_state();
+IRIS_API BuilderId builder_id(const State &state);
+IRIS_API std::size_t statement_count(const State &state);
+IRIS_API std::size_t open_block(State &state);
+IRIS_API void close_block(State &state, Site site);
+IRIS_API void check_last(State &state, std::size_t statement, Site site);
 
-void simple(State &state, std::size_t block, Simple kind,
-            std::vector<std::string> values, Site site);
-std::size_t computed(State &state, std::size_t block, Computed kind, Ops &&ops,
-                     Site site);
-void check(State &state, std::size_t block, Ops &&condition,
-           std::optional<std::string> message, Site site);
-void pattern_statement(State &state, std::size_t block, bool find,
-                       std::vector<Piece> &&pieces, Site site);
-HandleName declaration(State &state, std::size_t block, const Target &target,
-                       ValueTag value, Declared &&declared, Site site);
-HandleName else_declaration(State &state, std::size_t block, std::size_t after,
-                            const Target &target, ValueTag value,
-                            Declared &&declared, Site site);
-HandleName list(State &state, std::size_t block, const Target &target,
-                ValueTag value, Declared &&declared, ListEnd &&end, Site site);
-HandleName let(State &state, std::size_t block, const Target &target,
-               ValueTag value, std::optional<std::size_t> levels, Ops &&ops,
-               Site site);
-HandleName param(State &state, std::size_t block, const Target &target,
-                 ValueTag value, std::optional<std::size_t> levels,
-                 std::optional<Ops> &&fallback, Site site);
-TypeName define_type(State &state, std::size_t block, std::string_view name,
-                     Declared &&declared, Site site);
-std::size_t repeat(State &state, std::size_t block, RepeatKind kind,
-                   Ops &&times, std::vector<std::string> terminators,
-                   const Target &store, Site site);
-void sections(State &state, std::size_t block, std::vector<Clause> clauses,
-              Site site);
-void arm(State &state, std::size_t block, std::vector<Piece> &&pieces,
-         bool optional, bool last, bool body, Site site);
-HandleName capture(State &state, std::string_view name, ValueTag value,
-                   std::optional<Declared> &&type,
-                   std::optional<std::size_t> levels, bool required, Site site);
-HandleName forward(State &state, std::string_view name, ValueTag value,
-                   std::optional<std::size_t> levels, bool required, Site site);
-HandleName undefined(State &state, std::string_view name, Site site);
-std::size_t forward_record(State &state, std::string_view each,
-                           std::string_view list, Site site);
-void name_record(State &state, std::size_t record, bool each,
-                 std::string_view name, Site site);
-void record_as(State &state, std::size_t record, std::size_t forward,
-               BuilderId owner, Site site);
-std::expected<std::string, BuildError> try_source(const State &state);
-std::expected<Spec, BuildError> try_build(const State &state);
+IRIS_API void simple(State &state, std::size_t block, Simple kind,
+                     std::vector<std::string> values, Site site);
+IRIS_API std::size_t computed(State &state, std::size_t block, Computed kind,
+                              Ops &&ops, Site site);
+IRIS_API void check(State &state, std::size_t block, Ops &&condition,
+                    std::optional<std::string> message, Site site);
+IRIS_API void pattern_statement(State &state, std::size_t block, bool find,
+                                std::vector<Piece> &&pieces, Site site);
+IRIS_API HandleName declaration(State &state, std::size_t block,
+                                const Target &target, ValueTag value,
+                                Declared &&declared, Site site);
+IRIS_API HandleName else_declaration(State &state, std::size_t block,
+                                     std::size_t after, const Target &target,
+                                     ValueTag value, Declared &&declared,
+                                     Site site);
+IRIS_API HandleName list(State &state, std::size_t block, const Target &target,
+                         ValueTag value, Declared &&declared, ListEnd &&end,
+                         Site site);
+IRIS_API HandleName let(State &state, std::size_t block, const Target &target,
+                        ValueTag value, std::optional<std::size_t> levels,
+                        Ops &&ops, Site site);
+IRIS_API HandleName param(State &state, std::size_t block, const Target &target,
+                          ValueTag value, std::optional<std::size_t> levels,
+                          std::optional<Ops> &&fallback, Site site);
+IRIS_API TypeName define_type(State &state, std::size_t block,
+                              std::string_view name, Declared &&declared,
+                              Site site);
+IRIS_API std::size_t repeat(State &state, std::size_t block, RepeatKind kind,
+                            Ops &&times, std::vector<std::string> terminators,
+                            const Target &store, Site site);
+IRIS_API void sections(State &state, std::size_t block,
+                       std::vector<Clause> clauses, Site site);
+IRIS_API void arm(State &state, std::size_t block, std::vector<Piece> &&pieces,
+                  bool optional, bool last, bool body, Site site);
+IRIS_API HandleName capture(State &state, std::string_view name, ValueTag value,
+                            std::optional<Declared> &&type,
+                            std::optional<std::size_t> levels, bool required,
+                            Site site);
+IRIS_API HandleName forward(State &state, std::string_view name, ValueTag value,
+                            std::optional<std::size_t> levels, bool required,
+                            Site site);
+IRIS_API HandleName undefined(State &state, std::string_view name, Site site);
+IRIS_API std::size_t forward_record(State &state, std::string_view each,
+                                    std::string_view list, Site site);
+IRIS_API void name_record(State &state, std::size_t record, bool each,
+                          std::string_view name, Site site);
+IRIS_API void record_as(State &state, std::size_t record, std::size_t forward,
+                        BuilderId owner, Site site);
+IRIS_API std::expected<std::string, BuildError> try_source(const State &state);
+IRIS_API std::expected<Spec, BuildError> try_build(const State &state);
 
 /// The plain type of an argument
 template <class T> using Bare = std::decay_t<T>;
@@ -770,11 +777,11 @@ struct Range {
 class Alphabet {
 public:
   /// This alphabet, reading the characters `characters` as blanks
-  [[nodiscard]] Alphabet blank(std::string_view characters) const;
+  [[nodiscard]] IRIS_API Alphabet blank(std::string_view characters) const;
   /// This alphabet, stripping the characters `characters`
-  [[nodiscard]] Alphabet strip(std::string_view characters) const;
+  [[nodiscard]] IRIS_API Alphabet strip(std::string_view characters) const;
   /// This alphabet, numbering its symbols from `value`
-  [[nodiscard]] Alphabet base(std::int64_t value) const;
+  [[nodiscard]] IRIS_API Alphabet base(std::int64_t value) const;
   /// This type with a dimension of `size` elements
   template <Operand E>
   [[nodiscard]] TypeOf<std::int64_t, 1> dim(E &&extent) const;
@@ -888,9 +895,9 @@ concept PatternPart = detail::IsField<std::remove_cvref_t<T>>::value ||
 class Pattern {
 public:
   /// Append the literal text `text`
-  Pattern &text(std::string_view text) &;
+  IRIS_API Pattern &text(std::string_view text) &;
   /// Append the literal text `text`
-  [[nodiscard]] Pattern &&text(std::string_view text) &&;
+  [[nodiscard]] IRIS_API Pattern &&text(std::string_view text) &&;
   /// Append the part `part`
   template <PatternPart T> Pattern &part(const T &part) &;
   /// Append the part `part`
@@ -1743,7 +1750,7 @@ template <PatternPart T> Piece piece_of(const T &part) {
   }
 }
 
-void append_text(std::vector<Piece> &pieces, std::string_view text);
+IRIS_API void append_text(std::vector<Piece> &pieces, std::string_view text);
 
 struct PatternFn {
   template <PatternPart... Parts>
@@ -2568,29 +2575,34 @@ private:
 class SpecBuilder : public Scope<0, Presence::Required> {
 public:
   /// A builder without a `format` statement
-  SpecBuilder();
+  IRIS_API SpecBuilder();
   /// A builder that starts with `format name`
-  explicit SpecBuilder(
+  IRIS_API explicit SpecBuilder(
       std::string_view format,
       std::source_location site = std::source_location::current());
 
   /// `format name`
-  void format(std::string_view name,
-              std::source_location site = std::source_location::current());
+  IRIS_API void
+  format(std::string_view name,
+         std::source_location site = std::source_location::current());
   /// `comment "marker" ...`
-  void comment(const Strings &markers,
-               std::source_location site = std::source_location::current());
+  IRIS_API void
+  comment(const Strings &markers,
+          std::source_location site = std::source_location::current());
   /// `stop "marker" ...`
-  void stop(const Strings &markers,
-            std::source_location site = std::source_location::current());
+  IRIS_API void
+  stop(const Strings &markers,
+       std::source_location site = std::source_location::current());
   /// `tokens "characters"`
-  void tokens(std::string_view characters,
-              std::source_location site = std::source_location::current());
+  IRIS_API void
+  tokens(std::string_view characters,
+         std::source_location site = std::source_location::current());
   /// `separators "characters"`
-  void separators(std::string_view characters,
-                  std::source_location site = std::source_location::current());
+  IRIS_API void
+  separators(std::string_view characters,
+             std::source_location site = std::source_location::current());
   /// `ignore trailing`
-  void
+  IRIS_API void
   ignore_trailing(std::source_location site = std::source_location::current());
 
   /// `instances { body }`; returns the result of the body
@@ -2605,14 +2617,15 @@ public:
   }
 
   /// Return the text of the spec. Throws BuildError for a builder check.
-  [[nodiscard]] std::string source() const;
+  [[nodiscard]] IRIS_API std::string source() const;
   /// Return the text of the spec, or the BuildError of a builder check
-  [[nodiscard]] std::expected<std::string, BuildError> try_source() const;
+  [[nodiscard]] IRIS_API std::expected<std::string, BuildError>
+  try_source() const;
   /// Print and parse the spec. Throws BuildError for a builder check or a
   /// language error.
-  [[nodiscard]] Spec build() const;
+  [[nodiscard]] IRIS_API Spec build() const;
   /// Print and parse the spec, or return the BuildError
-  [[nodiscard]] std::expected<Spec, BuildError> try_build() const;
+  [[nodiscard]] IRIS_API std::expected<Spec, BuildError> try_build() const;
 };
 
 /*

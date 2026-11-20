@@ -10,6 +10,10 @@ STRIP_FROM_INC_PATH = include
 EXCLUDE_SYMBOLS = iris::detail iris::build::detail
 # The same file names on every file system
 CASE_SENSE_NAMES = NO
+# Signatures without the export macros of iris/export.hpp
+MACRO_EXPANSION = YES
+EXPAND_ONLY_PREDEF = YES
+PREDEFINED = IRIS_API= IRIS_EXCEPTION=
 
 JAVADOC_AUTOBRIEF = YES
 ALWAYS_DETAILED_SEC = YES

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Build the library as a shared library with `-DBUILD_SHARED_LIBS=ON`. It
+  exports only the interface, which the macros of the new
+  `<iris/export.hpp>` mark, and `iris::iris` gives its users `IRIS_SHARED`.
+  The static library is the default and needs no definition. It now
+  compiles with hidden visibility too, so a shared library that embeds it
+  no longer exports its internal functions.
 - Show an error's input excerpt and caret as the Rust implementation does:
   the excerpt keeps trailing blanks, cuts at a character boundary, expands
   tabs to stops every 8 cells and escapes other control characters, and the

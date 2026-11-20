@@ -175,6 +175,51 @@ and runs `tests/consumer` against the installed copy and through FetchContent
 of the archive by URL and hash. [RELEASING.md](../RELEASING.md#c) describes a
 release.
 
+### Static and shared libraries
+
+The library builds as a static library by default, and as a shared library
+with `-DBUILD_SHARED_LIBS=ON`. A project that builds it through FetchContent
+or `add_subdirectory` sets `BUILD_SHARED_LIBS` in its own build, and
+`find_package(iris)` finds the kind that was installed.
+
+Both kinds export only the interface, which `IRIS_API` and `IRIS_EXCEPTION`
+mark in `<iris/export.hpp>`, and hide the rest. The library compiles with
+hidden visibility in both kinds, so a shared library that embeds the static
+one exports Iris's interface but not its internals. `iris::iris` gives the
+users of a shared library the definition `IRIS_SHARED`. A build without
+CMake defines `IRIS_SHARED` where it uses the shared library and
+`IRIS_BUILDING` where it compiles it; on Windows they make `IRIS_API`
+import and export. The static library needs neither.
+
+Windows looks for `iris.dll` beside the executable or on `PATH`. A CMake
+project can copy it beside its executable after each build:
+
+```cmake
+add_custom_command(TARGET app POST_BUILD
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+    $<TARGET_RUNTIME_DLLS:app> $<TARGET_FILE_DIR:app>
+  COMMAND_EXPAND_LISTS)
+```
+
+A shared library is always position independent. A static library is
+position independent with `-DCMAKE_POSITION_INDEPENDENT_CODE=ON`, which a
+project needs on most platforms to link it into a shared library of its own.
+Through FetchContent, set `CMAKE_POSITION_INDEPENDENT_CODE` before
+`FetchContent_MakeAvailable(iris)`, or the target's
+`POSITION_INDEPENDENT_CODE` property after it.
+
+The interface passes standard-library types, such as `std::string`,
+`std::string_view`, `std::filesystem::path`, `std::expected`,
+`std::optional`, `std::shared_ptr`, `std::pmr::string` and
+`std::pmr::memory_resource`, and throws exceptions that hold them. A program
+that uses the shared library must therefore be built with the same compiler
+and standard library as the library, and with the same settings that change
+their layouts, such as `_GLIBCXX_USE_CXX11_ABI` and the debug modes of the
+standard library. On Windows it must also use the same dynamic C runtime
+(`/MD`, CMake's default) and the same configuration, as Debug and Release
+differ in their runtime and `_ITERATOR_DEBUG_LEVEL`: the program frees the
+errors that the library allocates, which is safe only with one runtime.
+
 ## Requirements
 
 - A C++23 compiler and standard library. Apple Clang 21, GCC 14 and
@@ -271,6 +316,29 @@ The driver implements the `parse`, `read`, `catalog` and `dzn` operations.
 `-DIRIS_CONFORMANCE_TESTS=OFF` drops the conformance test.
 `-DIRIS_CONFORMANCE_CASE_TIMEOUT=SECONDS` sets the runner's limit for one
 case, 30 seconds by default; each conformance test may take 60 times that.
+
+The `shared` preset configures the `dev` build as a shared library (see
+[Static and shared libraries](#static-and-shared-libraries)) in
+`build/shared`, without the conformance tests, so it needs no Rust:
+
+```sh
+cmake --preset shared
+cmake --build --preset shared
+ctest --preset shared
+```
+
+Its tests, examples, fuzz replays and consumer tests use the shared library
+through its exported interface; FetchContent builds a shared library for
+`consumer-fetch-content`. `dzn-names`, `excerpt` and `build-call-sites`
+call internal functions, which the shared library hides, so `excerpt` and
+`build-call-sites` are left out, and `internal-symbols-hidden` replaces
+`dzn-names`: it builds that test and passes only when the link fails on the
+hidden function. On Linux, `exception-types-exported` checks that the
+library exports the type information of `iris::Error`, `iris::AccessError`
+and `iris::build::BuildError`, without which `catch` does not match them
+outside the library on some platforms. On Windows, `memory` is left out: a
+DLL links its own `operator new`, so the test's replacement would not see
+the library's allocations.
 
 ## Guide examples
 
@@ -474,6 +542,8 @@ GCC 14 on Ubuntu, where the Apple Clang, MSVC and sanitizer jobs name
 clang-format 22.1.8 so that `ctest` runs `builder-round-trip`;
 runs the builder round trip and the generated views with GCC 14 and Clang
 20, with clang-format and clang-tidy 22.1.8;
+builds the `shared` preset and runs its `ctest` with GCC 14 on Ubuntu,
+Apple Clang on macOS and MSVC on Windows;
 runs each fuzz target for two minutes with Clang 20; compares the Rust
 driver with the `asan` driver for five minutes, seeded with the run's ID;
 and checks the formatting, runs clang-tidy as above and builds `iris-docs`. A failing fuzz or
@@ -487,7 +557,8 @@ GitHub release (see [Install and use](#install-and-use)).
 
 - `include/iris/`: the public headers. `iris.hpp` includes `spec.hpp`,
   `data.hpp`, `handle.hpp`, `params.hpp` and `error.hpp`; `build.hpp`, the
-  spec builder, is included on its own. None depends on Gecode.
+  spec builder, is included on its own. `export.hpp` holds the macros that
+  mark the interface a shared library exports. None depends on Gecode.
 - `CHANGELOG.md`: the changes of each release.
 - `Doxyfile`: the settings of the API reference.
 - `cmake/`: the template of the package's `iris-config.cmake`.
@@ -526,4 +597,5 @@ GitHub release (see [Install and use](#install-and-use)).
   `cpp-programs.cmake`, which runs the builder round trip and the generated
   views of `rust/`; `format_builder_driver.cpp` and `format-builders.cmake`,
   which read the format cases through the format builders;
-  `no-gecode.cmake`; and `consumer/`, a project that uses the library.
+  `no-gecode.cmake`; `exported-types.cmake`, which checks the exception
+  types a shared library exports; and `consumer/`, a project that uses the library.

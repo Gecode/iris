@@ -1,5 +1,7 @@
 #pragma once
 
+#include <iris/export.hpp>
+
 #include <cstddef>
 #include <optional>
 #include <source_location>
@@ -85,7 +87,7 @@ enum class ErrorCode {
 };
 
 /// Return the registry spelling of `code`, such as `E-SPEC-SYNTAX`.
-std::string_view code_name(ErrorCode code);
+IRIS_API std::string_view code_name(ErrorCode code);
 
 /// A position in a reader spec or an input. Lines and columns count from 1.
 struct Location {
@@ -143,11 +145,12 @@ struct ErrorDetails {
  * and `  after an earlier error in the instance: ` and the earlier
  * rejection, each on a line of its own if the error has it.
  */
-class Error : public std::runtime_error {
+class IRIS_EXCEPTION Error : public std::runtime_error {
 public:
   /// An error with the code `code`, the message `message` and the parts
   /// `details`
-  Error(ErrorCode code, std::string message, ErrorDetails details = {});
+  IRIS_API Error(ErrorCode code, std::string message,
+                 ErrorDetails details = {});
 
   /// Return the error code
   [[nodiscard]] ErrorCode code() const { return code_; }

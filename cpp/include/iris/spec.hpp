@@ -2,6 +2,7 @@
 
 #include <iris/data.hpp>
 #include <iris/error.hpp>
+#include <iris/export.hpp>
 #include <iris/params.hpp>
 
 #include <expected>
@@ -39,42 +40,42 @@ class Spec {
 public:
   /// Parse the reader spec `text` from `origin`, which names it in errors,
   /// and allocate from `memory`. Throws Error for every parse-time error.
-  static Spec
+  IRIS_API static Spec
   parse(std::string_view text, std::string_view origin = "<spec>",
         std::pmr::memory_resource &memory = *std::pmr::get_default_resource());
   /// Parse like parse(), but return the Error instead of throwing it.
-  static std::expected<Spec, Error> try_parse(
+  IRIS_API static std::expected<Spec, Error> try_parse(
       std::string_view text, std::string_view origin = "<spec>",
       std::pmr::memory_resource &memory = *std::pmr::get_default_resource());
   /// Parse the reader spec in the file at `path`, which names it in errors,
   /// and allocate from `memory`. Throws like parse(), and
   /// std::system_error if the file cannot be read.
-  static Spec
+  IRIS_API static Spec
   load(const std::filesystem::path &path,
        std::pmr::memory_resource &memory = *std::pmr::get_default_resource());
   /// Load like load(), but return the Error instead of throwing it.
-  static std::expected<Spec, Error> try_load(
+  IRIS_API static std::expected<Spec, Error> try_load(
       const std::filesystem::path &path,
       std::pmr::memory_resource &memory = *std::pmr::get_default_resource());
 
   /// Return the format name from the `format` metadata, or an empty name.
-  [[nodiscard]] std::string_view name() const;
+  [[nodiscard]] IRIS_API std::string_view name() const;
 
   /// Read the input file at `path` with the parameters `params`. Throws
   /// Error for every language error, and std::system_error if the file
   /// cannot be read.
-  [[nodiscard]] Data read(const std::filesystem::path &path,
-                          const Params &params = {}) const;
+  [[nodiscard]] IRIS_API Data read(const std::filesystem::path &path,
+                                   const Params &params = {}) const;
   /// Read the input `text` from `origin`, which names it in errors, with the
   /// parameters `params`. Throws Error for every language error.
-  [[nodiscard]] Data read_text(std::string_view text,
-                               std::string_view origin = "<input>",
-                               const Params &params = {}) const;
+  [[nodiscard]] IRIS_API Data read_text(std::string_view text,
+                                        std::string_view origin = "<input>",
+                                        const Params &params = {}) const;
   /// Read like read(), but return a language error instead of throwing it.
-  [[nodiscard]] std::expected<Data, Error>
+  [[nodiscard]] IRIS_API std::expected<Data, Error>
   try_read(const std::filesystem::path &path, const Params &params = {}) const;
   /// Read like read_text(), but return the Error instead of throwing it.
-  [[nodiscard]] std::expected<Data, Error>
+  [[nodiscard]] IRIS_API std::expected<Data, Error>
   try_read_text(std::string_view text, std::string_view origin = "<input>",
                 const Params &params = {}) const;
 
@@ -82,21 +83,21 @@ public:
   /// `params`: read every instance and return the entries `instances`,
   /// `name` if every instance has a name, and `failed` if an instance is
   /// rejected (Specification §9.6). Throws like read().
-  [[nodiscard]] Data catalog(const std::filesystem::path &path,
-                             const Params &params = {}) const;
+  [[nodiscard]] IRIS_API Data catalog(const std::filesystem::path &path,
+                                      const Params &params = {}) const;
   /// Catalog the input `text` from `origin` like catalog(). Throws Error for
   /// every language error.
-  [[nodiscard]] Data catalog_text(std::string_view text,
-                                  std::string_view origin = "<input>",
-                                  const Params &params = {}) const;
+  [[nodiscard]] IRIS_API Data catalog_text(std::string_view text,
+                                           std::string_view origin = "<input>",
+                                           const Params &params = {}) const;
   /// Catalog like catalog(), but return a language error instead of
   /// throwing it.
-  [[nodiscard]] std::expected<Data, Error>
+  [[nodiscard]] IRIS_API std::expected<Data, Error>
   try_catalog(const std::filesystem::path &path,
               const Params &params = {}) const;
   /// Catalog like catalog_text(), but return the Error instead of throwing
   /// it.
-  [[nodiscard]] std::expected<Data, Error>
+  [[nodiscard]] IRIS_API std::expected<Data, Error>
   try_catalog_text(std::string_view text, std::string_view origin = "<input>",
                    const Params &params = {}) const;
 

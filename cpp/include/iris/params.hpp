@@ -1,5 +1,7 @@
 #pragma once
 
+#include <iris/export.hpp>
+
 #include <array>
 #include <charconv>
 #include <concepts>
@@ -85,19 +87,21 @@ class Spec;
 class Params {
 public:
   /// No values
-  Params();
+  IRIS_API Params();
   /// No values, which will be allocated from `memory`
-  explicit Params(std::pmr::memory_resource &memory);
+  IRIS_API explicit Params(std::pmr::memory_resource &memory);
   /// The values `pairs`, set in order
+  IRIS_API
   Params(std::initializer_list<std::pair<std::string_view, std::string_view>>
              pairs);
   /// The values `pairs`, set in order and allocated from `memory`
+  IRIS_API
   Params(std::initializer_list<std::pair<std::string_view, std::string_view>>
              pairs,
          std::pmr::memory_resource &memory);
 
   /// Set `name` to `value`. A name that is already set keeps its place.
-  void set(std::string_view name, std::string_view value);
+  IRIS_API void set(std::string_view name, std::string_view value);
 
   /**
    * Set the parameter of `handle` to `value`, formatted as the conversion
@@ -130,18 +134,18 @@ public:
   }
 
   /// Return the number of names set
-  [[nodiscard]] std::size_t size() const;
+  [[nodiscard]] IRIS_API std::size_t size() const;
   /// Return name `i`, in the order of first setting; throws AccessError if
   /// there are not that many names
-  [[nodiscard]] std::string_view name(std::size_t i) const;
+  [[nodiscard]] IRIS_API std::string_view name(std::size_t i) const;
   /// Return the value of `name`, or nothing if it is not set
-  [[nodiscard]] std::optional<std::string_view>
+  [[nodiscard]] IRIS_API std::optional<std::string_view>
   get(std::string_view name) const;
 
 private:
   friend class Spec;
   /// Set `name` to the text of float `value` (see the typed set)
-  void set_float(std::string_view name, double value);
+  IRIS_API void set_float(std::string_view name, double value);
   /// Return the values, which are shared with no other Params
   detail::ParamsImpl &own();
   /// Return the values, which may be shared

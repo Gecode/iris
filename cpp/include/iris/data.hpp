@@ -1,5 +1,7 @@
 #pragma once
 
+#include <iris/export.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -30,11 +32,11 @@ enum class ValueType {
 
 /// Return the spelling of `type` in canonical data: `int`, `float`, or
 /// `string`
-std::string_view type_name(ValueType type);
+IRIS_API std::string_view type_name(ValueType type);
 
 /// Misuse of the data accessors: an unknown name, a value of another type or
 /// depth, or an index out of range. It is not a language error.
-class AccessError : public std::logic_error {
+class IRIS_EXCEPTION AccessError : public std::logic_error {
 public:
   using std::logic_error::logic_error;
 };
@@ -49,30 +51,30 @@ public:
 class ValueRef {
 public:
   /// Return the type of the leaves
-  [[nodiscard]] ValueType type() const;
+  [[nodiscard]] IRIS_API ValueType type() const;
   /// Return the number of array levels, 0 for a single value
-  [[nodiscard]] std::size_t depth() const;
+  [[nodiscard]] IRIS_API std::size_t depth() const;
   /// Return the number of elements of this array
-  [[nodiscard]] std::size_t size() const;
+  [[nodiscard]] IRIS_API std::size_t size() const;
   /// Return element `i` of this array, counted from 0
-  [[nodiscard]] ValueRef operator[](std::size_t i) const;
+  [[nodiscard]] IRIS_API ValueRef operator[](std::size_t i) const;
   /// Return the part that `path` selects, one index per level
-  [[nodiscard]] ValueRef at(std::span<const std::size_t> path) const;
+  [[nodiscard]] IRIS_API ValueRef at(std::span<const std::size_t> path) const;
   /// Return the part that the braced `path` selects, as in `at({1, 0})`
   [[nodiscard]] ValueRef at(std::initializer_list<std::size_t> path) const {
     return at(std::span<const std::size_t>(path.begin(), path.size()));
   }
 
   /// Return this single integer
-  [[nodiscard]] std::int64_t integer() const;
+  [[nodiscard]] IRIS_API std::int64_t integer() const;
   /// Return this single number, converting an integer to a float
-  [[nodiscard]] double number() const;
+  [[nodiscard]] IRIS_API double number() const;
   /// Return this single string
-  [[nodiscard]] std::string_view text() const;
+  [[nodiscard]] IRIS_API std::string_view text() const;
   /// Return the integers of this one-dimensional array of integers
-  [[nodiscard]] std::span<const std::int64_t> ints() const;
+  [[nodiscard]] IRIS_API std::span<const std::int64_t> ints() const;
   /// Return the floats of this one-dimensional array of floats
-  [[nodiscard]] std::span<const double> floats() const;
+  [[nodiscard]] IRIS_API std::span<const double> floats() const;
 
 private:
   friend class Data;
@@ -104,16 +106,17 @@ private:
 class Data {
 public:
   /// Data without entries, which allocates nothing
-  Data();
+  IRIS_API Data();
 
   /// Return the number of entries
-  [[nodiscard]] std::size_t size() const;
+  [[nodiscard]] IRIS_API std::size_t size() const;
   /// Return the name of entry `i`
-  [[nodiscard]] std::string_view name(std::size_t i) const;
+  [[nodiscard]] IRIS_API std::string_view name(std::size_t i) const;
   /// Return the value of entry `i`
-  [[nodiscard]] ValueRef value(std::size_t i) const;
+  [[nodiscard]] IRIS_API ValueRef value(std::size_t i) const;
   /// Return the value of the entry called `name`, or nothing if there is none
-  [[nodiscard]] std::optional<ValueRef> find(std::string_view name) const;
+  [[nodiscard]] IRIS_API std::optional<ValueRef>
+  find(std::string_view name) const;
 
   /// Return the entries as a MiniZinc data file (Specification appendix B):
   /// one assignment per entry, each ending with a newline, or nothing
@@ -122,29 +125,29 @@ public:
   /// B.2 spells. The renderer quotes any other name that MiniZinc can quote
   /// (nonempty, without an apostrophe, line feed, carriage return, or NUL)
   /// and throws std::invalid_argument for the rest.
-  [[nodiscard]] std::pmr::string dzn() const;
+  [[nodiscard]] IRIS_API std::pmr::string dzn() const;
 
   /// Return the part of entry `name` that `path` selects
-  [[nodiscard]] ValueRef at(std::string_view name,
-                            std::span<const std::size_t> path = {}) const;
+  [[nodiscard]] IRIS_API ValueRef
+  at(std::string_view name, std::span<const std::size_t> path = {}) const;
   /// Return the number of elements of the array that `path` selects
-  [[nodiscard]] std::size_t size(std::string_view name,
-                                 std::span<const std::size_t> path = {}) const;
+  [[nodiscard]] IRIS_API std::size_t
+  size(std::string_view name, std::span<const std::size_t> path = {}) const;
   /// Return the single integer that `path` selects
-  [[nodiscard]] std::int64_t
+  [[nodiscard]] IRIS_API std::int64_t
   integer(std::string_view name, std::span<const std::size_t> path = {}) const;
   /// Return the single number that `path` selects, converting an integer to a
   /// float
-  [[nodiscard]] double number(std::string_view name,
-                              std::span<const std::size_t> path = {}) const;
+  [[nodiscard]] IRIS_API double
+  number(std::string_view name, std::span<const std::size_t> path = {}) const;
   /// Return the single string that `path` selects
-  [[nodiscard]] std::string_view
+  [[nodiscard]] IRIS_API std::string_view
   text(std::string_view name, std::span<const std::size_t> path = {}) const;
   /// Return the integers of the one-dimensional array that `path` selects
-  [[nodiscard]] std::span<const std::int64_t>
+  [[nodiscard]] IRIS_API std::span<const std::int64_t>
   ints(std::string_view name, std::span<const std::size_t> path = {}) const;
   /// Return the floats of the one-dimensional array that `path` selects
-  [[nodiscard]] std::span<const double>
+  [[nodiscard]] IRIS_API std::span<const double>
   floats(std::string_view name, std::span<const std::size_t> path = {}) const;
 
   /// Return the entry that `handle` names, typed by the handle: for an
