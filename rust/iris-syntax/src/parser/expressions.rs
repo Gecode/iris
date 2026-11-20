@@ -239,11 +239,23 @@ impl Parser<'_> {
                     "defined" | "count" | "size" | "min" | "max" | "sum" | "distinct" => {
                         format!("wrong arguments for function '{name}'")
                     }
-                    _ => format!("unknown function '{}'", shown_text(name)),
+                    _ => unknown_function(name),
                 },
                 callee,
             );
             Err(())
         }
+    }
+}
+
+/// The functions a call can name.
+const FUNCTIONS: [&str; 9] = [
+    "all", "any", "count", "defined", "distinct", "max", "min", "size", "sum",
+];
+fn unknown_function(name: &str) -> String {
+    let message = format!("unknown function '{}'", shown_text(name));
+    match crate::closest_name(name, FUNCTIONS) {
+        Some(function) => format!("{message} (did you mean '{function}'?)"),
+        None => message,
     }
 }

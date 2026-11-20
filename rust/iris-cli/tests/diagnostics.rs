@@ -343,3 +343,146 @@ fn messages_quote_long_spec_and_input_text_in_part() {
         assert!(output.stderr.len() < 2048, "{} bytes", output.stderr.len());
     }
 }
+
+/// Writes `spec` and the input `3` into `scratch` and returns their paths.
+fn spec_and_input(scratch: &Path, spec: &str) -> (String, String) {
+    let spec_path = scratch.join("spec.iris");
+    std::fs::write(&spec_path, spec).unwrap();
+    let input_path = scratch.join("input.txt");
+    std::fs::write(&input_path, "3\n").unwrap();
+    let path = |path: PathBuf| path.to_str().unwrap().to_owned();
+    (path(spec_path), path(input_path))
+}
+
+#[test]
+fn read_shows_the_spec_excerpt_that_check_shows() {
+    let scratch = tempfile::tempdir().unwrap();
+    // The reported line is the token after the type, as in Gecode 6.5.0; the
+    // excerpt shows the misspelled name.
+    let (spec, input) = spec_and_input(scratch.path(), "x: wrd\n\ny: int\n");
+    let expected = format!(
+        "{spec}:3: unknown type 'wrd' (did you mean 'word'?) [E-SPEC-UNKNOWN-TYPE]\n\
+         1 | x: wrd\n  |    ^\n"
+    );
+    let check = iris(&["check", &spec]);
+    assert_eq!(text(&check.stderr), expected);
+    for command in ["read", "list"] {
+        let output = iris(&[command, &spec, &input]);
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(text(&output.stderr), expected, "{command}");
+    }
+}
+
+#[test]
+fn type_errors_name_the_operand_types_and_mark_the_operator() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (spec, input) = spec_and_input(scratch.path(), "n: int\nlet m = n + 1.5\n");
+    let output = iris(&["read", &spec, &input]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        text(&output.stderr),
+        format!(
+            "{input}:1:2: '+' needs integers, found int and float [E-INTEGER-TYPE]\n     \
+             1 | 3\n       |  ^\nspec: {spec}:2\n2 | let m = n + 1.5\n  |           ^\n"
+        )
+    );
+}
+
+#[test]
+fn misspelled_names_get_a_suggestion() {
+    let scratch = tempfile::tempdir().unwrap();
+    for (source, command, message) in [
+        (
+            "n: int\nlet s = smu(n)\n",
+            "check",
+            "unknown function 'smu' (did you mean 'sum'?)",
+        ),
+        (
+            "reapeat 2 { a: int }\n",
+            "check",
+            "unknown statement 'reapeat' (did you mean 'repeat'?)",
+        ),
+        (
+            "count: int\ncheck cuont > 0\n",
+            "read",
+            "'cuont' is not defined yet (did you mean 'count'?)",
+        ),
+        (
+            "check later > 0\nlater: int\n",
+            "read",
+            "'later' is not defined yet",
+        ),
+    ] {
+        let (spec, input) = spec_and_input(scratch.path(), source);
+        let mut args = vec![command, &spec];
+        if command == "read" {
+            args.push(&input);
+        }
+        args.extend(["--error-format", "json"]);
+        let output = iris(&args);
+        let document: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(document["message"], message, "{source}");
+    }
+}
+
+#[test]
+fn read_time_conversions_name_the_found_type_and_mark_the_expression() {
+    let scratch = tempfile::tempdir().unwrap();
+    // Each spec, the message, and the excerpt line with the caret's column.
+    for (source, message, (line, column)) in [
+        (
+            "n: 0..1.5\n",
+            "the bounds of a range must be integers, found float",
+            (1, 6),
+        ),
+        (
+            "x[1.0]: int\n",
+            "array size must be an integer, found float",
+            (1, 2),
+        ),
+        (
+            "m[2][2]: int layout 1\n",
+            "matrix layout must be a string, found int",
+            (1, 20),
+        ),
+        (
+            "x: int offset 1.0\n",
+            "offset must be an integer, found float",
+            (1, 14),
+        ),
+        (
+            "list a: int until 3 offset 1.5\n",
+            "offset must be an integer, found float",
+            (1, 27),
+        ),
+        (
+            "repeat 1.0 {}\n",
+            "repeat count must be an integer, found float",
+            (1, 7),
+        ),
+        (
+            "t[1]: int\nlist a: int until t\n",
+            "list terminator must be a scalar, found array of int",
+            (2, 18),
+        ),
+        (
+            "list w: word until 1.5\n",
+            "word list terminator must be an integer or string, found float",
+            (1, 19),
+        ),
+        (
+            "let x = 1.0\nline \"{$x}\"\n",
+            "'x' must be a string or an integer, found float",
+            (2, 6),
+        ),
+    ] {
+        let (spec, input) = spec_and_input(scratch.path(), source);
+        let output = iris(&["read", &spec, &input]);
+        assert_eq!(output.status.code(), Some(1), "{source}");
+        let stderr = text(&output.stderr);
+        assert!(stderr.contains(&format!(": {message} [")), "{stderr}");
+        let shown = source.lines().nth(line - 1).unwrap();
+        let excerpt = format!("{line} | {shown}\n  | {}^\n", " ".repeat(column));
+        assert!(stderr.ends_with(&excerpt), "{stderr}");
+    }
+}

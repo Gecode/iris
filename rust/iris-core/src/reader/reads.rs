@@ -12,20 +12,31 @@ impl Interpreter<'_, '_> {
         let Some(offset) = node.children().find(|n| n.kind() == K::Offset) else {
             return Ok(0);
         };
-        self.eval(&expression(&offset))?
-            .root()
-            .as_int()
-            .map_err(|_| self.error(ErrorCode::OffsetType, "offset must be an integer"))
+        let offset_expression = expression(&offset);
+        let value = self.eval(&offset_expression)?;
+        value.root().as_int().map_err(|_| {
+            self.type_error(
+                ErrorCode::OffsetType,
+                "offset must be an integer",
+                value.root(),
+                offset_expression.text_range(),
+            )
+        })
     }
 
     pub(super) fn evaluate_dimensions(&mut self, node: &SyntaxNode) -> Result<Vec<usize>, Failure> {
         let mut dimensions = vec![];
         for dimension in node.children().filter(|n| n.kind() == K::Dimension) {
-            let value = self.eval(&expression(&dimension))?;
-            let size = value
-                .root()
-                .as_int()
-                .map_err(|_| self.error(ErrorCode::Count, "array size must be an integer"))?;
+            let size_expression = expression(&dimension);
+            let value = self.eval(&size_expression)?;
+            let size = value.root().as_int().map_err(|_| {
+                self.type_error(
+                    ErrorCode::Count,
+                    "array size must be an integer",
+                    value.root(),
+                    size_expression.text_range(),
+                )
+            })?;
             if size < 0 {
                 return Err(
                     self.error(ErrorCode::Count, format!("array size is negative ({size})"))
@@ -142,11 +153,16 @@ impl Interpreter<'_, '_> {
         node: &SyntaxNode,
         offset: i64,
     ) -> Result<Value, Failure> {
-        let layout = self.eval(&expression(node))?;
-        let name = layout
-            .root()
-            .as_str()
-            .map_err(|_| self.error(ErrorCode::Layout, "matrix layout must be a string"))?;
+        let layout_expression = expression(node);
+        let layout = self.eval(&layout_expression)?;
+        let name = layout.root().as_str().map_err(|_| {
+            self.type_error(
+                ErrorCode::Layout,
+                "matrix layout must be a string",
+                layout.root(),
+                layout_expression.text_range(),
+            )
+        })?;
         if name == "FULL_MATRIX" {
             return self.read_array(domain, dimensions, offset);
         }
@@ -312,11 +328,12 @@ impl Interpreter<'_, '_> {
                     )?
                 }
                 integer => {
+                    let focus = sentinel.node.text_range();
                     let sentinel = match integer {
                         Some(integer) => Value::int(integer),
                         None => self.eval(&sentinel.node)?,
                     };
-                    let sentinel = self.list_sentinel(&domain, sentinel)?;
+                    let sentinel = self.list_sentinel(&domain, sentinel, focus)?;
                     self.read_sentinel_list(
                         &domain,
                         &sentinel,
@@ -328,28 +345,44 @@ impl Interpreter<'_, '_> {
         } else {
             self.read_eol_list(&domain)?
         };
-        let offset =
-            if let Some(offset) = &list.offset {
-                match self.eval_integer(offset, bindings.as_deref_mut().map(|b| &mut b.offset))? {
-                    Some(integer) => integer,
-                    None => self.eval(&offset.node)?.root().as_int().map_err(|_| {
-                        self.error(ErrorCode::OffsetType, "offset must be an integer")
-                    })?,
+        let offset = if let Some(offset) = &list.offset {
+            match self.eval_integer(offset, bindings.as_deref_mut().map(|b| &mut b.offset))? {
+                Some(integer) => integer,
+                None => {
+                    let value = self.eval(&offset.node)?;
+                    value.root().as_int().map_err(|_| {
+                        self.type_error(
+                            ErrorCode::OffsetType,
+                            "offset must be an integer",
+                            value.root(),
+                            offset.node.text_range(),
+                        )
+                    })?
                 }
-            } else {
-                0
-            };
+            }
+        } else {
+            0
+        };
         self.apply_offset(&mut value, offset)?;
         value.set_list_dimension(&self.input.control)?;
         self.publish(name, value, bindings.map(|bindings| &mut bindings.output))?;
         Ok(())
     }
 
-    fn list_sentinel(&self, domain: &EvaluatedType, sentinel: Value) -> Result<Value, Failure> {
+    /// The terminator of a list of `domain`, from the value `sentinel` of
+    /// the expression at `focus`.
+    fn list_sentinel(
+        &self,
+        domain: &EvaluatedType,
+        sentinel: Value,
+        focus: TextRange,
+    ) -> Result<Value, Failure> {
         if sentinel.depth() > 0 {
-            return Err(self.error(
+            return Err(self.type_error(
                 ErrorCode::ListTerminator,
                 "list terminator must be a scalar",
+                sentinel.root(),
+                focus,
             ));
         }
         if matches!(domain, EvaluatedType::Word) {
@@ -357,9 +390,11 @@ impl Interpreter<'_, '_> {
                 return Ok(Value::string(integer.to_string()));
             }
             if sentinel.value_type() != "string" {
-                return Err(self.error(
+                return Err(self.type_error(
                     ErrorCode::ListTerminator,
                     "word list terminator must be an integer or string",
+                    sentinel.root(),
+                    focus,
                 ));
             }
         }

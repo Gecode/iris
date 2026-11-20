@@ -7,6 +7,7 @@ mod excerpt;
 mod format;
 mod lexer;
 mod parser;
+mod suggestion;
 mod syntax;
 mod tree;
 
@@ -17,6 +18,7 @@ pub use diagnostic::{Diagnostic, DiagnosticCode, DiagnosticPhase, SourceLocation
 pub use excerpt::{Excerpt, SHOWN_BYTES, shown_len, shown_text};
 pub use format::{FormatEdit, FormatError, FormatOptions, RangeFormat, format, format_range};
 pub use rowan::{TextRange, TextSize, WalkEvent};
+pub use suggestion::{SUGGESTION_CANDIDATES, closest_name};
 pub use syntax::{IrisLanguage, SyntaxKind};
 pub use tree::{
     Ancestors, Children, ChildrenWithTokens, Descendants, DescendantsWithTokens, Preorder,

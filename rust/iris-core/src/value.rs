@@ -500,6 +500,16 @@ impl<'a> ValueRef<'a> {
     pub fn value_type(self) -> &'static str {
         self.value.value_type()
     }
+    /// The type of this value as a message names it: `int`, `array of float`
+    /// or `2-dimensional array of string`.
+    pub(crate) fn type_name(self) -> String {
+        let leaf = self.value_type();
+        match self.depth() {
+            0 => leaf.to_owned(),
+            1 => format!("array of {leaf}"),
+            depth => format!("{depth}-dimensional array of {leaf}"),
+        }
+    }
     /// Number of elements in this array row; scalars return `ExpectedArray`.
     /// This reads stored offsets in constant time, independent of depth.
     pub fn size(self) -> Result<usize, AccessError> {

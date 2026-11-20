@@ -63,7 +63,8 @@ impl Parameters {
 fn read(arguments: &Arguments) -> Result<Vec<u8>, Failure> {
     let source = std::fs::read(&arguments.spec)
         .map_err(|e| Failure::other(format!("{}: {e}", arguments.spec.display())))?;
-    let spec = Spec::parse(&source, &arguments.spec.to_string_lossy())?;
+    let in_spec = |failure| Failure::with_spec(failure, &source);
+    let spec = Spec::parse(&source, &arguments.spec.to_string_lossy()).map_err(in_spec)?;
     let params = arguments.params.params();
     let format = if arguments.json || arguments.dzn {
         None
@@ -72,7 +73,7 @@ fn read(arguments: &Arguments) -> Result<Vec<u8>, Failure> {
     };
     let mut document = vec![];
     for input in &arguments.input {
-        let data = spec.read_path(input, &params)?;
+        let data = spec.read_path(input, &params).map_err(in_spec)?;
         if arguments.dzn {
             data.write_dzn(&mut document)?;
         } else if arguments.json {

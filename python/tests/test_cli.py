@@ -80,6 +80,8 @@ def test_read_json_reports_an_input_error() -> None:
         b"       |   ^\n"
         b"while reading: repeat [1 of 1] > clause\n"
         b"spec: formats/dimacs-cnf/dimacs-cnf.iris:7\n"
+        b"7 |   list clause: -vars..vars until 0 # the terminating 0 is not stored\n"
+        b"  |   ^\n"
     )
 
 

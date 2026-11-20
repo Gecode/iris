@@ -34,8 +34,11 @@ Read the diagnostic in three parts:
   and its error code.
 - The excerpt and caret mark the input position. A record check uses the saved
   record start, so the caret can precede the duplicate token itself.
-- `spec:` gives the reader-spec path and active statement's line. An active
-  `while reading:` context, when present, identifies repeats, sections or fields.
+- `spec:` gives the reader-spec path and active statement's line, then shows
+  the reader spec with a caret under that statement, or under the operator,
+  call, index or other expression that the error is about. An active
+  `while reading:` context, when present, identifies repeats, sections or
+  fields.
 
 Columns count UTF-8 bytes. The excerpt shows at most the first 100 bytes of
 the line and ends with `...` when it cuts the line. Tabs become spaces up to

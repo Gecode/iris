@@ -128,10 +128,10 @@ impl<'a> Evaluator<'a, '_, '_> {
         Ok(value)
     }
     pub(crate) fn undefined(&self, name: &str) -> Failure {
-        self.reader.error_text(
-            ErrorCode::NameUndefined,
-            &["'", &shown_text(name), "' is not defined yet"],
-        )
+        match self.reader.undefined_message(name) {
+            Ok(message) => self.reader.error(ErrorCode::NameUndefined, message),
+            Err(cancelled) => cancelled.into(),
+        }
     }
     pub(crate) fn field(
         &mut self,

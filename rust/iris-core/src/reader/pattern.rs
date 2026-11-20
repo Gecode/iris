@@ -16,7 +16,11 @@ enum Item {
         required: bool,
     },
     Ellipsis,
-    Reference(Name),
+    Reference {
+        name: Name,
+        /// The reference in the reader spec.
+        range: TextRange,
+    },
     Capture {
         name: Option<Name>,
         kind: ReadingKind,
@@ -48,14 +52,15 @@ impl Pattern {
                 K::PatternText => Item::Literal(decoded.text.as_bytes()[from..boundary].to_vec()),
                 K::PatternBlank => Item::Blank { required: false },
                 K::Ellipsis => Item::Ellipsis,
-                K::CurrentValue => Item::Reference(
-                    names[&tokens(&item)
+                K::CurrentValue => Item::Reference {
+                    name: names[&tokens(&item)
                         .into_iter()
                         .find(|t| t.kind() == K::Ident)
                         .expect("reference name")
                         .text_range()]
                         .clone(),
-                ),
+                    range: item.text_range(),
+                },
                 K::Capture => Item::capture(&item, kinds, names),
                 _ => unreachable!("pattern item"),
             });
@@ -109,7 +114,7 @@ impl Item {
     }
     fn word_boundary(&self, first: bool) -> bool {
         match self {
-            Self::Capture { .. } | Self::Reference(_) => true,
+            Self::Capture { .. } | Self::Reference { .. } => true,
             Self::Literal(bytes) => {
                 if first { bytes.first() } else { bytes.last() }.is_some_and(|&b| is_word_byte(b))
             }
@@ -218,19 +223,15 @@ impl<'i> Interpreter<'_, 'i> {
                     }
                 }
                 Item::Ellipsis => offset = line.bytes.len(),
-                Item::Reference(name) => {
-                    let value = self.lookup(name.id).ok_or_else(|| {
-                        match self.input.control.text_message(&[
-                            "'",
-                            &shown_text(name),
-                            "' is not defined yet",
-                        ]) {
-                            Ok(message) => {
-                                self.error_at(ErrorCode::NameUndefined, message, line.start)
-                            }
-                            Err(cancelled) => cancelled.into(),
-                        }
-                    })?;
+                Item::Reference { name, range } => {
+                    let value =
+                        self.lookup(name.id)
+                            .ok_or_else(|| match self.undefined_message(name) {
+                                Ok(message) => {
+                                    self.error_at(ErrorCode::NameUndefined, message, line.start)
+                                }
+                                Err(cancelled) => cancelled.into(),
+                            })?;
                     let integer;
                     let bytes = if let Ok(n) = value.root().as_int() {
                         integer = n.to_string();
@@ -238,13 +239,15 @@ impl<'i> Interpreter<'_, 'i> {
                     } else if let Ok(s) = value.root().as_str() {
                         s.as_bytes()
                     } else {
-                        return Err(self.error_at(
+                        return Err(self.error_about_at(
                             ErrorCode::PatternReference,
                             self.input.control.text_message(&[
                                 "'",
                                 &shown_text(name),
-                                "' must be a string or an integer",
+                                "' must be a string or an integer, found ",
+                                &value.root().type_name(),
                             ])?,
+                            *range,
                             line.start,
                         ));
                     };

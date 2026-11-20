@@ -85,7 +85,7 @@ fn diagnostics_follow_open_change_fix_and_close() {
     let error = only_error(&client.diagnostics(&uri, Some(2)), "E-SPEC-UNKNOWN-TYPE");
     assert_eq!(
         error.range,
-        Range::new(Position::new(0, 9), Position::new(0, 9))
+        Range::new(Position::new(0, 2), Position::new(0, 9))
     );
     client.change(&uri, 4, vec![edit(2, 9, "int")]);
     assert!(client.diagnostics(&uri, Some(4)).diagnostics.is_empty());
@@ -236,10 +236,11 @@ fn analysis_keeps_error_order_and_physical_capture_ranges() {
     client.open(&uri, 1, "a[1]:rest bogus");
     only_error(&client.diagnostics(&uri, Some(1)), "E-SPEC-TYPE");
     client.open(&uri, 2, "line \"{x:\\nunknown}\"");
+    // The range covers the name's physical bytes, after the `\n` escape.
     let error = only_error(&client.diagnostics(&uri, Some(2)), "E-SPEC-UNKNOWN-TYPE");
     assert_eq!(
         error.range,
-        Range::new(Position::new(0, 18), Position::new(0, 18))
+        Range::new(Position::new(0, 11), Position::new(0, 18))
     );
     client.shutdown();
 }

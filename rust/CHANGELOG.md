@@ -119,6 +119,37 @@
   `--type-aware --deny-warnings` and strict tsc unchanged, and a test that
   round-trips every accepted corpus spec through it.
 
+- Read-time type errors name the types they found, and point at the
+  reader-spec text they are about: `'+' needs integers, found int and float`,
+  `'<' compares numbers, found string and int`, `array index must be an
+  integer, found float`, `'size' needs an array, found int`, `the bounds of
+  a range must be integers, found float`, and likewise for offsets, array
+  sizes, repeat and line counts, index bases, matrix layouts, list
+  terminators and pattern references. Unary `-` on a
+  string or array reports `'-' needs a number, found string`, since it also
+  accepts floats. The new `Error::spec_focus` returns the operator, call or
+  index expression such an error is about, and `Error::with_spec` writes the
+  error with an excerpt of the reader spec under the reader-spec location,
+  the caret under `spec_focus` or else the start of `spec_span`;
+  gecode-iris-sema's new `render_excerpt` writes that excerpt as
+  `render_error` does.
+- A misspelled name gets a suggestion when a known one is close:
+  `unknown type 'wrd' (did you mean 'word'?)`, `unknown function 'smu' (did
+  you mean 'sum'?)`, `unknown statement 'reapeat' (did you mean 'repeat'?)`,
+  and `'cuont' is not defined yet (did you mean 'count'?)` when no statement
+  of the spec defines `cuont`. Close means at most one edit for every three
+  bytes of the name, where an edit inserts, deletes, replaces or swaps
+  adjacent bytes (gecode-iris-syntax's new `closest_name`); equally close
+  names give the one that sorts first, and with more than
+  `SUGGESTION_CANDIDATES` (1,024) names to choose among there is no
+  suggestion, so the result does not depend on their order and the search
+  costs a bounded amount. Error codes and locations are unchanged.
+- The range of `E-SPEC-UNKNOWN-TYPE`, and so its excerpt, its `spec_span` and
+  its language server diagnostic, covers the unknown type name. Its reported
+  line stays the line of the token after the name, where Gecode 6.5.0
+  reports it, so `x: wrd` followed by a blank line and `y: int` still
+  reports line 3.
+
 ### CLI
 
 - `iris read` and `iris list` name the input file they cannot read, as in
@@ -133,6 +164,10 @@
   a code, such as an unreadable file, stay text. `--error-format human` is the
   default. Exit statuses are unchanged: 0 for success, 1 for a failure, 2 for
   a usage error.
+- `iris read` and `iris list` show a reader-spec error with the excerpt and
+  caret that `iris check` shows. A read-time error also shows the reader spec
+  under its `spec:` line, with the caret under the statement or under the
+  operator, call, index or other expression that the error is about.
 - Add `iris gen --lang rust SPEC`, which prints a module of declared handles of
   a text spec, of the types the spec builder returns. A name without one value
   type and depth gets a `DynField`. No handle is named `spec`, the field of

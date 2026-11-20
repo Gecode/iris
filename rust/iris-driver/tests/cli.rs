@@ -225,7 +225,8 @@ fn read_json_and_instance_caret() {
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
         format!(
-            "{input}:1:1: expected int, found 'oops' [E-EXPECTED-VALUE]\n     1 | oops\n       | ^\nwhile reading: x\nspec: {path}:1\n"
+            "{input}:1:1: expected int, found 'oops' [E-EXPECTED-VALUE]\n     1 | oops\n       | ^\nwhile reading: x\nspec: {path}:1\n\
+             1 | x:int let y=x^2\n  | ^\n"
         )
     );
     let output = driver(&["read", &path, input]);
@@ -404,10 +405,12 @@ fn read_json_and_instance_caret() {
         } else {
             assert!(!rendered.contains("while reading:"), "{rendered}");
         }
-        assert!(
-            rendered.ends_with(&format!("spec: {path}:{spec_line}\n")),
-            "{rendered}"
-        );
+        // The spec line, then the excerpt of the spec with its caret.
+        let (_, spec) = rendered
+            .split_once(&format!("\nspec: {path}:{spec_line}\n"))
+            .unwrap_or_else(|| panic!("{rendered}"));
+        assert_eq!(spec.lines().count(), 2, "{rendered}");
+        assert!(spec.ends_with("^\n"), "{rendered}");
     }
 }
 #[test]

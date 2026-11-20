@@ -305,9 +305,11 @@ impl Interpreter<'_, '_> {
     ) -> Result<usize, Failure> {
         let value = self.eval(node)?;
         let integer = value.root().as_int().map_err(|_| {
-            self.error(
+            self.type_error(
                 ErrorCode::Count,
-                format!("{description} must be an integer"),
+                &format!("{description} must be an integer"),
+                value.root(),
+                node.text_range(),
             )
         })?;
         if integer < 0 {

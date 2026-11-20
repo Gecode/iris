@@ -23,8 +23,8 @@ enum ErrorFormat {
 
 /// Why a command failed.
 pub(super) enum Failure {
-    /// An Iris error, with its code and its text for people: the reader-spec
-    /// excerpt of a check, or the error's own text for a read.
+    /// An Iris error, with its code and its text for people, which shows the
+    /// reader-spec excerpt and, for a read-time error, the input excerpt.
     Language {
         error: gecode_iris_core::Error,
         text: String,
@@ -64,17 +64,6 @@ fn with_code(text: &str, code: &str) -> String {
     }
 }
 
-impl From<gecode_iris_core::Failure> for Failure {
-    fn from(failure: gecode_iris_core::Failure) -> Self {
-        match failure {
-            gecode_iris_core::Failure::Language(error) => Self::Language {
-                text: error.to_string(),
-                error,
-            },
-            other => Self::Other(other.to_string()),
-        }
-    }
-}
 impl From<io::Error> for Failure {
     fn from(error: io::Error) -> Self {
         Self::other(error)
@@ -91,6 +80,18 @@ impl Failure {
         Self::Language {
             text: crate::render_error(error, source),
             error: gecode_iris_core::Error::from_spec(error),
+        }
+    }
+    /// The failure of an operation on the reader spec that `spec` holds, shown
+    /// with the excerpt of the spec that `check` would show, and with the
+    /// input excerpt of a read-time error.
+    pub(super) fn with_spec(failure: gecode_iris_core::Failure, spec: &[u8]) -> Self {
+        match failure {
+            gecode_iris_core::Failure::Language(error) => {
+                let text = error.with_spec(spec).to_string();
+                Self::Language { error, text }
+            }
+            other => Self::Other(other.to_string()),
         }
     }
     pub(super) fn other(message: impl fmt::Display) -> Self {

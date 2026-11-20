@@ -135,6 +135,9 @@ pub(crate) struct Details {
     pub record_path: Option<Vec<usize>>,
     pub input_span: Option<InputSpan>,
     pub spec_span: Option<TextRange>,
+    /// The reader-spec text a read-time error is about, when narrower than the
+    /// statement in `spec_span`.
+    pub spec_focus: Option<TextRange>,
     /// Where the statement this error belongs to starts, when `spec_span` does
     /// not show it: the span can lie past that statement.
     pub owner: Option<TextSize>,
@@ -154,6 +157,7 @@ impl Error {
                 record_path: None,
                 input_span: None,
                 spec_span: None,
+                spec_focus: None,
                 owner: None,
                 excerpt: None,
                 call_site: None,
@@ -250,6 +254,24 @@ impl Error {
     pub fn spec_span(&self) -> Option<TextRange> {
         self.details.spec_span
     }
+    /// The reader-spec text a read-time error is about, when that is narrower
+    /// than its statement: the operator whose operands have the wrong type,
+    /// for example.
+    pub fn spec_focus(&self) -> Option<TextRange> {
+        self.details.spec_focus
+    }
+    /// The error as its [`Display`](fmt::Display) form writes it, with an
+    /// excerpt of the reader spec under its reader-spec location, as `iris
+    /// check` shows a spec error. `spec` is the source the spec was parsed
+    /// from. The caret goes under the start of [`spec_focus`](Self::spec_focus),
+    /// or else of [`spec_span`](Self::spec_span); an error with neither shows
+    /// no spec excerpt.
+    pub fn with_spec<'a>(&'a self, spec: &'a [u8]) -> impl fmt::Display + 'a {
+        Rendered {
+            error: self,
+            spec: Some(spec),
+        }
+    }
     /// Where the statement this error belongs to starts in the spec text, when
     /// `spec_span` does not show it: a failure at the end of a block, or one
     /// noticed while reading a later statement, points past its statement.
@@ -272,11 +294,25 @@ impl Error {
 }
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let location = self
-            .details
+        Rendered {
+            error: self,
+            spec: None,
+        }
+        .fmt(f)
+    }
+}
+/// An error as text for people, with an excerpt of `spec` when it is given.
+struct Rendered<'a> {
+    error: &'a Error,
+    spec: Option<&'a [u8]>,
+}
+impl fmt::Display for Rendered<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let details = &self.error.details;
+        let location = details
             .input_location
             .as_ref()
-            .or(self.details.spec_location.as_ref());
+            .or(details.spec_location.as_ref());
         if let Some(location) = location {
             if let Some(origin) = &location.origin {
                 write!(f, "{}:", SafeText(origin))?;
@@ -289,10 +325,11 @@ impl fmt::Display for Error {
             }
             write!(f, " ")?;
         }
-        write!(f, "{}", SafeText(&self.details.message))?;
-        if let (Some(location), Some(excerpt)) =
-            (&self.details.input_location, &self.details.excerpt)
-        {
+        write!(f, "{}", SafeText(&details.message))?;
+        if details.input_location.is_none() {
+            self.write_spec_excerpt(f)?;
+        }
+        if let (Some(location), Some(excerpt)) = (&details.input_location, &details.excerpt) {
             write!(
                 f,
                 "\n{:>6} | {}\n       | {:caret$}^",
@@ -302,11 +339,11 @@ impl fmt::Display for Error {
                 caret = excerpt.caret
             )?;
         }
-        if let Some(context) = &self.details.context {
+        if let Some(context) = &details.context {
             write!(f, "\nwhile reading: {}", SafeText(context))?;
         }
-        if self.details.input_location.is_some()
-            && let Some(location) = &self.details.spec_location
+        if details.input_location.is_some()
+            && let Some(location) = &details.spec_location
         {
             write!(
                 f,
@@ -316,11 +353,12 @@ impl fmt::Display for Error {
             if let Some(line) = location.line {
                 write!(f, ":{line}")?;
             }
+            self.write_spec_excerpt(f)?;
         }
-        if let Some(site) = self.details.call_site {
+        if let Some(site) = details.call_site {
             write!(f, "\ncall site: {}", SafeText(&site.to_string()))?;
         }
-        if let Some(summary) = &self.details.earlier_rejection {
+        if let Some(summary) = &details.earlier_rejection {
             write!(
                 f,
                 "\n  after an earlier error in the instance: {}",
@@ -328,6 +366,19 @@ impl fmt::Display for Error {
             )?;
         }
         Ok(())
+    }
+}
+impl Rendered<'_> {
+    /// Writes the excerpt of the spec at the text the error is about, on new
+    /// lines, if the spec is given and the error has such text.
+    fn write_spec_excerpt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let details = &self.error.details;
+        let (Some(spec), Some(range)) = (self.spec, details.spec_focus.or(details.spec_span))
+        else {
+            return Ok(());
+        };
+        let excerpt = gecode_iris_sema::render_excerpt(spec, usize::from(range.start()));
+        write!(f, "\n{excerpt}")
     }
 }
 impl std::error::Error for Error {}

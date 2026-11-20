@@ -2,7 +2,7 @@ use crate::{
     Error, ErrorCode, Failure, Spec, Value,
     input::{Input, Position, Token},
     numeric,
-    value::{Frame, LeafStorage, Name, NameId},
+    value::{Frame, LeafStorage, Name, NameId, ValueRef},
 };
 use gecode_iris_sema::{
     DefinitionId, DefinitionKind, ReferenceId, RepeatId, Resolution, SemanticModel,
@@ -735,6 +735,87 @@ impl<'s, 'i> Interpreter<'s, 'i> {
 
     pub fn error(&self, code: ErrorCode, message: impl Into<String>) -> Failure {
         self.error_at(code, message, self.input.position())
+    }
+    /// An error at the input position about the reader-spec text at `focus`,
+    /// such as the operator whose operands have the wrong type.
+    pub(crate) fn error_about(
+        &self,
+        code: ErrorCode,
+        message: impl Into<String>,
+        focus: TextRange,
+    ) -> Failure {
+        self.error_about_at(code, message, focus, self.input.position())
+    }
+    /// An error at the input `position` about the reader-spec text at `focus`.
+    pub(crate) fn error_about_at(
+        &self,
+        code: ErrorCode,
+        message: impl Into<String>,
+        focus: TextRange,
+        position: Position,
+    ) -> Failure {
+        match self.language_error_at(code, message, position) {
+            Ok(mut error) => {
+                error.details.spec_focus = Some(focus);
+                error.into()
+            }
+            Err(cancelled) => cancelled.into(),
+        }
+    }
+    /// The error `code` for `value`, which fails `requirement`: the message
+    /// states the requirement and names the type found, and the error is about
+    /// the expression at `focus` that gave the value.
+    pub(crate) fn type_error(
+        &self,
+        code: ErrorCode,
+        requirement: &str,
+        value: ValueRef<'_>,
+        focus: TextRange,
+    ) -> Failure {
+        self.error_about(
+            code,
+            format!("{requirement}, found {}", value.type_name()),
+            focus,
+        )
+    }
+    /// The message for the name `name`, which has no value at this point of
+    /// the read. When no definition in the spec has that name, the message
+    /// names the closest one that does, if one is close.
+    ///
+    /// A spec with more definitions than `closest_name` chooses among gets no
+    /// suggestion, so the search does a constant amount of work, outside the
+    /// read's budget.
+    pub(crate) fn undefined_message(
+        &self,
+        name: &str,
+    ) -> Result<String, crate::cancellation::Cancelled> {
+        let definitions = self.spec.analysis.model.definitions();
+        let searched = if definitions.len() > gecode_iris_syntax::SUGGESTION_CANDIDATES {
+            &[]
+        } else {
+            definitions
+        };
+        let values = searched
+            .iter()
+            .filter(|definition| {
+                !matches!(
+                    definition.kind,
+                    DefinitionKind::NamedType | DefinitionKind::Binding
+                )
+            })
+            .map(|definition| definition.name.as_str());
+        let shown = shown_text(name);
+        let control = &self.input.control;
+        match gecode_iris_syntax::closest_name(name, values) {
+            Some(closest) => control.text_message(&[
+                "'",
+                &shown,
+                "' is not defined yet (did you mean '",
+                closest,
+                "'?)",
+            ]),
+            None => control.text_message(&["'", &shown, "' is not defined yet"]),
+        }
     }
     pub(crate) fn error_text(&self, code: ErrorCode, parts: &[&str]) -> Failure {
         match self.input.control.text_message(parts) {

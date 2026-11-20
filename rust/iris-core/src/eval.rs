@@ -5,7 +5,7 @@ use crate::{
     value::LeafStorage,
 };
 use gecode_iris_sema::{DefinitionId, RepeatId};
-use gecode_iris_syntax::{SyntaxKind as K, SyntaxNode, shown_text};
+use gecode_iris_syntax::{SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange, shown_text};
 use std::{
     cmp::Ordering,
     collections::{HashMap, HashSet},
@@ -157,6 +157,8 @@ impl Interpreter<'_, '_> {
 
 struct Aggregate {
     function: String,
+    /// The function's name in the call.
+    callee: TextRange,
     next: Option<SyntaxNode>,
     extreme: Option<i64>,
     sum: i64,
@@ -177,19 +179,27 @@ struct Comprehension<'a> {
 }
 enum Continue<'a> {
     Node(SyntaxNode),
-    Unary(String),
+    Unary(SyntaxToken),
     Left {
-        operator: String,
+        operator: SyntaxToken,
         right: SyntaxNode,
     },
     Binary {
-        operator: String,
+        operator: SyntaxToken,
         left: ResultValue<'a>,
     },
     Base(SyntaxNode),
-    Index(Kind<'a>),
+    Index {
+        base: Kind<'a>,
+        /// The index expression.
+        index: TextRange,
+    },
     Field(SyntaxNode),
-    Size(String),
+    Size {
+        function: String,
+        /// The function's name in the call.
+        callee: TextRange,
+    },
     Aggregate(Aggregate),
     Domain(SyntaxNode),
     Body(Comprehension<'a>),
@@ -321,7 +331,7 @@ impl<'a, 's, 'i> Evaluator<'a, 's, 'i> {
                         }
                         K::Parenthesized => work.push(Continue::Node(expression(&node))),
                         K::Unary => {
-                            work.push(Continue::Unary(tokens(&node)[0].text().into()));
+                            work.push(Continue::Unary(tokens(&node)[0].clone()));
                             work.push(Continue::Node(expression(&node)));
                         }
                         K::Binary | K::Power => {
@@ -329,7 +339,7 @@ impl<'a, 's, 'i> Evaluator<'a, 's, 'i> {
                             let left = children.next().expect("left");
                             let right = children.next().expect("right");
                             work.push(Continue::Left {
-                                operator: tokens(&node)[0].text().into(),
+                                operator: tokens(&node)[0].clone(),
                                 right,
                             });
                             work.push(Continue::Node(left));
@@ -353,7 +363,7 @@ impl<'a, 's, 'i> Evaluator<'a, 's, 'i> {
                 Continue::Unary(operator) => {
                     let value = results.pop().expect("unary operand");
                     let view = value.kind.view();
-                    let result = if operator == "!" {
+                    let result = if operator.text() == "!" {
                         Value::int(i64::from(!view.truth()))
                     } else if let Ok(n) = view.as_ref().as_int() {
                         Value::int(n.checked_neg().ok_or_else(|| {
@@ -363,9 +373,11 @@ impl<'a, 's, 'i> Evaluator<'a, 's, 'i> {
                     } else if let Ok(n) = view.as_ref().as_float() {
                         Value::float(-n)
                     } else {
-                        return Err(self
-                            .reader
-                            .error(ErrorCode::IntegerType, "'-' needs integers"));
+                        return Err(self.reader.error_about(
+                            ErrorCode::IntegerType,
+                            format!("'-' needs a number, found {}", view.as_ref().type_name()),
+                            operator.text_range(),
+                        ));
                     };
                     results.push(ResultValue {
                         kind: Kind::Value(View::owned(result)),
@@ -374,7 +386,10 @@ impl<'a, 's, 'i> Evaluator<'a, 's, 'i> {
                 }
                 Continue::Left { operator, right } => {
                     let left = results.pop().expect("left");
-                    if (operator == "&&" && !left.truth()) || (operator == "||" && left.truth()) {
+                    let operator_text = operator.text();
+                    if (operator_text == "&&" && !left.truth())
+                        || (operator_text == "||" && left.truth())
+                    {
                         let truth = left.truth();
                         results.push(ResultValue {
                             kind: Kind::Value(View::owned(Value::int(i64::from(truth)))),
@@ -387,7 +402,7 @@ impl<'a, 's, 'i> Evaluator<'a, 's, 'i> {
                 }
                 Continue::Binary { operator, left } => {
                     let right = results.pop().expect("right");
-                    if matches!(operator.as_str(), "&&" | "||") {
+                    if matches!(operator.text(), "&&" | "||") {
                         let truth = right.truth();
                         results.push(ResultValue {
                             kind: Kind::Value(View::owned(Value::int(i64::from(truth)))),
@@ -395,7 +410,7 @@ impl<'a, 's, 'i> Evaluator<'a, 's, 'i> {
                         });
                     } else {
                         let value =
-                            if matches!(operator.as_str(), "==" | "!=" | "<" | ">" | "<=" | ">=") {
+                            if matches!(operator.text(), "==" | "!=" | "<" | ">" | "<=" | ">=") {
                                 self.compare(
                                     &operator,
                                     left.kind.view().as_ref(),
@@ -416,24 +431,42 @@ impl<'a, 's, 'i> Evaluator<'a, 's, 'i> {
                 }
                 Continue::Base(node) => {
                     let base = results.pop().expect("index base").kind;
-                    self.length(&base, ErrorCode::IndexScalar, "cannot index a scalar")?;
-                    work.push(Continue::Index(base));
-                    work.push(Continue::Node(node.children().nth(1).expect("index")));
+                    let index = node.children().nth(1).expect("index");
+                    let focus = node.children().next().expect("index base").text_range();
+                    self.length(
+                        &base,
+                        ErrorCode::IndexScalar,
+                        "cannot index a scalar",
+                        focus,
+                    )?;
+                    work.push(Continue::Index {
+                        base,
+                        index: index.text_range(),
+                    });
+                    work.push(Continue::Node(index));
                 }
-                Continue::Index(base) => {
-                    let index = results
-                        .pop()
-                        .expect("index operand")
-                        .kind
-                        .view()
-                        .as_ref()
-                        .as_int()
-                        .map_err(|_| {
-                            self.reader
-                                .error(ErrorCode::IndexType, "array index must be an integer")
-                        })?;
-                    let length =
-                        self.length(&base, ErrorCode::IndexScalar, "cannot index a scalar")?;
+                Continue::Index {
+                    base,
+                    index: expression,
+                } => {
+                    let operand = results.pop().expect("index operand");
+                    let operand = operand.kind.view().as_ref();
+                    let index = operand.as_int().map_err(|_| {
+                        self.reader.error_about(
+                            ErrorCode::IndexType,
+                            format!(
+                                "array index must be an integer, found {}",
+                                operand.type_name()
+                            ),
+                            expression,
+                        )
+                    })?;
+                    let length = self.length(
+                        &base,
+                        ErrorCode::IndexScalar,
+                        "cannot index a scalar",
+                        expression,
+                    )?;
                     if index < 0 || index as u64 >= length as u64 {
                         return Err(self
                             .reader
@@ -455,12 +488,13 @@ impl<'a, 's, 'i> Evaluator<'a, 's, 'i> {
                         witness: None,
                     });
                 }
-                Continue::Size(name) => {
+                Continue::Size { function, callee } => {
                     let value = results.pop().expect("size argument");
                     let length = self.length(
                         &value.kind,
                         ErrorCode::FunctionType,
-                        &format!("'{name}' needs an array"),
+                        &format!("'{function}' needs an array"),
+                        callee,
                     )?;
                     results.push(ResultValue::integer(length as i64));
                 }
@@ -479,9 +513,10 @@ impl<'a, 's, 'i> Evaluator<'a, 's, 'i> {
                             _ => unreachable!("aggregate"),
                         }
                         .ok_or_else(|| {
-                            self.reader.error(
+                            self.reader.error_about(
                                 ErrorCode::FunctionEmpty,
                                 format!("'{}' needs at least one value", state.function),
+                                state.callee,
                             )
                         })?;
                         results.push(ResultValue::integer(result));
@@ -493,6 +528,7 @@ impl<'a, 's, 'i> Evaluator<'a, 's, 'i> {
                         &domain,
                         ErrorCode::FunctionType,
                         "comprehension needs an array",
+                        tokens(&node)[0].text_range(),
                     )?;
                     let info = &self.reader.spec.analysis.model.comprehensions()
                         [self.reader.spec.index.comprehensions[&node.text_range()]];
@@ -531,11 +567,14 @@ impl<'a, 's, 'i> Evaluator<'a, 's, 'i> {
                     } else {
                         match state.function.as_str() {
                             "sum" => {
-                                let integer =
-                                    value.kind.view().as_ref().as_int().map_err(|_| {
-                                        self.reader
-                                            .error(ErrorCode::IntegerType, "'sum' needs integers")
-                                    })?;
+                                let body = value.kind.view().as_ref();
+                                let integer = body.as_int().map_err(|_| {
+                                    self.reader.error_about(
+                                        ErrorCode::IntegerType,
+                                        format!("'sum' needs integers, found {}", body.type_name()),
+                                        tokens(&state.node)[0].text_range(),
+                                    )
+                                })?;
                                 state.result =
                                     state.result.checked_add(integer).ok_or_else(|| {
                                         self.reader.error(
@@ -562,11 +601,8 @@ impl<'a, 's, 'i> Evaluator<'a, 's, 'i> {
         work: &mut Vec<Continue<'a>>,
         results: &mut Vec<ResultValue<'a>>,
     ) -> Result<(), Failure> {
-        let name = self
-            .reader
-            .input
-            .control
-            .copy_text(tokens(node)[0].text())?;
+        let callee = &tokens(node)[0];
+        let name = self.reader.input.control.copy_text(callee.text())?;
         if name == "defined" {
             let mut argument = expression(node);
             while argument.kind() == K::Parenthesized {
@@ -579,10 +615,14 @@ impl<'a, 's, 'i> Evaluator<'a, 's, 'i> {
         }
         let argument = expression(node);
         if matches!(name.as_str(), "size" | "count") {
-            work.push(Continue::Size(name));
+            work.push(Continue::Size {
+                function: name,
+                callee: callee.text_range(),
+            });
         } else {
             work.push(Continue::Aggregate(Aggregate {
                 function: name,
+                callee: callee.text_range(),
                 next: argument.next_sibling(),
                 extreme: None,
                 sum: 0,
@@ -593,10 +633,24 @@ impl<'a, 's, 'i> Evaluator<'a, 's, 'i> {
         work.push(Continue::Node(argument));
         Ok(())
     }
-    fn length(&self, kind: &Kind<'_>, code: ErrorCode, message: &str) -> Result<usize, Failure> {
+    /// The number of elements of `kind`, or the error `code` with `message`
+    /// about the spec text at `focus` when `kind` is a scalar.
+    fn length(
+        &self,
+        kind: &Kind<'_>,
+        code: ErrorCode,
+        message: &str,
+        focus: TextRange,
+    ) -> Result<usize, Failure> {
         match kind {
             Kind::Records(list) => Ok(self.list_len(*list)),
-            Kind::Value(value) => value.len().ok_or_else(|| self.reader.error(code, message)),
+            Kind::Value(value) => value.len().ok_or_else(|| {
+                self.reader.error_about(
+                    code,
+                    format!("{message}, found {}", value.as_ref().type_name()),
+                    focus,
+                )
+            }),
             Kind::Record(_) => unreachable!("array required statically"),
         }
     }
@@ -672,9 +726,14 @@ impl<'a, 's, 'i> Evaluator<'a, 's, 'i> {
     fn add_argument(&mut self, state: &mut Aggregate, view: &View<'_>) -> Result<(), Failure> {
         let span = self.leaf_span(view)?;
         if !span.is_empty() && view.value().value_type() != "int" {
-            return Err(self.reader.error(
+            return Err(self.reader.error_about(
                 ErrorCode::FunctionType,
-                format!("'{}' has an invalid argument type", state.function),
+                format!(
+                    "'{}' needs integers, found {}",
+                    state.function,
+                    view.as_ref().type_name()
+                ),
+                state.callee,
             ));
         }
         self.charge(span.len() as u128)?;
@@ -706,22 +765,22 @@ impl<'a, 's, 'i> Evaluator<'a, 's, 'i> {
     }
     fn integer_arithmetic(
         &self,
-        operator: &str,
+        operator: &SyntaxToken,
         left: ValueRef<'_>,
         right: ValueRef<'_>,
     ) -> Result<Value, Failure> {
-        let a = left.as_int().map_err(|_| {
-            self.reader.error(
+        let (Ok(a), Ok(b)) = (left.as_int(), right.as_int()) else {
+            return Err(self.reader.error_about(
                 ErrorCode::IntegerType,
-                format!("'{operator}' needs integers"),
-            )
-        })?;
-        let b = right.as_int().map_err(|_| {
-            self.reader.error(
-                ErrorCode::IntegerType,
-                format!("'{operator}' needs integers"),
-            )
-        })?;
+                format!(
+                    "'{operator}' needs integers, found {} and {}",
+                    left.type_name(),
+                    right.type_name()
+                ),
+                operator.text_range(),
+            ));
+        };
+        let operator = operator.text();
         if matches!(operator, "/" | "%") && b == 0 {
             return Err(self
                 .reader
@@ -750,16 +809,25 @@ impl<'a, 's, 'i> Evaluator<'a, 's, 'i> {
     }
     fn compare(
         &self,
-        operator: &str,
+        operator: &SyntaxToken,
         left: ValueRef<'_>,
         right: ValueRef<'_>,
     ) -> Result<Value, Failure> {
-        if left.depth() > 0 || right.depth() > 0 {
-            return Err(self.reader.error(
+        let mismatch = |requirement: &str| {
+            self.reader.error_about(
                 ErrorCode::ComparisonType,
-                format!("'{operator}' compares single values, not arrays"),
-            ));
+                format!(
+                    "'{operator}' {requirement}, found {} and {}",
+                    left.type_name(),
+                    right.type_name()
+                ),
+                operator.text_range(),
+            )
+        };
+        if left.depth() > 0 || right.depth() > 0 {
+            return Err(mismatch("compares single values, not arrays"));
         }
+        let operator = operator.text();
         let a = left;
         let b = right;
         let order = match (a.as_int(), b.as_int()) {
@@ -784,12 +852,7 @@ impl<'a, 's, 'i> Evaluator<'a, 's, 'i> {
                 };
                 if equal { Some(Ordering::Equal) } else { None }
             }
-            _ => {
-                return Err(self.reader.error(
-                    ErrorCode::ComparisonType,
-                    format!("'{operator}' compares numbers"),
-                ));
-            }
+            _ => return Err(mismatch("compares numbers")),
         };
         let result = match operator {
             "==" => order == Some(Ordering::Equal),

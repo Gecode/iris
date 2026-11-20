@@ -209,3 +209,19 @@ fn rendered_excerpts_place_the_caret_by_cells() {
         "{text}"
     );
 }
+#[test]
+fn unknown_type_suggestions_do_not_depend_on_the_order_of_types() {
+    // Two close names among few types: the one that sorts first.
+    let few = "type aaabd=int type aaabc=int x:aaab";
+    assert_eq!(
+        error(few.as_bytes()).message,
+        "unknown type 'aaab' (did you mean 'aaabc'?)"
+    );
+    // Past the candidate limit there is no suggestion, whatever the order in
+    // which the visible types are enumerated.
+    let mut many: String = (0..2048).map(|i| format!("type t{i}=int ")).collect();
+    many.push_str("type aaabd=int type aaabc=int x:aaab");
+    for _ in 0..5 {
+        assert_eq!(error(many.as_bytes()).message, "unknown type 'aaab'");
+    }
+}

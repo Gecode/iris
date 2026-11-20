@@ -9,14 +9,19 @@ obvious from the message.
 is read). They name the reader-spec line:
 
 ```text
-spec.iris:2: unknown type 'wrd' [E-SPEC-UNKNOWN-TYPE]
+spec.iris:2: unknown type 'wrd' (did you mean 'word'?) [E-SPEC-UNKNOWN-TYPE]
 2 | repeat n {x:int y:wrd}
-  |                      ^
+  |                   ^
 ```
+
+A misspelled type, function, statement keyword or name gets a
+`(did you mean ...?)` suggestion when a known one is close. The header line
+is where the parser noticed the problem, which for an unknown type can be
+the line after it; the excerpt shows the name itself.
 
 **Read errors** come from `iris read`. They name the input position, show
 the input line with a caret, the execution path, and the spec line that was
-running:
+running, with the spec text under it:
 
 ```text
 input.txt:4:1: expected int, found 'query' [E-EXPECTED-VALUE]
@@ -24,6 +29,8 @@ input.txt:4:1: expected int, found 'query' [E-EXPECTED-VALUE]
        | ^
 while reading: repeat [2 of 3] > args
 spec: spec.iris:4
+4 |   args: int
+  |   ^
 ```
 
 - `input.txt:4:1` is line 4, column 1 (columns count bytes).
@@ -31,7 +38,10 @@ spec: spec.iris:4
   `repeat [2 of 3]` is the second of three iterations, `repeat [5]` an
   iteration of `repeat until`, `section "PATTERN"` a sections arm, and a
   name is the value being read.
-- `spec: spec.iris:4` is the statement that failed.
+- `spec: spec.iris:4` is the statement that failed. For a type error the
+  spec caret marks the operator, call, index or other expression, and the
+  message names the types it found: `'*' needs integers, found float and
+  int`.
 
 A check failure points at the start of the failing record and names it:
 `check failed for record 2 of 'edges': self-loops are not allowed`.

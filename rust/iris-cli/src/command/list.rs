@@ -28,11 +28,12 @@ pub fn run(arguments: Arguments) -> u8 {
 fn list(arguments: &Arguments) -> Result<(), Failure> {
     let source = std::fs::read(&arguments.spec)
         .map_err(|e| Failure::other(format!("{}: {e}", arguments.spec.display())))?;
-    let spec = Spec::parse(&source, &arguments.spec.to_string_lossy())?;
+    let in_spec = |failure| Failure::with_spec(failure, &source);
+    let spec = Spec::parse(&source, &arguments.spec.to_string_lossy()).map_err(in_spec)?;
     let params = arguments.params.params();
     let mut out = io::stdout().lock();
     for input in &arguments.input {
-        let catalog = spec.catalog_path(input, &params)?;
+        let catalog = spec.catalog_path(input, &params).map_err(in_spec)?;
         if arguments.dzn {
             catalog.write_dzn(&mut out)?;
         } else {

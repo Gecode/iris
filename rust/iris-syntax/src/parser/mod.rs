@@ -409,10 +409,7 @@ impl Parser<'_> {
         }
         if kind == K::Error {
             return if self.kind() == Some(K::Ident) {
-                self.fail(
-                    C::Syntax,
-                    format!("unknown statement '{}'", shown_text(self.text())),
-                )
+                self.fail(C::Syntax, unknown_statement(self.text()))
             } else {
                 self.fail(C::Syntax, "expected a statement")
             };
@@ -776,5 +773,37 @@ impl Parser<'_> {
             }
         }
         self.finish();
+    }
+}
+
+/// The keywords that begin a statement.
+const STATEMENT_KEYWORDS: [&str; 21] = [
+    "check",
+    "comment",
+    "each",
+    "expect",
+    "find",
+    "format",
+    "if",
+    "ignore",
+    "index",
+    "instances",
+    "let",
+    "line",
+    "list",
+    "param",
+    "repeat",
+    "sections",
+    "separators",
+    "skip",
+    "stop",
+    "tokens",
+    "type",
+];
+fn unknown_statement(name: &str) -> String {
+    let message = format!("unknown statement '{}'", shown_text(name));
+    match crate::closest_name(name, STATEMENT_KEYWORDS) {
+        Some(keyword) => format!("{message} (did you mean '{keyword}'?)"),
+        None => message,
     }
 }

@@ -335,10 +335,10 @@ impl Interpreter<'_, '_> {
                 return Ok(value);
             }
         }
-        Err(self.error_text(
-            ErrorCode::NameUndefined,
-            &["'", &shown_text(name), "' is not defined yet"],
-        ))
+        Err(match self.undefined_message(name) {
+            Ok(message) => self.error(ErrorCode::NameUndefined, message),
+            Err(cancelled) => cancelled.into(),
+        })
     }
     pub(super) fn eval_range_bound(
         &mut self,
@@ -348,10 +348,13 @@ impl Interpreter<'_, '_> {
         if let Some(integer) = self.eval_integer(bound, binding)? {
             return Ok(integer);
         }
-        self.eval(&bound.node)?.root().as_int().map_err(|_| {
-            self.error(
+        let value = self.eval(&bound.node)?;
+        value.root().as_int().map_err(|_| {
+            self.type_error(
                 ErrorCode::RangeBounds,
                 "the bounds of a range must be integers",
+                value.root(),
+                bound.node.text_range(),
             )
         })
     }

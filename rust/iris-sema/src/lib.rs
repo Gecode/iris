@@ -7,7 +7,7 @@ mod model;
 mod output;
 mod render;
 mod resolve;
-pub use render::{render_error, render_format_error};
+pub use render::{render_error, render_excerpt, render_format_error};
 mod syntax;
 mod targets;
 mod work;

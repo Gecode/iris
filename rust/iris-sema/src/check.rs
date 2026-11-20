@@ -1,6 +1,7 @@
 use crate::{Error, ErrorCode as E, model::*, syntax::*};
 use gecode_iris_syntax::{
-    Parse, ParseCheck, ParseCheckKind as C, SyntaxKind as K, SyntaxNode, TextSize, shown_text,
+    Parse, ParseCheck, ParseCheckKind as C, SyntaxKind as K, SyntaxNode, TextSize, closest_name,
+    shown_text,
 };
 use std::collections::HashMap;
 
@@ -134,11 +135,21 @@ impl StatementChecks<'_> {
                     })
                     .flatten();
                 let Some(id) = alias else {
-                    return Err(error(
-                        event,
-                        E::UnknownType,
-                        format!("unknown type '{}'", shown_text(token.text())),
-                    ));
+                    // The reported line stays where Gecode 6.5.0 reports it,
+                    // at the token after the type; the range shows the name.
+                    return Err(Error {
+                        range: token.text_range(),
+                        ..error(
+                            event,
+                            E::UnknownType,
+                            unknown_type(
+                                self.model,
+                                &self.visible_types,
+                                token.text(),
+                                self.index.scope_of(&node),
+                            ),
+                        )
+                    });
                 };
                 let kind = self.type_kinds[&id];
                 self.model.add_reference(Reference {
@@ -345,6 +356,30 @@ impl StatementChecks<'_> {
     }
 }
 
+/// The base types a reading type can name.
+const BASE_TYPES: [&str; 5] = ["float", "int", "num", "rest", "word"];
+/// The message for `name`, which names no completed type visible from
+/// `scope`, with the closest name of one that is, if any is close.
+fn unknown_type(
+    model: &SemanticModel,
+    visible: &HashMap<ScopeId, HashMap<String, DefinitionId>>,
+    name: &str,
+    scope: ScopeId,
+) -> String {
+    let message = format!("unknown type '{}'", shown_text(name));
+    // Lazy, so that `closest_name` stops at its limit of candidates.
+    let scopes = std::iter::successors(Some(scope), |id| model.scopes[id.0].parent)
+        .inspect(|_| crate::work::record());
+    let names = BASE_TYPES.into_iter().chain(
+        scopes
+            .filter_map(|id| visible.get(&id))
+            .flat_map(|types| types.keys().map(String::as_str)),
+    );
+    match closest_name(name, names) {
+        Some(type_name) => format!("{message} (did you mean '{type_name}'?)"),
+        None => message,
+    }
+}
 /// Finds the innermost completed type named `name` visible from `scope`.
 fn visible_type(
     model: &SemanticModel,

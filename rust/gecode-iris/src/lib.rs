@@ -112,7 +112,7 @@ pub mod __private {
 /// ```text
 /// error: E-SPEC-UNKNOWN-TYPE: iris!:1: unknown type 'integer'
 ///        1 | x:integer
-///          |          ^
+///          |   ^
 /// ```
 ///
 /// The compiler marks the whole string literal, or the file path. On a
