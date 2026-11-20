@@ -55,6 +55,15 @@ cargo run --release --locked -p gecode-iris-conformance -- differential \
   ../conformance/cases/0.1 ../formats
 ```
 
+Any driver of the protocol can take part. The [Java
+driver](../../java/README.md#building-and-testing) is
+`../java/iris-driver/build/install/iris-driver/bin/iris-driver` after
+`./gradlew :iris-driver:installDist` in `java/`; it starts a JVM for every
+request, so a run compares far fewer cases in the same time. The scheduled
+[assurance workflow](../../.github/workflows/assurance.yml) compares the Rust
+driver with the C++ driver for half an hour and with the Java driver for five
+minutes.
+
 Case `I` of seed `S` depends on `(S, I)` alone, so `--seed S --start I
 --cases 1` replays it. Without `--seed` the run picks one from the clock and
 prints it. Each case is made by one of two strategies:

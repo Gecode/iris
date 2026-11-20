@@ -2,9 +2,10 @@ name: Assurance
 
 # Fuzzes every Rust and C++ target for an hour with corpora kept between
 # runs, compares the Rust driver with the pinned Gecode reference on the
-# curated probes and with the C++ driver for half an hour, and opens or
-# updates one issue when anything fails. The fuzz and C++ workflows run
-# the fuzzing and the C++ comparison for minutes on pushes.
+# curated probes, with the C++ driver for half an hour and with the Java
+# driver for five minutes, and opens or updates one issue when anything
+# fails. The fuzz and C++ workflows run the fuzzing and the C++ comparison
+# for minutes on pushes.
 on:
   schedule:
     # Mondays and Thursdays at 03:17 UTC. GitHub evicts a cache that no run
@@ -304,11 +305,70 @@ jobs:
           name: cpp-differential
           path: ${{ runner.temp }}/differential/
 
+  # The Java driver starts a JVM for every request, so five minutes compare
+  # about as many cases as the C++ job compares in one.
+  java-differential:
+    name: Differential (Rust and Java)
+    if: github.repository == 'Gecode/iris'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '27'
+          cache: gradle
+          cache-dependency-path: |
+            java/**/*.gradle.kts
+            java/gradle/libs.versions.toml
+            java/gradle/wrapper/gradle-wrapper.properties
+      - uses: ./.github/actions/rust-toolchain
+      # The C++ workflow's differential job saves this cache with the same
+      # release build of the Rust driver and the runner.
+      - name: Restore Cargo artifacts
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: cpp-differential-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          restore-keys: |
+            cpp-differential-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+      - name: Build the Rust driver and the runner
+        run: cargo build --release --locked -p iris-driver -p gecode-iris-conformance
+      - name: Build the Java driver
+        working-directory: java
+        run: ./gradlew :iris-driver:installDist
+      # The JVM decodes arguments in the locale's encoding, and outside a
+      # UTF-8 locale the driver exits 3 for non-ASCII parameters.
+      - name: Compare for five minutes
+        env:
+          LC_ALL: C.UTF-8
+        run: |
+          target/release/iris-conformance differential \
+            --driver "\"$PWD/target/release/iris-driver\"" \
+            --driver "\"$PWD/../java/iris-driver/build/install/iris-driver/bin/iris-driver\"" \
+            --seed "$GITHUB_RUN_ID" --duration 300 --jobs "$(nproc)" \
+            --keep "$RUNNER_TEMP/differential" \
+            ../conformance/cases/0.1 ../formats
+      - name: Upload reproducers
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: java-differential
+          path: ${{ runner.temp }}/differential/
+
   # The one open issue with this title collects the failures: the first
   # opens it, and later ones comment on it until someone closes it.
   report:
     name: Report failure
-    needs: [rust-fuzz, cpp-fuzz, gecode-differential, cpp-differential]
+    needs: [rust-fuzz, cpp-fuzz, gecode-differential, cpp-differential, java-differential]
     if: failure() && github.repository == 'Gecode/iris'
     runs-on: ubuntu-latest
     permissions:

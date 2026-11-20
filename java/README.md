@@ -400,6 +400,26 @@ By hand from the root, after `./gradlew :iris-driver:installDist` in `java/`:
 Run the same command with `../formats` for the format cases. This form needs a
 Unix shell script; see [Windows](#windows).
 
+The [differential runner](../rust/iris-conformance/README.md#differential-runs)
+compares the driver with the Rust driver on generated cases and on mutations of
+the conformance and format cases. From `rust/`, after the same install:
+
+```sh
+cargo build --release --locked -p iris-driver -p gecode-iris-conformance
+target/release/iris-conformance differential \
+  --driver "\"$PWD/target/release/iris-driver\"" \
+  --driver "\"$PWD/../java/iris-driver/build/install/iris-driver/bin/iris-driver\"" \
+  --duration 300 --jobs 8 --keep /tmp/iris-differential \
+  ../conformance/cases/0.1 ../formats
+```
+
+The driver has no persistent mode, so a JVM starts for each of the five
+requests of a case. The start script's `-XX:TieredStopAtLevel=1`,
+`-XX:+UseSerialGC` and `-XX:-UsePerfData` bring a start to about 0.13 seconds,
+and each job compares one or two cases a second; an application class-data
+archive through `JAVA_OPTS` saves nothing measurable over the JDK's default
+one. The start script reads `JAVA_OPTS` and `IRIS_DRIVER_OPTS`.
+
 ## Continuous integration
 
 [`java.yml`](../.github/workflows/java.yml) runs `./gradlew build` on Ubuntu,
@@ -414,6 +434,10 @@ the three artifacts to Maven Central. Lint both from the root with
 ```sh
 actionlint .github/workflows/java.yml .github/workflows/java-release.yml
 ```
+
+The scheduled [`assurance.yml`](../.github/workflows/assurance.yml) runs the
+differential above for five minutes on Ubuntu and reports a difference, with
+its reduced case, in an issue.
 
 ### Windows
 
