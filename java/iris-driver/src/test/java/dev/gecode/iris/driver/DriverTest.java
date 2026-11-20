@@ -100,16 +100,6 @@ class DriverTest {
     assertEquals(true, rejected.document().contains("'z'"), rejected.document());
   }
 
-  @Test
-  void refusesParamsThatTheLocaleCannotCarry() {
-    Driver.requireIntact("{\"p\":\"é\"}", "UTF-8");
-    Driver.requireIntact("{\"p\":\"\\u00e9\"}", "ANSI_X3.4-1968");
-    assertThrows(
-        IllegalStateException.class, () -> Driver.requireIntact("{\"p\":\"é\"}", "ANSI_X3.4-1968"));
-    assertThrows(
-        IllegalStateException.class, () -> Driver.requireIntact("{\"p\":\"é\"}", "ISO-8859-1"));
-  }
-
   @ParameterizedTest
   @ValueSource(
       strings = {

@@ -66,22 +66,6 @@ public final class Driver {
     }
   }
 
-  /**
-   * Refuses an argument that the JVM may have changed. It decodes arguments in the locale's
-   * encoding before {@code main} runs, so only ASCII survives outside a UTF-8 locale. Changing the
-   * locale for the JVM instead would break file names in the original encoding.
-   *
-   * <p>On Windows {@code java} reads its command line in the ANSI code page, whatever the console's
-   * code page is. Characters outside that code page have become other characters, often {@code ?},
-   * before this check sees them, so it only catches those inside the code page.
-   */
-  static void requireIntact(String argument, String encoding) {
-    if (!UTF_8.name().equalsIgnoreCase(encoding) && !argument.chars().allMatch(c -> c < 0x80)) {
-      throw new IllegalStateException(
-          "non-ASCII --params needs a UTF-8 locale or JSON escapes; this one uses " + encoding);
-    }
-  }
-
   /** A document for standard output, with the exit status of the request. */
   private record Response(String document, int status) {}
 
@@ -167,7 +151,13 @@ public final class Driver {
       List<String> options = List.of(args).subList(positionals, args.length);
       checkOptions(operation, options);
       String input = operation == Operation.PARSE ? "" : args[2];
-      return new Request(operation, args[1], input, params(options), format(options));
+      int option = options.indexOf("--params");
+      return new Request(
+          operation,
+          args[1],
+          input,
+          option < 0 ? Params.of() : params(CommandLine.utf8(args, positionals + option + 1)),
+          format(options));
     }
 
     private static Format format(List<String> options) {
@@ -175,13 +165,7 @@ public final class Driver {
       return option >= 0 && options.get(option + 1).equals("dzn") ? Format.DZN : Format.JSON;
     }
 
-    private static Params params(List<String> options) {
-      int option = options.indexOf("--params");
-      if (option < 0) {
-        return Params.of();
-      }
-      String json = options.get(option + 1);
-      requireIntact(json, System.getProperty("sun.jnu.encoding"));
+    private static Params params(String json) {
       try {
         return Params.of(Json.params(json));
       } catch (IllegalArgumentException e) {

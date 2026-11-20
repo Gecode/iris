@@ -345,8 +345,10 @@ jobs:
       - name: Build the Java driver
         working-directory: java
         run: ./gradlew :iris-driver:installDist
-      # The JVM decodes arguments in the locale's encoding, and outside a
-      # UTF-8 locale the driver exits 3 for non-ASCII parameters.
+      # The JVM decodes arguments in the locale's encoding. Outside a UTF-8
+      # locale the driver now reads non-ASCII parameters from
+      # /proc/self/cmdline, and ConformanceTest checks that in
+      # the C locale. Drop LC_ALL once a scheduled run passes without it.
       - name: Compare for five minutes
         env:
           LC_ALL: C.UTF-8

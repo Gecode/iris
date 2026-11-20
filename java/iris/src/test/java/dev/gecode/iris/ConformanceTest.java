@@ -1,6 +1,7 @@
 package dev.gecode.iris;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -8,7 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.ExecutionException;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -19,10 +20,14 @@ class ConformanceTest {
     ConformanceSuite.fromBuild().requireAllPass();
   }
 
-  /** The shell script holds the argument's bytes, so this JVM's locale cannot change them. */
+  /**
+   * The shell script holds the argument's bytes, so this JVM's locale cannot change them. In the C
+   * locale a Linux JVM decodes arguments as ASCII, and the driver reads the bytes from {@code
+   * /proc/self/cmdline}; a macOS JVM decodes them as UTF-8 in every locale.
+   */
   @Test
-  @DisabledOnOs(OS.WINDOWS)
-  void theLauncherKeepsParamsOrRefusesThem(@TempDir Path directory)
+  @EnabledOnOs({OS.LINUX, OS.MAC})
+  void theLauncherKeepsParamsInTheCLocale(@TempDir Path directory)
       throws IOException, InterruptedException {
     Path spec = Files.writeString(directory.resolve("spec.iris"), "param p = \"\"\n");
     Path input = Files.createFile(directory.resolve("input.txt"));
@@ -43,6 +48,7 @@ class ConformanceTest {
     Process process = launcher.redirectError(ProcessBuilder.Redirect.DISCARD).start();
     String output = new String(process.getInputStream().readAllBytes(), UTF_8);
     int status = process.waitFor();
-    assertTrue(status == 0 ? output.contains("é😀") : status == 3 && output.isEmpty(), output);
+    assertEquals(0, status, output);
+    assertTrue(output.contains("\"value\":\"é😀\""), output);
   }
 }
