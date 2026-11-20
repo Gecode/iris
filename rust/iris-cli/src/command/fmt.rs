@@ -36,7 +36,7 @@ pub fn run(arguments: Arguments) -> u8 {
         let origin = arguments
             .stdin_filepath
             .as_deref()
-            .unwrap_or(Path::new("<stdin>"));
+            .unwrap_or(Path::new(super::operand::STDIN));
         let result = (|| {
             let mut bytes = Vec::new();
             io::stdin()

@@ -1,15 +1,18 @@
 //! The `iris` command line, run from arguments to an exit status.
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use std::{
     ffi::OsString,
     io::{self, Write},
 };
 mod check;
+mod completions;
 mod conformance;
 mod diagnostics;
 mod fmt;
 mod generate;
 mod list;
+mod man_pages;
+mod operand;
 mod read;
 #[derive(Parser)]
 #[command(
@@ -37,6 +40,10 @@ enum Command {
     Lsp,
     /// Run conformance cases against an implementation driver.
     Conformance(conformance::Arguments),
+    /// Print a shell completion script.
+    Completions(completions::Arguments),
+    /// Write man pages for iris and its commands to a directory.
+    ManPages(man_pages::Arguments),
 }
 
 /// Runs the `iris` command line on `args` and returns its exit status.
@@ -71,6 +78,8 @@ fn dispatch(command: Command) -> u8 {
         Command::Check(arguments) => check::run(arguments),
         Command::Fmt(arguments) => fmt::run(arguments),
         Command::Gen(arguments) => generate::run(arguments),
+        Command::Completions(arguments) => completions::run(arguments, Arguments::command()),
+        Command::ManPages(arguments) => man_pages::run(arguments, Arguments::command()),
         Command::Lsp => match gecode_iris_lsp::run_stdio() {
             Ok(()) => 0,
             Err(error) => {

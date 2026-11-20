@@ -484,11 +484,14 @@ MIT License (MIT), used by:
   anstyle-wincon 3.0.11
   clap 4.6.7
   clap_builder 4.6.7
+  clap_complete 4.6.12
   clap_derive 4.6.7
   clap_lex 1.1.1
+  clap_mangen 0.3.4
   colorchoice 1.0.5
   is_terminal_polyfill 1.70.2
   once_cell_polyfill 1.70.2
+  roff 1.1.1
   serde_spanned 1.1.2
   toml 1.1.8+spec-1.1.0
   toml_datetime 1.1.2+spec-1.1.0

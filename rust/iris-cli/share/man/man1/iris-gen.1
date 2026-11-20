@@ -1,0 +1,44 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH iris-gen 1  iris 
+.SH NAME
+iris\-gen \- Generate code from a reader spec
+.SH SYNOPSIS
+\fBiris gen\fR [\fB\-\-stdin\-filepath\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fB\-\-lang\fR> <\fISPEC\fR> [\fIsubcommands\fR]
+.SH DESCRIPTION
+Generate code from a reader spec
+.SH OPTIONS
+.TP
+\fB\-\-lang\fR \fI<LANG>\fR
+The language of the handles
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+rust
+.IP \(bu 2
+python
+.IP \(bu 2
+cpp
+.IP \(bu 2
+java
+.IP \(bu 2
+kotlin
+.IP \(bu 2
+typescript
+.RE
+.TP
+\fB\-\-stdin\-filepath\fR \fI<PATH>\fR
+Name standard input PATH in diagnostics and output; requires the operand \-
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fISPEC\fR>
+Print a module of typed handles for this reader spec; \- reads standard input
+.SH SUBCOMMANDS
+.TP
+iris\-gen\-builder(1)
+Print a program that builds the reader spec with the spec builder

@@ -2,8 +2,9 @@
 //! canonical error schema in `spec/schema`.
 use serde_json::{Value, json};
 use std::{
+    io::Write,
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
 };
 
 fn repository() -> PathBuf {
@@ -11,11 +12,21 @@ fn repository() -> PathBuf {
 }
 /// Runs `iris` from the repository root, so origins are relative paths.
 fn iris(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_iris"))
+    iris_with_stdin(args, b"")
+}
+/// Runs `iris` as [`iris`] does, with `stdin` on its standard input.
+fn iris_with_stdin(args: &[&str], stdin: &[u8]) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_iris"))
         .args(args)
         .current_dir(repository())
-        .output()
-        .unwrap()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The command may fail before it reads, which closes the pipe early.
+    let _ = child.stdin.take().unwrap().write_all(stdin);
+    child.wait_with_output().unwrap()
 }
 fn text(bytes: &[u8]) -> &str {
     std::str::from_utf8(bytes).unwrap()
@@ -29,6 +40,8 @@ const OR_LIBRARY: &str = "formats/jobshop/cases/or-library/input.txt";
 /// A failing command with the error it must report.
 struct Failing {
     args: Vec<String>,
+    /// The bytes on standard input, for an operand `-`.
+    stdin: Vec<u8>,
     code: &'static str,
     /// The first line of the human-readable text, without its code.
     header: String,
@@ -43,6 +56,7 @@ fn failing_commands(scratch: &Path) -> Vec<Failing> {
     let args = |list: &[&str]| list.iter().map(|&a| a.to_owned()).collect();
     vec![
         Failing {
+            stdin: vec![],
             args: args(&["check", &bad_spec]),
             code: "E-SPEC-SYNTAX",
             header: format!(
@@ -50,16 +64,19 @@ fn failing_commands(scratch: &Path) -> Vec<Failing> {
             ),
         },
         Failing {
+            stdin: vec![],
             args: args(&["check", &invalid_utf8]),
             code: "E-SPEC-UTF8",
             header: format!("{invalid_utf8}:2:3: reader spec is not valid UTF-8"),
         },
         Failing {
+            stdin: vec![],
             args: args(&["read", DIMACS, OUT_OF_RANGE, "--json"]),
             code: "E-EXPECTED-VALUE",
             header: format!("{OUT_OF_RANGE}:2:3: expected an int in -3..3, found '4'"),
         },
         Failing {
+            stdin: vec![],
             args: args(&["read", &bad_spec, OUT_OF_RANGE]),
             code: "E-SPEC-SYNTAX",
             header: format!(
@@ -67,9 +84,30 @@ fn failing_commands(scratch: &Path) -> Vec<Failing> {
             ),
         },
         Failing {
+            stdin: vec![],
             args: args(&["list", JOBSHOP, OR_LIBRARY, "--param", "nope=1"]),
             code: "E-PARAM-UNKNOWN",
             header: format!("{JOBSHOP}: the spec has no parameter 'nope'"),
+        },
+        Failing {
+            stdin: b"x: array[k] of int\n".to_vec(),
+            args: args(&["check", "-"]),
+            code: "E-SPEC-SYNTAX",
+            header:
+                "<stdin>:1: expected '..' or '..<' after the lower bound of a range, found 'of'"
+                    .into(),
+        },
+        Failing {
+            stdin: std::fs::read(repository().join(OUT_OF_RANGE)).unwrap(),
+            args: args(&["read", DIMACS, "-", "--json"]),
+            code: "E-EXPECTED-VALUE",
+            header: "<stdin>:2:3: expected an int in -3..3, found '4'".into(),
+        },
+        Failing {
+            stdin: b"x: int\n# \xff\n".to_vec(),
+            args: args(&["list", "-", OR_LIBRARY, "--stdin-filepath", "named.iris"]),
+            code: "E-SPEC-UTF8",
+            header: "named.iris:2:3: reader spec is not valid UTF-8".into(),
         },
     ]
 }
@@ -79,9 +117,10 @@ fn human_output_ends_the_first_line_with_the_code() {
     let scratch = tempfile::tempdir().unwrap();
     for failing in failing_commands(scratch.path()) {
         let args: Vec<&str> = failing.args.iter().map(String::as_str).collect();
+        let human = [args.as_slice(), &["--error-format", "human"]].concat();
         for output in [
-            iris(&args),
-            iris(&[args.as_slice(), &["--error-format", "human"]].concat()),
+            iris_with_stdin(&args, &failing.stdin),
+            iris_with_stdin(&human, &failing.stdin),
         ] {
             assert_eq!(output.status.code(), Some(1), "{args:?}");
             assert!(output.stdout.is_empty(), "{args:?}");
@@ -106,7 +145,7 @@ fn json_output_is_one_schema_valid_document_on_standard_error() {
     for failing in failing_commands(scratch.path()) {
         let mut args: Vec<&str> = failing.args.iter().map(String::as_str).collect();
         args.extend(["--error-format", "json"]);
-        let output = iris(&args);
+        let output = iris_with_stdin(&args, &failing.stdin);
         assert_eq!(output.status.code(), Some(1), "{args:?}");
         assert!(output.stdout.is_empty(), "{args:?}");
         let stderr = text(&output.stderr);

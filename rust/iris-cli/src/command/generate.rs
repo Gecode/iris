@@ -2,6 +2,7 @@
 use super::{
     check::load_spec,
     diagnostics::{ErrorOutput, Failure},
+    operand::Stdin,
 };
 use crate::CheckedSpec;
 use clap::{
@@ -24,9 +25,12 @@ pub(super) struct Arguments {
     /// The language of the handles.
     #[arg(long, required = true, value_parser = ViewLanguageParser)]
     lang: Option<Language>,
-    /// Print a module of typed handles for this reader spec.
+    /// Print a module of typed handles for this reader spec; - reads standard
+    /// input.
     #[arg(required = true)]
     spec: Option<PathBuf>,
+    #[command(flatten)]
+    stdin: Stdin,
 }
 
 #[derive(Subcommand)]
@@ -36,7 +40,10 @@ enum Command {
         /// The language of the program.
         #[arg(long, value_parser = language_parser())]
         lang: Language,
+        /// The reader spec; - reads standard input.
         spec: PathBuf,
+        #[command(flatten)]
+        stdin: Stdin,
     },
 }
 
@@ -107,19 +114,29 @@ fn view_languages() -> impl Iterator<Item = Language> {
 
 pub(super) fn run(arguments: Arguments) -> u8 {
     match (arguments.command, arguments.lang, arguments.spec) {
-        (Some(Command::Builder { lang, spec }), _, _) => print_code(&spec, |checked| {
-            builder_code(&checked.parsed, &checked.analysis, lang).map_err(ViewError::Spec)
-        }),
-        (None, Some(lang), Some(spec)) => print_code(&spec, |checked| {
+        (Some(Command::Builder { lang, spec, stdin }), _, _) => {
+            print_code(&spec, &stdin, |checked| {
+                builder_code(&checked.parsed, &checked.analysis, lang).map_err(ViewError::Spec)
+            })
+        }
+        (None, Some(lang), Some(spec)) => print_code(&spec, &arguments.stdin, |checked| {
             view_code(&checked.parsed, &checked.analysis, lang)
         }),
         (None, _, _) => unreachable!("clap requires --lang and SPEC without a subcommand"),
     }
 }
 
-/// Prints what `generate` makes of the spec at `path`, once the spec is checked.
-fn print_code(path: &Path, generate: impl FnOnce(&CheckedSpec) -> Result<String, ViewError>) -> u8 {
-    let code = match generated_code(path, generate) {
+/// Prints what `generate` makes of the spec at `path`, or on standard input
+/// for `-`, once the spec is checked.
+fn print_code(
+    path: &Path,
+    stdin: &Stdin,
+    generate: impl FnOnce(&CheckedSpec) -> Result<String, ViewError>,
+) -> u8 {
+    if let Err(status) = stdin.check_operands("gen", [path]) {
+        return status;
+    }
+    let code = match generated_code(path, stdin, generate) {
         Ok(code) => code,
         Err(failure) => return ErrorOutput::default().report(failure),
     };
@@ -133,9 +150,10 @@ fn print_code(path: &Path, generate: impl FnOnce(&CheckedSpec) -> Result<String,
 }
 fn generated_code(
     path: &Path,
+    stdin: &Stdin,
     generate: impl FnOnce(&CheckedSpec) -> Result<String, ViewError>,
 ) -> Result<String, Failure> {
-    let (checked, source) = load_spec(path)?;
+    let (checked, source) = load_spec(path, stdin)?;
     generate(&checked).map_err(|error| match error {
         ViewError::Spec(error) => Failure::spec(&error, &source),
         other => Failure::other(format!("iris gen: {other}")),

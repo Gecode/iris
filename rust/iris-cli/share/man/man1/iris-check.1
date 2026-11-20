@@ -1,0 +1,32 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH iris-check 1  iris 
+.SH NAME
+iris\-check \- Check a reader spec without reading input
+.SH SYNOPSIS
+\fBiris check\fR [\fB\-\-stdin\-filepath\fR] [\fB\-\-error\-format\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fISPEC\fR> 
+.SH DESCRIPTION
+Check a reader spec without reading input
+.SH OPTIONS
+.TP
+\fB\-\-stdin\-filepath\fR \fI<PATH>\fR
+Name standard input PATH in diagnostics and output; requires the operand \-
+.TP
+\fB\-\-error\-format\fR \fI<FORMAT>\fR [default: human]
+Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+human
+.IP \(bu 2
+json
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fISPEC\fR>
+The reader spec; \- reads standard input

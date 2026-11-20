@@ -1,0 +1,44 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH iris 1  iris 
+.SH NAME
+iris \- Read inputs, check and format Iris reader specs, and run conformance cases
+.SH SYNOPSIS
+\fBiris\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+Read inputs, check and format Iris reader specs, and run conformance cases
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.SH SUBCOMMANDS
+.TP
+iris\-read(1)
+Read input and print a summary, canonical JSON, or MiniZinc data
+.TP
+iris\-list(1)
+List instances, names, and rejection summaries
+.TP
+iris\-check(1)
+Check a reader spec without reading input
+.TP
+iris\-fmt(1)
+Format reader specs in place, or preview changes
+.TP
+iris\-gen(1)
+Generate code from a reader spec
+.TP
+iris\-lsp(1)
+Serve the Iris language server over stdio
+.TP
+iris\-conformance(1)
+Run conformance cases against an implementation driver
+.TP
+iris\-completions(1)
+Print a shell completion script
+.TP
+iris\-man\-pages(1)
+Write man pages for iris and its commands to a directory

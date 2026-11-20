@@ -202,6 +202,14 @@
   `then2`.
 - The release archives include `THIRD-PARTY-NOTICES.txt`, with the licences
   of the crates compiled into `iris`.
+- `iris check`, `read`, `list`, `gen` and `gen builder` read standard input
+  for the operand `-`, which may be the reader spec or one input, at most once
+  per command. Diagnostics and output name it `<stdin>`, or the path that the
+  new `--stdin-filepath PATH` gives, as for `iris fmt`.
+- Add `iris completions SHELL`, which prints a completion script for bash,
+  zsh, fish, PowerShell or Elvish, and `iris man-pages DIR`, which writes a man
+  page for `iris` and each of its commands. The release archives include the
+  bash, zsh and fish completions and the man pages in `share/`.
 
 ## 0.1.0 - 2026-11-06
 

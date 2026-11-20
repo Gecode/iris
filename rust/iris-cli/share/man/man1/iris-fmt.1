@@ -1,0 +1,25 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH iris-fmt 1  iris 
+.SH NAME
+iris\-fmt \- Format reader specs in place, or preview changes
+.SH SYNOPSIS
+\fBiris fmt\fR [\fB\-\-check\fR] [\fB\-\-diff\fR] [\fB\-\-stdin\-filepath\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIPATHS\fR> 
+.SH DESCRIPTION
+Format reader specs in place, or preview changes
+.SH OPTIONS
+.TP
+\fB\-\-check\fR
+Leave files unchanged and exit 1 if formatting is needed
+.TP
+\fB\-\-diff\fR
+Print a unified diff instead of writing files
+.TP
+\fB\-\-stdin\-filepath\fR \fI<PATH>\fR
+Use this path for standard input\*(Aqs .editorconfig lookup
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fIPATHS\fR>
+Files or directories to format; use \- alone for standard input

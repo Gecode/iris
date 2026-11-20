@@ -1,0 +1,47 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH iris-read 1  iris 
+.SH NAME
+iris\-read \- Read input and print a summary, canonical JSON, or MiniZinc data
+.SH SYNOPSIS
+\fBiris read\fR [\fB\-\-param\fR] [\fB\-\-stdin\-filepath\fR] [\fB\-\-summary\fR] [\fB\-\-json\fR] [\fB\-\-dzn\fR] [\fB\-\-error\-format\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fISPEC\fR> <\fIINPUT\fR> 
+.SH DESCRIPTION
+Read input and print a summary, canonical JSON, or MiniZinc data
+.SH OPTIONS
+.TP
+\fB\-\-param\fR \fI<NAME=VALUE>\fR
+Supply an exact string value; repeated keys replace earlier values
+.TP
+\fB\-\-stdin\-filepath\fR \fI<PATH>\fR
+Name standard input PATH in diagnostics and output; requires the operand \-
+.TP
+\fB\-\-summary\fR
+Print names, types, scalar values, and array shapes (the default)
+.TP
+\fB\-\-json\fR
+Print canonical JSON
+.TP
+\fB\-\-dzn\fR
+Print MiniZinc data using the Specification\*(Aqs exact dzn spelling
+.TP
+\fB\-\-error\-format\fR \fI<FORMAT>\fR [default: human]
+Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+human
+.IP \(bu 2
+json
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fISPEC\fR>
+The reader spec; \- reads standard input
+.TP
+<\fIINPUT\fR>
+The input files; \- reads standard input

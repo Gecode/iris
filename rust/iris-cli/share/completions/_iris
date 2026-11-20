@@ -1,0 +1,405 @@
+#compdef iris
+
+autoload -U is-at-least
+
+_iris() {
+    typeset -A opt_args
+    typeset -a _arguments_options
+    local ret=1
+
+    if is-at-least 5.2; then
+        _arguments_options=(-s -S -C)
+    else
+        _arguments_options=(-s -C)
+    fi
+
+    local context curcontext="$curcontext" state line
+    _arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+":: :_iris_commands" \
+"*::: :->iris" \
+&& ret=0
+    case $state in
+    (iris)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:iris-command-$line[1]:"
+        case $line[1] in
+            (read)
+_arguments "${_arguments_options[@]}" : \
+'*--param=[Supply an exact string value; repeated keys replace earlier values]:NAME=VALUE:_default' \
+'--stdin-filepath=[Name standard input PATH in diagnostics and output; requires the operand -]:PATH:_files' \
+'--error-format=[Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error]:FORMAT:(human json)' \
+'--summary[Print names, types, scalar values, and array shapes (the default)]' \
+'--json[Print canonical JSON]' \
+'--dzn[Print MiniZinc data using the Specification'\''s exact dzn spelling]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':spec -- The reader spec; - reads standard input:_files' \
+'*::input -- The input files; - reads standard input:_files' \
+&& ret=0
+;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+'*--param=[Supply an exact string value; repeated keys replace earlier values]:NAME=VALUE:_default' \
+'--stdin-filepath=[Name standard input PATH in diagnostics and output; requires the operand -]:PATH:_files' \
+'--error-format=[Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error]:FORMAT:(human json)' \
+'--dzn[Render catalog data as dzn instead of the instance listing]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':spec -- The reader spec; - reads standard input:_files' \
+'*::input -- The input files; - reads standard input:_files' \
+&& ret=0
+;;
+(check)
+_arguments "${_arguments_options[@]}" : \
+'--stdin-filepath=[Name standard input PATH in diagnostics and output; requires the operand -]:PATH:_files' \
+'--error-format=[Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error]:FORMAT:(human json)' \
+'-h[Print help]' \
+'--help[Print help]' \
+':spec -- The reader spec; - reads standard input:_files' \
+&& ret=0
+;;
+(fmt)
+_arguments "${_arguments_options[@]}" : \
+'--stdin-filepath=[Use this path for standard input'\''s .editorconfig lookup]:PATH:_files' \
+'--check[Leave files unchanged and exit 1 if formatting is needed]' \
+'--diff[Print a unified diff instead of writing files]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'*::paths -- Files or directories to format; use - alone for standard input:_files' \
+&& ret=0
+;;
+(gen)
+_arguments "${_arguments_options[@]}" : \
+'--lang=[The language of the handles]:LANG:(rust python cpp java kotlin typescript)' \
+'--stdin-filepath=[Name standard input PATH in diagnostics and output; requires the operand -]:PATH:_files' \
+'-h[Print help]' \
+'--help[Print help]' \
+':spec -- Print a module of typed handles for this reader spec; - reads standard input:_files' \
+":: :_iris__subcmd__gen_commands" \
+"*::: :->gen" \
+&& ret=0
+
+    case $state in
+    (gen)
+        words=($line[2] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:iris-gen-command-$line[2]:"
+        case $line[2] in
+            (builder)
+_arguments "${_arguments_options[@]}" : \
+'--lang=[The language of the program]:LANG:(rust python cpp java kotlin typescript)' \
+'--stdin-filepath=[Name standard input PATH in diagnostics and output; requires the operand -]:PATH:_files' \
+'-h[Print help]' \
+'--help[Print help]' \
+':spec -- The reader spec; - reads standard input:_files' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_iris__subcmd__gen__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:iris-gen-help-command-$line[1]:"
+        case $line[1] in
+            (builder)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
+(lsp)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(conformance)
+_arguments "${_arguments_options[@]}" : \
+'--driver-id=[Select this driver'\''s known-failure annotations; omitted means no exemptions]:DRIVER_ID:_default' \
+'--filter=[Select cases whose paths contain this text]:FILTER:_default' \
+'*--skip=[Report cases whose paths contain this text as skipped instead of running them; repeatable]:SKIP:_default' \
+'--version=[Language version used by the cases and driver]:VERSION:_default' \
+'--timeout=[Positive timeout in seconds per case]:TIMEOUT:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+':driver -- Driver executable and optional prefix arguments, using shell quoting (no shell runs):_default' \
+'*::roots -- Case roots, relative to the current directory:_files' \
+&& ret=0
+;;
+(completions)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+':shell -- The shell that runs the script:(bash elvish fish powershell zsh)' \
+&& ret=0
+;;
+(man-pages)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+':directory -- The directory to write the pages to, created if missing:_files' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_iris__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:iris-help-command-$line[1]:"
+        case $line[1] in
+            (read)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(check)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(fmt)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(gen)
+_arguments "${_arguments_options[@]}" : \
+":: :_iris__subcmd__help__subcmd__gen_commands" \
+"*::: :->gen" \
+&& ret=0
+
+    case $state in
+    (gen)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:iris-help-gen-command-$line[1]:"
+        case $line[1] in
+            (builder)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+(lsp)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(conformance)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(completions)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(man-pages)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+}
+
+(( $+functions[_iris_commands] )) ||
+_iris_commands() {
+    local commands; commands=(
+'read:Read input and print a summary, canonical JSON, or MiniZinc data' \
+'list:List instances, names, and rejection summaries' \
+'check:Check a reader spec without reading input' \
+'fmt:Format reader specs in place, or preview changes' \
+'gen:Generate code from a reader spec' \
+'lsp:Serve the Iris language server over stdio' \
+'conformance:Run conformance cases against an implementation driver' \
+'completions:Print a shell completion script' \
+'man-pages:Write man pages for iris and its commands to a directory' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'iris commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__check_commands] )) ||
+_iris__subcmd__check_commands() {
+    local commands; commands=()
+    _describe -t commands 'iris check commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__completions_commands] )) ||
+_iris__subcmd__completions_commands() {
+    local commands; commands=()
+    _describe -t commands 'iris completions commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__conformance_commands] )) ||
+_iris__subcmd__conformance_commands() {
+    local commands; commands=()
+    _describe -t commands 'iris conformance commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__fmt_commands] )) ||
+_iris__subcmd__fmt_commands() {
+    local commands; commands=()
+    _describe -t commands 'iris fmt commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__gen_commands] )) ||
+_iris__subcmd__gen_commands() {
+    local commands; commands=(
+'builder:Print a program that builds the reader spec with the spec builder' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'iris gen commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__gen__subcmd__builder_commands] )) ||
+_iris__subcmd__gen__subcmd__builder_commands() {
+    local commands; commands=()
+    _describe -t commands 'iris gen builder commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__gen__subcmd__help_commands] )) ||
+_iris__subcmd__gen__subcmd__help_commands() {
+    local commands; commands=(
+'builder:Print a program that builds the reader spec with the spec builder' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'iris gen help commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__gen__subcmd__help__subcmd__builder_commands] )) ||
+_iris__subcmd__gen__subcmd__help__subcmd__builder_commands() {
+    local commands; commands=()
+    _describe -t commands 'iris gen help builder commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__gen__subcmd__help__subcmd__help_commands] )) ||
+_iris__subcmd__gen__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'iris gen help help commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__help_commands] )) ||
+_iris__subcmd__help_commands() {
+    local commands; commands=(
+'read:Read input and print a summary, canonical JSON, or MiniZinc data' \
+'list:List instances, names, and rejection summaries' \
+'check:Check a reader spec without reading input' \
+'fmt:Format reader specs in place, or preview changes' \
+'gen:Generate code from a reader spec' \
+'lsp:Serve the Iris language server over stdio' \
+'conformance:Run conformance cases against an implementation driver' \
+'completions:Print a shell completion script' \
+'man-pages:Write man pages for iris and its commands to a directory' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'iris help commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__help__subcmd__check_commands] )) ||
+_iris__subcmd__help__subcmd__check_commands() {
+    local commands; commands=()
+    _describe -t commands 'iris help check commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__help__subcmd__completions_commands] )) ||
+_iris__subcmd__help__subcmd__completions_commands() {
+    local commands; commands=()
+    _describe -t commands 'iris help completions commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__help__subcmd__conformance_commands] )) ||
+_iris__subcmd__help__subcmd__conformance_commands() {
+    local commands; commands=()
+    _describe -t commands 'iris help conformance commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__help__subcmd__fmt_commands] )) ||
+_iris__subcmd__help__subcmd__fmt_commands() {
+    local commands; commands=()
+    _describe -t commands 'iris help fmt commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__help__subcmd__gen_commands] )) ||
+_iris__subcmd__help__subcmd__gen_commands() {
+    local commands; commands=(
+'builder:Print a program that builds the reader spec with the spec builder' \
+    )
+    _describe -t commands 'iris help gen commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__help__subcmd__gen__subcmd__builder_commands] )) ||
+_iris__subcmd__help__subcmd__gen__subcmd__builder_commands() {
+    local commands; commands=()
+    _describe -t commands 'iris help gen builder commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__help__subcmd__help_commands] )) ||
+_iris__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'iris help help commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__help__subcmd__list_commands] )) ||
+_iris__subcmd__help__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'iris help list commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__help__subcmd__lsp_commands] )) ||
+_iris__subcmd__help__subcmd__lsp_commands() {
+    local commands; commands=()
+    _describe -t commands 'iris help lsp commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__help__subcmd__man-pages_commands] )) ||
+_iris__subcmd__help__subcmd__man-pages_commands() {
+    local commands; commands=()
+    _describe -t commands 'iris help man-pages commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__help__subcmd__read_commands] )) ||
+_iris__subcmd__help__subcmd__read_commands() {
+    local commands; commands=()
+    _describe -t commands 'iris help read commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__list_commands] )) ||
+_iris__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'iris list commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__lsp_commands] )) ||
+_iris__subcmd__lsp_commands() {
+    local commands; commands=()
+    _describe -t commands 'iris lsp commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__man-pages_commands] )) ||
+_iris__subcmd__man-pages_commands() {
+    local commands; commands=()
+    _describe -t commands 'iris man-pages commands' commands "$@"
+}
+(( $+functions[_iris__subcmd__read_commands] )) ||
+_iris__subcmd__read_commands() {
+    local commands; commands=()
+    _describe -t commands 'iris read commands' commands "$@"
+}
+
+if [ "$funcstack[1]" = "_iris" ]; then
+    _iris "$@"
+else
+    compdef _iris iris
+fi

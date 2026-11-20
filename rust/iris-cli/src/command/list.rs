@@ -1,6 +1,10 @@
-use super::diagnostics::{ErrorOutput, Failure};
+use super::{
+    diagnostics::{ErrorOutput, Failure},
+    operand::Stdin,
+    read::{parse_spec, with_input},
+};
 use clap::Args;
-use gecode_iris_core::{Data, Spec};
+use gecode_iris_core::Data;
 use std::{
     io::{self, Write},
     path::PathBuf,
@@ -8,11 +12,15 @@ use std::{
 
 #[derive(Args)]
 pub struct Arguments {
+    /// The reader spec; - reads standard input.
     spec: PathBuf,
+    /// The input files; - reads standard input.
     #[arg(required = true, num_args = 1..)]
     input: Vec<PathBuf>,
     #[command(flatten)]
     params: super::read::Parameters,
+    #[command(flatten)]
+    stdin: Stdin,
     /// Render catalog data as dzn instead of the instance listing.
     #[arg(long)]
     dzn: bool,
@@ -20,24 +28,31 @@ pub struct Arguments {
     errors: ErrorOutput,
 }
 pub fn run(arguments: Arguments) -> u8 {
+    let operands = std::iter::once(&arguments.spec).chain(&arguments.input);
+    if let Err(status) = arguments
+        .stdin
+        .check_operands("list", operands.map(PathBuf::as_path))
+    {
+        return status;
+    }
     match list(&arguments) {
         Ok(()) => 0,
         Err(failure) => arguments.errors.report(failure),
     }
 }
 fn list(arguments: &Arguments) -> Result<(), Failure> {
-    let source = std::fs::read(&arguments.spec)
-        .map_err(|e| Failure::other(format!("{}: {e}", arguments.spec.display())))?;
-    let in_spec = |failure| Failure::with_spec(failure, &source);
-    let spec = Spec::parse(&source, &arguments.spec.to_string_lossy()).map_err(in_spec)?;
+    let stdin = &arguments.stdin;
+    let (source, spec) = parse_spec(&arguments.spec, stdin)?;
     let params = arguments.params.params();
     let mut out = io::stdout().lock();
     for input in &arguments.input {
-        let catalog = spec.catalog_path(input, &params).map_err(in_spec)?;
+        let catalog = with_input(&source, input, stdin, |bytes, origin| {
+            spec.catalog(bytes, origin, &params)
+        })?;
         if arguments.dzn {
             catalog.write_dzn(&mut out)?;
         } else {
-            write_catalog(&mut out, &input.to_string_lossy(), &catalog)?;
+            write_catalog(&mut out, &stdin.name(input), &catalog)?;
         }
     }
     Ok(())

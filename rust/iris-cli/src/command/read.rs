@@ -1,19 +1,26 @@
-use super::diagnostics::{ErrorOutput, Failure};
+use super::{
+    diagnostics::{ErrorOutput, Failure},
+    operand::Stdin,
+};
 use clap::Args;
-use gecode_iris_core::{Params, Spec};
+use gecode_iris_core::{Data, Params, Spec};
 use std::{
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 #[derive(Args)]
 #[group(id = "output", multiple = false, args = ["summary", "json", "dzn"])]
 pub struct Arguments {
+    /// The reader spec; - reads standard input.
     spec: PathBuf,
+    /// The input files; - reads standard input.
     #[arg(required = true, num_args = 1..)]
     input: Vec<PathBuf>,
     #[command(flatten)]
     params: Parameters,
+    #[command(flatten)]
+    stdin: Stdin,
     /// Print names, types, scalar values, and array shapes (the default).
     #[arg(long)]
     summary: bool,
@@ -27,6 +34,13 @@ pub struct Arguments {
     errors: ErrorOutput,
 }
 pub fn run(arguments: Arguments) -> u8 {
+    let operands = std::iter::once(&arguments.spec).chain(&arguments.input);
+    if let Err(status) = arguments
+        .stdin
+        .check_operands("read", operands.map(PathBuf::as_path))
+    {
+        return status;
+    }
     match read(&arguments) {
         Ok(document) => match io::stdout().lock().write_all(&document) {
             Ok(()) => 0,
@@ -60,11 +74,28 @@ impl Parameters {
         params
     }
 }
+/// The bytes of the reader spec operand `path`, and the spec they hold.
+pub(super) fn parse_spec(path: &Path, stdin: &Stdin) -> Result<(Vec<u8>, Spec), Failure> {
+    let source = stdin.read(path)?;
+    let spec = Spec::parse(&source, &stdin.name(path))
+        .map_err(|failure| Failure::with_spec(failure, &source))?;
+    Ok((source, spec))
+}
+/// Applies `operation` to the bytes and name of the input operand `path`, and
+/// shows its failure with the excerpt of the reader spec that `spec_source`
+/// holds.
+pub(super) fn with_input(
+    spec_source: &[u8],
+    path: &Path,
+    stdin: &Stdin,
+    operation: impl FnOnce(&[u8], &str) -> Result<Data, gecode_iris_core::Failure>,
+) -> Result<Data, Failure> {
+    let bytes = stdin.read(path)?;
+    operation(&bytes, &stdin.name(path)).map_err(|failure| Failure::with_spec(failure, spec_source))
+}
 fn read(arguments: &Arguments) -> Result<Vec<u8>, Failure> {
-    let source = std::fs::read(&arguments.spec)
-        .map_err(|e| Failure::other(format!("{}: {e}", arguments.spec.display())))?;
-    let in_spec = |failure| Failure::with_spec(failure, &source);
-    let spec = Spec::parse(&source, &arguments.spec.to_string_lossy()).map_err(in_spec)?;
+    let stdin = &arguments.stdin;
+    let (source, spec) = parse_spec(&arguments.spec, stdin)?;
     let params = arguments.params.params();
     let format = if arguments.json || arguments.dzn {
         None
@@ -73,7 +104,9 @@ fn read(arguments: &Arguments) -> Result<Vec<u8>, Failure> {
     };
     let mut document = vec![];
     for input in &arguments.input {
-        let data = spec.read_path(input, &params).map_err(in_spec)?;
+        let data = with_input(&source, input, stdin, |bytes, origin| {
+            spec.read(bytes, origin, &params)
+        })?;
         if arguments.dzn {
             data.write_dzn(&mut document)?;
         } else if arguments.json {
@@ -81,7 +114,7 @@ fn read(arguments: &Arguments) -> Result<Vec<u8>, Failure> {
         } else {
             gecode_iris_core::summary::write_summary(
                 &mut document,
-                &input.to_string_lossy(),
+                &stdin.name(input),
                 format.as_deref(),
                 &data,
             )?;

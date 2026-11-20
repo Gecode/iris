@@ -15,11 +15,13 @@ From `rust/`:
 cargo run --locked -p gecode-iris-cli -- --version
 cargo run --locked -p gecode-iris-cli -- lsp
 cargo run --locked -p gecode-iris-cli -- check path/to/spec.iris
+cargo run --locked -p gecode-iris-cli -- check - < path/to/spec.iris
 cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris path/to/input.txt
 cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris path/to/input.txt --summary
 cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris path/to/input.txt --json --param instance=2
 cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris path/to/input.txt --dzn
 cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris path/to/input.txt --error-format json
+cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris - < path/to/input.txt
 cargo run --locked -p gecode-iris-cli -- list path/to/spec.iris path/to/input.txt
 cargo run --locked -p gecode-iris-cli -- list path/to/spec.iris path/to/input.txt --dzn
 cargo run --locked -p gecode-iris-cli -- fmt path/to/spec.iris
@@ -28,7 +30,11 @@ cargo run --locked -p gecode-iris-cli -- gen builder --lang rust path/to/spec.ir
 cargo run --locked -p gecode-iris-cli -- gen --lang rust path/to/spec.iris
 cargo run --locked -p iris-driver -- parse path/to/spec.iris --version 0.1
 cargo run --locked -p gecode-iris-cli -- conformance target/debug/iris-driver ../conformance/cases/0.1/smoke
+cargo run --locked -p gecode-iris-cli -- completions bash
+cargo run --locked -p gecode-iris-cli -- man-pages path/to/man1
 cargo test --locked -p gecode-iris-cli
+cargo test --locked -p gecode-iris-cli --test stdin
+cargo test --locked -p gecode-iris-cli --test share
 cargo test --locked -p gecode-iris-cli --test complete
 cargo test --locked -p gecode-iris-cli --test gen
 cargo test --locked -p gecode-iris-cli --test diagnostics
@@ -70,6 +76,37 @@ help and usage errors are text.
 `tests/diagnostics.rs` checks the codes in the text and validates the JSON
 against the schema.
 
+## Standard input
+
+`iris check`, `read`, `list`, `gen` and `gen builder` read standard input for
+the operand `-`, in place of a file, as `iris fmt -` does. It may stand for
+the reader spec or for one input: `iris read - input.txt < spec.iris` and
+`iris read spec.iris a.txt - < b.txt` both work. Standard input can be read
+only once, so a second `-`, as in `iris read - -` or `iris read spec.iris - -`,
+is a usage error that exits 2 with the message `iris read: standard input can
+be read only once, so at most one operand may be -`, before anything is read.
+To name a file called `-`, write a path such as `./-`.
+
+Diagnostics and output name standard input `<stdin>`, the name `iris fmt`
+uses: in the location of an error and in its excerpt header, in the `origin`
+of `input_location` or `spec_location` in a `--error-format json` document (a
+string, as the schema requires), in the line of `iris check`, and in the file
+headers of a summary and a listing. `--stdin-filepath PATH` gives standard
+input that name instead, so a buffer piped from an editor is reported under its
+own path. The path is only a name: it need not exist, and it is never read.
+`iris gen` takes its name for the generated module, namespace or class from
+it too, so `iris gen --lang java - --stdin-filepath jobshop.iris` prints
+`class Jobshop`, where `<stdin>` gives `class Stdin`. The option requires the
+operand `-`; without one it is a usage error that exits 2. A failure to read
+standard input exits 1 and names it like a file.
+
+`iris lsp` speaks LSP on standard input, so it takes no file. `iris
+conformance` takes a driver command and directories of cases, which standard
+input cannot stand for. `iris completions` and `iris man-pages` read nothing.
+
+`tests/stdin.rs` checks the commands and the usage errors, and
+`tests/diagnostics.rs` validates errors from standard input against the schema.
+
 The command runs in the library: `gecode_iris_cli::run(args)` takes the process
 arguments, program name first, and returns the exit status as a `u8`. It
 writes to the process's standard output and error, flushes standard output
@@ -82,7 +119,7 @@ README](../../python/README.md#the-iris-command)).
 ## Reading input
 
 `iris read SPEC FILE... [--summary|--json|--dzn] [--param NAME=VALUE]...
-[--error-format human|json]`
+[--stdin-filepath PATH] [--error-format human|json]`
 defaults to `--summary`. Each file has a header with its path and optional
 format name. Entries follow in definition order: name, value type, scalar
 value or array shape. As in `gecode-instance -summary`, arrays show the outer
@@ -103,7 +140,8 @@ exit 1 with an input location, message and code, bounded excerpt, caret,
 and active reader-spec line. No partial read data is printed. File/serialization failures
 exit 1; usage errors exit 2.
 
-`iris list SPEC FILE... [--param NAME=VALUE] [--error-format human|json]`
+`iris list SPEC FILE... [--param NAME=VALUE] [--stdin-filepath PATH]
+[--error-format human|json]`
 matches Gecode's `-list`: print each file's instance count, then numbered names
 when all are usable, with first rejection summaries in `(failed: MESSAGE)`. Without usable names, only failed
 instances get individual lines. Catalog traverses every instance even when the
@@ -134,6 +172,39 @@ Exit 0 means no FAIL or XPASS, exit 1 means at least one, and exit 2 means a
 usage, configuration, loading, or zero-selection error. See the
 [runner contract](../../conformance/README.md#running-cases) for exemptions and
 driver protocol details.
+
+## Shell completions and man pages
+
+`iris completions SHELL` prints a completion script for `bash`, `zsh`,
+`fish`, `powershell` or `elvish`, generated from the command line by
+`clap_complete`. `iris man-pages DIR` writes a man page for `iris` and one for
+each command, such as `iris-read.1` and `iris-gen-builder.1`, generated by
+`clap_mangen`; it creates `DIR` if needed and replaces pages of the same names.
+A page names no version, so the pages stay the same from one release to the
+next; `iris --version` names it. To install them from an installed `iris`:
+
+```sh
+iris completions bash > ~/.local/share/bash-completion/completions/iris
+iris completions zsh > ~/.zfunc/_iris        # a directory on fpath
+iris completions fish > ~/.config/fish/completions/iris.fish
+iris man-pages ~/.local/share/man/man1
+```
+
+The release archives carry the same files in `share/`:
+`share/completions/iris.bash`, `share/completions/_iris` for zsh and
+`share/completions/iris.fish`, and `share/man/man1/*.1`. Copy them to the
+places above, or under an installation prefix such as `/usr/local/share`.
+The files are checked in at [share/](share/), because cargo-dist's `include`
+in [dist-workspace.toml](../../dist-workspace.toml) copies files that exist
+before the build and runs no command of ours. A generator in a build script or
+a release step would have to build and run `iris` for each target; checked-in
+files keep the release build unchanged. `tests/share.rs` fails when they differ
+from what the two commands print. After a change to the command line, write
+them from `rust/`:
+
+```sh
+IRIS_BLESS=1 cargo test --locked -p gecode-iris-cli --test share
+```
 
 ## Language server
 

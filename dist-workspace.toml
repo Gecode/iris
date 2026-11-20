@@ -18,8 +18,10 @@ windows-archive = ".zip"
 checksum = "sha256"
 tag-namespace = "rust-v"
 pr-run-mode = "skip"
-# Written by scripts/third-party-notices.py; see RELEASING.md.
-include = ["rust/THIRD-PARTY-NOTICES.txt"]
+# The notices are written by scripts/third-party-notices.py; see RELEASING.md.
+# share/ holds the shell completions and man pages that `iris completions` and
+# `iris man-pages` print; rust/iris-cli/tests/share.rs keeps them current.
+include = ["rust/THIRD-PARTY-NOTICES.txt", "rust/iris-cli/share"]
 # Checks that every archive holds the notices before the release is created.
 global-artifacts-jobs = ["./rust-release-notices"]
 

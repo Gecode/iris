@@ -1,0 +1,34 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH iris-conformance 1  iris 
+.SH NAME
+iris\-conformance \- Run conformance cases against an implementation driver
+.SH SYNOPSIS
+\fBiris conformance\fR [\fB\-\-driver\-id\fR] [\fB\-\-filter\fR] [\fB\-\-skip\fR] [\fB\-\-version\fR] [\fB\-\-timeout\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIDRIVER\fR> [\fIROOTS\fR] 
+.SH DESCRIPTION
+Run conformance cases against an implementation driver
+.SH OPTIONS
+.TP
+\fB\-\-driver\-id\fR \fI<DRIVER_ID>\fR
+Select this driver\*(Aqs known\-failure annotations; omitted means no exemptions
+.TP
+\fB\-\-filter\fR \fI<FILTER>\fR
+Select cases whose paths contain this text
+.TP
+\fB\-\-skip\fR \fI<SKIP>\fR
+Report cases whose paths contain this text as skipped instead of running them; repeatable
+.TP
+\fB\-\-version\fR \fI<VERSION>\fR [default: 0.1]
+Language version used by the cases and driver
+.TP
+\fB\-\-timeout\fR \fI<TIMEOUT>\fR [default: 30]
+Positive timeout in seconds per case
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fIDRIVER\fR>
+Driver executable and optional prefix arguments, using shell quoting (no shell runs)
+.TP
+[\fIROOTS\fR] [default: conformance/cases/0.1]
+Case roots, relative to the current directory
