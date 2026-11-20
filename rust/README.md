@@ -329,7 +329,9 @@ Asset names are stable across versions; the release tag selects the version:
 | Windows x86_64 | `x86_64-pc-windows-msvc` | `rust-x86_64-pc-windows-msvc.zip` |
 
 Tar archives contain `rust-TARGET/iris`; the Windows zip contains `iris.exe`
-at its root. Archives also include `LICENSE` and `README.md`. Download clients,
+at its root. Archives also include `LICENSE`, `README.md`, `CHANGELOG.md`, and
+`THIRD-PARTY-NOTICES.txt` with the licences of the crates compiled into `iris`
+([RELEASING.md](../RELEASING.md#third-party-notices)). Download clients,
 including the JetBrains plugin, must select the server host's target in remote
 development, verify the archive before extraction, and check `iris --version`
 before starting `iris lsp`.

@@ -170,6 +170,37 @@ a Python or TypeScript tag it also requires the `rust-vVERSION` tag, and fails
 when the Rust sources the package builds in changed since it. The release
 workflows run it. [RELEASING.md](../RELEASING.md) describes the procedure.
 
+## Write the third-party notices
+
+From any directory:
+
+```bash
+python3 -I scripts/third-party-notices.py write
+python3 -I scripts/third-party-notices.py check
+python3 -I scripts/third-party-notices.py check-artifact COMPONENT FILE...
+```
+
+`write` runs cargo-about 0.9.3 with [about.toml](about.toml) on the
+dependency graph compiled into each component's release artifacts, and writes
+the licence texts of the third-party crates to `rust/`, `python/` and
+`typescript/THIRD-PARTY-NOTICES.txt`. It takes the CLI targets from
+`dist-workspace.toml` and the wheel targets from the Python workflow, leaves
+out dev- and build-dependencies, and reads licence files from the fetched
+crate sources only, so the output does not depend on a network service.
+Both fail when a licence text keeps a template hole such as `<year>` or
+`<copyright holders>`, which means cargo-about fell back to the generic text
+and lost the crate's copyright line; a `clarify` entry in `about.toml` then
+names the crate's own licence file by its checksum.
+`check` writes nothing and exits non-zero when a committed file differs from
+what `write` would write; the repository workflow runs it. `check-artifact`
+exits non-zero unless each zip or tar archive holds the component's notices
+file and `LICENSE`, byte for byte identical to the committed ones;
+`.gitattributes` keeps those files LF on every checkout, so Windows builds
+pack the same bytes. It needs Python 3.11 or
+newer; `write` and `check` also need Cargo and `cargo install cargo-about
+--locked --version 0.9.3 --features cli`. [RELEASING.md](../RELEASING.md#third-party-notices)
+says when to run it.
+
 ## Build the C++ release archive
 
 From any directory:

@@ -1,0 +1,48 @@
+# cargo-about configuration for scripts/third-party-notices.py.
+
+# The licences that crates compiled into a release artifact may use, in order
+# of preference where a crate offers a choice. A crate under any other licence
+# fails the script; add a licence here only after checking that the artifacts
+# may carry it.
+accepted = ["MIT", "Apache-2.0", "Unicode-3.0"]
+
+# Only normal dependencies are compiled into an artifact. Proc macros such as
+# serde_derive are normal dependencies and stay in, since the code they
+# generate is compiled in; build scripts and their dependencies run only on
+# the build machine.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# Crates whose licence file cargo-about does not recognize, which would
+# otherwise get the generic SPDX text and lose their copyright line. Each
+# clarification names the crate's own file by its SHA-256 checksum, so a new
+# version with a changed file fails the script until the file has been checked
+# again. A clarification covers every version of the crate; it needs only the
+# file of the licence that `accepted` chooses.
+
+# Every line of license-mit is indented, so the scanner does not match it.
+[windows-link.clarify]
+license = "MIT OR Apache-2.0"
+[[windows-link.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-sys.clarify]
+license = "MIT OR Apache-2.0"
+[[windows-sys.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+# LICENSE-APACHE lacks the licence's appendix, so the scanner's confidence
+# falls below its threshold.
+[ryu.clarify]
+license = "Apache-2.0 OR BSL-1.0"
+[[ryu.clarify.files]]
+path = "LICENSE-APACHE"
+license = "Apache-2.0"
+checksum = "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+
+# ec4rs ships no licence file, so the generic Apache-2.0 text is the only one
+# available.

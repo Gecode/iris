@@ -18,6 +18,10 @@ windows-archive = ".zip"
 checksum = "sha256"
 tag-namespace = "rust-v"
 pr-run-mode = "skip"
+# Written by scripts/third-party-notices.py; see RELEASING.md.
+include = ["rust/THIRD-PARTY-NOTICES.txt"]
+# Checks that every archive holds the notices before the release is created.
+global-artifacts-jobs = ["./rust-release-notices"]
 
 [dist.github-custom-runners]
 # cargo-dist 0.32.0 defaults to macos-14, retired on 2026-11-02.

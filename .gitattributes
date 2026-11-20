@@ -1,0 +1,9 @@
+# Release artifacts carry these files, and `scripts/third-party-notices.py
+# check-artifact` compares them byte for byte with the checkout. Keep LF on
+# every platform, so that a Windows build packs the same bytes. See
+# RELEASING.md.
+/LICENSE text eol=lf
+/typescript/LICENSE text eol=lf
+/rust/THIRD-PARTY-NOTICES.txt text eol=lf
+/python/THIRD-PARTY-NOTICES.txt text eol=lf
+/typescript/THIRD-PARTY-NOTICES.txt text eol=lf

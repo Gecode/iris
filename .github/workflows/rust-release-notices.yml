@@ -1,0 +1,38 @@
+name: Rust release notices
+
+# Called by rust-v-release.yml, which cargo-dist generates from the
+# global-artifacts-jobs setting in dist-workspace.toml. Checks that every
+# archive the plan names holds THIRD-PARTY-NOTICES.txt and LICENSE before the
+# release is created. See RELEASING.md.
+on:
+  workflow_call:
+    inputs:
+      plan:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check notices in the archives
+    # The script needs Python 3.11 or later.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the archives
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: artifacts-build-local-*
+          path: target/distrib/
+          merge-multiple: true
+      - name: Check every archive
+        env:
+          PLAN: ${{ inputs.plan }}
+        run: |
+          jq -r '.artifacts[] | select(.kind == "executable-zip") | "target/distrib/" + .name' <<< "$PLAN" > "$RUNNER_TEMP/archives"
+          test -s "$RUNNER_TEMP/archives"
+          xargs python3 -I scripts/third-party-notices.py check-artifact rust < "$RUNNER_TEMP/archives"

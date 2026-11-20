@@ -19,6 +19,8 @@
   per array level, so an array of 1,000 dimensions crashed a thread with a
   64 KiB stack. The values and their types are unchanged. With numpy, an array
   deeper than numpy allows still raises numpy's `ValueError`.
+- The wheels and the source distribution include `THIRD-PARTY-NOTICES.txt`,
+  with the licences of the Rust crates compiled into the extension.
 
 ## 0.1.0 - 2026-11-08
 

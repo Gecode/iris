@@ -12,6 +12,7 @@ on:
       - 'conformance/**'
       - 'formats/**'
       - '.github/workflows/typescript.yml'
+      - 'scripts/third-party-notices.py'
   pull_request:
     paths:
       - 'typescript/**'
@@ -19,6 +20,7 @@ on:
       - 'conformance/**'
       - 'formats/**'
       - '.github/workflows/typescript.yml'
+      - 'scripts/third-party-notices.py'
 
 permissions:
   contents: read
@@ -117,6 +119,9 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/package"
           npm pack --pack-destination "$RUNNER_TEMP/package"
+      - name: Check notices in the package
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '26'
+        run: python3 -I ../scripts/third-party-notices.py check-artifact typescript "$RUNNER_TEMP"/package/*.tgz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.os == 'ubuntu-latest' && matrix.node == '26'
         with:

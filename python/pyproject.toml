@@ -7,6 +7,8 @@ name = "gecode-iris"
 description = "Read text instance files with the Iris language"
 readme = "README.md"
 license = "MIT"
+# THIRD-PARTY-NOTICES.txt is written by scripts/third-party-notices.py.
+license-files = ["LICENSE", "THIRD-PARTY-NOTICES.txt"]
 # Keep equal to pyo3's abi3-py3XX feature in Cargo.toml; tests/test_package.py checks.
 requires-python = ">=3.10"
 dynamic = ["version"]

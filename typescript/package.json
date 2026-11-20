@@ -14,7 +14,8 @@
     "wasm/iris_js.js",
     "wasm/iris_js_bg.wasm",
     "wasm/iris_js_inline.js",
-    "README.md"
+    "README.md",
+    "THIRD-PARTY-NOTICES.txt"
   ],
   "type": "module",
   "exports": {

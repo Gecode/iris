@@ -200,6 +200,8 @@
   TypeScript spec builder returns, laid out as oxfmt writes it. It imports
   only the `Handle` type, and an entry named `then` gets the identifier
   `then2`.
+- The release archives include `THIRD-PARTY-NOTICES.txt`, with the licences
+  of the crates compiled into `iris`.
 
 ## 0.1.0 - 2026-11-06
 

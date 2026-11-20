@@ -15,6 +15,8 @@
   and throws for one that MiniZinc cannot quote. This follows a fix in the
   Rust renderer for data a host builds; a read gives only Iris names, so read
   data is unchanged.
+- The package includes `THIRD-PARTY-NOTICES.txt`, with the licences of the
+  Rust crates compiled into the WebAssembly module.
 
 ## 0.1.0 - 2026-11-08
 

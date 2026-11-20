@@ -62,6 +62,50 @@ it, or to `null` while that version is not decided. For a `rust-v` or
 Use the existing component checks and successful CI as release evidence.
 Build and publication commands belong in the component guides below.
 
+## Third-party notices
+
+The CLI archives, the wheels and the npm package compile in third-party Rust
+crates, so each carries the project's `LICENSE` and a `THIRD-PARTY-NOTICES.txt`
+with the licence texts of those crates. The files are checked in:
+[rust/THIRD-PARTY-NOTICES.txt](rust/THIRD-PARTY-NOTICES.txt) for the CLI
+archives, [python/THIRD-PARTY-NOTICES.txt](python/THIRD-PARTY-NOTICES.txt) for
+the wheels and the source distribution, and
+[typescript/THIRD-PARTY-NOTICES.txt](typescript/THIRD-PARTY-NOTICES.txt) for
+the WebAssembly module in the npm package. Each covers the normal dependencies
+of `gecode-iris-cli`, the Python crate, or `iris-js`, for the targets that
+component releases. Regenerate them after any change to the dependencies or a
+Cargo lockfile, with cargo-about from the repository root:
+
+```sh
+cargo install cargo-about --locked --version 0.9.3 --features cli
+python3 -I scripts/third-party-notices.py write
+python3 -I scripts/third-party-notices.py check
+```
+
+[scripts/about.toml](scripts/about.toml) lists the licences the crates may
+use; a crate under any other licence makes `write` fail until the licence has
+been checked and added. Where cargo-about does not recognize a crate's licence
+file and would print the generic text without the crate's copyright line,
+`about.toml` clarifies which file to use; `write` and `check` fail on a text
+that still has a template hole such as `<year>`. The repository workflow runs
+`check`, which fails when a file is out of date.
+
+`check-artifact COMPONENT FILE...` checks that each built archive, wheel,
+source distribution or tarball holds both files, byte for byte identical to
+the checked-in ones. [.gitattributes](.gitattributes) checks out `LICENSE` and
+the notices files with LF line endings everywhere, so the Windows wheel and
+CLI archive pack the same bytes as the other platforms. The Rust release workflow runs it on every archive before it creates the
+release, through
+[rust-release-notices.yml](.github/workflows/rust-release-notices.yml), and
+the Python and TypeScript workflows run it on every file their release
+workflows publish:
+
+```sh
+python3 -I scripts/third-party-notices.py check-artifact rust target/distrib/rust-aarch64-apple-darwin.tar.gz
+python3 -I scripts/third-party-notices.py check-artifact python python/target/wheels/*.whl
+python3 -I scripts/third-party-notices.py check-artifact typescript gecode-iris-*.tgz
+```
+
 ## Rust
 
 Follow [rust/README.md](rust/README.md) for development checks, API stability,
