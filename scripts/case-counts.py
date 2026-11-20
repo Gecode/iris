@@ -1,9 +1,9 @@
 """Check the conformance case counts that documents state.
 
 Counts the cases in conformance/cases/0.1 and formats/ by the discovery rule
-of conformance/README.md, and the cases of each porting batch from the
-mapping table of conformance/PORTING.md. Compares them with each count
-claim below.
+of conformance/README.md, the cases of each porting batch from the mapping
+table of conformance/PORTING.md, and the rule rows of conformance/COVERAGE.md.
+Compares them with each count claim below.
 Prints one line per wrong or missing claim and exits 1 if there is one.
 
 Usage: python3 -I scripts/case-counts.py [--print]
@@ -49,6 +49,7 @@ class Case:
     operation: str
     output: str
     known_failures: int
+    error: bool
 
 
 @dataclass(frozen=True)
@@ -94,6 +95,7 @@ def read_case(directory: Path) -> Case:
         operation,
         metadata.get("output", "dzn" if operation == "dzn" else "json"),
         len(metadata.get("known_failure", [])),
+        (directory / "error.json").exists(),
     )
 
 
@@ -102,7 +104,7 @@ def by_operation(cases: list[Case]) -> tuple[int, ...]:
     return (len(cases), *(counts[operation] for operation in OPERATIONS))
 
 
-def ported_batches() -> tuple[int, ...]:
+def ported_batches() -> list[list[Case]]:
     """The cases that each porting batch of conformance/PORTING.md maps.
 
     A batch is a heading `## Batch N review: lines A–B`. A mapping table row
@@ -116,7 +118,7 @@ def ported_batches() -> tuple[int, ...]:
             r"^## Batch \d+ review: lines (\d+)–(\d+)", text, re.MULTILINE
         )
     ]
-    counts = [0] * len(ranges)
+    batches: list[list[Case]] = [[] for _ in ranges]
     for row in re.findall(
         r"^\|[^|\n]*\| (\d+)[^|\n]*\|([^|\n]*)\|", text, re.MULTILINE
     ):
@@ -132,8 +134,42 @@ def ported_batches() -> tuple[int, ...]:
         if batch is None:
             continue
         for name in re.findall(r"`([^`]+)`", directories):
-            counts[batch] += sum((CONFORMANCE / path).is_dir() for path in expand(name))
-    return tuple(counts)
+            batches[batch].extend(
+                read_case(CONFORMANCE / path)
+                for path in expand(name)
+                if (CONFORMANCE / path).is_dir()
+            )
+    return batches
+
+
+def outcomes(cases: list[Case]) -> Counter[tuple[str, str]]:
+    """The cases by outcome (`ok` or `error`) and operation."""
+    return Counter(("error" if case.error else "ok", case.operation) for case in cases)
+
+
+def coverage_rows() -> tuple[Counter[str], set[str]]:
+    """The rule rows of conformance/COVERAGE.md by their last column, and the
+    pinned case directories that those rows link."""
+    text = (ROOT / "conformance" / "COVERAGE.md").read_text("utf-8")
+    kinds: Counter[str] = Counter()
+    linked: set[str] = set()
+    for row, kind in re.findall(r"^(\|.*\| (Existing|New) \|)$", text, re.MULTILINE):
+        kinds[kind] += 1
+        linked.update(re.findall(r"\(cases/0\.1/pinned/([^/)]+)/?\)", row))
+    return kinds, linked
+
+
+def count(cases: list[Case], key: tuple[str, ...]) -> int:
+    """The cases whose (outcome, operation) starts with `key`."""
+    return sum(
+        number
+        for outcome, number in outcomes(cases).items()
+        if outcome[: len(key)] == key
+    )
+
+
+def areas(cases: list[Case]) -> Counter[str]:
+    return Counter(case.path.relative_to(CONFORMANCE).parts[0] for case in cases)
 
 
 def expand(name: str) -> list[str]:
@@ -155,6 +191,9 @@ def claims() -> list[Claim]:
     annotations = sum(case.known_failures for case in every_case)
     dzn_output = sum(case.output == "dzn" for case in every_case)
     batches = ported_batches()
+    sizes = tuple(len(batch) for batch in batches)
+    kinds, linked = coverage_rows()
+    pinned = [case for case in conformance if case.path.parent.name == "pinned"]
     number = r"([0-9][0-9,]*)"
     word = r"(\w+)"
     # Claims may wrap, so a space in a pattern matches any run of whitespace.
@@ -162,6 +201,59 @@ def claims() -> list[Claim]:
         rf"{number} cases \({number} parse, {number} read, "
         rf"{number} catalog, {number} dzn\)"
     )
+    # The breakdown of each porting batch: the pattern after "contains N
+    # cases: ", and for each of its groups the (outcome, operation) prefix
+    # of the cases it counts.
+    breakdowns = [
+        (
+            (
+                rf"{number} successful reads and {number} errors "
+                rf"\({number} parse, {number} read\)"
+            ),
+            [("ok", "read"), ("error",), ("error", "parse"), ("error", "read")],
+        ),
+        (
+            (
+                rf"{number} successful reads, {word} successful catalogs, "
+                rf"and {number} errors \({number} parse, {number} read\)"
+            ),
+            [
+                ("ok", "read"),
+                ("ok", "catalog"),
+                ("error",),
+                ("error", "parse"),
+                ("error", "read"),
+            ],
+        ),
+        (
+            (
+                rf"{number} successful reads, {word} successful dzn "
+                rf"operations, and {number} errors \({number} parse, {number} read\)"
+            ),
+            [
+                ("ok", "read"),
+                ("ok", "dzn"),
+                ("error",),
+                ("error", "parse"),
+                ("error", "read"),
+            ],
+        ),
+        (
+            (
+                rf"{number} successful reads, {word} successful catalogs, "
+                rf"{word} successful parses, and {number} errors "
+                rf"\({number} parse, {number} read\)"
+            ),
+            [
+                ("ok", "read"),
+                ("ok", "catalog"),
+                ("ok", "parse"),
+                ("error",),
+                ("error", "parse"),
+                ("error", "read"),
+            ],
+        ),
+    ]
     return [
         Claim("rust/README.md", full_count, totals),
         Claim("rust/iris-cli/README.md", full_count, totals),
@@ -187,13 +279,38 @@ def claims() -> list[Claim]:
                 rf"## Batch {index} review:[^#]*?contains {number} cases",
                 (count,),
             )
-            for index, count in enumerate(batches, start=1)
+            for index, count in enumerate(sizes, start=1)
+        ),
+        *(
+            Claim(
+                "conformance/PORTING.md",
+                rf"## Batch {index} review:[^#]*?contains {number} cases: {pattern}",
+                (len(batch), *(count(batch, key) for key in keys)),
+            )
+            for index, (batch, (pattern, keys)) in enumerate(
+                zip(batches, breakdowns, strict=True), start=1
+            )
+        ),
+        Claim(
+            "conformance/PORTING.md",
+            rf"## Batch 4 review:[^#]*?By chapter area, {number} are in "
+            rf"`expressions`, {number} in `params-instances`, {word} in "
+            rf"`reader-specs`, and {word} in `work-budgets`",
+            tuple(
+                areas(batches[3])[area]
+                for area in (
+                    "expressions",
+                    "params-instances",
+                    "reader-specs",
+                    "work-budgets",
+                )
+            ),
         ),
         Claim(
             "conformance/PORTING.md",
             rf"contribute {number}, {number}, {number}, and {number} cases, "
             rf"respectively: {number} ported cases, plus {number} smoke cases",
-            (*batches, sum(batches), by_area["smoke"]),
+            (*sizes, sum(sizes), by_area["smoke"]),
         ),
         Claim(
             "conformance/README.md",
@@ -204,6 +321,18 @@ def claims() -> list[Claim]:
             "conformance/COVERAGE.md",
             rf"contains {number} case directories",
             (by_area["pinned"],),
+        ),
+        Claim(
+            "conformance/COVERAGE.md",
+            rf"There are {number} rule rows: {number} covered by existing "
+            rf"cases and {number} by new runnable cases",
+            (kinds["Existing"] + kinds["New"], kinds["Existing"], kinds["New"]),
+        ),
+        Claim(
+            "conformance/COVERAGE.md",
+            rf"including {word} additional NUL diagnostic cases beyond the "
+            rf"individual appendix D rows",
+            (sum(case.path.name not in linked for case in pinned),),
         ),
         Claim(
             "conformance/COVERAGE.md",

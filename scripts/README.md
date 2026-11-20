@@ -20,9 +20,14 @@ relative links in tracked `.md` files, and the case counts that documents state.
 compares them with each count claim it lists, and prints each wrong one.
 It counts the cases of each porting batch in
 [conformance/PORTING.md](../conformance/PORTING.md) from that document's
-mapping table;
+mapping table, by outcome, operation and area, and the rule rows of
+[conformance/COVERAGE.md](../conformance/COVERAGE.md) by their last column;
 `python3 -I scripts/case-counts.py --print` prints the counts. A new count in a
-document needs a claim in that list.
+document needs a claim in that list. In the dated review records of
+PORTING.md and COVERAGE.md, a count of cases that still exist is checked;
+a count that only described the tree at review time, such as the smoke
+cases a validation run included, is written without a number. Quoted
+`Summary:` lines of test runs stay as recorded.
 The path check fails on any tracked `.md` or `.mdx` file that names an absolute
 path in the agents' scratch directory `iris-zdev` under `/tmp`, or in a user's
 home directory under `/Users` or `/home`, so that every command

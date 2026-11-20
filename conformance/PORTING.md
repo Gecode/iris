@@ -43,7 +43,7 @@ Specification examples are extracted separately under the
 | `Read::Layouts`: nine loop inputs, offset read, trailing failure | 159–179 | `types/layouts-{1..11}` | — |
 | `Read::Lists` | 181–190 | `types/lists-1` | — |
 | `Read::Patterns` | 192–207 | `structure/patterns-{1..2}` | — |
-| `Read::Params`: three reads and trailing missing-parameter failure | 209–228 | `params-instances/params-{1..4}` | Assignment-list parsing is accounted for separately below; all read outcomes are retained. |
+| `Read::Params`: reads and a trailing missing-parameter failure | 209–228 | `params-instances/params-{1..4}` | Assignment-list parsing is accounted for separately below; all read outcomes are retained. |
 | `Read::Params`: `p.set("which=b")` assignment-list syntax | 214 | — | Host convenience parser; the protocol supplies the equivalent pair map for `params-1`, not an assignment-list string. |
 | `Read::Params`: `r.set("which=a,,k=1,")` ignores empty assignments | 223 | — | Host convenience parser; the equivalent pair map retains the read in `params-3`, but cannot exercise empty comma-separated assignments. |
 | `Read::Params`: malformed assignment `which=a,k` | 225 | — | Host `Params::set` assignment-list failure, before parsing or reading; the protocol accepts only a string-to-string map. |
@@ -65,7 +65,7 @@ Specification examples are extracted separately under the
 | `Read::Robustness`: malformed pattern and missing repeat field | 433–434 | `structure/robustness-{17..18}` | — |
 | `Read::Robustness`: large dimensions with insufficient input | 436–437 | `types/robustness-{19..20}` | — |
 | `Read::Robustness`: excessive and small empty arrays | 438–440 | `work-budgets/robustness-{21..22}`, `types/robustness-23` | — |
-| `Read::Instances`: selection, single-instance reads, three catalogs, and read errors | 444–475, 482 | `params-instances/instances-{1..11}`, `params-instances/instances-14` | — |
+| `Read::Instances`: selection, single-instance reads, catalogs, and read errors | 444–475, 482 | `params-instances/instances-{1..11}`, `params-instances/instances-14` | — |
 | `Read::Instances`: misplaced instance blocks | 476–481 | `reader-specs/instances-{12..13}` | — |
 | `Read::Arithmetic` | 486–504 | `expressions/arithmetic-{1..5}`, `types/arithmetic-6` | — |
 | `Read::Progress`: indefinite repeat progress | 508–510 | `structure/progress-{1..3}` | — |
@@ -79,29 +79,29 @@ Specification examples are extracted separately under the
 | `Spec::Strings` | 584–596 | `reader-specs/strings-{1..4}` | — |
 | `Spec::Settings`: five loop bodies and multiline placement error | 598–610 | `reader-specs/settings-{1..6}` | — |
 | `Spec::Settings`: literal tokens inside a repeat | 611–612 | `structure/settings-7` | — |
-| `Driver::InstanceOptions`: three successful reads | 627–657 | `params-instances/instance-options-{1..2}`, `types/instance-options-3` | All resulting data are retained; option parsing and filesystem assertions are accounted for separately below. |
+| `Driver::InstanceOptions`: successful reads | 627–657 | `params-instances/instance-options-{1..2}`, `types/instance-options-3` | All resulting data are retained; option parsing and filesystem assertions are accounted for separately below. |
 | `Driver::InstanceOptions`: repeated `-param` options | 636–640 | — | Host command-line parsing; `instance-options-1` supplies the equivalent string map, without an argv operation. |
 | `Driver::InstanceOptions`: comma-separated `-param` assignments | 645–648 | — | Host command-line and assignment-list parsing; `instance-options-2` supplies the equivalent string map. |
 | `Driver::InstanceOptions`: `o.is_file()` | 641 | — | Host filesystem query; protocol operations receive explicit spec and input files and return no file-status flag. |
 | `Driver::InstanceOptions`: `-spec` replaces an embedded reader spec | 651–656 | — | Host command-line source selection; `instance-options-3` retains the replacement reader spec's complete read, but the protocol has no embedded-spec override operation. |
 | `Driver::InstanceOptions`: `!s.is_file()` for `s.instance(".")` | 659–660 | — | Host directory classification, outside language parsing and reading supplied text. |
-| `Read::Errors`: three read errors and three parse errors | 671–676 | `input/errors-{1..3}`, `reader-specs/errors-{4..5}`, `types/errors-6` | — |
+| `Read::Errors`: read errors and parse errors | 671–676 | `input/errors-{1..3}`, `reader-specs/errors-{4..5}`, `types/errors-6` | — |
 | `Read::Errors`: `Spec::load("/nonexistent/x.reader")` | 677 | — | Host file acquisition fails before parsing; the protocol has no reader-spec file-acquisition expectation. |
 | `Read::Errors`: `Spec::load(".")` | 678 | — | Host directory acquisition fails before parsing, outside the supplied-text language contract. |
-| `Data::Access`: two successful int64 reads | 683–684, 690 | `types/access-{1..2}` | — |
+| `Data::Access`: successful int64 reads | 683–684, 690 | `types/access-{1..2}` | — |
 | `Data::Access`: `d.ints("big")` fails with `is not an array` | 685 | — | Host array accessor applied to a scalar; the protocol returns complete data, without accessor requests. |
 | `Data::Access`: `d.integer("w")` fails with `is not an integer` | 686 | — | Host accessor type mismatch after a successful read; `access-1` retains the string entry. |
 | `Data::Access`: `d.integer("nope")` fails with `no value named` | 687 | — | Host lookup of an absent entry, not a reader expression; `access-1` retains the complete entry list. |
 | `Data::Access`: `d.size("x", {2})` fails with `index out of range` | 688 | — | Host accessor path bounds check; no accessor request exists in the protocol. |
 | `Data::Access`: `d.integer("x", {0})` fails with `is not a single value` | 689 | — | Host scalar accessor applied to an array row; `access-1` retains the full ragged array. |
 | `Data::Access`: `e.ints("v")` fails with `does not fit into an int` | 691 | — | Host `IntArgs` narrowing to int; `access-2` retains the valid int64 array leaf 9999999999. |
-| `Data::Output`: four read-and-render executions | 696–718 | `dzn/output-{1..4}` | — |
+| `Data::Output`: read-and-render executions | 696–718 | `dzn/output-{1..4}` | — |
 | `Read::Labels` | 724–764 | `structure/labels-1` | — |
-| `Read::Expressions`: two successful reads and twelve read errors | 770–805 | `expressions/expressions-{1..14}` | — |
+| `Read::Expressions`: successful reads and read errors | 770–805 | `expressions/expressions-{1..14}` | — |
 | `Spec::Comprehensions`: binding conflicts, invalid calls, and valid nested/reused bindings | 811–819, 822–827 | `expressions/comprehensions-{1..5}`, `expressions/comprehensions-{8..9}` | — |
 | `Spec::Comprehensions`: missing colon/bracket and 300-suffix index chain | 820–821, 829–832 | `reader-specs/comprehensions-{6..7}`, `reader-specs/comprehensions-10` | — |
-| `Read::Effort`: two successful reads and three budget errors | 838–854 | `work-budgets/effort-{1..5}` | — |
-| `Read::SkippedInstances`: ordinal/name selection, deferred checks and sections rejections, hard errors, and five catalogs | 858–899, 902–919 | `params-instances/skipped-instances-{1..20}` | The secondary earlier-error note at 898–899 is checked against the raw Gecode diagnostic; case 14 retains its primary integer-conversion error. |
+| `Read::Effort`: successful reads and budget errors | 838–854 | `work-budgets/effort-{1..5}` | — |
+| `Read::SkippedInstances`: ordinal/name selection, deferred checks and sections rejections, hard errors, and catalogs | 858–899, 902–919 | `params-instances/skipped-instances-{1..20}` | The secondary earlier-error note at 898–899 is checked against the raw Gecode diagnostic; case 14 retains its primary integer-conversion error. |
 | `Read::SkippedInstances`: `steady_clock::now() - start < seconds(10)` | 900 | — | Host wall-clock timing is not a language result or protocol field. Both timed error executions remain in `skipped-instances-{13..14}`. |
 | `Read::Power` | 921–944 | `expressions/power-{1..7}` | — |
 | `Spec::GecodeConstants`: successful read and unknown constant | 946–954 | `expressions/gecode-constants-{1..2}` | — |
@@ -125,7 +125,7 @@ exclusions or known-failure annotations.
 
 Reader-spec and input bytes were decoded directly from the pinned C++ string
 literals, concatenating adjacent literals without adding a final LF. Parameter
-maps preserve the values passed to the three reads; cases 2 and 3 deliberately
+maps preserve the values passed to the reads; cases 2 and 3 deliberately
 retain the distinct original executions despite their identical maps and data.
 
 Every successful adapter document was compared against independently written,
@@ -151,7 +151,7 @@ adapter output.
 | Types 1, 5–7 | 338–339, 346–347, 349–350 | Case 1 has `n = 2`, `ready = [1,3]`, `due = [2,4]`, `g = [[1,0]]`, with no type-definition entries. Case 5 retains all keyword-named entries `line = 1`, `type = 2`, `list = "a"`, `each = 3`, `layout = 4`; case 6 has `a = 0`, `b = [1,2]`; case 7 has `a = 0`, `index = 1`. |
 | Control 1–2 | 373–375, 377–380 | Case 1 executes all three checks and produces `n = 2`, `w = "x"`, `m = 7`, `a = [1,3]`, `s = 4` in order. Case 2 executes the else body and produces `n = 1`, `w = "none"`. |
 
-For all 46 errors, the original `fails`/`rejects` message assertion was checked
+For every error, the original `fails`/`rejects` message assertion was checked
 against the adapter diagnostic, including every explicitly asserted coordinate.
 Each code was chosen by failure meaning from [errors.md](../spec/0.1/errors.md)
 before comparing the adapter output. In particular, missing sections arms use
@@ -161,7 +161,7 @@ exclusive-bound underflow uses `E-INTEGER-OVERFLOW`, and malformed captures use
 the adapter's full location document. Parse columns are null; the plain false
 check in `control-3` has path `[]`; every other error has a null path.
 
-Validation against `gecode-6.5.0-599f977b7855`, including the 15 unchanged smoke
+Validation against `gecode-6.5.0-599f977b7855`, including the unchanged smoke
 cases: `Summary: total=99 pass=99 xfail=0 fail=0 xpass=0` (exit 0).
 
 ## Batch 2 review: lines 387–615
@@ -176,7 +176,7 @@ group, including the repeated number-selected reads and all five settings-loop
 iterations. The excluded accessor in Shapes does not consume a suffix.
 
 Reader-spec and input bytes were decoded from the pinned C++ string literals,
-without adding final newlines or normalizing CR LF. The three parser-depth
+without adding final newlines or normalizing CR LF. The parser-depth
 cases retain the source's 300 nested parentheses, 300 additions, and 300
 else-if additions. Parameter maps preserve each supplied string, including
 the distinct name and ordinal selectors.
@@ -184,8 +184,8 @@ the distinct name and ordinal selectors.
 A temporary Python script reads the pinned source, extracts all 96 `CHECK`
 expressions in this range, and checks them against the expected files. It
 evaluates the 44 successful assertions through typed data accessors, including
-paths, flattened arrays, presence, depth, and size. It checks all 54 error
-executions against the original message fragments and every explicitly
+paths, flattened arrays, presence, depth, and size. It checks every error
+execution against the original message fragments and every explicitly
 asserted coordinate, expanding the five settings-loop iterations separately.
 The remaining two `CHECK` expressions are the individual API exclusions.
 Every retained assertion agrees.
@@ -223,7 +223,7 @@ origins and null record paths. The unknown parameter has null reader-spec
 line/column; all parse columns are null.
 
 Validation against `gecode-6.5.0-599f977b7855`, including batch 1 and the
-15 unchanged smoke cases:
+unchanged smoke cases:
 `Summary: total=181 pass=181 xfail=0 fail=0 xpass=0` (exit 0).
 
 ## Batch 3 review: lines 616–857
@@ -255,8 +255,8 @@ A temporary Python script reads all 63 `CHECK` expressions in this source
 range using balanced delimiters and quoted-string decoding. It evaluates
 all 16 retained successful-data assertions against typed accessors over
 the expected JSON and checks all nine original dzn substring assertions
-against the exact expected bytes. For each of the 30 retained error
-assertions, it compares the original message fragment, context, and any
+against the exact expected bytes. For each retained error
+assertion, it compares the original message fragment, context, and any
 explicitly asserted reader-spec or input coordinates with the expected
 error. It accounts individually for the eight excluded `CHECK` assertions.
 The driver group uses `ok &&` instead of `CHECK`; the script separately
@@ -264,8 +264,8 @@ evaluates its three retained data assertions and accounts for its two
 filesystem queries. Its remaining three CLI-only scenarios have individual
 table rows. Every retained assertion agrees.
 
-Independently written full entry lists were also compared with all 11
-successful read documents. This checks every entry's name, definition
+Independently written full entry lists were also compared with every
+successful read document. This checks every entry's name, definition
 order, value type, depth, complete shape, and scalar leaves, including
 the 50000 matrix elements and data not asserted by the original tests.
 Four independently written complete dzn byte sequences were compared with
@@ -296,14 +296,14 @@ use `E-NAME-UNDEFINED`;
 noninteger `distinct` input uses `E-FUNCTION-TYPE`; sum overflow uses
 `E-INTEGER-OVERFLOW`. Binding conflicts, discard bindings, call forms,
 missing punctuation, and excessive postfix nesting retain their parse
-codes. All three effort failures use `E-BUDGET`, including the repeated
+codes. All effort failures use `E-BUDGET`, including the repeated
 sum's active context `repeat [589 of 2000]`.
 
 All errors retain complete adapter documents with case-relative origins.
 All record paths are null: the repeat conversion errors and budget
 failures are hard errors, not false checks with record witnesses.
 Parse columns are null. Validation against
-`gecode-6.5.0-599f977b7855`, including batches 1 and 2 and the 15 unchanged
+`gecode-6.5.0-599f977b7855`, including batches 1 and 2 and the unchanged
 smoke cases:
 `Summary: total=226 pass=226 xfail=0 fail=0 xpass=0` (exit 0).
 
@@ -320,7 +320,7 @@ the host wall-clock limit at line 900, listed individually above.
 Suffixes follow execution order within each group, including all seven
 reserved-prefix loop iterations. `spec-records` and `spec-record-lists`
 distinguish the parse groups from the read groups with the same short names.
-The two identical successful row reads and the two identical failing local
+The identical successful row reads and the identical failing local
 checks in `Read::Records` retain their separate original executions.
 Reader-spec and input bytes are decoded from the pinned C++ literals without
 adding final LF. Parameters are read from the source's pair assignments, and
@@ -339,10 +339,10 @@ All false-check paths are checked against the source's named record/element
 witnesses in outermost-first, zero-based order. Other errors have null paths.
 
 Independently written complete entry lists, derived from the original reads
-and the Specification, agree with all 31 successful read/catalog documents.
+and the Specification, agree with every successful read and catalog document.
 The comparison checks names, order, value types, depths, full shapes, and
-every scalar leaf, including unasserted values. The two parse documents are
-also checked. All 113 cases retain complete adapter output, with case-relative
+every scalar leaf, including unasserted values. The parse documents are
+also checked. Every case retains complete adapter output, with case-relative
 origins; their source strings, operation metadata, section anchors, parameter
 maps, input bytes, and valid UTF-8 reader-spec source were checked separately.
 
@@ -378,7 +378,7 @@ primary. Catalog cases retain exact summary strings as data, including the
 replaced first instance name `"x"` after a repeated sections line.
 
 Validation against `gecode-6.5.0-599f977b7855`, including all four batches and
-the 15 unchanged smoke cases:
+the unchanged smoke cases:
 `Summary: total=339 pass=339 xfail=0 fail=0 xpass=0` (exit 0).
 
 ## Whole-file coverage after four batches

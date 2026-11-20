@@ -42,7 +42,7 @@ The pinned cases add no known-failure annotation. The suite has nine
 known-failure annotations: C.1 comment and tail inputs have complete
 alternate data, C.2 invalid string and comment source have complete
 alternate parse success, C.4 has complete alternate dzn, C.1 byte-split
-word uses the exact `unrepresentable` serialization exception, and three
+word uses the exact `unrepresentable` serialization exception, and the
 C.5 cases record Gecode reading `size` of a direct name as the whole
 column. See [the contract](README.md#known-failures).
 
@@ -64,7 +64,7 @@ All 59 appendix D subitems appear below. There are 417 rule rows:
 245 covered by existing cases and 172 by new runnable cases.
 The new area contains 161 case directories, including five additional
 NUL diagnostic cases beyond the individual appendix D rows.
-The two C.3 rows retain the overflow limitation described above.
+The C.3 rows retain the overflow limitation described above.
 
 ## D.1 Input lexing
 
@@ -350,7 +350,7 @@ The two C.3 rows retain the overflow limitation described above.
 | Type-name scopes and bounds | New named type is unavailable in its own right-hand side | [`cases/0.1/pinned/type-self-reference`](cases/0.1/pinned/type-self-reference/) | New |
 | Ordinary record names | Whole repeated value outside checks, without implicit quantification | [`cases/0.1/spec-examples/08-expressions-and-checks--expressions-ordinary-outside`](cases/0.1/spec-examples/08-expressions-and-checks--expressions-ordinary-outside/) | Existing |
 | Ordinary record names | Current local value and enclosing fallback, with fresh iteration frames | [`cases/0.1/spec-examples/08-expressions-and-checks--expressions-lookup-frame`](cases/0.1/spec-examples/08-expressions-and-checks--expressions-lookup-frame/) | Existing |
-| Ordinary record names | Direct ordinary name in size lifts like count (C.5) | [`cases/0.1/spec-examples/08-expressions-and-checks--expressions-size-lifts`](cases/0.1/spec-examples/08-expressions-and-checks--expressions-size-lifts/) | New |
+| Ordinary record names | Direct ordinary name in size lifts like count (C.5) | [`cases/0.1/spec-examples/08-expressions-and-checks--expressions-size-lifts`](cases/0.1/spec-examples/08-expressions-and-checks--expressions-size-lifts/) | Existing |
 | Ordinary record names | Direct ordinary comprehension domain uses whole array | [`cases/0.1/spec-examples/08-expressions-and-checks--expressions-whole-vs-record`](cases/0.1/spec-examples/08-expressions-and-checks--expressions-whole-vs-record/) | Existing |
 | Ordinary record names | Direct ordinary name in defined uses availability without lifting | [`cases/0.1/spec-examples/08-expressions-and-checks--expressions-guard-absent`](cases/0.1/spec-examples/08-expressions-and-checks--expressions-guard-absent/) | Existing |
 | Ordinary record names | Direct ordinary name in count has no whole-array exception | [`cases/0.1/spec-examples/08-expressions-and-checks--expressions-whole-vs-record`](cases/0.1/spec-examples/08-expressions-and-checks--expressions-whole-vs-record/) | Existing |
