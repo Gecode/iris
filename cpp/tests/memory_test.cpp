@@ -242,6 +242,23 @@ void reads_with_resource() {
   check(memory.outstanding() == 0, "all memory returned");
 }
 
+/// Flattening a matrix allocates nothing, from the resource or elsewhere
+void flattens_without_allocating() {
+  CountingResource memory;
+  const iris::Spec spec = iris::Spec::parse(mixed_spec, "mixed.iris", memory);
+  const iris::Data data = spec.read_text(mixed_input, "mixed");
+  const std::size_t before = memory.allocations();
+  {
+    const ForbidGlobalHeap forbid;
+    const iris::FlatArray<std::int64_t, 2> w = data.flat_ints<2>("w");
+    check(w.elements().size() == 9, "flat matrix");
+    constexpr iris::Field<std::int64_t, 2> handle("w");
+    check(data.get(handle).flat().at(2, 2) == w.at(2, 2), "flat handle");
+  }
+  check(forbidden_allocations == 0, "no global allocation when flattening");
+  check(memory.allocations() == before, "no allocation when flattening");
+}
+
 /// Load a spec and read files with `memory` as the only heap, apart from
 /// the C library's FILE objects
 void reads_files_with_resource() {
@@ -495,6 +512,7 @@ int main() {
   report_failures_on_stderr();
   try {
     run("reads_with_resource", reads_with_resource);
+    run("flattens_without_allocating", flattens_without_allocating);
     run("reads_files_with_resource", reads_files_with_resource);
     run("returns_memory_on_errors", returns_memory_on_errors);
     run("uses_default_resource", uses_default_resource);

@@ -9,6 +9,8 @@
 //!   untyped access, so a handle that promises the wrong value type, depth or
 //!   presence fails, since `data.get` checks them, and it checks that every
 //!   entry has a handle;
+//! - for every rectangular array of numbers of depth 2 or more, it compares
+//!   the `flat()` form of the handle's view with untyped access too;
 //! - with `IRIS_CLANG_FORMAT`, which names clang-format 22.1.8, every view is
 //!   what clang-format writes with `cpp/.clang-format`, and with
 //!   `IRIS_CLANG_TIDY`, clang-tidy 22.1.8 accepts every view with
@@ -162,6 +164,7 @@ fn cpp_views_compile_and_read_the_same_data_as_untyped_access() {
         summary.starts_with(&format!("{} reads", reads.len())),
         "{summary}"
     );
+    assert!(!summary.contains(" 0 flattened"), "{summary}");
 }
 
 /// Each `<format>/<format>.iris`, by format name.
@@ -265,6 +268,7 @@ const RENDER: &str = r#"namespace {
 
 int failures = 0;
 std::size_t compared = 0;
+std::size_t flattened = 0;
 
 std::string render(std::int64_t value) { return std::to_string(value); }
 std::string render(double value) {
@@ -305,6 +309,46 @@ std::string render(const iris::Array<V, D> &array) {
 template <class T> std::string render(const std::optional<T> &value) {
   return value ? render(*value) : "absent";
 }
+/// Render the part of `array` that starts at element `first` of `level`
+template <class T, std::size_t D>
+std::string render(const iris::FlatArray<T, D> &array, std::size_t level = 0,
+                   std::size_t first = 0) {
+  if (level == D)
+    return render(array.elements()[first]);
+  std::size_t stride = 1;
+  for (std::size_t k = level + 1; k < D; k++)
+    stride *= array.extents()[k];
+  std::string text = "[";
+  for (std::size_t i = 0; i < array.extents()[level]; i++)
+    text += (i > 0 ? "," : "") + render(array, level + 1, first + (i * stride));
+  return text + "]";
+}
+template <std::size_t D>
+std::string render(const iris::FlatNumbers<D> &value) {
+  return std::visit([](const auto &array) { return render(array); }, value);
+}
+
+/// Render the flat form of a view, or nothing if it has none or is ragged
+template <class T> std::optional<std::string> render_flat(const T &) {
+  return std::nullopt;
+}
+template <iris::HandleValue V, std::size_t D>
+std::optional<std::string> render_flat(const iris::Array<V, D> &array) {
+  if constexpr (requires { array.flat(); }) {
+    try {
+      return render(array.flat());
+    } catch (const iris::AccessError &) {
+      return std::nullopt;
+    }
+  } else {
+    return std::nullopt;
+  }
+}
+template <class T>
+std::optional<std::string> render_flat(const std::optional<T> &value) {
+  return value ? render_flat(*value) : std::nullopt;
+}
+
 std::string render(const iris::ValueRef &value) {
   if (value.depth() > 0) {
     std::string text = "[";
@@ -334,6 +378,14 @@ void compare(const iris::Data &data, const H &handle, std::string_view view) {
               << " through its handle and " << untyped << " untyped\n";
   }
   compared++;
+  if (const std::optional<std::string> flat = render_flat(data.get(handle))) {
+    if (*flat != untyped) {
+      failures++;
+      std::cerr << view << ": " << handle.name() << " reads " << *flat
+                << " flattened and " << untyped << " untyped\n";
+    }
+    flattened++;
+  }
 }
 
 /// Check that every entry of `data` is among `names`
@@ -372,7 +424,7 @@ int main(int argc, char **argv) {
     }
   }
   std::cout << std::size(reads) << " reads, " << compared
-            << " entries compared\n";
+            << " entries compared, " << flattened << " flattened\n";
   return failures == 0 ? 0 : 1;
 }
 // NOLINTEND

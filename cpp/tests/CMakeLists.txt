@@ -143,6 +143,8 @@ set(iris_compile_failures
   "set_wrong_depth|no matching.*set|C2672"
   "param_wrong_type|no matching.*set|C2672|C2664"
   "get_wrong_depth|conversion|cannot convert|C2440"
+  "flat_strings|constraints|C7500|C2672"
+  "flat_index_count|no matching|C2672"
   "pattern_too_few|pattern_placeholders_do_not_match_its_arguments"
   "pattern_too_many|pattern_placeholders_do_not_match_its_arguments"
   "pattern_literal_placeholder|pattern_placeholders_do_not_match_its_arguments"

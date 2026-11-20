@@ -7,6 +7,7 @@
 #include <cfenv>
 #include <charconv>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -21,6 +22,7 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -111,6 +113,132 @@ void rejects_misuse() {
   misuse([&] { return data.value(2); }, "entry out of range");
   misuse([&] { return data.name(2); }, "name out of range");
   misuse([&] { return data.at("w").size(); }, "size of a single value");
+}
+
+/// Test whether `values` are `expected`
+bool same(std::span<const double> values, const std::vector<double> &expected) {
+  return std::vector<double>(values.begin(), values.end()) == expected;
+}
+
+void flattens_arrays() {
+  const iris::Spec spec = iris::Spec::parse(
+      "r[3]: int m[2][3]: int t[2][2][2]: float b[2][2][2]: int\n"
+      "s[2][1]: word p[2][2]: num");
+  const iris::Data data = spec.read_text("1 2 3\n"
+                                         "1 2 3 4 5 6\n"
+                                         "1 2 3 4 5 6 7 8.5\n"
+                                         "1 2 3 4 5 6 7 8\n"
+                                         "a b\n"
+                                         "1 2 3 4.5\n");
+  // Depth 1: the row and its length
+  const iris::FlatArray<std::int64_t, 1> r = data.flat_ints<1>("r");
+  check(same(r.elements(), {1, 2, 3}) && (r.extents()[0] == 3), "depth 1");
+  // Depth 2: the leaves row by row, the very memory the rows view
+  const iris::FlatArray<std::int64_t, 2> m = data.flat_ints<2>("m");
+  check(same(m.elements(), {1, 2, 3, 4, 5, 6}), "depth 2 leaves");
+  check((m.extents() == std::array<std::size_t, 2>{2, 3}), "depth 2 extents");
+  check((m.elements().data() == data.ints("m", {0}).data()) &&
+            (m.elements().data() + 3 == data.ints("m", {1}).data()),
+        "depth 2 without a copy");
+  check((m.at(0, 0) == 1) && (m.at(1, 2) == 6) && (m.at(1, 0) == 4),
+        "element in row-major order");
+  // Depth 3, floats, and a part that a path selects
+  const iris::FlatArray<double, 3> t = data.flat_floats<3>("t");
+  check(same(t.elements(), {1, 2, 3, 4, 5, 6, 7, 8.5}), "depth 3 leaves");
+  check((t.extents() == std::array<std::size_t, 3>{2, 2, 2}),
+        "depth 3 extents");
+  check(t.at(1, 1, 1) == 8.5, "depth 3 element");
+  const iris::FlatArray<std::int64_t, 2> block = data.flat_ints<2>("b", {1});
+  check(same(block.elements(), {5, 6, 7, 8}) &&
+            (block.extents() == std::array<std::size_t, 2>{2, 2}),
+        "part of depth 3");
+  check(same(data.at("b").flat_ints<3>().elements(), {1, 2, 3, 4, 5, 6, 7, 8}),
+        "through a ValueRef");
+  check(same(data.flat_floats<2>("p").elements(), {1, 2, 3, 4.5}),
+        "num promoted to floats");
+
+  misuse([&] { return m.at(2, 0); }, "row out of range");
+  misuse([&] { return m.at(0, 3); }, "column out of range");
+  misuse([&] { return data.flat_ints<1>("m"); }, "too shallow");
+  misuse([&] { return data.flat_ints<3>("m"); }, "too deep");
+  misuse([&] { return data.flat_ints<1>("m", {0, 0}); }, "single value");
+  misuse([&] { return data.flat_floats<2>("m"); }, "floats of ints");
+  misuse([&] { return data.flat_ints<3>("t"); }, "ints of floats");
+  misuse([&] { return data.flat_ints<2>("s"); }, "ints of strings");
+  misuse([&] { return data.flat_ints<2>("missing"); }, "unknown name");
+}
+
+void flattens_only_rectangular_arrays() {
+  const iris::Spec spec =
+      iris::Spec::parse("n: int repeat n {list c: int until 0}\n"
+                        "repeat 2 {repeat 2 {list d: int until 0}}");
+  const iris::Data data = spec.read_text("3\n1 2 0\n3 4 0\n5 0\n"
+                                         "1 0 2 0\n3 0 4 5 0\n");
+  misuse([&] { return data.flat_ints<2>("c"); }, "ragged rows");
+  check(same(data.flat_ints<1>("c", {0}).elements(), {1, 2}),
+        "row of a ragged array");
+  // Equal rows of ragged rows
+  misuse([&] { return data.flat_ints<3>("d"); }, "ragged at depth 3");
+  check(same(data.flat_ints<2>("d", {0}).elements(), {1, 2}),
+        "rectangular part of a ragged array");
+}
+
+void flattens_empty_arrays() {
+  const iris::Spec spec = iris::Spec::parse(
+      "e[0]: int z[0][3]: int w[2][0]: int u[2][0][4]: float f[0]: float\n"
+      "n: int repeat n {list c: int until 0}");
+  const iris::Data data = spec.read_text("0");
+  const auto e = data.flat_ints<1>("e");
+  check(e.elements().empty() && (e.extents()[0] == 0), "empty row");
+  // An empty array keeps no length below its first empty level
+  check((data.flat_ints<2>("z").extents() == std::array<std::size_t, 2>{0, 0}),
+        "no rows");
+  check((data.flat_ints<2>("w").extents() == std::array<std::size_t, 2>{2, 0}),
+        "empty rows");
+  check((data.flat_floats<3>("u").extents() ==
+         std::array<std::size_t, 3>{2, 0, 0}),
+        "empty at depth 2");
+  check((data.flat_ints<2>("c").extents() == std::array<std::size_t, 2>{0, 0}),
+        "no repetitions");
+  // Without leaves, no leaf has the wrong type
+  check(data.flat_ints<1>("f").elements().empty() &&
+            data.flat_floats<1>("e").elements().empty(),
+        "either type when empty");
+  misuse([&] { return data.flat_ints<2>("e"); }, "depth still holds");
+}
+
+void flattens_through_handles() {
+  const iris::Spec spec =
+      iris::Spec::parse("m[2][2]: int t[2][1][2]: float p[2][2]: num\n"
+                        "q[1][2]: num n: int repeat n {list c: int until 0}");
+  const iris::Data data = spec.read_text("1 2 3 4 1 2 3 4.5 1 2.5 3 4 1 2\n"
+                                         "2 1 0 2 3 0");
+  constexpr iris::Field<std::int64_t, 2> m("m");
+  constexpr iris::Field<double, 3, iris::Presence::Maybe> t("t");
+  constexpr iris::Field<iris::Number, 2> p("p");
+  constexpr iris::Field<iris::Number, 2> q("q");
+  constexpr iris::Field<std::int64_t, 2> c("c");
+  static_assert(std::same_as<decltype(data.get(m).flat()),
+                             iris::FlatArray<std::int64_t, 2>>);
+  static_assert(
+      std::same_as<decltype(data.get(t)->flat()), iris::FlatArray<double, 3>>);
+  static_assert(
+      std::same_as<decltype(data.get(p).flat()), iris::FlatNumbers<2>>);
+  check(same(data.get(m).flat().elements(), {1, 2, 3, 4}), "integers");
+  const auto cube = data.get(t);
+  check(cube && (cube->flat().extents() == std::array<std::size_t, 3>{2, 1, 2}),
+        "floats");
+  const iris::FlatNumbers<2> floats = data.get(p).flat();
+  check(std::holds_alternative<iris::FlatArray<double, 2>>(floats) &&
+            same(std::get<iris::FlatArray<double, 2>>(floats).elements(),
+                 {1, 2.5, 3, 4}),
+        "num as floats");
+  const iris::FlatNumbers<2> ints = data.get(q).flat();
+  check(std::holds_alternative<iris::FlatArray<std::int64_t, 2>>(ints) &&
+            same(std::get<iris::FlatArray<std::int64_t, 2>>(ints).elements(),
+                 {1, 2}),
+        "num as integers");
+  misuse([&] { return data.get(c).flat(); }, "ragged through a handle");
 }
 
 void passes_params() {
@@ -620,6 +748,10 @@ int main() {
     reads_entries();
     reads_floats();
     rejects_misuse();
+    flattens_arrays();
+    flattens_only_rectangular_arrays();
+    flattens_empty_arrays();
+    flattens_through_handles();
     passes_params();
     returns_errors();
     shows_diagnostics();

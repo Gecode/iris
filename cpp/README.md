@@ -79,6 +79,45 @@ A mistake throws `iris::build::BuildError`, with the `std::source_location`
 of the statement that made it. [`docs/builders.md`](../docs/builders.md)
 describes the design.
 
+## Flat arrays
+
+A solver wants a matrix as one contiguous sequence in row-major order.
+`flat_ints<D>()` and `flat_floats<D>()` return a rectangular array of depth
+`D` as an `iris::FlatArray<T, D>`: `elements()` is a `std::span` of its
+leaves row by row, `extents()` a `std::array` of its lengths from the
+outermost level, and `at(i, j)` the element at those indices.
+
+```cpp
+iris::FlatArray<std::int64_t, 2> d = data.flat_ints<2>("duration");
+std::size_t jobs = d.extents()[0], machines = d.extents()[1];
+std::span<const std::int64_t> all = d.elements(); // all[j * machines + m]
+std::int64_t first = d.at(0, 0);
+auto block = data.flat_floats<2>("cost", {1});    // part of a deeper array
+```
+
+The data stores every array's leaves in one sequence in row-major order, so
+the span is the data's own memory: flattening copies nothing and allocates
+nothing, from the spec's resource or elsewhere, and the view stays valid
+while a copy of the `Data` exists. It checks the array's shape, visiting
+each of its lists once and none of its leaves. Where `<mdspan>` exists,
+`std::mdspan(d.elements().data(), d.extents())` views the same elements.
+
+The depth is a template argument, so the extents need no allocation and
+`at` takes exactly one index per level. Misuse throws `iris::AccessError`,
+as the other accessors do: an array of another depth, a ragged array, whose
+rows differ in length (read it row by row with `ints` and `floats`), or
+leaves of the other type. An array without leaves has none of the wrong
+type, so it flattens with either function. An empty array keeps no lengths
+below its first empty level, so `[0][3]` has the extents `{0, 0}` and
+`[2][0][4]` the extents `{2, 0, 0}`.
+
+Typed handles give the same access: for a handle of depth 2 or more,
+`data.get(handle).flat()` returns the `FlatArray` of an `std::int64_t` or
+`double` handle, and for `iris::Number` an `iris::FlatNumbers<D>`, a
+variant that holds integers unless the leaves are floats. An array of
+strings has no `flat()`, and the compiler rejects the call. A handle of
+depth 1 already gives a `std::span`.
+
 ## Allocation
 
 Every allocation the library makes comes from a `std::pmr::memory_resource`.

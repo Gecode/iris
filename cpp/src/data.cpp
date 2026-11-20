@@ -141,6 +141,23 @@ std::pair<std::size_t, std::size_t> Value::range(Position at) const {
   return {from, to};
 }
 
+bool Value::find_extents(Position at, std::span<std::size_t> extents) const {
+  // The lists of the array at the current level
+  std::size_t from = at.pos;
+  std::size_t to = at.pos + 1;
+  for (std::size_t k = 0; k < extents.size(); k++) {
+    const std::size_t level = at.level + k;
+    const std::size_t extent = (from < to) ? list_size(level, from) : 0;
+    for (std::size_t j = from + 1; j < to; j++)
+      if (list_size(level, j) != extent)
+        return false;
+    extents[k] = extent;
+    from = levels[level][from];
+    to = levels[level][to];
+  }
+  return true;
+}
+
 Value Value::part(Position at) const {
   Value r(type);
   // The lists of the part at each level, then its leaves
@@ -342,6 +359,40 @@ std::span<const std::int64_t> ValueRef::ints() const {
 std::span<const double> ValueRef::floats() const {
   require_row(ValueType::Float);
   const auto [from, to] = value_->range({.level = level_, .pos = pos_});
+  return std::span<const double>(value_->floats).subspan(from, to - from);
+}
+
+std::pair<std::size_t, std::size_t>
+ValueRef::flatten(ValueType type, std::span<std::size_t> extents) const {
+  if (depth() != extents.size())
+    throw AccessError("the value is not an array of depth " +
+                      std::to_string(extents.size()));
+  const detail::Value::Position at{.level = level_, .pos = pos_};
+  const auto [from, to] = value_->range(at);
+  if ((from < to) && (value_->type != type))
+    throw AccessError("the array is of type " +
+                      std::string(type_name(value_->type)) + ", not " +
+                      std::string(type_name(type)));
+  if (!value_->find_extents(at, extents))
+    throw AccessError("the array is ragged, not rectangular");
+  return {from, to};
+}
+
+std::span<const std::int64_t>
+ValueRef::flatten_ints(std::span<std::size_t> extents) const {
+  const auto [from, to] = flatten(ValueType::Int, extents);
+  // An empty part of an array of floats indexes no integer
+  if (from == to)
+    return {};
+  return std::span<const std::int64_t>(value_->ints).subspan(from, to - from);
+}
+
+std::span<const double>
+ValueRef::flatten_floats(std::span<std::size_t> extents) const {
+  const auto [from, to] = flatten(ValueType::Float, extents);
+  // An empty part of an array of integers indexes no float
+  if (from == to)
+    return {};
   return std::span<const double>(value_->floats).subspan(from, to - from);
 }
 

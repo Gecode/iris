@@ -2,6 +2,8 @@
 
 #include <iris/export.hpp>
 
+#include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -12,6 +14,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace iris {
 
@@ -39,6 +42,61 @@ IRIS_API std::string_view type_name(ValueType type);
 class IRIS_EXCEPTION AccessError : public std::logic_error {
 public:
   using std::logic_error::logic_error;
+};
+
+/**
+ * A borrowed view of a rectangular array of numbers of depth D: its leaves
+ * as one contiguous sequence in row-major order, and its extents
+ *
+ * Element (i, j) of a matrix is `elements()[i * extents()[1] + j]`, which
+ * at(i, j) returns. The elements are the very memory of the Data they come
+ * from, so the view stays valid while any copy of that Data exists.
+ *
+ * Where `<mdspan>` exists, `std::mdspan(m.elements().data(), m.extents())`
+ * views the same elements.
+ *
+ * @tparam T the type of the elements: `std::int64_t` or `double`
+ * @tparam D the number of array levels, at least 1
+ */
+template <class T, std::size_t D> class FlatArray {
+  static_assert(std::same_as<T, std::int64_t> || std::same_as<T, double>,
+                "the elements of a flat array are std::int64_t or double");
+  static_assert(D >= 1, "a flat array has at least one level");
+
+public:
+  /// Return the leaves, row by row
+  [[nodiscard]] std::span<const T> elements() const { return elements_; }
+  /// Return the number of elements of each level, the outermost first. A
+  /// level below a level of extent 0 has extent 0, as an empty array keeps
+  /// no lengths below it.
+  [[nodiscard]] const std::array<std::size_t, D> &extents() const {
+    return extents_;
+  }
+  /// Return the element at `index`, one index per level from the outermost.
+  /// Throws AccessError if an index is out of range.
+  template <std::integral... I>
+    requires(sizeof...(I) == D)
+  [[nodiscard]] T at(I... index) const {
+    const std::array<std::size_t, D> path{static_cast<std::size_t>(index)...};
+    std::size_t offset = 0;
+    for (std::size_t k = 0; k < D; k++) {
+      if (path[k] >= extents_[k])
+        throw AccessError("index " + std::to_string(path[k]) +
+                          " is out of range (extent " +
+                          std::to_string(extents_[k]) + ")");
+      offset = (offset * extents_[k]) + path[k];
+    }
+    return elements_[offset];
+  }
+
+private:
+  friend class ValueRef;
+  FlatArray(std::span<const T> elements,
+            const std::array<std::size_t, D> &extents)
+      : elements_(elements), extents_(extents) {}
+
+  std::span<const T> elements_;
+  std::array<std::size_t, D> extents_;
 };
 
 /**
@@ -75,6 +133,29 @@ public:
   [[nodiscard]] IRIS_API std::span<const std::int64_t> ints() const;
   /// Return the floats of this one-dimensional array of floats
   [[nodiscard]] IRIS_API std::span<const double> floats() const;
+  /**
+   * Return this rectangular array of integers of depth D as one contiguous
+   * sequence with its extents, without copying or allocating
+   *
+   * Throws AccessError if the array has another depth, if it is ragged, or
+   * if its leaves are not integers. An array without leaves has none of
+   * the wrong type, so it flattens whatever its type. The check visits
+   * every list of the array once, but no leaf.
+   */
+  template <std::size_t D>
+  [[nodiscard]] FlatArray<std::int64_t, D> flat_ints() const {
+    std::array<std::size_t, D> extents{};
+    const std::span<const std::int64_t> leaves = flatten_ints(extents);
+    return {leaves, extents};
+  }
+  /// Return this rectangular array of floats of depth D as one contiguous
+  /// sequence with its extents, as flat_ints() does for integers
+  template <std::size_t D>
+  [[nodiscard]] FlatArray<double, D> flat_floats() const {
+    std::array<std::size_t, D> extents{};
+    const std::span<const double> leaves = flatten_floats(extents);
+    return {leaves, extents};
+  }
 
 private:
   friend class Data;
@@ -89,6 +170,19 @@ private:
   void require_single(ValueType type) const;
   /// Throw AccessError unless this is a one-dimensional array of `type`
   void require_row(ValueType type) const;
+  /// Write the extents of this rectangular array of integers of depth
+  /// `extents.size()` to `extents` and return its leaves, or throw
+  /// AccessError (see flat_ints)
+  [[nodiscard]] IRIS_API std::span<const std::int64_t>
+  flatten_ints(std::span<std::size_t> extents) const;
+  /// The same as flatten_ints for floats
+  [[nodiscard]] IRIS_API std::span<const double>
+  flatten_floats(std::span<std::size_t> extents) const;
+  /// Throw AccessError unless this is a rectangular array of depth
+  /// `extents.size()` whose leaves, if any, have type `type`, write its
+  /// extents and return the range of its leaves
+  [[nodiscard]] std::pair<std::size_t, std::size_t>
+  flatten(ValueType type, std::span<std::size_t> extents) const;
 
   const detail::Value *value_;
   std::size_t level_;
@@ -149,6 +243,22 @@ public:
   /// Return the floats of the one-dimensional array that `path` selects
   [[nodiscard]] IRIS_API std::span<const double>
   floats(std::string_view name, std::span<const std::size_t> path = {}) const;
+  /// Return the rectangular array of integers of depth D that `path`
+  /// selects as one contiguous sequence (see ValueRef::flat_ints)
+  template <std::size_t D>
+  [[nodiscard]] FlatArray<std::int64_t, D>
+  flat_ints(std::string_view name,
+            std::span<const std::size_t> path = {}) const {
+    return at(name, path).flat_ints<D>();
+  }
+  /// Return the rectangular array of floats of depth D that `path` selects
+  /// as one contiguous sequence (see ValueRef::flat_floats)
+  template <std::size_t D>
+  [[nodiscard]] FlatArray<double, D>
+  flat_floats(std::string_view name,
+              std::span<const std::size_t> path = {}) const {
+    return at(name, path).flat_floats<D>();
+  }
 
   /// Return the entry that `handle` names, typed by the handle: for an
   /// iris::Field, the iris::View of its value type, depth and presence.
@@ -195,6 +305,21 @@ public:
   [[nodiscard]] std::span<const double>
   floats(std::string_view name, std::initializer_list<std::size_t> path) const {
     return floats(name, span(path));
+  }
+  /// The same as flat_ints() with a braced path, as in
+  /// `data.flat_ints<2>("block", {1})`
+  template <std::size_t D>
+  [[nodiscard]] FlatArray<std::int64_t, D>
+  flat_ints(std::string_view name,
+            std::initializer_list<std::size_t> path) const {
+    return flat_ints<D>(name, span(path));
+  }
+  /// The same as flat_floats() with a braced path
+  template <std::size_t D>
+  [[nodiscard]] FlatArray<double, D>
+  flat_floats(std::string_view name,
+              std::initializer_list<std::size_t> path) const {
+    return flat_floats<D>(name, span(path));
   }
 
 private:

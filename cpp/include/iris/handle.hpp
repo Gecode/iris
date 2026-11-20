@@ -45,6 +45,12 @@ using Number = std::variant<std::int64_t, double>;
 using Numbers =
     std::variant<std::span<const std::int64_t>, std::span<const double>>;
 
+/// A rectangular `num` array of depth D as one contiguous sequence: of
+/// integers or of floats
+template <std::size_t D>
+using FlatNumbers =
+    std::variant<FlatArray<std::int64_t, D>, FlatArray<double, D>>;
+
 /**
  * The value types of handles: `std::int64_t`, `double`, `std::string`,
  * Number for `num`, and Dynamic for a type that is not known
@@ -110,6 +116,11 @@ template <> struct ViewOf<Number, 1> {
 template <> struct ViewOf<Dynamic, 1> {
   using Type = ValueRef;
 };
+
+/// Whether value type V has numbers as leaves, so that its arrays flatten
+template <class V>
+concept NumericValue = std::same_as<V, std::int64_t> ||
+                       std::same_as<V, double> || std::same_as<V, Number>;
 
 /// The leaf type that value type V requires, if any
 template <class V> constexpr std::optional<ValueType> leaf_type() {
@@ -219,6 +230,25 @@ public:
   [[nodiscard]] Iterator end() const { return {*this, size()}; }
   /// Return the untyped view of the array
   [[nodiscard]] ValueRef value() const { return value_; }
+  /**
+   * Return this rectangular array as one contiguous sequence with its
+   * extents, without copying or allocating: a FlatArray of `std::int64_t`
+   * or `double`, or for Number a FlatNumbers, which holds integers unless
+   * the leaves are floats. Throws AccessError if the array is ragged (see
+   * ValueRef::flat_ints).
+   */
+  [[nodiscard]] auto flat() const
+    requires detail::NumericValue<V>
+  {
+    if constexpr (std::same_as<V, std::int64_t>)
+      return value_.flat_ints<D>();
+    else if constexpr (std::same_as<V, double>)
+      return value_.flat_floats<D>();
+    else if (value_.type() == ValueType::Float)
+      return FlatNumbers<D>(value_.flat_floats<D>());
+    else
+      return FlatNumbers<D>(value_.flat_ints<D>());
+  }
 
 private:
   friend struct detail::MakeArray;

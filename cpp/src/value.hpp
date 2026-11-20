@@ -171,6 +171,16 @@ public:
   locate(std::span<const std::size_t> path) const;
   /// Return the leaves of the part at `at`, from the first to after the last
   [[nodiscard]] std::pair<std::size_t, std::size_t> range(Position at) const;
+  /**
+   * Write the extents of the array at `at` to `extents`, one per level
+   * from the outermost, and return whether it is rectangular: whether the
+   * lists of each level all have one length
+   *
+   * `extents` has one place per level of the array. A level below an
+   * empty level has extent 0, as no list there has a length.
+   */
+  [[nodiscard]] bool find_extents(Position at,
+                                  std::span<std::size_t> extents) const;
   /// Return the part at `at` as a value of its own
   [[nodiscard]] Value part(Position at) const;
   /**

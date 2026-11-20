@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add flat access to rectangular arrays of numbers: `ValueRef::flat_ints<D>()`
+  and `flat_floats<D>()`, the same on `Data` with a name and path, and
+  `flat()` on the `iris::Array` views of numeric handles, return an
+  `iris::FlatArray<T, D>` with the leaves as one contiguous row-major
+  `std::span` and the extents as a `std::array`. They neither copy nor
+  allocate, and throw `iris::AccessError` for a ragged array or one of
+  another depth or type. `iris::FlatNumbers<D>` holds the flat form of a
+  `num` array.
 - Build the library as a shared library with `-DBUILD_SHARED_LIBS=ON`. It
   exports only the interface, which the macros of the new
   `<iris/export.hpp>` mark, and `iris::iris` gives its users `IRIS_SHARED`.
