@@ -417,9 +417,7 @@ void names_path(F f, const std::filesystem::path &path, std::string_view what,
   try {
     (void)f();
   } catch (const std::system_error &error) {
-    check(std::string_view(error.what()).find(path.string()) !=
-              std::string_view::npos,
-          what, where);
+    check(std::string_view(error.what()).contains(path.string()), what, where);
     return;
   }
   check(false, what, where);
