@@ -1,6 +1,6 @@
 ---
 title: Guides
-description: Focused examples of Iris patterns, sections, records, instances, parameters, diagnostics and budgets.
+description: Focused examples of Iris patterns, sections, records, instances, parameters, diagnostics and budgets, and a guide for Gecode users.
 editUrl: false
 prev: false
 next: false
@@ -24,6 +24,8 @@ an empty directory, where its commands run with `iris` on your `PATH`; see
 - [Errors](/guides/errors/): read the location, caret and execution context,
   and find an error code's definition.
 - [Performance](/guides/performance/): understand input progress and work budgets.
+- [Coming from Gecode](/guides/gecode/): map Gecode's instance module to the
+  iris C++ library, and solve an instance with MiniZinc through dzn.
 
 For a walkthrough that builds up a reader spec, start with the [tutorial](/tutorial/).
 For exact rules, use the [Specification](/specification/0.1/).

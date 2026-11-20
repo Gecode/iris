@@ -196,6 +196,15 @@ canonical error document in the errors guide. To add an example, register its
 required markers in `workspaceExamples`, collect its sources and command result
 in the page's `inWorkspace` block, then render them with `CheckedExample`.
 
+`/guides/gecode/` also saves the dzn of a job shop instance with a shell
+redirect and solves `examples/guides/jobshop.mzn` with
+`minizinc --solver gecode`. MiniZinc's output is recorded in
+`examples/minizinc/jobshop.out`, which the page shows. When `minizinc` is on
+`PATH`, the collector and the workspace check run the command and require that
+output; otherwise both print that they skipped it. The model prints only the
+optimal makespan, which keeps the output the same across MiniZinc versions and
+solver searches.
+
 `npm run check:workspaces`, part of `npm run check`, follows each workspace page
 of the build as a reader would. In an empty temporary directory it runs the
 page's download command against the build served on loopback, requires exactly
@@ -254,7 +263,8 @@ recorded output; see the [TypeScript README](../typescript/README.md#tests).
 ## C++ guide and API reference
 
 `/using/cpp/` renders the examples in `cpp/examples` the same way, collected
-by `scripts/cpp-examples.mjs`, which also checks that the install command and
+by `scripts/cpp-examples.mjs`; `/guides/gecode/` shows `from_gecode.cpp`, a
+Gecode script's instance reading ported to the library. The collector also checks that the install command and
 the CMake snippets still appear in `cpp/README.md`. The site build compiles no
 C++: the `example-` tests in `cpp/` compile and run every example and compare
 its output; see the [C++ README](../cpp/README.md#guide-examples).

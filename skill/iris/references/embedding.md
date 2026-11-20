@@ -1,8 +1,8 @@
 # Using a reader spec from a program
 
 Load this when the task is to use a spec from Gecode or another host
-program, rather than to write the spec. Only the APIs below exist today;
-do not guess others.
+program, rather than to write the spec. Only the APIs below and on the
+site pages they link to exist today; do not guess others.
 
 ## Any language: the `iris` CLI
 
@@ -67,28 +67,19 @@ for (int c = 0; c < d.size("clause"); c++) {
 
 Such a script accepts `-spec FILE` to read with a replacement spec, which
 must define the same data, and `-param NAME=VALUE` (repeat it, or separate
-pairs by commas) for spec parameters such as `instance=3`.
+pairs by commas) for spec parameters such as `instance=3`. Accessors throw
+`Instance::Error` for an unknown name, a wrong type or depth, or an index out
+of range, and `d.ints` also for an integer that does not fit in `int`; specs
+whose arrays a script posts as `IntArgs` bound their values by
+`gecode.int_max`.
 
-The API, from `gecode/instance.hh`:
-
-| API | Purpose |
-|---|---|
-| `Spec::parse(text, origin)`, `Spec::load(path)` | Parse a spec; throws `Instance::Error`. |
-| `spec.read(path, params)`, `spec.read_text(text, origin, params)` | Read an instance into `Data`. |
-| `spec.catalog(path, params)` | List instances: `instances`, `name` (if all have one), `failed`. |
-| `spec.name()` | The `format` name. |
-| `Params p; p.set("instance", "2");` | Parameter values, as strings. |
-| `d.has(n)`, `d.type(n)`, `d.depth(n)`, `d.entries()`, `d.name(i)` | Inspect entries. |
-| `d.integer(n, path)`, `d.number(n, path)`, `d.text(n, path)` | One value; `path` is an `IntArgs` of indices from 0. |
-| `d.ints(n, path)`, `d.numbers(n, path)`, `d.size(n, path)` | A whole array or row, and its length. |
-| `d.dzn(os)` | Print as MiniZinc data. |
-
-Accessors throw `Instance::Error` for an unknown name, a wrong type or
-depth, an index out of range, or an integer that does not fit in `int`.
-This is why Gecode specs bound values by `gecode.int_max`.
-
-The tool `gecode-instance -spec SPEC [-summary|-dzn|-list] [-param N=V]
-FILE...` reads files like `iris read`.
+The guide for Gecode users,
+<https://iris.gecode.dev/guides/gecode/>, has the rest: a table of every
+`gecode/instance.hh` call and its counterpart in the iris C++ library, the
+options of the `gecode-instance` tool and their `iris` counterparts, a Gecode
+script's instance reading ported to the iris library, and an example from an
+instance file through `iris read --dzn` to a solved MiniZinc model. Read it
+before moving a program between the two.
 
 ## Rust
 
@@ -116,6 +107,8 @@ The native C++ library is released as a source archive on GitHub
 (`iris-cpp-VERSION.tar.gz` under the `cpp-vVERSION` release). Build it
 through CMake's FetchContent of the archive URL, or install it and use
 `find_package(iris)`; either way, link `iris::iris`.
+The guide <https://iris.gecode.dev/using/cpp/> documents its API, and
+<https://iris.gecode.dev/guides/gecode/> maps Gecode's instance module to it.
 
 ## Java and Kotlin
 

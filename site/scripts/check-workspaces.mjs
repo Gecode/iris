@@ -1,6 +1,7 @@
 // Follows each workspace page as a reader would: in an empty directory, run the
 // page's download command against the built site, then every iris command it
 // shows, with only the locally built iris on PATH, and compare the output shown.
+// A minizinc command runs too when minizinc is on PATH, and is skipped otherwise.
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, readdir, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -11,6 +12,7 @@ import { buildExampleTools } from './format-examples.mjs';
 import { buildDirectory } from './built-pages.mjs';
 import { downloadExampleId, siteOrigin, workspacePages } from './learning-examples.mjs';
 import { descendants, nodeText } from './markdown-sources.mjs';
+import { hasMinizinc, minizincSkipped } from './minizinc.mjs';
 import { serveBuild } from './static-server.mjs';
 
 const tools = buildExampleTools();
@@ -33,8 +35,8 @@ async function checkWorkspace(page) {
   const download = examples.get(downloadExampleId(page));
   ok(download, `${page}: missing download command`);
   ok(download.code.startsWith(`curl -fsSL --remote-name-all '${siteOrigin}/examples/${page}/{`), `${page}: download command must fetch the page's files from the site`);
-  const commands = [...examples].filter(([, example]) => example.code.startsWith('iris '));
-  ok(commands.length > 0, `${page}: no iris commands`);
+  const commands = [...examples].filter(([, example]) => example.code.startsWith('iris ') || example.code.startsWith('minizinc '));
+  ok(commands.some(([, example]) => example.code.startsWith('iris ')), `${page}: no iris commands`);
   const directory = await mkdtemp(resolve(tmpdir(), 'iris-site-reader-'));
   try {
     const downloaded = await shell(download.code.replaceAll(siteOrigin, server.origin), directory);
@@ -42,6 +44,10 @@ async function checkWorkspace(page) {
     await checkDownloadedFiles(page, document, directory);
     for (const [id, { code, output }] of commands) {
       ok(output !== undefined, `${page}: ${id} shows no output`);
+      if (code.startsWith('minizinc ') && !hasMinizinc()) {
+        minizincSkipped(`${id} in ${page}`);
+        continue;
+      }
       const result = await shell(code, directory);
       ok([0, 1].includes(result.status), `${page}: ${id} exited with ${result.status}\n${result.stderr}`);
       const [shown, other] = result.status === 0 ? [result.stdout, result.stderr] : [result.stderr, result.stdout];

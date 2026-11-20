@@ -274,7 +274,8 @@ case, 30 seconds by default; each conformance test may take 60 times that.
 
 ## Guide examples
 
-The site's C++ guide shows each file in `examples/`. The build compiles every
+The site's C++ guide shows each file in `examples/`, except `from_gecode.cpp`,
+which the guide for Gecode users shows. The build compiles every
 `.cpp` file there, and its `example-` test runs it from the repository root,
 since the examples read files under `formats/`, and compares its output with
 the `.out` file of the same name. The site's check fails when the page and the

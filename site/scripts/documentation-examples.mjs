@@ -10,19 +10,23 @@ import { collectPythonExamples, pythonPages } from './python-examples.mjs';
 import { collectRustExamples, rustBuilderExamples } from './rust-examples.mjs';
 import { collectTypescriptExamples, typescriptPages } from './typescript-examples.mjs';
 
-export const documentationPages = {
-  ...learningPages,
-  ...pythonPages,
-  ...typescriptPages,
-  ...cppPages,
-  ...javaPages,
+// A page can show examples from several collectors, so their lists are joined.
+export const documentationPages = joinPages(learningPages, pythonPages, typescriptPages, cppPages, javaPages, {
   'tools/cli/index.html': ['install-binary', 'install-cargo', 'check', 'read-default', 'read-summary', 'read-json', 'read-dzn', 'read-param', 'list', 'list-dzn', 'fmt', 'fmt-check', 'fmt-diff'],
   'contributing/index.html': ['build-cli', 'build-driver', 'conformance'],
   'tools/formatter/index.html': ['format-before', 'format-after', 'format-stdin'],
   'tools/lsp/index.html': ['sample-directive'],
   'tools/editors/index.html': ['build-jetbrains'],
   'using/rust/index.html': ['rust-dependency', 'rust-example', 'rust-doctest', ...rustBuilderExamples],
-};
+});
+
+function joinPages(...collections) {
+  const pages = {};
+  for (const collection of collections) {
+    for (const [page, ids] of Object.entries(collection)) pages[page] = [...(pages[page] ?? []), ...ids];
+  }
+  return pages;
+}
 
 // Called by the format collector: one build, one set of generated files, one check.
 // Returns the examples and the files to serve, keyed by their path below /examples/.

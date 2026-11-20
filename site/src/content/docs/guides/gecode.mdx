@@ -1,0 +1,175 @@
+---
+title: Coming from Gecode
+description: Move a program from Gecode's instance module to the iris C++ library, and solve a job shop instance with MiniZinc through dzn.
+editUrl: false
+prev: false
+next: false
+---
+import CheckedExample from '../../../components/docs/CheckedExample.astro';
+
+Gecode 6.5.0's instance module, `gecode/instance.hh` in the namespace
+`Gecode::Instance`, implements Iris 0.1. A reader spec written for it reads
+the same input with the `iris` CLI and the Iris libraries, apart from the few
+[differences](/specification/0.1/appendix-c-differences/) that the
+Specification lists. This guide maps the module's calls to the native
+[C++ library](/using/cpp/), and then takes a job shop instance file through
+dzn to a solved MiniZinc model.
+
+To run the commands below, download this guide's files into an empty
+directory:
+
+<CheckedExample id="guides-gecode-files" />
+
+## The command line
+
+Gecode's `gecode-instance` tool and the [`iris` CLI](/tools/cli/) read files
+with a reader spec in the same way, and both exit with 0 on success, 1 for an
+error in a reader spec or an input, and 2 for a usage error.
+
+| `gecode-instance` | `iris` |
+|---|---|
+| `gecode-instance -spec SPEC FILE...` | `iris read SPEC FILE...` |
+| `-summary` | `--summary`, the default as in Gecode |
+| `-dzn` | `--dzn` |
+| `-list` | `iris list SPEC FILE...` |
+| `-param N=V`, repeated or separated by commas | `--param NAME=VALUE`, repeated |
+| `-check SPEC` | `iris check SPEC` |
+
+`iris read` also prints canonical JSON with `--json`, which Gecode has no
+counterpart for.
+
+## The C++ library
+
+The iris library needs only C++23 and its standard library;
+[using Iris from C++](/using/cpp/) shows how to add it to a CMake project.
+Include `iris/iris.hpp`, which declares the namespace `iris`.
+
+| Gecode 6.5.0 | iris |
+|---|---|
+| `Spec spec;`, the empty reader spec, which reads only empty input | `iris::Spec::parse("")`; `iris::Spec` has no default constructor |
+| `Spec::parse(text, origin)` | `iris::Spec::parse(text, origin)` |
+| `Spec::load(path)` | `iris::Spec::load(path)` |
+| `spec.name()` | `spec.name()`, a `std::string_view` |
+| `spec.read(path, params)` | `spec.read(path, params)` |
+| `spec.read_text(text, origin, params)` | `spec.read_text(text, origin, params)` |
+| `spec.catalog(path, params)`, `spec.catalog_text(text, origin, params)` | `spec.catalog(path, params)`, `spec.catalog_text(text, origin, params)` |
+| `Params p;` | `iris::Params p;` |
+| `p.set("instance", "2");` | `p.set("instance", "2");`, or `iris::Params p{{"instance", "2"}};` |
+| `p.set("a=1,b=2")` | No counterpart: split the text and call `p.set(name, value)` for each pair. |
+| `p.get(name, value)` | `p.get(name)`, a `std::optional<std::string_view>` |
+| `p.size()`, `p.name(i)` | `p.size()`, `p.name(i)` |
+| `Data d;`, data without entries | `iris::Data data;` |
+| `d.entries()`, `d.name(i)` | `data.size()`, `data.name(i)`; `data.value(i)` returns the value |
+| `d.has(n)` | `data.find(n).has_value()` |
+| `d.type(n)`, `d.depth(n)` | `data.at(n).type()`, `data.at(n).depth()` |
+| `ValueType::INT`, `FLOAT`, `STRING` | `iris::ValueType::Int`, `Float`, `String` |
+| `d.size(n, path)` | `data.size(n, path)` |
+| `d.integer(n, path)` | `data.integer(n, path)`, a `std::int64_t` |
+| `d.number(n, path)` | `data.number(n, path)`, which converts an integer as Gecode does |
+| `d.text(n, path)` | `data.text(n, path)`, a `std::string_view` |
+| `d.ints(n, path)`, an `IntArgs` | `data.ints(n, path)`, a `std::span<const std::int64_t>`, for a one-dimensional array only; see below |
+| `d.numbers(n, path)`, an `ArgArray<double>` | `data.floats(n, path)`, a `std::span<const double>`, for a one-dimensional array of floats only; see below |
+| `d.dzn(os)` | `os << data.dzn()` |
+| `Instance::Error`, a `Gecode::Exception` | `iris::Error`, a `std::runtime_error` |
+| `e.what()` | `e.what()`; `e.code()`, `e.message()` and the locations give the parts |
+| `throw Error(message)` | `throw iris::Error(code, message)`, which takes an `iris::ErrorCode`; see below |
+| `InstanceOptions opt("Name", spec)` | Embed the spec as a raw string and parse it with `iris::Spec::parse`. |
+| `-spec FILE` | `iris::Spec::load(FILE)` in place of the embedded spec |
+| `-param NAME=VALUE` | `params.set(NAME, VALUE)` |
+| `opt.data()` | `spec.read(path, params)` |
+
+A path is a list of indices counted from 0, one per array level, as in
+Gecode, but written as braces, `data.ints("machine", {j})`, or as a
+`std::span<const std::size_t>` in place of an `IntArgs`.
+
+The data accessors differ from Gecode's in four ways:
+
+- Nothing is copied. Spans and string views borrow from the `Data`, and stay
+  valid while any copy of it exists. Copy a row into an `IntArgs` to post it
+  in a Gecode model.
+- Integers are 64-bit. Gecode's `ints` throws when an integer does not fit
+  in an `int`, while `data.ints` returns every integer that Iris reads, so a
+  port that builds an `IntArgs` must check the range itself. `integer`
+  returns a 64-bit integer in both.
+- `ints` and `floats` return one row: the value that the path selects must
+  be a one-dimensional array, and anything else throws `AccessError`.
+  Gecode's `ints` and `numbers` flatten an array of any depth, so for
+  `a[2][2]: int`, `d.ints("a")` returns all four integers. The iris library
+  has no flattened view; iterate the rows instead, as the function
+  `append_ints` in the [ported script](#a-gecode-script-ported) does for
+  `duration`.
+- `floats` takes only floats, and throws for a row of integers, where
+  Gecode's `numbers` converts them. Read such a row with `ints`, or each
+  element with `number`.
+
+Errors are split by kind. An error in a reader spec or an input is an
+`iris::Error`, which carries the stable [error code](/specification/0.1/errors/)
+and the locations as well as the message. An unreadable file throws
+`std::system_error`, and an unknown name, a value of another type or depth,
+or an index out of range throws `iris::AccessError`. Gecode throws
+`Instance::Error` for all of them. Every function that throws `iris::Error`
+has a `try_` variant that returns a `std::expected` instead; see
+[handle errors](/using/cpp/#handle-errors).
+
+A Gecode program that checks the data it reads can throw `Instance::Error`
+with a message of its own. `iris::Error` is a language error, so its
+constructor also takes one of the registered codes, and an `ErrorDetails`
+with the locations if there are any. For a check in the program, throw an
+exception of the program's own, such as `std::runtime_error`, or move the
+check into the reader spec as a `check` statement, which fails with
+`E-CHECK-FAILED`.
+
+## A Gecode script, ported
+
+A Gecode script reads its instance through `InstanceOptions`, which takes an
+embedded reader spec and accepts `-spec FILE` and `-param NAME=VALUE`. The
+program below does the same with the iris library. Its `run` function takes
+a command line, and `main` gives it three, the last of which names an
+instance the file does not have. Where the script would call
+`d.ints("duration")` to get the durations of all jobs in one array, the port
+collects the rows with `append_ints`, which works for an array of any depth.
+The program reads files from the format library, so run it from the root of
+an Iris checkout; a test in `cpp/` compiles it, runs it and compares its
+output with the output shown here.
+
+<CheckedExample id="cpp-from_gecode" title="from_gecode.cpp" />
+
+A replacement spec that `-spec` names must define the entries that the
+program reads, as in Gecode. The iris library does not check that when it
+loads the spec: the first access to a missing entry throws `AccessError`.
+
+## From an instance file to a solved MiniZinc model
+
+The [job shop](/formats/job-shop/) reader spec from the format library reads
+the instance files of Gecode's job shop example:
+
+<CheckedExample id="jobshop-library-spec" title="jobshop.iris" />
+
+This file has three jobs on three machines. Each line is a job: for each of
+its steps, the machine it runs on and its duration.
+
+<CheckedExample id="jsplib-input" title="jsplib.txt" />
+
+`--dzn` prints the data as MiniZinc data, as the
+[dzn appendix](/specification/0.1/appendix-b-dzn/) defines it. A
+two-dimensional array becomes a MiniZinc array literal with `[|` rows, indexed
+from 1:
+
+<CheckedExample id="gecode-dzn" />
+
+Save it as `data.dzn`:
+
+<CheckedExample id="gecode-save" />
+
+The model declares the entries with the same names and minimizes the time
+when the last job ends:
+
+<CheckedExample id="gecode-model" title="jobshop.mzn" />
+
+With [MiniZinc](https://www.minizinc.org/) installed, solve it with Gecode:
+
+<CheckedExample id="gecode-solve" />
+
+`==========` means that MiniZinc proved the makespan of 11 optimal. The model
+prints only the makespan, because the start times of an optimal schedule need
+not be unique.

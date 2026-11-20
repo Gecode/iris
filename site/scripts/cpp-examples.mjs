@@ -10,6 +10,8 @@ import { repository } from './markdown-sources.mjs';
 const formats = ['jobshop', 'nonogram', 'dimacs_cnf', 'sudoku', 'tsptw', 'tsplib'];
 const programs = ['read', 'files', 'access', 'output', 'errors', 'expected', 'memory'];
 const commands = ['view'];
+// Programs that another page shows, keyed by that page.
+const guidePrograms = { 'guides/gecode/index.html': ['from_gecode'] };
 const installCommands = {
   'cpp-install': 'cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DIRIS_BUILD_TESTS=OFF\ncmake --build build/release\ncmake --install build/release --prefix /opt/iris',
 };
@@ -24,11 +26,12 @@ export const cppPages = {
     ...Object.keys(installCommands), ...Object.keys(cmakeSnippets),
     ...programs.map(name => `cpp-${name}`), ...builderIds, ...commands.map(name => `cpp-${name}`),
   ],
+  ...Object.fromEntries(Object.entries(guidePrograms).map(([page, names]) => [page, names.map(name => `cpp-${name}`)])),
 };
 
 export async function collectCppExamples({ tools, execute }) {
   const sources = [
-    ...programs.map(name => ({ file: `${name}.cpp`, language: 'cpp', output: true })),
+    ...[...programs, ...Object.values(guidePrograms).flat()].map(name => ({ file: `${name}.cpp`, language: 'cpp', output: true })),
     ...formats.map(name => ({ file: `build_${name}.cpp`, language: 'cpp', output: true })),
     ...commands.map(name => ({ file: `${name}.sh`, language: 'sh', output: true })),
   ];

@@ -58,7 +58,7 @@ export default defineConfig({
       { label: 'Home', link: '/' },
       { label: 'Introduction', slug: 'introduction' },
       { label: 'Tutorial', collapsed: true, items: ['tutorial', 'tutorial/dimacs', 'tutorial/tsplib', 'tutorial/job-shop'] },
-      { label: 'Guides', collapsed: true, items: ['guides', 'guides/patterns', 'guides/sections', 'guides/records-and-checks', 'guides/instances', 'guides/parameters', 'guides/errors', 'guides/performance'] },
+      { label: 'Guides', collapsed: true, items: ['guides', 'guides/patterns', 'guides/sections', 'guides/records-and-checks', 'guides/instances', 'guides/parameters', 'guides/errors', 'guides/performance', 'guides/gecode'] },
       { label: 'Language Specification', collapsed: true, items: specifications.map(({ version, pages }) => ({
         label: `Language version ${version}`, collapsed: true,
         items: pages.map(page => ({ label: page.file === 'README.md' ? 'Chapter index' : page.title, link: page.url })),

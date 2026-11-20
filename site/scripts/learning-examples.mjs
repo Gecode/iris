@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { strictEqual, ok, deepStrictEqual } from 'node:assert';
 import { repository } from './markdown-sources.mjs';
+import { hasMinizinc, minizincSkipped } from './minizinc.mjs';
 
 export const siteOrigin = 'https://iris.gecode.dev';
 
@@ -23,6 +24,7 @@ const workspaceExamples = {
   'guides/parameters': [...readingIds('parameters'), 'parameters-default', 'parameters-type'],
   'guides/errors': ['jobshop-checks-spec', 'jobshop-invalid-input', 'jobshop-invalid', 'jobshop-error-json'],
   'guides/performance': [...readingIds('empty-rows'), 'empty-rows-budget'],
+  'guides/gecode': ['jobshop-library-spec', 'jsplib-input', 'gecode-dzn', 'gecode-save', 'gecode-model', 'gecode-solve'],
 };
 export const workspacePages = Object.keys(workspaceExamples);
 export const downloadExampleId = page => `${page.replaceAll('/', '-')}-files`;
@@ -41,6 +43,7 @@ const librarySources = {
   'euc-2d-five.txt': 'formats/tsplib/cases/euc-2d-five/input.txt',
   'jobshop.iris': 'formats/jobshop/jobshop.iris',
   'or-library.txt': 'formats/jobshop/cases/or-library/input.txt',
+  'jsplib.txt': 'formats/jobshop/cases/jsplib/input.txt',
 };
 
 // Source files and commands share the documentation collector's CLI and markers.
@@ -119,6 +122,15 @@ export async function collectLearningExamples({ tools, execute, command }) {
     await addReading('empty-rows', 'empty-rows.iris', 'empty.txt');
     await addCommand('empty-rows-budget', ['read', 'empty-rows.iris', 'empty.txt', '--dzn', '--param', 'rows=1048577'], 'E-BUDGET');
   });
+  await inWorkspace('guides/gecode', async ({ checkSpec, addSource, addCommand, addSaved, addMinizinc }) => {
+    await addSource('jobshop-library-spec', 'jobshop.iris', 'iris');
+    checkSpec('jobshop.iris');
+    await addSource('jsplib-input', 'jsplib.txt', 'text');
+    await addCommand('gecode-dzn', ['read', 'jobshop.iris', 'jsplib.txt', '--dzn']);
+    await addSaved('gecode-save', ['read', 'jobshop.iris', 'jsplib.txt', '--dzn'], 'data.dzn');
+    await addSource('gecode-model', 'jobshop.mzn', 'text');
+    await addMinizinc('gecode-solve', ['--solver', 'gecode', 'jobshop.mzn', 'data.dzn'], 'site/examples/minizinc/jobshop.out');
+  });
   deepStrictEqual(collectedPages, workspacePages, 'Collect every workspace page once, in order');
   return { examples, files };
 
@@ -164,7 +176,24 @@ export async function collectLearningExamples({ tools, execute, command }) {
         await addSource('jobshop-invalid-input', 'jobshop-invalid.txt', 'text');
         await addCommand('jobshop-invalid', ['read', 'jobshop-checks.iris', 'jobshop-invalid.txt', '--dzn'], 'E-CHECK-FAILED');
       };
-      await collect({ addReading, addSource, addCommand, checkSpec, addInvalidJobshop });
+      // A successful read whose output the shell saves to `file` in the workspace.
+      const addSaved = async (id, args, file) => {
+        ok(args[0] === 'read', `${id}: unsupported command`);
+        await provide(args[1]);
+        await provide(args[2]);
+        await writeFile(resolve(directory, file), inDirectory(tools.iris, args, 0).stdout);
+        record(id, { code: `${command(args)} > ${file}`, language: 'sh', output: '' });
+      };
+      // A MiniZinc command shows the output recorded in `recording`, which
+      // MiniZinc must reproduce in the workspace when it is installed.
+      const addMinizinc = async (id, args, recording) => {
+        for (const name of args.filter(arg => arg.endsWith('.mzn'))) await provide(name);
+        const output = await readFile(resolve(repository, recording), 'utf8');
+        if (hasMinizinc()) strictEqual(inDirectory('minizinc', args, 0).stdout, output, `${id}: MiniZinc output differs from ${recording}`);
+        else minizincSkipped(`${id} in ${page}`);
+        record(id, { code: command(args, 'minizinc'), language: 'sh', output });
+      };
+      await collect({ addReading, addSource, addCommand, addSaved, addMinizinc, checkSpec, addInvalidJobshop });
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
