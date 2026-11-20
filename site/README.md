@@ -310,7 +310,10 @@ the Kotlin spec builder, all of whose pages its summary must reach.
 `/playground/` runs the real Rust reader in a dedicated module Web Worker.
 Edit the reader spec and input, add string parameters, select an instance by
 number or name, and inspect Table, JSON, dzn or Summary. Format uses width 100.
-The page shows check diagnostics; no lint API exists yet. Every format case and
+The page shows check diagnostics; no lint API exists yet. A read error marks
+its input span and spec span in the editors with an outline and a wavy
+underline, or a bar for an empty span, and offers buttons that select them.
+Reading follows every edit of the sources and parameters. Every format case and
 home showcase has an ordinary Open in playground link, including error cases.
 
 Install the WASM tools explicitly before a normal dev/build:
@@ -350,7 +353,9 @@ Reading is debounced 200 ms. Stop and obsolete work terminate the worker;
 operations have a five-second host deadline and startup has fifteen seconds.
 Sources are capped at 1 MiB each, origin labels at 256 bytes, parameters at
 64 KiB and each complete output at 1 MiB. WASM memory is capped at 256 MiB.
-These host limits do not alter Iris work budgets. Table previews mark omissions;
+These host limits do not alter Iris work budgets. `src/playground/limits.ts`
+holds them for the page, which states them; `check:wasm` checks the size limits
+at their boundaries and the memory cap against the build. Table previews mark omissions;
 text views keep the exact Rust documents for copy/download. Integer text never
 passes through JavaScript numbers.
 

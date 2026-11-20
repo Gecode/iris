@@ -8,6 +8,7 @@ import binaryen from 'binaryen';
 import { strictEqual, deepStrictEqual, ok, rejects } from 'node:assert';
 import { buildExampleTools, collectFormatExamples, siteDirectory, repository } from './format-examples.mjs';
 import { encodeState, decodeState, validateState } from '../src/playground/share.ts';
+import { SOURCE_BYTES, PARAMETER_BYTES, OUTPUT_BYTES, MEMORY_BYTES } from '../src/playground/limits.ts';
 
 const tools = buildExampleTools();
 const { formats } = await collectFormatExamples(tools);
@@ -25,7 +26,7 @@ const gzip = gzipSync(bytes, { level: 9 }).length;
 const module = binaryen.readBinary(bytes);
 try {
   const memory = module.getMemoryInfo();
-  strictEqual(memory.max, 4096, 'Browser memory must be capped at 256 MiB');
+  strictEqual(memory.max, MEMORY_BYTES / 65536, 'Browser memory must be capped at the limit the playground states');
   strictEqual(memory.shared, false, 'Browser memory must not require shared memory');
 } finally { module.dispose(); }
 ok(bytes.length <= rawLimit && gzip <= gzipLimit, `WASM size budget exceeded: ${bytes.length}/${rawLimit} raw, ${gzip}/${gzipLimit} gzip`);
@@ -81,6 +82,20 @@ try {
   }
 } finally { await rm(temporary, { recursive: true, force: true }); }
 
+// The playground states these limits; check them at their boundaries.
+const limitRead = (spec, input, params = []) => JSON.parse(wasm.read(JSON.stringify({ language: '0.1', spec, specOrigin: 'spec.iris', input, inputOrigin: 'input.txt', params })));
+const isSizeLimit = result => result.kind === 'host' && result.category === 'resource';
+ok(!isSizeLimit(limitRead('', 'a'.repeat(SOURCE_BYTES))), 'Input at the stated limit was refused');
+ok(isSizeLimit(limitRead('', 'a'.repeat(SOURCE_BYTES + 1))), 'Input beyond the stated limit was read');
+ok(!isSizeLimit(limitRead('# ' + 'a'.repeat(SOURCE_BYTES - 2), '')), 'Reader spec at the stated limit was refused');
+ok(isSizeLimit(limitRead('# ' + 'a'.repeat(SOURCE_BYTES - 1), '')), 'Reader spec beyond the stated limit was read');
+ok(!isSizeLimit(limitRead('', '', [{ name: 'p', value: 'a'.repeat(PARAMETER_BYTES - 1) }])), 'Parameters at the stated limit were refused');
+ok(isSizeLimit(limitRead('', '', [{ name: 'p', value: 'a'.repeat(PARAMETER_BYTES) }])), 'Parameters beyond the stated limit were read');
+// JSON is the longest output of one ASCII string; size its string to meet the limit exactly.
+const jsonFrame = limitRead('s: rest', 'a').json.length - 1;
+strictEqual(limitRead('s: rest', 'a'.repeat(OUTPUT_BYTES - jsonFrame)).json?.length, OUTPUT_BYTES, 'Output at the stated limit was refused');
+ok(isSizeLimit(limitRead('s: rest', 'a'.repeat(OUTPUT_BYTES - jsonFrame + 1))), 'Output beyond the stated limit was returned');
+
 const state = validateState({ language: '0.1', spec: '# 🌸\nx: int', input: '9007199254740993', specOrigin: 'spec.iris', inputOrigin: 'input.txt', params: [{ name: 'x', value: '9007199254740993' }, { name: 'instance', value: 'blå' }], view: 'json' });
 const encoded = await encodeState(state);
 deepStrictEqual(await decodeState(encoded), state);
@@ -89,7 +104,7 @@ for (const hash of ['#v2=abc', '#v1=!', '#v1=abcd', '#v1=' + 'a'.repeat(16384), 
 await rejects(() => encodeState({ ...state, input: 'a'.repeat(262144) }));
 const workers = files.filter(name => name.startsWith('worker-') && name.endsWith('.js'));
 strictEqual(workers.length, 1, 'Missing module worker');
-console.log(`WASM parity: ${formats.length} formats, ${successes + failures} cases (${successes} successes, ${failures} failures), exact integer/float/Unicode/check/format probes and share codec passed.`);
+console.log(`WASM parity: ${formats.length} formats, ${successes + failures} cases (${successes} successes, ${failures} failures), exact integer/float/Unicode/check/format probes, stated size limits and share codec passed.`);
 console.log(`Emitted WASM: ${bytes.length} bytes raw / ${gzip} bytes gzip; worker ${(await readFile(resolve(directory, workers[0]))).length} bytes; glue ${(await readFile(resolve(siteDirectory, 'src/generated/wasm/iris_wasm.js'))).length} bytes.`);
 function run(executable, args, input) {
   const result = spawnSync(executable, args, { cwd: repository, input, encoding: 'utf8', maxBuffer: 16 << 20 });

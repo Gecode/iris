@@ -477,7 +477,7 @@
   .iris-playground [data-run]:enabled { @apply border-iris-blue bg-iris-blue text-iris-canvas; }
   .iris-play-heading { @apply flex items-center justify-between gap-3 border-b border-iris-border px-3 py-2 text-sm; }
   .iris-play-input { @apply min-h-11 min-w-0 rounded-sm border border-iris-border bg-iris-canvas px-3 py-2 text-sm text-iris-ink; }
-  .iris-playground .iris-source, .iris-playground .iris-editor-overlay {
+  .iris-playground .iris-source, .iris-playground .iris-editor-overlay, .iris-playground .iris-editor-marks {
     @apply m-0 block h-56 w-full min-w-0 overflow-auto border-0 bg-transparent p-3 font-mono text-[0.8125rem] leading-6 whitespace-pre text-iris-ink;
     tab-size: 4; letter-spacing: normal; font-variant-ligatures: none;
   }
@@ -485,6 +485,11 @@
   .iris-playground .iris-source:focus-visible { outline-offset: -3px; }
   .iris-playground .iris-editor-overlay { @apply pointer-events-none absolute inset-0 hidden h-full rounded-none; }
   .iris-editor-overlay code { @apply bg-transparent p-0 text-inherit; font: inherit; }
+  /* Error marks sit under the overlay and the text; their shape, not only their colour, tells them apart. */
+  .iris-playground .iris-editor-marks { @apply pointer-events-none absolute inset-0 h-full rounded-none text-transparent; forced-color-adjust: none; }
+  .iris-editor-marks code { @apply bg-transparent p-0 text-transparent; font: inherit; }
+  .iris-editor-marks mark { @apply rounded-xs bg-transparent text-transparent outline-2 outline-offset-1 outline-iris-red decoration-iris-red decoration-wavy decoration-1 underline-offset-4; text-decoration-line: underline; text-decoration-skip-ink: none; }
+  .iris-editor-marks mark[data-empty] { @apply -me-[3px] border-s-3 border-iris-red outline-0; }
   .iris-editor[data-highlighted='true'] .iris-source { color: transparent; }
   .iris-editor[data-highlighted='true'] .iris-editor-overlay { display: block; }
   .iris-source::selection { background: var(--iris-blue); color: var(--iris-canvas); }
@@ -516,5 +521,6 @@
     .iris-editor[data-highlighted='true'] .iris-source { color: CanvasText; }
     .iris-editor[data-highlighted='true'] .iris-editor-overlay { display: none; }
     .iris-play-tab[aria-selected='true'] { border-bottom-color: Highlight; }
+    .iris-editor-marks mark { outline-color: Highlight; text-decoration-color: Highlight; border-color: Highlight; }
   }
 }

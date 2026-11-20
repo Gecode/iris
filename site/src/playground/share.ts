@@ -1,4 +1,5 @@
 import type { ReadState, Parameter, View } from './protocol.ts';
+import { SOURCE_BYTES, ORIGIN_BYTES, PARAMETER_BYTES } from './limits.ts';
 export const URL_LIMIT = 16384;
 export const STATE_LIMIT = 256 << 10;
 const encoder = new TextEncoder();
@@ -10,19 +11,19 @@ function text(value: unknown, limit: number): value is string {
   return typeof value === 'string' && encoder.encode(value).length <= limit;
 }
 export function validateState(value: unknown): ReadState {
-  if (!record(value) || value.language !== '0.1' || !text(value.spec, 1 << 20) || !text(value.input, 1 << 20)
-    || !text(value.specOrigin, 256) || !text(value.inputOrigin, 256) || !Array.isArray(value.params)
+  if (!record(value) || value.language !== '0.1' || !text(value.spec, SOURCE_BYTES) || !text(value.input, SOURCE_BYTES)
+    || !text(value.specOrigin, ORIGIN_BYTES) || !text(value.inputOrigin, ORIGIN_BYTES) || !Array.isArray(value.params)
     || value.params.length > 1024 || !views.some(view => view === value.view)) throw new Error('Invalid playground state or language version.');
   const params: Parameter[] = [];
   let bytes = 0;
   for (const pair of value.params) {
-    if (!record(pair) || !text(pair.name, 64 << 10) || !text(pair.value, 64 << 10)) throw new Error('Parameters must be name/value strings.');
+    if (!record(pair) || !text(pair.name, PARAMETER_BYTES) || !text(pair.value, PARAMETER_BYTES)) throw new Error('Parameters must be name/value strings.');
     // The parameter fields are single-line inputs, which would silently drop line breaks.
     if (/[\r\n]/.test(pair.name + pair.value)) throw new Error('Parameter names and values must not contain line breaks.');
     bytes += encoder.encode(pair.name).length + encoder.encode(pair.value).length;
     params.push({ name: pair.name, value: pair.value });
   }
-  if (bytes > 64 << 10) throw new Error('Parameters exceed 64 KiB.');
+  if (bytes > PARAMETER_BYTES) throw new Error('Parameters exceed 64 KiB.');
   const view = views.find(view => view === value.view);
   if (!view) throw new Error('Unknown output view.');
   return { language: '0.1', spec: value.spec, input: value.input, specOrigin: value.specOrigin, inputOrigin: value.inputOrigin, params, view };

@@ -1,6 +1,7 @@
-import type { ReadState, ReadResult, CheckResult, View, Response, Request, Parameter } from './protocol';
+import type { ReadState, ReadResult, CheckResult, View, Response, Request, Parameter, TextRange } from './protocol';
 import { validateState, encodeState, decodeState, URL_LIMIT } from './share';
-import { highlightEditor } from './editor';
+import { highlightEditor, markEditor, utf16Range } from './editor';
+import { OPERATION_MS, STARTUP_MS } from './limits';
 import { outputRenderer } from './output';
 
 export function mountPlayground(root: HTMLElement) {
@@ -23,9 +24,13 @@ export function mountPlayground(root: HTMLElement) {
   const panel = get('[data-result]');
   const stale = get('[data-stale]');
   const diagnostic = get('[data-diagnostic]');
-  const focusError = get<HTMLButtonElement>('[data-focus-error]');
+  const focusSpecError = get<HTMLButtonElement>('[data-focus-error]');
+  const focusInputError = get<HTMLButtonElement>('[data-focus-input-error]');
+  const marksNote = get('[data-marks-note]');
   const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-view]')];
   const highlight = highlightEditor(spec, get('.iris-editor-overlay code'));
+  const specMarks = markEditor(spec, get('[data-spec-marks] code'));
+  const inputMarks = markEditor(input, get('[data-input-marks] code'));
   const renderer = outputRenderer(panel, get('[data-text-actions]'), get<HTMLAnchorElement>('[data-download]'), get('[data-excerpt]'));
   const initial = validateState(JSON.parse(root.dataset.initial ?? '{}'));
   let specOrigin = initial.specOrigin;
@@ -34,7 +39,8 @@ export function mountPlayground(root: HTMLElement) {
   let revision = 0;
   let generation = 0;
   let nextId = 0;
-  let active: { id: number; revision: number; source: string } | undefined;
+  // An edit bumps the revision, so a result for the active request was read from these sources.
+  let active: { id: number; revision: number; spec: string; input: string } | undefined;
   let worker: Worker | undefined;
   let ready = false;
   let composing = false;
@@ -42,7 +48,7 @@ export function mountPlayground(root: HTMLElement) {
   let debounce: ReturnType<typeof setTimeout> | undefined;
   let deadline: ReturnType<typeof setTimeout> | undefined;
   let result: Extract<ReadResult, { kind: 'success' }> | undefined;
-  let errorRange: { start: number; end: number } | undefined;
+  let errorMarks: ErrorMarks = {};
   let disposed = false;
   let parameterId = 0;
   let restoreId = 0;
@@ -64,7 +70,7 @@ export function mountPlayground(root: HTMLElement) {
     buttons();
   }
   function clearResult() { result = undefined; renderer.clear(); stale.hidden = true; }
-  function showDiagnostic(title: string, failure: Exclude<CheckResult, { kind: 'checked' }> | { kind: 'formatError'; diagnostic: string }) {
+  function showDiagnostic(title: string, failure: Exclude<CheckResult | ReadResult, { kind: 'checked' | 'success' }> | { kind: 'formatError'; diagnostic: string }, marks: ErrorMarks = {}) {
     clearResult(); diagnostic.hidden = false;
     panel.replaceChildren(Object.assign(document.createElement('p'), { className: 'm-0 text-sm text-iris-muted', textContent: 'No data. See the diagnostic below.' }));
     get('#play-diagnostic-title').textContent = title;
@@ -73,8 +79,17 @@ export function mountPlayground(root: HTMLElement) {
     code.textContent = failure.kind === 'language' ? failure.code : '';
     if (failure.kind === 'language') code.href = `/specification/0.1/errors/#${failure.code.toLowerCase()}`;
     else code.removeAttribute('href');
-    errorRange = failure.kind === 'language' ? failure.range : undefined;
-    focusError.hidden = !errorRange;
+    showMarks(marks);
+  }
+  function hideDiagnostic() { diagnostic.hidden = true; showMarks({}); }
+  function showMarks(marks: ErrorMarks) {
+    errorMarks = marks;
+    if (marks.spec) specMarks.show(spec.value, marks.spec); else specMarks.clear();
+    if (marks.input) inputMarks.show(input.value, marks.input); else inputMarks.clear();
+    focusSpecError.hidden = !marks.spec; focusInputError.hidden = !marks.input;
+    const places = [...(marks.spec ? ['the reader spec'] : []), ...(marks.input ? ['the input'] : [])];
+    marksNote.textContent = places.length ? `Marked in ${places.join(' and ')}: the text is outlined and underlined, or a bar shows the position between characters.` : '';
+    marksNote.hidden = !places.length;
   }
   function finish() { clearTimeout(deadline); active = undefined; output.setAttribute('aria-busy', 'false'); buttons(); }
   function unavailable(message: string) {
@@ -89,7 +104,7 @@ export function mountPlayground(root: HTMLElement) {
     catch (error) { unavailable(String(error)); return; }
     const currentWorker = worker;
     buttons();
-    deadline = setTimeout(() => { if (worker === currentWorker) unavailable('Reader startup exceeded 15 seconds.'); }, 15000);
+    deadline = setTimeout(() => { if (worker === currentWorker) unavailable(`Reader startup exceeded ${STARTUP_MS / 1000} seconds.`); }, STARTUP_MS);
     worker.onerror = event => { event.preventDefault(); if (worker === currentWorker) unavailable(event.message || 'The reader worker failed.'); };
     worker.onmessageerror = () => { if (worker === currentWorker) unavailable('The reader worker returned an unreadable message.'); };
     worker.onmessage = (event: MessageEvent<Response>) => {
@@ -103,8 +118,8 @@ export function mountPlayground(root: HTMLElement) {
       }
       if (!active || message.generation !== generation || message.id !== active.id || active.revision !== revision) return;
       if (message.kind === 'checked') {
-        if ('colors' in message.result && message.result.colors) highlight.apply(active.source, message.result.colors);
-        if (message.result.kind !== 'checked') { showDiagnostic('Spec diagnostics', message.result); say('Spec error'); finish(); }
+        if ('colors' in message.result) highlight.apply(active.spec, message.result.colors);
+        if (message.result.kind !== 'checked') { showDiagnostic('Spec diagnostics', message.result, specFailureMarks(message.result)); say('Spec error'); finish(); }
         return;
       }
       if (message.kind === 'formatted') {
@@ -116,9 +131,9 @@ export function mountPlayground(root: HTMLElement) {
         return;
       }
       if (message.result.kind === 'success') {
-        result = message.result; diagnostic.hidden = true; stale.hidden = true;
+        result = message.result; hideDiagnostic(); stale.hidden = true;
         renderer.render(result, view); say('Success');
-      } else { showDiagnostic('Read error', message.result); say('Read error'); }
+      } else { showDiagnostic('Read error', message.result, readFailureMarks(message.result, active)); say('Read error'); }
       finish();
     };
   }
@@ -152,9 +167,9 @@ export function mountPlayground(root: HTMLElement) {
     if (!worker) createWorker();
     if (!ready || !worker) return;
     pending = undefined;
-    inform(''); diagnostic.hidden = true;
+    inform(''); hideDiagnostic();
     const id = ++nextId;
-    active = { id, revision, source: state.spec };
+    active = { id, revision, spec: state.spec, input: state.input };
     const request: Request = kind === 'evaluate'
       ? { kind, generation, id, state }
       : { kind, generation, id, spec: state.spec, specOrigin: state.specOrigin };
@@ -162,9 +177,9 @@ export function mountPlayground(root: HTMLElement) {
     say(kind === 'evaluate' ? 'Reading…' : 'Formatting…'); buttons();
     deadline = setTimeout(() => {
       pending = undefined; terminate();
-      inform('Timed out after 5 seconds. Edit the sources or press Run to try again.');
+      inform(`Timed out after ${OPERATION_MS / 1000} seconds. Edit the sources or press Run to try again.`);
       createWorker('Timed out · reader ready');
-    }, 5000);
+    }, OPERATION_MS);
     worker.postMessage(request);
   }
   // Once edited, a source is no longer the example file it was loaded from.
@@ -207,7 +222,7 @@ export function mountPlayground(root: HTMLElement) {
     get('[data-spec-origin]').textContent = specOrigin; get('[data-input-origin]').textContent = inputOrigin;
     parameters.replaceChildren(); instance.value = '';
     for (const pair of state.params) { if (pair.name === 'instance') instance.value = pair.value; else addParameter(pair); }
-    highlight.clear(); selectView(state.view); clearResult(); diagnostic.hidden = true; inform('');
+    highlight.clear(); selectView(state.view); clearResult(); hideDiagnostic(); inform('');
   }
   async function restore() {
     const id = ++restoreId;
@@ -252,7 +267,8 @@ export function mountPlayground(root: HTMLElement) {
   });
   get('[data-copy-output]').addEventListener('click', async () => { try { await navigator.clipboard.writeText(renderer.text()); inform('Output copied exactly.'); } catch { inform('Clipboard unavailable. Download the complete output.'); } });
   get('[data-add-param]').addEventListener('click', () => { const row = addParameter(); row.querySelector('input')?.focus(); changed(); });
-  focusError.addEventListener('click', () => { if (errorRange) { spec.focus(); spec.setSelectionRange(errorRange.start, errorRange.end); } });
+  focusSpecError.addEventListener('click', () => select(spec, errorMarks.spec));
+  focusInputError.addEventListener('click', () => select(input, errorMarks.input));
   spec.addEventListener('input', () => markEdited('spec'));
   input.addEventListener('input', () => markEdited('input'));
   for (const source of [spec, input, parameters, instance]) source.addEventListener('input', changed);
@@ -285,4 +301,21 @@ export function mountPlayground(root: HTMLElement) {
   });
   window.addEventListener('hashchange', restore); window.addEventListener('popstate', restore);
   apply(initial); buttons(); void restore();
+}
+
+/** Where an error lies in each source, in the editors' own offsets. */
+interface ErrorMarks { spec?: TextRange; input?: TextRange }
+function specFailureMarks(failure: Exclude<CheckResult, { kind: 'checked' }>): ErrorMarks {
+  return failure.kind === 'language' ? { spec: failure.range } : {};
+}
+function readFailureMarks(failure: Exclude<ReadResult, { kind: 'success' }>, sources: { spec: string; input: string }): ErrorMarks {
+  if (failure.kind !== 'language') return {};
+  return {
+    spec: failure.specSpan ? utf16Range(sources.spec, failure.specSpan) : undefined,
+    input: failure.inputSpan ? utf16Range(sources.input, failure.inputSpan) : undefined,
+  };
+}
+function select(source: HTMLTextAreaElement, range: TextRange | undefined) {
+  if (!range) return;
+  source.focus(); source.setSelectionRange(range.start, range.end);
 }

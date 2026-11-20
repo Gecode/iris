@@ -6,11 +6,17 @@ export interface ReadState {
 }
 export interface ColorRun { start: number; end: number; kind: string }
 export type HostFailure = { kind: 'host' | 'unsupported'; message: string };
-export type LanguageFailure = { kind: 'language'; code: string; diagnostic: string; errorJson?: string; range?: { start: number; end: number }; colors?: ColorRun[] };
-export type CheckResult = { kind: 'checked'; diagnostic: string; colors: ColorRun[] } | LanguageFailure | HostFailure;
+/** Offsets in UTF-16 code units, as textarea selections count them. */
+export interface TextRange { start: number; end: number }
+/** Offsets in the UTF-8 bytes of the source sent to the reader. */
+export interface ByteSpan { start: number; end: number }
+interface LanguageDiagnostic { kind: 'language'; code: string; diagnostic: string; errorJson: string }
+export type SpecFailure = LanguageDiagnostic & { range: TextRange; colors: ColorRun[] };
+export type ReadFailure = LanguageDiagnostic & { inputSpan: ByteSpan | null; specSpan: ByteSpan | null };
+export type CheckResult = { kind: 'checked'; diagnostic: string; colors: ColorRun[] } | SpecFailure | HostFailure;
 export type TableRow = { path: number[]; kind: 'array'; length: number } | { path: number[]; kind: 'scalar'; text: string; clipped: boolean };
 export interface TableEntry { name: string; type: 'int' | 'float' | 'string'; depth: number; rows: TableRow[]; truncated: boolean }
-export type ReadResult = { kind: 'success'; json: string; dzn: string; summary: string; table: { entries: TableEntry[]; truncated: boolean } } | LanguageFailure | HostFailure;
+export type ReadResult = { kind: 'success'; json: string; dzn: string; summary: string; table: { entries: TableEntry[]; truncated: boolean } } | ReadFailure | HostFailure;
 export type FormatResult = { kind: 'formatted'; spec: string } | { kind: 'formatError'; diagnostic: string } | HostFailure;
 export type Request =
   | { kind: 'evaluate'; generation: number; id: number; state: ReadState }

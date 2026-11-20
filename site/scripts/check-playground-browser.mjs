@@ -40,6 +40,13 @@ try {
   const wasmResponse = await context.request.get(requests.find(request => request.url.endsWith('.wasm')).url);
   assert.match(wasmResponse.headers()['content-type'], /application\/wasm/);
   assert.equal(await page.locator('main').count(), 1); assert.equal(await page.locator('h1').count(), 1);
+  // The page states the host limits it applies, from src/playground/limits.ts.
+  const limits = await page.locator('[data-limits]').textContent();
+  for (const limit of ['each be 1 MiB', 'parameters 64 KiB', 'each output 1 MiB', 'after 5 seconds', '256 MiB of memory']) assert(limits.includes(limit), `limits state ${limit}`);
+  assert.equal(await page.locator('[data-limits] a').getAttribute('href'), '/specification/0.1/10-work-budgets/');
+  // Live reading follows an edit of the sample input without Run.
+  await input.fill('p cnf 1 1\n1 0\n'); await success();
+  assert.match(await result.textContent(), /varsint1clausesint1/);
   const integers = ['9007199254740993', '9223372036854775807', '-9223372036854775808'];
   await fill('a: int\nb: int\nc: int\n', integers.join(' ')); await success();
   for (const integer of integers) assert((await result.textContent()).includes(integer));
@@ -67,6 +74,24 @@ try {
   assert.equal(await page.locator('[data-input-origin]').textContent(), 'input.txt');
   assert(!(await page.locator('[data-diagnostic-text]').textContent()).includes('formats/'));
   assert.equal(await result.textContent(), 'No data. See the diagnostic below.');
+  // A read error marks its input and spec spans, which iris-wasm counts in UTF-8 bytes.
+  await fill('# 🌸\nname: word\nx: int\n', 'blå bad'); await assertStatus('Read error');
+  const inputMark = page.locator('[data-input-marks] mark'), specMark = page.locator('[data-spec-marks] mark');
+  assert.equal(await inputMark.textContent(), 'bad'); assert.equal(await specMark.textContent(), 'x: int');
+  assert(await inputMark.isVisible()); assert(await specMark.isVisible());
+  const markStyle = await inputMark.evaluate(node => { const style = getComputedStyle(node); return [style.outlineStyle, style.textDecorationLine, style.textDecorationStyle]; });
+  assert.deepEqual(markStyle, ['solid', 'underline', 'wavy'], 'marks have a shape besides their colour');
+  assert((await page.locator('[data-marks-note]').textContent()).startsWith('Marked in the reader spec and the input'));
+  await page.getByRole('button', { name: 'Focus input error', exact: true }).click();
+  assert.equal(await input.evaluate(node => node.value.slice(node.selectionStart, node.selectionEnd)), 'bad');
+  await page.getByRole('button', { name: 'Focus reader spec error', exact: true }).click();
+  assert.equal(await spec.evaluate(node => node.value.slice(node.selectionStart, node.selectionEnd)), 'x: int');
+  // An empty span shows a bar, and an input edit clears the marks and reads again.
+  await fill('x: int', '7 8'); await assertStatus('Read error');
+  assert.equal(await inputMark.getAttribute('data-empty'), ''); assert(await inputMark.isVisible());
+  await input.fill('7'); assert(await page.locator('[data-input-marks]').isHidden());
+  await success(); assert(await page.locator('[data-spec-marks]').isHidden());
+  assert.match(await result.textContent(), /x( = |int)7/);
   // Real normative budget failure remains separate from the host watchdog.
   await fill('repeat 1048577 { }', ''); await assertStatus('Read error');
   assert.equal(await page.locator('[data-error-code]').textContent(), 'E-BUDGET');
@@ -81,7 +106,7 @@ try {
 
   // Overlay losslessly follows native text, scroll, selection and forced colors.
   await fill('# 🌸\n' + 'x: int\n' + '# scrolling line\n'.repeat(40), '1'); await success();
-  await page.waitForFunction(() => document.querySelector('.iris-editor').dataset.highlighted === 'true');
+  await page.waitForFunction(() => document.querySelector('.iris-editor:has(#play-spec)').dataset.highlighted === 'true');
   assert.equal(await page.locator('.iris-editor-overlay code').textContent(), (await spec.inputValue()) + '\n');
   await spec.evaluate(node => { node.scrollTop = 200; node.dispatchEvent(new Event('scroll')); node.setSelectionRange(0, 4); });
   assert.equal(await spec.evaluate(node => node.scrollTop), await page.locator('.iris-editor-overlay').evaluate(node => node.scrollTop));
@@ -96,7 +121,7 @@ try {
   // Composition keeps native text visible and waits for compositionend.
   await spec.dispatchEvent('compositionstart');
   await spec.fill('# 🌸 IME\nx: int'); await input.fill('12');
-  assert.equal(await page.locator('.iris-editor').getAttribute('data-highlighted'), null);
+  assert.equal(await page.locator('.iris-editor:has(#play-spec)').getAttribute('data-highlighted'), null);
   await spec.dispatchEvent('compositionend'); await success();
 
   // A stalled worker drives the production five-second deadline without a giant fixture.
@@ -211,7 +236,7 @@ try {
   await noCompression.close();
   assert.deepEqual(errors, []);
   assert(requests.every(request => request.method === 'GET' && !request.body), 'Sources were sent to a server');
-  console.log(`Browser acceptance passed: exact integers; latest edits/typing; Format; check/read carets; budget/Stop/timeout recovery; sharing/history; ${formats.reduce((n, f) => n + f.cases.length, 0)} presets; keyboard/overlay; 1440/390/320 light/dark; no JS. WASM MIME application/wasm. ${screenshotDirectory ? `Screenshots: ${screenshotDirectory}` : ''}`);
+  console.log(`Browser acceptance passed: exact integers; latest edits/typing; Format; check/read carets and marks; input rereads; stated limits; budget/Stop/timeout recovery; sharing/history; ${formats.reduce((n, f) => n + f.cases.length, 0)} presets; keyboard/overlay; 1440/390/320 light/dark; no JS. WASM MIME application/wasm. ${screenshotDirectory ? `Screenshots: ${screenshotDirectory}` : ''}`);
   await context.close();
 } finally { await browser?.close(); await server?.close(); }
 async function instanceValue(page) { return page.locator('#play-instance').inputValue(); }
