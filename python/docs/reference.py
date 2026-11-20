@@ -116,7 +116,8 @@ def class_source(module: ModuleType, name: str) -> str:
 
 @contextmanager
 def defining_sources() -> Generator[None]:
-    """Let pdoc read ``Entry``, ``Error`` and ``CallSite`` from their modules.
+    """Let pdoc read ``Entry``, ``Error``, ``CallSite`` and ``Location`` from
+    their modules.
 
     The package sets their ``__module__`` to ``gecode_iris``, so
     ``inspect.getsource`` looks for them in the package's ``__init__.py``, and
@@ -126,6 +127,7 @@ def defining_sources() -> Generator[None]:
         gecode_iris.Entry: class_source(gecode_iris._data, "Entry"),
         gecode_iris.Error: class_source(gecode_iris._error, "Error"),
         gecode_iris.CallSite: class_source(gecode_iris._error, "CallSite"),
+        gecode_iris.Location: class_source(gecode_iris._error, "Location"),
     }
     original = pdoc.doc_ast._get_source
 

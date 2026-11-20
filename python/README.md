@@ -81,7 +81,10 @@ commands; its build checks that they still appear here.
 - A language error raises `gecode_iris.Error`, with the attributes `code`,
   `message`, `line`, `column`, `path` (the record path as a tuple) and
   `origin`. The location is the input location when there is one, and
-  otherwise the reader spec location; any part may be `None`. `str(error)` is
+  otherwise the reader spec location; any part may be `None`.
+  `input_location` and `spec_location` hold each location separately as a
+  `Location(origin, line, column)` or `None`, and `context` says what was
+  being read, or is `None`. `str(error)` is
   the full diagnostic and `error.to_json()` the canonical error document.
   `call_site` is a `CallSite(filename, line, function)` for a spec built
   with `gecode_iris.build`, naming the code that added the failing statement,

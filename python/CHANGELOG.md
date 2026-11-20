@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `Error.input_location`, `Error.spec_location` and `Error.context`, and
+  the `Location` type with `origin`, `line` and `column`, so that an error
+  carries both its input location and its reader spec location, as in Rust,
+  TypeScript, C++ and Java. `line`, `column` and `origin` are unchanged.
 - Document that `Data.to_dzn` quotes an entry name that is not an identifier
   and raises `RuntimeError` for one that MiniZinc cannot quote. This follows a
   fix in the Rust renderer for data a host builds; a read gives only Iris

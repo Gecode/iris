@@ -1,7 +1,7 @@
 //! Maps reader failures to Python exceptions. Only language errors become
 //! `gecode_iris.Error`; host failures use Python's built-in exceptions and
 //! carry no error code.
-use gecode_iris::{Error, Failure, HostError};
+use gecode_iris::{Error, Failure, HostError, Location};
 use pyo3::{
     exceptions::{PyNotImplementedError, PyOSError, PyRuntimeError, PyValueError},
     prelude::*,
@@ -92,6 +92,12 @@ fn language_error(
         .transpose()?;
     fields.set_item("path", path)?;
     fields.set_item("origin", location.and_then(|l| l.origin.as_deref()))?;
+    fields.set_item(
+        "input_location",
+        python_location(py, error.input_location())?,
+    )?;
+    fields.set_item("spec_location", python_location(py, error.spec_location())?)?;
+    fields.set_item("context", error.context())?;
     fields.set_item("document", String::from_utf8_lossy(&document))?;
     let mut text = error.to_string();
     if let Some(site) = call_site(py, error, call_sites)? {
@@ -104,6 +110,20 @@ fn language_error(
     }
     let instance = error_type.call((text,), Some(&fields))?;
     Ok(PyErr::from_value(instance))
+}
+
+/// A `gecode_iris.Location` for `location`, or `None`.
+fn python_location<'py>(
+    py: Python<'py>,
+    location: Option<&Location>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    static LOCATION_TYPE: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+    let Some(location) = location else {
+        return Ok(None);
+    };
+    let location_type = LOCATION_TYPE.import(py, "gecode_iris._error", "Location")?;
+    let fields = (location.origin.as_deref(), location.line, location.column);
+    location_type.call1(fields).map(Some)
 }
 
 /// The call site of the statement an error belongs to, by the rule of

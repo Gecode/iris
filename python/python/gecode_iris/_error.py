@@ -22,16 +22,31 @@ class CallSite(NamedTuple):
         return f"{self.filename}:{self.line}"
 
 
-# The package exports this class, so pickles name it there.
+class Location(NamedTuple):
+    """A position in a reader spec or an input; each field is ``None`` when
+    unknown."""
+
+    origin: str | None
+    """The origin of the reader spec or input, such as its path."""
+    line: int | None
+    """The line, counting from 1."""
+    column: int | None
+    """The byte column, counting from 1."""
+
+
+# The package exports these classes, so pickles name them there.
 CallSite.__module__ = "gecode_iris"
+Location.__module__ = "gecode_iris"
 
 
 class Error(Exception):
     """A language error from parsing a reader spec or reading an input.
 
-    ``str(error)`` is the full diagnostic. The location is the input
-    location when there is one, and otherwise the reader spec location;
-    ``line``, ``column`` and ``origin`` are each ``None`` when unknown.
+    ``str(error)`` is the full diagnostic. ``input_location`` is where in the
+    input the error was found, ``spec_location`` the reader spec location
+    responsible, and ``context`` what was being read. ``line``, ``column``
+    and ``origin`` give the input location when there is one, and otherwise
+    the reader spec location. Each of these is ``None`` when unknown.
     ``path`` is the record path of a failed check over records.
 
     Host failures, such as a missing file, raise built-in exceptions
@@ -53,6 +68,12 @@ class Error(Exception):
     """The record path of a failed check over records."""
     origin: str | None
     """The input or reader spec origin of the location, such as its path."""
+    input_location: Location | None
+    """The input location, for an error found while reading an input."""
+    spec_location: Location | None
+    """The reader spec location responsible for the error."""
+    context: str | None
+    """What was being read, such as ``repeat [2 of 2] > a``."""
     call_site: CallSite | None
     """Where the statement the error belongs to was called, for a spec built
     with ``gecode_iris.build``; ``None`` for a spec parsed from text."""
@@ -68,6 +89,9 @@ class Error(Exception):
         origin: str | None,
         document: str,
         call_site: CallSite | None = None,
+        input_location: Location | None = None,
+        spec_location: Location | None = None,
+        context: str | None = None,
     ) -> None:
         super().__init__(text)
         self.code = code
@@ -77,6 +101,9 @@ class Error(Exception):
         self.path = path
         self.origin = origin
         self.call_site = call_site
+        self.input_location = input_location
+        self.spec_location = spec_location
+        self.context = context
         self._document = document
 
     def to_json(self) -> str:
@@ -86,4 +113,5 @@ class Error(Exception):
     def __reduce__(self) -> tuple[type[Error], tuple[object, ...]]:
         text = self.args[0]
         fields = (self.code, self.message, self.line, self.column, self.path, self.origin)
-        return type(self), (text, *fields, self._document, self.call_site)
+        locations = (self.input_location, self.spec_location, self.context)
+        return type(self), (text, *fields, self._document, self.call_site, *locations)

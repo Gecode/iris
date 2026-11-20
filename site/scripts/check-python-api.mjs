@@ -12,7 +12,8 @@ const reference = JSON.parse(await readFile(resolve(siteDirectory, 'src/generate
 const required = [
   'Spec', 'Spec.parse', 'Spec.load', 'Spec.read', 'Spec.catalog',
   'Data', 'Data.entries', 'Data.ints', 'Data.array', 'Data.to_dict', 'Data.to_json', 'Data.to_dzn',
-  'Entry', 'Value', 'Error', 'Error.code', 'Error.line', 'Error.column', 'Error.path', 'Error.origin', 'Error.to_json',
+  'Entry', 'Value', 'Error', 'Error.code', 'Error.line', 'Error.column', 'Error.path', 'Error.origin', 'Error.input_location', 'Error.spec_location', 'Error.context', 'Error.to_json',
+  'Location', 'Location.origin', 'Location.line', 'Location.column',
   'iris-command',
 ];
 const builderRequired = [

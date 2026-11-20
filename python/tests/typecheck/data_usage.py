@@ -68,5 +68,16 @@ def report(source: bytes) -> str | None:
         path: tuple[int, ...] | None = error.path
         origin: str | None = error.origin
         print(code, line, column, path, origin, error.message)
+        context: str | None = error.context
+        input_location: iris.Location | None = error.input_location
+        spec_location: iris.Location | None = error.spec_location
+        for location in (input_location, spec_location):
+            if location is not None:
+                where: tuple[str | None, int | None, int | None] = (
+                    location.origin,
+                    location.line,
+                    location.column,
+                )
+                print(where, context)
         return error.to_json()
     return None

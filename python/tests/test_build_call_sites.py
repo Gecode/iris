@@ -9,7 +9,7 @@ from typing import Any, cast
 import pytest
 
 import gecode_iris.build as ib
-from gecode_iris import CallSite, Error, Spec
+from gecode_iris import CallSite, Error, Location, Spec
 
 FILE = __file__
 
@@ -106,7 +106,10 @@ def test_a_read_failure_names_the_declaration_that_read() -> None:
     b = ib.SpecBuilder()
     line = here() + 1
     b.read("n", ib.int_)
-    assert_here(read_error(b.build(), b"word").call_site, line)
+    error = read_error(b.build(), b"word")
+    assert_here(error.call_site, line)
+    assert error.input_location == Location("input.txt", 1, 1)
+    assert error.spec_location == Location("builder.iris", 1, None)
 
 
 def test_a_catalog_failure_names_the_statement() -> None:

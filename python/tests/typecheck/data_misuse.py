@@ -21,3 +21,4 @@ data[0]  # error: entry names are str
 entries: list[iris.Entry] = data.entries  # error: entries is a tuple
 iris.Entry("n", "integer", 0)  # error: the value type is int, float or string
 code: int = iris.Error("text", "E", "m", None, None, None, None, "{}").code  # error: str
+iris.Location("in.txt", "2", None)  # error: the line is int or None
