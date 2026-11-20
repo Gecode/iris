@@ -136,7 +136,7 @@ impl Spec {
 
     pub fn catalog_path(&self, path: impl AsRef<Path>, params: &Params) -> Result<Data, Failure> {
         let path = path.as_ref();
-        let bytes = std::fs::read(path).map_err(HostError::Io)?;
+        let bytes = read_file(path)?;
         self.catalog(&bytes, &path.to_string_lossy(), params)
     }
 
@@ -177,7 +177,7 @@ impl Spec {
 
     pub fn read_path(&self, path: impl AsRef<Path>, params: &Params) -> Result<Data, Failure> {
         let path = path.as_ref();
-        let bytes = std::fs::read(path).map_err(HostError::Io)?;
+        let bytes = read_file(path)?;
         self.read(&bytes, &path.to_string_lossy(), params)
     }
 
@@ -305,7 +305,15 @@ pub enum Failure {
 pub enum HostError {
     Cancelled,
     Io(std::io::Error),
-    SourceTooLarge { len: usize },
+    /// A file that `Spec::read_path` or `Spec::catalog_path` could not read.
+    /// `error` is the operating system's error, unchanged.
+    File {
+        path: std::path::PathBuf,
+        error: std::io::Error,
+    },
+    SourceTooLarge {
+        len: usize,
+    },
 }
 #[derive(Debug)]
 pub struct UnsupportedFeature {
@@ -332,11 +340,19 @@ impl fmt::Display for Failure {
         }
     }
 }
+/// Reads the file at `path`; a failure names the path.
+fn read_file(path: &Path) -> Result<Vec<u8>, HostError> {
+    std::fs::read(path).map_err(|error| HostError::File {
+        path: path.to_path_buf(),
+        error,
+    })
+}
 impl fmt::Display for HostError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Cancelled => f.write_str("reading cancelled by host"),
             Self::Io(e) => e.fmt(f),
+            Self::File { path, error } => write!(f, "{}: {error}", path.display()),
             Self::SourceTooLarge { len } => {
                 write!(f, "source has {len} bytes, exceeding rowan's u32 capacity")
             }
@@ -349,5 +365,12 @@ impl fmt::Display for UnsupportedFeature {
     }
 }
 impl std::error::Error for Failure {}
-impl std::error::Error for HostError {}
+impl std::error::Error for HostError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(error) | Self::File { error, .. } => Some(error),
+            _ => None,
+        }
+    }
+}
 impl std::error::Error for UnsupportedFeature {}

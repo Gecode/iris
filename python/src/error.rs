@@ -29,6 +29,9 @@ pub fn failure_to_err(
             language_error(py, &error, call_sites).unwrap_or_else(|err| err)
         }
         Failure::Host(HostError::Io(error)) => io_error(py, error, path),
+        Failure::Host(HostError::File { path: file, error }) => {
+            io_error(py, error, Some(path.unwrap_or(&file)))
+        }
         Failure::Host(error @ HostError::SourceTooLarge { .. }) => {
             PyValueError::new_err(error.to_string())
         }

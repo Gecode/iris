@@ -30,6 +30,12 @@
 
 ### Library
 
+- `Spec::read_path` and `Spec::catalog_path` name the file when it cannot be
+  read. They report the new `HostError::File { path, error }`, whose message
+  starts with the path and whose `error` is the operating system's
+  `std::io::Error`, unchanged; they used to report `HostError::Io`, so code
+  that matches `HostError::Io` for these calls also needs `HostError::File`.
+  `HostError` implements `source()` for both variants.
 - Error excerpts follow one policy, `gecode_iris_syntax::Excerpt`, for read
   errors and reader-spec errors alike: at most the first 100 bytes of the
   line, cut at a character boundary, with tabs expanded to stops every 8
@@ -115,6 +121,8 @@
 
 ### CLI
 
+- `iris read` and `iris list` name the input file they cannot read, as in
+  `input.txt: No such file or directory (os error 2)`.
 - `iris check`, `read`, `list` and `gen` end the first line of a diagnostic
   with the error code, as in `input.txt:2:3: expected an int in -3..3, found '4'
   [E-EXPECTED-VALUE]` (one line in the output). Scripts that match the whole

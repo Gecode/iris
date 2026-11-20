@@ -105,8 +105,24 @@ def test_missing_file_raises_file_not_found(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError) as raised:
         iris.Spec.parse(ROW_SPEC).read(missing)
     assert raised.value.filename == str(missing)
-    with pytest.raises(FileNotFoundError):
+    assert str(missing) in str(raised.value)
+    with pytest.raises(FileNotFoundError) as raised:
+        iris.Spec.parse(ROW_SPEC).catalog(missing)
+    assert str(missing) in str(raised.value)
+    with pytest.raises(FileNotFoundError) as raised:
         iris.Spec.load(missing)
+    assert str(missing) in str(raised.value)
+
+
+def test_unreadable_file_names_its_path(tmp_path: Path) -> None:
+    # A directory is unreadable as a file on every platform.
+    spec = iris.Spec.parse(ROW_SPEC)
+    for call in (spec.read, spec.catalog, iris.Spec.load):
+        with pytest.raises(OSError) as raised:
+            call(tmp_path)
+        assert raised.value.filename == str(tmp_path)
+        assert raised.value.errno is not None
+        assert str(tmp_path) in str(raised.value)
 
 
 def test_catalog_lists_named_instances() -> None:

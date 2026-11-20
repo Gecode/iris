@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The `UncheckedIOException` of `Spec.read(Path)`, `Spec.catalog(Path)` and
+  `RecordReader.read(Path)` names the file in its message, which the
+  underlying `IOException` does not always do, as for a directory.
 - An error message quotes at most the first 100 bytes of each input token or
   value, reader-spec token, name, pattern, literal and check text it names,
   followed by `...` when cut, and lists at most six record fields or repeat

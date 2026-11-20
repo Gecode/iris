@@ -198,6 +198,24 @@ class ReadTest {
   }
 
   @Test
+  void anUnreadableFileIsNamedInTheError(@TempDir Path directory) {
+    Spec spec = Spec.parse("a: int");
+    // A directory cannot be read as a file on any platform. A relative path can be a word of the
+    // operating system's message, as "directory" is of "Is a directory".
+    Path relative = Path.of("").toAbsolutePath().relativize(directory);
+    for (Path path : List.of(directory.resolve("missing"), directory, relative)) {
+      for (UncheckedIOException e :
+          List.of(
+              assertThrows(UncheckedIOException.class, () -> spec.read(path)),
+              assertThrows(UncheckedIOException.class, () -> spec.catalog(path)))) {
+        String message = String.valueOf(e.getMessage());
+        assertTrue(message.startsWith(path + ": "), message);
+        assertInstanceOf(IOException.class, e.getCause());
+      }
+    }
+  }
+
+  @Test
   void rejectsAnInputOfUnpairedSurrogates() {
     Spec spec = Spec.parse("a: word");
     assertThrows(IllegalArgumentException.class, () -> spec.read("\uD83D"));

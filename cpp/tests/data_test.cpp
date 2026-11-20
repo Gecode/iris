@@ -371,6 +371,41 @@ void catalogs_instances() {
   check(thrown, "missing catalog file");
 }
 
+/// Check that `f` throws std::system_error whose message names `path`
+template <class F>
+void names_path(F f, const std::filesystem::path &path, std::string_view what,
+                std::source_location where = std::source_location::current()) {
+  try {
+    (void)f();
+  } catch (const std::system_error &error) {
+    check(std::string_view(error.what()).find(path.string()) !=
+              std::string_view::npos,
+          what, where);
+    return;
+  }
+  check(false, what, where);
+}
+
+void names_unreadable_files() {
+  const iris::Spec spec = iris::Spec::parse("x: int\n");
+  // A directory cannot be read as a file on any platform.
+  for (const std::filesystem::path &path :
+       {std::filesystem::path("no/such/input.txt"),
+        std::filesystem::temp_directory_path()}) {
+    names_path([&] { return spec.read(path); }, path, "read names the file");
+    names_path([&] { return spec.try_read(path); }, path,
+               "try_read names the file");
+    names_path([&] { return spec.catalog(path); }, path,
+               "catalog names the file");
+    names_path([&] { return spec.try_catalog(path); }, path,
+               "try_catalog names the file");
+    names_path([&] { return iris::Spec::load(path); }, path,
+               "load names the file");
+    names_path([&] { return iris::Spec::try_load(path); }, path,
+               "try_load names the file");
+  }
+}
+
 void renders_dzn() {
   const iris::Spec spec =
       iris::Spec::parse("n: int x[2]: float var: word", "spec.iris");
@@ -552,6 +587,7 @@ int main() {
     returns_errors();
     shows_diagnostics();
     catalogs_instances();
+    names_unreadable_files();
     renders_dzn();
     renders_floats_exactly();
     ignores_rounding_mode();

@@ -254,7 +254,7 @@ public final class Spec {
     try {
       return readBytes(Files.readAllBytes(input), input.toString(), params);
     } catch (IOException e) {
-      throw new UncheckedIOException(e);
+      throw unreadable(input, e);
     }
   }
 
@@ -363,7 +363,7 @@ public final class Spec {
     try {
       return catalogBytes(Files.readAllBytes(input), input.toString(), params);
     } catch (IOException e) {
-      throw new UncheckedIOException(e);
+      throw unreadable(input, e);
     }
   }
 
@@ -472,5 +472,18 @@ public final class Spec {
       index += Character.charCount(codePoint);
     }
     return -1;
+  }
+
+  /**
+   * Wraps the failure to read a file in an exception whose message starts with the path, which not
+   * every {@link IOException} names: reading a directory, for one, reports only "Is a directory".
+   */
+  private static UncheckedIOException unreadable(Path input, IOException e) {
+    String message = e.getMessage();
+    String reason =
+        message == null || message.equals(input.toString())
+            ? e.getClass().getSimpleName()
+            : message;
+    return new UncheckedIOException(input + ": " + reason, e);
   }
 }
