@@ -4,6 +4,11 @@
 
 Accepted, 2026-10-31.
 
+Its consequence that implementations support both language versions from
+1.0 onward is reopened by
+[ADR 0018](0018-no-compatibility-requirement-for-1-0.md) and proposed again
+in [ADR 0019](0019-reading-0-1-after-1-0.md).
+
 ## Context
 
 Iris starts with Gecode 6.5.0's reader language and develops it further for

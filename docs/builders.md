@@ -309,10 +309,10 @@ methods, since the open block is a scoped value.
 
 ### 10. Builders follow language versions
 
-A builder targets one language version, and from Iris 1.0 on it prints
-that version's line at the top
-([PLAN.md §10.2](../PLAN.md#102-compatibility-between-01-and-10)).
-Constructs added in 1.0 appear in the builder only for 1.0. Variant types,
+A builder targets one language version that its package reads, and prints
+any version declaration that version requires
+([ADR 0019](adr/0019-reading-0-1-after-1-0.md)). A construct appears in a
+builder only for the language versions that have it. Variant types,
 if 1.0 adds them
 ([idea entry](1.0-ideas.md#add-variant-types-for-values-with-several-forms)),
 map to each language's sum types: Rust enums, C++ `std::variant`, sealed

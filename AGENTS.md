@@ -43,9 +43,11 @@ coding agent. `CLAUDE.md` imports it.
   normative document for one language version in `spec/`. Always capitalize
   it, and never shorten it to "spec".
 - **Iris 0.1** is the Gecode 6.5.0 language; its only deliberate
-  differences are listed in the Specification's appendix C. **Iris 1.0** develops it
-  further and is the language of Gecode 7. Language versions and package
-  versions are separate.
+  differences are listed in the Specification's appendix C. **Iris 1.0** is
+  the language of Gecode 7. It has no compatibility requirement with Iris 0.1
+  or Gecode 6.5.0, and every choice in it is judged on its merits
+  ([ADR 0018](docs/adr/0018-no-compatibility-requirement-for-1-0.md)).
+  Language versions and package versions are separate.
 
 ## Implementations
 

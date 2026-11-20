@@ -20,7 +20,7 @@ deliverable, the order of work, and the decisions made and still open.
 | Language version | What it is | Used by |
 |---|---|---|
 | **Iris 0.1** | The language of Gecode 6.5.0, written down precisely. No new features; the only deliberate differences are listed in the Specification's appendix C. | Gecode 6.5.0 (its own implementation) |
-| **Iris 1.0** | The language developed further, based on what 0.1 shows us. | Gecode 7 |
+| **Iris 1.0** | A new design informed by 0.1, with no compatibility requirement with 0.1 or Gecode 6.5.0 (§10.2). | Gecode 7 |
 
 The first releases of every package are **0.1.0** and implement Iris 0.1.
 The packages reach **1.0.0** when Iris 1.0 is finished, together with
@@ -139,9 +139,10 @@ and formatter need a syntax tree for broken input, and the reader needs
 precise spans for error messages. Writing one parser that serves both
 avoids keeping two parsers in sync.
 
-From 1.0 on, every implementation supports both language versions (§10.2),
-so the language version is a parameter of parsing from the start rather
-than something added later.
+The language version is a parameter of parsing from the start. Every
+implementation can be asked for a language version and refuses one it does
+not know (§10.2). Whether a package reads more than one version is open
+(§12, open question 1).
 
 ### 4.3 The data model is part of the Specification
 
@@ -322,9 +323,10 @@ There are also cases that only parse a spec (no input) and cases for
 ranges, arrays, layouts, lists, repeat, records, sections, patterns,
 expressions, checks, params, instances, budgets, settings, errors.
 
-Cases are grouped by language version. A 0.1 case also runs against 1.0
-implementations, which must either give the same result or fail in the way
-a documented breaking change says (§10.2).
+Cases are grouped by language version, and a case belongs to the suite of
+its version. Which 0.1 cases carry over into the 1.0 suite, and whether a
+package runs the 0.1 suite after 1.0, follow from §10.2 and from the
+decision on how conformance cases and error codes evolve.
 
 **Seeding the 0.1 suite:**
 
@@ -423,9 +425,9 @@ reported upstream. Gecode itself needs no changes.
   `iris read SPEC FILE... [--summary|--json|--dzn] [--param k=v]`,
   `iris list`, `iris check SPEC`, `iris fmt` (§8.12), `iris lint`
   (§8.13, if built), `iris lsp`,
-  `iris conformance DRIVER`, and from 1.0 `iris migrate` (§10.2). The exit
-  codes match `gecode-instance` (2 for usage errors, 1 for spec or
-  instance errors). Release binaries are built with `cargo-dist`, with a
+  `iris conformance DRIVER`, and `iris migrate` if migration help is
+  offered for 1.0 (§10.2). The exit codes match `gecode-instance` (2 for
+  usage errors, 1 for spec or instance errors). Release binaries are built with `cargo-dist`, with a
   Homebrew tap and an install script.
 
 ### 8.2 Python (`python/`)
@@ -707,8 +709,9 @@ dark mode.
   [`docs/formatting.md`](docs/formatting.md).
 - **It never changes meaning.** It changes only whitespace and line
   breaks: it never rewrites strings, line patterns, numbers, or names, and
-  never reorders statements. Rewrites belong to lint fixes and
-  `iris migrate`. It knows both language versions.
+  never reorders statements. Rewrites belong to lint fixes and to
+  migration help, if any is offered (§10.2). It formats each language
+  version that its package reads.
 - **Broken input:** `iris fmt` refuses a spec with syntax errors and
   leaves it unchanged. The LSP still formats a range that parses cleanly.
 - **CLI:** `iris fmt FILE...` rewrites in place, `--check` exits 1 when a
@@ -778,9 +781,9 @@ The rest of this section describes the linter if the decision reopens.
     arm matches every line it would; a `check` whose condition is
     constant, so it never fails or always fails; a range with constant
     bounds that is empty; a named type or `each` name that is never used.
-  - *Versions (from 1.0):* a construct whose meaning changes in 1.0 or
-    that 1.0 deprecates, such as the `gecode.*` host constants (§6.3),
-    with the `iris migrate` rewrite as its fix (§10.2).
+  - *Versions (from 1.0):* if a package reads 0.1 after 1.0 (§10.2), a
+    0.1 construct that has a different 1.0 form, such as the `gecode.*`
+    host constants (§6.3), with the migration rewrite as its fix.
   - Style is the formatter's job, not the linter's.
 - **Fixes:** a lint may offer a fix. `iris lint --fix` applies the fixes
   that are safe to apply without review, and the LSP offers every fix as a
@@ -1013,18 +1016,25 @@ in that order.
 
 ### 10.2 Compatibility between 0.1 and 1.0
 
-Gecode 6.5 users embed reader specs in their programs and will carry them to
-Gecode 7, so 1.0 should be **compatible by default**:
+Iris 1.0 has **no compatibility requirement** with Iris 0.1 or Gecode 6.5.0
+([ADR 0018](docs/adr/0018-no-compatibility-requirement-for-1-0.md)), as
+the maintainer decided on 2026-11-14. Gecode 6.5.0 was the starting point.
+Every 1.0 choice is judged on its merits: no construct is kept because 0.1
+has it, and none is changed only because it can be.
 
-- A valid 0.1 spec reads the same data under 1.0, unless the 1.0
-  Specification lists the change as breaking.
-- Every breaking change has a mechanical rewrite in `iris migrate`, and
-  the LSP offers it as a quick fix.
-- A spec can state its version (for example `iris 0.1` at the top), and
-  implementations read it with that version's rules. A spec without the
-  line uses the newest version the implementation supports.
-
-How strong this promise should be is §12, open question 1.
+- A valid 0.1 reader spec need not be valid 1.0, or read the same data
+  under 1.0. The 1.0 Specification lists its differences from 0.1 as
+  information, not as a promise.
+- `spec/0.1` stays frozen. Corrections go to an errata log and never
+  change what 0.1 accepts. The released 0.x packages keep implementing
+  Iris 0.1.
+- Every implementation can be asked for a language version and refuses
+  one it does not know, with a defined error. This seam changes no 0.1
+  behavior.
+- Whether 1.x packages also read 0.1, how a reader spec or a host names
+  the version if they do, and whether migration help is offered are
+  proposed in [ADR 0019](docs/adr/0019-reading-0-1-after-1-0.md) (§12,
+  open question 1).
 
 ---
 
@@ -1068,8 +1078,8 @@ before M4e.
 
 | # | Milestone | Contents | Done when |
 |---|---|---|---|
-| M8 | 1.0 design | Ideas from §10.1 reviewed, ADRs, `spec/1.0/` draft, the compatibility rules of §10.2 | The 1.0 Specification is feature-complete as a draft |
-| M9 | 1.0 implementations | 1.0 in Rust, C++, Java, Python, and TypeScript, with `iris migrate` and tooling updates, all supporting 0.1 and 1.0 | 100% on the 1.0 suite and on the 0.1 suite (with listed exceptions) |
+| M8 | 1.0 design | Ideas from §10.1 triaged on their merits, ADRs, `spec/1.0/` draft, the version rules of §10.2 (whether 0.1 is still read, how a version is named, any migration help), a version seam in every implementation, and conformance and grammar checks selected by version | The version rules are decided, every implementation refuses an unknown language version, and the 1.0 Specification is feature-complete as a draft |
+| M9 | 1.0 implementations | 1.0 in Rust, C++, Java, Python, and TypeScript, the builders and tooling, and the 0.1 support and migration help that §10.2 decides | 100% on the 1.0 suite, and on the 0.1 suite in every package that still reads 0.1 |
 | M10 | Gecode 7 integration | Decide whether Gecode 7 adopts the C++ library; if so, integrate it and run Gecode's examples and tests on it | Gecode 7 reads Iris 1.0 specs |
 | M11 | 1.0.0 release | 1.0 Specification frozen, all packages at 1.0.0 | Released together with Gecode 7 |
 
@@ -1110,8 +1120,13 @@ before M4e.
   here links to it or uses `org.gecode`.
 - **Gecode:** 6.5.0 keeps its own implementation, which defines Iris 0.1.
   Gecode 7 may switch to the Iris C++ library.
-- **Versions:** Iris 0.1 is the Gecode 6.5.0 language. Iris 1.0 develops it
-  further and is the language of Gecode 7.
+- **Versions:** Iris 0.1 is the Gecode 6.5.0 language. Iris 1.0 is the
+  language of Gecode 7.
+- **No compatibility requirement for 1.0:** Iris 1.0 owes nothing to Iris
+  0.1 or Gecode 6.5.0, and every choice in it is judged on its merits
+  (§10.2, ADR 0018), as the maintainer decided on 2026-11-14. This
+  withdraws the compatible-by-default rules once proposed in §10.2.
+  Whether packages keep reading 0.1 is open question 1.
 - **Writing the name:** Iris or `iris`, never in capitals.
 - **C++ standard:** C++23. Revisit if Gecode 7 adopts the library and
   settles on C++20.
@@ -1165,7 +1180,14 @@ before M4e.
 
 ### Open
 
-1. **How compatible 1.0 is with 0.1.** *Recommendation:* as in §10.2,
-   compatible by default, with breaking changes listed and handled by
-   `iris migrate`.
+1. **Reading 0.1 after 1.0.** Whether 1.x packages also read Iris 0.1, how
+   a reader spec or a host names a language version, and whether migration
+   help is offered. *Recommendation*
+   ([ADR 0019](docs/adr/0019-reading-0-1-after-1-0.md), Proposed): Iris
+   1.0 replaces Iris 0.1 in each package's 1.x line, and the 0.x line is
+   maintained on a branch for a period the maintainer sets. A 1.0 reader
+   spec must declare its language version in a form that 0.1 rejects, and
+   a 1.x package refuses a reader spec without the declaration with an
+   error that names Iris 0.1 and the 0.x packages. Migration help is a
+   best-effort `iris migrate` in the CLI, with no guarantee.
 2. **Python floor.** *Recommendation:* 3.10+ with `abi3`.
