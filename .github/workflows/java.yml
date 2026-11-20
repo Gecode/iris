@@ -11,6 +11,8 @@ on:
       - 'conformance/**'
       - 'formats/**'
       - 'rust/**'
+      - 'rust-toolchain.toml'
+      - '.github/actions/rust-toolchain/**'
       - 'site/src/content/docs/using/java.mdx'
       - '.github/workflows/java.yml'
   pull_request:
@@ -19,6 +21,8 @@ on:
       - 'conformance/**'
       - 'formats/**'
       - 'rust/**'
+      - 'rust-toolchain.toml'
+      - '.github/actions/rust-toolchain/**'
       - 'site/src/content/docs/using/java.mdx'
       - '.github/workflows/java.yml'
 
@@ -61,7 +65,7 @@ jobs:
             java/**/*.gradle.kts
             java/gradle/libs.versions.toml
             java/gradle/wrapper/gradle-wrapper.properties
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: ./.github/actions/rust-toolchain
       - name: Cache Cargo artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -69,9 +73,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: java-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          key: java-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
           restore-keys: |
-            java-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}-
+            java-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
       - name: Build and test
         run: ./gradlew build
       - name: Upload test reports
@@ -105,7 +109,7 @@ jobs:
             java/**/*.gradle.kts
             java/gradle/libs.versions.toml
             java/gradle/wrapper/gradle-wrapper.properties
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: ./.github/actions/rust-toolchain
       - name: Cache Cargo artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -113,9 +117,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: java-round-trip-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          key: java-round-trip-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
           restore-keys: |
-            java-round-trip-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}-
+            java-round-trip-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
       - name: Round trip
         run: cargo test --locked -p gecode-iris --test builder_round_trip_java -- --ignored --nocapture
       - name: Kotlin round trip

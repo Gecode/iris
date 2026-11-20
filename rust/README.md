@@ -55,12 +55,14 @@ no linter for now.
 The minimum supported Rust version (MSRV) is **1.88**. The existing source uses
 let chains, which require Rust 1.88; the workspace builds and tests with 1.88.0.
 CI reads `rust-version` from the workspace manifest for its MSRV build and test
-job, alongside stable checks. MSRV increases accompany minor package releases.
+job, alongside the checks with the pinned toolchain. MSRV increases accompany
+minor package releases.
 The separate nightly fuzz crate is outside this guarantee.
 
-Use the installed stable Rust toolchain with rustfmt and Clippy for development.
-The workspace selects channel `stable`, not a numeric compiler pin. Python 3 is
-required only for the canned driver in process tests. From this directory:
+The repository's `rust-toolchain.toml` pins the stable release that CI and the
+release builds use, with rustfmt, Clippy and the `wasm32-unknown-unknown`
+target; rustup installs it on the first cargo command. Python 3 is required
+only for the canned driver in process tests. From this directory:
 
 ```sh
 cargo build --workspace --locked

@@ -39,6 +39,26 @@ check_case_counts() {
   fi
 }
 
+# The licences that cargo-deny allows (deny.toml) and those that the notices of
+# the release artifacts accept (scripts/about.toml) must be one set.
+read -r -d '' licence_sets_program <<'PYTHON' || true
+import tomllib
+with open("deny.toml", "rb") as file:
+    allowed = set(tomllib.load(file)["licenses"]["allow"])
+with open("scripts/about.toml", "rb") as file:
+    accepted = set(tomllib.load(file)["accepted"])
+if allowed != accepted:
+    print(f"deny.toml allows {sorted(allowed)}; scripts/about.toml accepts {sorted(accepted)}")
+    raise SystemExit(1)
+PYTHON
+
+check_licence_sets() {
+  if ! python3 -I -c "$licence_sets_program" >&2; then
+    printf 'Licence set check failed; make the two lists agree.\n' >&2
+    failed=1
+  fi
+}
+
 check_required_files() {
   local file
   for file in README.md LICENSE AGENTS.md CONTEXT.md PLAN.md docs/adr/README.md; do
@@ -413,6 +433,7 @@ check_stale_phrases
 check_action_pins
 check_markdown_links
 check_case_counts
+check_licence_sets
 if [[ $failed -ne 0 ]]; then
   exit 1
 fi

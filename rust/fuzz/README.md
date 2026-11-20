@@ -49,7 +49,7 @@ cargo +nightly fmt --manifest-path fuzz/Cargo.toml -- --check
 cargo +nightly clippy --manifest-path fuzz/Cargo.toml --all-targets --locked -- -D warnings
 ```
 
-`+nightly` overrides the stable channel in `rust/rust-toolchain.toml`. Every
+`+nightly` overrides the stable release that `rust-toolchain.toml` pins. Every
 Iris crate forbids unsafe code, so the runs skip AddressSanitizer. That
 sanitizer would check only dependencies, and it slows allocation-heavy
 reading several times. Debug assertions and overflow checks stay on. A failing

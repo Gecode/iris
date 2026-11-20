@@ -9,6 +9,8 @@ on:
     paths:
       - 'typescript/**'
       - 'rust/**'
+      - 'rust-toolchain.toml'
+      - '.github/actions/rust-toolchain/**'
       - 'conformance/**'
       - 'formats/**'
       - '.github/workflows/typescript.yml'
@@ -17,6 +19,8 @@ on:
     paths:
       - 'typescript/**'
       - 'rust/**'
+      - 'rust-toolchain.toml'
+      - '.github/actions/rust-toolchain/**'
       - 'conformance/**'
       - 'formats/**'
       - '.github/workflows/typescript.yml'
@@ -53,10 +57,7 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
           cache-dependency-path: typescript/package-lock.json
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          targets: wasm32-unknown-unknown
-          components: rustfmt, clippy
+      - uses: ./.github/actions/rust-toolchain
       - name: Cache wasm-bindgen CLI
         id: bindings
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -75,9 +76,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: typescript-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          key: typescript-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
           restore-keys: |
-            typescript-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}-
+            typescript-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
       - run: npm ci
       - name: Check formatting
         run: npm run format:check
@@ -150,9 +151,7 @@ jobs:
           node-version: '26'
           cache: npm
           cache-dependency-path: typescript/package-lock.json
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          targets: wasm32-unknown-unknown
+      - uses: ./.github/actions/rust-toolchain
       - name: Cache wasm-bindgen CLI
         id: bindings
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -171,9 +170,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: typescript-round-trip-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          key: typescript-round-trip-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
           restore-keys: |
-            typescript-round-trip-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}-
+            typescript-round-trip-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
       - run: npm ci
       - name: Build package
         run: npm run build

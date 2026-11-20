@@ -1,0 +1,11 @@
+# The Rust toolchain of every cargo command run in this repository, in CI and
+# in release builds alike: rustup reads this file from the current directory
+# or its parents. A command that names its own toolchain overrides it: the
+# minimum supported Rust version jobs run `cargo +1.88.0` (rust-version in
+# rust/Cargo.toml) and the fuzz crate runs `cargo +nightly`. RELEASING.md
+# describes how to move the pin.
+[toolchain]
+channel = "1.99.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]

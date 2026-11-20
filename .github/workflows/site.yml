@@ -7,6 +7,8 @@ on:
       - 'brand/**'
       - 'formats/**'
       - 'rust/**'
+      - 'rust-toolchain.toml'
+      - '.github/actions/rust-toolchain/**'
       - 'python/**'
       - 'typescript/examples/**'
       - 'typescript/README.md'
@@ -41,6 +43,8 @@ on:
       - 'brand/**'
       - 'formats/**'
       - 'rust/**'
+      - 'rust-toolchain.toml'
+      - '.github/actions/rust-toolchain/**'
       - 'python/**'
       - 'typescript/examples/**'
       - 'typescript/README.md'
@@ -97,9 +101,7 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: site/package-lock.json
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          targets: wasm32-unknown-unknown
+      - uses: ./.github/actions/rust-toolchain
       - name: Identify Rust compiler
         id: compiler
         run: echo "identity=$(rustc -vV | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
@@ -122,9 +124,9 @@ jobs:
             ~/.cargo/git
             rust/target
             python/target
-          key: site-cargo-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.identity }}-${{ hashFiles('rust/Cargo.lock', 'python/Cargo.lock', 'rust/rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml', 'python/src/**/*.rs', 'python/Cargo.toml', 'spec/0.1/grammar.ebnf', 'spec/0.1/errors.md') }}
+          key: site-cargo-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.identity }}-${{ hashFiles('rust/Cargo.lock', 'python/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml', 'python/src/**/*.rs', 'python/Cargo.toml', 'spec/0.1/grammar.ebnf', 'spec/0.1/errors.md') }}
           restore-keys: |
-            site-cargo-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.identity }}-${{ hashFiles('rust/Cargo.lock', 'python/Cargo.lock', 'rust/rust-toolchain.toml') }}-
+            site-cargo-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.identity }}-${{ hashFiles('rust/Cargo.lock', 'python/Cargo.lock', 'rust-toolchain.toml') }}-
       # The build renders the Java and Kotlin API references with Gradle.
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:

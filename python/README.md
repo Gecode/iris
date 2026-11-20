@@ -245,8 +245,8 @@ formatting; ty for type checking; and pyright and mypy for the stub checks.
 The `lint` dependency group in `pyproject.toml` pins the exact versions of
 ruff, ty, pyright and mypy, and CI installs the same group. The `docs` group
 pins pdoc for the [API reference](#api-reference). ruff and ty are
-configured in `pyproject.toml`. The Rust crate needs the stable toolchain that `rust/`
-uses.
+configured in `pyproject.toml`. The Rust crate builds with the toolchain that the
+repository's `rust-toolchain.toml` pins, as `rust/` does.
 
 Set up a development environment in `python/`:
 

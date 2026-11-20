@@ -37,8 +37,8 @@ jobs:
       CARGO_FUZZ_VERSION: 0.13.2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # cargo-fuzz needs nightly; rust/rust-toolchain.toml keeps stable for
-      # everything else, so each command here selects +nightly.
+      # cargo-fuzz needs nightly; rust-toolchain.toml pins a stable release
+      # for everything else, so each command here selects +nightly.
       - uses: dtolnay/rust-toolchain@2c76c034f9e32a5d6e2c104dc4df23a22476db04 # nightly
         with:
           components: rustfmt, clippy

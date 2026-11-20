@@ -1,4 +1,11 @@
 version: 2
+
+# Weekly update proposals for every ecosystem with a lock file or pinned
+# versions. Each entry groups all of a directory's updates into one pull
+# request, and waits two weeks after a release before proposing it; security
+# updates skip the wait. RELEASING.md describes how maintainers handle these
+# pull requests, including regenerating the third-party notices after a
+# Cargo.lock change.
 updates:
   # Proposes new commits for the actions pinned in .github/workflows and
   # updates the version comment beside each pin.
@@ -6,11 +13,70 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 14
     # cargo-dist generates this workflow from dist-workspace.toml, where its
     # pins live; `dist generate --check` would reject an edit to the file.
     exclude-paths:
       - .github/workflows/rust-v-release.yml
     groups:
       actions:
+        patterns:
+          - '*'
+
+  # Each directory is a Cargo workspace with its own Cargo.lock.
+  - package-ecosystem: cargo
+    directories:
+      - /rust
+      - /rust/fuzz
+      - /python
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    groups:
+      cargo:
+        patterns:
+          - '*'
+
+  - package-ecosystem: npm
+    directories:
+      - /typescript
+      - /site
+      - /editors/textmate
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    groups:
+      npm:
+        patterns:
+          - '*'
+
+  # python/ has no uv.lock; the pins are the build requirement and the
+  # dependency groups in pyproject.toml.
+  - package-ecosystem: uv
+    directory: /python
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    groups:
+      python:
+        patterns:
+          - '*'
+
+  # The version catalog (java/gradle/libs.versions.toml), the build scripts and
+  # the Gradle wrapper of each build.
+  - package-ecosystem: gradle
+    directories:
+      - /java
+      - /editors/jetbrains
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    groups:
+      gradle:
         patterns:
           - '*'

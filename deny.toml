@@ -1,0 +1,57 @@
+# cargo-deny configuration for the two Cargo workspaces, each checked against
+# its own lock file:
+#
+#     cargo deny --manifest-path rust/Cargo.toml check
+#     cargo deny --manifest-path python/Cargo.toml check
+#
+# cargo-deny finds this file by searching upward from the current directory.
+# The fuzz crate (rust/fuzz) is a development tool built on nightly and ships
+# in no artifact, so it is not checked. See RELEASING.md for the policy.
+
+[graph]
+all-features = true
+# Dev-dependencies are compiled into no artifact; scripts/about.toml leaves
+# them out of the notices for the same reason.
+exclude-dev = true
+
+[advisories]
+version = 2
+yanked = "deny"
+# An entry needs the advisory's ID, a reason, and an expiry comment naming the
+# date after which it must be looked at again, for example:
+#   { id = "RUSTSEC-0000-0000", reason = "..." }, # expires 2027-01-31
+ignore = []
+
+[licenses]
+version = 2
+# The same set as `accepted` in scripts/about.toml, which governs the
+# notices of the release artifacts; scripts/check-repo.sh checks that the two
+# agree. Add a licence to both, and only after checking that the artifacts may
+# carry it.
+allow = ["MIT", "Apache-2.0", "Unicode-3.0"]
+confidence-threshold = 0.8
+# cargo-deny checks build dependencies too, which scripts/about.toml leaves
+# out because they only run on the build machine. An exception names one such
+# crate and stays within the allowed set otherwise.
+exceptions = [
+    # A build dependency of pyo3-build-config, in python/ only.
+    { crate = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
+]
+
+[licenses.private]
+# Unpublished workspace crates (the drivers, iris-js, iris-wasm and the Python
+# extension) are the project's own MIT code.
+ignore = true
+
+[bans]
+# Duplicate versions and wildcard requirements are worth seeing, not failing
+# on: a duplicate usually waits for an upstream release.
+multiple-versions = "warn"
+wildcards = "warn"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

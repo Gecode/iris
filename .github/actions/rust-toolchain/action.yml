@@ -1,0 +1,32 @@
+name: Rust toolchain
+description: >-
+  Installs the Rust toolchain that rust-toolchain.toml pins, with its
+  components and targets, and makes it the default, so cargo uses it outside
+  the checkout too.
+inputs:
+  components:
+    description: Components to add beyond those rust-toolchain.toml names, separated by spaces.
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Install the pinned Rust toolchain
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        COMPONENTS: ${{ inputs.components }}
+      run: |
+        # Without a name, rustup installs the toolchain the file selects.
+        rustup toolchain install --no-self-update
+        toolchain=$(rustup show active-toolchain | cut -d ' ' -f 1)
+        rustup default "$toolchain"
+        if [[ -n "$COMPONENTS" ]]; then
+          # Word splitting turns the list into arguments.
+          # shellcheck disable=SC2086
+          rustup component add --toolchain "$toolchain" $COMPONENTS
+        fi
+        # Incremental artifacts only inflate the cached target directories.
+        echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+        echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+        rustc --version

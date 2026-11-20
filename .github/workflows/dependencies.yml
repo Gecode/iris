@@ -1,0 +1,36 @@
+name: Dependencies
+
+# Checks each Cargo workspace's locked dependencies with cargo-deny and
+# deny.toml: known advisories, licences, bans and sources. See RELEASING.md.
+on:
+  push:
+  pull_request:
+  # Advisories are published without any change here, so check weekly too.
+  schedule:
+    - cron: '23 5 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  deny:
+    name: cargo-deny (${{ matrix.workspace }})
+    strategy:
+      fail-fast: false
+      matrix:
+        workspace: [rust, python]
+    runs-on: ubuntu-latest
+    env:
+      CARGO_DENY_VERSION: 0.20.2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/rust-toolchain
+      - name: Cache cargo-deny
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-deny
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-deny-${{ env.CARGO_DENY_VERSION }}
+      - name: Install cargo-deny
+        run: command -v cargo-deny || cargo install cargo-deny --locked --version "$CARGO_DENY_VERSION"
+      - name: Check the ${{ matrix.workspace }} workspace
+        run: cargo deny --locked --manifest-path "${{ matrix.workspace }}/Cargo.toml" check

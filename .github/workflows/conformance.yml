@@ -18,9 +18,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The compile-fail snapshots quote the standard library, from rust-src.
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: ./.github/actions/rust-toolchain
         with:
-          components: rustfmt, clippy, rust-src
+          components: rust-src
       - name: Read Gecode pin
         id: reference
         run: |
@@ -108,10 +108,10 @@ jobs:
           toolchain: ${{ steps.msrv.outputs.version }}
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
-      # rust/rust-toolchain.toml selects stable, so name the toolchain explicitly.
+      # rust-toolchain.toml pins the release toolchain, so name this one explicitly.
       - name: Build Rust workspace
         run: cargo "+${{ steps.msrv.outputs.version }}" build --workspace --locked
-      # The compile-fail snapshots record stable's messages. Overwriting them
+      # The compile-fail snapshots record the pinned toolchain's messages. Overwriting them
       # here still requires each case to fail to compile. The builder round
       # trip lints with the current clippy, in the builder-round-trip job.
       - name: Test Rust workspace
@@ -127,9 +127,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          components: rustfmt, clippy
+      - uses: ./.github/actions/rust-toolchain
       - name: Round-trip accepted reader specs through the Rust builder
         working-directory: rust
         run: cargo test --locked -p gecode-iris --test builder_round_trip -- --nocapture
