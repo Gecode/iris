@@ -38,13 +38,19 @@
 #include <iris/handle.hpp>
 #include <iris/params.hpp>
 
+#include "call_sites.hpp"
 #include "excerpt.hpp"
 #include "numbers.hpp"
 #include "value.hpp"
 
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <source_location>
+#include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace iris {
 
@@ -59,6 +65,53 @@ std::size_t TypedAccess::leaves(const ValueRef &v) {
 }
 
 void throw_access(const char *message) { throw AccessError(message); }
+
+namespace {
+
+/// Return where `misfit` is: `element 3` in a one-dimensional array,
+/// `element (1, 2)` in a deeper one, and nothing for a single value
+std::string misfit_position(const Misfit &misfit) {
+  const std::span<const std::size_t> extents = misfit.extents;
+  if (extents.empty())
+    return {};
+  if (extents.size() == 1)
+    return "element " + std::to_string(misfit.offset);
+  std::vector<std::size_t> path(extents.size());
+  std::size_t rest = misfit.offset;
+  for (std::size_t k = extents.size(); k-- > 0;) {
+    path[k] = rest % extents[k];
+    rest /= extents[k];
+  }
+  std::string position = "element (";
+  for (std::size_t k = 0; k < path.size(); k++)
+    position += (k == 0 ? "" : ", ") + std::to_string(path[k]);
+  return position + ")";
+}
+
+} // namespace
+
+void throw_misfit(const Misfit &misfit) {
+  const std::string range =
+      std::to_string(misfit.min) + ".." + std::to_string(misfit.max);
+  const std::string value = std::to_string(misfit.value);
+  const std::string position = misfit_position(misfit);
+  const std::string message =
+      position.empty()
+          ? value + " does not fit in the target range " + range
+          : position + " is " + value +
+                ", which does not fit in the target range " + range;
+  throw AccessError(message, misfit.call_site);
+}
+
+} // namespace detail
+
+AccessError::AccessError(const std::string &message,
+                         std::source_location call_site)
+    : std::logic_error(message +
+                       "\ncall site: " + detail::site_text(call_site)),
+      call_site_(call_site) {}
+
+namespace detail {
 
 /*
  * Values

@@ -17,19 +17,19 @@
 namespace {
 
 using cases::check;
-using gecode_examples::to_int;
 
 /// Return the specification of `data` through untyped access, as Gecode's
 /// specification() builds it
 Gecode::IntArgs untyped_specification(const iris::Data &data) {
   Gecode::IntArgs s;
-  s << to_int(data.integer("width")) << to_int(data.integer("height"));
+  s << iris::narrow<int>(data.integer("width"))
+    << iris::narrow<int>(data.integer("height"));
   for (const std::string_view name : {"col", "row"}) {
     for (std::size_t k = 0; k < data.size(name); k++) {
       Gecode::IntArgs clues;
       for (const std::int64_t c : data.ints(name, {k}))
         if (c > 0)
-          clues << to_int(c);
+          clues << iris::narrow<int>(c);
       s << clues.size() << clues;
     }
   }

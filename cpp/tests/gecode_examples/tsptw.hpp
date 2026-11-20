@@ -82,7 +82,7 @@ check nodes[0].ready == 0 "the depot (node 0) must open at time 0"
 struct Problem {
   /// Initialize from the data of `instance`, read with instance_spec
   explicit Problem(const iris::Data &instance)
-      : data(instance), n(to_int(instance.get(tsptw::n))),
+      : data(instance), n(iris::narrow<int>(instance.get(tsptw::n))),
         d(instance.get(tsptw::dist).flat()), ready(instance.get(tsptw::ready)),
         due(instance.get(tsptw::due)) {}
 
@@ -115,14 +115,14 @@ struct ModelArgs {
 /// Return the arguments of the model for `p`, as the TSPTW constructor
 /// computes them
 inline ModelArgs model_args(const Problem &p) {
-  ModelArgs args{.d = to_int_args(p.d.elements()),
+  ModelArgs args{.d = iris::narrow<int>(p.d),
                  .from = {},
                  .to = {},
-                 .ready = to_int_args(p.ready),
-                 .due = to_int_args(p.due)};
+                 .ready = iris::narrow<int>(p.ready),
+                 .due = iris::narrow<int>(p.due)};
   for (int i = 0; i < p.n; i++) {
-    args.from << to_int(p.d.at(0, i));
-    args.to << to_int(p.d.at(i, 0));
+    args.from << iris::narrow<int>(p.d.at(0, i));
+    args.to << iris::narrow<int>(p.d.at(i, 0));
   }
   return args;
 }

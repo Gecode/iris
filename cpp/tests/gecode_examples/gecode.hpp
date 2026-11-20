@@ -1,15 +1,9 @@
 // Minimal stand-ins for the Gecode 6.5.0 types that the ported examples
-// hand their data to, imitating the interface of that release, and the host
-// helpers that every port needs and the Iris C++ API lacks. This is not
+// hand their data to, imitating the interface of that release. This is not
 // Gecode code.
 #pragma once
 
 #include <cstddef>
-#include <cstdint>
-#include <span>
-#include <stdexcept>
-#include <string>
-#include <utility>
 #include <vector>
 
 namespace Gecode {
@@ -19,6 +13,8 @@ class IntArgs {
 public:
   /// No elements
   IntArgs() = default;
+  /// The elements of `x`
+  IntArgs(const std::vector<int> &x) : values_(x) {}
 
   /// Return the number of elements
   [[nodiscard]] int size() const { return static_cast<int>(values_.size()); }
@@ -52,25 +48,3 @@ inline constexpr int max = 2147483646;
 } // namespace Int::Limits
 
 } // namespace Gecode
-
-namespace gecode_examples {
-
-/// Return `value` as an int, or throw std::range_error if it does not fit.
-/// Data holds std::int64_t and Gecode takes int, so every port narrows
-/// (friction F1 in docs/gecode-7-example-friction.md).
-inline int to_int(std::int64_t value) {
-  if (!std::in_range<int>(value))
-    throw std::range_error(std::to_string(value) + " does not fit in an int");
-  return static_cast<int>(value);
-}
-
-/// Return `values` as IntArgs, narrowing each as to_int() does. It copies,
-/// because IntArgs holds int (friction F1).
-inline Gecode::IntArgs to_int_args(std::span<const std::int64_t> values) {
-  Gecode::IntArgs args;
-  for (const std::int64_t value : values)
-    args << to_int(value);
-  return args;
-}
-
-} // namespace gecode_examples

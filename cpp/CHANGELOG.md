@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Add checked integer narrowing: `iris::narrow<T>` converts a `std::int64_t`,
+  a span of them or an `iris::FlatArray` of them to the integer type `T`,
+  and throws `iris::AccessError` for a value that does not fit, naming the
+  value, its indices, the range of `T` and the call site. The array forms
+  copy into a `std::vector<T>`, allocated once from the allocator given,
+  `std::allocator` by default. The concept `iris::NarrowTarget` rejects
+  `bool`, character and floating-point targets at compile time.
+- `iris::AccessError` gains `call_site()`, the host call of an error from
+  `iris::narrow` and absent otherwise, and a constructor that takes it. The
+  class holds the call site, so code compiled against an earlier release
+  must be rebuilt (ABI change).
+
 - Add flat access to rectangular arrays of numbers: `ValueRef::flat_ints<D>()`
   and `flat_floats<D>()`, the same on `Data` with a name and path, and
   `flat()` on the `iris::Array` views of numeric handles, return an

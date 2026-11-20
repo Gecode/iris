@@ -20,7 +20,6 @@ namespace {
 using cases::check;
 using gecode_examples::Clause;
 using gecode_examples::Formula;
-using gecode_examples::to_int;
 
 /// Whether both clauses have the same variables, in the same order
 bool same(const Clause &a, const Clause &b) {
@@ -38,14 +37,15 @@ bool same(const Formula &a, const Formula &b) {
 /// Return the formula of `data` through untyped access, as Gecode's Sat
 /// constructor reads it
 Formula untyped_formula(const iris::Data &data) {
-  Formula f{.variables = to_int(data.integer("vars")), .clauses = {}};
+  Formula f{.variables = iris::narrow<int>(data.integer("vars")),
+            .clauses = {}};
   for (std::size_t c = 0; c < data.size("clause"); c++) {
     Clause clause;
     for (const std::int64_t l : data.ints("clause", {c}))
       if (l > 0)
-        clause.positives << to_int(l - 1);
+        clause.positives << iris::narrow<int>(l - 1);
       else
-        clause.negatives << to_int(-l - 1);
+        clause.negatives << iris::narrow<int>(-l - 1);
     f.clauses.push_back(clause);
   }
   return f;

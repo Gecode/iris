@@ -5,6 +5,7 @@
 #include <iris/build.hpp>
 #include <iris/iris.hpp>
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -23,6 +24,7 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <vector>
 
 #ifdef _WIN32
 #include <crtdbg.h>
@@ -257,6 +259,48 @@ void flattens_without_allocating() {
   }
   check(forbidden_allocations == 0, "no global allocation when flattening");
   check(memory.allocations() == before, "no allocation when flattening");
+}
+
+/// Narrowing a single value allocates nothing, and narrowing an array
+/// allocates its copy once, from the allocator it is given and nowhere else
+void narrows_with_one_allocation() {
+  CountingResource memory;
+  const iris::Spec spec = iris::Spec::parse(mixed_spec, "mixed.iris", memory);
+  const iris::Data data = spec.read_text(mixed_input, "mixed");
+  const std::size_t before = memory.allocations();
+  {
+    const ForbidGlobalHeap forbid;
+    const std::pmr::polymorphic_allocator<int> allocator(&memory);
+    check(iris::narrow<int>(data.integer("n")) == 3, "single value");
+    const std::pmr::vector<int> row =
+        iris::narrow<int>(data.ints("w", {0}), allocator);
+    check(row.size() == 3, "narrowed row");
+    check(memory.allocations() == before + 1, "one allocation for a span");
+    const std::pmr::vector<int> all =
+        iris::narrow<int>(data.flat_ints<2>("w"), allocator);
+    check(all.size() == 9, "narrowed matrix");
+    check(memory.allocations() == before + 2,
+          "one allocation for a flat array");
+    const std::pmr::vector<int> none =
+        iris::narrow<int>(std::span<const std::int64_t>(), allocator);
+    check(none.empty() && (memory.allocations() == before + 2),
+          "no allocation for an empty span");
+  }
+  check(forbidden_allocations == 0, "no global allocation when narrowing");
+  // A copy that stops at a misfit returns its memory; the error itself is
+  // on the global heap, as every AccessError is
+  const std::size_t outstanding = memory.outstanding();
+  bool thrown = false;
+  try {
+    // The copy holds 1 when 256 does not fit
+    (void)iris::narrow<std::uint8_t>(
+        std::span<const std::int64_t>(std::array<std::int64_t, 2>{1, 256}),
+        std::pmr::polymorphic_allocator<std::uint8_t>(&memory));
+  } catch (const iris::AccessError &) {
+    thrown = true;
+  }
+  check(thrown, "a misfit throws");
+  check(memory.outstanding() == outstanding, "memory returned on a misfit");
 }
 
 /// Load a spec and read files with `memory` as the only heap, apart from
@@ -513,6 +557,7 @@ int main() {
   try {
     run("reads_with_resource", reads_with_resource);
     run("flattens_without_allocating", flattens_without_allocating);
+    run("narrows_with_one_allocation", narrows_with_one_allocation);
     run("reads_files_with_resource", reads_files_with_resource);
     run("returns_memory_on_errors", returns_memory_on_errors);
     run("uses_default_resource", uses_default_resource);

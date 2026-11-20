@@ -118,6 +118,37 @@ variant that holds integers unless the leaves are floats. An array of
 strings has no `flat()`, and the compiler rejects the call. A handle of
 depth 1 already gives a `std::span`.
 
+## Narrowing integers
+
+The data holds 64-bit integers, and a solver often takes `int`.
+`iris::narrow<T>` converts a `std::int64_t`, a span of them or a
+`FlatArray` of them to the integer type `T` in one call, and throws
+`iris::AccessError` for a value that does not fit:
+
+```cpp
+int n = iris::narrow<int>(data.get(n_handle));             // a single value
+std::vector<int> ready = iris::narrow<int>(data.ints("ready")); // a span
+std::vector<int> dist = iris::narrow<int>(data.flat_ints<2>("dist"));
+```
+
+`T` is a signed or unsigned integer type, as `std::in_range` takes; the
+compiler rejects `bool`, the character types and floating-point types, and
+a value that is not a `std::int64_t`, such as a `double` that would be
+truncated before the check. The error names the value, its index in a span
+or its indices in a flat array, the range of `T`, and the host call, which
+`AccessError::call_site()` returns and `what()` shows on a line
+`call site: file:line:column`. A third argument replaces the call site.
+
+A single value converts without allocating. A span or flat array borrows
+the data, and a narrower element type cannot view the same memory, so the
+array forms copy: into a `std::vector<T>` allocated once with room for
+exactly the elements, and not at all for no elements. The flat form copies
+the elements row by row into the same kind of vector, which has no
+extents: keep `extents()` of the `FlatArray` for the shape. The
+vector uses the allocator given as the second argument, `std::allocator`
+by default, so pass a `std::pmr::polymorphic_allocator<T>` to copy into a
+memory resource. On an error the copy is freed before the exception leaves.
+
 ## Allocation
 
 Every allocation the library makes comes from a `std::pmr::memory_resource`.
@@ -139,7 +170,9 @@ holds its resource for the thread that runs it, so concurrent reads with
 different specs do not mix their resources. The exceptions are deliberate:
 `iris::Error`, `iris::AccessError` and `std::system_error`, and their
 strings, use the global heap, as they leave the library, and reading a file
-opens it with the C library, whose `FILE` may come from `malloc`. With
+opens it with the C library, whose `FILE` may come from `malloc`. The copy
+that `iris::narrow` makes of an array uses the allocator the caller gives it
+(see Narrowing integers). With
 `std::pmr::new_delete_resource()`, the library allocates through
 `std::allocator`, which allocates as that resource does.
 

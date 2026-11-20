@@ -97,7 +97,7 @@ inline void append_lines(Gecode::IntArgs &spec,
     Gecode::IntArgs clues;
     for (const std::int64_t c : line)
       if (c > 0)
-        clues << to_int(c);
+        clues << iris::narrow<int>(c);
     spec << clues.size() << clues;
   }
 }
@@ -110,7 +110,8 @@ inline void append_lines(Gecode::IntArgs &spec,
  */
 inline Gecode::IntArgs specification(const iris::Data &data) {
   Gecode::IntArgs s;
-  s << to_int(data.get(nonogram::width)) << to_int(data.get(nonogram::height));
+  s << iris::narrow<int>(data.get(nonogram::width))
+    << iris::narrow<int>(data.get(nonogram::height));
   append_lines(s, data.get(nonogram::col));
   append_lines(s, data.get(nonogram::row));
   return s;

@@ -89,13 +89,18 @@ here.
 Gecode's casts are `static_cast<int>` of `Data::integer`, which returns
 `long long`, and indexing into `IntSharedArray` or `IntArgs` at a computed
 offset. Gecode's `Data::ints` narrows each element with a check
-(`gecode/instance/data.cpp`, l. 333). The ports narrow with a checked helper
+(`gecode/instance/data.cpp`, l. 333). The ports narrow with `iris::narrow`
 and index with `FlatArray::at`, which throws `AccessError`. The tsp port
 reads four entries that the reader spec guarantees but the handles cannot,
 through a helper that throws `std::logic_error` if the guarantee breaks.
-The copies left in the ports are the model's own
-arguments, such as the `IntArgs` of travel times that TSPTW passes to
-`element`.
+The copies left in the ports are made for the model's own `int`
+arguments, such as the travel times that TSPTW passes to `element`. Each
+is made twice: `iris::narrow` copies the elements into a `std::vector<int>`,
+and the stand-in `IntArgs` copies that vector, as Gecode 6.5.0's
+constructor does. TSPTW's `model_args` makes three such buffers (the
+matrix, the ready times and the due times), and tsp one for explicit
+weights. An `IntArgs` that adopted the vector, or a model that took spans,
+would remove the second copy; that is Gecode's side (gecode7-012).
 
 ## The examples
 
@@ -114,10 +119,11 @@ return data[2 + i*machines()*2 + j*2];
 ```
 
 The port keeps two `FlatArray` views of the data and reads them with `at`
-([job_shop.hpp](../cpp/tests/gecode_examples/job_shop.hpp), l. 98–116). It
+([job_shop.hpp](../cpp/tests/gecode_examples/job_shop.hpp), l. 97–115). It
 copies nothing, and every access is checked. The price is a bounds check and
-a range check per element in `clower` and `cupper` (l. 129–151), which
-Gecode does with a raw pointer (F2), and `to_int` around every value (F1).
+a range check per element in `clower` and `cupper` (l. 128–150), which
+Gecode does with a raw pointer (F2), and `iris::narrow<int>` around every
+value (F1).
 The or-library case selects its instance by name through the parameter
 `instance` (F3).
 
@@ -132,7 +138,7 @@ copies `dist` again (l. 232–236) to read row 0 as `p.d[i]` and column 0 as
 The port's `Problem` holds the data, a flat view of `dist` and spans of
 `ready` and `due` ([tsptw.hpp](../cpp/tests/gecode_examples/tsptw.hpp),
 l. 82–99). `model_args` (l. 117–128) makes only the model's arguments: the
-whole matrix with `to_int_args(p.d.elements())`, and row 0 and column 0
+whole matrix with `iris::narrow<int>(p.d)`, and row 0 and column 0
 element by element with `at` (F2). The ready and due times are separate
 columns because the records of the repeat are not values (F8).
 
@@ -164,7 +170,7 @@ IntArgs line = column ? d.ints("col", {k}) : d.ints("row", {k-w});
 
 The port iterates the `iris::Array` that the handle returns, whose elements
 are spans of the rows
-([nonogram.hpp](../cpp/tests/gecode_examples/nonogram.hpp), l. 94–117). It
+([nonogram.hpp](../cpp/tests/gecode_examples/nonogram.hpp), l. 94–118). It
 is no shorter, but it looks each name up once and copies no line. A ragged
 array has no flat view, by design.
 
@@ -174,7 +180,7 @@ The example posts a clause per row of `clause`. Gecode
 (`examples/sat.cpp`, l. 112–121) calls `d.size("clause")` in the loop
 condition and copies each row with `d.ints("clause", {c})`. The port
 iterates the rows as spans, with one lookup and no copy
-([sat.hpp](../cpp/tests/gecode_examples/sat.hpp), l. 93–106). `Clause`
+([sat.hpp](../cpp/tests/gecode_examples/sat.hpp), l. 93–107). `Clause`
 holds variable indices where Gecode builds `BoolVarArgs`.
 
 ### tsp
@@ -200,14 +206,21 @@ no more of the data.
 
 ### F1: Data is 64-bit, and Gecode takes int
 
-- **Seen in:** every port. `to_int` in
-  [gecode.hpp](../cpp/tests/gecode_examples/gecode.hpp) is called on every
+- **Status:** addressed by task gecode7-014. `iris::narrow<T>` in
+  `<iris/data.hpp>` converts a single `std::int64_t`, a span or a
+  `FlatArray` of them, and throws `AccessError` with the value, its indices,
+  the target range and the call site for a value that does not fit. The
+  ports call it where they called `to_int` and `to_int_args`, which are gone
+  from [gecode.hpp](../cpp/tests/gecode_examples/gecode.hpp); `IntArgs` takes
+  the narrowed `std::vector<int>`, as Gecode 6.5.0's does. The rest of this
+  entry describes the ports before the change.
+- **Seen in:** every port. `to_int` in `gecode.hpp` was called on every
   scalar, such as
-  [job_shop.hpp](../cpp/tests/gecode_examples/job_shop.hpp) l. 101–102, on
-  every element read through an accessor (l. 111, l. 115), and on every
+  [job_shop.hpp](../cpp/tests/gecode_examples/job_shop.hpp) l. 100–101, on
+  every element read through an accessor (l. 110, l. 114), and on every
   clue and literal ([nonogram.hpp](../cpp/tests/gecode_examples/nonogram.hpp)
-  l. 100, [sat.hpp](../cpp/tests/gecode_examples/sat.hpp) l. 100–102).
-  `to_int_args` copies a span into `IntArgs`
+  l. 100, [sat.hpp](../cpp/tests/gecode_examples/sat.hpp) l. 101–103).
+  `to_int_args` copied a span into `IntArgs`
   ([tsptw.hpp](../cpp/tests/gecode_examples/tsptw.hpp) l. 118–122). Indices
   have the same mismatch: the ports index with `int` as Gecode does, and
   paths and spans take `std::size_t`, so the tests convert each index.
@@ -220,13 +233,13 @@ no more of the data.
   throwing `AccessError` for a value that does not fit. A span or flat array
   cannot be narrowed in place, so the array forms copy into a container the
   host chooses, with the allocation documented.
-- **Language change:** no. Follow-up T1. Host-supplied numeric limits for
-  Iris 1.0 are task gecode7-010.
+- **Language change:** no. Follow-up T1, done. Host-supplied numeric limits
+  for Iris 1.0 are task gecode7-011.
 
 ### F2: Matrices have no rows
 
 - **Seen in:** the job-shop bounds read every element through `at`
-  ([job_shop.hpp](../cpp/tests/gecode_examples/job_shop.hpp) l. 129–151);
+  ([job_shop.hpp](../cpp/tests/gecode_examples/job_shop.hpp) l. 128–150);
   TSPTW reads row 0 and column 0 with `at(0, i)` and `at(i, 0)`
   ([tsptw.hpp](../cpp/tests/gecode_examples/tsptw.hpp) l. 124–125); sudoku
   reads `givens.at(j, i)`
@@ -356,7 +369,7 @@ no more of the data.
 ### F11: Views borrow the data
 
 - **Seen in:** every port keeps an `iris::Data` beside its views
-  ([job_shop.hpp](../cpp/tests/gecode_examples/job_shop.hpp) l. 153,
+  ([job_shop.hpp](../cpp/tests/gecode_examples/job_shop.hpp) l. 152,
   [tsptw.hpp](../cpp/tests/gecode_examples/tsptw.hpp) l. 90,
   [sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp) l. 96).
 - **Kind:** less safe. A class that stores a `FlatArray` or span and drops
@@ -427,9 +440,10 @@ no more of the data.
 
 ## What is better than Gecode 6.5.0
 
-- **No copies.** Matrices are flat views and rows are spans of the read
-  data. Gecode copied every array it handed out, often twice. The ports'
-  only copies are the `IntArgs` the model itself needs.
+- **No copies while reading.** Matrices are flat views and rows are spans
+  of the read data. Gecode copied every array it handed out, often twice.
+  The ports copy only where the model needs `int` arguments: a narrowed
+  `std::vector<int>` and the `IntArgs` made from it.
 - **Typed handles.** A handle carries the value type, depth and presence, so
   `data.get(jobshop::duration).flat()` has a type the compiler checks, and a
   wrong depth in a view stops the build (one of the mutation checks below).
@@ -457,7 +471,8 @@ a table of values worked out by hand fails the check that the case exists.
 Changes that need no language change, for the `gecode7` area. Each names
 the friction it removes.
 
-1. **T1: Add checked integer narrowing to the C++ data API** (F1).
+1. **T1: Add checked integer narrowing to the C++ data API** (F1). Done
+   in task gecode7-014.
    Outcome: a host converts a scalar, a span or a `FlatArray` of
    `std::int64_t` to a narrower integer type in one call, which throws
    `AccessError` for a value that does not fit, and the example ports drop

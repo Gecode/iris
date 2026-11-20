@@ -91,15 +91,16 @@ struct Formula {
 /// Return the formula of `data`, read with instance_spec, as the Sat
 /// constructor posts it. The spec's range keeps every literal within an int.
 inline Formula formula(const iris::Data &data) {
-  Formula f{.variables = to_int(data.get(dimacs_cnf::vars)), .clauses = {}};
+  Formula f{.variables = iris::narrow<int>(data.get(dimacs_cnf::vars)),
+            .clauses = {}};
   for (const std::span<const std::int64_t> literals :
        data.get(dimacs_cnf::clause)) {
     Clause c;
     for (const std::int64_t l : literals)
       if (l > 0)
-        c.positives << to_int(l - 1);
+        c.positives << iris::narrow<int>(l - 1);
       else
-        c.negatives << to_int(-l - 1);
+        c.negatives << iris::narrow<int>(-l - 1);
     f.clauses.push_back(std::move(c));
   }
   return f;

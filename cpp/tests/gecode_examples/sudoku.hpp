@@ -81,15 +81,15 @@ instances {
 struct SudokuInstance {
   /// Initialize from the data of `instance`, read with instance_spec
   explicit SudokuInstance(const iris::Data &instance)
-      : data(instance), nn(to_int(instance.get(sudoku::n))),
-        bw(to_int(instance.get(sudoku::box_width))),
-        bh(to_int(instance.get(sudoku::box_height))),
+      : data(instance), nn(iris::narrow<int>(instance.get(sudoku::n))),
+        bw(iris::narrow<int>(instance.get(sudoku::box_width))),
+        bh(iris::narrow<int>(instance.get(sudoku::box_height))),
         givens(instance.get(sudoku::cells).flat()) {}
 
   /// Return the given value of the field in column `i` and row `j`, or 0
   /// for a blank field, as the model reads `givens[j*nn+i]`
   [[nodiscard]] int given(int i, int j) const {
-    return to_int(givens.at(j, i));
+    return iris::narrow<int>(givens.at(j, i));
   }
 
   /// The data that `givens` borrows

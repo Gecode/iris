@@ -37,7 +37,6 @@
 
 #pragma once
 
-#include "gecode.hpp"
 #include "views/jobshop.hpp"
 
 #include <iris/iris.hpp>
@@ -98,9 +97,9 @@ public:
   explicit Problem(const iris::Data &data)
       : data_(data), machine_(data.get(jobshop::machine).flat()),
         duration_(data.get(jobshop::duration).flat()),
-        jobs_(to_int(data.get(jobshop::n_jobs))),
-        machines_(to_int(data.get(jobshop::n_machines))), lower_(clower()),
-        upper_(cupper()) {}
+        jobs_(iris::narrow<int>(data.get(jobshop::n_jobs))),
+        machines_(iris::narrow<int>(data.get(jobshop::n_machines))),
+        lower_(clower()), upper_(cupper()) {}
 
   /// Return number of jobs
   [[nodiscard]] int jobs() const { return jobs_; }
@@ -108,11 +107,11 @@ public:
   [[nodiscard]] int machines() const { return machines_; }
   /// Return machine of step `j` in job `i`
   [[nodiscard]] int machine(int i, int j) const {
-    return to_int(machine_.at(i, j));
+    return iris::narrow<int>(machine_.at(i, j));
   }
   /// Return duration of step `j` in job `i`
   [[nodiscard]] int duration(int i, int j) const {
-    return to_int(duration_.at(i, j));
+    return iris::narrow<int>(duration_.at(i, j));
   }
   /// Return lower bound
   [[nodiscard]] int lower() const { return lower_; }

@@ -18,12 +18,11 @@ namespace {
 
 using cases::check;
 using cases::to_index;
-using gecode_examples::to_int;
 
 /// Check `dist` against the explicit weights of `data`, through untyped
 /// access
 void check_explicit(const Gecode::IntArgs &dist, const iris::Data &data) {
-  const int n = to_int(data.integer("n"));
+  const int n = iris::narrow<int>(data.integer("n"));
   check(dist.size() == n * n, "size of the distances");
   for (int i = 0; i < n; i++)
     for (int j = 0; j < n; j++)

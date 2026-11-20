@@ -7,14 +7,18 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <limits>
 #include <memory>
 #include <memory_resource>
 #include <optional>
+#include <source_location>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace iris {
 
@@ -37,11 +41,30 @@ enum class ValueType {
 /// `string`
 IRIS_API std::string_view type_name(ValueType type);
 
-/// Misuse of the data accessors: an unknown name, a value of another type or
-/// depth, or an index out of range. It is not a language error.
+/**
+ * Misuse of the data accessors: an unknown name, a value of another type or
+ * depth, an index out of range, or a value that does not fit the type that
+ * narrow() converts it to. It is not a language error.
+ *
+ * An error from narrow() names the host call that converted the value,
+ * which `what()` shows after the message on a line `call site:
+ * file:line:column`.
+ */
 class IRIS_EXCEPTION AccessError : public std::logic_error {
 public:
   using std::logic_error::logic_error;
+  /// An error with the message `message`, made by the host call
+  /// `call_site`, which what() shows after the message
+  IRIS_API AccessError(const std::string &message,
+                       std::source_location call_site);
+
+  /// Return the host call that made the misuse, for an error from narrow()
+  [[nodiscard]] const std::optional<std::source_location> &call_site() const {
+    return call_site_;
+  }
+
+private:
+  std::optional<std::source_location> call_site_;
 };
 
 /**
@@ -98,6 +121,142 @@ private:
   std::span<const T> elements_;
   std::array<std::size_t, D> extents_;
 };
+
+/**
+ * The integer types that narrow() converts to: the signed and unsigned
+ * integer types that std::in_range accepts, at most 64 bits wide
+ *
+ * bool and the character types are not numbers, and a floating-point type
+ * would round instead of failing, so the compiler rejects them. A wider
+ * extension type such as __int128 holds every value already, and its
+ * limits do not fit the error's description of the target range.
+ */
+template <class T>
+concept NarrowTarget =
+    std::integral<T> && std::same_as<T, std::remove_cv_t<T>> &&
+    !std::same_as<T, bool> && !std::same_as<T, char> &&
+    !std::same_as<T, wchar_t> && !std::same_as<T, char8_t> &&
+    !std::same_as<T, char16_t> && !std::same_as<T, char32_t> &&
+    sizeof(T) <= sizeof(std::int64_t);
+
+/// An allocator of elements of type T, which narrow() copies an array into
+template <class A, class T>
+concept AllocatorOf = std::same_as<typename A::value_type, T>;
+
+namespace detail {
+
+/// A value that does not fit the target type of narrow()
+struct Misfit {
+  /// The value
+  std::int64_t value;
+  /// The smallest value of the target type
+  std::int64_t min;
+  /// The largest value of the target type
+  std::uint64_t max;
+  /// The extents of the array the value is an element of, or none for a
+  /// single value
+  std::span<const std::size_t> extents;
+  /// The position of the element among the leaves, in row-major order
+  std::size_t offset;
+  /// The host call that narrowed the value
+  std::source_location call_site;
+};
+
+/// Throw the AccessError that names `misfit`
+[[noreturn]] IRIS_API void throw_misfit(const Misfit &misfit);
+
+/// Return `values`, elements of an array with extents `extents`, narrowed
+/// to T in a vector from `allocator`, or throw AccessError for the first
+/// value that does not fit
+template <class T, class Allocator>
+std::vector<T, Allocator> narrow_leaves(std::span<const std::int64_t> values,
+                                        std::span<const std::size_t> extents,
+                                        const Allocator &allocator,
+                                        std::source_location call_site) {
+  std::vector<T, Allocator> narrowed(allocator);
+  narrowed.reserve(values.size());
+  for (std::size_t i = 0; i < values.size(); i++) {
+    if (!std::in_range<T>(values[i]))
+      throw_misfit({.value = values[i],
+                    .min = std::numeric_limits<T>::min(),
+                    .max = std::numeric_limits<T>::max(),
+                    .extents = extents,
+                    .offset = i,
+                    .call_site = call_site});
+    narrowed.push_back(static_cast<T>(values[i]));
+  }
+  return narrowed;
+}
+
+} // namespace detail
+
+/**
+ * Return the integer `value` as a T, or throw AccessError if it does not
+ * fit
+ *
+ * The error names the value, the range of T, and `call_site`: the caller,
+ * unless given. The conversion allocates nothing. It takes only
+ * `std::int64_t`, the integers the data holds, so a float is not truncated
+ * before the check.
+ *
+ * ```cpp
+ * int n = iris::narrow<int>(data.get(n_handle));
+ * ```
+ */
+template <NarrowTarget T>
+[[nodiscard]] T
+narrow(std::same_as<std::int64_t> auto value,
+       std::source_location call_site = std::source_location::current()) {
+  if (!std::in_range<T>(value))
+    detail::throw_misfit({.value = value,
+                          .min = std::numeric_limits<T>::min(),
+                          .max = std::numeric_limits<T>::max(),
+                          .extents = {},
+                          .offset = 0,
+                          .call_site = call_site});
+  return static_cast<T>(value);
+}
+
+/**
+ * Return a copy of the integers `values` as Ts, or throw AccessError for
+ * the first that does not fit
+ *
+ * A span borrows the data and a T is narrower than its elements, so the
+ * conversion cannot be a view: it copies into a vector, allocated once
+ * with room for exactly `values.size()` elements, and not at all for no
+ * values. The memory comes from `allocator`, which by default is
+ * std::allocator and the global heap; pass a
+ * `std::pmr::polymorphic_allocator<T>` to copy into a memory resource. On
+ * an error the copy is freed. The error names the value, its index counted
+ * from 0, the range of T, and `call_site`: the caller, unless given.
+ */
+template <NarrowTarget T, AllocatorOf<T> Allocator = std::allocator<T>>
+[[nodiscard]] std::vector<T, Allocator>
+narrow(std::span<const std::int64_t> values,
+       const Allocator &allocator = Allocator(),
+       std::source_location call_site = std::source_location::current()) {
+  const std::array<std::size_t, 1> extents{values.size()};
+  return detail::narrow_leaves<T>(values, extents, allocator, call_site);
+}
+
+/**
+ * Return a copy of the elements of the flat array `values`, row by row, as
+ * Ts, or throw AccessError for the first that does not fit
+ *
+ * It copies and allocates as narrow() of a span does. The result holds only
+ * the elements, in row-major order, without extents: a caller that needs
+ * the shape keeps `values.extents()`. The error names the value, its indices,
+ * one per level from the outermost, the range of T, and `call_site`.
+ */
+template <NarrowTarget T, std::size_t D,
+          AllocatorOf<T> Allocator = std::allocator<T>>
+[[nodiscard]] std::vector<T, Allocator>
+narrow(const FlatArray<std::int64_t, D> &values,
+       const Allocator &allocator = Allocator(),
+       std::source_location call_site = std::source_location::current()) {
+  return detail::narrow_leaves<T>(values.elements(), values.extents(),
+                                  allocator, call_site);
+}
 
 /**
  * A borrowed view of a value read, or of the part of it that a path selects

@@ -154,15 +154,15 @@ T guaranteed(const std::optional<T> &entry, std::string_view name) {
 inline Gecode::IntArgs distances(const iris::Data &data,
                                  const std::string &file) {
   // The spec has checked the data.
-  const int n = to_int(data.get(tsplib::n));
+  const int n = iris::narrow<int>(data.get(tsplib::n));
   // The spec defines the type on every path, which the handle cannot say.
   const std::string_view type =
       guaranteed(data.get(tsplib::edge_weight_type), "edge_weight_type");
   if (type == "EXPLICIT")
     // The checks require the weights for EXPLICIT, which the handle cannot
     // say either.
-    return to_int_args(
-        guaranteed(data.get(tsplib::weight), "weight").flat().elements());
+    return iris::narrow<int>(
+        guaranteed(data.get(tsplib::weight), "weight").flat());
   if (type != "EUC_2D")
     throw std::domain_error(std::string(type) + " is not ported");
   const std::span<const double> x = guaranteed(data.get(tsplib::x), "x");

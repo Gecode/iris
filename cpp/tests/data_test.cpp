@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <iostream>
 #include <limits>
+#include <memory_resource>
 #include <optional>
 #include <source_location>
 #include <span>
@@ -239,6 +240,137 @@ void flattens_through_handles() {
                  {1, 2}),
         "num as integers");
   misuse([&] { return data.get(c).flat(); }, "ragged through a handle");
+}
+
+/// Return the AccessError that `f` throws, or nothing if it throws none
+template <class F> std::optional<iris::AccessError> access_error(F f) {
+  try {
+    (void)f();
+  } catch (const iris::AccessError &error) {
+    return error;
+  }
+  return std::nullopt;
+}
+
+/// Whether `error` says `text`, and names a call in this file as its call
+/// site: `site` if given
+bool names_misfit(const std::optional<iris::AccessError> &error,
+                  std::string_view text,
+                  std::optional<std::source_location> site = std::nullopt) {
+  if (!error || !error->call_site())
+    return false;
+  const std::string_view what = error->what();
+  const std::source_location &call_site = *error->call_site();
+  const std::string_view file = std::source_location::current().file_name();
+  const std::string line = ":" + std::to_string(call_site.line()) + ":";
+  return what.contains(text) && what.contains("\ncall site: ") &&
+         what.contains(file) && what.contains(line) &&
+         (call_site.file_name() == file) &&
+         (!site || ((call_site.line() == site->line()) &&
+                    (call_site.column() == site->column())));
+}
+
+void narrows_single_values() {
+  using Limits = std::numeric_limits<std::int32_t>;
+  constexpr std::int64_t min = Limits::min();
+  constexpr std::int64_t max = Limits::max();
+  static_assert(std::same_as<decltype(iris::narrow<int>(min)), int>);
+  check(iris::narrow<std::int32_t>(min) == Limits::min(), "int32 minimum");
+  check(iris::narrow<std::int32_t>(max) == Limits::max(), "int32 maximum");
+  misuse([&] { return iris::narrow<std::int32_t>(max + 1); }, "above int32");
+  misuse([&] { return iris::narrow<std::int32_t>(min - 1); }, "below int32");
+  check(iris::narrow<std::uint32_t>(max + 1) == 2147483648U, "uint32 above");
+  misuse([&] { return iris::narrow<std::uint32_t>(std::int64_t{-1}); },
+         "negative unsigned");
+  check(iris::narrow<std::uint8_t>(std::int64_t{255}) == 255, "uint8 maximum");
+  misuse([&] { return iris::narrow<std::uint8_t>(std::int64_t{256}); },
+         "above uint8");
+  misuse([&] { return iris::narrow<std::uint64_t>(std::int64_t{-1}); },
+         "negative uint64");
+  constexpr std::int64_t least = std::numeric_limits<std::int64_t>::min();
+  check(iris::narrow<std::int64_t>(least) == least, "identity");
+  check(iris::narrow<short>(std::int64_t{-32768}) == -32768, "short");
+
+  // The error names the value, the target range and the call
+  const auto above =
+      access_error([&] { return iris::narrow<std::int32_t>(max + 1); });
+  check(names_misfit(above, "2147483648 does not fit in the target range "
+                            "-2147483648..2147483647"),
+        "names the value and the caller");
+  const std::source_location site = std::source_location::current();
+  const auto at_site =
+      access_error([&] { return iris::narrow<std::int32_t>(min - 1, site); });
+  check(names_misfit(at_site, "-2147483649 does not fit", site),
+        "names the given call site");
+  const auto unsigned_misfit = access_error(
+      [&] { return iris::narrow<std::uint64_t>(std::int64_t{-1}); });
+  check(unsigned_misfit && std::string_view(unsigned_misfit->what())
+                               .contains("-1 does not fit in the target range "
+                                         "0..18446744073709551615"),
+        "names an unsigned range");
+}
+
+void narrows_arrays() {
+  const iris::Spec spec = iris::Spec::parse("r[4]: int m[2][3]: int\n"
+                                            "big[3]: int e[0]: int");
+  const iris::Data data = spec.read_text("-2147483648 2147483647 0 -1\n"
+                                         "1 2 3 4 5 -2147483648\n"
+                                         "1 2147483648 -2147483649\n");
+  // A span: one copy, element by element
+  const std::vector<std::int32_t> r =
+      iris::narrow<std::int32_t>(data.ints("r"));
+  check(
+      (r == std::vector<std::int32_t>{std::numeric_limits<std::int32_t>::min(),
+                                      std::numeric_limits<std::int32_t>::max(),
+                                      0, -1}),
+      "span at the limits");
+  check(r.capacity() == r.size(), "span copy sized exactly");
+  check(iris::narrow<int>(data.ints("e")).empty(), "empty span");
+  const std::source_location span_site = std::source_location::current();
+  const auto big = access_error([&] {
+    return iris::narrow<std::int32_t>(
+        data.ints("big"), std::allocator<std::int32_t>(), span_site);
+  });
+  check(names_misfit(big,
+                     "element 1 is 2147483648, which does not fit in the "
+                     "target range -2147483648..2147483647",
+                     span_site),
+        "span names the first misfit");
+  misuse([&] { return iris::narrow<std::uint16_t>(data.ints("r")); },
+         "span of negatives to unsigned");
+  // A flat array: its elements row by row
+  const iris::FlatArray<std::int64_t, 2> m = data.flat_ints<2>("m");
+  check((iris::narrow<int>(m) ==
+         std::vector<int>{1, 2, 3, 4, 5, -2147483647 - 1}),
+        "flat array at the limits");
+  const auto narrow_m =
+      access_error([&] { return iris::narrow<std::int16_t>(m); });
+  check(names_misfit(narrow_m,
+                     "element (1, 2) is -2147483648, which does not fit in "
+                     "the target range -32768..32767"),
+        "flat array names the indices of the misfit");
+  const auto row = access_error(
+      [&] { return iris::narrow<std::int32_t>(data.flat_ints<1>("big")); });
+  check(row && std::string_view(row->what()).contains("element 1 is"),
+        "flat row names one index");
+  // Through handles
+  constexpr iris::Field<std::int64_t, 1> r_handle("r");
+  constexpr iris::Field<std::int64_t, 2> m_handle("m");
+  check(iris::narrow<int>(data.get(r_handle)) ==
+            std::vector<int>(r.begin(), r.end()),
+        "span handle");
+  check(iris::narrow<int>(data.get(m_handle).flat()).size() == 6,
+        "flat handle");
+  // Into memory the host chooses
+  std::pmr::monotonic_buffer_resource memory;
+  const std::pmr::vector<int> in_memory = iris::narrow<int>(
+      data.flat_ints<2>("m"), std::pmr::polymorphic_allocator<int>(&memory));
+  check((in_memory.get_allocator().resource() == &memory) &&
+            (in_memory.size() == 6),
+        "allocator of the copy");
+  // Other misuse has no call site
+  const auto unknown = access_error([&] { return data.ints("missing"); });
+  check(unknown && !unknown->call_site(), "no call site for other misuse");
 }
 
 void passes_params() {
@@ -752,6 +884,8 @@ int main() {
     flattens_only_rectangular_arrays();
     flattens_empty_arrays();
     flattens_through_handles();
+    narrows_single_values();
+    narrows_arrays();
     passes_params();
     returns_errors();
     shows_diagnostics();
