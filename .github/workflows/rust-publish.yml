@@ -1,7 +1,8 @@
 name: Rust crates release
 
 # Publishes the Rust crates to crates.io for a rust-vVERSION tag, through trusted
-# publishing. The binaries are released by rust-v-release.yml. See RELEASING.md.
+# publishing, once the tag, the packages and the semver checks pass. The binaries
+# are released by rust-v-release.yml. See RELEASING.md.
 on:
   push:
     tags:
@@ -24,9 +25,18 @@ jobs:
         working-directory: rust
         run: cargo publish --dry-run --workspace --locked
 
+  # Fails when the version is too low for the public API changes since the
+  # latest release on crates.io.
+  semver:
+    name: Check semver
+    needs: check
+    uses: ./.github/workflows/semver.yml
+    with:
+      gate: true
+
   publish:
     name: Publish to crates.io
-    needs: check
+    needs: [check, semver]
     runs-on: ubuntu-latest
     environment: crates-io
     permissions:

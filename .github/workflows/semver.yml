@@ -1,0 +1,96 @@
+name: Semver
+
+# Checks the public API of every published Rust library crate against its
+# latest release on crates.io with cargo-semver-checks. The procedural macro
+# crate, which the tool cannot compare, is covered by the declarative macros
+# of gecode-iris and gecode-iris-build that wrap it. On a push or pull request a
+# semver-incompatible change is reported in the job summary and as a warning,
+# not as a failure: main collects breaking changes for the next release long
+# before the release sets its version. rust-publish.yml calls this workflow
+# with gate set, and then the same change fails the release unless the version
+# in rust/Cargo.toml allows it. See RELEASING.md.
+on:
+  push:
+    paths:
+      - 'rust/**'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/semver.yml'
+      - '.github/actions/rust-toolchain/**'
+  pull_request:
+    paths:
+      - 'rust/**'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/semver.yml'
+      - '.github/actions/rust-toolchain/**'
+  workflow_call:
+    inputs:
+      gate:
+        description: Fail on a semver-incompatible change instead of reporting it.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: cargo-semver-checks
+    runs-on: ubuntu-latest
+    env:
+      CARGO_SEMVER_CHECKS_VERSION: 0.51.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Cache cargo-semver-checks
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-semver-checks
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-semver-checks-${{ env.CARGO_SEMVER_CHECKS_VERSION }}
+      - name: Install cargo-semver-checks
+        run: command -v cargo-semver-checks || cargo install cargo-semver-checks --locked --version "$CARGO_SEMVER_CHECKS_VERSION"
+      # --workspace selects the library crates that cargo would publish. The
+      # first run enables every feature, the second only the default ones, so
+      # an item moved behind a feature is reported too. cargo-semver-checks
+      # exits with 100 when a check fails and with 101 when it cannot finish.
+      - name: Check the published crates against crates.io
+        working-directory: rust
+        env:
+          GATE: ${{ inputs.gate }}
+        run: |
+          log="$RUNNER_TEMP/semver-checks.log"
+          incompatible=false
+          for features in all default; do
+            options=(--workspace --color never)
+            if [[ "$features" == all ]]; then
+              options+=(--all-features)
+            else
+              options+=(--default-features)
+            fi
+            status=0
+            cargo semver-checks "${options[@]}" 2>&1 | tee "$log" || status=${PIPESTATUS[0]}
+            case "$status" in
+              0) ;;
+              100)
+                incompatible=true
+                {
+                  echo "### Semver-incompatible changes, $features features"
+                  echo
+                  echo '```'
+                  awk '/^--- failure/ { shown = 1 } shown { print } /Finished \[/ { shown = 0 }' "$log"
+                  echo '```'
+                } >> "$GITHUB_STEP_SUMMARY"
+                ;;
+              *) exit "$status" ;;
+            esac
+          done
+          if [[ "$incompatible" == false ]]; then
+            echo "No semver-incompatible change against the latest releases on crates.io." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [[ "$GATE" == true ]]; then
+            echo "::error title=Semver-incompatible change::The version in rust/Cargo.toml is too low for the changes in the job summary. See RELEASING.md."
+            exit 1
+          fi
+          echo "::warning title=Semver-incompatible change::The next Rust release needs a version that allows the changes in the job summary. See RELEASING.md."

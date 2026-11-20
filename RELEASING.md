@@ -179,7 +179,9 @@ old (the [release history](https://releases.rs) lists the dates):
 3. Run `cargo fmt --manifest-path python/Cargo.toml --all -- --check` and
    `cargo clippy --manifest-path python/Cargo.toml --all-targets --locked -- -D warnings`
    from the root.
-4. Commit the change on its own, so CI checks every component with the new
+4. Run the semver checks of [Public API changes](#public-api-changes), which
+   read the new compiler's rustdoc JSON.
+5. Commit the change on its own, so CI checks every component with the new
    compiler.
 
 ## Rust
@@ -226,6 +228,75 @@ That push triggers the [release workflow](.github/workflows/rust-v-release.yml),
 which builds and publishes `iris` archives, checksums, and installers to a
 GitHub release. [dist-workspace.toml](dist-workspace.toml) owns the target and
 installer selection. There is no Homebrew tap, so releases ship no formula.
+
+### Public API changes
+
+The [semver workflow](.github/workflows/semver.yml) runs cargo-semver-checks
+0.51.0 on every push and pull request that touches `rust/`, the toolchain pin
+or the workflow. It compares the public API of each crate that cargo publishes
+from `rust/` with the newest release of that crate on crates.io that is not
+newer than the version in `rust/Cargo.toml`. That version also sets what the
+check allows: the released version or a patch bump such as 0.1.1 allows only
+compatible changes, and a minor bump such as 0.2.0 allows any change, since
+before 1.0 a minor release may break the API ([rust/README.md](rust/README.md#api-stability)).
+It checks each crate twice, with every feature and with only the default ones,
+so an item that moves behind a feature is reported too. The tool cannot
+compare a procedural macro crate, so `gecode-iris-macros` is not checked
+directly: users reach its `iris` and `pattern` macros only through the
+declarative `iris!` of gecode-iris and `pattern!` of gecode-iris-build, which
+are checked with those crates, and its own items sit in their hidden
+`__private` modules. The crates that are not published (`iris-driver`, `iris-wasm`, `iris-js`, the Python crate and
+the fuzz crate) are not checked.
+
+On a push or pull request the workflow reports an incompatible change and does
+not fail: it lists the change in the job summary and adds a warning to the run.
+`main` collects breaking changes for the next release, and the version that
+allows them is set only when that release is prepared. The workflow fails only
+when cargo-semver-checks cannot finish, for example for a new crate with no
+release on crates.io yet; add `--exclude NAME` to both of the workflow's runs
+until its first version is published by hand.
+
+The [crates.io workflow](.github/workflows/rust-publish.yml) runs the same
+check as a gate before it publishes, and fails when the tagged version is too
+low for the changes. The [binary release](.github/workflows/rust-v-release.yml)
+starts from the same tag without that gate, so run the check on the release
+commit before tagging, from `rust/`:
+
+```sh
+cargo install cargo-semver-checks --locked --version 0.51.0
+cargo semver-checks --workspace --all-features
+cargo semver-checks --workspace --default-features
+```
+
+cargo-semver-checks exits with status 100 when it finds an incompatible change
+and 101 when it cannot finish.
+
+To make an intended break:
+
+1. Make the change and describe it, with its migration, under `Breaking
+   changes` in the `Unreleased` section of [rust/CHANGELOG.md](rust/CHANGELOG.md).
+2. Check that the warning of the semver workflow names nothing that the entry
+   leaves out. Leave the version alone.
+3. When preparing the release, give it the next minor version (0.2.0 after
+   0.1.x) whenever `Unreleased` has a breaking change, with
+   `python3 -I scripts/versions.py set reader VERSION`, and set the Rust
+   `next` in [site/src/data/releases.json](site/src/data/releases.json) to
+   match. The check then passes on the release commit and in the crates.io
+   workflow.
+
+The changelog, not the check, decides the version. cargo-semver-checks reports
+only the breaks its lints describe: it cannot see a change to a procedural
+macro's expansion, and it misses many changed types. On `main` after 0.1.0 it
+reports nothing, although `Unreleased` lists two breaking changes, the
+expansion of `iris!` and gecode-iris-syntax's own `SyntaxNode`, `SyntaxToken`
+and `SyntaxElement` types. A patch release therefore needs an `Unreleased`
+section without breaking changes as well as a passing check.
+
+Each cargo-semver-checks release reads the rustdoc JSON of a range of Rust
+releases. When the [Rust toolchain](#rust-toolchain) pin moves, run the check
+above; if it reports an unsupported rustdoc format, move
+`CARGO_SEMVER_CHECKS_VERSION` in the semver workflow and the version in this
+section to a cargo-semver-checks release that reads it.
 
 ## Python
 

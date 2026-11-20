@@ -154,6 +154,10 @@ Package versions and language versions are separate. The Rust packages use
 language contract. Breaking API changes may accompany minor package releases
 (for example, 0.1 to 0.2); patch releases preserve the public API. Formatter
 output changes only in minor package releases and must be noted in the changelog.
+CI compares the public API of every published library crate with its latest
+release on crates.io, and the macros of `gecode-iris-macros` through the crates
+that export them; [RELEASING.md](../RELEASING.md#public-api-changes) describes
+the check and how to make an intended break.
 
 The reader API distinguishes language diagnostics (`Failure::Language`), host
 failures (`Failure::Host`), unsupported implementation features
