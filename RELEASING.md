@@ -105,8 +105,7 @@ use its local cargo-dist checks before an authorized `rust-vVERSION` tag push.
 That push triggers the [release workflow](.github/workflows/rust-v-release.yml),
 which builds and publishes `iris` archives, checksums, and installers to a
 GitHub release. [dist-workspace.toml](dist-workspace.toml) owns the target and
-installer selection. Homebrew formula generation is enabled; publishing to
-the not-yet-created tap is disabled.
+installer selection. There is no Homebrew tap, so releases ship no formula.
 
 ## Python
 

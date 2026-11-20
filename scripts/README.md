@@ -6,15 +6,23 @@ These scripts support the repository foundations (M0), the layout in
 ## Check repository conventions
 
 Run `./scripts/check-repo.sh` from any directory. It requires Bash (3.2 or
-newer), Git, and standard tools including awk, and works without network
-access on macOS and Linux. The repository workflow runs it on pushes and
+newer), Git, Python 3.11 or newer, and standard tools including awk, and
+works without network access on macOS and Linux. The repository workflow runs it on pushes and
 pull requests.
 
 The script checks the required files (`README.md`, `LICENSE`, `AGENTS.md`,
 `CONTEXT.md`, `PLAN.md`, and `docs/adr/README.md`), name spelling in tracked
 text files, machine-specific paths in tracked Markdown, stale release claims,
-action pins in GitHub workflows, and
-relative links in tracked `.md` files.
+action pins in GitHub workflows,
+relative links in tracked `.md` files, and the case counts that documents state.
+`scripts/case-counts.py` counts the cases in `conformance/cases/0.1` and
+`formats/` by the discovery rule of the [conformance README](../conformance/README.md#case-files-and-discovery),
+compares them with each count claim it lists, and prints each wrong one.
+It counts the cases of each porting batch in
+[conformance/PORTING.md](../conformance/PORTING.md) from that document's
+mapping table;
+`python3 -I scripts/case-counts.py --print` prints the counts. A new count in a
+document needs a claim in that list.
 The path check fails on any tracked `.md` or `.mdx` file that names an absolute
 path in the agents' scratch directory `iris-zdev` under `/tmp`, or in a user's
 home directory under `/Users` or `/home`, so that every command

@@ -295,7 +295,7 @@ crate's tests directory. Another implementation needs only to supply the four
 protocol commands; it does not need to link this library.
 
 Checks and structural record expressions are implemented. The full conformance
-test runs all 932 cases (155 parse, 730 read, 28 catalog, 19 dzn). Expression
+test runs all 933 cases (155 parse, 731 read, 28 catalog, 19 dzn). Expression
 and lifted traversal use iterative borrowed views;
 false-check diagnostics retain witness paths and saved record positions. The
 differential test has 3,072 probes, including 640 dzn probes at seed 73010, and
@@ -348,12 +348,10 @@ shasum -a 256 -c rust-aarch64-apple-darwin.tar.gz.sha256
 ```
 
 Other release assets include `rust-installer.sh` (shell),
-`rust-installer.ps1` (PowerShell), `iris.rb` (Homebrew formula),
-`source.tar.gz` and its checksum, and `dist-manifest.json` (release metadata).
-The formula targets `Gecode/homebrew-tap`. The tap does not yet exist, so
-automatic Homebrew publishing is disabled; the workflow only uploads the formula
-as a release asset. Creating the tap and enabling its publish job belong to
-release preparation.
+`rust-installer.ps1` (PowerShell), `source.tar.gz` and its checksum, and
+`dist-manifest.json` (release metadata). There is no Homebrew tap, so releases
+ship no Homebrew formula. Release 0.1.0 uploaded an `iris.rb` formula and its
+notes advised `brew install Gecode/tap/iris`, which does not work.
 
 Install the pinned tool and check or build the release locally from this
 directory (these commands do not publish):

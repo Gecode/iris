@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- In `gecode_iris.build`, a `param` whose default is a bare handle of depth 0,
+  outside every repeat, keeps depth 0, so its handle has the type that
+  `iris gen --lang python` gives. Before, its handle had an open depth.
+  Literal and scalar-expression defaults already kept the scope's depth.
 - Add `Error.input_location`, `Error.spec_location` and `Error.context`, and
   the `Location` type with `origin`, `line` and `column`, so that an error
   carries both its input location and its reader spec location, as in Rust,
@@ -28,6 +32,20 @@
   code with typed handles: blocks are `with` statements, line patterns are
   t-strings on Python 3.14 and later and tuples on every version, and builder
   errors name the caller's line.
+
+Rust 0.1.0 (`rust-v0.1.0`, commit `1e60202`) and this release (`e8db718`)
+were built from different Rust sources; the reader behavior is the same.
+`git diff rust-v0.1.0 python-v0.1.0 -- rust/` shows the difference:
+
+- The `iris` console script has `iris gen --lang LANG SPEC`, which prints
+  typed handles, and `iris gen builder --lang LANG SPEC` for Rust, Python,
+  C++, Java, Kotlin and TypeScript. The `iris` of Rust 0.1.0 has only
+  `iris gen builder --lang rust`.
+- gecode-iris-core has `Error::owner`, which the package uses to find the
+  call site of an error in a built spec.
+- gecode-iris-build rejects a second `record_as` on one repeat, prints the
+  expressions in a typed capture's type, and has `Host::ex`. These change
+  only the Rust builder; `gecode_iris.build` is separate.
 - Let `data[handle]`, `handle in data`, `Data.ints` and `Data.array` take a
   builder handle, typed by the handle, and add `Error.call_site` and
   `CallSite` for errors while reading a built spec.

@@ -30,6 +30,15 @@ stale_phrases=(
   'the formatter implementation still needs'
 )
 
+# Case counts that documents state, compared with conformance/cases/0.1 and
+# formats/ by scripts/case-counts.py.
+check_case_counts() {
+  if ! python3 -I scripts/case-counts.py; then
+    printf 'Case count check failed; correct the counts above.\n' >&2
+    failed=1
+  fi
+}
+
 check_required_files() {
   local file
   for file in README.md LICENSE AGENTS.md CONTEXT.md PLAN.md docs/adr/README.md; do
@@ -403,6 +412,7 @@ check_machine_paths
 check_stale_phrases
 check_action_pins
 check_markdown_links
+check_case_counts
 if [[ $failed -ne 0 ]]; then
   exit 1
 fi

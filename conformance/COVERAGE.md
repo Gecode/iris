@@ -38,11 +38,13 @@ explicitly records, they do not reproduce integer overflow at the enormous
 reference limits. No deterministic alternate outcome or overflow coverage
 is claimed.
 
-The existing six known-failure annotations remain unchanged: C.1 comment
-and tail inputs have complete alternate data, C.2 invalid string and
-comment source have complete alternate parse success, C.4 has complete
-alternate dzn, and C.1 byte-split word uses the exact `unrepresentable`
-serialization exception. See [the contract](README.md#known-failures).
+The pinned cases add no known-failure annotation. The suite has nine
+known-failure annotations: C.1 comment and tail inputs have complete
+alternate data, C.2 invalid string and comment source have complete
+alternate parse success, C.4 has complete alternate dzn, C.1 byte-split
+word uses the exact `unrepresentable` serialization exception, and three
+C.5 cases record Gecode reading `size` of a direct name as the whole
+column. See [the contract](README.md#known-failures).
 
 Budget cases use B = 1048576. Most expression probes first spend
 1024*(1+1022) = B−1024 units by visiting explicit record lists, then spend

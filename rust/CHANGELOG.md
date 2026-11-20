@@ -67,15 +67,10 @@
   quote (empty, or with an apostrophe, line feed, carriage return, or NUL)
   fails with `io::ErrorKind::InvalidInput` before anything is written. Read
   data is unchanged.
-- Add a TypeScript printer to `gecode_iris_gen::view_code`;
-  `Language::has_view` is true for every language.
-- Add Java and Kotlin printers to `gecode_iris_gen::view_code`;
-  `Language::has_view` is true for Java and Kotlin, and false only for
-  TypeScript.
-- Add a C++ printer to `gecode_iris_gen::view_code`; `Language::has_view` is
-  true for C++. `view_code` now takes the `Parse` beside the `Analysis`, since
-  the C++ header's namespace is named after the spec's origin.
-
+- Add Python, C++, Java, Kotlin and TypeScript printers to
+  `gecode_iris_gen::view_code`, so that `Language::has_view` is true for every
+  language. `view_code` takes the `Parse` beside the `Analysis`, since the C++
+  header's namespace is named after the spec's origin.
 - Add `gecode_iris_gen::rust_view`, `RustView` and `RustHandle`: the
   declarations that `view_code` prints for Rust, as data. gecode-iris-macros
   now depends on gecode-iris-gen, which is published before it.
@@ -84,12 +79,15 @@
   output entry's depth, value type, possible absence and definitions.
 - Add `gecode_iris_gen::view` and `view_code`, which turn a reader spec into a
   list of typed handles and print it, with a Rust printer.
+- In gecode-iris-build, a `param` whose default is a bare handle of depth 0,
+  outside every repeat, keeps depth 0, so its handle has the type that
+  `iris gen` gives. Before, its handle had `DynDepth`. Literal and
+  scalar-expression defaults already kept the scope's depth. The choice is
+  the new `ParamShape` trait and its `ParamDepth`; `ExprShape` is unchanged.
 - Add `Host::ex` to gecode-iris-build, so that a host constant can bound a range
   beside another expression: `lit(0)..=gecode::INT_MAX.ex()`.
 - Add `Error::owner` to gecode-iris-core: where the statement an error belongs
   to starts, so that a host can find its call site as `CallSites::locate` does.
-- Add a Python printer to `gecode_iris_gen::view_code`; `Language::has_view`
-  is true for Python.
 - Add a hand-written spec builder for each format in the format library, as
   gecode-iris examples. A test reads every case of each format through its
   builder and judges the result as the conformance runner does.
@@ -101,7 +99,7 @@
   unchanged, and a test that round-trips every accepted corpus spec through it.
 - Add `Language::has_view` and `ViewError`. `view_code` returns a `ViewError`:
   the spec's first error, or `ViewError::NoPrinter` for a language without a
-  view printer, such as Python.
+  view printer. Every language now has one.
 - Add a C++ backend to gecode-iris-gen, `Language::Cpp`, whose programs use
   `<iris/build.hpp>`, compile without warnings under the flags of `cpp/`, and
   pass clang-format and clang-tidy 22.1.8 unchanged, and a test that
@@ -173,7 +171,7 @@
   type and depth gets a `DynField`. No handle is named `spec`, the field of
   `iris!` that holds the `Spec`, so an entry `spec` is `spec_2`.
 - Add `iris gen builder --lang python SPEC`, which prints a Python builder
-  program. `iris gen --lang` accepts only languages with a view printer.
+  program.
 - Add `iris gen --lang python SPEC`, which prints a Python module of handles
   declared with `gecode_iris.build.declared`, of the types the Python spec
   builder returns. Identifiers follow the builder program's rules without a
@@ -196,8 +194,7 @@
   handles, laid out as ktfmt writes it in kotlinlang style. It imports the
   standard library types it names, for the same reason.
 - Add `iris gen builder --lang typescript SPEC`, which prints a TypeScript
-  builder program. `iris gen --lang typescript` says that TypeScript has no
-  view generator yet.
+  builder program.
 - Add `iris gen --lang typescript SPEC`, which prints a TypeScript module of
   object literals typed as the `Handle` of `gecode-iris`, the types the
   TypeScript spec builder returns, laid out as oxfmt writes it. It imports

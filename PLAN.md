@@ -94,7 +94,7 @@ File extension for reader specs: **`.iris`**.
 | Python | **Binding** to the Rust crate (PyO3 + maturin) | Wheels are easy to build, and Python users get Rust speed. |
 | TypeScript | **Binding** to the Rust crate through WebAssembly (wasm-bindgen) | One artifact runs in Node, browsers, and edge runtimes, and every fix in Rust reaches TypeScript users. |
 | C++ | **Native**, ported from Gecode's implementation | The C++ code exists and is tested, so the port mostly removes Gecode types (`IntArgs`, Gecode heap, `Exception`) and modernizes the API. It is the candidate for Gecode 7. |
-| Java/Kotlin | **Native**, pure Java | JVM users avoid native dependencies. A pure-Java jar runs everywhere, including Android, and the JIT makes it fast enough. |
+| Java/Kotlin | **Native**, pure Java | JVM users avoid native dependencies. A pure-Java jar runs on every platform with a Java 27 runtime, and the JIT makes it fast enough. It does not run on Android, whose runtime reads neither Java 27 class files nor `ScopedValue`. |
 
 So there are three independent implementations (Rust, C++, Java) plus
 Gecode 6.5.0. That makes the Specification honest, and differential testing
@@ -420,15 +420,17 @@ reported upstream. Gecode itself needs no changes.
     renames the crate.
 - Performance target: at least as fast as Gecode on the 100 MB DIMACS
   benchmark from #270 (1.40 s), with ordinary buffered input (§12). A
-  `criterion` benchmark suite tracks the format library inputs.
+  `criterion` benchmark suite tracks the format library inputs. The target
+  was met on 2026-11-02: a median of 1.50 s for Rust against 1.52 s for the
+  pinned Gecode on the same machine ([Performance](rust/README.md#performance)).
 - CLI `iris`:
   `iris read SPEC FILE... [--summary|--json|--dzn] [--param k=v]`,
   `iris list`, `iris check SPEC`, `iris fmt` (§8.12), `iris lint`
   (§8.13, if built), `iris lsp`,
   `iris conformance DRIVER`, and `iris migrate` if migration help is
   offered for 1.0 (§10.2). The exit codes match `gecode-instance` (2 for
-  usage errors, 1 for spec or instance errors). Release binaries are built with `cargo-dist`, with a
-  Homebrew tap and an install script.
+  usage errors, 1 for spec or instance errors). Release binaries are built with `cargo-dist`, with
+  shell and PowerShell install scripts.
 
 ### 8.2 Python (`python/`)
 
@@ -1111,9 +1113,8 @@ before M4e.
   `-lsp`, `-conformance`, `-cli`), because a check on 2026-11-05 found
   `iris-core`, `iris-cli`, and `iris-macros` taken on crates.io. The JetBrains
   plugin has the ID `dev.gecode.iris` and the name `Gecode Iris`, because an
-  unrelated plugin is called Iris. The VS Code extension is `gecode.iris` and
-  the Homebrew formula is `gecode/tap/iris`. `iris-driver` is a conformance
-  tool in its own unpublished crate, so it stays out of `cargo install` and
+  unrelated plugin is called Iris. The VS Code extension is `gecode.iris`.
+  `iris-driver` is a conformance tool in its own unpublished crate, so it stays out of `cargo install` and
   the release archives.
 - **Domain:** the project's domain is `gecode.dev`, and `dev.gecode` where
   reverse order is used. `gecode.org` is no longer the project's, so nothing
@@ -1168,8 +1169,10 @@ before M4e.
   language server.
 - **No memory-mapped input:** gecode-iris-core reads input files into memory
   with an ordinary buffered read, decided on 2026-11-01 from the rust-013
-  measurements. Reading a generated 100 MB DIMACS file took 15 ms of a
-  16 s run, so a map would gain almost nothing. Mapping the file itself
+  measurements. Reading a generated 100 MB DIMACS file into memory took
+  15 ms. The whole run then took 16 s; after the performance work it takes
+  about 1.5 s ([Performance](rust/README.md#performance)), so a map would
+  still gain about one percent. Mapping the file itself
   would need `unsafe` code, and a file changed during a read could crash
   the process. Revisit if a profile shows acquisition mattering.
 - **No linter for now:** decided at M6b on 2026-11-05, by the rule in §8.13,

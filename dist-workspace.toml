@@ -5,11 +5,7 @@ members = ["cargo:rust"]
 cargo-dist-version = "0.32.0"
 ci = ["github"]
 hosting = ["github"]
-installers = ["shell", "powershell", "homebrew"]
-tap = "Gecode/homebrew-tap"
-formula = "iris"
-# Generate the formula without publishing to the not-yet-created tap.
-publish-jobs = []
+installers = ["shell", "powershell"]
 targets = [
     "x86_64-unknown-linux-gnu",
     "aarch64-unknown-linux-gnu",
