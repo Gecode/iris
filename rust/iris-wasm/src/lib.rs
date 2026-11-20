@@ -71,10 +71,10 @@ pub fn read(request_json: &str) -> String {
             &request.spec_origin,
             LanguageVersion::V0_1,
         )
-        .map_err(language_failure)?;
+        .map_err(|failure| language_failure(failure, &request.spec))?;
         let data = spec
             .read(request.input.as_bytes(), &request.input_origin, &params)
-            .map_err(language_failure)?;
+            .map_err(|failure| language_failure(failure, &request.spec))?;
         let mut json = CappedWriter::default();
         data.write_json(&mut json).map_err(output_failure)?;
         let mut dzn = CappedWriter::default();
@@ -192,10 +192,12 @@ fn output_failure(_: impl std::fmt::Display) -> Value {
         "Output exceeds the playground limit of 1 MiB per representation.",
     )
 }
-fn language_failure(error: Failure) -> Value {
+/// The failure of reading with the reader spec `spec`, whose diagnostic shows
+/// the same spec and input excerpts as `iris read`.
+fn language_failure(error: Failure, spec: &str) -> Value {
     match error {
         Failure::Language(error) => {
-            json!({"kind":"language", "code":error.code.as_str(), "errorJson":error_json(&error), "diagnostic":cli_diagnostic(&error.to_string(), error.code.as_str()), "inputLocation":error.input_location(), "specLocation":error.spec_location(), "inputSpan":error.input_span().map(|span| json!({"start":span.bytes.start, "end":span.bytes.end})), "specSpan":error.spec_span().map(|span| json!({"start":usize::from(span.start()), "end":usize::from(span.end())}))})
+            json!({"kind":"language", "code":error.code.as_str(), "errorJson":error_json(&error), "diagnostic":cli_diagnostic(&error.with_spec(spec.as_bytes()).to_string(), error.code.as_str()), "inputLocation":error.input_location(), "specLocation":error.spec_location(), "inputSpan":error.input_span().map(|span| json!({"start":span.bytes.start, "end":span.bytes.end})), "specSpan":error.spec_span().map(|span| json!({"start":usize::from(span.start()), "end":usize::from(span.end())}))})
         }
         Failure::Unsupported(error) => json!({"kind":"unsupported", "message":error.to_string()}),
         other => host("resource", &other.to_string()),

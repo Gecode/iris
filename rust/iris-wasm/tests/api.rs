@@ -43,7 +43,7 @@ fn errors_keep_cli_bytes_and_host_distinctions() {
     else {
         panic!()
     };
-    let text = error.to_string();
+    let text = error.with_spec(b"x: int").to_string();
     let (header, rest) = text.split_once('\n').unwrap();
     assert_eq!(
         result["diagnostic"],
