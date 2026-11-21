@@ -2571,6 +2571,15 @@ private:
  *
  * build() prints the statements and parses the text; source() returns the
  * text. Both report builder checks first.
+ *
+ * The builder does not take a memory resource. It keeps its statements on
+ * the global heap until the last object that shares them is destroyed: the
+ * builder, every copy of its scopes, and any If or Arms object made from
+ * them. build() allocates the spec from the default resource. Each distinct
+ * name the builder is given is copied once into a table on the global heap that
+ * lives until the program exits, so that handles, which hold their names
+ * as `std::string_view`, stay valid after the builder and its specs are
+ * gone. Building with the same names again keeps no more memory.
  */
 class SpecBuilder : public Scope<0, Presence::Required> {
 public:

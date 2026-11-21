@@ -67,6 +67,8 @@ std::atomic<std::size_t> forbidden_allocations{0};
 /// The calls of the global operator delete while the global operator new
 /// was forbidden
 std::atomic<std::size_t> forbidden_frees{0};
+/// The blocks of the global heap that are allocated and not yet freed
+std::atomic<std::int64_t> live_global_blocks{0};
 
 /// Forbid the global operator new on this thread while this object exists
 class ForbidGlobalHeap {
@@ -82,8 +84,11 @@ public:
 /// Free `p` from the global heap, counting the call if the global heap is
 /// forbidden
 void global_free(void *p, std::size_t alignment) noexcept {
+  if (p == nullptr)
+    return;
   if (global_heap_forbidden)
     forbidden_frees++;
+  live_global_blocks--;
   heap_free(p, alignment);
 }
 
@@ -94,6 +99,7 @@ void *global_allocate(std::size_t bytes, std::size_t alignment) {
   void *p = heap_allocate(bytes, alignment);
   if (p == nullptr)
     throw std::bad_alloc();
+  live_global_blocks++;
   return p;
 }
 
@@ -387,15 +393,41 @@ void uses_default_resource() {
   check(memory.outstanding() == 0, "default resource memory returned");
 }
 
-/// A built spec keeps all its memory, the call sites of its lines
-/// included, in the default resource it was built with
+/// Build a spec whose names of entries, records and comprehension elements
+/// all start with `prefix`
+iris::Spec build_named(const std::string &prefix) {
+  using namespace iris::build;
+  SpecBuilder b("named");
+  auto n = b.read(prefix + "n", Range{.from = 0});
+  auto x = b.repeat(n, [&](auto &row) {
+    row.as_name(prefix + "rows");
+    return row.read(prefix + "x", int_);
+  });
+  b.let(prefix + "total",
+        sum(over(x).named(prefix + "e"), [](const auto &e) { return e; }));
+  return b.build();
+}
+
+/// The builder writes its statements on the global heap, and the spec it
+/// builds keeps all its memory, the call sites of its lines included, in
+/// the default resource it was built with, and reads from it alone
 void keeps_built_specs_in_resource() {
   CountingResource memory;
   std::pmr::memory_resource *outer = std::pmr::set_default_resource(&memory);
+  const std::size_t forbidden = forbidden_allocations;
   {
-    iris::build::SpecBuilder b;
-    b.read("n", iris::build::int_);
-    std::optional<iris::Spec> spec(b.build());
+    const std::int64_t before = live_global_blocks;
+    std::optional<iris::Spec> spec(build_named("built_"));
+    check(live_global_blocks > before,
+          "the builder keeps the names on the global heap");
+    {
+      const ForbidGlobalHeap forbid;
+      const iris::Data data = spec->read_text("2\n3\n4\n", "rows");
+      check(data.integer("built_total") == 7, "read with a built spec");
+      check(!data.dzn().empty(), "dzn of a built spec's data");
+    }
+    check(forbidden_allocations == forbidden,
+          "no global allocation when reading with a built spec");
     {
       const ForbidGlobalHeap forbid;
       spec.reset();
@@ -403,7 +435,34 @@ void keeps_built_specs_in_resource() {
   }
   std::pmr::set_default_resource(outer);
   check(forbidden_frees == 0, "no global memory in a built spec");
+  check(memory.allocations() > 0, "allocations from the default resource");
   check(memory.outstanding() == 0, "built spec memory returned");
+}
+
+/// Building returns all its memory but one copy of each distinct name,
+/// which the builder keeps until the program exits: building with the same
+/// names again keeps nothing more, and building with new names keeps
+/// memory in proportion to their number
+void keeps_one_copy_of_each_name() {
+  // The first build keeps its names and makes the statics it needs
+  static_cast<void>(build_named("same_"));
+  const std::int64_t before = live_global_blocks;
+  for (int k = 0; k < 100; k++)
+    static_cast<void>(build_named("same_"));
+  check(live_global_blocks == before,
+        "building the same names again keeps nothing");
+  const auto build_distinct = [](int first, int count) {
+    const std::int64_t start = live_global_blocks;
+    for (int k = first; k < first + count; k++)
+      static_cast<void>(build_named("d" + std::to_string(k) + "_"));
+    return live_global_blocks - start;
+  };
+  // Five names a spec: n, rows, x, total and e
+  constexpr std::int64_t names = 5;
+  const std::int64_t hundred = build_distinct(0, 100);
+  check(hundred >= 100 * names, "every distinct name is kept");
+  check(build_distinct(100, 200) == 2 * hundred,
+        "what building keeps grows with the distinct names alone");
 }
 
 /// Threads read with one spec and its resource at the same time
@@ -562,6 +621,7 @@ int main() {
     run("returns_memory_on_errors", returns_memory_on_errors);
     run("uses_default_resource", uses_default_resource);
     run("keeps_built_specs_in_resource", keeps_built_specs_in_resource);
+    run("keeps_one_copy_of_each_name", keeps_one_copy_of_each_name);
     run("reads_on_threads", reads_on_threads);
     run("sets_params_safely", sets_params_safely);
     if constexpr (!moves_allocate)

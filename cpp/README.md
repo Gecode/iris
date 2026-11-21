@@ -216,6 +216,21 @@ that `iris::narrow` makes of an array uses the allocator the caller gives it
 `std::pmr::new_delete_resource()`, the library allocates through
 `std::allocator`, which allocates as that resource does.
 
+The spec builder is the other exception. A `SpecBuilder` and its scopes keep
+their statements on the global heap and free them when the last object that
+shares them is destroyed: the builder, every copy of its scopes, and any
+`If` or `Arms` object of a conditional or a match. `build()` parses the printed text as
+`Spec::parse` does without a resource: the built spec, and the data read
+with it, allocate from the default resource of the time of the call. Every
+distinct name a builder is given, of an entry, a type, a record or the
+element of a comprehension, is copied once into one table on the global
+heap, shared by every builder and never freed, because a handle holds its
+name as a `std::string_view` and may outlive the builder and every spec
+built with it. Building with the same names again keeps nothing more, so a
+program that builds reader specs over and over with fixed names uses
+bounded memory; one that makes names from its input keeps each distinct
+name until it exits.
+
 ## Install and use
 
 Each release publishes a source archive on the
@@ -362,7 +377,9 @@ otherwise. `memory` checks the allocation hook: it replaces
 the global `operator new` and checks that parsing, loading, reading,
 cataloging and rendering with a counting resource allocate from it alone,
 also on several threads and with the default resource, and return all of
-it. `headers-compile-alone` compiles each public header by itself, and
+it. It also checks that a built spec reads from the default resource alone,
+that building with the same names again keeps no memory, and that building
+with new names keeps memory in proportion to their number. `headers-compile-alone` compiles each public header by itself, and
 `headers-name-no-gecode` checks that none names Gecode. `build-api` checks
 the spec builder: its scope, provenance, redefinition, printability and
 capture checks and their call sites, the text it prints, and the data it

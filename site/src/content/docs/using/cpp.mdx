@@ -276,3 +276,8 @@ outlive the spec, the parameters and the data, and it must be thread-safe if
 threads read with one spec at the same time. Errors leave the library, so
 `Error`, `AccessError` and `std::system_error` use the global heap. Reading a
 file opens it with the C library, whose `FILE` may come from `malloc`.
+
+The spec builder writes its statements on the global heap, and `build()`
+allocates the spec from the default resource. The builder keeps one copy of
+each distinct name it is given until the program exits, since handles hold
+their names, so build with fixed names when building specs over and over.
