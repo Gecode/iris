@@ -23,6 +23,9 @@ coding agent. `CLAUDE.md` imports it.
 - [`docs/gecode-7-example-friction.md`](docs/gecode-7-example-friction.md)
   records where Gecode's examples, ported to the Iris C++ API, are longer,
   less safe or slower than they should be, with the API changes proposed.
+- [`docs/api-surface.md`](docs/api-surface.md) reports the public API of
+  each published package and proposes what 1.0 keeps stable; design-022
+  decides.
 - `docs/lint-candidates.md` collects evidence for lints. Add an entry there
   when a valid reader spec contained a mistake that a tool could have
   flagged.
