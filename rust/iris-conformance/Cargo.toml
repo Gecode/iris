@@ -29,6 +29,10 @@ shell-words = "1.1"
 tempfile = "3"
 toml = "1.1"
 
+[dev-dependencies]
+# The case schema test matches the schemas' patterns.
+regex = "1.13"
+
 # The runner is a library and a developer tool: `cargo install` provides it, and
 # binary releases carry only `iris`. Publishing no longer keeps it out of dist.
 [package.metadata.dist]

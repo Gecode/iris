@@ -58,6 +58,21 @@ therefore does not depend on shell expansion.
 
 The loader rejects unknown metadata fields. Omitted metadata has no execution effect.
 The complete key table and loader validation define the metadata contract.
+[spec/schema/case.schema.json](../spec/schema/case.schema.json) states it as a JSON
+Schema for `case.toml` decoded to JSON, with definitions for `params.json` and the
+parse-success object below; the [data](../spec/schema/data.schema.json) and
+[error](../spec/schema/error.schema.json) schemas check the other JSON expectations.
+A nonempty string holds a character other than Unicode White_Space, as Rust's `trim`
+defines it; the schema spells that class out, because `\s` differs between regular
+expression dialects. The schema is stricter than the loader in two places: `section`
+must be a Specification link, and an `expected_file` must not start with a drive
+letter. From `rust/`,
+`cargo test --locked -p gecode-iris-conformance --test case_schema` validates every
+case in `conformance/cases` and `formats` against these schemas, and the conformance
+workflow runs it with the workspace tests. The rules between files, such as exactly
+one reader spec file and one primary expectation, stay with the loader, and so do
+unique `known_failure` drivers, unique `params.json` names, an empty parameter map for
+`parse`, and an alternate that differs from the primary expectation.
 
 | Key | Type and default | Rules |
 |---|---|---|
@@ -90,6 +105,28 @@ tags = ["instances", "dzn"]
 The selected suite version and runner options supply execution policy; case metadata has
 no version, timeout, command, skip flag or assertion language. The grammar check
 classifies primary error codes as described below; it needs no additional metadata.
+
+## Suite version and archive
+
+The suite has no version or archive yet; it is the repository tree, and running it
+needs a checkout. [ADR 0020](../docs/adr/0020-conformance-cases-and-error-codes-across-versions.md),
+which is Proposed, recommends the following, and this section becomes the contract if
+it is accepted.
+
+- Each language version has its own case tree, `cases/0.1/` and later `cases/1.0/`,
+  and each tree and `formats/` has a manifest `suite.toml` naming its language version
+  and suite version. A case applies to the language version of its tree only.
+- The suite is a component with the tag `conformance-vVERSION`. VERSION is
+  `MAJOR.MINOR.PATCH`: `MAJOR.MINOR` is the language version tested, and PATCH counts
+  the suite's releases for it. Any change that can change a run's result raises PATCH.
+  A suite for a draft Specification is a pre-release, such as `1.0.0-draft.3`.
+- `iris-conformance-VERSION.tar.gz` and its `.sha256` file are built from the tag's
+  tree and attached to the GitHub release. The archive holds `suite.toml`, the
+  version's `cases/` with the format cases under `cases/formats/` and symlinks
+  replaced by files, the case, data and error schemas under `schema/`, a README with
+  this case format and driver protocol, and the MIT and Gecode licenses. The released
+  runner, `iris conformance`, runs it and refuses a manifest whose language version
+  it does not support.
 
 ## Parameters
 
@@ -211,7 +248,7 @@ Each entry has these keys, with no others:
 | Key | Meaning |
 |---|---|
 | `driver` | Nonempty stable driver ID; unique in this case. |
-| `outcome` | `"data"`, `"parse"`, `"dzn"`, or `"error"` determines the alternate result kind and its required status 0 or 1. `"unrepresentable"` selects the exact Gecode serialization exception below. |
+| `outcome` | `"data"`, `"parse"`, `"dzn"`, or `"error"` determines the alternate result kind and its required status 0 or 1. Besides `"error"`, only the success kind of the case is allowed: `"parse"` for `parse`, `"dzn"` for dzn output, and `"data"` otherwise. `"unrepresentable"` selects the exact Gecode serialization exception below. |
 | `expected_file` | Case-relative path to the complete alternate result, conventionally under `known/<driver-id>/`; no absolute path or `..`. Required for alternate outcomes; forbidden for `"unrepresentable"`. |
 | `reason` | Nonempty explanation of the exact observed discrepancy. |
 | `difference` | Required when `driver` starts with `gecode-`: `spec/0.1/appendix-c-differences.md#c<N>-...` with a decimal subsection number and nonempty slug. Optional for other drivers. `"unrepresentable"` requires a `gecode-` driver and the exact C.1 link `spec/0.1/appendix-c-differences.md#c1-unicode-strings`. |

@@ -269,6 +269,17 @@ def claims() -> list[Claim]:
             (len(conformance),),
         ),
         Claim(
+            "docs/adr/0020-conformance-cases-and-error-codes-across-versions.md",
+            rf"suite has {number} cases in `conformance/cases/0\.1`, and six "
+            rf"formats in `formats/` have {number} more",
+            (len(conformance), len(every_case) - len(conformance)),
+        ),
+        Claim(
+            "docs/adr/0020-conformance-cases-and-error-codes-across-versions.md",
+            rf"Every one of the {number} 0\.1 cases",
+            (len(every_case),),
+        ),
+        Claim(
             "rust/iris-cli/README.md",
             rf"compares all {number} dzn cases",
             (dzn_output,),

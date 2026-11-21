@@ -326,7 +326,10 @@ expressions, checks, params, instances, budgets, settings, errors.
 Cases are grouped by language version, and a case belongs to the suite of
 its version. Which 0.1 cases carry over into the 1.0 suite, and whether a
 package runs the 0.1 suite after 1.0, follow from §10.2 and from the
-decision on how conformance cases and error codes evolve.
+decision on how conformance cases and error codes evolve, which
+[ADR 0020](docs/adr/0020-conformance-cases-and-error-codes-across-versions.md)
+proposes. [spec/schema/case.schema.json](spec/schema/case.schema.json)
+checks the case files.
 
 **Seeding the 0.1 suite:**
 

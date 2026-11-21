@@ -27,3 +27,4 @@ the Specification and new conformance cases
 | 0017 | [TypeScript binds Rust through WebAssembly](0017-typescript-binds-rust-through-webassembly.md) | Accepted |
 | 0018 | [Iris 1.0 has no compatibility requirement](0018-no-compatibility-requirement-for-1-0.md) | Accepted |
 | 0019 | [Reading Iris 0.1 after Iris 1.0](0019-reading-0-1-after-1-0.md) | Proposed |
+| 0020 | [Conformance cases and error codes across language versions](0020-conformance-cases-and-error-codes-across-versions.md) | Proposed |

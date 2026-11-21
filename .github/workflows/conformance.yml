@@ -15,8 +15,9 @@ on:
       - 'formats/**'
       # The Gecode reference that the adapter builds against.
       - 'scripts/gecode-reference.sh'
-      # extract-examples checks spec/0.1, and the CLI's diagnostics tests
-      # validate against spec/schema/error.schema.json.
+      # extract-examples checks spec/0.1, the CLI's diagnostics tests
+      # validate against spec/schema/error.schema.json, and the runner's
+      # case_schema test validates every case against spec/schema.
       - 'spec/**'
       # iris-syntax's repository tests parse and format every tracked .iris
       # file, its guide test checks the pairs in docs/formatting.md, and its
