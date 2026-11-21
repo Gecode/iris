@@ -1,0 +1,1 @@
+{"code":"E-CHECK-FAILED","message":"check failed: an item must be larger than 0 and fit in a bin","input_location":{"origin":"formats/binpack/cases/oversized-item/input.txt","line":12,"column":4},"spec_location":{"origin":"formats/binpack/cases/oversized-item/spec.iris","line":13,"column":null},"context":"instance [2] > repeat [2 of 5]","record_path":[]}

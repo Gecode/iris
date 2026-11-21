@@ -1,0 +1,1 @@
+{"iris":"0.1","entries":[{"name":"problems","type":"int","depth":0,"value":1},{"name":"name","type":"string","depth":0,"value":"t6_00"},{"name":"capacity","type":"float","depth":0,"value":100},{"name":"n_items","type":"int","depth":0,"value":6},{"name":"best_bins","type":"int","depth":0,"value":2},{"name":"size","type":"float","depth":1,"value":[36.6,25.4,49.2,37.5,25.9,25.4]}]}

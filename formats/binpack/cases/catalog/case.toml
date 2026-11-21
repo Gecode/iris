@@ -1,0 +1,4 @@
+operation = "catalog"
+title = "A catalog of three uniform instances, one with an item larger than the bin"
+source = "hand-written:design-011"
+tags = ["formats", "binpack"]

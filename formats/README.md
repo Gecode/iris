@@ -1,7 +1,7 @@
 # Format library
 
-Ready-made Iris 0.1 reader specs for twelve benchmark formats: six from
-Gecode's examples, and PSPLIB, CVRPLIB, WCNF, Taillard, QAPLIB and DIMACS graph coloring, written for this repository. This is the format library in [PLAN.md §8.9](../PLAN.md#89-format-library-formats),
+Ready-made Iris 0.1 reader specs for thirteen benchmark formats: six from
+Gecode's examples, and PSPLIB, CVRPLIB, WCNF, Taillard, QAPLIB, DIMACS graph coloring and OR-Library bin packing, written for this repository. This is the format library in [PLAN.md §8.9](../PLAN.md#89-format-library-formats),
 part of milestone M2; its layout follows [§5](../PLAN.md#5-repository-layout).
 
 | Format | Samples |
@@ -18,6 +18,7 @@ part of milestone M2; its layout follows [§5](../PLAN.md#5-repository-layout).
 | [WCNF](wcnf/) | Hard and soft clauses in the 2022 and 2021 variants, a weight of 2^63; a top of 2^64 - 1, soft weights that reach top, an unknown variant. |
 | [Taillard](taillard/) | Two flow shop instances, one job shop instance, a catalog of three job shop instances; a repeated machine, a seed used as selector. |
 | [QAPLIB](qaplib/) | Four facilities one row per line, five with rows that span lines; a short row, a size smaller than the matrices. |
+| [Bin packing](binpack/) | Two uniform problems selected by identifier, a triplet problem with decimal sizes, a catalog of three uniform problems; an item larger than the bin, a missing item. |
 
 Each `<format>/<format>.iris` from Gecode contains `instance_spec` from the
 corresponding Gecode example at commit
@@ -28,7 +29,7 @@ string literals without escape decoding; extraction was checked against
 bytes emitted by compiling the original literal. The
 [Gecode notices](GECODE-LICENSE.md) accompany these specs.
 
-A format added for the [1.0 design](../docs/1.0-ideas.md), such as PSPLIB, CVRPLIB, WCNF, Taillard, QAPLIB or DIMACS graph coloring,
+A format added for the [1.0 design](../docs/1.0-ideas.md), such as PSPLIB, CVRPLIB, WCNF, Taillard, QAPLIB, DIMACS graph coloring or OR-Library bin packing,
 has a reader spec written for this repository in Iris 0.1 as it is, formatted
 with `iris fmt`, and a README that cites the public format description and
 records what 0.1 makes awkward. Each awkward construction is an entry in

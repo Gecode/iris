@@ -1,0 +1,1 @@
+{"iris":"0.1","entries":[{"name":"problems","type":"int","depth":0,"value":2},{"name":"name","type":"string","depth":0,"value":"u8_01"},{"name":"capacity","type":"int","depth":0,"value":150},{"name":"n_items","type":"int","depth":0,"value":8},{"name":"best_bins","type":"int","depth":0,"value":4},{"name":"size","type":"int","depth":1,"value":[21,99,64,40,83,58,77,33]}]}

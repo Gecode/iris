@@ -84,13 +84,19 @@ named both clause repeats, `repeat until eof as soft_or_hard` and `repeat
 clauses as weighted`, copying the advice to name repeats. No expression
 indexed either name and no check lifted over their fields, so the names
 did nothing; the spec was valid and passed every case. The spec now has
-no record names.
+no record names. A draft of the
+[binpack reader spec](../formats/binpack/binpack.iris) did the same with
+`repeat n_items as items`, whose only check sits inside the body and reads
+the record's own `size`; the error of the
+[oversized-item](../formats/binpack/cases/oversized-item/) case was the
+same with and without the name, which was removed.
 
 **Detection.** Flag an `as` or `each` name that no expression uses when no
-check names a field of its repeat. The second condition keeps the names
-that only improve a failure message, as
+check after the repeat names a field of it. The second condition keeps the
+names that only improve a failure message, as
 [a check over an unnamed repeat](#a-check-that-lifts-over-a-repeat-without-a-record-name)
-asks for.
+asks for; a check inside the body sees one record and does not lift, so
+the name changes nothing there.
 
 **False warnings.** None on the format library: every record name is
 used by an expression (psplib's `jobs` and `requests`, cvrplib's

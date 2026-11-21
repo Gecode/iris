@@ -49,6 +49,7 @@ fn built_specs() -> Vec<(&'static str, Spec)> {
 /// Format directories whose builders are not written yet. Their cases still run
 /// through every implementation's conformance driver.
 const PENDING: &[&str] = &[
+    "binpack",
     "cvrplib",
     "dimacs-col",
     "psplib",

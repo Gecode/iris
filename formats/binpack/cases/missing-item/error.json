@@ -1,0 +1,1 @@
+{"code":"E-LINE-MATCH","message":"expected a line matching \"{size:num}\"","input_location":{"origin":"formats/binpack/cases/missing-item/input.txt","line":7,"column":2},"spec_location":{"origin":"formats/binpack/cases/missing-item/spec.iris","line":12,"column":null},"context":"instance [1] > repeat [4 of 4]","record_path":null}

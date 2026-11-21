@@ -503,6 +503,7 @@ mod handle_field_tests {
     fn the_fields_of_every_format_are_the_handles_iris_gen_prints() {
         let formats = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../formats");
         for name in [
+            "binpack",
             "cvrplib",
             "dimacs-cnf",
             "dimacs-col",

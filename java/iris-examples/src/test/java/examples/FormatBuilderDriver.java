@@ -25,7 +25,7 @@ final class FormatBuilderDriver {
    * conformance driver.
    */
   static final List<String> PENDING =
-      List.of("cvrplib", "dimacs-col", "psplib", "qaplib", "taillard", "wcnf");
+      List.of("binpack", "cvrplib", "dimacs-col", "psplib", "qaplib", "taillard", "wcnf");
 
   private FormatBuilderDriver() {}
 

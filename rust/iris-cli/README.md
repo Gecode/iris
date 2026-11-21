@@ -565,7 +565,7 @@ byte for byte in canonical JSON. Codes and locations follow the Specification.
 The `read_conformance` test requires every discovered case in
 `conformance/cases/0.1` and `formats` to pass through `iris-driver`. It prints
 counts by operation and area; new cases run automatically. The current total
-is 966 cases (158 parse, 760 read, 29 catalog, 19 dzn). No driver ID is needed:
+is 971 cases (158 parse, 764 read, 30 catalog, 19 dzn). No driver ID is needed:
 Rust must match the primary expectations without exemptions. The
 [conformance workflow](../../.github/workflows/conformance.yml) also runs both
 roots through `iris-conformance run` against the built driver on every push

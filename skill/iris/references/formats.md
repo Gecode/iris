@@ -1,8 +1,8 @@
 # Format library index
 
 The Iris repository's `formats/` directory holds ready-made Iris 0.1 reader
-specs for twelve benchmark formats, six of them copied from Gecode 6.5.0's
-examples and PSPLIB, CVRPLIB, WCNF, Taillard, QAPLIB and DIMACS graph coloring written for the repository, each with a README and test cases (`formats/<name>/<name>.iris` and
+specs for thirteen benchmark formats, six of them copied from Gecode 6.5.0's
+examples and PSPLIB, CVRPLIB, WCNF, Taillard, QAPLIB, DIMACS graph coloring and OR-Library bin packing written for the repository, each with a README and test cases (`formats/<name>/<name>.iris` and
 `formats/<name>/cases/*/input.txt`). Before writing a spec, look here for a
 format with a similar shape and adapt its spec. The specs below are shown
 as `iris fmt` formats them, each with a sample input and the data read.
@@ -21,6 +21,7 @@ as `iris fmt` formats them, each with a sample input and the data read.
 | [Taillard](#taillard) | Several flow shop or job shop instances per file, each a label line, a numbers line, and labelled matrices | `instances` with a `sections` choice of `optional last` arms, `line` for label lines, `offset -1` for machines numbered from 1, `let name` for the catalog |
 | [QAPLIB](#qaplib) | A size, then two square matrices of numbers separated by any white space, rows wrapped and blank lines between parts | Plain declarations `a[n][n]: int`, which read tokens across lines and blank lines |
 | [DIMACS graph coloring](#dimacs-graph-coloring) | Comment lines anywhere, a `p edge` line, one `e u v` line per edge, optional `n node weight` lines after the edges | `comment`, a word capture checked against its spellings, a counted repeat of `line` patterns, `repeat until eof` of lines, `distinct` of a whole column in an `if` |
+| [Bin packing](#bin-packing) | A problem count, then problems one after another, each an identifier line, a header line and one size per line, integers in some files and one-decimal numbers in others | a `line` before `instances`, a word capture as the instance's `name`, `num` for numbers that are integers or decimals, a check per record inside a counted repeat of lines |
 
 The data from a spec copied from Gecode is what the corresponding Gecode
 example reads, so a spec that replaces one must define the same names.
@@ -804,4 +805,58 @@ u = [1, 2, 1, 3, 2, 3, 3, 4]
 v = [2, 1, 3, 1, 3, 2, 4, 3]
 node = [1, 2, 4]
 weight = [2, 3, 2]
+```
+
+## Bin packing
+
+One-dimensional bin packing problems from OR-Library (binpack1 to
+binpack8): the number of problems, then for each problem an identifier
+line such as ` u120_00 `, a line with the bin capacity, the number of items
+and the number of bins in the best known solution, and one item size per
+line. The identifier is `name`, so a caller selects a problem by it and the
+catalog lists it; identifiers start with a letter, so they never read as
+ordinals. The uniform files write integers and the triplet files one
+decimal, such as `36.6`, so `capacity` and `size` are `num`: `int` from one
+class and `float` from the other. `sum` and `*` take integers only, so the
+spec cannot check that the items fit in the best known number of bins, and
+an `instances` block reads to the end of the input, so the problem count is
+read but not checked.
+
+```iris
+format binpack
+
+# A file starts with the number of problems; each problem is an instance.
+line "{problems:1..}"
+instances {
+  # The identifier, such as u120_00, is the instance's name.
+  line "{name}"
+  # The triplet files write the capacity and the sizes with one decimal, so
+  # both are num: int in the uniform files and float in the triplet files.
+  line "{capacity:num} {n_items:1..} {best_bins:1..n_items}"
+  repeat n_items {
+    line "{size:num}"
+    check size > 0 && size <= capacity "an item must be larger than 0 and fit in a bin"
+  }
+}
+```
+
+```input
+1
+ t6_00 
+ 100.0 6 2
+36.6
+25.4
+49.2
+37.5
+25.9
+25.4
+```
+
+```data
+problems = 1
+name = "t6_00"
+capacity = 100.0
+n_items = 6
+best_bins = 2
+size = [36.6, 25.4, 49.2, 37.5, 25.9, 25.4]
 ```

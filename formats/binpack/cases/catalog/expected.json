@@ -1,0 +1,1 @@
+{"iris":"0.1","entries":[{"name":"instances","type":"int","depth":0,"value":3},{"name":"name","type":"string","depth":1,"value":["u5_00","u5_01","u5_02"]},{"name":"failed","type":"string","depth":1,"value":["","an item must be larger than 0 and fit in a bin",""]}]}

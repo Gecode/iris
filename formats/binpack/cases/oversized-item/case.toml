@@ -1,0 +1,3 @@
+title = "The selected instance has an item larger than the bin"
+source = "hand-written:design-011"
+tags = ["formats", "binpack"]

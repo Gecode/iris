@@ -1,0 +1,15 @@
+format binpack
+
+# A file starts with the number of problems; each problem is an instance.
+line "{problems:1..}"
+instances {
+  # The identifier, such as u120_00, is the instance's name.
+  line "{name}"
+  # The triplet files write the capacity and the sizes with one decimal, so
+  # both are num: int in the uniform files and float in the triplet files.
+  line "{capacity:num} {n_items:1..} {best_bins:1..n_items}"
+  repeat n_items {
+    line "{size:num}"
+    check size > 0 && size <= capacity "an item must be larger than 0 and fit in a bin"
+  }
+}
