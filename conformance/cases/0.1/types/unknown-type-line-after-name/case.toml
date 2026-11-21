@@ -1,0 +1,4 @@
+operation = "parse"
+title = "unknown type reports the line after the name"
+section = "spec/0.1/06-types-and-values.md#65-named-types-and-visibility"
+source = "hand-written:design-003"

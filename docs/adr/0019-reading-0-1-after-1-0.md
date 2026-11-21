@@ -63,7 +63,7 @@ Lines of source, excluding test directories, measured at 83f059b:
 | Generator, `gecode-iris-gen` | about 18,000 |
 | Java annotation processor | about 1,600 |
 
-The 0.1 conformance suite has 919 cases in `conformance/cases/0.1`, and six
+The 0.1 conformance suite has 922 cases in `conformance/cases/0.1`, and six
 formats in `formats/` have their own cases. The 0.1 Specification defines 65
 error codes. The optimized WebAssembly module of the TypeScript package is
 613,022 bytes (about 600 KiB, 255 KiB gzipped). The playground's module is

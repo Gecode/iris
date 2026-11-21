@@ -26,7 +26,7 @@ the suite is versioned and distributed.
 
 The locations below are at commit 54bfbd9.
 
-- The 0.1 suite has 919 cases in `conformance/cases/0.1`, and nine formats in
+- The 0.1 suite has 922 cases in `conformance/cases/0.1`, and nine formats in
   `formats/` have 30 more in `formats/<format>/cases/`. The runner runs both
   trees together.
 - A case's language version is the directory it is in. The
@@ -315,7 +315,7 @@ If the recommendation is accepted:
   workflow are new work.
 - Converted and rewritten cases are copies, so the repository holds two
   trees of similar size. The 0.1 tree is frozen, so the copies cannot drift.
-- Every one of the 949 0.1 cases gets a disposition. That review is the
+- Every one of the 952 0.1 cases gets a disposition. That review is the
   largest cost, and it is also the triage of what 1.0 keeps.
 - The Gecode adapter stays a 0.1 driver.
 - The error-code types of the 1.x packages are open to growth, as a planned
