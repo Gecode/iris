@@ -1,0 +1,10 @@
+instance 5678: 4 jobs on 2 machines, bounds 27..30
+  durations 9 1 6 8
+  durations 2 7 5 3
+instance 4321: 3 jobs on 3 machines, bounds 11..14
+  durations 3 2 4
+  durations 2 5 1
+  durations 4 3 2
+  machines 0 1 2
+  machines 1 2 0
+  machines 2 0 1

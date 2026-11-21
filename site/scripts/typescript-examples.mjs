@@ -6,7 +6,21 @@ import { collectExampleFiles, collectReadmeCommands } from './example-files.mjs'
 // a recording against the built package, and
 // typescript/test/format-builders.test.ts reads every format case through
 // each builder.
-const formats = ['jobshop', 'nonogram', 'dimacs-cnf', 'sudoku', 'tsptw', 'tsplib'];
+const formats = [
+  'jobshop',
+  'nonogram',
+  'dimacs-cnf',
+  'sudoku',
+  'tsptw',
+  'tsplib',
+  'cvrplib',
+  'dimacs-col',
+  'qaplib',
+  'binpack',
+  'psplib',
+  'taillard',
+  'wcnf',
+];
 const commands = ['view'];
 const sources = [
   { file: 'read.ts', output: true },

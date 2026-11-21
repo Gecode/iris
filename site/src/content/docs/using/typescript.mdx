@@ -305,6 +305,47 @@ ordinary function that builds an expression:
 
 <CheckedExample id="typescript-build-tsplib" title="build-tsplib.ts" />
 
+A CVRPLIB file has the sections of a TSPLIB file and a demand for each node.
+`node.index(1)` reads the number of each node and checks that the numbers count
+from 1, and `all` takes a function of each depot, named `d` by `over`, to look
+up its demand:
+
+<CheckedExample id="typescript-build-cvrplib" title="build-cvrplib.ts" />
+
+The DIMACS graph coloring builder reads its node lines with
+`b.repeatUntilEof`:
+
+<CheckedExample id="typescript-build-dimacs-col" title="build-dimacs-col.ts" />
+
+<CheckedExample id="typescript-build-qaplib" title="build-qaplib.ts" />
+
+`num` reads an int or a float, as the data decides, so the bin packing builder
+reads the sizes of both kinds of file, and `data.size` is a `number[]`:
+
+<CheckedExample id="typescript-build-binpack" title="build-binpack.ts" />
+
+A PSPLIB file has lines that only label what follows. `restOfLine` ends a
+pattern with `...`, which matches the rest of the line, and
+`validate(range(1, 1))` checks a value without storing it. A pattern is an
+ordinary value, so `STARS` is one pattern used for every separator line:
+
+<CheckedExample id="typescript-build-psplib" title="build-psplib.ts" />
+
+The two kinds of Taillard instance define the same entries in two arms.
+`i.forward` gives each of them a handle before the arms, and `bind` and a
+definition with the handle as its target bind it in each arm. Since neither arm
+need match, the handles are declared with `optional: true`, and their entries
+may be `undefined`:
+
+<CheckedExample id="typescript-build-taillard" title="build-taillard.ts" />
+
+The parameter `variant` selects the WCNF variant, and the two branches define
+`clause` and `hard` through forward handles in the same way. The builder does
+not count an exhaustive `if` and `else` as always defining a handle, so these
+are optional too:
+
+<CheckedExample id="typescript-build-wcnf" title="build-wcnf.ts" />
+
 ### Typed handles for a text spec
 
 <Unreleased component="rust">

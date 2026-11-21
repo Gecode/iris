@@ -14,25 +14,26 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const driver = fileURLToPath(new URL("format-builder-driver.ts", import.meta.url));
-const builders = ["dimacs-cnf", "jobshop", "nonogram", "sudoku", "tsplib", "tsptw"];
-// Format directories whose builders are not written yet. Their cases still run
-// through the conformance driver.
-const pending = new Set([
+const builders = [
   "binpack",
   "cvrplib",
+  "dimacs-cnf",
   "dimacs-col",
+  "jobshop",
+  "nonogram",
   "psplib",
   "qaplib",
+  "sudoku",
   "taillard",
+  "tsplib",
+  "tsptw",
   "wcnf",
-]);
+];
 
 test("every format has a builder", () => {
   const formats = readdirSync(`${root}formats`, { withFileTypes: true });
   assert.deepEqual(
-    formats
-      .filter((entry) => entry.isDirectory() && !pending.has(entry.name))
-      .map((entry) => entry.name),
+    formats.filter((entry) => entry.isDirectory()).map((entry) => entry.name),
     builders,
   );
   const examples = readdirSync(`${root}typescript/examples`);
