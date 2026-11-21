@@ -3,7 +3,21 @@ import { collectExampleFiles, collectReadmeCommands } from './example-files.mjs'
 
 // python/examples holds the guide's examples and their recorded output;
 // python/tests/test_examples.py runs each one against the built package.
-const builders = ['build_jobshop', 'build_nonogram', 'build_dimacs_cnf', 'build_sudoku', 'build_tsptw', 'build_tsplib'];
+const builders = [
+  'build_jobshop',
+  'build_nonogram',
+  'build_dimacs_cnf',
+  'build_sudoku',
+  'build_tsptw',
+  'build_tsplib',
+  'build_cvrplib',
+  'build_dimacs_col',
+  'build_qaplib',
+  'build_binpack',
+  'build_psplib',
+  'build_taillard',
+  'build_wcnf',
+];
 const commands = ['view', 'cli'];
 const examples = ['read', 'files', 'access', 'arrays', 'output', 'errors', ...builders, ...commands];
 const installCommands = {

@@ -213,6 +213,46 @@ ordinary Python function that builds an expression:
 
 <CheckedExample id="python-build_tsplib" title="build_tsplib.py" />
 
+A CVRPLIB file has the sections of a TSPLIB file and a demand for each node.
+`node.index(1)` reads the number of each node and checks that the numbers count
+from 1, and `ib.all` takes a lambda over the depots to look up the demand of
+each:
+
+<CheckedExample id="python-build_cvrplib" title="build_cvrplib.py" />
+
+The DIMACS graph coloring builder reads its node lines with
+`b.repeat_until_eof()`:
+
+<CheckedExample id="python-build_dimacs_col" title="build_dimacs_col.py" />
+
+<CheckedExample id="python-build_qaplib" title="build_qaplib.py" />
+
+`ib.num` reads an int or a float, as the data decides, so the bin packing
+builder reads the sizes of both kinds of file, and `data[problem.size]` is a
+`list[int | float]`:
+
+<CheckedExample id="python-build_binpack" title="build_binpack.py" />
+
+A PSPLIB file has lines that only label what follows. `ib.rest_of_line` ends a
+pattern with `...`, which matches the rest of the line, and
+`ib.validate(ib.int_range(1, 1))` checks a value without storing it. A tuple is
+an ordinary Python value, so `STARS` is one pattern used for every separator
+line:
+
+<CheckedExample id="python-build_psplib" title="build_psplib.py" />
+
+The two kinds of Taillard instance define the same entries in two arms.
+`i.forward` gives each of them a handle before the arms, and `ib.bind` and a
+definition with the handle as its target bind it in each arm. Since neither arm
+need match, the handles are declared with `| None`:
+
+<CheckedExample id="python-build_taillard" title="build_taillard.py" />
+
+The parameter `variant` selects the WCNF variant, and the two branches define
+`clause` and `hard` through forward handles in the same way:
+
+<CheckedExample id="python-build_wcnf" title="build_wcnf.py" />
+
 ### Typed handles for a text spec
 
 A reader spec written as an `.iris` file has no builder, but `iris gen --lang
