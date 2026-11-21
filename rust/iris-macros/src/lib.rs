@@ -508,6 +508,7 @@ mod handle_field_tests {
             "jobshop",
             "nonogram",
             "psplib",
+            "qaplib",
             "sudoku",
             "taillard",
             "tsplib",

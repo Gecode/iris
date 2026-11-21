@@ -161,10 +161,10 @@ async function readCaseResult(tools, { path, operation, spec, input, parameters,
     const error = JSON.parse(driver.stdout);
     const expected = JSON.parse(await readFile(resolve(repository, path, 'error.json'), 'utf8'));
     for (const field of ['code', 'record_path']) deepStrictEqual(error[field], expected[field], `${path}: ${field}`);
+    // A location may be null, as E-TRAILING-INPUT has no spec location; origins compare by real path.
+    const resolvedLocation = async location => location && { ...location, origin: await realpath(resolve(repository, location.origin)) };
     for (const field of ['input_location', 'spec_location']) {
-      const actualLocation = error[field];
-      const expectedLocation = expected[field];
-      deepStrictEqual({ ...actualLocation, origin: await realpath(resolve(repository, actualLocation.origin)) }, { ...expectedLocation, origin: await realpath(resolve(repository, expectedLocation.origin)) }, `${path}: ${field}`);
+      deepStrictEqual(await resolvedLocation(error[field]), await resolvedLocation(expected[field]), `${path}: ${field}`);
     }
     result = { kind: 'error', json: driver.stdout, diagnostic: failure.stderr };
   }

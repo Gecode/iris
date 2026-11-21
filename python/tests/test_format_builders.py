@@ -26,7 +26,7 @@ DRIVER = Path(__file__).resolve().parent / "format_builder_driver.py"
 BUILDERS = ["dimacs-cnf", "jobshop", "nonogram", "sudoku", "tsplib", "tsptw"]
 # Format directories whose builders are not written yet. Their cases still run
 # through the conformance driver.
-PENDING = ["cvrplib", "psplib", "taillard", "wcnf"]
+PENDING = ["cvrplib", "psplib", "qaplib", "taillard", "wcnf"]
 
 
 def test_there_is_one_builder_per_format() -> None:

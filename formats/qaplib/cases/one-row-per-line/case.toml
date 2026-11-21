@@ -1,0 +1,3 @@
+title = "Four facilities with one matrix row per line"
+source = "hand-written:design-009"
+tags = ["formats", "qaplib"]

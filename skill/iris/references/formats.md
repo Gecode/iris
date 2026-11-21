@@ -1,8 +1,8 @@
 # Format library index
 
 The Iris repository's `formats/` directory holds ready-made Iris 0.1 reader
-specs for ten benchmark formats, six of them copied from Gecode 6.5.0's
-examples and PSPLIB, CVRPLIB, WCNF and Taillard written for the repository, each with a README and test cases (`formats/<name>/<name>.iris` and
+specs for eleven benchmark formats, six of them copied from Gecode 6.5.0's
+examples and PSPLIB, CVRPLIB, WCNF, Taillard and QAPLIB written for the repository, each with a README and test cases (`formats/<name>/<name>.iris` and
 `formats/<name>/cases/*/input.txt`). Before writing a spec, look here for a
 format with a similar shape and adapt its spec. The specs below are shown
 as `iris fmt` formats them, each with a sample input and the data read.
@@ -19,6 +19,7 @@ as `iris fmt` formats them, each with a sample input and the data read.
 | [CVRPLIB](#cvrplib) | TSPLIB-style `KEY : value` header, numbered rows per section, a depot list ended by `-1` | `sections until "EOF"`, optional arms with checks for the weight type, `index 1`, `list ... until -1`, `all(...)` over a list |
 | [WCNF](#wcnf) | Weighted clauses ended by `0`, in two variants: a `p wcnf` header and a weight per clause, or `h` or a weight per clause and no header | `param` to choose a variant, `repeat until eof`, `let` per record, a `sum` comprehension that multiplies by a comparison |
 | [Taillard](#taillard) | Several flow shop or job shop instances per file, each a label line, a numbers line, and labelled matrices | `instances` with a `sections` choice of `optional last` arms, `line` for label lines, `offset -1` for machines numbered from 1, `let name` for the catalog |
+| [QAPLIB](#qaplib) | A size, then two square matrices of numbers separated by any white space, rows wrapped and blank lines between parts | Plain declarations `a[n][n]: int`, which read tokens across lines and blank lines |
 
 The data from a spec copied from Gecode is what the corresponding Gecode
 example reads, so a spec that replaces one must define the same names.
@@ -689,4 +690,55 @@ lower_bound = 11
 name = 4321
 duration = [[3, 2, 4], [2, 5, 1], [4, 3, 2]]
 machine = [[0, 1, 2], [1, 2, 0], [2, 0, 1]]
+```
+
+## QAPLIB
+
+Quadratic assignment instances: the size `n`, then the n×n matrices A and
+B. Numbers are separated by any white space; some files wrap each matrix
+row over several lines and put blank lines between the parts, others put
+one row per line with no blank lines. Declarations read tokens across line
+ends and blank lines, so three statements read every layout, and the
+trailing-input check rejects a size smaller than the matrices.
+
+```iris
+format qaplib
+
+# A QAPLIB instance is the size n, then the n x n matrices A and B; QAPLIB
+# says only that one is the flow matrix and the other the distance matrix.
+# Numbers are separated by any white space, so a matrix row may span lines.
+n: 1..
+a[n][n]: int
+b[n][n]: int
+```
+
+```input
+   5
+    0    2    4
+    6    8
+    2    0    2
+    4    6
+    4    2    0
+    2    4
+    6    4    2
+    0    2
+    8    6    4
+    2    0
+
+  0  5  1  0
+  3
+  5  0  2  7
+  0
+  1  2  0  4
+  6
+  0  7  4  0
+  1
+  3  0  6  1
+  0
+```
+
+```data
+n = 5
+a = [[0, 2, 4, 6, 8], [2, 0, 2, 4, 6], [4, 2, 0, 2, 4], [6, 4, 2, 0, 2], [8, 6, 4, 2, 0]]
+b = [[0, 5, 1, 0, 3], [5, 0, 2, 7, 0], [1, 2, 0, 4, 6], [0, 7, 4, 0, 1], [3, 0, 6, 1, 0]]
 ```

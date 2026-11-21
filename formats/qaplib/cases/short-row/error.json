@@ -1,0 +1,1 @@
+{"code":"E-EXPECTED-VALUE","message":"expected a value, found end of input","input_location":{"origin":"formats/qaplib/cases/short-row/input.txt","line":10,"column":1},"spec_location":{"origin":"formats/qaplib/cases/short-row/spec.iris","line":8,"column":null},"context":"b","record_path":null}
