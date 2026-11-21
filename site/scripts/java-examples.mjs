@@ -4,7 +4,21 @@ import { collectExampleFiles, collectReadmeCommands } from './example-files.mjs'
 // java/iris-examples holds the guide's examples and their recorded output;
 // ExamplesTest in that module runs each one from the repository root, and
 // FormatBuildersTest reads every format case through each builder.
-const builders = ['BuildJobshop', 'BuildNonogram', 'BuildDimacsCnf', 'BuildSudoku', 'BuildTsptw', 'BuildTsplib'];
+const builders = [
+  'BuildJobshop',
+  'BuildNonogram',
+  'BuildDimacsCnf',
+  'BuildSudoku',
+  'BuildTsptw',
+  'BuildTsplib',
+  'BuildCvrplib',
+  'BuildDimacsCol',
+  'BuildQaplib',
+  'BuildBinpack',
+  'BuildPsplib',
+  'BuildTaillard',
+  'BuildWcnf',
+];
 const javaExamples = ['Read', 'Instances', 'Access', 'Output', 'Errors', ...builders, 'Jobshop'];
 const kotlinExamples = ['Read', 'Extensions', 'Errors', ...builders];
 const commands = ['view'];

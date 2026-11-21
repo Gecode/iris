@@ -257,6 +257,43 @@ ordinary method that builds an expression:
 
 <CheckedExample id="java-BuildTsplib" title="BuildTsplib.java" />
 
+A CVRPLIB file has the sections of a TSPLIB file and a demand for each node.
+`index(1)` reads the number of each node and checks that the numbers count from
+1, and `all` takes a lambda over the depots to look up the demand of each;
+`over(depot).named("d")` names its variable in the text:
+
+<CheckedExample id="java-BuildCvrplib" title="BuildCvrplib.java" />
+
+The DIMACS graph coloring builder reads its node lines with `repeatUntilEof`:
+
+<CheckedExample id="java-BuildDimacsCol" title="BuildDimacsCol.java" />
+
+<CheckedExample id="java-BuildQaplib" title="BuildQaplib.java" />
+
+`numType()` reads an int or a float, as the data decides, so the bin packing
+builder reads the sizes of both kinds of file, and `data.get(size)` is a
+`List<Number>`:
+
+<CheckedExample id="java-BuildBinpack" title="BuildBinpack.java" />
+
+A PSPLIB file has lines that only label what follows. `restOfLine()` ends a
+pattern with `...`, which matches the rest of the line, and
+`validate(range(1).to(1))` checks a value without storing it. A pattern is an
+ordinary value, so `STARS` is one pattern used for every separator line:
+
+<CheckedExample id="java-BuildPsplib" title="BuildPsplib.java" />
+
+The two kinds of Taillard instance define the same entries in two arms. Each
+handle is declared once and captured or read in both arms, and since neither arm
+need match, the handles are declared `optional()`:
+
+<CheckedExample id="java-BuildTaillard" title="BuildTaillard.java" />
+
+The parameter `variant` selects the WCNF variant, and the two branches define
+`clause` and `hard` in the same way:
+
+<CheckedExample id="java-BuildWcnf" title="BuildWcnf.java" />
+
 ### In Kotlin
 
 `dev.gecode.iris.kotlin.build` gives the builder Kotlin's syntax: blocks are
@@ -284,6 +321,25 @@ and `String?` for `name`. The
 <CheckedExample id="kotlin-BuildTsptw" title="BuildTsptw.kt" />
 
 <CheckedExample id="kotlin-BuildTsplib" title="BuildTsplib.kt" />
+
+<CheckedExample id="kotlin-BuildCvrplib" title="BuildCvrplib.kt" />
+
+<CheckedExample id="kotlin-BuildDimacsCol" title="BuildDimacsCol.kt" />
+
+<CheckedExample id="kotlin-BuildQaplib" title="BuildQaplib.kt" />
+
+<CheckedExample id="kotlin-BuildBinpack" title="BuildBinpack.kt" />
+
+<CheckedExample id="kotlin-BuildPsplib" title="BuildPsplib.kt" />
+
+A handle from a factory such as `int0("n_jobs").optional()` can be defined in
+more than one place, so the Taillard and WCNF builders declare the entries that
+two arms or two branches define before the arms, and the arms capture or read
+them through `capture(handle, type)` and the overloads that take a handle:
+
+<CheckedExample id="kotlin-BuildTaillard" title="BuildTaillard.kt" />
+
+<CheckedExample id="kotlin-BuildWcnf" title="BuildWcnf.kt" />
 
 ### Typed handles for a text spec
 

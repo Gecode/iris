@@ -18,14 +18,20 @@ final class FormatBuilderDriver {
 
   /** The formats of the format library, by directory name. */
   static final List<String> FORMATS =
-      List.of("dimacs-cnf", "jobshop", "nonogram", "sudoku", "tsplib", "tsptw");
-
-  /**
-   * The format directories whose builders are not written yet. Their cases still run through the
-   * conformance driver.
-   */
-  static final List<String> PENDING =
-      List.of("binpack", "cvrplib", "dimacs-col", "psplib", "qaplib", "taillard", "wcnf");
+      List.of(
+          "binpack",
+          "cvrplib",
+          "dimacs-cnf",
+          "dimacs-col",
+          "jobshop",
+          "nonogram",
+          "psplib",
+          "qaplib",
+          "sudoku",
+          "taillard",
+          "tsplib",
+          "tsptw",
+          "wcnf");
 
   private FormatBuilderDriver() {}
 
@@ -59,22 +65,36 @@ final class FormatBuilderDriver {
     return switch (language) {
       case "java" ->
           switch (format) {
+            case "binpack" -> BuildBinpack.spec;
+            case "cvrplib" -> BuildCvrplib.spec;
             case "dimacs-cnf" -> BuildDimacsCnf.spec;
+            case "dimacs-col" -> BuildDimacsCol.spec;
             case "jobshop" -> BuildJobshop.spec;
             case "nonogram" -> BuildNonogram.spec;
+            case "psplib" -> BuildPsplib.spec;
+            case "qaplib" -> BuildQaplib.spec;
             case "sudoku" -> BuildSudoku.spec;
+            case "taillard" -> BuildTaillard.spec;
             case "tsplib" -> BuildTsplib.spec;
             case "tsptw" -> BuildTsptw.spec;
+            case "wcnf" -> BuildWcnf.spec;
             default -> throw new IllegalArgumentException("no Java builder for " + format);
           };
       case "kotlin" ->
           switch (format) {
+            case "binpack" -> BuildBinpackKt.getBinpack().getSpec();
+            case "cvrplib" -> BuildCvrplibKt.getCvrplib().getSpec();
             case "dimacs-cnf" -> BuildDimacsCnfKt.getDimacsCnf().getSpec();
+            case "dimacs-col" -> BuildDimacsColKt.getDimacsCol().getSpec();
             case "jobshop" -> BuildJobshopKt.getJobshop().getSpec();
             case "nonogram" -> BuildNonogramKt.getNonogram().getSpec();
+            case "psplib" -> BuildPsplibKt.getPsplib().getSpec();
+            case "qaplib" -> BuildQaplibKt.getQaplib().getSpec();
             case "sudoku" -> BuildSudokuKt.getSudoku().getSpec();
+            case "taillard" -> BuildTaillardKt.getTaillard().getSpec();
             case "tsplib" -> BuildTsplibKt.getTsplib().getSpec();
             case "tsptw" -> BuildTsptwKt.getTsptw().getSpec();
+            case "wcnf" -> BuildWcnfKt.getWcnf().getSpec();
             default -> throw new IllegalArgumentException("no Kotlin builder for " + format);
           };
       default -> throw new IllegalArgumentException("no builders in " + language);
