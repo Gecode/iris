@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Builds and installs a C++ release archive as a project of its own, then
-# builds and runs cpp/tests/consumer against the installed copy and through
-# FetchContent of the archive. See scripts/README.md.
+# Builds and installs a C++ release archive as a project of its own, checks
+# that the install holds the license and iris.pc, then builds and runs
+# cpp/tests/consumer against the installed copy, through pkg-config when it
+# is found, and through FetchContent of the archive. See scripts/README.md.
 set -euo pipefail
 
 if [[ $# -lt 1 || $# -gt 2 ]]; then
@@ -11,6 +12,7 @@ fi
 archive=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 consumer="$repo_dir/cpp/tests/consumer"
+consumer_install="$repo_dir/cpp/tests/consumer-install.cmake"
 
 name=$(basename "$archive" .tar.gz)
 if [[ "$name" != iris-cpp-* || "$archive" != *.tar.gz ]]; then
@@ -39,7 +41,8 @@ else
   trap 'rm -rf "$work"' EXIT
 fi
 work=$(cd "$work" && pwd)
-rm -rf "$work/src" "$work/build" "$work/prefix" "$work/find-package" "$work/fetch-content"
+rm -rf "$work/src" "$work/build" "$work/prefix" "$work/pkg-config" "$work/find-package" \
+  "$work/fetch-content"
 mkdir "$work/src"
 
 # One top-level directory, named after the archive.
@@ -52,10 +55,20 @@ if [[ "$top" != "$name" ]]; then
 fi
 
 set -x
+# The install directories are given, so that the checks below know them.
 cmake -S "$work/src/$name" -B "$work/build" -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON \
+  -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_DOCDIR=share/doc/iris
 cmake --build "$work/build"
-cmake --install "$work/build" --prefix "$work/prefix"
+cxx=$(sed -n 's/^CMAKE_CXX_COMPILER:[A-Z]*=//p' "$work/build/CMakeCache.txt")
+sysroot=$(sed -n 's/^CMAKE_OSX_SYSROOT:[A-Z]*=//p' "$work/build/CMakeCache.txt")
+# Installs to the prefix, checks the license and iris.pc there, and builds
+# and runs the consumer through pkg-config, or says that it skips that.
+mkdir "$work/pkg-config"
+cmake "-DBUILD_DIR=$work/build" "-DPREFIX=$work/prefix" -DCONFIG=Release \
+  "-DWORK=$work/pkg-config" "-DSOURCE=$consumer/main.cpp" -DLIBDIR=lib \
+  -DDOCDIR=share/doc/iris "-DCXX=$cxx" "-DSYSROOT=$sysroot" -DSHARED=OFF \
+  -P "$consumer_install"
 
 cmake -S "$consumer" -B "$work/find-package" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_COMPILE_WARNING_AS_ERROR=ON "-DCMAKE_PREFIX_PATH=$work/prefix"

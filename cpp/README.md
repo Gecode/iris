@@ -267,9 +267,10 @@ cmake --install build/release --prefix /opt/iris
 ```
 
 The prefix then holds the headers in `include/iris`, the library in `lib`,
-and `lib/cmake/iris` with `iris-config.cmake`, `iris-config-version.cmake`
-and the exported target. A project finds it with
-`-DCMAKE_PREFIX_PATH=/opt/iris`:
+`lib/cmake/iris` with `iris-config.cmake`, `iris-config-version.cmake`
+and the exported target, the pkg-config file `lib/pkgconfig/iris.pc`, and
+the license in `share/doc/iris` (see [Packaging](#packaging)). A project
+finds it with `-DCMAKE_PREFIX_PATH=/opt/iris`:
 
 ```cmake
 find_package(iris 0.1 REQUIRED CONFIG)
@@ -297,9 +298,10 @@ A vendored copy builds no tests and has no install rules unless
 archive and its checksum from the tree of a commit, `HEAD` unless a third
 argument names another, and fails unless `CMakeLists.txt` there declares
 `VERSION`. The same commit gives the same bytes. `scripts/check-cpp-dist.sh
-ARCHIVE` builds and installs the archive as a project of its own, then builds
-and runs `tests/consumer` against the installed copy and through FetchContent
-of the archive by URL and hash. [RELEASING.md](../RELEASING.md#c) describes a
+ARCHIVE` builds and installs the archive as a project of its own, checks that
+the install holds the license and `iris.pc`, then builds and runs
+`tests/consumer` against the installed copy, through pkg-config when it is
+found, and through FetchContent of the archive by URL and hash. [RELEASING.md](../RELEASING.md#c) describes a
 release.
 
 ### Static and shared libraries
@@ -347,14 +349,90 @@ standard library. On Windows it must also use the same dynamic C runtime
 differ in their runtime and `_ITERATOR_DEBUG_LEVEL`: the program frees the
 errors that the library allocates, which is safe only with one runtime.
 
+## Packaging
+
+A packager builds, tests and installs the library with a C++23 compiler,
+CMake 3.28 or newer and Ninja, without Rust; pkg-config is optional. The
+tests need a checkout of this repository, or GitHub's source archive of a
+tag, as the release archive holds no tests. From the repository root:
+
+```sh
+cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX=/usr -DIRIS_CONFORMANCE_TESTS=OFF
+cmake --build build
+ctest --test-dir build --output-on-failure
+DESTDIR="$PWD/stage" cmake --install build
+```
+
+Add `-DBUILD_SHARED_LIBS=ON` for a shared library (see
+[Static and shared libraries](#static-and-shared-libraries)).
+`-DIRIS_CONFORMANCE_TESTS=OFF` leaves out every test that needs Cargo: the
+four conformance tests and `format-builders`, which run the conformance
+runner in `rust/`, and `gecode-example-views`, `builder-round-trip` and
+`generated-views`, which build Rust code. Without it, configuring fails
+when it finds no `cargo` and no runner is named (see below). Every other
+test of [Build and test](#build-and-test) needs only the compiler and CMake.
+
+The install holds:
+
+- the headers in `include/iris`;
+- the library in `CMAKE_INSTALL_LIBDIR`: `libiris.a`, or `libiris.so` with
+  the soname `libiris.so.0.1`, as every 0.x minor version may break the
+  interface;
+- the CMake package in `CMAKE_INSTALL_LIBDIR/cmake/iris`, for
+  `find_package(iris 0.1 CONFIG)`;
+- the pkg-config file `CMAKE_INSTALL_LIBDIR/pkgconfig/iris.pc`;
+- the license `LICENSE` in `CMAKE_INSTALL_DOCDIR`, `share/doc/iris` by
+  default. That is the documentation directory of GNUInstallDirs, so a
+  distribution that keeps licenses elsewhere moves it with, for example,
+  `-DCMAKE_INSTALL_DOCDIR=share/licenses/iris`; GNUInstallDirs has no
+  variable for `share/licenses`.
+
+`pkg-config --cflags --libs iris` gives the include directory and
+`-liris`, and for a shared library `-DIRIS_SHARED`, which `iris::iris` gives
+CMake users. It gives no `-std` flag, which would override a newer standard
+that the user chose: compile with `-std=c++23` or newer. The library needs
+nothing at link time beyond the C++ standard library, so `iris.pc` has no
+`Libs.private`, and `--static` gives the same flags. With the usual relative
+`CMAKE_INSTALL_LIBDIR` and `CMAKE_INSTALL_INCLUDEDIR`, `iris.pc` finds the
+prefix from its own place through `${pcfiledir}`, so the installed tree
+works from a staging directory or after a move; absolute directories go in
+as they are.
+
+```sh
+c++ -std=c++23 app.cpp $(pkg-config --cflags --libs iris)
+```
+
+To run the conformance tests without Rust, name a built runner with
+`-DIRIS_CONFORMANCE_RUNNER=PATH` in place of `-DIRIS_CONFORMANCE_TESTS=OFF`.
+The four conformance tests and `format-builders` then run the cases with
+it; the three tests that build Rust code still need `cargo` and are left
+out without it. The runner is either `iris-conformance`, which
+`cargo install gecode-iris-conformance --locked` builds on any machine with
+Rust, or the `iris` CLI, whose `iris conformance` subcommand runs the same
+runner; configuring tells them apart by the subcommand they have. The
+`rust-vVERSION` releases on the
+[GitHub releases page](https://github.com/Gecode/iris/releases) ship the
+`iris` CLI for Linux, macOS and Windows, but not `iris-conformance`. Use a
+runner at least as new as the checkout's cases, as newer cases may need a
+newer runner.
+
+```sh
+cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DIRIS_CONFORMANCE_RUNNER=/path/to/iris
+```
+
 ## Requirements
 
 - A C++23 compiler and standard library. Apple Clang 21, GCC 14 and
   Clang 20 with GCC 14's libstdc++ are tested; CI also builds with MSVC.
 - CMake 3.28 or newer. `uvx --from cmake==4.4.4 cmake` runs a pinned one.
 - Ninja, for the presets.
-- Stable Rust, for the conformance test, which runs the shared runner in
-  `rust/`.
+- Stable Rust, for the conformance tests, which run the shared runner in
+  `rust/`, unless `-DIRIS_CONFORMANCE_RUNNER` names a built one, and for
+  the tests that build Rust code (see [Packaging](#packaging)).
+- pkg-config or pkgconf, optionally, for the part of `consumer-install`
+  that builds through `iris.pc`.
 - Doxygen 1.9.8 or newer, for the `iris-docs` target alone.
 
 ## Build and test
@@ -397,7 +475,12 @@ with `IRIS_EXPECT_FAILURE` defined and passes only when the compiler
 rejects it with the expected diagnostic: a value of the wrong type or
 depth, a parameter value of the wrong type, a pattern whose placeholders do not match its arguments, and an unqualified `pow` or `bind` that a using-directive makes ambiguous with the C library's `::pow` or the socket function `::bind`.
 `consumer-install`
-installs the build to `build/dev/tests/consumer/prefix`;
+installs the build to `build/dev/tests/consumer/prefix`, checks that it
+holds the license and `iris.pc`, and, when pkg-config or pkgconf is found
+and the compiler takes GCC's flags, builds and runs the project's
+`main.cpp` with the flags that `iris.pc` gives in that prefix, which is not
+the configured one, and with `--static` for a static library; otherwise it
+says that it skips that part;
 `consumer-find-package` then builds and runs the project in
 `tests/consumer` against it with `find_package(iris)`, and
 `consumer-fetch-content` builds and runs it with FetchContent of this
@@ -440,7 +523,8 @@ untyped access and against values worked out by hand
 benchmark times, prints for a format case with a parameter (see
 [Performance](#performance)). Run one alone with, for
 example, `ctest --preset dev -R read-conformance`. The first conformance run builds the
-runner with Cargo.
+runner with Cargo, unless `-DIRIS_CONFORMANCE_RUNNER` names a built one (see
+[Packaging](#packaging)).
 
 To run the runner by hand, from the repository root:
 
@@ -453,7 +537,9 @@ The driver implements the `parse`, `read`, `catalog` and `dzn` operations.
 `catalog` writes JSON, or dzn with `--format dzn`.
 
 `-DIRIS_BUILD_TESTS=OFF` builds the library alone, and
-`-DIRIS_CONFORMANCE_TESTS=OFF` drops the conformance test.
+`-DIRIS_CONFORMANCE_TESTS=OFF` drops the tests that need Cargo (see
+[Packaging](#packaging)). `-DIRIS_CONFORMANCE_RUNNER=PATH` runs the
+conformance tests with a built runner in place of Cargo.
 `-DIRIS_CONFORMANCE_CASE_TIMEOUT=SECONDS` sets the runner's limit for one
 case, 30 seconds by default; each conformance test may take 60 times that.
 
@@ -765,6 +851,9 @@ runs the builder round trip and the generated views with GCC 14 and Clang
 20, with clang-format and clang-tidy 22.1.8;
 builds the `shared` preset and runs its `ctest` with GCC 14 on Ubuntu,
 Apple Clang on macOS and MSVC on Windows;
+follows the recipe of [Packaging](#packaging) in an `ubuntu:24.04`
+container with only the compiler, Ubuntu's CMake, Ninja and pkg-config,
+and no Rust, as a static and as a shared library;
 runs each fuzz target for two minutes with Clang 20; compares the Rust
 driver with the `asan` driver for five minutes, seeded with the run's ID;
 and checks the formatting, runs clang-tidy as above and builds `iris-docs`. A failing fuzz or
@@ -782,7 +871,8 @@ GitHub release (see [Install and use](#install-and-use)).
   mark the interface a shared library exports. None depends on Gecode.
 - `CHANGELOG.md`: the changes of each release.
 - `Doxyfile`: the settings of the API reference.
-- `cmake/`: the template of the package's `iris-config.cmake`.
+- `cmake/`: the templates of the package's `iris-config.cmake` and of the
+  pkg-config file `iris.pc`.
 - `src/`: the library. `lexer.cpp`, `parser.cpp` and `resolve.cpp` port
   Gecode's lexer, parser and name resolution; `ast.hpp` ports `impl.hpp`.
   `reader.cpp` ports `reader.cpp`, the interpreter that reads input;
@@ -817,7 +907,8 @@ GitHub release (see [Install and use](#install-and-use)).
 - `tests/`: the API, builder, budget and memory tests; `compile_fail/`,
   the programs the builder must reject; `conformance.cmake`, which
   selects the cases of one operation and runs them in batches;
-  `example.cmake`, which runs an example and compares its output;
+  `runner.cmake`, the runner command that it and `format-builders.cmake`
+  use; `example.cmake`, which runs an example and compares its output;
   `cpp-programs.cmake`, which runs the builder round trip and the generated
   views of `rust/`; `format_builder_driver.cpp` and `format-builders.cmake`,
   which read the format cases through the format builders;
@@ -825,4 +916,7 @@ GitHub release (see [Install and use](#install-and-use)).
   the library, with their tests and views, and `gecode-example-views.cmake`,
   which compares the views with `iris gen`;
   `no-gecode.cmake`; `exported-types.cmake`, which checks the exception
-  types a shared library exports; and `consumer/`, a project that uses the library.
+  types a shared library exports; `consumer/`, a project that uses the
+  library; and `consumer-install.cmake`, which installs the build, checks
+  the license and `iris.pc`, and builds `consumer/main.cpp` through
+  pkg-config.

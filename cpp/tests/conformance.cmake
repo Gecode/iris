@@ -1,15 +1,15 @@
 # Run the conformance cases of one operation through a driver.
 #
-#   cmake -DDRIVER=... -DREPOSITORY=... -DCARGO=... -DOPERATION=parse
-#         [-DCASE_TIMEOUT=seconds] -P conformance.cmake
+#   cmake -DDRIVER=... -DREPOSITORY=... -DRUNNER=... -DRUNNER_KIND=...
+#         -DOPERATION=parse [-DCASE_TIMEOUT=seconds] -P conformance.cmake
 #
 # Discovers the cases in conformance/cases/0.1 and formats as the runner
 # does, selects those whose case.toml names OPERATION (read without one),
-# and runs them with the runner from rust/. Fails unless every selected
-# case passes.
+# and runs them with the runner that RUNNER and RUNNER_KIND name (see
+# runner.cmake). Fails unless every selected case passes.
 cmake_minimum_required(VERSION 3.28)
 
-foreach(variable IN ITEMS DRIVER REPOSITORY CARGO OPERATION)
+foreach(variable IN ITEMS DRIVER REPOSITORY RUNNER RUNNER_KIND OPERATION)
   if(NOT DEFINED ${variable})
     message(FATAL_ERROR "conformance.cmake needs -D${variable}=...")
   endif()
@@ -19,9 +19,11 @@ if(NOT DEFINED CASE_TIMEOUT)
   set(CASE_TIMEOUT 30)
 endif()
 
-# The runner shows canonical absolute paths, so the cases are found below
-# the canonical repository path too.
+# The runner shows canonical paths, so the cases are found below the
+# canonical repository path too.
 file(REAL_PATH "${REPOSITORY}" REPOSITORY)
+include("${CMAKE_CURRENT_LIST_DIR}/runner.cmake")
+iris_runner_command(runner_command runner_directory "\"${DRIVER}\"")
 set(roots "${REPOSITORY}/conformance/cases/0.1" "${REPOSITORY}/formats")
 # The runner gets at most this many case directories per command line, to
 # stay below the command-length limit of Windows.
@@ -105,10 +107,8 @@ function(run_batches paths)
     list(SUBLIST paths ${start} ${batch_size} batch)
     list(TRANSFORM batch PREPEND "${REPOSITORY}/")
     execute_process(
-      COMMAND "${CARGO}" run --quiet --locked -p gecode-iris-conformance --
-        run --driver "\"${DRIVER}\"" --version 0.1 --timeout ${CASE_TIMEOUT}
-        ${batch}
-      WORKING_DIRECTORY "${REPOSITORY}/rust"
+      COMMAND ${runner_command} ${batch}
+      WORKING_DIRECTORY "${runner_directory}"
       RESULT_VARIABLE exit_status
       OUTPUT_VARIABLE output
       ERROR_VARIABLE errors)
@@ -139,6 +139,12 @@ function(run_batches paths)
       endif()
       set(status "${CMAKE_MATCH_1}")
       string(REGEX REPLACE "^//\\?/" "" path "${CMAKE_MATCH_2}")
+      # The runner shows a case below its working directory relative to it.
+      if(NOT IS_ABSOLUTE "${path}")
+        file(TO_CMAKE_PATH "${path}" path)
+        set(path "${runner_directory}/${path}")
+        cmake_path(NORMAL_PATH path)
+      endif()
       string(LENGTH "${REPOSITORY}/" prefix_length)
       string(SUBSTRING "${path}" 0 ${prefix_length} prefix)
       if(NOT prefix STREQUAL "${REPOSITORY}/")

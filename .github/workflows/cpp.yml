@@ -43,7 +43,7 @@ concurrency:
 # The test, msvc and sanitizers jobs run ctest, whose conformance tests run
 # the whole suite through the driver with the runner in rust/, so each needs
 # Rust. The builder round trip and differential jobs need it too; shared,
-# lint and fuzz do not.
+# packager, lint and fuzz do not.
 jobs:
   test:
     name: Test (${{ matrix.compiler }})
@@ -244,6 +244,60 @@ jobs:
       - name: Show ccache statistics
         if: runner.os != 'Windows'
         run: ccache --show-stats
+
+  # The packager's recipe of cpp/README.md: configure without the
+  # conformance tests, build, test and install with a C++ compiler, CMake,
+  # Ninja and pkg-config alone, in a container that has no Rust, as a static
+  # and as a shared library. Ubuntu's CMake is 3.28, the oldest the library
+  # supports.
+  packager:
+    name: Packager without Rust (${{ matrix.kind }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: static
+            shared: 'OFF'
+          - kind: shared
+            shared: 'ON'
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the compiler, CMake, Ninja and pkg-config
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential g++-14 cmake ninja-build pkg-config
+      - name: Check that there is no Rust
+        run: |
+          for tool in cargo rustc rustup; do
+            if command -v "$tool"; then
+              echo "the container has $tool" >&2
+              exit 1
+            fi
+          done
+          cmake --version
+      - name: Configure
+        env:
+          CXX: g++-14
+        run: |
+          cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr -DIRIS_CONFORMANCE_TESTS=OFF \
+            -DBUILD_SHARED_LIBS=${{ matrix.shared }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      # The staged tree has the license and a pkg-config file that finds the
+      # prefix from its own place, in Ubuntu's multiarch library directory.
+      - name: Install
+        run: |
+          DESTDIR="$PWD/stage" cmake --install build
+          test -f stage/usr/share/doc/iris/LICENSE
+          PKG_CONFIG_PATH="$PWD/stage/usr/lib/x86_64-linux-gnu/pkgconfig" pkg-config --cflags --libs iris
 
   sanitizers:
     name: Sanitizers (${{ matrix.preset }}, ${{ matrix.compiler }})

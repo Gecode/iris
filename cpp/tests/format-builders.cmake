@@ -2,8 +2,10 @@
 # driver, which answers with the spec of the format's builder in
 # cpp/examples in place of the case's own.
 #
-#   cmake -DDRIVER=... -DREPOSITORY=... -DCARGO=... [-DCASE_TIMEOUT=seconds]
-#         -P format-builders.cmake
+#   cmake -DDRIVER=... -DREPOSITORY=... -DRUNNER=... -DRUNNER_KIND=...
+#         [-DCASE_TIMEOUT=seconds] -P format-builders.cmake
+#
+# RUNNER and RUNNER_KIND name the runner (see runner.cmake).
 #
 # Each format directory needs a builder, examples/build_NAME.hpp with
 # NAME the directory's name in snake case, and every one of its cases must
@@ -12,7 +14,7 @@
 # runner runs every case directory it holds.
 cmake_minimum_required(VERSION 3.28)
 
-foreach(variable IN ITEMS DRIVER REPOSITORY CARGO)
+foreach(variable IN ITEMS DRIVER REPOSITORY RUNNER RUNNER_KIND)
   if(NOT DEFINED ${variable})
     message(FATAL_ERROR "format-builders.cmake needs -D${variable}=...")
   endif()
@@ -22,6 +24,7 @@ if(NOT DEFINED CASE_TIMEOUT)
 endif()
 
 file(REAL_PATH "${REPOSITORY}" REPOSITORY)
+include("${CMAKE_CURRENT_LIST_DIR}/runner.cmake")
 file(GLOB entries LIST_DIRECTORIES true "${REPOSITORY}/formats/*")
 set(formats "")
 foreach(entry IN LISTS entries)
@@ -56,11 +59,10 @@ foreach(format IN LISTS formats)
   endforeach()
   list(REMOVE_DUPLICATES cases)
   list(LENGTH cases expected)
+  iris_runner_command(runner_command runner_directory "\"${DRIVER}\" ${format}")
   execute_process(
-    COMMAND "${CARGO}" run --quiet --locked -p gecode-iris-conformance --
-      run --driver "\"${DRIVER}\" ${format}" --version 0.1
-      --timeout ${CASE_TIMEOUT} "${REPOSITORY}/formats/${format}"
-    WORKING_DIRECTORY "${REPOSITORY}/rust"
+    COMMAND ${runner_command} "${REPOSITORY}/formats/${format}"
+    WORKING_DIRECTORY "${runner_directory}"
     RESULT_VARIABLE exit_status
     OUTPUT_VARIABLE output
     ERROR_VARIABLE errors)

@@ -229,7 +229,11 @@ and gzip. It needs Bash, Git 2.42 or newer, gzip, and `sha256sum` or `shasum`.
 `check-cpp-dist.sh` checks the archive's name, the checksum file beside it if
 there is one, and that the archive holds that one directory. It then
 configures, builds and installs the archive as a top-level project with
-warnings as errors, builds and runs `cpp/tests/consumer` against the installed
+warnings as errors, and checks through `cpp/tests/consumer-install.cmake` that
+the install holds `share/doc/iris/LICENSE` and `lib/pkgconfig/iris.pc`, and
+builds and runs `cpp/tests/consumer/main.cpp` with the flags of `iris.pc` when
+pkg-config or pkgconf is on `PATH`, saying that it skips this otherwise. It
+then builds and runs `cpp/tests/consumer` against the installed
 package, and builds and runs it again through FetchContent of the archive by
 `file://` URL and SHA-256 hash. It uses `cmake` (3.28 or newer) and `ninja`
 from `PATH` and the compiler that `CXX` names, works in a temporary directory

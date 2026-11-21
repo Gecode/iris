@@ -203,9 +203,29 @@ if(IRIS_INSTALL)
   if(CMAKE_OSX_SYSROOT)
     list(APPEND consumer_options "-DCMAKE_OSX_SYSROOT=${CMAKE_OSX_SYSROOT}")
   endif()
+  # consumer-install also checks the license and iris.pc in the prefix, and
+  # builds and runs the consumer through pkg-config when it is found.
+  if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+    set(msvc_flags ON)
+  else()
+    set(msvc_flags OFF)
+  endif()
   add_test(NAME consumer-install
-    COMMAND "${CMAKE_COMMAND}" --install "${PROJECT_BINARY_DIR}"
-      --prefix "${consumer_dir}/prefix" --config $<CONFIG>)
+    COMMAND "${CMAKE_COMMAND}"
+      "-DBUILD_DIR=${PROJECT_BINARY_DIR}"
+      "-DPREFIX=${consumer_dir}/prefix"
+      -DCONFIG=$<CONFIG>
+      "-DWORK=${consumer_dir}"
+      "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/consumer/main.cpp"
+      "-DLIBDIR=${CMAKE_INSTALL_LIBDIR}"
+      "-DDOCDIR=${CMAKE_INSTALL_DOCDIR}"
+      "-DCXX=${CMAKE_CXX_COMPILER}"
+      -DMSVC_FLAGS=${msvc_flags}
+      "-DCXX_FLAGS=${CMAKE_CXX_FLAGS}"
+      "-DLINKER_FLAGS=${CMAKE_EXE_LINKER_FLAGS}"
+      "-DSYSROOT=${CMAKE_OSX_SYSROOT}"
+      -DSHARED=${iris_shared}
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/consumer-install.cmake")
   set_tests_properties(consumer-install PROPERTIES FIXTURES_SETUP iris-installed)
   add_test(NAME consumer-find-package
     COMMAND "${CMAKE_CTEST_COMMAND}"
@@ -291,11 +311,44 @@ set_target_properties(iris-format-builder-driver PROPERTIES CXX_EXTENSIONS OFF)
 iris_set_warnings(iris-format-builder-driver)
 
 if(IRIS_CONFORMANCE_TESTS)
+  # The conformance and format-builders tests run the cases with the runner
+  # that IRIS_CONFORMANCE_RUNNER names, or else with the one in rust/
+  # through cargo. A runner is iris-conformance, whose `run` subcommand
+  # runs cases, or the iris CLI, whose `conformance` subcommand does; which
+  # one is told by the subcommand it has. The other tests below build or run
+  # Rust code, so they need cargo, and without it are left out.
   find_program(IRIS_CARGO cargo)
-  if(NOT IRIS_CARGO)
+  if(IRIS_CONFORMANCE_RUNNER)
+    set(runner "${IRIS_CONFORMANCE_RUNNER}")
+    execute_process(COMMAND "${runner}" run --help
+      RESULT_VARIABLE run_status OUTPUT_VARIABLE run_help ERROR_QUIET)
+    execute_process(COMMAND "${runner}" conformance --help
+      RESULT_VARIABLE conformance_status OUTPUT_VARIABLE conformance_help
+      ERROR_QUIET)
+    if(run_status EQUAL 0 AND run_help MATCHES "--driver <DRIVER>")
+      set(runner_kind iris-conformance)
+    elseif(conformance_status EQUAL 0 AND conformance_help MATCHES
+           "conformance [^\n]*<DRIVER>")
+      set(runner_kind iris)
+    else()
+      message(FATAL_ERROR
+        "IRIS_CONFORMANCE_RUNNER=${runner} has neither a `run` subcommand, as "
+        "iris-conformance has, nor a `conformance` subcommand, as the iris "
+        "CLI has")
+    endif()
+    message(STATUS "Conformance runner: ${runner} (${runner_kind})")
+  elseif(IRIS_CARGO)
+    set(runner "${IRIS_CARGO}")
+    set(runner_kind cargo)
+  else()
     message(FATAL_ERROR
-      "IRIS_CONFORMANCE_TESTS needs cargo to run the conformance runner; "
-      "install Rust or configure with -DIRIS_CONFORMANCE_TESTS=OFF")
+      "IRIS_CONFORMANCE_TESTS needs cargo or -DIRIS_CONFORMANCE_RUNNER=PATH "
+      "to run the conformance runner; install Rust, name a runner, or "
+      "configure with -DIRIS_CONFORMANCE_TESTS=OFF")
+  endif()
+  if(NOT IRIS_CARGO)
+    message(STATUS "No cargo: leaving out gecode-example-views, "
+      "builder-round-trip and generated-views")
   endif()
   # The runner's limit for one case. Sanitized drivers run slower, so
   # their presets raise it.
@@ -306,7 +359,8 @@ if(IRIS_CONFORMANCE_TESTS)
       COMMAND "${CMAKE_COMMAND}"
         "-DDRIVER=$<TARGET_FILE:iris-driver>"
         "-DREPOSITORY=${PROJECT_SOURCE_DIR}/.."
-        "-DCARGO=${IRIS_CARGO}"
+        "-DRUNNER=${runner}"
+        -DRUNNER_KIND=${runner_kind}
         -DOPERATION=${operation}
         "-DCASE_TIMEOUT=${IRIS_CONFORMANCE_CASE_TIMEOUT}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/conformance.cmake")
@@ -321,12 +375,15 @@ if(IRIS_CONFORMANCE_TESTS)
     COMMAND "${CMAKE_COMMAND}"
       "-DDRIVER=$<TARGET_FILE:iris-format-builder-driver>"
       "-DREPOSITORY=${PROJECT_SOURCE_DIR}/.."
-      "-DCARGO=${IRIS_CARGO}"
+      "-DRUNNER=${runner}"
+      -DRUNNER_KIND=${runner_kind}
       "-DCASE_TIMEOUT=${IRIS_CONFORMANCE_CASE_TIMEOUT}"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/format-builders.cmake")
   math(EXPR timeout "60 * ${IRIS_CONFORMANCE_CASE_TIMEOUT}")
   set_tests_properties(format-builders PROPERTIES TIMEOUT ${timeout})
+endif()
 
+if(IRIS_CONFORMANCE_TESTS AND IRIS_CARGO)
   # The views of the ported Gecode examples are what iris gen prints. The
   # first test to run builds the CLI with cargo.
   add_test(NAME gecode-example-views

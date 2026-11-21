@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Install the license as `LICENSE` in `CMAKE_INSTALL_DOCDIR`
+  (`share/doc/iris` by default) and a pkg-config file, `iris.pc`, in
+  `CMAKE_INSTALL_LIBDIR/pkgconfig`. It finds its prefix through
+  `${pcfiledir}`, so an installed tree can move, and gives a shared
+  library's users `-DIRIS_SHARED`. The README's new Packaging section gives
+  the commands that build, test and install the library with a C++
+  compiler and CMake alone, without Rust.
+- Name a built conformance runner, `iris-conformance` or the `iris` CLI,
+  with `-DIRIS_CONFORMANCE_RUNNER=PATH` to run the conformance and
+  format-builders tests without Cargo. The tests that build Rust code are
+  left out when no `cargo` is found.
+
 - Index and walk an `iris::FlatArray` by rows: `operator[](i)` returns
   element `i` at depth 1 and otherwise row `i`, a `FlatArray` of depth
   `D - 1` over the same memory, in constant time, and `size()` the

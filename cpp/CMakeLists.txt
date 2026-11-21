@@ -20,8 +20,11 @@ else()
   set(iris_has_conformance OFF)
 endif()
 option(IRIS_FUZZ "Build the fuzz targets with libFuzzer (Clang only)" OFF)
-option(IRIS_CONFORMANCE_TESTS "Run the conformance suite through the driver (needs cargo)"
+option(IRIS_CONFORMANCE_TESTS
+  "Run the conformance suite through the driver (needs cargo or IRIS_CONFORMANCE_RUNNER)"
   ${iris_has_conformance})
+set(IRIS_CONFORMANCE_RUNNER "" CACHE FILEPATH
+  "A built conformance runner, iris-conformance or the iris CLI, in place of cargo")
 
 # Warnings for targets of this project only. CMAKE_COMPILE_WARNING_AS_ERROR
 # makes them errors; the dev preset sets it.
@@ -120,6 +123,49 @@ if(IRIS_INSTALL)
     "${PROJECT_BINARY_DIR}/iris-config.cmake"
     "${PROJECT_BINARY_DIR}/iris-config-version.cmake"
     DESTINATION "${iris_package_dir}")
+
+  # The pkg-config file. With the usual relative directories it finds the
+  # prefix from its own place, ${pcfiledir}, so the installed tree can move
+  # and `cmake --install --prefix` may name another prefix than the one
+  # configured. Absolute directories go in as they are.
+  if(IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}" OR IS_ABSOLUTE "${CMAKE_INSTALL_INCLUDEDIR}")
+    set(iris_pc_prefix "${CMAKE_INSTALL_PREFIX}")
+    set(iris_pc_libdir "${CMAKE_INSTALL_FULL_LIBDIR}")
+    set(iris_pc_includedir "${CMAKE_INSTALL_FULL_INCLUDEDIR}")
+  else()
+    set(iris_pc_up "/prefix")
+    cmake_path(RELATIVE_PATH iris_pc_up
+      BASE_DIRECTORY "/prefix/${CMAKE_INSTALL_LIBDIR}/pkgconfig")
+    set(iris_pc_prefix "\${pcfiledir}/${iris_pc_up}")
+    set(iris_pc_libdir "\${exec_prefix}/${CMAKE_INSTALL_LIBDIR}")
+    set(iris_pc_includedir "\${prefix}/${CMAKE_INSTALL_INCLUDEDIR}")
+  endif()
+  # Users of the shared library need IRIS_SHARED, as iris::iris gives them.
+  if(iris_shared)
+    set(iris_pc_cflags " -DIRIS_SHARED")
+  else()
+    set(iris_pc_cflags "")
+  endif()
+  configure_file(cmake/iris.pc.in "${PROJECT_BINARY_DIR}/iris.pc" @ONLY)
+  install(FILES "${PROJECT_BINARY_DIR}/iris.pc"
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
+
+  # The license, in the documentation directory of GNUInstallDirs,
+  # share/doc/iris by default, where a packager can move it with
+  # CMAKE_INSTALL_DOCDIR. A release archive holds it at the top, and a
+  # checkout at the repository root.
+  if(EXISTS "${PROJECT_SOURCE_DIR}/LICENSE")
+    set(iris_license "${PROJECT_SOURCE_DIR}/LICENSE")
+  elseif(EXISTS "${PROJECT_SOURCE_DIR}/../LICENSE")
+    set(iris_license "${PROJECT_SOURCE_DIR}/../LICENSE")
+  else()
+    set(iris_license "")
+    message(WARNING "iris: no LICENSE beside or above ${PROJECT_SOURCE_DIR}, "
+      "so the install leaves out the license that copies must carry")
+  endif()
+  if(iris_license)
+    install(FILES "${iris_license}" DESTINATION "${CMAKE_INSTALL_DOCDIR}")
+  endif()
 endif()
 
 # The API reference of the public headers, in docs/html of the build directory.
