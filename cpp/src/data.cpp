@@ -103,6 +103,15 @@ void throw_misfit(const Misfit &misfit) {
   throw AccessError(message, misfit.call_site);
 }
 
+void throw_negative_index(std::int64_t index) {
+  throw AccessError("index " + std::to_string(index) + " is negative");
+}
+
+void throw_index_out_of_range(std::uint64_t index, std::size_t extent) {
+  throw AccessError("index " + std::to_string(index) +
+                    " is out of range (extent " + std::to_string(extent) + ")");
+}
+
 } // namespace detail
 
 AccessError::AccessError(const std::string &message,

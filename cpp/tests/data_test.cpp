@@ -2,6 +2,7 @@
 
 #include "json.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cfenv>
@@ -14,9 +15,11 @@
 #include <exception>
 #include <filesystem>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <memory_resource>
 #include <optional>
+#include <ranges>
 #include <source_location>
 #include <span>
 #include <string>
@@ -349,6 +352,9 @@ void narrows_arrays() {
                      "element (1, 2) is -2147483648, which does not fit in "
                      "the target range -32768..32767"),
         "flat array names the indices of the misfit");
+  const auto in_row = access_error([&] { return iris::narrow<short>(m[1]); });
+  check(names_misfit(in_row, "element 2 is -2147483648"),
+        "a row counts its indices from its start");
   const auto row = access_error(
       [&] { return iris::narrow<std::int32_t>(data.flat_ints<1>("big")); });
   check(row && std::string_view(row->what()).contains("element 1 is"),
@@ -371,6 +377,178 @@ void narrows_arrays() {
   // Other misuse has no call site
   const auto unknown = access_error([&] { return data.ints("missing"); });
   check(unknown && !unknown->call_site(), "no call site for other misuse");
+}
+
+/// Whether `error` is an AccessError whose message contains `text`
+bool says(const std::optional<iris::AccessError> &error,
+          std::string_view text) {
+  return error && std::string_view(error->what()).contains(text);
+}
+
+// A flat array is a view: a random-access range of its rows that borrows
+// the data, and at depth 1 a contiguous range of its elements
+static_assert(std::ranges::random_access_range<iris::FlatArray<double, 2>>);
+static_assert(std::ranges::sized_range<iris::FlatArray<std::int64_t, 3>>);
+static_assert(std::ranges::borrowed_range<iris::FlatArray<std::int64_t, 2>>);
+static_assert(std::ranges::view<iris::FlatArray<std::int64_t, 2>>);
+static_assert(std::ranges::contiguous_range<iris::FlatArray<double, 1>>);
+static_assert(std::ranges::view<iris::FlatArray<double, 1>>);
+static_assert(
+    std::same_as<std::ranges::range_value_t<iris::FlatArray<double, 3>>,
+                 iris::FlatArray<double, 2>>);
+static_assert(
+    std::same_as<std::ranges::range_reference_t<iris::FlatArray<double, 1>>,
+                 const double &>);
+
+// An index is an integer of at most 64 bits, which an error names exactly
+static_assert(iris::ArrayIndex<int> && iris::ArrayIndex<std::size_t> &&
+              iris::ArrayIndex<std::int64_t> &&
+              iris::ArrayIndex<std::uint64_t>);
+static_assert(!iris::ArrayIndex<bool> && !iris::ArrayIndex<char>);
+#ifdef __SIZEOF_INT128__
+static_assert(!iris::ArrayIndex<__int128> &&
+              !iris::ArrayIndex<unsigned __int128>);
+#endif
+
+void indexes_flat_arrays() {
+  const iris::Spec spec =
+      iris::Spec::parse("r[3]: int m[2][3]: int t[2][2][2]: float");
+  const iris::Data data = spec.read_text("1 2 3\n"
+                                         "1 2 3 4 5 6\n"
+                                         "1 2 3 4 5 6 7 8.5\n");
+  // Depth 1: the element
+  const iris::FlatArray<std::int64_t, 1> r = data.flat_ints<1>("r");
+  static_assert(std::same_as<decltype(r[0]), std::int64_t>);
+  check((r[0] == 1) && (r[2] == 3) && (r.size() == 3), "depth 1");
+  // Depth 2: the row, which borrows the same memory
+  const iris::FlatArray<std::int64_t, 2> m = data.flat_ints<2>("m");
+  static_assert(std::same_as<decltype(m[0]), iris::FlatArray<std::int64_t, 1>>);
+  const iris::FlatArray<std::int64_t, 1> second = m[1];
+  check(same(second.elements(), {4, 5, 6}) &&
+            (second.extents() == std::array<std::size_t, 1>{3}),
+        "row of a matrix");
+  check(second.elements().data() == m.elements().data() + 3, "row borrows");
+  check((m.size() == 2) && (m[1][2] == 6) && (m[0][1] == 2),
+        "element of a row");
+  // Depth 3: a matrix, a row and an element
+  const iris::FlatArray<double, 3> t = data.flat_floats<3>("t");
+  static_assert(std::same_as<decltype(t[0]), iris::FlatArray<double, 2>>);
+  check(same(t[1].elements(), {5, 6, 7, 8.5}) &&
+            (t[1].extents() == std::array<std::size_t, 2>{2, 2}),
+        "matrix of a cube");
+  check(same(t[1][0].elements(), {5, 6}), "row of a cube");
+  bool all_agree = true;
+  for (int i = 0; i < 2; i++)
+    for (int j = 0; j < 2; j++)
+      for (int k = 0; k < 2; k++)
+        all_agree = all_agree && (t[i][j][k] == t.at(i, j, k));
+  check(all_agree, "operator[] agrees with at");
+  // A temporary flat array still borrows the data, not itself
+  check(data.flat_ints<2>("m")[1][0] == 4, "index a temporary");
+  // Through a handle, and narrowed by rows
+  constexpr iris::Field<std::int64_t, 2> m_handle("m");
+  check(data.get(m_handle).flat()[1][1] == 5, "through a handle");
+  check((iris::narrow<int>(m[1]) == std::vector<int>{4, 5, 6}), "narrow a row");
+}
+
+void iterates_rows() {
+  const iris::Spec spec = iris::Spec::parse("m[3][2]: int t[2][2][2]: int");
+  const iris::Data data = spec.read_text("1 2 3 4 5 6\n1 2 3 4 5 6 7 8\n");
+  const iris::FlatArray<std::int64_t, 2> m = data.flat_ints<2>("m");
+  // A range-for over the rows and their elements
+  std::vector<std::int64_t> sums;
+  for (const iris::FlatArray<std::int64_t, 1> row : m) {
+    std::int64_t sum = 0;
+    for (const std::int64_t x : row)
+      sum += x;
+    sums.push_back(sum);
+  }
+  check((sums == std::vector<std::int64_t>{3, 7, 11}), "range-for");
+  // Algorithms, and the iterator's arithmetic
+  check(std::ranges::equal(m[2], std::vector<std::int64_t>{5, 6}),
+        "a row is a range of its elements");
+  check(std::ranges::distance(m) == 3, "distance");
+  const auto first = m.begin();
+  check((m.end() - first == 3) && ((*(first + 2)).size() == 2) &&
+            ((*(first + 2))[0] == 5) && (first[1][1] == 4),
+        "random access");
+  auto it = m.end();
+  --it;
+  check((it > first) && ((*it)[1] == 6) && (it - 2 == first) &&
+            (2 + first == it),
+        "backward and ordered");
+  const auto found =
+      std::ranges::find_if(m, [](const iris::FlatArray<std::int64_t, 1> row) {
+        return row[0] == 3;
+      });
+  check(found - m.begin() == 1, "find a row");
+  const auto last = std::ranges::max(
+      m | std::views::transform([](auto row) { return row[1]; }));
+  check(last == 6, "transform the rows");
+  // The iterators of a temporary stay valid: it borrows the data
+  const auto rows = std::ranges::find_if(
+      data.flat_ints<3>("t"), [](auto matrix) { return matrix[0][0] == 5; });
+  check((*rows)[1][1] == 8, "borrowed iterator");
+}
+
+void indexes_empty_flat_arrays() {
+  const iris::Spec spec = iris::Spec::parse(
+      "e[0]: int z[0][3]: int w[2][0]: int u[2][0][4]: float");
+  const iris::Data data = spec.read_text("");
+  // No elements
+  const iris::FlatArray<std::int64_t, 1> e = data.flat_ints<1>("e");
+  check((e.size() == 0) && (e.begin() == e.end()), "empty row");
+  misuse([&] { return e[0]; }, "element of an empty row");
+  // An outer extent of 0: no rows
+  const iris::FlatArray<std::int64_t, 2> z = data.flat_ints<2>("z");
+  check((z.size() == 0) && (z.begin() == z.end()), "no rows");
+  misuse([&] { return z[0]; }, "row of a matrix without rows");
+  // An inner extent of 0: empty rows
+  const iris::FlatArray<std::int64_t, 2> w = data.flat_ints<2>("w");
+  std::size_t rows = 0;
+  for (const iris::FlatArray<std::int64_t, 1> row : w)
+    rows += row.elements().empty() && (row.size() == 0) ? 1 : 0;
+  check(rows == 2, "empty rows");
+  misuse([&] { return w[1][0]; }, "element of an empty row of a matrix");
+  const iris::FlatArray<double, 3> u = data.flat_floats<3>("u");
+  check((u[1].extents() == std::array<std::size_t, 2>{0, 0}) &&
+            (u[1].begin() == u[1].end()),
+        "empty matrix of a cube");
+  misuse([&] { return u[1][0]; }, "row of an empty matrix");
+  // A default flat array is empty
+  const iris::FlatArray<double, 2> none;
+  check((none.size() == 0) && none.elements().empty() &&
+            (none.extents() == std::array<std::size_t, 2>{0, 0}),
+        "default flat array");
+}
+
+void rejects_bad_flat_indices() {
+  const iris::Spec spec = iris::Spec::parse("m[2][3]: int");
+  const iris::Data data = spec.read_text("1 2 3 4 5 6");
+  const iris::FlatArray<std::int64_t, 2> m = data.flat_ints<2>("m");
+  // operator[] checks each index as at() does
+  check(says(access_error([&] { return m[2]; }),
+             "index 2 is out of range (extent 2)"),
+        "row out of range");
+  check(says(access_error([&] { return m[1][3]; }),
+             "index 3 is out of range (extent 3)"),
+        "column out of range");
+  // A negative index is named as negative
+  check(says(access_error([&] { return m[-1]; }), "index -1 is negative"),
+        "negative row");
+  check(says(access_error([&] { return m[0][-3]; }), "index -3 is negative"),
+        "negative column");
+  check(says(access_error([&] { return m.at(-1, 0); }), "index -1 is negative"),
+        "negative index in at");
+  check(says(access_error([&] { return m.at(0, 3); }),
+             "index 3 is out of range (extent 3)"),
+        "column out of range in at");
+  check(says(access_error([&] { return m.at(0U, std::size_t{0} - 1); }),
+             "index 18446744073709551615 is out of range (extent 3)"),
+        "an unsigned index is as large as it is");
+  check(says(access_error([&] { return m[std::int64_t{1} << 40]; }),
+             "index 1099511627776 is out of range (extent 2)"),
+        "a wide index");
 }
 
 void passes_params() {
@@ -886,6 +1064,10 @@ int main() {
     flattens_through_handles();
     narrows_single_values();
     narrows_arrays();
+    indexes_flat_arrays();
+    iterates_rows();
+    indexes_empty_flat_arrays();
+    rejects_bad_flat_indices();
     passes_params();
     returns_errors();
     shows_diagnostics();

@@ -89,7 +89,7 @@ struct SudokuInstance {
   /// Return the given value of the field in column `i` and row `j`, or 0
   /// for a blank field, as the model reads `givens[j*nn+i]`
   [[nodiscard]] int given(int i, int j) const {
-    return iris::narrow<int>(givens.at(j, i));
+    return iris::narrow<int>(givens[j][i]);
   }
 
   /// The data that `givens` borrows

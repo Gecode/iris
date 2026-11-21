@@ -85,20 +85,41 @@ A solver wants a matrix as one contiguous sequence in row-major order.
 `flat_ints<D>()` and `flat_floats<D>()` return a rectangular array of depth
 `D` as an `iris::FlatArray<T, D>`: `elements()` is a `std::span` of its
 leaves row by row, `extents()` a `std::array` of its lengths from the
-outermost level, and `at(i, j)` the element at those indices.
+outermost level, `m[i]` row `i` and `at(i, j)` the element at those
+indices.
 
 ```cpp
 iris::FlatArray<std::int64_t, 2> d = data.flat_ints<2>("duration");
-std::size_t jobs = d.extents()[0], machines = d.extents()[1];
+std::size_t jobs = d.size(), machines = d.extents()[1];
 std::span<const std::int64_t> all = d.elements(); // all[j * machines + m]
-std::int64_t first = d.at(0, 0);
+std::int64_t first = d[0][0];                     // or d.at(0, 0)
+std::int64_t total = 0;
+for (iris::FlatArray<std::int64_t, 1> job : d)    // row by row
+  for (std::int64_t step : job)
+    total += step;
 auto block = data.flat_floats<2>("cost", {1});    // part of a deeper array
 ```
 
+`m[i]` of a `FlatArray` of depth 1 is element `i`, and of a deeper one row
+`i`: the `FlatArray` of depth `D - 1` over the same memory, made in
+constant time, so `m[i][j]` is element `(i, j)` and `t[i]` the matrix `i`
+of a cube. A `FlatArray` is a random-access range of what `m[i]` returns,
+for range-for and `std::ranges` algorithms; at depth 1 it is a contiguous
+range of its elements. `size()` is the outermost extent.
+
+`operator[]` and `at` check every index and throw `iris::AccessError` for
+one that is out of range, as `ValueRef` and `iris::Array` do, so a typed
+view and its flat form fail alike. The check takes constant time per
+level; iterating checks nothing. An index is any signed or unsigned integer
+type of at most 64 bits, and a negative one is named as negative, as in
+`index -1 is negative`; `bool`, the character types and wider types such as
+`__int128` are not indices, and the compiler rejects them.
+
 The data stores every array's leaves in one sequence in row-major order, so
 the span is the data's own memory: flattening copies nothing and allocates
-nothing, from the spec's resource or elsewhere, and the view stays valid
-while a copy of the `Data` exists. It checks the array's shape, visiting
+nothing, from the spec's resource or elsewhere, and the view, its rows and
+its iterators stay valid while a copy of the `Data` exists, whether or not
+the `FlatArray` does. It checks the array's shape, visiting
 each of its lists once and none of its leaves. Where `<mdspan>` exists,
 `std::mdspan(d.elements().data(), d.extents())` views the same elements.
 
@@ -117,6 +138,23 @@ Typed handles give the same access: for a handle of depth 2 or more,
 variant that holds integers unless the leaves are floats. An array of
 strings has no `flat()`, and the compiler rejects the call. A handle of
 depth 1 already gives a `std::span`.
+
+A `FlatArray`, like a span or an `iris::Array`, borrows the data and does
+not keep it alive. A class that stores a view must store a copy of the
+`Data` beside it, declared before the view; the copy is cheap, as copies
+share the entries, and nothing diagnoses a view that outlives every copy:
+
+```cpp
+class Problem {
+public:
+  explicit Problem(const iris::Data &data)
+      : data_(data), duration_(data.flat_ints<2>("duration")) {}
+
+private:
+  iris::Data data_;                            // keeps the memory alive
+  iris::FlatArray<std::int64_t, 2> duration_;  // views it
+};
+```
 
 ## Narrowing integers
 
@@ -144,7 +182,9 @@ the data, and a narrower element type cannot view the same memory, so the
 array forms copy: into a `std::vector<T>` allocated once with room for
 exactly the elements, and not at all for no elements. The flat form copies
 the elements row by row into the same kind of vector, which has no
-extents: keep `extents()` of the `FlatArray` for the shape. The
+extents: keep `extents()` of the `FlatArray` for the shape. A row is a
+`FlatArray` too, so `iris::narrow<int>(dist[0])` copies row 0 alone, and
+its errors count indices from the start of the row. The
 vector uses the allocator given as the second argument, `std::allocator`
 by default, so pass a `std::pmr::polymorphic_allocator<T>` to copy into a
 memory resource. On an error the copy is freed before the exception leaves.

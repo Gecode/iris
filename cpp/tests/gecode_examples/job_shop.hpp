@@ -45,6 +45,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <ranges>
 #include <string_view>
 #include <vector>
 
@@ -107,11 +108,11 @@ public:
   [[nodiscard]] int machines() const { return machines_; }
   /// Return machine of step `j` in job `i`
   [[nodiscard]] int machine(int i, int j) const {
-    return iris::narrow<int>(machine_.at(i, j));
+    return iris::narrow<int>(machine_[i][j]);
   }
   /// Return duration of step `j` in job `i`
   [[nodiscard]] int duration(int i, int j) const {
-    return iris::narrow<int>(duration_.at(i, j));
+    return iris::narrow<int>(duration_[i][j]);
   }
   /// Return lower bound
   [[nodiscard]] int lower() const { return lower_; }
@@ -126,27 +127,27 @@ public:
 private:
   /// Compute lower bound
   [[nodiscard]] int clower() const {
-    int l = 0;
-    std::vector<int> mach(static_cast<std::size_t>(machines()), 0);
-    for (int i = 0; i < jobs(); i++) {
-      int job = 0;
-      for (int j = 0; j < machines(); j++) {
-        mach[static_cast<std::size_t>(machine(i, j))] += duration(i, j);
-        job += duration(i, j);
+    std::int64_t l = 0;
+    std::vector<std::int64_t> mach(static_cast<std::size_t>(machines()), 0);
+    for (const auto [job_machines, job_durations] :
+         std::views::zip(machine_, duration_)) {
+      std::int64_t job = 0;
+      for (const auto [m, d] : std::views::zip(job_machines, job_durations)) {
+        mach[static_cast<std::size_t>(m)] += d;
+        job += d;
       }
       l = std::max(l, job);
     }
-    for (const int m : mach)
+    for (const std::int64_t m : mach)
       l = std::max(l, m);
-    return l;
+    return iris::narrow<int>(l);
   }
   /// Compute naive upper bound
   [[nodiscard]] int cupper() const {
-    int u = 0;
-    for (int i = 0; i < jobs(); i++)
-      for (int j = 0; j < machines(); j++)
-        u += duration(i, j);
-    return u;
+    std::int64_t u = 0;
+    for (const std::int64_t d : duration_.elements())
+      u += d;
+    return iris::narrow<int>(u);
   }
 
   iris::Data data_;

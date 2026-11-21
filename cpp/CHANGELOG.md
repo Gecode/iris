@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Index and walk an `iris::FlatArray` by rows: `operator[](i)` returns
+  element `i` at depth 1 and otherwise row `i`, a `FlatArray` of depth
+  `D - 1` over the same memory, in constant time, and `size()` the
+  outermost extent. A `FlatArray` is a random-access range of its rows, a
+  contiguous range of its elements at depth 1, and a borrowed
+  `std::ranges::view`; it is default-constructible as an empty array.
+  `operator[]` throws `iris::AccessError` for an index out of range, as
+  `at` does. Both take the integer types of the new concept
+  `iris::ArrayIndex`, which leaves out `bool` and the character types, and
+  name a negative index as negative instead of as a huge unsigned value.
+
 - Add checked integer narrowing: `iris::narrow<T>` converts a `std::int64_t`,
   a span of them or an `iris::FlatArray` of them to the integer type `T`,
   and throws `iris::AccessError` for a value that does not fit, naming the

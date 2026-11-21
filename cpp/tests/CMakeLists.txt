@@ -145,6 +145,8 @@ set(iris_compile_failures
   "get_wrong_depth|conversion|cannot convert|C2440"
   "flat_strings|constraints|C7500|C2672"
   "flat_index_count|no matching|C2672"
+  "flat_index_type|no match|no viable|C2676|C2672|C7602"
+  "flat_row_depth|conversion|cannot convert|C2440"
   "narrow_to_float|no matching|C2672"
   "narrow_to_bool|no matching|C2672"
   "narrow_from_float|no matching|C2672"

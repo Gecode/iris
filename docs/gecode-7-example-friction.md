@@ -80,7 +80,7 @@ here.
 | Example | Lines, Gecode → Iris | Copies before the model, Gecode → Iris | Unchecked casts and indexing, Gecode → Iris | Name lookups in loops, Gecode → Iris | Friction |
 |---|---|---|---|---|---|
 | job-shop | 16 → 11 | 4 → 0 | 4 → 0 | 0 → 0 | F1, F2, F3, F6, F11, F14 |
-| tsptw | 18 → 14 | 6 → 0 | 5 → 0 | 0 → 0 | F1, F2, F6, F8, F11, F14 |
+| tsptw | 18 → 12 | 6 → 0 | 5 → 0 | 0 → 0 | F1, F2, F6, F8, F11, F14 |
 | sudoku | 9 → 6 | 1 → 0 | 4 → 0 | 0 → 0 | F1, F2, F3, F5, F6, F11, F14 |
 | nonogram | 16 → 15 | rows + 1 → 0 | 2 → 0 | rows → 0 | F1, F6, F14, F15 |
 | sat | 12 → 12 | clauses → 0 | 1 → 0 | 2 per clause → 0 | F1, F6, F12, F15 |
@@ -90,15 +90,16 @@ Gecode's casts are `static_cast<int>` of `Data::integer`, which returns
 `long long`, and indexing into `IntSharedArray` or `IntArgs` at a computed
 offset. Gecode's `Data::ints` narrows each element with a check
 (`gecode/instance/data.cpp`, l. 333). The ports narrow with `iris::narrow`
-and index with `FlatArray::at`, which throws `AccessError`. The tsp port
+and index with `FlatArray`'s `operator[]` or walk its rows, and an index
+out of range throws `AccessError`. The tsp port
 reads four entries that the reader spec guarantees but the handles cannot,
 through a helper that throws `std::logic_error` if the guarantee breaks.
 The copies left in the ports are made for the model's own `int`
 arguments, such as the travel times that TSPTW passes to `element`. Each
 is made twice: `iris::narrow` copies the elements into a `std::vector<int>`,
 and the stand-in `IntArgs` copies that vector, as Gecode 6.5.0's
-constructor does. TSPTW's `model_args` makes three such buffers (the
-matrix, the ready times and the due times), and tsp one for explicit
+constructor does. TSPTW's `model_args` makes four such buffers (the
+matrix, row 0, the ready times and the due times), and tsp one for explicit
 weights. An `IntArgs` that adopted the vector, or a model that took spans,
 would remove the second copy; that is Gecode's side (gecode7-012).
 
@@ -118,12 +119,13 @@ IntArgs mach = d.ints("machine"), dur = d.ints("duration");
 return data[2 + i*machines()*2 + j*2];
 ```
 
-The port keeps two `FlatArray` views of the data and reads them with `at`
-([job_shop.hpp](../cpp/tests/gecode_examples/job_shop.hpp), l. 97–115). It
-copies nothing, and every access is checked. The price is a bounds check and
-a range check per element in `clower` and `cupper` (l. 128–150), which
-Gecode does with a raw pointer (F2), and `iris::narrow<int>` around every
-value (F1).
+The port keeps two `FlatArray` views of the data and reads them with
+`machine_[i][j]`
+([job_shop.hpp](../cpp/tests/gecode_examples/job_shop.hpp), l. 98–116). It
+copies nothing, and every access is checked. `clower` and `cupper` walk the
+rows with `std::views::zip` and the elements in 64 bits, without a check
+per element, and narrow each bound once (l. 128–151); they used to call
+`at` and `iris::narrow<int>` for every element (F1, F2).
 The or-library case selects its instance by name through the parameter
 `instance` (F3).
 
@@ -137,9 +139,10 @@ copies `dist` again (l. 232–236) to read row 0 as `p.d[i]` and column 0 as
 
 The port's `Problem` holds the data, a flat view of `dist` and spans of
 `ready` and `due` ([tsptw.hpp](../cpp/tests/gecode_examples/tsptw.hpp),
-l. 82–99). `model_args` (l. 117–128) makes only the model's arguments: the
-whole matrix with `iris::narrow<int>(p.d)`, and row 0 and column 0
-element by element with `at` (F2). The ready and due times are separate
+l. 82–99). `model_args` (l. 117–126) makes only the model's arguments: the
+whole matrix with `iris::narrow<int>(p.d)`, row 0 with
+`iris::narrow<int>(p.d[0])`, and column 0 from the first element of each
+row in a range-for (F2). The ready and due times are separate
 columns because the records of the repeat are not values (F8).
 
 ### sudoku
@@ -150,7 +153,7 @@ caller selects one with `-param instance=K`. Gecode copies the cells into
 `si.givens[j*nn+i]` (`examples/sudoku.cpp`, l. 93).
 
 The port's `SudokuInstance` keeps a flat view of the cells and reads field
-(i, j) as `givens.at(j, i)`
+(i, j) as `givens[j][i]`
 ([sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp), l. 81–105).
 `read_puzzle` selects a puzzle by setting the parameter `instance` to the
 decimal text of its number (l. 109–114), the same string that would select
@@ -238,12 +241,23 @@ no more of the data.
 
 ### F2: Matrices have no rows
 
-- **Seen in:** the job-shop bounds read every element through `at`
-  ([job_shop.hpp](../cpp/tests/gecode_examples/job_shop.hpp) l. 128–150);
-  TSPTW reads row 0 and column 0 with `at(0, i)` and `at(i, 0)`
-  ([tsptw.hpp](../cpp/tests/gecode_examples/tsptw.hpp) l. 124–125); sudoku
-  reads `givens.at(j, i)`
-  ([sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp) l. 92).
+- **Status:** addressed by task gecode7-015. `operator[](i)` of an
+  `iris::FlatArray<T, D>` returns element `i` at depth 1 and row `i`, a
+  `FlatArray<T, D - 1>` over the same memory, otherwise, in constant time.
+  A `FlatArray` is a random-access range of its rows (a contiguous range of
+  its elements at depth 1) and a borrowed view. `operator[]` checks its
+  index as `at` does and as `ValueRef` and `iris::Array` do, in constant
+  time per level, and iterating checks nothing. Both name a negative index as
+  negative. The ports use rows and `operator[]`: the job-shop bounds walk
+  the rows ([job_shop.hpp](../cpp/tests/gecode_examples/job_shop.hpp)
+  l. 128–151), TSPTW narrows row 0 and reads column 0 by rows
+  ([tsptw.hpp](../cpp/tests/gecode_examples/tsptw.hpp) l. 117–126), and
+  sudoku reads `givens[j][i]`
+  ([sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp) l. 92). The rest
+  of this entry describes the ports before the change.
+- **Seen in:** the job-shop bounds read every element through `at`;
+  TSPTW read row 0 and column 0 with `at(0, i)` and `at(i, 0)`; sudoku
+  read `givens.at(j, i)`.
 - **Kind:** slower, or longer. `at` checks every index on every access; the
   alternative, `elements()[i * extents()[1] + j]`, is the unchecked offset
   arithmetic of Gecode's job-shop, `2 + i*machines()*2 + j*2`. A
@@ -254,7 +268,7 @@ no more of the data.
   time; a `FlatArray` as a range of its rows; and a decided out-of-range
   policy for `operator[]`, with a readable message for a negative index in
   `at`.
-- **Language change:** no. Follow-up T2.
+- **Language change:** no. Follow-up T2, done.
 
 ### F3: An instance is selected through a magic parameter
 
@@ -368,15 +382,19 @@ no more of the data.
 
 ### F11: Views borrow the data
 
+- **Status:** addressed by documentation in task gecode7-015: the "Flat
+  arrays" section of [cpp/README.md](../cpp/README.md) says that a view
+  does not keep its `Data` alive, and shows a class that stores a copy of
+  the `Data` before its views.
 - **Seen in:** every port keeps an `iris::Data` beside its views
-  ([job_shop.hpp](../cpp/tests/gecode_examples/job_shop.hpp) l. 152,
+  ([job_shop.hpp](../cpp/tests/gecode_examples/job_shop.hpp) l. 153,
   [tsptw.hpp](../cpp/tests/gecode_examples/tsptw.hpp) l. 90,
   [sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp) l. 96).
 - **Kind:** less safe. A class that stores a `FlatArray` or span and drops
   the last copy of its `Data` dangles without a diagnostic. Copying the
   `Data` is cheap, and copies share the memory, so keeping one is enough.
 - **Proposed change:** no API change. Follow-up T2 documents the pattern in
-  the "Flat arrays" section of [cpp/README.md](../cpp/README.md).
+  the "Flat arrays" section of [cpp/README.md](../cpp/README.md); done.
 - **Language change:** no.
 
 ### F12: Failures arrive through three channels
@@ -447,8 +465,8 @@ no more of the data.
 - **Typed handles.** A handle carries the value type, depth and presence, so
   `data.get(jobshop::duration).flat()` has a type the compiler checks, and a
   wrong depth in a view stops the build (one of the mutation checks below).
-- **Checked access.** Every port access is checked: `at` throws
-  `AccessError`, and narrowing throws. Gecode's examples cast and indexed
+- **Checked access.** Every port access is checked: `operator[]` and `at`
+  throw `AccessError`, and narrowing throws. Gecode's examples cast and indexed
   without checks.
 - **One read, shared.** `iris::Data` copies share the entries, so a class
   keeps the data instead of rebuilding it in an `IntSharedArray`.
@@ -481,7 +499,8 @@ the friction it removes.
    beyond; the copy and allocation behaviour is documented and covered by
    the `memory` test; the `gecode_examples` ports use it; `iris-docs` builds
    without warnings. Complexity: standard. AFK: yes.
-2. **T2: Give FlatArray sub-arrays and row iteration** (F2, F11). Outcome: a
+2. **T2: Give FlatArray sub-arrays and row iteration** (F2, F11). Done in
+   task gecode7-015. Outcome: a
    solver walks and indexes a matrix by rows without offset arithmetic or a
    checked `at` per element: `operator[](i)` returns the element at depth 1
    and the sub-array of depth D − 1 otherwise in constant time, a

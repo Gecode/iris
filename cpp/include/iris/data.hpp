@@ -3,14 +3,17 @@
 #include <iris/export.hpp>
 
 #include <array>
+#include <compare>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <memory_resource>
 #include <optional>
+#include <ranges>
 #include <source_location>
 #include <span>
 #include <stdexcept>
@@ -67,16 +70,49 @@ private:
   std::optional<std::source_location> call_site_;
 };
 
+namespace detail {
+
+/// The signed and unsigned integer types that std::in_range accepts: not
+/// bool and not the character types
+template <class T>
+concept StandardInteger =
+    std::integral<T> && !std::same_as<std::remove_cv_t<T>, bool> &&
+    !std::same_as<std::remove_cv_t<T>, char> &&
+    !std::same_as<std::remove_cv_t<T>, wchar_t> &&
+    !std::same_as<std::remove_cv_t<T>, char8_t> &&
+    !std::same_as<std::remove_cv_t<T>, char16_t> &&
+    !std::same_as<std::remove_cv_t<T>, char32_t>;
+
+/// Throw the AccessError that names the negative index `index`
+[[noreturn]] IRIS_API void throw_negative_index(std::int64_t index);
+/// Throw the AccessError that names `index`, which is not below `extent`
+[[noreturn]] IRIS_API void throw_index_out_of_range(std::uint64_t index,
+                                                    std::size_t extent);
+
+} // namespace detail
+
+/// The types of the indices of a FlatArray: the signed and unsigned integer
+/// types of at most 64 bits, so that a negative index is named as negative
+/// and an error names any index exactly. bool, the character types and
+/// wider extensions such as `__int128` are not indices.
+template <class I>
+concept ArrayIndex =
+    detail::StandardInteger<I> && sizeof(I) <= sizeof(std::int64_t);
+
 /**
  * A borrowed view of a rectangular array of numbers of depth D: its leaves
  * as one contiguous sequence in row-major order, and its extents
  *
- * Element (i, j) of a matrix is `elements()[i * extents()[1] + j]`, which
- * at(i, j) returns. The elements are the very memory of the Data they come
- * from, so the view stays valid while any copy of that Data exists.
+ * `a[i]` is element i of an array of depth 1, and row i of a deeper array:
+ * the FlatArray of depth D - 1 over the same memory, so `m[i][j]` is element
+ * (i, j) of a matrix. The array is a random-access range of what `a[i]`
+ * returns, so a range-for walks a matrix row by row, and an array of depth 1
+ * is a contiguous range of its elements.
  *
- * Where `<mdspan>` exists, `std::mdspan(m.elements().data(), m.extents())`
- * views the same elements.
+ * The elements are the very memory of the Data they come from, so the view,
+ * its rows and its iterators stay valid while any copy of that Data exists,
+ * whether or not the FlatArray itself does. Where `<mdspan>` exists,
+ * `std::mdspan(m.elements().data(), m.extents())` views the same elements.
  *
  * @tparam T the type of the elements: `std::int64_t` or `double`
  * @tparam D the number of array levels, at least 1
@@ -86,7 +122,21 @@ template <class T, std::size_t D> class FlatArray {
                 "the elements of a flat array are std::int64_t or double");
   static_assert(D >= 1, "a flat array has at least one level");
 
+  class RowIterator;
+
 public:
+  /// What `a[i]` returns and the range yields: an element at depth 1, and
+  /// otherwise a row, the FlatArray of depth D - 1
+  using Item = std::conditional_t<D == 1, T, FlatArray<T, D - 1>>;
+  /// An iterator over the items: a contiguous iterator of the elements at
+  /// depth 1, and otherwise a random-access iterator of the rows
+  using Iterator =
+      std::conditional_t<D == 1, typename std::span<const T>::iterator,
+                         RowIterator>;
+
+  /// An empty array: no elements, and every extent 0
+  FlatArray() = default;
+
   /// Return the leaves, row by row
   [[nodiscard]] std::span<const T> elements() const { return elements_; }
   /// Return the number of elements of each level, the outermost first. A
@@ -95,31 +145,179 @@ public:
   [[nodiscard]] const std::array<std::size_t, D> &extents() const {
     return extents_;
   }
+  /// Return the number of items, the outermost extent
+  [[nodiscard]] std::size_t size() const { return extents_[0]; }
+
+  /// Return item `i`: the element at depth 1, and otherwise row `i`, which
+  /// borrows the same memory, in constant time. Throws AccessError if `i`
+  /// is negative or not below size().
+  template <ArrayIndex I> [[nodiscard]] Item operator[](I i) const {
+    const std::size_t index = checked_index(i, extents_[0]);
+    if constexpr (D == 1)
+      return elements_[index];
+    else
+      return row(index);
+  }
   /// Return the element at `index`, one index per level from the outermost.
-  /// Throws AccessError if an index is out of range.
-  template <std::integral... I>
+  /// Throws AccessError if an index is negative or out of range.
+  template <ArrayIndex... I>
     requires(sizeof...(I) == D)
   [[nodiscard]] T at(I... index) const {
-    const std::array<std::size_t, D> path{static_cast<std::size_t>(index)...};
     std::size_t offset = 0;
-    for (std::size_t k = 0; k < D; k++) {
-      if (path[k] >= extents_[k])
-        throw AccessError("index " + std::to_string(path[k]) +
-                          " is out of range (extent " +
-                          std::to_string(extents_[k]) + ")");
-      offset = (offset * extents_[k]) + path[k];
-    }
+    std::size_t level = 0;
+    ((offset =
+          (offset * extents_[level]) + checked_index(index, extents_[level]),
+      level++),
+     ...);
     return elements_[offset];
+  }
+
+  /// Return an iterator at the first item
+  [[nodiscard]] Iterator begin() const {
+    if constexpr (D == 1)
+      return elements_.begin();
+    else
+      return RowIterator(*this, 0);
+  }
+  /// Return an iterator after the last item
+  [[nodiscard]] Iterator end() const {
+    if constexpr (D == 1)
+      return elements_.end();
+    else
+      return RowIterator(*this, static_cast<std::ptrdiff_t>(extents_[0]));
   }
 
 private:
   friend class ValueRef;
+  template <class, std::size_t> friend class FlatArray;
   FlatArray(std::span<const T> elements,
             const std::array<std::size_t, D> &extents)
       : elements_(elements), extents_(extents) {}
 
+  /// Return `i` as an index below `extent`, or throw AccessError
+  template <ArrayIndex I>
+  static std::size_t checked_index(I i, std::size_t extent) {
+    if constexpr (std::is_signed_v<I>)
+      if (i < 0)
+        detail::throw_negative_index(i);
+    if (!std::cmp_less(i, extent))
+      detail::throw_index_out_of_range(static_cast<std::uint64_t>(i), extent);
+    return static_cast<std::size_t>(i);
+  }
+
+  /// Return row `i`, which must be below size()
+  [[nodiscard]] FlatArray<T, D - 1> row(std::size_t i) const
+    requires(D > 1)
+  {
+    std::array<std::size_t, D - 1> inner{};
+    std::size_t stride = 1;
+    for (std::size_t k = 1; k < D; k++) {
+      inner[k - 1] = extents_[k];
+      stride *= extents_[k];
+    }
+    return {elements_.subspan(i * stride, stride), inner};
+  }
+
   std::span<const T> elements_;
-  std::array<std::size_t, D> extents_;
+  std::array<std::size_t, D> extents_{};
+};
+
+/**
+ * A random-access iterator over the rows of a FlatArray of depth D > 1
+ *
+ * It holds a copy of the view, so it stays valid while the Data does, and
+ * dereferencing it returns a row by value. Dereferencing an iterator outside
+ * the rows is undefined, as for any iterator.
+ */
+template <class T, std::size_t D> class FlatArray<T, D>::RowIterator {
+public:
+  // NOLINTBEGIN(readability-identifier-naming)
+  /// The iterator's concept: a random-access iterator
+  using iterator_concept = std::random_access_iterator_tag;
+  /// The iterator's category for algorithms before C++20: an input
+  /// iterator, as dereferencing returns a value
+  using iterator_category = std::input_iterator_tag;
+  /// The type of the rows
+  using value_type = Item;
+  /// The type of the distance between two iterators
+  using difference_type = std::ptrdiff_t;
+  // NOLINTEND(readability-identifier-naming)
+
+  RowIterator() = default;
+
+  /// Return the current row
+  value_type operator*() const { return rows_.row(position()); }
+  /// Return the row `n` rows after the current one
+  value_type operator[](difference_type n) const { return *(*this + n); }
+
+  /// Move to the next row
+  RowIterator &operator++() {
+    ++index_;
+    return *this;
+  }
+  /// Move to the next row
+  RowIterator operator++(int) {
+    RowIterator before = *this;
+    ++index_;
+    return before;
+  }
+  /// Move to the previous row
+  RowIterator &operator--() {
+    --index_;
+    return *this;
+  }
+  /// Move to the previous row
+  RowIterator operator--(int) {
+    RowIterator before = *this;
+    --index_;
+    return before;
+  }
+  /// Move `n` rows forward
+  RowIterator &operator+=(difference_type n) {
+    index_ += n;
+    return *this;
+  }
+  /// Move `n` rows back
+  RowIterator &operator-=(difference_type n) {
+    index_ -= n;
+    return *this;
+  }
+  /// Return the iterator `n` rows after `it`
+  friend RowIterator operator+(RowIterator it, difference_type n) {
+    return it += n;
+  }
+  /// Return the iterator `n` rows after `it`
+  friend RowIterator operator+(difference_type n, RowIterator it) {
+    return it += n;
+  }
+  /// Return the iterator `n` rows before `it`
+  friend RowIterator operator-(RowIterator it, difference_type n) {
+    return it -= n;
+  }
+  /// Return the number of rows from `b` to `a`
+  friend difference_type operator-(const RowIterator &a, const RowIterator &b) {
+    return a.index_ - b.index_;
+  }
+  /// Whether both iterators are at the same row
+  friend bool operator==(const RowIterator &a, const RowIterator &b) {
+    return a.index_ == b.index_;
+  }
+  /// Order the iterators by their rows
+  friend std::strong_ordering operator<=>(const RowIterator &a,
+                                          const RowIterator &b) {
+    return a.index_ <=> b.index_;
+  }
+
+private:
+  friend class FlatArray<T, D>;
+  RowIterator(const FlatArray &rows, difference_type index)
+      : rows_(rows), index_(index) {}
+  [[nodiscard]] std::size_t position() const {
+    return static_cast<std::size_t>(index_);
+  }
+
+  FlatArray rows_;
+  difference_type index_ = 0;
 };
 
 /**
@@ -133,10 +331,7 @@ private:
  */
 template <class T>
 concept NarrowTarget =
-    std::integral<T> && std::same_as<T, std::remove_cv_t<T>> &&
-    !std::same_as<T, bool> && !std::same_as<T, char> &&
-    !std::same_as<T, wchar_t> && !std::same_as<T, char8_t> &&
-    !std::same_as<T, char16_t> && !std::same_as<T, char32_t> &&
+    detail::StandardInteger<T> && std::same_as<T, std::remove_cv_t<T>> &&
     sizeof(T) <= sizeof(std::int64_t);
 
 /// An allocator of elements of type T, which narrow() copies an array into
@@ -493,3 +688,14 @@ private:
 };
 
 } // namespace iris
+
+// A FlatArray is a view: it copies in constant time and owns nothing, and
+// its iterators reference the memory of its Data without it, so they stay
+// valid after a temporary FlatArray is gone.
+/// @cond
+template <class T, std::size_t D>
+inline constexpr bool
+    std::ranges::enable_borrowed_range<iris::FlatArray<T, D>> = true;
+template <class T, std::size_t D>
+inline constexpr bool std::ranges::enable_view<iris::FlatArray<T, D>> = true;
+/// @endcond

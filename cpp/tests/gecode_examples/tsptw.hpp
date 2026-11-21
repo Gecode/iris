@@ -116,14 +116,12 @@ struct ModelArgs {
 /// computes them
 inline ModelArgs model_args(const Problem &p) {
   ModelArgs args{.d = iris::narrow<int>(p.d),
-                 .from = {},
+                 .from = iris::narrow<int>(p.d[0]),
                  .to = {},
                  .ready = iris::narrow<int>(p.ready),
                  .due = iris::narrow<int>(p.due)};
-  for (int i = 0; i < p.n; i++) {
-    args.from << iris::narrow<int>(p.d.at(0, i));
-    args.to << iris::narrow<int>(p.d.at(i, 0));
-  }
+  for (const iris::FlatArray<std::int64_t, 1> row : p.d)
+    args.to << iris::narrow<int>(row[0]);
   return args;
 }
 
