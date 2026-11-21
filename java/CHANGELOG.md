@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- An entry that an `if` defines on every path through it is required in the
+  output entries behind `@IrisSpec` handles and `Spec.reader` records, as in
+  `iris gen`: a branch defines a name when its condition proves `defined(x)`
+  through `!`, `&&`, `||` and parentheses, or when its body defines it on
+  every path. After `if !defined(x) {let x = 0}`, `x` is required, where it
+  used to be possibly absent.
+
 - The `UncheckedIOException` of `Spec.read(Path)`, `Spec.catalog(Path)` and
   `RecordReader.read(Path)` names the file in its message, which the
   underlying `IOException` does not always do, as for a directory.

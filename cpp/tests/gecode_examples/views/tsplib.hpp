@@ -13,8 +13,7 @@ inline constexpr iris::Field<std::string, 0, iris::Presence::Maybe> name{
 inline constexpr iris::Field<std::string, 0, iris::Presence::Maybe> type{
     "type"};
 inline constexpr iris::Field<std::int64_t> n{"n"};
-inline constexpr iris::Field<std::string, 0, iris::Presence::Maybe>
-    edge_weight_type{"edge_weight_type"};
+inline constexpr iris::Field<std::string> edge_weight_type{"edge_weight_type"};
 inline constexpr iris::Field<std::string, 0, iris::Presence::Maybe>
     edge_weight_format{"edge_weight_format"};
 inline constexpr iris::Field<std::string, 0, iris::Presence::Maybe>

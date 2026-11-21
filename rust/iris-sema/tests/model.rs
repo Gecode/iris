@@ -490,3 +490,124 @@ fn output_entries_handle_any_nesting_depth() {
         ValueFacts::known(ValueType::Int, depth)
     );
 }
+
+#[test]
+fn an_entry_with_a_default_is_always_present() {
+    let analysis = analyze(
+        "sections {\"A {a:word}\" optional \"B {b:int}\" optional \"C {c:int}\" optional}
+        if !defined(a) {let a=\"default\"}
+        if defined(b) {} else {let b=0}
+        if !(defined(c)) {if 1 {let c=1} else {c:int}}",
+    );
+    let model = &analysis.model;
+    for name in ["a", "b", "c"] {
+        assert!(!entry(model, name).possibly_absent, "{name}");
+    }
+    assert_eq!(
+        entry(model, "a").facts,
+        ValueFacts::known(ValueType::String, 0)
+    );
+}
+
+#[test]
+fn an_entry_defined_in_every_branch_is_always_present() {
+    let analysis = analyze(
+        "k:int
+        if k {x:int} else {let x=2}
+        if k==1 {let y=1} else if k==2 {let y=2} else {repeat k {y:int}}
+        if k {sections {\"A {z:int}\" \"B\" optional}} else {let z=0}",
+    );
+    let model = &analysis.model;
+    for name in ["x", "y", "z"] {
+        assert!(!entry(model, name).possibly_absent, "{name}");
+    }
+    assert_eq!(
+        entry(model, "y").facts.depths,
+        Possibilities::Known(vec![0, 1])
+    );
+}
+
+#[test]
+fn conditions_combining_defined_prove_what_each_branch_needs() {
+    let analysis = analyze(
+        "k:int
+        sections {\"A {a:int}\" optional \"B {b:int}\" optional \"C {c:int}\" optional}
+        if !defined(a) || k {let a=0}
+        if defined(b) && k {} else {let b=0}
+        if (k==1) && defined(c) {} else if !defined(c) {let c=0}",
+    );
+    let model = &analysis.model;
+    for name in ["a", "b", "c"] {
+        assert!(!entry(model, name).possibly_absent, "{name}");
+    }
+}
+
+#[test]
+fn an_if_in_a_kept_instance_or_a_required_arm_can_give_a_default() {
+    let analysis = analyze(
+        "let x=9 sections {\"A {a:int}\" optional \"B\" {if !defined(a) {let a=0}}}
+        instances {n:int if !defined(x) {let x=n} if !defined(m) {let m=n}}",
+    );
+    let model = &analysis.model;
+    for name in ["a", "x", "m"] {
+        assert!(!entry(model, name).possibly_absent, "{name}");
+    }
+}
+
+#[test]
+fn a_default_that_may_not_run_or_may_not_define_leaves_an_entry_maybe() {
+    let analysis = analyze(
+        "k:int
+        sections {
+          \"A {a:int}\" optional
+          \"B\" optional {if !defined(b) {let b=0}}
+          \"C {c:int}\" optional \"D {d:int}\" optional \"E {e:int}\" optional
+          \"F {f:int}\" optional \"G {g:int}\" optional \"H {h:int}\" optional
+          \"I {i:int}\" optional \"J {j:int}\" optional
+        }
+        if k {if !defined(a) {let a=0}}
+        if !defined(c) {if k {let c=0}}
+        if !defined(d) && k {let d=0}
+        if defined(e) || k {} else {let e=0}
+        if defined(f) {let f=0}
+        if defined(g)==0 {let g=0}
+        if !defined(h) {} else {let h=0}
+        if !defined(i) {sections {\"I {i:int}\" optional}}
+        if !defined(j) {let unrelated=0}
+        if k {let only_then=0} else {}
+        if k {} else if 1 {let only_middle=0}",
+    );
+    let model = &analysis.model;
+    for name in [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g",
+        "h",
+        "i",
+        "j",
+        "unrelated",
+        "only_then",
+        "only_middle",
+    ] {
+        assert!(entry(model, name).possibly_absent, "{name}");
+    }
+}
+
+#[test]
+fn a_default_reaches_only_entries_of_its_name_outside_repeats() {
+    let analysis = analyze(
+        "repeat 2 {k:int sections {\"A {a:int}\" optional} if !defined(a) {let a=0}}
+        sections until \"END\" store ending {\"A\" optional}
+        if !defined(ending) {let ending=\"none\"}
+        repeat 0 as rows {v:int}
+        if !defined(rows) {let other=0}",
+    );
+    let model = &analysis.model;
+    assert!(!entry(model, "a").possibly_absent);
+    assert!(!entry(model, "ending").possibly_absent);
+    assert!(entry(model, "other").possibly_absent);
+}

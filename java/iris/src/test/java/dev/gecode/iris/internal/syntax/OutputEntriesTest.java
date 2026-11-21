@@ -170,4 +170,149 @@ class OutputEntriesTest {
     var entries = entries("repeat 1 {".repeat(depth) + "v:int" + "}".repeat(depth));
     assertEquals(Facts.known(ValueType.INT, depth), entry(entries, "v").facts());
   }
+
+  private static void assertPresence(List<OutputEntry> entries, boolean absent, String... names) {
+    for (String name : names) {
+      assertEquals(absent, entry(entries, name).possiblyAbsent(), name);
+    }
+  }
+
+  @Test
+  void anEntryWithADefaultIsAlwaysPresent() {
+    var entries =
+        entries(
+            """
+            sections {"A {a:word}" optional "B {b:int}" optional "C {c:int}" optional}
+            if !defined(a) {let a="default"}
+            if defined(b) {} else {let b=0}
+            if !(defined(c)) {if 1 {let c=1} else {c:int}}
+            """);
+    assertPresence(entries, false, "a", "b", "c");
+    assertEquals(Facts.known(ValueType.STRING, 0), entry(entries, "a").facts());
+  }
+
+  @Test
+  void anEntryDefinedInEveryBranchIsAlwaysPresent() {
+    var entries =
+        entries(
+            """
+            k:int
+            if k {x:int} else {let x=2}
+            if k==1 {let y=1} else if k==2 {let y=2} else {repeat k {y:int}}
+            if k {sections {"A {z:int}" "B" optional}} else {let z=0}
+            """);
+    assertPresence(entries, false, "x", "y", "z");
+    assertEquals(Set.of(0, 1), entry(entries, "y").facts().depths());
+  }
+
+  @Test
+  void conditionsCombiningDefinedProveWhatEachBranchNeeds() {
+    var entries =
+        entries(
+            """
+            k:int
+            sections {"A {a:int}" optional "B {b:int}" optional "C {c:int}" optional}
+            if !defined(a) || k {let a=0}
+            if defined(b) && k {} else {let b=0}
+            if (k==1) && defined(c) {} else if !defined(c) {let c=0}
+            """);
+    assertPresence(entries, false, "a", "b", "c");
+  }
+
+  @Test
+  void anIfInAKeptInstanceOrARequiredArmCanGiveADefault() {
+    var entries =
+        entries(
+            """
+            let x=9 sections {"A {a:int}" optional "B" {if !defined(a) {let a=0}}}
+            instances {n:int if !defined(x) {let x=n} if !defined(m) {let m=n}}
+            """);
+    assertPresence(entries, false, "a", "x", "m");
+  }
+
+  @Test
+  void aDefaultThatMayNotRunOrMayNotDefineLeavesAnEntryMaybe() {
+    var entries =
+        entries(
+            """
+            k:int
+            sections {
+              "A {a:int}" optional
+              "B" optional {if !defined(b) {let b=0}}
+              "C {c:int}" optional "D {d:int}" optional "E {e:int}" optional
+              "F {f:int}" optional "G {g:int}" optional "H {h:int}" optional
+              "I {i:int}" optional "J {j:int}" optional
+            }
+            if k {if !defined(a) {let a=0}}
+            if !defined(c) {if k {let c=0}}
+            if !defined(d) && k {let d=0}
+            if defined(e) || k {} else {let e=0}
+            if defined(f) {let f=0}
+            if defined(g)==0 {let g=0}
+            if !defined(h) {} else {let h=0}
+            if !defined(i) {sections {"I {i:int}" optional}}
+            if !defined(j) {let unrelated=0}
+            if k {let only_then=0} else {}
+            if k {} else if 1 {let only_middle=0}
+            """);
+    assertPresence(
+        entries,
+        true,
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g",
+        "h",
+        "i",
+        "j",
+        "unrelated",
+        "only_then",
+        "only_middle");
+  }
+
+  @Test
+  void aDefaultReachesOnlyEntriesOfItsNameOutsideRepeats() {
+    var entries =
+        entries(
+            """
+            repeat 2 {k:int sections {"A {a:int}" optional} if !defined(a) {let a=0}}
+            sections until "END" store ending {"A" optional}
+            if !defined(ending) {let ending="none"}
+            repeat 0 as rows {v:int}
+            if !defined(rows) {let other=0}
+            """);
+    assertPresence(entries, false, "a", "ending");
+    assertPresence(entries, true, "other");
+  }
+
+  /** Presence follows conditions along left operands of any length, and chains at their limits. */
+  @Test
+  void defaultsFollowDeepConditionsAndChains() {
+    String optionalX = "n: int\nsections {\"X {x:int}\" optional}\n";
+    // `!defined(x)` holds three entries where `n` holds one (§5.12).
+    var condition = new StringBuilder("(".repeat(252)).append("!defined(x)");
+    for (int depth = 252; depth >= 0; depth--) {
+      condition.append("||n".repeat(253 - depth));
+      if (depth > 0) {
+        condition.append(')');
+      }
+    }
+    assertPresence(entries(optionalX + "if " + condition + " {\n  let x = 0\n}\n"), false, "x");
+    String negations = "!".repeat(254) + "defined(x)";
+    assertPresence(
+        entries(optionalX + "if " + negations + " {\n} else {\n  let x = 0\n}\n"), false, "x");
+    var chain = new StringBuilder();
+    for (int arm = 1; arm < 255; arm++) {
+      chain.append(" else if n == ").append(arm).append(" {\n  let y = ").append(arm).append("\n}");
+    }
+    String first = "n: int\nif n == 0 {\n  let y = 0\n}" + chain;
+    assertPresence(entries(first + " else {\n  y: int\n}\n"), false, "y");
+    assertPresence(entries(first + "\n"), true, "y");
+    String nested =
+        "n: int\n" + "if !defined(y) {\n".repeat(256) + "let y = 0\n" + "}\n".repeat(256);
+    assertPresence(entries(nested), false, "y");
+  }
 }

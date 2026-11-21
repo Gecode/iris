@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The headers that `iris gen --lang cpp` prints give required presence to an
+  entry that an `if` defines on every path through it, such as `x` after
+  `if !defined(x) {let x = 0}`, where they gave `iris::Presence::Maybe`.
+  Reading such an entry no longer needs a check for an empty
+  `std::optional`. The C++ library itself is unchanged.
+
 - Set a parameter from a command-line assignment with
   `iris::Params::set_assignment("NAME=VALUE")`. The name ends at the first
   `=`, so the value may contain `=` and `,`, and may be empty; nothing is

@@ -190,6 +190,31 @@ const HARD_CASES: &[(&str, &str, Option<&str>)] = &[
     ("x:int repeat 0 {x:word}", "1", None),
     ("repeat 0 {if 0 {x:int}}", "", None),
     ("a[1][1]:float let r=a[0] let e=a[0][0]", "1.5", None),
+    (
+        "sections {\"X {x:word}\" optional} if !defined(x) {let x=\"none\"}",
+        "",
+        None,
+    ),
+    (
+        "sections {\"X {x:word}\" optional} if !defined(x) {let x=\"none\"}",
+        "X a\n",
+        None,
+    ),
+    (
+        "k:int sections {\"X {x:int}\" optional} if defined(x) && k {} else {let x=0}",
+        "1",
+        None,
+    ),
+    (
+        "k:int if k {let y=1} else if k==1 {y:int} else {repeat k {y:int}}",
+        "0",
+        None,
+    ),
+    (
+        "let x=9 instances {n:int if !defined(x) {let x=n} if !defined(m) {let m=n}}",
+        "1 2",
+        Some(r#"{"instance":"2"}"#),
+    ),
 ];
 
 #[test]

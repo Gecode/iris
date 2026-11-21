@@ -16,6 +16,7 @@ import dev.gecode.iris.internal.syntax.OutputEntry.Shape;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -34,7 +35,8 @@ import org.jspecify.annotations.Nullable;
  * the facts of every definition of its name, each shifted by the repeats around it. A definition
  * inside a repeat adds the depth of the column that a repeat without iterations leaves. An entry
  * may be absent when every definition is in an {@code if}, in an optional arm, or in the store of
- * {@code sections}, outside all repeats.
+ * {@code sections}, outside all repeats, unless an {@code if} that runs defines the name on every
+ * path through it, as {@code if !defined(x) {let x=0}} does.
  *
  * <p>Reads, captures and stores have the facts of their type. Lets and parameters take theirs from
  * expressions, whose names have the facts that statement order and branch joins leave them, as in
@@ -67,6 +69,12 @@ public final class OutputEntries {
 
   /** How many bodies around that statement, outside all repeats, may not run. */
   private int skippableBodies;
+
+  /**
+   * The names that an {@code if} outside all repeats and skippable bodies defines on every path
+   * through it. No statement removes an entry, so each of them is in the data of every read.
+   */
+  private final Set<String> alwaysDefined = new HashSet<>();
 
   private final Environment environment = new Environment();
 
@@ -203,13 +211,18 @@ public final class OutputEntries {
           definitionsInside.put(arm, List.copyOf(definitions.subList(first, definitions.size())));
         }
       }
-      case Stmt.If s ->
-          inBody(
-              true,
-              () -> {
-                collect(s.body());
-                collect(s.orElse());
-              });
+      case Stmt.If s -> {
+        boolean runs = skippableBodies == 0 && repeats.isEmpty();
+        inBody(
+            true,
+            () -> {
+              collect(s.body());
+              collect(s.orElse());
+            });
+        if (runs) {
+          alwaysDefined.addAll(definedAfter(s));
+        }
+      }
       case Stmt.Instances s -> {
         // The instance that the read keeps runs its whole body.
         int first = definitions.size();
@@ -282,6 +295,154 @@ public final class OutputEntries {
       case NUM -> new Facts(NUMERIC, Set.of(depth));
       case INT, SYMBOL -> INT.shifted(depth);
     };
+  }
+
+  /*
+   * Names defined on every path, outside all repeats
+   */
+
+  /**
+   * Returns the names that {@code body} defines on every path through it that ends. The recursion
+   * follows statements, which the parser nests at most 256 deep, and the operands of conditions
+   * other than left operands.
+   */
+  private Set<String> definedOnEveryPath(List<Stmt> body) {
+    Set<String> names = new HashSet<>();
+    for (Stmt statement : body) {
+      names.addAll(definedOnEveryPath(statement));
+    }
+    return names;
+  }
+
+  private Set<String> definedOnEveryPath(Stmt statement) {
+    LargeStack.stopIfInterrupted();
+    return switch (statement) {
+      case Stmt.Declaration s -> named(s.name());
+      case Stmt.ListRead s -> named(s.name());
+      case Stmt.Let s -> named(s.name());
+      case Stmt.Param s -> named(s.name());
+      case Stmt.Line s -> captured(s.pattern());
+      case Stmt.Find s -> captured(s.pattern());
+      case Stmt.Repeat s -> {
+        // A repeat publishes a column of every name it may define (§7.5).
+        Set<String> names = new HashSet<>();
+        Definition store = definitionOf.get(s);
+        if (store != null && store.reachesOutput()) {
+          names.add(store.name);
+        }
+        for (Definition definition : inside(s)) {
+          if (definition.reachesOutput()) {
+            names.add(definition.name);
+          }
+        }
+        yield names;
+      }
+      case Stmt.Sections s -> {
+        // Sections can end without storing a token.
+        Set<String> names = new HashSet<>();
+        for (Arm arm : s.arms()) {
+          if (!arm.optional()) {
+            names.addAll(captured(arm.pattern()));
+            names.addAll(definedOnEveryPath(arm.body()));
+          }
+        }
+        yield names;
+      }
+      case Stmt.If s -> definedAfter(s);
+      case Stmt.Instances s -> definedOnEveryPath(s.body());
+      case Stmt.Comment _,
+          Stmt.Stop _,
+          Stmt.Tokens _,
+          Stmt.Separators _,
+          Stmt.IgnoreTrailing _,
+          Stmt.Expect _,
+          Stmt.Skip _,
+          Stmt.IndexBase _,
+          Stmt.Each _,
+          Stmt.Check _,
+          Stmt.TypeDefinition _ ->
+          Set.of();
+    };
+  }
+
+  /**
+   * When the condition holds, the names it proves defined and those its body defines are defined;
+   * otherwise those that its negation proves defined and those that the {@code else} defines.
+   */
+  private Set<String> definedAfter(Stmt.If statement) {
+    Set<String> whenTrue = definedOnEveryPath(statement.body());
+    whenTrue.addAll(provenDefined(statement.condition(), true));
+    Set<String> whenFalse = definedOnEveryPath(statement.orElse());
+    whenFalse.addAll(provenDefined(statement.condition(), false));
+    whenTrue.retainAll(whenFalse);
+    return whenTrue;
+  }
+
+  private static Set<String> named(String name) {
+    return name.equals("_") ? Set.of() : Set.of(name);
+  }
+
+  private static Set<String> captured(Pattern pattern) {
+    Set<String> names = new HashSet<>();
+    for (PatternItem item : pattern.items()) {
+      if (item instanceof PatternItem.Capture capture
+          && capture.name() != null
+          && !capture.name().equals("_")) {
+        names.add(capture.name());
+      }
+    }
+    return names;
+  }
+
+  /** What one operand of {@code &&} or {@code ||} proves, and how it combines with the left. */
+  private record Operand(boolean conjunction, Set<String> proven) {}
+
+  /**
+   * Returns the names {@code x} for which {@code defined(x)} holds whenever {@code condition} has
+   * the truth value {@code truth}. Only {@code defined}, {@code !}, {@code &&} and {@code ||}
+   * count; any other expression proves nothing. Left operands nest without limit (§5.12), so a loop
+   * follows them.
+   *
+   * <p>A name that is defined has a value or names records (§8.8). A valid spec defines no entry
+   * with the name of records, and a condition outside comprehensions sees no comprehension binding,
+   * so a defined name with an entry has its value in that entry.
+   */
+  private static Set<String> provenDefined(Expr condition, boolean truth) {
+    // `a && b` true or `a || b` false proves what either operand proves;
+    // `a && b` false or `a || b` true proves only what both prove.
+    List<Operand> operands = new ArrayList<>();
+    Set<String> innermost = new HashSet<>();
+    for (Expr node : condition.leftSpine().reversed()) {
+      LargeStack.stopIfInterrupted();
+      if (node instanceof Expr.Binary e
+          && (e.operator() == Ast.BinaryOperator.AND || e.operator() == Ast.BinaryOperator.OR)) {
+        boolean conjunction = (e.operator() == Ast.BinaryOperator.AND) == truth;
+        operands.add(new Operand(conjunction, provenDefined(e.right(), truth)));
+        continue;
+      }
+      if (node instanceof Expr.Unary e && e.operator() == Ast.UnaryOperator.NOT) {
+        innermost = provenDefined(e.operand(), !truth);
+      } else if (truth
+          && node instanceof Expr.Call e
+          && e.function() == Ast.Function.DEFINED
+          && e.arguments().size() == 1
+          && e.arguments().getFirst() instanceof Expr.Name name
+          && !name.name().equals("_")) {
+        innermost = new HashSet<>(Set.of(name.name()));
+      }
+      break;
+    }
+    Set<String> proven = innermost;
+    for (Operand operand : operands.reversed()) {
+      Set<String> right = new HashSet<>(operand.proven());
+      if (operand.conjunction()) {
+        right.addAll(proven);
+      } else {
+        right.retainAll(proven);
+      }
+      proven = right;
+    }
+    return proven;
   }
 
   /*
@@ -513,17 +674,19 @@ public final class OutputEntries {
       }
     }
     List<OutputEntry> entries = new ArrayList<>(byEntry.size());
-    byEntry.forEach((name, defined) -> entries.add(entry(name, defined)));
+    byEntry.forEach(
+        (name, defined) -> entries.add(entry(name, defined, alwaysDefined.contains(name))));
     return List.copyOf(entries);
   }
 
-  private static OutputEntry entry(String name, List<Definition> defined) {
+  private static OutputEntry entry(String name, List<Definition> defined, boolean alwaysDefined) {
     Facts facts = Facts.UNKNOWN;
     for (int k = 0; k < defined.size(); k++) {
       Facts own = defined.get(k).entryFacts();
       facts = k == 0 ? own : facts.join(own);
     }
-    boolean possiblyAbsent = defined.stream().noneMatch(definition -> definition.required);
+    boolean possiblyAbsent =
+        !alwaysDefined && defined.stream().noneMatch(definition -> definition.required);
     return new OutputEntry(name, facts, shape(facts, defined), possiblyAbsent);
   }
 

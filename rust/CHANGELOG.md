@@ -4,6 +4,15 @@
 
 ### Breaking changes
 
+- An entry that an `if` defines on every path through it is required in
+  gecode-iris-sema's output entries (`possibly_absent` is `false`), and so in
+  the handles of `iris gen` in every language and of `gecode_iris::iris!`.
+  A branch defines a name when its condition proves `defined(x)` through
+  `!`, `&&`, `||` and parentheses, or when its body defines the name on every
+  path; any other condition proves nothing. After
+  `if !defined(x) {let x = 0}`, or `if c {let x = 1} else {let x = 2}`, `x`
+  has a `Required` handle where it had a `Maybe` one. To migrate, read such
+  an entry without unwrapping an `Option`.
 - `gecode_iris::iris!` now expands to a value with a `spec` field, the `Spec`,
   and one field per typed handle: the handles that `iris gen --lang rust`
   prints for the spec, with the same names, types and depths. An entry named

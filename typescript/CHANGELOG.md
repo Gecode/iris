@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The views that `iris gen --lang typescript` prints give a required handle
+  to an entry that an `if` defines on every path through it, such as `x`
+  after `if !defined(x) {let x = 0}`, where the handle used to allow
+  `undefined`.
+
 - In `gecode-iris/build`, a `param` whose default is a bare handle of depth 0,
   outside every repeat, keeps depth 0, so its handle has the type that
   `iris gen --lang typescript` gives. Before, its handle had an open depth.

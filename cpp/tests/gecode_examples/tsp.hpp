@@ -129,8 +129,9 @@ inline long long int nint(double x) {
 
 /**
  * Return the value of entry `name`, which the reader spec defines whenever
- * it is used here, though its handle may be undefined (friction F7 and F9
- * in docs/gecode-7-example-friction.md). Throws std::logic_error if it is
+ * it is used here, though its handle may be undefined: the spec ties the
+ * presence of the weights and coordinates to the edge weight type (friction
+ * F9 in docs/gecode-7-example-friction.md). Throws std::logic_error if it is
  * undefined, which means that the spec and this code disagree.
  */
 template <class T>
@@ -155,12 +156,11 @@ inline Gecode::IntArgs distances(const iris::Data &data,
                                  const std::string &file) {
   // The spec has checked the data.
   const int n = iris::narrow<int>(data.get(tsplib::n));
-  // The spec defines the type on every path, which the handle cannot say.
-  const std::string_view type =
-      guaranteed(data.get(tsplib::edge_weight_type), "edge_weight_type");
+  // The spec gives the type a default, so it is always defined.
+  const std::string_view type = data.get(tsplib::edge_weight_type);
   if (type == "EXPLICIT")
     // The checks require the weights for EXPLICIT, which the handle cannot
-    // say either.
+    // say.
     return iris::narrow<int>(
         guaranteed(data.get(tsplib::weight), "weight").flat());
   if (type != "EUC_2D")

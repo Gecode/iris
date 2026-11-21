@@ -84,7 +84,7 @@ here.
 | sudoku | 9 → 6 | 1 → 0 | 4 → 0 | 0 → 0 | F1, F2, F3, F5, F6, F11, F14 |
 | nonogram | 16 → 15 | rows + 1 → 0 | 2 → 0 | rows → 0 | F1, F6, F14, F15 |
 | sat | 12 → 12 | clauses → 0 | 1 → 0 | 2 per clause → 0 | F1, F6, F12, F15 |
-| tsp | 5 → 8, and a 4-line helper | 4 → 0 | 1 → 0 | 0 → 0 | F1, F6, F7, F8, F9, F10, F14, F15 |
+| tsp | 5 → 7, and a 4-line helper | 4 → 0 | 1 → 0 | 0 → 0 | F1, F6, F7, F8, F9, F10, F14, F15 |
 
 Gecode's casts are `static_cast<int>` of `Data::integer`, which returns
 `long long`, and indexing into `IntSharedArray` or `IntArgs` at a computed
@@ -92,7 +92,7 @@ offset. Gecode's `Data::ints` narrows each element with a check
 (`gecode/instance/data.cpp`, l. 333). The ports narrow with `iris::narrow`
 and index with `FlatArray`'s `operator[]` or walk its rows, and an index
 out of range throws `AccessError`. The tsp port
-reads four entries that the reader spec guarantees but the handles cannot,
+reads three entries that the reader spec guarantees but the handles cannot,
 through a helper that throws `std::logic_error` if the guarantee breaks.
 The copies left in the ports are made for the model's own `int`
 arguments, such as the travel times that TSPTW passes to `element`. Each
@@ -194,14 +194,14 @@ Gecode (`examples/tsp.cpp`, l. 313–316) copies the edge weight type into a
 `std::string`, the weights into `IntArgs` and the coordinates into
 `ArgArray<double>`.
 
-The port ([tsp.hpp](../cpp/tests/gecode_examples/tsp.hpp), l. 154–184)
+The port ([tsp.hpp](../cpp/tests/gecode_examples/tsp.hpp), l. 155–184)
 reads the type as a `string_view`, the weights through a flat view and the
-coordinates as spans. Four of its handles say "may be undefined": the type,
-which the spec always defines (F7), and the weights and coordinates, whose
-presence the spec ties to the type (F9). The repository's clang-tidy
-settings reject a bare `.value()` on each of them
+coordinates as spans. The type's handle is required, since the spec gives
+the type a default (F7). Three of its handles say "may be undefined": the
+weights and coordinates, whose presence the spec ties to the type (F9). The
+repository's clang-tidy settings reject a bare `.value()` on each of them
 (`bugprone-unchecked-optional-access`), so the port unwraps them through
-`guaranteed` (l. 130–141), which checks and throws `std::logic_error`. Gecode's own check that a distance cannot overflow the tour cost
+`guaranteed` (l. 130–142), which checks and throws `std::logic_error`. Gecode's own check that a distance cannot overflow the tour cost
 becomes a host exception without an input location (F10). The reduced copy
 leaves out the `CEIL_2D`, `ATT` and `GEO` distances, whose arithmetic uses
 no more of the data.
@@ -355,13 +355,23 @@ no more of the data.
 
 ### F7: An entry with a default still may be undefined
 
+- **Status:** addressed by task gecode7-020. Presence inference in
+  `gecode-iris-sema` ([output.rs](../rust/iris-sema/src/output.rs)) and
+  Java's `OutputEntries` treats a name that an `if` defines on every path
+  through it as always defined: a branch counts as defining `x` when its
+  condition proves `defined(x)` through `!`, `&&`, `||` and parentheses, or
+  when its body defines `x` on every path. Any other condition proves
+  nothing. [views/tsplib.hpp](../cpp/tests/gecode_examples/views/tsplib.hpp)
+  l. 16 now gives `edge_weight_type` required presence, and
+  [tsp.hpp](../cpp/tests/gecode_examples/tsp.hpp) l. 160 reads it as
+  `data.get(tsplib::edge_weight_type)`.
 - **Seen in:** [tsp.hpp](../cpp/tests/gecode_examples/tsp.hpp)
-  l. 159–160,
+  l. 159–160 before gecode7-020,
   `guaranteed(data.get(tsplib::edge_weight_type), "edge_weight_type")`. The
   spec ends its sections
   with `if !defined(edge_weight_type) { let edge_weight_type = "EXPLICIT" }`,
   so the entry is defined on every path, but
-  [views/tsplib.hpp](../cpp/tests/gecode_examples/views/tsplib.hpp) gives it
+  [views/tsplib.hpp](../cpp/tests/gecode_examples/views/tsplib.hpp) gave it
   `Presence::Maybe`.
 - **Kind:** longer and less safe: a check that cannot fail, which a reader
   must confirm by reading the spec, and which clang-tidy requires because
@@ -570,7 +580,7 @@ the friction it removes.
    `site/`; the guide marks the feature as newer than `cpp-v0.1.0` if the
    site's convention requires it. Complexity: routine. AFK: yes.
 7. **T7: Infer that an entry with a default is always defined** (F7).
-   Outcome: views and Java's `OutputEntries` give required presence to an
+   Done in task gecode7-020. Outcome: views and Java's `OutputEntries` give required presence to an
    entry defined on every path, including after
    `if !defined(x) { let x = ... }`, so tsplib's `edge_weight_type` handle
    is required. Done when: tests in `gecode-iris-sema` and in Java's
