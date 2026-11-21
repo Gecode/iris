@@ -105,6 +105,27 @@ public:
   IRIS_API void set(std::string_view name, std::string_view value);
 
   /**
+   * Set a parameter from `assignment`, a command-line assignment
+   * `NAME=VALUE` such as `k=3`
+   *
+   * The name ends at the first `=`, and the rest is the value, which may
+   * contain `=` and `,` and may be empty: `opts=a=1,b=2` sets `opts` to
+   * `a=1,b=2`. Nothing is trimmed. One call takes one assignment: a comma
+   * does not separate assignments. A name that is already set keeps its
+   * place and takes the new value, as with set(). This is the rule of the
+   * `iris` CLI's `--param`.
+   *
+   * Throws std::invalid_argument for an assignment without `=` or with an
+   * empty name, and leaves the values unchanged. The assignment is text
+   * from a user, not a mistake in the host program, so the error is not an
+   * AccessError; nor is it an Error, which has a code of the Iris Language
+   * Specification. Its message quotes the assignment, ready to report as a
+   * usage error, as std::stoi throws std::invalid_argument for text that is
+   * not a number.
+   */
+  IRIS_API void set_assignment(std::string_view assignment);
+
+  /**
    * Set the parameter of `handle` to `value`, formatted as the conversion
    * in Specification §9.2 expects
    *

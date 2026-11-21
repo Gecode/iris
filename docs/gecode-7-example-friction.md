@@ -304,6 +304,16 @@ no more of the data.
 
 ### F4: Command-line parameters are parsed by hand
 
+- **Status:** addressed by task gecode7-017.
+  `Params::set_assignment("NAME=VALUE")` splits at the first `=`, as the
+  `iris` CLI's `--param` does, so the value may contain `=` and `,` and may
+  be empty, and throws `std::invalid_argument` for an assignment without
+  `=` or with an empty name, leaving the parameters unchanged. The error is
+  not an `AccessError`, since the text comes from the program's user.
+  [from_gecode.cpp](../cpp/examples/from_gecode.cpp) calls it (l. 53) and
+  reports the error as a usage error (l. 56), and its fourth command line
+  passes `-param horizon` (l. 95). The rest of this entry describes the
+  port before the change.
 - **Seen in:** the driver's `-param NAME=VALUE`, which
   [from_gecode.cpp](../cpp/examples/from_gecode.cpp) splits on `=` itself.
   Without an `=`, `find` returns `npos`, and `substr(npos + 1)` sets the
@@ -312,7 +322,7 @@ no more of the data.
   assignment for the script.
 - **Proposed change:** `Params` takes one `NAME=VALUE` assignment, with a
   defined failure for a missing `=` or an empty name.
-- **Language change:** no. Follow-up T4.
+- **Language change:** no. Follow-up T4, done.
 
 ### F5: Catalog entries are untyped
 

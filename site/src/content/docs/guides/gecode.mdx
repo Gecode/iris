@@ -75,7 +75,7 @@ Include `iris/iris.hpp`, which declares the namespace `iris`.
 | `throw Error(message)` | `throw iris::Error(code, message)`, which takes an `iris::ErrorCode`; see below |
 | `InstanceOptions opt("Name", spec)` | Embed the spec as a raw string and parse it with `iris::Spec::parse`. |
 | `-spec FILE` | `iris::Spec::load(FILE)` in place of the embedded spec |
-| `-param NAME=VALUE` | `params.set(NAME, VALUE)` |
+| `-param NAME=VALUE` | `params.set_assignment("NAME=VALUE")`, or `params.set(NAME, VALUE)` |
 | `opt.data()` | `spec.read(path, params)` |
 
 A path is a list of indices counted from 0, one per array level, as in
@@ -126,14 +126,18 @@ embedded reader spec and accepts `-spec FILE` and `-param NAME=VALUE`. The
 program below does the same with the iris library. Gecode selects an
 instance with `-param instance=K`, where `K` is a number or a name; the port
 selects one by name with `-instance-name NAME`, which
-`params.select_instance_named` turns into the parameter. Its `run` function
-takes a command line, and `main` gives it three, the last of which names an
-instance the file does not have. Where the script would call
-`d.ints("duration")` to get the durations of all jobs in one array, the port
-collects the rows with `append_ints`, which works for an array of any depth.
-The program reads files from the format library, so run it from the root of
-an Iris checkout; a test in `cpp/` compiles it, runs it and compares its
-output with the output shown here.
+`params.select_instance_named` turns into the parameter.
+`params.set_assignment` sets the parameter that `-param NAME=VALUE` names,
+and throws `std::invalid_argument` for an assignment without `=` or with an
+empty name, which the port reports as a usage error. Its `run` function
+takes a command line, and `main` gives it four: the third names an instance
+the file does not have, and the fourth passes `-param` an assignment
+without `=`. Where the script would call `d.ints("duration")` to get the
+durations of all jobs in one array, the port collects the rows with
+`append_ints`, which works for an array of any depth. The program reads
+files from the format library, so run it from the root of an Iris checkout;
+a test in `cpp/` compiles it, runs it and compares its output with the
+output shown here.
 
 <CheckedExample id="cpp-from_gecode" title="from_gecode.cpp" />
 

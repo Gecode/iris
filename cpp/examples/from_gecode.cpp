@@ -7,6 +7,7 @@
 #include <optional>
 #include <print>
 #include <span>
+#include <stdexcept>
 #include <string_view>
 #include <vector>
 
@@ -42,16 +43,20 @@ void append_ints(iris::ValueRef value, std::vector<std::int64_t> &out) {
 int run(std::span<const std::string_view> args) {
   std::optional<std::filesystem::path> spec_file;
   iris::Params params;
-  for (std::size_t i = 0; i + 1 < args.size(); i += 2) {
-    if (args[i] == "-spec") {
-      spec_file = args[i + 1];
-    } else if (args[i] == "-instance-name") {
-      params.select_instance_named(args[i + 1]);
-    } else if (args[i] == "-param") {
-      const std::string_view assignment = args[i + 1];
-      const std::size_t equals = assignment.find('=');
-      params.set(assignment.substr(0, equals), assignment.substr(equals + 1));
+  try {
+    for (std::size_t i = 0; i + 1 < args.size(); i += 2) {
+      if (args[i] == "-spec") {
+        spec_file = args[i + 1];
+      } else if (args[i] == "-instance-name") {
+        params.select_instance_named(args[i + 1]);
+      } else if (args[i] == "-param") {
+        params.set_assignment(args[i + 1]);
+      }
     }
+  } catch (const std::invalid_argument &error) {
+    // An assignment without '=' or with an empty name
+    std::println("usage error: {}", error.what());
+    return 2;
   }
   try {
     const iris::Spec spec = spec_file ? iris::Spec::load(*spec_file)
@@ -80,13 +85,14 @@ int run(std::span<const std::string_view> args) {
 }
 
 int main() {
-  // A script would pass its command line; these are three examples of one.
+  // A script would pass its command line; these are four examples of one.
   const std::vector<std::vector<std::string_view>> command_lines{
       {"formats/jobshop/cases/jsplib/input.txt"},
       {"-spec", "formats/jobshop/jobshop.iris", "-instance-name", "handmade-or",
        "formats/jobshop/cases/or-library/input.txt"},
       {"-spec", "formats/jobshop/jobshop.iris", "-instance-name", "missing",
        "formats/jobshop/cases/or-library/input.txt"},
+      {"-param", "horizon", "formats/jobshop/cases/jsplib/input.txt"},
   };
   for (const auto &args : command_lines) {
     std::println("status {}", run(args));

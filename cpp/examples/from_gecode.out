@@ -33,3 +33,5 @@ formats/jobshop/cases/or-library/input.txt:10:1: there is no instance 'missing' 
        | ^
   spec: formats/jobshop/jobshop.iris:4
 status 1
+usage error: parameter assignment 'horizon' has no '='; expected NAME=VALUE
+status 2

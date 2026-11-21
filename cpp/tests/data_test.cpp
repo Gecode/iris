@@ -22,6 +22,7 @@
 #include <ranges>
 #include <source_location>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -572,6 +573,71 @@ void passes_params() {
   check(data.integer("a") == 3, "inferred integer");
   check(data.number("b") == 2.0, "float default");
   check(data.text("c") == "x", "inferred string");
+}
+
+/// Return the message of the std::invalid_argument that `f` throws, or
+/// nothing if it throws none
+template <class F> std::optional<std::string> invalid_argument_message(F f) {
+  try {
+    f();
+  } catch (const std::invalid_argument &error) {
+    return error.what();
+  }
+  return std::nullopt;
+}
+
+void sets_assignments() {
+  iris::Params params{{"a", "1"}};
+  params.set_assignment("b=2");
+  check((params.size() == 2) && (params.name(1) == "b") &&
+            (params.get("b") == "2"),
+        "an assignment sets a name");
+  params.set_assignment("a=3");
+  check((params.size() == 2) && (params.name(0) == "a") &&
+            (params.get("a") == "3"),
+        "an assignment replaces the earlier value in its place");
+
+  // The name ends at the first '=', and the rest is the value
+  params.set_assignment("c=x=1,y=2");
+  check(params.get("c") == "x=1,y=2", "a value with '=' and ','");
+  params.set_assignment("d=");
+  check(params.get("d") == "", "an empty value");
+  params.set_assignment(" e = 4 ");
+  check(params.get(" e ") == " 4 ", "whitespace is kept");
+
+  // A missing '=' and an empty name are rejected, leaving the values
+  // unchanged
+  const auto rejects = [&](std::string_view assignment,
+                           std::string_view message) {
+    const iris::Params before = params;
+    const std::optional<std::string> error =
+        invalid_argument_message([&] { params.set_assignment(assignment); });
+    bool unchanged = params.size() == before.size();
+    for (std::size_t i = 0; unchanged && (i < params.size()); i++)
+      unchanged = (params.name(i) == before.name(i)) &&
+                  (params.get(params.name(i)) == before.get(params.name(i)));
+    return (error == message) && unchanged;
+  };
+  check(
+      rejects("f", "parameter assignment 'f' has no '='; expected NAME=VALUE"),
+      "a missing '='");
+  check(rejects("", "parameter assignment '' has no '='; expected NAME=VALUE"),
+        "an empty assignment");
+  check(rejects("=3", "parameter assignment '=3' has an empty name; expected "
+                      "NAME=VALUE"),
+        "an empty name");
+  check(rejects("=", "parameter assignment '=' has an empty name; expected "
+                     "NAME=VALUE"),
+        "an empty name and value");
+
+  const iris::Spec spec = iris::Spec::parse(R"(param a param c="" param d="")");
+  iris::Params assigned;
+  for (const std::string_view assignment : {"a=3", "c=x=1,y=2", "d="})
+    assigned.set_assignment(assignment);
+  const iris::Data data = spec.read_text("", "<input>", assigned);
+  check((data.integer("a") == 3) && (data.text("c") == "x=1,y=2") &&
+            data.text("d").empty(),
+        "assigned values read");
 }
 
 void selects_instances() {
@@ -1148,6 +1214,7 @@ int main() {
     indexes_empty_flat_arrays();
     rejects_bad_flat_indices();
     passes_params();
+    sets_assignments();
     selects_instances();
     returns_errors();
     shows_diagnostics();

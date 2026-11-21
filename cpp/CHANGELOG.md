@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Set a parameter from a command-line assignment with
+  `iris::Params::set_assignment("NAME=VALUE")`. The name ends at the first
+  `=`, so the value may contain `=` and `,`, and may be empty; nothing is
+  trimmed, and a name already set takes the new value in its place. An
+  assignment without `=` or with an empty name throws
+  `std::invalid_argument` and leaves the parameters unchanged.
+
 - Select an instance through typed `iris::Params` methods:
   `select_instance(number)` by its number, counted from 1, and
   `select_instance_named(name)` by its name. Both set the parameter

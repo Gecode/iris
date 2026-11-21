@@ -52,6 +52,7 @@
 #include <optional>
 #include <source_location>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -574,6 +575,21 @@ void Params::set(std::string_view name, std::string_view value) {
   // string with an equal allocator does not throw.
   values.names.push_back(std::move(owned_name));
   values.values.push_back(std::move(owned_value));
+}
+
+void Params::set_assignment(std::string_view assignment) {
+  // The rule of the iris CLI's --param: split at the first '='
+  const std::size_t equals = assignment.find('=');
+  const auto reject = [&](std::string_view problem) {
+    throw std::invalid_argument("parameter assignment '" +
+                                std::string(assignment) + "' " +
+                                std::string(problem) + "; expected NAME=VALUE");
+  };
+  if (equals == std::string_view::npos)
+    reject("has no '='");
+  if (equals == 0)
+    reject("has an empty name");
+  set(assignment.substr(0, equals), assignment.substr(equals + 1));
 }
 
 void Params::set_float(std::string_view name, double value) {

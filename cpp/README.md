@@ -70,6 +70,16 @@ selector that converts to an integer as a number, so
 host call. An integer too large for 64 bits, such as
 `99999999999999999999`, is a name.
 
+`params.set_assignment("NAME=VALUE")` sets a parameter from a command-line
+assignment, by the rule of the `iris` CLI's `--param`: the name ends at the
+first `=`, and the rest is the value, which may contain `=` and `,` and may
+be empty. Nothing is trimmed, and a name already set takes the new value in
+its place, as with `set`. An assignment without `=` or with an empty name
+throws `std::invalid_argument`, whose message quotes the assignment. It is
+not an `iris::AccessError`, since the text comes from the program's user
+rather than from a mistake in the program, so a host reports it as a usage
+error.
+
 `<iris/build.hpp>` is the spec builder. `iris::build::SpecBuilder` writes a
 reader spec from C++ statements in nested lambdas, which return handles.
 Expressions use the operators, `pattern("{} {}", a, b)` checks its
@@ -217,7 +227,8 @@ The resource must outlive the spec, the parameters and the data, and be
 thread-safe if threads read with one spec at the same time. Each operation
 holds its resource for the thread that runs it, so concurrent reads with
 different specs do not mix their resources. The exceptions are deliberate:
-`iris::Error`, `iris::AccessError` and `std::system_error`, and their
+`iris::Error`, `iris::AccessError`, `std::system_error` and
+`std::invalid_argument`, and their
 strings, use the global heap, as they leave the library, and reading a file
 opens it with the C library, whose `FILE` may come from `malloc`. The copy
 that `iris::narrow` makes of an array uses the allocator the caller gives it
