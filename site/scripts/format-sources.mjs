@@ -14,6 +14,9 @@ const showcase = [
   { id: 'sudoku', homeCase: 'four-by-four', description: 'Blank cells become zero. Solving the puzzle belongs to the host.' },
   { id: 'tsptw', homeCase: 'three-nodes', description: 'Travel times form a matrix; checks require ordered time windows.' },
 ];
+// Formats whose reader spec was written for this repository rather than copied
+// from Gecode. Every other format must link its pinned Gecode source.
+const repositoryWritten = new Set(['psplib']);
 
 export async function discoverFormatSources() {
   const processor = await createSatteriMarkdownProcessor({ syntaxHighlight: false });
@@ -29,11 +32,17 @@ export async function discoverFormatSources() {
     if (!title || !paragraph) throw new Error(`${path}: require a title and description paragraph`);
     const source = descendants(document).flatMap(node => (node.attrs ?? []).filter(attr => attr.name === 'href'))
       .map(attr => attr.value).find(href => /^https:\/\/github.com\/Gecode\/gecode\/blob\/[a-f0-9]{40}\//.test(href));
-    if (!source) throw new Error(`${path}: missing pinned Gecode source link`);
-    const commit = source.split('/')[6];
+    if (repositoryWritten.has(id) === Boolean(source)) {
+      throw new Error(repositoryWritten.has(id)
+        ? `${path}: a format written for this repository links a Gecode source`
+        : `${path}: missing pinned Gecode source link`);
+    }
+    // A reader spec copied from Gecode links its pinned source; one written for
+    // this repository has none, and its page says so.
+    const provenance = source ? { url: source, commit: source.split('/')[6] } : null;
     const editorial = showcase.find(format => format.id === id);
-    formats.push({ id, slug: id, title: nodeText(title), description: nodeText(paragraph).split(/(?<=\.)\s/)[0], ...editorial,
-      provenance: { url: source, commit }, readme: { path, text }, document });
+    formats.push({ id, slug: id, title: nodeText(title), description: nodeText(paragraph).replace(/\s+/g, ' ').split(/(?<=\.)\s/)[0], ...editorial,
+      provenance, readme: { path, text }, document });
   }
   formats.sort((a, b) => {
     const rank = id => { const index = showcase.findIndex(format => format.id === id); return index < 0 ? showcase.length : index; };

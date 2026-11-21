@@ -49,6 +49,7 @@ class FormatBuildersTest {
           entries
               .filter(Files::isDirectory)
               .map(directory -> String.valueOf(directory.getFileName()))
+              .filter(format -> !FormatBuilderDriver.PENDING.contains(format))
               .collect(Collectors.toSet());
     }
     assertEquals(Set.copyOf(FormatBuilderDriver.FORMATS), formats);

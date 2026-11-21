@@ -1,8 +1,8 @@
 # Format library index
 
 The Iris repository's `formats/` directory holds ready-made Iris 0.1 reader
-specs for six benchmark formats, copied from Gecode 6.5.0's examples, each
-with a README and test cases (`formats/<name>/<name>.iris` and
+specs for seven benchmark formats, six of them copied from Gecode 6.5.0's
+examples and PSPLIB written for the repository, each with a README and test cases (`formats/<name>/<name>.iris` and
 `formats/<name>/cases/*/input.txt`). Before writing a spec, look here for a
 format with a similar shape and adapt its spec. The specs below are shown
 as `iris fmt` formats them, each with a sample input and the data read.
@@ -15,8 +15,9 @@ as `iris fmt` formats them, each with a sample input and the data read.
 | [Job shop](#job-shop) | Free text, a counts line, nested records; several instances | `instances`, `sections skip other` with a `last` arm to skip prose, nested repeats, `distinct` per record |
 | [Sudoku](#sudoku) | `# size=N box=WxH` header, character grid; several puzzles | header pattern, `alphabet` with `blank`, `instances` |
 | [Nonogram](#nonogram) | Keyword lines, comma-separated clue rows | `separators ","`, `list ... until eol`, ragged rows, row checks |
+| [PSPLIB](#psplib) | Labelled header lines, fixed-order parts closed by asterisk lines, rows of counted width | `line` patterns with padding and `...`, `index`, a counted array per record, checks on one record through `as` |
 
-The data from a spec in this library is what the corresponding Gecode
+The data from a spec copied from Gecode is what the corresponding Gecode
 example reads, so a spec that replaces one must define the same names.
 
 ## DIMACS CNF
@@ -324,4 +325,135 @@ width = 5
 height = 5
 row = [[1, 1], [1, 1], [1], [1, 1], [1, 1]]
 col = [[1, 1], [1, 1], [1], [1, 1], [1, 1]]
+```
+
+## PSPLIB
+
+The single-mode RCPSP files of PSPLIB (`.sm`). The parts come in a fixed
+order, so the spec is a sequence of `line` statements; pattern blanks absorb
+the padding before each colon, and `"*..."` matches the asterisk lines.
+Each precedence row counts its successors, so a counted array in the repeat
+gives a ragged `successor`. `index 1` checks the job numbers. A check on
+one record, such as the supersink, goes through the record list:
+`jobs[n_jobs - 1].n_successors`. A total over a field in a check needs a
+comprehension, `sum(d in duration: d)`, because `sum(duration)` would lift
+to one record.
+
+```iris
+format psplib
+
+line "*..."
+line "file with basedata : {basedata:word}"
+line "initial value random generator : {seed:int}"
+line "*..."
+line "projects : {:1..1}"
+line "jobs (incl. supersource/sink ) : {n_jobs:3..}"
+line "horizon : {horizon:0..}"
+line "RESOURCES"
+line "- renewable : {n_renewable:0..} R"
+line "- nonrenewable : {n_nonrenewable:0..} N"
+line "- doubly constrained : {n_doubly:0..} D"
+line "*..."
+line "PROJECT INFORMATION:"
+line "pronr. #jobs rel.date duedate tardcost MPM-Time"
+line "{:1..1} {n_project_jobs:int} {release_date:0..} {due_date:0..} {tardiness_cost:0..} {mpm_time:0..}"
+check n_project_jobs == n_jobs - 2
+  "#jobs must be the number of jobs without the supersource and the supersink"
+
+line "*..."
+line "PRECEDENCE RELATIONS:"
+line "jobnr. #modes #successors successors"
+repeat n_jobs as jobs {
+  each job
+  index 1
+  _: 1..1
+  n_successors: 0..n_jobs - 1
+  successor[n_successors]: 2..n_jobs
+}
+check distinct(job.successor) "a job lists a successor twice"
+check jobs[n_jobs - 1].n_successors == 0 "the supersink must have no successors"
+
+line "*..."
+line "REQUESTS/DURATIONS:"
+line "jobnr. mode duration ..."
+line "-..."
+let n_resources = n_renewable + n_nonrenewable + n_doubly
+repeat n_jobs as requests {
+  index 1
+  _: 1..1
+  duration: 0..
+  request[n_resources]: 0..
+}
+check requests[0].duration == 0 && requests[n_jobs - 1].duration == 0
+  "the supersource and the supersink must have duration 0"
+check sum(d in duration: d) <= gecode.int_max "the total duration is too large"
+
+line "*..."
+line "RESOURCEAVAILABILITIES:"
+line "..."
+capacity[n_resources]: 0..
+line "*..."
+```
+
+```input
+************************************************************************
+file with basedata            : handmade1.bas
+initial value random generator: 4711
+************************************************************************
+projects                      :  1
+jobs (incl. supersource/sink ):  6
+horizon                       :  10
+RESOURCES
+  - renewable                 :  2   R
+  - nonrenewable              :  0   N
+  - doubly constrained        :  0   D
+************************************************************************
+PROJECT INFORMATION:
+pronr.  #jobs rel.date duedate tardcost  MPM-Time
+    1      4      0        7        3        7
+************************************************************************
+PRECEDENCE RELATIONS:
+jobnr.    #modes  #successors   successors
+   1        1          2           2   3
+   2        1          1           4
+   3        1          2           4   5
+   4        1          1           6
+   5        1          1           6
+   6        1          0        
+************************************************************************
+REQUESTS/DURATIONS:
+jobnr. mode duration  R 1  R 2
+------------------------------------------------------------------------
+  1      1     0       0    0
+  2      1     3       2    1
+  3      1     2       1    3
+  4      1     4       3    0
+  5      1     1       2    2
+  6      1     0       0    0
+************************************************************************
+RESOURCEAVAILABILITIES:
+  R 1  R 2
+    4    4
+************************************************************************
+```
+
+```data
+basedata = "handmade1.bas"
+seed = 4711
+n_jobs = 6
+horizon = 10
+n_renewable = 2
+n_nonrenewable = 0
+n_doubly = 0
+n_project_jobs = 4
+release_date = 0
+due_date = 7
+tardiness_cost = 3
+mpm_time = 7
+n_successors = [2, 1, 2, 1, 1, 0]
+successor = [[2, 3], [4], [4, 5], [6], [6], []]
+n_resources = 2
+duration = [0, 3, 2, 4, 1, 0]
+request = [[0, 0], [2, 1], [1, 3], [3, 0], [2, 2], [0, 0]]
+capacity = [4, 4]
 ```

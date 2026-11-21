@@ -1,7 +1,7 @@
 # Format library
 
-Ready-made Iris 0.1 reader specs for six benchmark formats from Gecode's
-examples. This is the format library in [PLAN.md §8.9](../PLAN.md#89-format-library-formats),
+Ready-made Iris 0.1 reader specs for seven benchmark formats: six from
+Gecode's examples and PSPLIB, written for this repository. This is the format library in [PLAN.md §8.9](../PLAN.md#89-format-library-formats),
 part of milestone M2; its layout follows [§5](../PLAN.md#5-repository-layout).
 
 | Format | Samples |
@@ -12,14 +12,25 @@ part of milestone M2; its layout follows [§5](../PLAN.md#5-repository-layout).
 | [Job shop](jobshop/) | Three jobs and machines in OR-Library and JSPLIB layouts; a repeated machine. |
 | [Sudoku](sudoku/) | A 4×4 grid with 2×2 boxes; incompatible box dimensions. |
 | [Nonogram](nonogram/) | A 5×5 X; a clue wider than the board. |
+| [PSPLIB](psplib/) | Four and three jobs; an unknown successor, a short successor list, a wrong job count. |
 
-Each `<format>/<format>.iris` contains `instance_spec` from the corresponding
-Gecode example at commit `599f977b7855dba2a1a5f67db1892722372067d3`, formatted
-with `iris fmt` according to the [formatting guide](../docs/formatting.md).
-Formatting changes only whitespace and line breaks. All six were extracted
-from C++ raw string literals without escape decoding; extraction was checked
-against bytes emitted by compiling the original literal. The
+Each `<format>/<format>.iris` from Gecode contains `instance_spec` from the
+corresponding Gecode example at commit
+`599f977b7855dba2a1a5f67db1892722372067d3`, formatted with `iris fmt`
+according to the [formatting guide](../docs/formatting.md). Formatting
+changes only whitespace and line breaks. All six were extracted from C++ raw
+string literals without escape decoding; extraction was checked against
+bytes emitted by compiling the original literal. The
 [Gecode notices](GECODE-LICENSE.md) accompany these specs.
+
+A format added for the [1.0 design](../docs/1.0-ideas.md), such as PSPLIB,
+has a reader spec written for this repository in Iris 0.1 as it is, formatted
+with `iris fmt`, and a README that cites the public format description and
+records what 0.1 makes awkward. Each awkward construction is an entry in
+[Iris 1.0 ideas](../docs/1.0-ideas.md), and each mistake a tool could have
+flagged an entry in [lint candidates](../docs/lint-candidates.md). Until its
+host-language builders exist, the format-builder tests of each
+implementation list it as pending.
 
 ## Samples and cases
 
@@ -40,7 +51,8 @@ were copied. Each format README cites its format documentation and describes
 the subset read by the pinned spec.
 
 Expected results come from running the pinned `gecode-instance` tool on
-every sample. Successful dzn output was compared byte for byte with the
+every sample. For a format written for this repository, they come from the
+Rust implementation and were checked the same way against the reference. Successful dzn output was compared byte for byte with the
 adapter's dzn output before capturing canonical JSON through the adapter.
 Invalid samples' reference diagnostics were checked against the adapter's
 canonical errors, including locations and record paths. These cases need

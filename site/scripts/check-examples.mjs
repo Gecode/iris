@@ -144,8 +144,13 @@ function checkLibraryContent(path, document) {
   ok(readme, `${path}: missing README`);
   strictEqual(serialize(readme).trim(), format.readme.html, `${path}: stale README`);
   const provenance = nodes.find(node => attrs(node)['data-format-provenance'] === format.id);
-  ok(provenance && text(provenance).includes(format.provenance.commit), `${path}: missing Gecode commit`);
-  ok(descendants(provenance).some(node => attrs(node).href === format.provenance.url), `${path}: Gecode source link`);
+  if (format.provenance) {
+    ok(provenance && text(provenance).includes(format.provenance.commit), `${path}: missing Gecode commit`);
+    ok(descendants(provenance).some(node => attrs(node).href === format.provenance.url), `${path}: Gecode source link`);
+  } else {
+    ok(provenance && text(provenance).includes('Written for this repository'), `${path}: missing provenance`);
+    ok(descendants(provenance).some(node => attrs(node).href === '/examples/LICENSE'), `${path}: license link`);
+  }
   deepStrictEqual(nodes.filter(node => 'data-format-case' in attrs(node)).map(node => attrs(node)['data-format-case']), format.cases.map(example => `${format.id}/${example.id}`), `${path}: missing or extra cases`);
 }
 

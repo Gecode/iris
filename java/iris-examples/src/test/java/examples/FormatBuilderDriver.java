@@ -20,6 +20,12 @@ final class FormatBuilderDriver {
   static final List<String> FORMATS =
       List.of("dimacs-cnf", "jobshop", "nonogram", "sudoku", "tsplib", "tsptw");
 
+  /**
+   * The format directories whose builders are not written yet. Their cases still run through the
+   * conformance driver.
+   */
+  static final List<String> PENDING = List.of("psplib");
+
   private FormatBuilderDriver() {}
 
   public static void main(String[] args) {

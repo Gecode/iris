@@ -1,0 +1,1 @@
+{"code":"E-CHECK-FAILED","message":"check failed: #jobs must be the number of jobs without the supersource and the supersink","input_location":{"origin":"formats/psplib/cases/wrong-job-count/input.txt","line":15,"column":47},"spec_location":{"origin":"formats/psplib/cases/wrong-job-count/spec.iris","line":18,"column":null},"context":null,"record_path":[]}

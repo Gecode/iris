@@ -115,7 +115,7 @@ fn cpp_views_compile_and_read_the_same_data_as_untyped_access() {
         headers.push(project.write_view(&name, &spec));
         reads.extend(format_reads(&repo, &name, &spec));
     }
-    assert_eq!(headers.len(), 6, "the format library has six formats");
+    assert_eq!(headers.len(), 7, "the format library has seven formats");
     assert!(reads.len() >= 6, "too few cases: {}", reads.len());
     for (name, spec, input) in SPECS {
         headers.push(project.write_view(name, spec.as_bytes()));

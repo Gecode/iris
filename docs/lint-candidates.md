@@ -16,6 +16,40 @@ well.
 
 ## Candidates
 
-None yet. The first candidate, `size` of a list column used as a per-row
-emptiness test, was removed when
-[ADR 0016](adr/0016-size-lifts-like-count.md) made `size` lift like `count`.
+The first candidate, `size` of a list column used as a per-row emptiness
+test, was removed when [ADR 0016](adr/0016-size-lifts-like-count.md) made
+`size` lift like `count`.
+
+### An aggregate of a scalar field in a check
+
+**Mistake.** The first draft of the
+[psplib reader spec](../formats/psplib/psplib.iris) bounded the total
+duration with `check sum(duration) <= gecode.int_max`, where `duration` is
+a scalar field of a finished repeat. In a check the field lifts to one
+record at a time
+([§8.12](../spec/0.1/08-expressions-and-checks.md#812-record-names-and-field-access)),
+so `sum` adds up one value and the check tests each duration alone. The
+spec is valid and passes every case; it accepts a total above the bound. The
+fix is `sum(d in duration: d)`, since a direct name after `in` is the whole
+column. The mistake was found by reading the Specification, before any input
+showed it.
+
+**Detection.** In a check, flag `sum`, `min`, `max` or `distinct` whose
+argument is a name that lifts and has depth 0 in each record: the aggregate
+then sees one leaf. A name of depth 1 or more in each record, such as a
+list column, is a per-record aggregate and is not flagged.
+
+**False warnings.** None on the format library: the jobshop, nonogram,
+psplib and sudoku checks aggregate a per-record array (`job.machine`,
+`j.duration`, `row`, `col`, `job.successor`), a comprehension, or an array
+outside any repeat (`cells`).
+
+The same draft also wrote `check n_successors[n_jobs - 1] == 0`. The field
+lifts there too, so the index applies to a scalar and the read fails with
+`E-INDEX-SCALAR`. That mistake is not a candidate, because it is already an
+error, but the error comes only when the check runs, and its message does
+not say that the name stands for one record. A parse-time error for a bare
+field outside its record, as
+[explicit check quantifiers](1.0-ideas.md#make-check-quantifiers-explicit-and-rules-reusable)
+proposes, would catch both. The spec now writes
+`jobs[n_jobs - 1].n_successors`.

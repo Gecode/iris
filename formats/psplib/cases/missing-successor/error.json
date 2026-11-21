@@ -1,0 +1,1 @@
+{"code":"E-INDEX-MISMATCH","message":"expected index 4, found 1","input_location":{"origin":"formats/psplib/cases/missing-successor/input.txt","line":22,"column":13},"spec_location":{"origin":"formats/psplib/cases/missing-successor/spec.iris","line":26,"column":null},"context":"repeat [4 of 6]","record_path":null}

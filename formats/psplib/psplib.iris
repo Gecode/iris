@@ -1,0 +1,53 @@
+format psplib
+
+line "*..."
+line "file with basedata : {basedata:word}"
+line "initial value random generator : {seed:int}"
+line "*..."
+line "projects : {:1..1}"
+line "jobs (incl. supersource/sink ) : {n_jobs:3..}"
+line "horizon : {horizon:0..}"
+line "RESOURCES"
+line "- renewable : {n_renewable:0..} R"
+line "- nonrenewable : {n_nonrenewable:0..} N"
+line "- doubly constrained : {n_doubly:0..} D"
+line "*..."
+line "PROJECT INFORMATION:"
+line "pronr. #jobs rel.date duedate tardcost MPM-Time"
+line "{:1..1} {n_project_jobs:int} {release_date:0..} {due_date:0..} {tardiness_cost:0..} {mpm_time:0..}"
+check n_project_jobs == n_jobs - 2
+  "#jobs must be the number of jobs without the supersource and the supersink"
+
+line "*..."
+line "PRECEDENCE RELATIONS:"
+line "jobnr. #modes #successors successors"
+repeat n_jobs as jobs {
+  each job
+  index 1
+  _: 1..1
+  n_successors: 0..n_jobs - 1
+  successor[n_successors]: 2..n_jobs
+}
+check distinct(job.successor) "a job lists a successor twice"
+check jobs[n_jobs - 1].n_successors == 0 "the supersink must have no successors"
+
+line "*..."
+line "REQUESTS/DURATIONS:"
+line "jobnr. mode duration ..."
+line "-..."
+let n_resources = n_renewable + n_nonrenewable + n_doubly
+repeat n_jobs as requests {
+  index 1
+  _: 1..1
+  duration: 0..
+  request[n_resources]: 0..
+}
+check requests[0].duration == 0 && requests[n_jobs - 1].duration == 0
+  "the supersource and the supersink must have duration 0"
+check sum(d in duration: d) <= gecode.int_max "the total duration is too large"
+
+line "*..."
+line "RESOURCEAVAILABILITIES:"
+line "..."
+capacity[n_resources]: 0..
+line "*..."

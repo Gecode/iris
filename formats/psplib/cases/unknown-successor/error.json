@@ -1,0 +1,1 @@
+{"code":"E-EXPECTED-VALUE","message":"expected an int in 2..6, found '7'","input_location":{"origin":"formats/psplib/cases/unknown-successor/input.txt","line":21,"column":40},"spec_location":{"origin":"formats/psplib/cases/unknown-successor/spec.iris","line":29,"column":null},"context":"repeat [3 of 6] > successor","record_path":null}

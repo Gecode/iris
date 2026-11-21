@@ -155,8 +155,10 @@ CI installs Rust and caches Cargo artifacts before running these same commands.
 
 Adding a format or case under `formats/` needs no site change. The library
 convention is `<directory>/<directory>.iris`, a README with a title, description
-paragraph and pinned Gecode source link, and cases following the conformance
-contract. `scripts/format-sources.mjs` derives titles, descriptions and Gecode
+paragraph and, for a reader spec copied from Gecode, a pinned Gecode source
+link, and cases following the conformance contract. A format page without that
+link says the reader spec was written for this repository.
+`scripts/format-sources.mjs` derives titles, descriptions and Gecode
 commits from READMEs, renders their Markdown, and rewrites repository links to
 site pages/downloads or GitHub. The first successful case becomes a new format’s
 home example; the existing six retain their curated choices and URLs, including

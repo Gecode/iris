@@ -18,7 +18,9 @@ if (!firstCase) throw new Error(`${format.id}: a format needs at least one case`
     <div data-format-readme={format.id} set:html={format.readme.html} />
     <section class="mt-10 min-w-0" aria-labelledby="reader-spec">
       <h2 id="reader-spec" class="scroll-mt-20">Reader spec</h2>
-      <p class="text-sm text-iris-muted" data-format-provenance={format.id}>From Gecode commit <a class="wrap-anywhere" href={format.provenance.url}><code>{format.provenance.commit}</code></a>. <a href="/examples/GECODE-LICENSE.md">Source notices</a>.</p>
+      {format.provenance
+        ? <p class="text-sm text-iris-muted" data-format-provenance={format.id}>From Gecode commit <a class="wrap-anywhere" href={format.provenance.url}><code>{format.provenance.commit}</code></a>. <a href="/examples/GECODE-LICENSE.md">Source notices</a>.</p>
+        : <p class="text-sm text-iris-muted" data-format-provenance={format.id}>Written for this repository. <a href="/examples/LICENSE">MIT license</a>.</p>}
       <div class="border border-iris-border bg-iris-surface">
         <ExamplePane source={format.spec.text} href={`/examples/${format.spec.path}`} label={`${format.id}.iris`} exampleKey={`${format.id}/${firstCase.id}`} representation="spec" highlighted compact />
       </div>

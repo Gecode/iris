@@ -194,6 +194,7 @@ def claims() -> list[Claim]:
     sizes = tuple(len(batch) for batch in batches)
     kinds, linked = coverage_rows()
     pinned = [case for case in conformance if case.path.parent.name == "pinned"]
+    formats = sum(path.is_dir() for path in FORMATS.iterdir())
     number = r"([0-9][0-9,]*)"
     word = r"(\w+)"
     # Claims may wrap, so a space in a pattern matches any run of whitespace.
@@ -270,9 +271,9 @@ def claims() -> list[Claim]:
         ),
         Claim(
             "docs/adr/0020-conformance-cases-and-error-codes-across-versions.md",
-            rf"suite has {number} cases in `conformance/cases/0\.1`, and six "
+            rf"suite has {number} cases in `conformance/cases/0\.1`, and {word} "
             rf"formats in `formats/` have {number} more",
-            (len(conformance), len(every_case) - len(conformance)),
+            (len(conformance), formats, len(every_case) - len(conformance)),
         ),
         Claim(
             "docs/adr/0020-conformance-cases-and-error-codes-across-versions.md",

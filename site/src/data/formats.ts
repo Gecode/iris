@@ -21,7 +21,8 @@ export interface Format {
   description: string;
   spec: { path: string; text: string };
   readme: { path: string; text: string; html: string };
-  provenance: { url: string; commit: string };
+  /** The pinned Gecode source of a copied reader spec, or null for one written for this repository. */
+  provenance: { url: string; commit: string } | null;
   homeCase: string | null;
   cases: readonly FormatCase[];
 }

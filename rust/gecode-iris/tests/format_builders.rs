@@ -46,6 +46,10 @@ fn built_specs() -> Vec<(&'static str, Spec)> {
     ]
 }
 
+/// Format directories whose builders are not written yet. Their cases still run
+/// through every implementation's conformance driver.
+const PENDING: &[&str] = &["psplib"];
+
 fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -109,6 +113,7 @@ fn format_directories(formats: &Path) -> Vec<String> {
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.is_dir())
         .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        .filter(|name| !PENDING.contains(&name.as_str()))
         .collect();
     names.sort();
     names

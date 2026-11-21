@@ -6,9 +6,9 @@
     "0.1",
     "formats"
   ],
-  "case_digest": "fnv1a64:7e2d549ea9af92b8",
+  "case_digest": "fnv1a64:7b1a6d3b226edccd",
   "total": {
-    "passed": 924,
+    "passed": 929,
     "failed": 0,
     "exempted": 9,
     "skipped": 0
@@ -21,7 +21,7 @@
       "skipped": 0
     },
     "read": {
-      "passed": 725,
+      "passed": 730,
       "failed": 0,
       "exempted": 6,
       "skipped": 0
@@ -120,6 +120,12 @@
     },
     "formats/nonogram": {
       "passed": 2,
+      "failed": 0,
+      "exempted": 0,
+      "skipped": 0
+    },
+    "formats/psplib": {
+      "passed": 5,
       "failed": 0,
       "exempted": 0,
       "skipped": 0

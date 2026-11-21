@@ -506,6 +506,7 @@ mod handle_field_tests {
             "dimacs-cnf",
             "jobshop",
             "nonogram",
+            "psplib",
             "sudoku",
             "tsplib",
             "tsptw",
