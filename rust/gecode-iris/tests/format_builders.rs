@@ -16,8 +16,17 @@ use std::{
 
 // Each example is a program; its `main` is unused here.
 #[allow(dead_code)]
+#[path = "../examples/binpack.rs"]
+mod binpack;
+#[allow(dead_code)]
+#[path = "../examples/cvrplib.rs"]
+mod cvrplib;
+#[allow(dead_code)]
 #[path = "../examples/dimacs_cnf.rs"]
 mod dimacs_cnf;
+#[allow(dead_code)]
+#[path = "../examples/dimacs_col.rs"]
+mod dimacs_col;
 #[allow(dead_code)]
 #[path = "../examples/jobshop.rs"]
 mod jobshop;
@@ -25,38 +34,45 @@ mod jobshop;
 #[path = "../examples/nonogram.rs"]
 mod nonogram;
 #[allow(dead_code)]
+#[path = "../examples/psplib.rs"]
+mod psplib;
+#[allow(dead_code)]
+#[path = "../examples/qaplib.rs"]
+mod qaplib;
+#[allow(dead_code)]
 #[path = "../examples/sudoku.rs"]
 mod sudoku;
+#[allow(dead_code)]
+#[path = "../examples/taillard.rs"]
+mod taillard;
 #[allow(dead_code)]
 #[path = "../examples/tsplib.rs"]
 mod tsplib;
 #[allow(dead_code)]
 #[path = "../examples/tsptw.rs"]
 mod tsptw;
+#[allow(dead_code)]
+#[path = "../examples/wcnf.rs"]
+mod wcnf;
 
 /// Each format directory with the spec its builder builds.
 fn built_specs() -> Vec<(&'static str, Spec)> {
     vec![
+        ("binpack", binpack::binpack().unwrap().spec),
+        ("cvrplib", cvrplib::cvrplib().unwrap().spec),
         ("dimacs-cnf", dimacs_cnf::dimacs_cnf().unwrap().spec),
+        ("dimacs-col", dimacs_col::dimacs_col().unwrap().spec),
         ("jobshop", jobshop::jobshop().unwrap().spec),
         ("nonogram", nonogram::nonogram().unwrap().spec),
+        ("psplib", psplib::psplib().unwrap().spec),
+        ("qaplib", qaplib::qaplib().unwrap().spec),
         ("sudoku", sudoku::sudoku().unwrap().spec),
+        ("taillard", taillard::taillard().unwrap().spec),
         ("tsplib", tsplib::tsplib().unwrap().spec),
         ("tsptw", tsptw::tsptw().unwrap().spec),
+        ("wcnf", wcnf::wcnf().unwrap().spec),
     ]
 }
-
-/// Format directories whose builders are not written yet. Their cases still run
-/// through every implementation's conformance driver.
-const PENDING: &[&str] = &[
-    "binpack",
-    "cvrplib",
-    "dimacs-col",
-    "psplib",
-    "qaplib",
-    "taillard",
-    "wcnf",
-];
 
 fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -121,7 +137,6 @@ fn format_directories(formats: &Path) -> Vec<String> {
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.is_dir())
         .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
-        .filter(|name| !PENDING.contains(&name.as_str()))
         .collect();
     names.sort();
     names

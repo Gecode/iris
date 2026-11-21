@@ -34,9 +34,12 @@ has a reader spec written for this repository in Iris 0.1 as it is, formatted
 with `iris fmt`, and a README that cites the public format description and
 records what 0.1 makes awkward. Each awkward construction is an entry in
 [Iris 1.0 ideas](../docs/1.0-ideas.md), and each mistake a tool could have
-flagged an entry in [lint candidates](../docs/lint-candidates.md). Until its
-host-language builders exist, the format-builder tests of each
-implementation list it as pending.
+flagged an entry in [lint candidates](../docs/lint-candidates.md).
+
+Every format, from Gecode or added here, has a hand-written
+[spec builder](../docs/builders.md) in each host language, and each
+implementation's format-builder test reads every case of the format
+through it.
 
 ## Samples and cases
 
