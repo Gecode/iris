@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Read a catalog through typed handles in `<iris/handle.hpp>`:
+  `data.get(iris::catalog::instances)` returns the number of instances as
+  `std::int64_t`, and `iris::catalog::name` and `iris::catalog::failed`
+  return a `std::optional<iris::Array<std::string, 1>>`, empty when the
+  catalog leaves the entry out, as Specification §9.6 allows.
+
 - The headers that `iris gen --lang cpp` prints give required presence to an
   entry that an `if` defines on every path through it, such as `x` after
   `if !defined(x) {let x = 0}`, where they gave `iris::Presence::Maybe`.

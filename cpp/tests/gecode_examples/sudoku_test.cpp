@@ -71,8 +71,9 @@ void check_puzzles() {
   // which is the message of the check without its "check failed: ".
   check(gecode_examples::count_puzzles(spec, text, origin) == 2, "count");
   const iris::Data catalog = spec.catalog_text(text, origin);
-  check(catalog.size("failed") == 2 && catalog.text("failed", {0}).empty() &&
-            catalog.text("failed", {1}) == "boxes must tile the grid",
+  const auto failed = catalog.get(iris::catalog::failed);
+  check(failed && failed->size() == 2 && (*failed)[0].empty() &&
+            (*failed)[1] == "boxes must tile the grid",
         "failures");
 }
 

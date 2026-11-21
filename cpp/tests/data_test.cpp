@@ -27,6 +27,7 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -993,6 +994,64 @@ void catalogs_instances() {
   check(thrown, "missing catalog file");
 }
 
+static_assert(std::same_as<decltype(iris::catalog::instances),
+                           const iris::Field<std::int64_t>>);
+static_assert(
+    std::same_as<decltype(iris::catalog::name),
+                 const iris::Field<std::string, 1, iris::Presence::Maybe>>);
+static_assert(
+    std::same_as<decltype(iris::catalog::failed),
+                 const iris::Field<std::string, 1, iris::Presence::Maybe>>);
+static_assert(std::same_as<decltype(std::declval<const iris::Data &>().get(
+                               iris::catalog::instances)),
+                           std::int64_t>);
+static_assert(std::same_as<decltype(std::declval<const iris::Data &>().get(
+                               iris::catalog::failed)),
+                           std::optional<iris::Array<std::string, 1>>>);
+
+/// Return the strings of `array`
+std::vector<std::string_view>
+strings(const iris::Array<std::string, 1> &array) {
+  return {array.begin(), array.end()};
+}
+
+/// Catalog conformance case `name` of Iris 0.1
+iris::Data catalog_case(std::string_view name) {
+  const std::filesystem::path dir =
+      std::filesystem::path(IRIS_REPOSITORY) / "conformance/cases/0.1" / name;
+  const iris::Spec spec = iris::Spec::load(dir / "spec.iris");
+  const std::filesystem::path input = std::filesystem::exists(dir / "input.bin")
+                                          ? dir / "input.bin"
+                                          : dir / "input.txt";
+  return spec.catalog(input);
+}
+
+void reads_catalogs_through_handles() {
+  using namespace iris::catalog;
+  const iris::Data smoke = catalog_case("smoke/catalog");
+  check(smoke.get(instances) == 5, "smoke instances");
+  const auto smoke_names = smoke.get(name);
+  check(smoke_names &&
+            strings(*smoke_names) ==
+                std::vector<std::string_view>{"a", "c", "d", "e", "f"},
+        "smoke names");
+  const auto smoke_failed = smoke.get(failed);
+  check(smoke_failed &&
+            strings(*smoke_failed) ==
+                std::vector<std::string_view>{
+                    "positive", "a second line matching \"NAME {name}\"",
+                    "no line matching \"X {x:int}\"",
+                    "check on line 8 of the spec", ""},
+        "smoke failures");
+
+  const iris::Data named = catalog_case("params-instances/instances-7");
+  check(named.get(instances) == 2, "instances-7 instances");
+  const auto names = named.get(name);
+  check(names && strings(*names) == std::vector<std::string_view>{"a", "b"},
+        "instances-7 names");
+  check(!named.get(failed), "instances-7 has no failures");
+}
+
 /// Check that `f` throws std::system_error whose message names `path`
 template <class F>
 void names_path(F f, const std::filesystem::path &path, std::string_view what,
@@ -1219,6 +1278,7 @@ int main() {
     returns_errors();
     shows_diagnostics();
     catalogs_instances();
+    reads_catalogs_through_handles();
     names_unreadable_files();
     renders_dzn();
     renders_floats_exactly();

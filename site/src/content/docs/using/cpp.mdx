@@ -77,6 +77,15 @@ such as `"2"`, would select by number, so `select_instance_named` throws
 
 </Unreleased>
 
+<Unreleased component="cpp">
+
+The handles in `iris::catalog` read a catalog: `catalog.get(iris::catalog::instances)`
+returns the number of instances, and `iris::catalog::name` and
+`iris::catalog::failed` return a `std::optional` of the names and of the
+rejection summaries, since a catalog defines them only for some inputs.
+
+</Unreleased>
+
 ## Access data
 
 `data.size()` counts the entries, and `data.name(i)` and `data.value(i)` return

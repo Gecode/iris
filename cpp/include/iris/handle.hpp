@@ -395,4 +395,23 @@ private:
 /// be undefined: Data::get returns a std::optional<ValueRef>
 using DynField = Field<Dynamic, dynamic_depth, Presence::Maybe>;
 
+/**
+ * Handles to the entries of the data that Spec::catalog returns
+ *
+ * The Specification fixes these entries (§9.6): `instances` always, and
+ * `name` and `failed` only for some inputs, so those two are Maybe.
+ */
+namespace catalog {
+
+/// The number of instances in the input
+inline constexpr Field<std::int64_t> instances{"instances"};
+/// The name of each instance, in input order, if every instance has a
+/// nonempty name
+inline constexpr Field<std::string, 1, Presence::Maybe> name{"name"};
+/// For each instance in input order, the summary of its rejection, or ""
+/// for a valid instance; defined only if some instance was rejected
+inline constexpr Field<std::string, 1, Presence::Maybe> failed{"failed"};
+
+} // namespace catalog
+
 } // namespace iris

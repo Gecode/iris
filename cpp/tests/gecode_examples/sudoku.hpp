@@ -115,7 +115,7 @@ inline iris::Data read_puzzle(const iris::Spec &spec, std::string_view text,
 /// Return the number of puzzles in the sudoku file `text` from `origin`
 inline std::int64_t count_puzzles(const iris::Spec &spec, std::string_view text,
                                   std::string_view origin) {
-  return spec.catalog_text(text, origin).integer("instances");
+  return spec.catalog_text(text, origin).get(iris::catalog::instances);
 }
 
 } // namespace gecode_examples

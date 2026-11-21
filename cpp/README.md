@@ -50,7 +50,12 @@ values without misuse. Rows are `std::span`s, and strings
 `std::string_view`s, that stay valid while a copy of the `Data` exists.
 
 `Spec::catalog` reads every instance of a file and returns the catalog of
-Specification §9.6: the entries `instances`, `name` and `failed`.
+Specification §9.6: the entries `instances`, `name` and `failed`. The
+handles `iris::catalog::instances`, `iris::catalog::name` and
+`iris::catalog::failed` in `handle.hpp` read them with `data.get`: the count
+as `std::int64_t`, and the names and rejection summaries as a
+`std::optional<iris::Array<std::string, 1>>`, empty when the catalog leaves
+the entry out.
 `Data::dzn()` returns the entries as MiniZinc data, in the bytes of
 appendix B. Reading and cataloging enforce the work budgets of chapter 10.
 

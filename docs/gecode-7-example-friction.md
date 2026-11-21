@@ -159,7 +159,8 @@ The port's `SudokuInstance` keeps a flat view of the cells and reads field
 `params.select_instance(k)` (l. 108–113); it used to set the parameter
 `instance` to the decimal text of the number, the same string that would
 select an instance named `2` (F3). `count_puzzles` reads the catalog entry
-`instances` by its name, untyped (l. 116–119, F5).
+`instances` through the handle `iris::catalog::instances` (l. 115–119); it
+used to read it by its name, untyped (F5).
 
 ### nonogram
 
@@ -326,6 +327,20 @@ no more of the data.
 
 ### F5: Catalog entries are untyped
 
+- **Status:** addressed by task gecode7-018. `<iris/handle.hpp>` declares
+  `constexpr` handles to the catalog's entries in the namespace
+  `iris::catalog` ([handle.hpp](../cpp/include/iris/handle.hpp),
+  l. 398–415): `instances` as `Field<std::int64_t>`, and `name` and
+  `failed` as `Field<std::string, 1, Presence::Maybe>`, since §9.6 leaves
+  them out for some inputs. The sudoku port counts puzzles through
+  `iris::catalog::instances`
+  ([sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp), l. 118), and its
+  test reads the failures through `iris::catalog::failed`
+  ([sudoku_test.cpp](../cpp/tests/gecode_examples/sudoku_test.cpp),
+  l. 74). The `data-api` test pins the handle types and reads the smoke
+  `catalog` and `params-instances/instances-7` cases through them
+  ([data_test.cpp](../cpp/tests/data_test.cpp), l. 997–1053). The rest of
+  this entry describes the port before the change.
 - **Seen in:** [sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp) l. 118,
   `catalog_text(...).integer("instances")`, and the test's reads of
   `failed`.
@@ -333,7 +348,7 @@ no more of the data.
   (§9.6), but a host spells their names and types by hand.
 - **Proposed change:** typed handles for `instances`, `name` and `failed` in
   `<iris/handle.hpp>`.
-- **Language change:** no. Follow-up T5.
+- **Language change:** no. Follow-up T5, done.
 
 ### F6: An embedded spec and its handles can drift apart
 

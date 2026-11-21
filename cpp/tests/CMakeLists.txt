@@ -10,6 +10,8 @@ find_package(Threads REQUIRED)
 add_executable(iris-data-test data_test.cpp ../driver/json.cpp)
 target_include_directories(iris-data-test PRIVATE "${PROJECT_SOURCE_DIR}/driver")
 target_link_libraries(iris-data-test PRIVATE iris::iris Threads::Threads)
+target_compile_definitions(iris-data-test PRIVATE
+  "IRIS_REPOSITORY=\"${PROJECT_SOURCE_DIR}/..\"")
 set_target_properties(iris-data-test PROPERTIES CXX_EXTENSIONS OFF)
 iris_set_warnings(iris-data-test)
 add_test(NAME data-api COMMAND iris-data-test)
