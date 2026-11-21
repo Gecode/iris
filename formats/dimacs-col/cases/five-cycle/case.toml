@@ -1,0 +1,3 @@
+title = "A five-cycle with a chord, each edge once and a comment among the edges"
+source = "hand-written:design-010"
+tags = ["formats", "dimacs-col"]

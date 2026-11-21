@@ -505,6 +505,7 @@ mod handle_field_tests {
         for name in [
             "cvrplib",
             "dimacs-cnf",
+            "dimacs-col",
             "jobshop",
             "nonogram",
             "psplib",

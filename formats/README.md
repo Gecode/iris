@@ -1,12 +1,13 @@
 # Format library
 
-Ready-made Iris 0.1 reader specs for eleven benchmark formats: six from
-Gecode's examples, and PSPLIB, CVRPLIB, WCNF, Taillard and QAPLIB, written for this repository. This is the format library in [PLAN.md §8.9](../PLAN.md#89-format-library-formats),
+Ready-made Iris 0.1 reader specs for twelve benchmark formats: six from
+Gecode's examples, and PSPLIB, CVRPLIB, WCNF, Taillard, QAPLIB and DIMACS graph coloring, written for this repository. This is the format library in [PLAN.md §8.9](../PLAN.md#89-format-library-formats),
 part of milestone M2; its layout follows [§5](../PLAN.md#5-repository-layout).
 
 | Format | Samples |
 |---|---|
 | [DIMACS CNF](dimacs-cnf/) | Three variables; an out-of-range literal. |
+| [DIMACS graph coloring](dimacs-col/) | A five-cycle with a chord, a triangle and a pendant node with edges both ways and node weights; a node out of range, too few edges, a repeated node line. |
 | [TSPLIB](tsplib/) | Five-city EXPLICIT and EUC_2D files; missing weights. |
 | [TSPTW](tsptw/) | Three nodes; a reversed time window. |
 | [Job shop](jobshop/) | Three jobs and machines in OR-Library and JSPLIB layouts; a repeated machine. |
@@ -27,7 +28,7 @@ string literals without escape decoding; extraction was checked against
 bytes emitted by compiling the original literal. The
 [Gecode notices](GECODE-LICENSE.md) accompany these specs.
 
-A format added for the [1.0 design](../docs/1.0-ideas.md), such as PSPLIB, CVRPLIB, WCNF, Taillard or QAPLIB,
+A format added for the [1.0 design](../docs/1.0-ideas.md), such as PSPLIB, CVRPLIB, WCNF, Taillard, QAPLIB or DIMACS graph coloring,
 has a reader spec written for this repository in Iris 0.1 as it is, formatted
 with `iris fmt`, and a README that cites the public format description and
 records what 0.1 makes awkward. Each awkward construction is an entry in

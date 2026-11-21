@@ -42,7 +42,9 @@ list column, is a per-record aggregate and is not flagged.
 **False warnings.** None on the format library: the jobshop, nonogram,
 psplib and sudoku checks aggregate a per-record array (`job.machine`,
 `j.duration`, `row`, `col`, `job.successor`), a comprehension, or an array
-outside any repeat (`cells`).
+outside any repeat (`cells`). The dimacs-col reader spec tests
+`distinct(node)` in an `if` condition, where the column is whole, to avoid
+this mistake, so it gives no warning either.
 
 The same draft also wrote `check n_successors[n_jobs - 1] == 0`. The field
 lifts there too, so the index applies to a scalar and the read fails with

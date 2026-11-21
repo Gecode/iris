@@ -1,0 +1,3 @@
+title = "Two node lines for one node"
+source = "hand-written:design-010"
+tags = ["formats", "dimacs-col"]

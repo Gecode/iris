@@ -24,7 +24,8 @@ final class FormatBuilderDriver {
    * The format directories whose builders are not written yet. Their cases still run through the
    * conformance driver.
    */
-  static final List<String> PENDING = List.of("cvrplib", "psplib", "qaplib", "taillard", "wcnf");
+  static final List<String> PENDING =
+      List.of("cvrplib", "dimacs-col", "psplib", "qaplib", "taillard", "wcnf");
 
   private FormatBuilderDriver() {}
 

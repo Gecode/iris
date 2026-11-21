@@ -1,8 +1,8 @@
 # Format library index
 
 The Iris repository's `formats/` directory holds ready-made Iris 0.1 reader
-specs for eleven benchmark formats, six of them copied from Gecode 6.5.0's
-examples and PSPLIB, CVRPLIB, WCNF, Taillard and QAPLIB written for the repository, each with a README and test cases (`formats/<name>/<name>.iris` and
+specs for twelve benchmark formats, six of them copied from Gecode 6.5.0's
+examples and PSPLIB, CVRPLIB, WCNF, Taillard, QAPLIB and DIMACS graph coloring written for the repository, each with a README and test cases (`formats/<name>/<name>.iris` and
 `formats/<name>/cases/*/input.txt`). Before writing a spec, look here for a
 format with a similar shape and adapt its spec. The specs below are shown
 as `iris fmt` formats them, each with a sample input and the data read.
@@ -20,6 +20,7 @@ as `iris fmt` formats them, each with a sample input and the data read.
 | [WCNF](#wcnf) | Weighted clauses ended by `0`, in two variants: a `p wcnf` header and a weight per clause, or `h` or a weight per clause and no header | `param` to choose a variant, `repeat until eof`, `let` per record, a `sum` comprehension that multiplies by a comparison |
 | [Taillard](#taillard) | Several flow shop or job shop instances per file, each a label line, a numbers line, and labelled matrices | `instances` with a `sections` choice of `optional last` arms, `line` for label lines, `offset -1` for machines numbered from 1, `let name` for the catalog |
 | [QAPLIB](#qaplib) | A size, then two square matrices of numbers separated by any white space, rows wrapped and blank lines between parts | Plain declarations `a[n][n]: int`, which read tokens across lines and blank lines |
+| [DIMACS graph coloring](#dimacs-graph-coloring) | Comment lines anywhere, a `p edge` line, one `e u v` line per edge, optional `n node weight` lines after the edges | `comment`, a word capture checked against its spellings, a counted repeat of `line` patterns, `repeat until eof` of lines, `distinct` of a whole column in an `if` |
 
 The data from a spec copied from Gecode is what the corresponding Gecode
 example reads, so a spec that replaces one must define the same names.
@@ -741,4 +742,66 @@ b[n][n]: int
 n = 5
 a = [[0, 2, 4, 6, 8], [2, 0, 2, 4, 6], [4, 2, 0, 2, 4], [6, 4, 2, 0, 2], [8, 6, 4, 2, 0]]
 b = [[0, 5, 1, 0, 3], [5, 0, 2, 7, 0], [1, 2, 0, 4, 6], [0, 7, 4, 0, 1], [3, 0, 6, 1, 0]]
+```
+
+## DIMACS graph coloring
+
+Graph coloring instances in the format of the Second DIMACS Challenge, as
+in the COLOR benchmarks: comment lines anywhere, a problem line
+`p edge nodes edges` (COLOR04 writes `p edges`), one `e u v` line per edge,
+and, in multicoloring files, `n node weight` lines after the edges. The
+counted repeat of `line` patterns rejects a missing or extra edge line
+where the count goes wrong. Some files list every edge in both directions
+and count both; the spec keeps edges as read. In a check `node` would lift
+to one record, so `distinct(node)` is tested in an `if`, where the name is
+the whole column. A node without an `n` line has weight 1; the host fills
+that in.
+
+```iris
+format dimacs-col
+
+comment "c" # comment lines may come anywhere, also among the edges
+line "p {format} {nodes:0..} {edges:0..}"
+check format == "edge" || format == "edges" "the problem line must be p edge or p edges"
+# One line per edge; files that list each edge in both directions count
+# both lines, and self-loops and repeated edges are kept as read.
+repeat edges {
+  line "e {u:1..nodes} {v:1..nodes}"
+}
+# Multicoloring files end with node lines: node needs weight colors, and a
+# node without a line needs one.
+repeat until eof {
+  line "n {node:1..nodes} {weight:1..}"
+}
+# A check would lift node to one record, where distinct always holds, so the
+# whole column is tested outside the check.
+if !distinct(node) {
+  check 0 "a node has two n lines"
+}
+```
+
+```input
+p edges 4 8
+c Each edge is listed in both directions, and the count includes both.
+e 1 2
+e 2 1
+e 1 3
+e 3 1
+e 2 3
+e 3 2
+e 3 4
+e 4 3
+n 1 2
+n 2 3
+n 4 2
+```
+
+```data
+format = "edges"
+nodes = 4
+edges = 8
+u = [1, 2, 1, 3, 2, 3, 3, 4]
+v = [2, 1, 3, 1, 3, 2, 4, 3]
+node = [1, 2, 4]
+weight = [2, 3, 2]
 ```

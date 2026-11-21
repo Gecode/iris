@@ -1,0 +1,3 @@
+title = "A triangle and a pendant node, each edge listed both ways, with node lines for multicoloring"
+source = "hand-written:design-010"
+tags = ["formats", "dimacs-col"]

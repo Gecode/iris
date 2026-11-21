@@ -48,7 +48,14 @@ fn built_specs() -> Vec<(&'static str, Spec)> {
 
 /// Format directories whose builders are not written yet. Their cases still run
 /// through every implementation's conformance driver.
-const PENDING: &[&str] = &["cvrplib", "psplib", "qaplib", "taillard", "wcnf"];
+const PENDING: &[&str] = &[
+    "cvrplib",
+    "dimacs-col",
+    "psplib",
+    "qaplib",
+    "taillard",
+    "wcnf",
+];
 
 fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

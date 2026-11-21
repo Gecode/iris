@@ -16,7 +16,7 @@ const showcase = [
 ];
 // Formats whose reader spec was written for this repository rather than copied
 // from Gecode. Every other format must link its pinned Gecode source.
-const repositoryWritten = new Set(['cvrplib', 'psplib', 'qaplib', 'taillard', 'wcnf']);
+const repositoryWritten = new Set(['cvrplib', 'dimacs-col', 'psplib', 'qaplib', 'taillard', 'wcnf']);
 
 export async function discoverFormatSources() {
   const processor = await createSatteriMarkdownProcessor({ syntaxHighlight: false });

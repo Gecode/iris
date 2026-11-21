@@ -1,0 +1,1 @@
+{"code":"E-EXPECTED-VALUE","message":"expected an int in 1..4, found '5'","input_location":{"origin":"formats/dimacs-col/cases/node-out-of-range/input.txt","line":5,"column":5},"spec_location":{"origin":"formats/dimacs-col/cases/node-out-of-range/spec.iris","line":9,"column":null},"context":"repeat [3 of 3]","record_path":null}

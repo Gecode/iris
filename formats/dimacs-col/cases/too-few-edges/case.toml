@@ -1,0 +1,3 @@
+title = "A problem line that counts more edges than the file has"
+source = "hand-written:design-010"
+tags = ["formats", "dimacs-col"]

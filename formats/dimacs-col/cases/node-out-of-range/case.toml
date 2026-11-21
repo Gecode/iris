@@ -1,0 +1,3 @@
+title = "An edge that names a node above the node count"
+source = "hand-written:design-010"
+tags = ["formats", "dimacs-col"]

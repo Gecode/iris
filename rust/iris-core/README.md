@@ -203,7 +203,7 @@ params/instances/catalog probes at seed 73008 plus 640 dzn probes at seed 73010
 (3,072 total), with the pinned Gecode adapter; see the [CLI
 README](../iris-cli/README.md#conformance-driver).
 
-The full conformance test runs all 961 cases (158 parse, 755 read, 29 catalog,
+The full conformance test runs all 966 cases (158 parse, 760 read, 29 catalog,
 19 dzn) without exemptions. Budget tests cover exact limits, atomic charges,
 arithmetic overflow, fresh operations, and hard errors after deferred
 rejections. `budgets_scale_linearly` bounds work for 4× problem sizes by 6×

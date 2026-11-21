@@ -1,0 +1,5 @@
+c Four nodes, but the third edge names node 5.
+p edge 4 3
+e 1 2
+e 2 3
+e 3 5

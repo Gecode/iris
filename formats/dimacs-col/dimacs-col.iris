@@ -1,0 +1,20 @@
+format dimacs-col
+
+comment "c" # comment lines may come anywhere, also among the edges
+line "p {format} {nodes:0..} {edges:0..}"
+check format == "edge" || format == "edges" "the problem line must be p edge or p edges"
+# One line per edge; files that list each edge in both directions count
+# both lines, and self-loops and repeated edges are kept as read.
+repeat edges {
+  line "e {u:1..nodes} {v:1..nodes}"
+}
+# Multicoloring files end with node lines: node needs weight colors, and a
+# node without a line needs one.
+repeat until eof {
+  line "n {node:1..nodes} {weight:1..}"
+}
+# A check would lift node to one record, where distinct always holds, so the
+# whole column is tested outside the check.
+if !distinct(node) {
+  check 0 "a node has two n lines"
+}

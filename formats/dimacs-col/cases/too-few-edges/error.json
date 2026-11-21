@@ -1,0 +1,1 @@
+{"code":"E-LINE-MATCH","message":"expected a line matching \"e {u:1..nodes} {v:1..nodes}\", found end of input","input_location":{"origin":"formats/dimacs-col/cases/too-few-edges/input.txt","line":5,"column":1},"spec_location":{"origin":"formats/dimacs-col/cases/too-few-edges/spec.iris","line":9,"column":null},"context":"repeat [4 of 4]","record_path":null}
