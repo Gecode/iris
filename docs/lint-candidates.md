@@ -72,5 +72,27 @@ flag it.
 
 **False warnings.** None on the format library: every check that lifts
 does so over a named repeat (`jobs`, `rows`, `cols`, `nodes`, `demands`),
-and the unnamed repeats, in dimacs-cnf and tsplib's display data, have no
-check that lifts over them.
+and the unnamed repeats, in dimacs-cnf, wcnf and tsplib's display data,
+have no check that lifts over them.
+
+### A record name that nothing uses
+
+**Mistake.** A draft of the [wcnf reader spec](../formats/wcnf/wcnf.iris)
+named both clause repeats, `repeat until eof as soft_or_hard` and `repeat
+clauses as weighted`, copying the advice to name repeats. No expression
+indexed either name and no check lifted over their fields, so the names
+did nothing; the spec was valid and passed every case. The spec now has
+no record names.
+
+**Detection.** Flag an `as` or `each` name that no expression uses when no
+check names a field of its repeat. The second condition keeps the names
+that only improve a failure message, as
+[a check over an unnamed repeat](#a-check-that-lifts-over-a-repeat-without-a-record-name)
+asks for.
+
+**False warnings.** None on the format library: every record name is
+used by an expression (psplib's `jobs` and `requests`, cvrplib's
+`demands`, tsptw's and tsplib's `nodes`, nonogram's `rows` and `cols`) or names a
+repeat whose fields a check names (cvrplib's `nodes`, and jobshop's
+`steps` and `step`, whose `machine` its check `distinct(job.machine)`
+reads).

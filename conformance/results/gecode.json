@@ -6,9 +6,9 @@
     "0.1",
     "formats"
   ],
-  "case_digest": "fnv1a64:04eee4fe9d129818",
+  "case_digest": "fnv1a64:44100b8728cc755c",
   "total": {
-    "passed": 934,
+    "passed": 940,
     "failed": 0,
     "exempted": 9,
     "skipped": 0
@@ -21,7 +21,7 @@
       "skipped": 0
     },
     "read": {
-      "passed": 735,
+      "passed": 741,
       "failed": 0,
       "exempted": 6,
       "skipped": 0
@@ -150,6 +150,12 @@
     },
     "formats/tsptw": {
       "passed": 2,
+      "failed": 0,
+      "exempted": 0,
+      "skipped": 0
+    },
+    "formats/wcnf": {
+      "passed": 6,
       "failed": 0,
       "exempted": 0,
       "skipped": 0

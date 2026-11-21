@@ -1,8 +1,8 @@
 # Format library index
 
 The Iris repository's `formats/` directory holds ready-made Iris 0.1 reader
-specs for eight benchmark formats, six of them copied from Gecode 6.5.0's
-examples and PSPLIB and CVRPLIB written for the repository, each with a README and test cases (`formats/<name>/<name>.iris` and
+specs for nine benchmark formats, six of them copied from Gecode 6.5.0's
+examples and PSPLIB, CVRPLIB and WCNF written for the repository, each with a README and test cases (`formats/<name>/<name>.iris` and
 `formats/<name>/cases/*/input.txt`). Before writing a spec, look here for a
 format with a similar shape and adapt its spec. The specs below are shown
 as `iris fmt` formats them, each with a sample input and the data read.
@@ -17,6 +17,7 @@ as `iris fmt` formats them, each with a sample input and the data read.
 | [Nonogram](#nonogram) | Keyword lines, comma-separated clue rows | `separators ","`, `list ... until eol`, ragged rows, row checks |
 | [PSPLIB](#psplib) | Labelled header lines, fixed-order parts closed by asterisk lines, rows of counted width | `line` patterns with padding and `...`, `index`, a counted array per record, checks on one record through `as` |
 | [CVRPLIB](#cvrplib) | TSPLIB-style `KEY : value` header, numbered rows per section, a depot list ended by `-1` | `sections until "EOF"`, optional arms with checks for the weight type, `index 1`, `list ... until -1`, `all(...)` over a list |
+| [WCNF](#wcnf) | Weighted clauses ended by `0`, in two variants: a `p wcnf` header and a weight per clause, or `h` or a weight per clause and no header | `param` to choose a variant, `repeat until eof`, `let` per record, a `sum` comprehension that multiplies by a comparison |
 
 The data from a spec copied from Gecode is what the corresponding Gecode
 example reads, so a spec that replaces one must define the same names.
@@ -558,4 +559,62 @@ x = [50.0, 20.0, 35.0, 80.0, 75.0, 40.5]
 y = [50.0, 70.0, 85.0, 60.0, 20.0, 15.0]
 demand = [0, 4, 5, 6, 3, 2]
 depot = [1]
+```
+
+## WCNF
+
+Weighted MaxSAT instances of the MaxSAT Evaluations, in DIMACS CNF's
+clause layout with a weight before each clause. The 2021 variant starts
+with `p wcnf vars clauses top` and gives a hard clause the weight `top`;
+the 2022 variant has no p line and starts a hard clause with `h`. A spec
+cannot test whether the first line is a p line without consuming it, so
+the parameter `variant` chooses; `--param variant=2021` selects the old
+one. The first token of a 2022 clause is `h` or a number, so only `word`
+reads it, and the weight stays text. `let hard = ...` in the repeat gives
+a flag column in both variants. A comprehension has no filter, so the sum
+of the soft weights multiplies each weight by a comparison.
+
+```iris
+format wcnf
+
+comment "c"
+# The MaxSAT Evaluations use two variants: since 2022 a hard clause starts
+# with "h" and there is no p line; until 2021 a "p wcnf" line gives top, the
+# weight of a hard clause.
+param variant = "2022"
+if variant == "2022" {
+  repeat until eof {
+    weight_text: word # "h" or a soft clause's weight, which 0.1 cannot check
+    list clause: -gecode.int_max..gecode.int_max until 0
+    let hard = weight_text == "h"
+  }
+} else {
+  check variant == "2021" "variant must be 2022 or 2021"
+  line "p wcnf {vars:0..gecode.int_max} {clauses:0..} {top:1..}"
+  repeat clauses {
+    weight: 1..top
+    list clause: -vars..vars until 0
+    let hard = weight == top
+  }
+  check sum(w in weight: (w < top) * w) < top "top must exceed the sum of the soft weights"
+}
+```
+
+```input variant=2021
+c Hand-made sample in the 2021 variant
+p wcnf 3 4 10
+10 1 2 -3 0
+5 -1 0
+10 -2 3 0
+4 2 0
+```
+
+```data
+variant = "2021"
+vars = 3
+clauses = 4
+top = 10
+weight = [10, 5, 10, 4]
+clause = [[1, 2, -3], [-1], [-2, 3], [2]]
+hard = [1, 0, 1, 0]
 ```

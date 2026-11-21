@@ -1,0 +1,23 @@
+format wcnf
+
+comment "c"
+# The MaxSAT Evaluations use two variants: since 2022 a hard clause starts
+# with "h" and there is no p line; until 2021 a "p wcnf" line gives top, the
+# weight of a hard clause.
+param variant = "2022"
+if variant == "2022" {
+  repeat until eof {
+    weight_text: word # "h" or a soft clause's weight, which 0.1 cannot check
+    list clause: -gecode.int_max..gecode.int_max until 0
+    let hard = weight_text == "h"
+  }
+} else {
+  check variant == "2021" "variant must be 2022 or 2021"
+  line "p wcnf {vars:0..gecode.int_max} {clauses:0..} {top:1..}"
+  repeat clauses {
+    weight: 1..top
+    list clause: -vars..vars until 0
+    let hard = weight == top
+  }
+  check sum(w in weight: (w < top) * w) < top "top must exceed the sum of the soft weights"
+}

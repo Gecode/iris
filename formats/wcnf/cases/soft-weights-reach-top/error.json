@@ -1,0 +1,1 @@
+{"code":"E-CHECK-FAILED","message":"check failed: top must exceed the sum of the soft weights","input_location":{"origin":"formats/wcnf/cases/soft-weights-reach-top/input.txt","line":4,"column":7},"spec_location":{"origin":"formats/wcnf/cases/soft-weights-reach-top/spec.iris","line":22,"column":null},"context":null,"record_path":[]}

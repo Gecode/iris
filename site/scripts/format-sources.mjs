@@ -16,7 +16,7 @@ const showcase = [
 ];
 // Formats whose reader spec was written for this repository rather than copied
 // from Gecode. Every other format must link its pinned Gecode source.
-const repositoryWritten = new Set(['cvrplib', 'psplib']);
+const repositoryWritten = new Set(['cvrplib', 'psplib', 'wcnf']);
 
 export async function discoverFormatSources() {
   const processor = await createSatteriMarkdownProcessor({ syntaxHighlight: false });

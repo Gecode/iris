@@ -1,0 +1,3 @@
+title = "Soft weights whose sum reaches top"
+source = "hand-written:design-007"
+tags = ["formats", "wcnf"]

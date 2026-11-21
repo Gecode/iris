@@ -1,0 +1,1 @@
+{"iris":"0.1","entries":[{"name":"variant","type":"string","depth":0,"value":"2022"},{"name":"weight_text","type":"string","depth":1,"value":["h","5","h","3","3"]},{"name":"clause","type":"int","depth":2,"value":[[1,2,-3],[-1],[-2,3],[2],[-3,1]]},{"name":"hard","type":"int","depth":1,"value":[1,0,1,0,0]}]}

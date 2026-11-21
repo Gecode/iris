@@ -73,7 +73,7 @@ fn views_read_the_same_data_as_untyped_access() {
         modules.push(project.write_view(&name, &spec));
         reads.extend(format_reads(&repo, &name, &spec));
     }
-    assert_eq!(modules.len(), 8, "the format library has eight formats");
+    assert_eq!(modules.len(), 9, "the format library has nine formats");
     assert!(reads.len() >= 6, "too few cases: {}", reads.len());
     for (name, spec, input) in SPECS {
         modules.push(project.write_view(name, spec.as_bytes()));

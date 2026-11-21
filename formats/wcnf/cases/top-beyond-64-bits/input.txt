@@ -1,0 +1,5 @@
+c Soft weights below 2^63 may sum to 2^64 - 2, so top may be 2^64 - 1.
+c A hard clause would weigh top, beyond the 2^63 bound on a weight.
+p wcnf 2 2 18446744073709551615
+9223372036854775807 -1 0
+9223372036854775807 -2 0

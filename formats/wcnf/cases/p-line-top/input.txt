@@ -1,0 +1,6 @@
+c Hand-made sample in the 2021 variant
+p wcnf 3 4 10
+10 1 2 -3 0
+5 -1 0
+10 -2 3 0
+4 2 0

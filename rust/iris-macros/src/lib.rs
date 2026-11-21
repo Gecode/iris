@@ -511,6 +511,7 @@ mod handle_field_tests {
             "sudoku",
             "tsplib",
             "tsptw",
+            "wcnf",
         ] {
             let source =
                 std::fs::read_to_string(formats.join(name).join(format!("{name}.iris"))).unwrap();
