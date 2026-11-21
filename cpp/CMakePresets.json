@@ -49,6 +49,17 @@
       }
     },
     {
+      "name": "bench",
+      "inherits": "dev",
+      "displayName": "Benchmark",
+      "description": "A release build of the programs that the benchmark against Gecode 6.5.0 times",
+      "binaryDir": "${sourceDir}/build/bench",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "IRIS_CONFORMANCE_TESTS": "OFF"
+      }
+    },
+    {
       "name": "fuzz",
       "inherits": "dev",
       "displayName": "libFuzzer",
@@ -78,6 +89,11 @@
     {
       "name": "tsan",
       "configurePreset": "tsan"
+    },
+    {
+      "name": "bench",
+      "configurePreset": "bench",
+      "targets": ["iris-summary", "iris-driver"]
     },
     {
       "name": "fuzz",

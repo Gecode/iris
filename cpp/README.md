@@ -419,7 +419,9 @@ JSON (an error but for its message), and checks the port's accessors against
 untyped access and against values worked out by hand
 (see [the friction report](../docs/gecode-7-example-friction.md)).
 `gecode-example-views` checks that the ports' views are what
-`iris gen --lang cpp` prints. Run one alone with, for
+`iris gen --lang cpp` prints. `bench-summary` checks what `iris-summary`, the program the
+benchmark times, prints for a format case with a parameter (see
+[Performance](#performance)). Run one alone with, for
 example, `ctest --preset dev -R read-conformance`. The first conformance run builds the
 runner with Cargo.
 
@@ -616,6 +618,86 @@ reduced input becomes a conformance case in the right area of
 If the Rust implementation or the Specification is at fault, report it
 rather than changing the reader here.
 
+## Performance
+
+[`scripts/cpp-gecode-benchmark.py`](../scripts/cpp-gecode-benchmark.py)
+compares reading with this library and with Gecode 6.5.0 on the inputs of
+the [Rust benchmark](../rust/README.md#performance): the fixed-seed 100 MB
+DIMACS file of `rust/benches/generate-dimacs.py`, and every accepted case of
+the format library. Gecode 6.5.0 is a baseline to beat; nothing here asks
+the library to match its behaviour.
+
+Both sides do the same timed work in one process: load the reader spec from
+its file once, then read each input file, print its summary and destroy its
+data. On Gecode's side that is `gecode-instance -summary`; on this side it is
+`iris-summary` in `bench/`, which prints the same summary through the public
+API (`Spec::load`, `Spec::read`, `Data`). A format case is a few hundred
+bytes, so each run names it 1,000 times on the command line and the times
+are of 1,000 reads rather than of process startup. The `bench` preset builds
+`iris-summary` and `iris-driver` in release mode (`-O3 -DNDEBUG`) in
+`build/bench`, and the Gecode reference is the release build of
+`scripts/gecode-reference.sh`. Before timing, `iris-driver` and the pinned
+Gecode adapter must write the same canonical JSON for each input, and the
+two timed commands the same summary.
+
+As for Rust, Hyperfine runs two warm-ups and ten measured runs, and the
+table gives medians of all samples. Hyperfine runs the commands with no
+shell (`-N`) and records each run's peak resident set size from the
+process's resource usage, the figure `/usr/bin/time -l` prints on macOS and
+`/usr/bin/time -v` on Linux. Each input gets two rounds, the second with
+Gecode first. From the repository root, with Hyperfine 2 on `PATH`:
+
+```sh
+python3 -I scripts/cpp-gecode-benchmark.py /tmp/iris-cpp-gecode --max-load 4
+```
+
+`--max-load` waits before each round, at most 30 minutes, for a quiet
+machine, and reports a round that times at a higher load. See
+[scripts/README.md](../scripts/README.md#benchmark-the-c-library-against-gecode)
+for the options.
+
+Measured 2026-11-21 on a MacBook Pro (MacBookPro18,4), Apple M1 Max,
+10 cores (8 performance, 2 efficiency), 64 GiB RAM, arm64 macOS 27.0.1
+(26A434). Apple Clang 21.0.0 for both sides, CMake 4.4.4 for this library,
+Python 3.15.1, Hyperfine 2.0.0. Gecode reference pin:
+`599f977b7855dba2a1a5f67db1892722372067d3`. Library commit:
+`442cae3e56d76666e059e375d003abd43a9e5a99` with the gecode7-007 changes,
+which add `iris-summary` and leave `src/` unchanged. The generated input has
+4,724,402 clauses and 100,000,054 bytes, SHA-256
+`e2d416ac60ce4d1096a48b21e7d04da3026569d269a91b69404f17a229f822bc`, the
+input the Rust benchmark recorded.
+
+| Input | Reads | C++ median | Gecode median | C++/Gecode | C++ peak RSS | Gecode peak RSS | C++/Gecode |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| dimacs-100mb | 1 | 1.149 s | 1.509 s | 0.762 | 531.0 MiB | 401.6 MiB | 1.322 |
+| dimacs-cnf/three-variables | 1000 | 26.7 ms | 28.8 ms | 0.926 | 2.7 MiB | 2.3 MiB | 1.179 |
+| jobshop/jsplib | 1000 | 38.4 ms | 41.1 ms | 0.934 | 2.9 MiB | 2.5 MiB | 1.174 |
+| jobshop/or-library | 1000 | 40.1 ms | 42.8 ms | 0.938 | 2.9 MiB | 2.5 MiB | 1.177 |
+| nonogram/five-by-five | 1000 | 41.3 ms | 43.8 ms | 0.942 | 2.8 MiB | 2.4 MiB | 1.156 |
+| sudoku/four-by-four | 1000 | 25.7 ms | 28.3 ms | 0.909 | 2.6 MiB | 2.3 MiB | 1.159 |
+| tsplib/euc-2d-five | 1000 | 39.0 ms | 44.8 ms | 0.870 | 2.9 MiB | 2.5 MiB | 1.159 |
+| tsplib/explicit-five | 1000 | 29.8 ms | 35.1 ms | 0.850 | 2.8 MiB | 2.5 MiB | 1.125 |
+| tsptw/three-nodes | 1000 | 29.2 ms | 31.5 ms | 0.930 | 2.8 MiB | 2.3 MiB | 1.181 |
+
+The library is faster than Gecode on every input: by 24% on the DIMACS file
+and by 6% to 15% on the format cases. It uses more memory: 32% more at peak
+on the DIMACS file, and about 0.4 MiB more for a small input, which is the
+size of the process before it reads anything. Both sides store integers as
+64-bit values, so the difference on the DIMACS file lies elsewhere and is
+not yet explained. `/usr/bin/time -l` gives 533 MiB and 402 MiB for one
+DIMACS read, matching Hyperfine.
+
+The table is the second of two complete runs. Every median of the first
+lies within 6% of it, every ratio of times within 0.02, and every peak
+within 0.1 MiB. Nothing else that
+this task started ran during either. The machine was in ordinary use: the
+1-minute load average was 4.5 to 5.9 at the start of each round of the
+recorded run, and other work raised it above 90 at times during the first,
+which timed one round at a load of 73 after 30 minutes of waiting. Both
+commands of a round run under the same conditions, so the ratios are
+steadier than the times. The generated input, Hyperfine exports and
+`results.json` stay outside Git; rerun the script to reproduce them.
+
 ## Format and lint
 
 The clang-format output is the style. From the repository root, with the
@@ -707,6 +789,9 @@ GitHub release (see [Install and use](#install-and-use)).
   in [`conformance/README.md`](../conformance/README.md). `driver.cpp` answers
   a request with the spec that a loader gives, and `main.cpp` loads the
   request's spec file.
+- `bench/`: `iris-summary`, which reads files with a spec and prints the
+  summary of `gecode-instance -summary`, for the benchmark against Gecode
+  (see [Performance](#performance)).
 - `fuzz/`: the libFuzzer targets `parse.cpp` and `read.cpp`, the
   dictionary `iris.dict`, and `replay.cpp`, which runs a target without
   libFuzzer.

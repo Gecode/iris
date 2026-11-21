@@ -236,6 +236,31 @@ from `PATH` and the compiler that `CXX` names, works in a temporary directory
 that it removes unless `WORKDIR` is given, and exits non-zero at the first
 failure. The C++ release workflow runs both scripts.
 
+## Benchmark the C++ library against Gecode
+
+From any directory:
+
+```bash
+python3 -I scripts/cpp-gecode-benchmark.py OUTDIR [--max-load LOAD]
+```
+
+The script builds the `bench` preset of `cpp/` (a release build of
+`iris-summary` and `iris-driver`), the Gecode reference and its conformance
+adapter, generates the Rust benchmark's 100 MB DIMACS file into `OUTDIR` once,
+and checks that both sides write the same canonical JSON and the same summary
+for every input. It then times `iris-summary` against
+`gecode-instance -summary` with Hyperfine, which records the wall-clock time
+and peak resident set size of every run, writes the exports and
+`results.json` to `OUTDIR`, and prints a table of medians. `--max-load` waits
+before each round, at most `--max-wait` seconds (1800 by default), for the
+1-minute load average to fall to `LOAD`; `--only dimacs` or `--only formats`
+times one kind of input; `--rounds`, `--runs`, `--warmup` and `--repeat` set
+the sampling. It needs Python 3.11 or newer, Git, CMake 3.28 or newer
+(`IRIS_CMAKE` names it when the `cmake` on `PATH` is older; the Gecode
+reference uses the one on `PATH`), Ninja, a C++23 compiler and Hyperfine 2.
+[cpp/README.md](../cpp/README.md#performance) describes the method and
+records the result.
+
 ## Report a failed assurance run
 
 ```bash

@@ -242,6 +242,17 @@ if(iris_has_conformance)
         -P "${CMAKE_CURRENT_SOURCE_DIR}/example.cmake")
   endforeach()
 
+  # The summary that the benchmark against Gecode times, with a parameter.
+  add_test(NAME bench-summary
+    COMMAND "${CMAKE_COMMAND}"
+      "-DSUMMARY=$<TARGET_FILE:iris-summary>"
+      "-DPARAM=instance=handmade-or"
+      "-DSPEC=formats/jobshop/cases/or-library/spec.iris"
+      "-DINPUT=formats/jobshop/cases/or-library/input.txt"
+      "-DRECORDING=${PROJECT_SOURCE_DIR}/bench/iris-summary.out"
+      "-DREPOSITORY=${PROJECT_SOURCE_DIR}/.."
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/summary.cmake")
+
   # The instance reading of Gecode's examples, ported to the library: each
   # reads every case of its format and compares the result with the case's
   # canonical JSON, through the driver's encoders. They run from the
