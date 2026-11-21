@@ -1,8 +1,8 @@
 # Format library index
 
 The Iris repository's `formats/` directory holds ready-made Iris 0.1 reader
-specs for nine benchmark formats, six of them copied from Gecode 6.5.0's
-examples and PSPLIB, CVRPLIB and WCNF written for the repository, each with a README and test cases (`formats/<name>/<name>.iris` and
+specs for ten benchmark formats, six of them copied from Gecode 6.5.0's
+examples and PSPLIB, CVRPLIB, WCNF and Taillard written for the repository, each with a README and test cases (`formats/<name>/<name>.iris` and
 `formats/<name>/cases/*/input.txt`). Before writing a spec, look here for a
 format with a similar shape and adapt its spec. The specs below are shown
 as `iris fmt` formats them, each with a sample input and the data read.
@@ -18,6 +18,7 @@ as `iris fmt` formats them, each with a sample input and the data read.
 | [PSPLIB](#psplib) | Labelled header lines, fixed-order parts closed by asterisk lines, rows of counted width | `line` patterns with padding and `...`, `index`, a counted array per record, checks on one record through `as` |
 | [CVRPLIB](#cvrplib) | TSPLIB-style `KEY : value` header, numbered rows per section, a depot list ended by `-1` | `sections until "EOF"`, optional arms with checks for the weight type, `index 1`, `list ... until -1`, `all(...)` over a list |
 | [WCNF](#wcnf) | Weighted clauses ended by `0`, in two variants: a `p wcnf` header and a weight per clause, or `h` or a weight per clause and no header | `param` to choose a variant, `repeat until eof`, `let` per record, a `sum` comprehension that multiplies by a comparison |
+| [Taillard](#taillard) | Several flow shop or job shop instances per file, each a label line, a numbers line, and labelled matrices | `instances` with a `sections` choice of `optional last` arms, `line` for label lines, `offset -1` for machines numbered from 1, `let name` for the catalog |
 
 The data from a spec copied from Gecode is what the corresponding Gecode
 example reads, so a spec that replaces one must define the same names.
@@ -617,4 +618,75 @@ top = 10
 weight = [10, 5, 10, 4]
 clause = [[1, 2, -3], [-1], [-2, 3], [2]]
 hard = [1, 0, 1, 0]
+```
+
+## Taillard
+
+Taillard's flow shop and job shop benchmarks, several instances per file.
+Each instance starts with a label line that names the problem, then a line
+of counts, seeds and bounds, then a labelled matrix (flow shop: one row
+per machine) or two (job shop: `Times` and `Machines`, one row per job,
+machines numbered from 1). Two `optional last` arms of a `sections`
+statement inside `instances` choose the problem by its label line, and the
+remaining label lines are plain `line` statements. A check over the job
+shop records sits inside that arm, as `job` is undefined after the
+statement in a flow shop instance. `name` is the seed, so the catalog
+lists seeds; an integer selector is an ordinal, so select by position.
+
+```iris
+format taillard
+
+# Taillard's files hold several instances. The label line before the counts
+# tells a flow shop instance from a job shop one.
+instances {
+  sections {
+    "number of jobs, number of machines, initial seed, upper bound and lower bound :" optional last {
+      line "{n_jobs:1..} {n_machines:1..} {seed:int} {upper_bound:int} {lower_bound:int}"
+      let name = seed
+      line "processing times :"
+      # One row per machine, one column per job
+      duration[n_machines][n_jobs]: 0..
+    }
+    "Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound" optional last {
+      line "{n_jobs:1..} {n_machines:1..} {time_seed:int} {machine_seed:int} {upper_bound:int} {lower_bound:int}"
+      let name = time_seed
+      line "Times"
+      duration[n_jobs][n_machines]: 0..
+      line "Machines"
+      repeat n_jobs as jobs {
+        each job
+        machine[n_machines]: 1..n_machines offset -1
+      }
+      check distinct(job.machine) "a job uses a machine twice; each job must use every machine once"
+    }
+  }
+
+  check lower_bound <= upper_bound "the lower bound exceeds the upper bound"
+  check sum(duration) <= gecode.int_max "the total duration is too large"
+}
+```
+
+```input
+Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound
+          3           3        4321        8765          14          11
+Times
+  3  2  4
+  2  5  1
+  4  3  2
+Machines
+  1  2  3
+  2  3  1
+  3  1  2
+```
+
+```data
+n_jobs = 3
+n_machines = 3
+time_seed = 4321
+machine_seed = 8765
+upper_bound = 14
+lower_bound = 11
+name = 4321
+duration = [[3, 2, 4], [2, 5, 1], [4, 3, 2]]
+machine = [[0, 1, 2], [1, 2, 0], [2, 0, 1]]
 ```

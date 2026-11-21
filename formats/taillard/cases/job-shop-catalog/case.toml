@@ -1,0 +1,4 @@
+operation = "catalog"
+title = "A catalog of three job shop instances, two of them invalid"
+source = "hand-written:design-008"
+tags = ["formats", "taillard"]

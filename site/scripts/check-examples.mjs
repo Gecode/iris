@@ -17,7 +17,9 @@ const requiredPages = new Map([['index.html', homeRequired]]);
 for (const format of formats) {
   const markers = new Set([`${format.id}/${format.cases[0].id}/spec`]);
   for (const example of format.cases) {
-    const representations = example.result.kind === 'success' ? ['input', 'json', 'dzn', 'summary', 'command', 'command-json', 'command-summary'] : ['input', 'diagnostic', 'command', 'error-code', 'error-message'];
+    const representations = example.result.kind === 'error' ? ['input', 'diagnostic', 'command', 'error-code', 'error-message']
+      : example.operation === 'catalog' ? ['input', 'dzn', 'summary', 'command', 'command-summary']
+      : ['input', 'json', 'dzn', 'summary', 'command', 'command-json', 'command-summary'];
     for (const representation of representations) markers.add(`${format.id}/${example.id}/${representation}`);
   }
   requiredPages.set(`formats/${format.slug}/index.html`, markers);
@@ -193,7 +195,7 @@ function closestPane(node) {
 function checkPlaygroundLinks(path, document) {
   const nodes = descendants(document);
   const format = formats.find(format => path === `formats/${format.slug}/index.html`);
-  const required = format ? format.cases.map(example => `${format.id}/${example.id}`) : path === 'index.html' ? formats.filter(format => format.homeCase !== null).map(format => `${format.id}/${format.homeCase}`) : [];
+  const required = format ? format.cases.filter(example => example.operation === 'read').map(example => `${format.id}/${example.id}`) : path === 'index.html' ? formats.filter(format => format.homeCase !== null).map(format => `${format.id}/${format.homeCase}`) : [];
   for (const key of required) ok(nodes.some(node => attrs(node)['data-playground-link'] === key && attrs(node).href === `/playground/?example=${key}`), `${path}: missing playground link ${key}`);
   if (path === 'playground/index.html') {
     const root = nodes.find(node => 'data-playground' in attrs(node));

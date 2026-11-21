@@ -95,4 +95,28 @@ used by an expression (psplib's `jobs` and `requests`, cvrplib's
 `demands`, tsptw's and tsplib's `nodes`, nonogram's `rows` and `cols`) or names a
 repeat whose fields a check names (cvrplib's `nodes`, and jobshop's
 `steps` and `step`, whose `machine` its check `distinct(job.machine)`
-reads).
+reads, as taillard's check reads the `machine` of `jobs`).
+
+### A check after a sections statement over records of one optional arm
+
+**Mistake.** A draft of the
+[taillard reader spec](../formats/taillard/taillard.iris) put
+`check distinct(job.machine)` after its `sections` statement, beside the
+checks that hold for both problems. Only the job shop arm, which is
+`optional`, establishes `jobs` and `job`, so every flow shop instance
+failed the check with `E-NAME-UNDEFINED` ("'job' is not defined yet").
+`iris check` accepted the spec, and the job shop cases passed; the flow
+shop cases showed it. The check now sits inside the job shop arm.
+
+**Detection.** Flag a check outside a `sections` statement that names a
+record name, or a field read only inside one `optional` arm of it, unless
+the check's own condition, the condition of an enclosing `if`, or an
+earlier check in the same block tests that name with `defined`. An earlier
+check is a weak guard: in a catalog or a skipped instance a false check is
+deferred and the next one still runs.
+
+**False warnings.** None on the format library: cvrplib's and tsplib's
+checks over the coordinates of an optional `NODE_COORD_SECTION` follow
+`check defined(x)` in the same block, jobshop's `distinct(job.machine)`
+follows a sections statement whose arm that reads the jobs is required,
+and nonogram's arms that read `rows` and `cols` are required.

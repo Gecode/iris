@@ -1,0 +1,3 @@
+title = "A seed as selector is an ordinal, not a name"
+source = "hand-written:design-008"
+tags = ["formats", "taillard"]

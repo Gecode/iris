@@ -7,9 +7,11 @@ export type ReadResult =
 export interface FormatCase {
   id: string;
   title: string;
+  /** A catalog case shows `iris list`, without a JSON command or a playground link. */
+  operation: 'read' | 'catalog';
   input: { path: string; text: string };
   params: readonly { name: string; value: string }[];
-  commands: { readJson: string; readDzn: string; readSummary: string; errorJson: string | null };
+  commands: { readJson: string | null; readDzn: string; readSummary: string; errorJson: string | null };
   result: ReadResult;
   catalog: { command: string; text: string; dznCommand: string; dzn: string } | null;
   downloads: Readonly<Record<string, string>>;

@@ -6,9 +6,9 @@
     "0.1",
     "formats"
   ],
-  "case_digest": "fnv1a64:6d3accc18bafcaca",
+  "case_digest": "fnv1a64:b2b7363a904f07da",
   "total": {
-    "passed": 952,
+    "passed": 957,
     "failed": 0,
     "exempted": 0,
     "skipped": 0
@@ -21,13 +21,13 @@
       "skipped": 0
     },
     "read": {
-      "passed": 747,
+      "passed": 751,
       "failed": 0,
       "exempted": 0,
       "skipped": 0
     },
     "catalog": {
-      "passed": 28,
+      "passed": 29,
       "failed": 0,
       "exempted": 0,
       "skipped": 0
@@ -138,6 +138,12 @@
     },
     "formats/sudoku": {
       "passed": 2,
+      "failed": 0,
+      "exempted": 0,
+      "skipped": 0
+    },
+    "formats/taillard": {
+      "passed": 5,
       "failed": 0,
       "exempted": 0,
       "skipped": 0

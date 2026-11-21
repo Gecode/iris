@@ -10,8 +10,8 @@ const failure = example.result.kind === 'error' ? JSON.parse(example.result.json
 const outputs = example.result.kind === 'success' ? [
   { representation: 'dzn', label: 'dzn', text: example.result.dzn, href: example.downloads['data.dzn'], command: example.commands.readDzn, commandRepresentation: 'command' },
   { representation: 'json', label: 'JSON', text: example.result.json, href: example.downloads['data.json'], command: example.commands.readJson, commandRepresentation: 'command-json' },
-  { representation: 'summary', label: 'Summary', text: example.result.summary, href: example.downloads['summary.txt'], command: example.commands.readSummary, commandRepresentation: 'command-summary' },
-] : [];
+  { representation: 'summary', label: example.operation === 'catalog' ? 'Listing' : 'Summary', text: example.result.summary, href: example.downloads['summary.txt'], command: example.commands.readSummary, commandRepresentation: 'command-summary' },
+].filter(output => output.command !== null) : [];
 ---
 <section id={`case-${example.id}`} class="iris-format-case mt-10 min-w-0 scroll-mt-20 border-t border-iris-border pt-6" aria-labelledby={`case-title-${example.id}`} data-format-case={key}>
   <h3 id={`case-title-${example.id}`} class="m-0 text-xl wrap-anywhere">{example.id}</h3>
@@ -41,5 +41,5 @@ const outputs = example.result.kind === 'success' ? [
       </div>}
     </div>
   </div>
-  <p class="mt-4 text-sm"><a href={example.downloads.case} download>Download full case</a> · <a data-playground-link={key} href={`/playground/?example=${key}`}>Open in playground</a></p>
+  <p class="mt-4 text-sm"><a href={example.downloads.case} download>Download full case</a>{example.operation === 'read' && <> · <a data-playground-link={key} href={`/playground/?example=${key}`}>Open in playground</a></>}</p>
 </section>

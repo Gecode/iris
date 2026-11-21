@@ -137,6 +137,9 @@ artifact messages. `CARGO_TARGET_DIR` is respected. No installed Iris binary is
 used. The script discovers every format and case, including errors,
 parameters, summaries, and job shop/Sudoku catalogs. It checks canonical JSON
 against each successful fixture and error codes/locations against error fixtures.
+A case with `operation = "catalog"` must succeed; its page shows `iris list` and
+`iris list --dzn`, and its JSON, which `iris list` cannot print, comes from
+`iris-driver catalog`.
 
 The ignored `src/generated/formats.ts` and `public/examples/` hold the results.
 `src/data/formats.ts` exposes the records for build-time use by home and format
@@ -160,7 +163,7 @@ link, and cases following the conformance contract. A format page without that
 link says the reader spec was written for this repository.
 `scripts/format-sources.mjs` derives titles, descriptions and Gecode
 commits from READMEs, renders their Markdown, and rewrites repository links to
-site pages/downloads or GitHub. The first successful case becomes a new format’s
+site pages/downloads or GitHub. The first successful read case becomes a new format’s
 home example; the existing six retain their curated choices and URLs, including
 `jobshop` at `/formats/job-shop/`. A format containing only error cases still
 gets a library page. Case titles come from `case.toml`.
@@ -354,8 +357,9 @@ number or name, and inspect Table, JSON, dzn or Summary. Format uses width 100.
 The page shows check diagnostics; no lint API exists yet. A read error marks
 its input span and spec span in the editors with an outline and a wavy
 underline, or a bar for an empty span, and offers buttons that select them.
-Reading follows every edit of the sources and parameters. Every format case and
-home showcase has an ordinary Open in playground link, including error cases.
+Reading follows every edit of the sources and parameters. Every format read case and
+home showcase has an ordinary Open in playground link, including error cases; the
+playground only reads, so a catalog case has none.
 
 Install the WASM tools explicitly before a normal dev/build:
 
@@ -398,7 +402,7 @@ The placeholders overwrite `src/generated/` and `public/examples/`. Run
 preview; it regenerates both.
 
 `npm run check:wasm`, also part of `npm run check`, runs the optimized emitted
-binary against every freshly collected format case and compares complete CLI
+binary against every freshly collected format read case and compares complete CLI
 bytes. It also checks integer/float/Unicode/check/format probes and the share
 codec. It never rebuilds or repairs WASM. The hard WASM budget is 1 MiB raw and
 384 KiB gzip at level 9; emitted and generated optimized bytes must match.

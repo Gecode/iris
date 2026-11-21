@@ -194,7 +194,7 @@ try {
   }
 
   // Every preset fetches current complete sources, including failure/named cases.
-  for (const format of formats) for (const example of format.cases) {
+  for (const format of formats) for (const example of format.cases.filter(example => example.operation === 'read')) {
     await page.goto(`${origin}/playground/?example=${format.id}/${example.id}`);
     await assertStatus(example.result.kind === 'success' ? 'Success' : 'Read error');
     assert.equal(await spec.inputValue(), format.spec.text); assert.equal(await input.inputValue(), example.input.text);
@@ -203,7 +203,7 @@ try {
   }
   for (const path of ['/', ...formats.map(format => `/formats/${format.slug}/`)]) {
     await page.goto(origin + path);
-    const expected = path === '/' ? formats.filter(format => format.homeCase).length : formats.find(format => path === `/formats/${format.slug}/`).cases.length;
+    const expected = path === '/' ? formats.filter(format => format.homeCase).length : formats.find(format => path === `/formats/${format.slug}/`).cases.filter(example => example.operation === 'read').length;
     assert.equal(await page.locator('[data-playground-link]').count(), expected);
   }
   await page.goto(`${origin}/playground/`); await success();
@@ -236,7 +236,7 @@ try {
   await noCompression.close();
   assert.deepEqual(errors, []);
   assert(requests.every(request => request.method === 'GET' && !request.body), 'Sources were sent to a server');
-  console.log(`Browser acceptance passed: exact integers; latest edits/typing; Format; check/read carets and marks; input rereads; stated limits; budget/Stop/timeout recovery; sharing/history; ${formats.reduce((n, f) => n + f.cases.length, 0)} presets; keyboard/overlay; 1440/390/320 light/dark; no JS. WASM MIME application/wasm. ${screenshotDirectory ? `Screenshots: ${screenshotDirectory}` : ''}`);
+  console.log(`Browser acceptance passed: exact integers; latest edits/typing; Format; check/read carets and marks; input rereads; stated limits; budget/Stop/timeout recovery; sharing/history; ${formats.reduce((n, f) => n + f.cases.filter(example => example.operation === 'read').length, 0)} presets; keyboard/overlay; 1440/390/320 light/dark; no JS. WASM MIME application/wasm. ${screenshotDirectory ? `Screenshots: ${screenshotDirectory}` : ''}`);
   await context.close();
 } finally { await browser?.close(); await server?.close(); }
 async function instanceValue(page) { return page.locator('#play-instance').inputValue(); }

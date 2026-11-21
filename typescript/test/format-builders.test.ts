@@ -17,7 +17,7 @@ const driver = fileURLToPath(new URL("format-builder-driver.ts", import.meta.url
 const builders = ["dimacs-cnf", "jobshop", "nonogram", "sudoku", "tsplib", "tsptw"];
 // Format directories whose builders are not written yet. Their cases still run
 // through the conformance driver.
-const pending = new Set(["cvrplib", "psplib", "wcnf"]);
+const pending = new Set(["cvrplib", "psplib", "taillard", "wcnf"]);
 
 test("every format has a builder", () => {
   const formats = readdirSync(`${root}formats`, { withFileTypes: true });

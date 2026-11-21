@@ -1,0 +1,30 @@
+format taillard
+
+# Taillard's files hold several instances. The label line before the counts
+# tells a flow shop instance from a job shop one.
+instances {
+  sections {
+    "number of jobs, number of machines, initial seed, upper bound and lower bound :" optional last {
+      line "{n_jobs:1..} {n_machines:1..} {seed:int} {upper_bound:int} {lower_bound:int}"
+      let name = seed
+      line "processing times :"
+      # One row per machine, one column per job
+      duration[n_machines][n_jobs]: 0..
+    }
+    "Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound" optional last {
+      line "{n_jobs:1..} {n_machines:1..} {time_seed:int} {machine_seed:int} {upper_bound:int} {lower_bound:int}"
+      let name = time_seed
+      line "Times"
+      duration[n_jobs][n_machines]: 0..
+      line "Machines"
+      repeat n_jobs as jobs {
+        each job
+        machine[n_machines]: 1..n_machines offset -1
+      }
+      check distinct(job.machine) "a job uses a machine twice; each job must use every machine once"
+    }
+  }
+
+  check lower_bound <= upper_bound "the lower bound exceeds the upper bound"
+  check sum(duration) <= gecode.int_max "the total duration is too large"
+}

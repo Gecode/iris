@@ -1,0 +1,3 @@
+title = "The selected job shop instance uses machine 2 twice in its first job"
+source = "hand-written:design-008"
+tags = ["formats", "taillard"]

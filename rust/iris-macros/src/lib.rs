@@ -509,6 +509,7 @@ mod handle_field_tests {
             "nonogram",
             "psplib",
             "sudoku",
+            "taillard",
             "tsplib",
             "tsptw",
             "wcnf",

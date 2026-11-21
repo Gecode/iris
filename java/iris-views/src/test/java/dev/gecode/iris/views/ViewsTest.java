@@ -61,6 +61,9 @@ final class ViewsTest {
   private static final int DEEPEST_VIEW_TYPE = 3;
   private static final Pattern PARAM = Pattern.compile("\"((?:[^\"\\\\]|\\\\.)*)\"");
 
+  /** The {@code operation} key of a {@code case.toml}. */
+  private static final Pattern OPERATION = Pattern.compile("(?m)^operation\\s*=\\s*\"([a-z]+)\"");
+
   /** A spec with a view, and its classes. */
   private record View(String name, Path spec) {
     Class<?> java() throws ClassNotFoundException {
@@ -96,15 +99,15 @@ final class ViewsTest {
   }
 
   /**
-   * The reads of a spec: each case of a format with expected data, or the input beside a spec of
-   * {@code specs/}, with its parameters in a {@code .params} file of {@code name=value} lines.
+   * The reads of a spec: each read case of a format with expected data, or the input beside a spec
+   * of {@code specs/}, with its parameters in a {@code .params} file of {@code name=value} lines.
    */
   private static List<Read> reads(View view) throws IOException {
     if (view.spec().startsWith(REPOSITORY.resolve("formats"))) {
       List<Read> reads = new ArrayList<>();
       try (Stream<Path> cases = Files.list(view.spec().resolveSibling("cases"))) {
         for (Path path : cases.sorted().toList()) {
-          if (Files.exists(path.resolve("expected.json"))) {
+          if (Files.exists(path.resolve("expected.json")) && isRead(path)) {
             reads.add(new Read(path.resolve("input.txt"), caseParams(path.resolve("params.json"))));
           }
         }
@@ -121,6 +124,16 @@ final class ViewsTest {
       }
     }
     return List.of(new Read(view.spec().resolveSibling(stem + ".input"), Params.of(params)));
+  }
+
+  /** Whether a case reads, rather than parses or catalogs; a case without an operation reads. */
+  private static boolean isRead(Path directory) throws IOException {
+    Path file = directory.resolve("case.toml");
+    if (!Files.exists(file)) {
+      return true;
+    }
+    Matcher operation = OPERATION.matcher(Files.readString(file, UTF_8));
+    return !operation.find() || operation.group(1).equals("read");
   }
 
   /** The parameters of a case, whose names and values the format cases spell without escapes. */
@@ -222,7 +235,7 @@ final class ViewsTest {
   void viewsHaveAHandleOfThePromisedTypeForEveryEntry() throws Exception {
     List<View> views = views();
     assertEquals(
-        9, views.stream().filter(view -> view.origin().startsWith("formats/")).count(), "formats");
+        10, views.stream().filter(view -> view.origin().startsWith("formats/")).count(), "formats");
     int handles = 0;
     for (View view : views) {
       List<OutputEntry> entries = entries(view);

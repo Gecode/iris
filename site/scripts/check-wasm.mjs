@@ -34,7 +34,7 @@ const wasm = await import(pathToFileURL(resolve(siteDirectory, 'src/generated/wa
 wasm.initSync({ module: bytes });
 let successes = 0, failures = 0;
 for (const format of formats) {
-  for (const example of format.cases) {
+  for (const example of format.cases.filter(example => example.operation === 'read')) {
     const request = { language: '0.1', spec: format.spec.text, input: example.input.text, specOrigin: format.spec.path, inputOrigin: example.input.path, params: example.params };
     const actual = JSON.parse(wasm.read(JSON.stringify(request)));
     const label = `${format.id}/${example.id}`;
