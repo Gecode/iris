@@ -43,6 +43,7 @@
 #include "numbers.hpp"
 #include "value.hpp"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cmath>
@@ -257,7 +258,9 @@ Value Value::part(Position at) const {
   return r;
 }
 
-Column::Column(ValueType t, std::size_t depth) : c_(t), d_(depth) {}
+Column::Column(ValueType t, std::size_t depth, std::size_t rows,
+               std::size_t limit)
+    : c_(t), d_(depth), expected_(rows), limit_(limit) {}
 
 void Column::start_levels() { c_.levels.assign(d_ + 1, Seq<std::size_t>{0}); }
 
@@ -283,6 +286,7 @@ void Column::add(Value &v) {
     d_ = v.depth();
     c_.type = v.type;
     start_levels();
+    reserve(v);
     for (std::size_t i = 0; i < pending_; i++)
       c_.levels[1].push_back(0);
   } else if (v.depth() != d_) {
@@ -318,6 +322,26 @@ void Column::add(Value &v) {
   case ValueType::String:
     for (String &x : v.strings)
       c_.strings.push_back(std::move(x));
+    break;
+  }
+}
+
+void Column::reserve(const Value &v) {
+  // `expected_ * n` elements for `n` in the first row, at most `limit_`
+  const auto times = [this](std::size_t n) {
+    return (n == 0) ? 0 : std::min(expected_, limit_ / n) * n;
+  };
+  for (std::size_t k = 0; k < d_; k++)
+    c_.levels[k + 1].reserve(1 + times(v.levels[k].size() - 1));
+  switch (v.type) {
+  case ValueType::Int:
+    c_.ints.reserve(times(v.ints.size()));
+    break;
+  case ValueType::Float:
+    c_.floats.reserve(times(v.floats.size()));
+    break;
+  case ValueType::String:
+    c_.strings.reserve(times(v.strings.size()));
     break;
   }
 }

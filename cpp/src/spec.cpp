@@ -48,7 +48,9 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -85,7 +87,12 @@ void check_utf8(std::string_view text, std::string_view origin) {
 /// cannot be read
 ///
 /// The C library opens the file, without a buffer, so that the bytes are
-/// the only memory a read takes besides the FILE.
+/// the only memory a read takes besides the FILE. A file that fills the
+/// first chunk sizes the string for the file's size and one more chunk, so that
+/// it is allocated once more rather than grown by doubling, as the copies
+/// may count in the process's peak memory after they are freed (see
+/// Performance in the README). A shorter file needs no size, and saves the
+/// call that finds it.
 detail::String read_file(const std::filesystem::path &path) {
   const auto fail = [&path](std::string_view what) {
     throw std::system_error(errno, std::generic_category(),
@@ -107,6 +114,15 @@ detail::String read_file(const std::filesystem::path &path) {
   detail::String bytes;
   for (;;) {
     const std::size_t old_size = bytes.size();
+    if (old_size == chunk) {
+      // The size is a hint: the loop reads to the end of the file however
+      // long it is, and a file without a size, such as a pipe, grows as it
+      // is read
+      std::error_code size_error;
+      const std::uintmax_t size = std::filesystem::file_size(path, size_error);
+      if (!size_error && (size <= bytes.max_size() - chunk))
+        bytes.reserve(static_cast<std::size_t>(size) + chunk);
+    }
     bytes.resize(old_size + chunk);
     const std::size_t n = std::fread(bytes.data() + old_size, 1, chunk, file);
     bytes.resize(old_size + n);

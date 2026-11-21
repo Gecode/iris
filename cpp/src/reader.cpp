@@ -1207,11 +1207,18 @@ private:
     std::optional<std::size_t> n;
     if (s.expr)
       n = count(*s.expr, "repeat count");
+    // A count sizes the columns and the record starts. As a count may be
+    // larger than the input holds, they take at most one element per two
+    // bytes of input left: an element read takes a token and a separator,
+    // but the last.
+    const std::size_t most = (in.text.size() - in.pos + 1) / 2;
+    const std::size_t rows = n ? std::min(*n, most) : 0;
     Seq<Column> columns;
     for (const Decl &d : names)
-      columns.emplace_back(d.type, d.depth);
+      columns.emplace_back(d.type, d.depth, rows, most);
     // Where each record starts, for errors in checks
     Value starts;
+    starts.ints.reserve(rows);
     // The frame of an iteration, kept between iterations for its memory
     Seq<Entry> frame;
     for (std::size_t r = 0; !n || (r < *n); r++) {

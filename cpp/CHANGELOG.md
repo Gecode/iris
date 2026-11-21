@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Reading a large input takes less memory at its peak: the 100 MB DIMACS
+  file of the benchmark against Gecode peaks at 278 MiB rather than 531 MiB
+  on macOS. Reading a file allocates its bytes once, sized by the file's
+  size, and a `repeat` with a count sizes the arrays of the names it defines
+  and its record starts from the count and the first row, at most one
+  element per two bytes of input left, rather than growing them by
+  doubling. Results and errors are unchanged. See Performance in the
+  README.
+
 - Read a catalog through typed handles in `<iris/handle.hpp>`:
   `data.get(iris::catalog::instances)` returns the number of instances as
   `std::int64_t`, and `iris::catalog::name` and `iris::catalog::failed`

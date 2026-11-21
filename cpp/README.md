@@ -808,23 +808,96 @@ input the Rust benchmark recorded.
 | tsptw/three-nodes | 1000 | 29.2 ms | 31.5 ms | 0.930 | 2.8 MiB | 2.3 MiB | 1.181 |
 
 The library is faster than Gecode on every input: by 24% on the DIMACS file
-and by 6% to 15% on the format cases. It uses more memory: 32% more at peak
+and by 6% to 15% on the format cases. It used more memory: 32% more at peak
 on the DIMACS file, and about 0.4 MiB more for a small input, which is the
-size of the process before it reads anything. Both sides store integers as
-64-bit values, so the difference on the DIMACS file lies elsewhere and is
-not yet explained. `/usr/bin/time -l` gives 533 MiB and 402 MiB for one
-DIMACS read, matching Hyperfine.
+size of the process before it reads anything. `/usr/bin/time -l` gives
+533 MiB and 402 MiB for one DIMACS read, matching Hyperfine. The next
+section explains the peak, and the measurement after it shows the library
+with the fix.
 
-The table is the second of two complete runs. Every median of the first
+This table is the second of two complete runs. Every median of the first
 lies within 6% of it, every ratio of times within 0.02, and every peak
 within 0.1 MiB. Nothing else that
-this task started ran during either. The machine was in ordinary use: the
+gecode7-007 started ran during either. The machine was in ordinary use: the
 1-minute load average was 4.5 to 5.9 at the start of each round of the
 recorded run, and other work raised it above 90 at times during the first,
 which timed one round at a load of 73 after 30 minutes of waiting. Both
 commands of a round run under the same conditions, so the ratios are
 steadier than the times. The generated input, Hyperfine exports and
 `results.json` stay outside Git; rerun the script to reproduce them.
+
+### Peak memory of a large read
+
+A heap profile of the DIMACS read explains the 531 MiB of the first
+measurement. It counted every allocation through a
+`std::pmr::memory_resource` handed to `Spec::load`, and the process's
+physical footprint (`ri_phys_footprint` of `proc_pid_rusage`, the figure
+behind macOS's peak RSS) after each allocation and free of 1 MiB or more.
+The data a read needs is 276 MiB:
+
+| Array | Elements | MiB |
+|---|---:|---:|
+| Input bytes | 100,000,054 | 95.4 |
+| Int leaves of `clause` | 14,173,206 | 108.1 |
+| Row offsets of `clause` | 4,724,403 | 36.0 |
+| Record starts of the `repeat` | 4,724,402 | 36.0 |
+
+The rest of the peak came from growing these arrays by doubling. The file
+was read in 64 KiB chunks into a string that doubled up to 128 MiB, and the three arrays doubled to 192, 64 and 64 MiB. Each doubling
+copies the array into a block twice the size and frees the old one, and
+macOS's allocator went on counting freed large blocks in the footprint: it
+reached 226 MiB once the 95 MiB file was read, 420 MiB just before the
+leaves' last doubling, and 532 MiB after it, and did not fall when the
+read freed its arrays. On Linux, glibc unmaps a freed block of that size
+at once, so there only the doubling in progress should count; this was not
+measured.
+
+Since then a read allocates each of these arrays once. Reading a file
+reserves the file's size, and a `repeat` with a count reserves the arrays
+of the names it defines, and its record starts, for the count times what
+the first row holds. A count can be larger than the input holds, so a
+reservation takes at most one element per two bytes of input left. A
+column whose rows differ, or a repeat without a count, still grows by
+doubling. The profile then shows four allocations of the sizes above and
+a footprint of 277 MiB, which Hyperfine's peak RSS matches.
+
+Gecode 6.5.0 grows its arrays by doubling too, and reads a file through
+an `std::ostringstream` and a copy of its string, but stores row lengths as
+32-bit integers and builds the offsets of a value only when an expression
+indexes it. The profile did not cover Gecode, so its 402 MiB is not split
+into parts here.
+
+### Measurement after the fix
+
+Measured again on 2026-11-21 on the same machine with the same tools,
+library commit `bdce3c43d420be73809def540ac7f12e5d876fc4` with the
+gecode7-024 changes to `src/spec.cpp`, `src/reader.cpp`, `src/data.cpp`
+and `src/value.hpp`, and the same generated input:
+
+| Input | Reads | C++ median | Gecode median | C++/Gecode | C++ peak RSS | Gecode peak RSS | C++/Gecode |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| dimacs-100mb | 1 | 1.154 s | 1.555 s | 0.742 | 277.7 MiB | 403.9 MiB | 0.688 |
+| dimacs-cnf/three-variables | 1000 | 26.8 ms | 30.2 ms | 0.886 | 2.7 MiB | 2.3 MiB | 1.168 |
+| jobshop/jsplib | 1000 | 38.8 ms | 42.3 ms | 0.918 | 2.9 MiB | 2.5 MiB | 1.162 |
+| jobshop/or-library | 1000 | 40.6 ms | 43.8 ms | 0.925 | 2.9 MiB | 2.5 MiB | 1.171 |
+| nonogram/five-by-five | 1000 | 42.0 ms | 44.8 ms | 0.937 | 2.7 MiB | 2.4 MiB | 1.136 |
+| sudoku/four-by-four | 1000 | 27.3 ms | 30.7 ms | 0.889 | 2.7 MiB | 2.3 MiB | 1.178 |
+| tsplib/euc-2d-five | 1000 | 40.1 ms | 46.1 ms | 0.871 | 3.0 MiB | 2.5 MiB | 1.209 |
+| tsplib/explicit-five | 1000 | 31.3 ms | 36.3 ms | 0.864 | 2.9 MiB | 2.5 MiB | 1.158 |
+| tsptw/three-nodes | 1000 | 29.7 ms | 32.1 ms | 0.928 | 2.8 MiB | 2.3 MiB | 1.200 |
+
+The DIMACS read now peaks at 31% less than Gecode's, and at 52% of the
+library's earlier peak; `/usr/bin/time -l` gives 278 MiB. Every ratio of
+times is at or below the earlier one, or within its 0.02 of noise, and the
+peaks of the format cases are unchanged. The 1-minute load average was 5.2
+to 5.7 at the start of each round.
+
+An earlier run of the change looked the file's size up for every file and
+raised the format cases' ratios of times by up to 0.074, as each of
+their 1,000 reads made one more system call; Hyperfine timed 1,000 reads
+of `dimacs-cnf/three-variables` 4.4% slower than before the change. A file
+shorter than one 64 KiB chunk now reads without the size, and the same
+1,000 reads time within 2% of the library before the change.
 
 ## Format and lint
 

@@ -206,8 +206,16 @@ public:
  */
 class Column {
 public:
-  /// Empty column for rows of type `t` and depth `depth`
-  Column(ValueType t, std::size_t depth);
+  /**
+   * Empty column for rows of type `t` and depth `depth`, expecting `rows`
+   * rows
+   *
+   * The first row added, times `rows`, sizes each array of the column, up
+   * to `limit` elements, so that a column of rows alike is allocated once
+   * rather than grown by doubling. The sizes are hints: rows beyond them
+   * grow the arrays as without them.
+   */
+  Column(ValueType t, std::size_t depth, std::size_t rows, std::size_t limit);
   /// Add a row `v`; throws ShapeError with a phrase completing the name
   void add(Value &v);
   /// Add a missing row
@@ -218,6 +226,9 @@ public:
 private:
   /// Make the levels of a column of rows of depth `d`
   void start_levels();
+  /// Size the arrays for the expected rows if they are like the first row
+  /// `v`
+  void reserve(const Value &v);
 
   /// The array
   Value c_;
@@ -231,6 +242,10 @@ private:
   bool missing_ = false;
   /// Depth of the rows
   std::size_t d_;
+  /// Number of rows expected
+  std::size_t expected_;
+  /// Most elements reserved for an array
+  std::size_t limit_;
 };
 
 /// A named value
