@@ -31,6 +31,26 @@
 #include <malloc.h>
 #endif
 
+#if defined(__SANITIZE_ADDRESS__)
+#define IRIS_TEST_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define IRIS_TEST_ASAN 1
+#endif
+#endif
+
+#ifdef IRIS_TEST_ASAN
+// The allocator hooks of <sanitizer/allocator_interface.h>, declared here
+// because GCC does not install that header. ASan's runtimes, Clang's and
+// GCC's, call them for every block if the program defines them.
+extern "C" {
+// NOLINTNEXTLINE(bugprone-reserved-identifier,readability-identifier-naming)
+void __sanitizer_malloc_hook(const volatile void *ptr, std::size_t size);
+// NOLINTNEXTLINE(bugprone-reserved-identifier,readability-identifier-naming)
+void __sanitizer_free_hook(const volatile void *ptr);
+}
+#endif
+
 namespace {
 
 /// Return `bytes` of memory aligned to `alignment` from the C heap, or null
@@ -69,6 +89,32 @@ std::atomic<std::size_t> forbidden_allocations{0};
 std::atomic<std::size_t> forbidden_frees{0};
 /// The blocks of the global heap that are allocated and not yet freed
 std::atomic<std::int64_t> live_global_blocks{0};
+
+#ifdef IRIS_TEST_ASAN
+/// The blocks of the heap that ASan has handed out and not got back, which
+/// its allocator hooks count on every thread
+std::atomic<std::int64_t> live_sanitizer_blocks{0};
+#endif
+
+/// The blocks of the heap that are allocated and not yet freed, as far as
+/// building names can see them.
+///
+/// On macOS, ASan interposes the global operator new for calls from other
+/// images, so the allocations that libc++.dylib makes for strings, such as
+/// in its out-of-line copy constructor, reach ASan's operator new instead
+/// of the replacement below, while the inline deletes that free them reach
+/// the replacement. live_global_blocks then drops with every copied name.
+/// ASan's allocator hooks see every block, whichever operator new made it,
+/// so under ASan this counts through them. They also count blocks from
+/// malloc, which the replacement does not see, so the other checks keep
+/// live_global_blocks.
+std::int64_t live_heap_blocks() {
+#ifdef IRIS_TEST_ASAN
+  return live_sanitizer_blocks;
+#else
+  return live_global_blocks;
+#endif
+}
 
 /// Forbid the global operator new on this thread while this object exists
 class ForbidGlobalHeap {
@@ -446,16 +492,16 @@ void keeps_built_specs_in_resource() {
 void keeps_one_copy_of_each_name() {
   // The first build keeps its names and makes the statics it needs
   static_cast<void>(build_named("same_"));
-  const std::int64_t before = live_global_blocks;
+  const std::int64_t before = live_heap_blocks();
   for (int k = 0; k < 100; k++)
     static_cast<void>(build_named("same_"));
-  check(live_global_blocks == before,
+  check(live_heap_blocks() == before,
         "building the same names again keeps nothing");
   const auto build_distinct = [](int first, int count) {
-    const std::int64_t start = live_global_blocks;
+    const std::int64_t start = live_heap_blocks();
     for (int k = first; k < first + count; k++)
       static_cast<void>(build_named("d" + std::to_string(k) + "_"));
-    return live_global_blocks - start;
+    return live_heap_blocks() - start;
   };
   // Five names a spec: n, rows, x, total and e
   constexpr std::int64_t names = 5;
@@ -610,6 +656,24 @@ void run(std::string_view name, void (*step)()) {
   std::cerr << name << '\n';
   step();
 }
+
+#ifdef IRIS_TEST_ASAN
+// ASan calls these on every thread for each block it hands out and takes
+// back. They must not allocate, so they only update an atomic counter.
+// NOLINTNEXTLINE(bugprone-reserved-identifier,readability-identifier-naming)
+extern "C" void __sanitizer_malloc_hook(const volatile void *ptr,
+                                        std::size_t size) {
+  static_cast<void>(size);
+  if (ptr != nullptr)
+    live_sanitizer_blocks.fetch_add(1, std::memory_order_relaxed);
+}
+
+// NOLINTNEXTLINE(bugprone-reserved-identifier,readability-identifier-naming)
+extern "C" void __sanitizer_free_hook(const volatile void *ptr) {
+  if (ptr != nullptr)
+    live_sanitizer_blocks.fetch_sub(1, std::memory_order_relaxed);
+}
+#endif
 
 int main() {
   report_failures_on_stderr();
