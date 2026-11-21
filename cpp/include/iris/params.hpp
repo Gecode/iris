@@ -12,6 +12,7 @@
 #include <memory>
 #include <memory_resource>
 #include <optional>
+#include <source_location>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -132,6 +133,37 @@ public:
       set(name, std::string_view(value));
     }
   }
+
+  /**
+   * Select instance `number`, counted from 1, of a file whose reader spec
+   * has an `instances` block (Specification §9.4)
+   *
+   * It sets the parameter `instance` to the decimal text of `number`, which
+   * keeps its place if it is already set. Throws AccessError, naming
+   * `call_site`, for number 0 and for a number above the largest 64-bit
+   * signed integer, which reading would take as a name; the selection is
+   * then unchanged. A number beyond the instances of the file fails when
+   * the spec reads, with `E-INSTANCE-NOT-FOUND`.
+   */
+  IRIS_API void select_instance(
+      std::size_t number,
+      std::source_location call_site = std::source_location::current());
+
+  /**
+   * Select the instance named `name` of a file whose reader spec has an
+   * `instances` block (Specification §9.4)
+   *
+   * It sets the parameter `instance` to `name`, which keeps its place if it
+   * is already set. Throws AccessError, naming `call_site`, for a name that
+   * reading would take as an instance number: one that the integer
+   * conversion of Specification §9.2 accepts, such as `2`, `+02`, `-3` or
+   * `0`; the selection is then unchanged. An integer too large for 64 bits,
+   * such as `99999999999999999999`, is a name. An instance whose name is
+   * an integer can only be selected by its number.
+   */
+  IRIS_API void select_instance_named(
+      std::string_view name,
+      std::source_location call_site = std::source_location::current());
 
   /// Return the number of names set
   [[nodiscard]] IRIS_API std::size_t size() const;

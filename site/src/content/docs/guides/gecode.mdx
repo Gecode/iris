@@ -123,8 +123,11 @@ check into the reader spec as a `check` statement, which fails with
 
 A Gecode script reads its instance through `InstanceOptions`, which takes an
 embedded reader spec and accepts `-spec FILE` and `-param NAME=VALUE`. The
-program below does the same with the iris library. Its `run` function takes
-a command line, and `main` gives it three, the last of which names an
+program below does the same with the iris library. Gecode selects an
+instance with `-param instance=K`, where `K` is a number or a name; the port
+selects one by name with `-instance-name NAME`, which
+`params.select_instance_named` turns into the parameter. Its `run` function
+takes a command line, and `main` gives it three, the last of which names an
 instance the file does not have. Where the script would call
 `d.ints("duration")` to get the durations of all jobs in one array, the port
 collects the rows with `append_ints`, which works for an array of any depth.

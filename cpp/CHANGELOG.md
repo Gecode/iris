@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Select an instance through typed `iris::Params` methods:
+  `select_instance(number)` by its number, counted from 1, and
+  `select_instance_named(name)` by its name. Both set the parameter
+  `instance`. `select_instance` throws `iris::AccessError` for number 0, and
+  `select_instance_named` for a name that the reader would take as a number,
+  such as `2`, `+02` or `-3`; the error names the call site. An integer too
+  large for 64 bits is a name, as in reading.
+
 - Install the license as `LICENSE` in `CMAKE_INSTALL_DOCDIR`
   (`share/doc/iris` by default) and a pkg-config file, `iris.pc`, in
   `CMAKE_INSTALL_LIBDIR/pkgconfig`. It finds its prefix through

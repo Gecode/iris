@@ -154,11 +154,12 @@ caller selects one with `-param instance=K`. Gecode copies the cells into
 
 The port's `SudokuInstance` keeps a flat view of the cells and reads field
 (i, j) as `givens[j][i]`
-([sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp), l. 81–105).
-`read_puzzle` selects a puzzle by setting the parameter `instance` to the
-decimal text of its number (l. 109–114), the same string that would select
-an instance named `2` (F3). `count_puzzles` reads the catalog entry
-`instances` by its name, untyped (l. 117–120, F5).
+([sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp), l. 80–104).
+`read_puzzle` selects a puzzle by its number with
+`params.select_instance(k)` (l. 108–113); it used to set the parameter
+`instance` to the decimal text of the number, the same string that would
+select an instance named `2` (F3). `count_puzzles` reads the catalog entry
+`instances` by its name, untyped (l. 116–119, F5).
 
 ### nonogram
 
@@ -253,7 +254,7 @@ no more of the data.
   l. 128–151), TSPTW narrows row 0 and reads column 0 by rows
   ([tsptw.hpp](../cpp/tests/gecode_examples/tsptw.hpp) l. 117–126), and
   sudoku reads `givens[j][i]`
-  ([sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp) l. 92). The rest
+  ([sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp) l. 91). The rest
   of this entry describes the ports before the change.
 - **Seen in:** the job-shop bounds read every element through `at`;
   TSPTW read row 0 and column 0 with `at(0, i)` and `at(i, 0)`; sudoku
@@ -272,6 +273,20 @@ no more of the data.
 
 ### F3: An instance is selected through a magic parameter
 
+- **Status:** addressed by task gecode7-016. `Params::select_instance(n)`
+  selects by number, counted from 1, and `select_instance_named(name)` by
+  name; both set the parameter `instance`. `select_instance` throws
+  `AccessError` for number 0, and `select_instance_named` for a name that
+  the reader would take as a number, such as `2`, `+02` or `-3`, naming the
+  call site; an integer too large for 64 bits is a name. The sudoku port
+  calls `select_instance(k)`
+  ([sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp) l. 111), and
+  [from_gecode.cpp](../cpp/examples/from_gecode.cpp) takes
+  `-instance-name NAME` in place of `-param instance=NAME`. The job-shop
+  `or-library` case still selects `handmade-or` through the parameter in
+  its `params.json`, which every port's test passes on as the conformance
+  runner does. The rest of this entry describes the ports before the
+  change.
 - **Seen in:** [sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp)
   l. 112, `params.set("instance", std::to_string(k))`; the job-shop
   `or-library` case selects `handmade-or` the same way.
@@ -301,7 +316,7 @@ no more of the data.
 
 ### F5: Catalog entries are untyped
 
-- **Seen in:** [sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp) l. 119,
+- **Seen in:** [sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp) l. 118,
   `catalog_text(...).integer("instances")`, and the test's reads of
   `failed`.
 - **Kind:** less safe. The catalog's entries are fixed by the Specification
@@ -389,7 +404,7 @@ no more of the data.
 - **Seen in:** every port keeps an `iris::Data` beside its views
   ([job_shop.hpp](../cpp/tests/gecode_examples/job_shop.hpp) l. 153,
   [tsptw.hpp](../cpp/tests/gecode_examples/tsptw.hpp) l. 90,
-  [sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp) l. 96).
+  [sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp) l. 95).
 - **Kind:** less safe. A class that stores a `FlatArray` or span and drops
   the last copy of its `Data` dangles without a diagnostic. Copying the
   `Data` is cheap, and copies share the memory, so keeping one is enough.
@@ -511,7 +526,8 @@ the friction it removes.
    arrays" section is updated, including keeping the `Data` beside its
    views; the ports use it; `iris-docs` builds without warnings. Complexity:
    standard. AFK: yes.
-3. **T3: Select instances through typed Params methods** (F3). Outcome:
+3. **T3: Select instances through typed Params methods** (F3). Done in
+   task gecode7-016. Outcome:
    `Params` sets the selector by 1-based number or by name, and rejects with
    `AccessError` a name that Iris 0.1 would read as a number. Done when:
    tests cover numbers, number 0, names, and integer-like names (`2`, `+02`,

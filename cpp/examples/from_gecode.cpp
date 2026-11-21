@@ -37,13 +37,16 @@ void append_ints(iris::ValueRef value, std::vector<std::int64_t> &out) {
 
 // Reads the instance file that ends `args` as InstanceOptions does: with the
 // embedded spec, or the one that `-spec FILE` names, and the parameters that
-// `-param NAME=VALUE` sets.
+// `-param NAME=VALUE` sets. `-instance-name NAME` selects an instance by name,
+// where Gecode takes `-param instance=NAME`, which also selects by number.
 int run(std::span<const std::string_view> args) {
   std::optional<std::filesystem::path> spec_file;
   iris::Params params;
   for (std::size_t i = 0; i + 1 < args.size(); i += 2) {
     if (args[i] == "-spec") {
       spec_file = args[i + 1];
+    } else if (args[i] == "-instance-name") {
+      params.select_instance_named(args[i + 1]);
     } else if (args[i] == "-param") {
       const std::string_view assignment = args[i + 1];
       const std::size_t equals = assignment.find('=');
@@ -80,9 +83,9 @@ int main() {
   // A script would pass its command line; these are three examples of one.
   const std::vector<std::vector<std::string_view>> command_lines{
       {"formats/jobshop/cases/jsplib/input.txt"},
-      {"-spec", "formats/jobshop/jobshop.iris", "-param",
-       "instance=handmade-or", "formats/jobshop/cases/or-library/input.txt"},
-      {"-spec", "formats/jobshop/jobshop.iris", "-param", "instance=missing",
+      {"-spec", "formats/jobshop/jobshop.iris", "-instance-name", "handmade-or",
+       "formats/jobshop/cases/or-library/input.txt"},
+      {"-spec", "formats/jobshop/jobshop.iris", "-instance-name", "missing",
        "formats/jobshop/cases/or-library/input.txt"},
   };
   for (const auto &args : command_lines) {

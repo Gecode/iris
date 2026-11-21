@@ -11,7 +11,8 @@ int main() {
   const iris::Data catalog = spec.catalog(input);
   std::print("{}", catalog.dzn());
 
-  const iris::Params params{{"instance", "handmade-or"}};
+  iris::Params params;
+  params.select_instance_named("handmade-or");
   const iris::Data data = spec.read(input, params);
   std::println("{} {}", data.integer("n_jobs"), data.integer("n_machines"));
 }

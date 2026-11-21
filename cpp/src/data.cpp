@@ -43,12 +43,17 @@
 #include "numbers.hpp"
 #include "value.hpp"
 
+#include <array>
+#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <optional>
 #include <source_location>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -600,6 +605,34 @@ detail::ParamsImpl &Params::own() {
 
 const detail::ParamsImpl &Params::values() const {
   return impl_ ? *impl_ : no_params;
+}
+
+void Params::select_instance(std::size_t number,
+                             std::source_location call_site) {
+  constexpr auto largest = std::numeric_limits<std::int64_t>::max();
+  if (number == 0)
+    throw AccessError("instance numbers start at 1", call_site);
+  if (!std::in_range<std::int64_t>(number))
+    throw AccessError("instance number " + std::to_string(number) +
+                          " is above " + std::to_string(largest) +
+                          ", the largest",
+                      call_site);
+  std::array<char, std::numeric_limits<std::size_t>::digits10 + 1> text{};
+  const char *end =
+      std::to_chars(text.data(), text.data() + text.size(), number).ptr;
+  set("instance", std::string_view(text.data(), end));
+}
+
+void Params::select_instance_named(std::string_view name,
+                                   std::source_location call_site) {
+  // The rule of Specification section 9.4, which the reader applies
+  if (const std::optional<std::int64_t> number = detail::parse_int(name))
+    throw AccessError("instance name '" + std::string(name) +
+                          "' reads as the number " + std::to_string(*number) +
+                          "; select an instance with an integer name by its "
+                          "number",
+                      call_site);
+  set("instance", name);
 }
 
 std::size_t Params::size() const { return values().names.size(); }

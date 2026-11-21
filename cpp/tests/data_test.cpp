@@ -257,9 +257,9 @@ template <class F> std::optional<iris::AccessError> access_error(F f) {
 
 /// Whether `error` says `text`, and names a call in this file as its call
 /// site: `site` if given
-bool names_misfit(const std::optional<iris::AccessError> &error,
-                  std::string_view text,
-                  std::optional<std::source_location> site = std::nullopt) {
+bool names_call_site(const std::optional<iris::AccessError> &error,
+                     std::string_view text,
+                     std::optional<std::source_location> site = std::nullopt) {
   if (!error || !error->call_site())
     return false;
   const std::string_view what = error->what();
@@ -297,13 +297,13 @@ void narrows_single_values() {
   // The error names the value, the target range and the call
   const auto above =
       access_error([&] { return iris::narrow<std::int32_t>(max + 1); });
-  check(names_misfit(above, "2147483648 does not fit in the target range "
-                            "-2147483648..2147483647"),
+  check(names_call_site(above, "2147483648 does not fit in the target range "
+                               "-2147483648..2147483647"),
         "names the value and the caller");
   const std::source_location site = std::source_location::current();
   const auto at_site =
       access_error([&] { return iris::narrow<std::int32_t>(min - 1, site); });
-  check(names_misfit(at_site, "-2147483649 does not fit", site),
+  check(names_call_site(at_site, "-2147483649 does not fit", site),
         "names the given call site");
   const auto unsigned_misfit = access_error(
       [&] { return iris::narrow<std::uint64_t>(std::int64_t{-1}); });
@@ -334,10 +334,10 @@ void narrows_arrays() {
     return iris::narrow<std::int32_t>(
         data.ints("big"), std::allocator<std::int32_t>(), span_site);
   });
-  check(names_misfit(big,
-                     "element 1 is 2147483648, which does not fit in the "
-                     "target range -2147483648..2147483647",
-                     span_site),
+  check(names_call_site(big,
+                        "element 1 is 2147483648, which does not fit in the "
+                        "target range -2147483648..2147483647",
+                        span_site),
         "span names the first misfit");
   misuse([&] { return iris::narrow<std::uint16_t>(data.ints("r")); },
          "span of negatives to unsigned");
@@ -348,12 +348,12 @@ void narrows_arrays() {
         "flat array at the limits");
   const auto narrow_m =
       access_error([&] { return iris::narrow<std::int16_t>(m); });
-  check(names_misfit(narrow_m,
-                     "element (1, 2) is -2147483648, which does not fit in "
-                     "the target range -32768..32767"),
+  check(names_call_site(narrow_m,
+                        "element (1, 2) is -2147483648, which does not fit in "
+                        "the target range -32768..32767"),
         "flat array names the indices of the misfit");
   const auto in_row = access_error([&] { return iris::narrow<short>(m[1]); });
-  check(names_misfit(in_row, "element 2 is -2147483648"),
+  check(names_call_site(in_row, "element 2 is -2147483648"),
         "a row counts its indices from its start");
   const auto row = access_error(
       [&] { return iris::narrow<std::int32_t>(data.flat_ints<1>("big")); });
@@ -572,6 +572,85 @@ void passes_params() {
   check(data.integer("a") == 3, "inferred integer");
   check(data.number("b") == 2.0, "float default");
   check(data.text("c") == "x", "inferred string");
+}
+
+void selects_instances() {
+  const iris::Spec spec =
+      iris::Spec::parse("param a instances {name: word n: int}", "spec.iris");
+  // Instance 1 is named 2, and instance 2 is named b
+  const std::string_view input = "2 10\nb 20\n99999999999999999999 30\n";
+  const auto n_of = [&](const iris::Params &params) {
+    return spec.read_text(input, "input.txt", params).integer("n");
+  };
+
+  iris::Params params{{"a", "1"}};
+  params.select_instance(2);
+  check(params.get("instance") == "2", "a number is written in decimal");
+  check(n_of(params) == 20, "selected by number");
+  params.select_instance_named("b");
+  check((params.size() == 2) && (params.name(1) == "instance") &&
+            (params.get("instance") == "b"),
+        "a selection replaces the earlier one in its place");
+  check(n_of(params) == 20, "selected by name");
+  params.select_instance(1);
+  check(n_of(params) == 10, "selected by number again");
+  params.select_instance(std::size_t{std::numeric_limits<std::int64_t>::max()});
+  check(params.get("instance") == "9223372036854775807", "the largest number");
+
+  // An integer too large for 64 bits is a name
+  params.select_instance_named("99999999999999999999");
+  check(n_of(params) == 30, "an overflowing integer selects by name");
+  // So are spellings that the integer conversion rejects
+  for (const std::string_view name : {"1.0", " 2", "3x", "+-3", ""}) {
+    params.select_instance_named(name);
+    check(params.get("instance") == name, "a name that is not an integer");
+  }
+
+  // Number 0 and numbers beyond 64 bits are rejected at the call, which
+  // leaves the selection unchanged
+  params.select_instance(1);
+  const std::source_location zero_site = std::source_location::current();
+  const auto zero = access_error([&] {
+    params.select_instance(0, zero_site);
+    return 0;
+  });
+  check(names_call_site(zero, "instance numbers start at 1", zero_site),
+        "number 0");
+  const auto beyond = access_error([&] {
+    params.select_instance(
+        std::size_t{std::numeric_limits<std::int64_t>::max()} + 1);
+    return 0;
+  });
+  check(names_call_site(beyond, "instance number 9223372036854775808 is above "
+                                "9223372036854775807, the largest"),
+        "a number beyond 64 bits");
+  check(params.get("instance") == "1", "a rejected number selects nothing");
+
+  // A name that the reader would read as a number is rejected
+  const auto as_number = [&](std::string_view name, std::string_view number) {
+    const auto error = access_error([&] {
+      params.select_instance_named(name);
+      return 0;
+    });
+    return names_call_site(error, "instance name '" + std::string(name) +
+                                      "' reads as the number " +
+                                      std::string(number));
+  };
+  check(as_number("2", "2"), "an integer name");
+  check(as_number("+02", "2"), "a sign and leading zeros");
+  check(as_number("-3", "-3"), "a negative integer");
+  check(as_number("0", "0"), "zero");
+  check(params.get("instance") == "1", "a rejected name selects nothing");
+
+  // The reader takes those names as numbers too
+  check(n_of(iris::Params{{"a", "1"}, {"instance", "+02"}}) == 20,
+        "the reader selects +02 by number");
+  for (const std::string_view name : {"-3", "0"}) {
+    const auto read = spec.try_read_text(
+        input, "input.txt", iris::Params{{"a", "1"}, {"instance", name}});
+    check(!read && (read.error().code() == iris::ErrorCode::InstanceNumber),
+          "the reader rejects a number below 1");
+  }
 }
 
 void returns_errors() {
@@ -1069,6 +1148,7 @@ int main() {
     indexes_empty_flat_arrays();
     rejects_bad_flat_indices();
     passes_params();
+    selects_instances();
     returns_errors();
     shows_diagnostics();
     catalogs_instances();

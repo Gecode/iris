@@ -61,6 +61,15 @@ as the matching view: `std::int64_t`, `std::span<const std::int64_t>`,
 `params.set(handle, value)` sets a parameter through its handle with a
 value of the handle's type, formatted as Specification §9.2 converts it.
 
+`params.select_instance(number)` selects an instance by its number, counted
+from 1, and `params.select_instance_named(name)` by its name; both set the
+parameter `instance` that Specification §9.4 reads. The reader takes a
+selector that converts to an integer as a number, so
+`select_instance_named` throws `iris::AccessError` for a name such as `2`,
+`+02`, `-3` or `0`, and `select_instance` for number 0; each error names the
+host call. An integer too large for 64 bits, such as
+`99999999999999999999`, is a name.
+
 `<iris/build.hpp>` is the spec builder. `iris::build::SpecBuilder` writes a
 reader spec from C++ statements in nested lambdas, which return handles.
 Expressions use the operators, `pattern("{} {}", a, b)` checks its

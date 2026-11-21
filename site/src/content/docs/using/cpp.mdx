@@ -63,10 +63,12 @@ a path. `read_text` and `catalog_text` take input from memory.
 
 `spec.catalog` lists the instances in an input as data. The `instance`
 parameter selects one instance during a read, by name or by its number,
-counting from 1. `Params` holds name and value strings, as the
-[Specification](/specification/0.1/09-params-and-instances/) defines: write
-`{"instance", "2"}`, not a number. `params.set` adds a value to existing
-`Params`.
+counting from 1. `params.select_instance_named("handmade-or")` selects by
+name, and `params.select_instance(2)` by number. A name that reads as a
+number, such as `"2"`, would select by number, so `select_instance_named`
+throws `iris::AccessError` for it. `Params` holds name and value strings, as
+the [Specification](/specification/0.1/09-params-and-instances/) defines, and
+`params.set` adds a value to existing `Params`.
 
 ## Access data
 

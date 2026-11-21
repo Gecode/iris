@@ -48,7 +48,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <string>
 #include <string_view>
 
 namespace gecode_examples {
@@ -109,7 +108,7 @@ struct SudokuInstance {
 inline iris::Data read_puzzle(const iris::Spec &spec, std::string_view text,
                               std::string_view origin, std::size_t k) {
   iris::Params params;
-  params.set("instance", std::to_string(k));
+  params.select_instance(k);
   return spec.read_text(text, origin, params);
 }
 
