@@ -9,12 +9,19 @@
 //
 //   iris-format-builder-driver jobshop read SPEC INPUT
 
+#include "build_binpack.hpp"
+#include "build_cvrplib.hpp"
 #include "build_dimacs_cnf.hpp"
+#include "build_dimacs_col.hpp"
 #include "build_jobshop.hpp"
 #include "build_nonogram.hpp"
+#include "build_psplib.hpp"
+#include "build_qaplib.hpp"
 #include "build_sudoku.hpp"
+#include "build_taillard.hpp"
 #include "build_tsplib.hpp"
 #include "build_tsptw.hpp"
+#include "build_wcnf.hpp"
 #include "driver.hpp"
 
 #include <iris/error.hpp>
@@ -31,18 +38,32 @@ namespace {
 
 /// The spec that the builder of the format directory `format` builds
 std::optional<iris::Spec> built_spec(std::string_view format) {
+  if (format == "binpack")
+    return binpack().spec;
+  if (format == "cvrplib")
+    return cvrplib().spec;
   if (format == "dimacs-cnf")
     return dimacs_cnf().spec;
+  if (format == "dimacs-col")
+    return dimacs_col().spec;
   if (format == "jobshop")
     return jobshop().spec;
   if (format == "nonogram")
     return nonogram().spec;
+  if (format == "psplib")
+    return psplib().spec;
+  if (format == "qaplib")
+    return qaplib().spec;
   if (format == "sudoku")
     return sudoku().spec;
+  if (format == "taillard")
+    return taillard().spec;
   if (format == "tsplib")
     return tsplib().spec;
   if (format == "tsptw")
     return tsptw().spec;
+  if (format == "wcnf")
+    return wcnf().spec;
   return std::nullopt;
 }
 

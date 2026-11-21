@@ -7,7 +7,10 @@ import { repository } from './markdown-sources.mjs';
 // cpp/examples holds the guide's examples and their recorded output; the
 // example tests in cpp/tests/CMakeLists.txt compile and run each program, and
 // the format-builders test reads every format case through each builder.
-const formats = ['jobshop', 'nonogram', 'dimacs_cnf', 'sudoku', 'tsptw', 'tsplib'];
+const formats = [
+  'jobshop', 'nonogram', 'dimacs_cnf', 'sudoku', 'tsptw', 'tsplib',
+  'cvrplib', 'dimacs_col', 'qaplib', 'binpack', 'psplib', 'taillard', 'wcnf',
+];
 const programs = ['read', 'files', 'access', 'output', 'errors', 'expected', 'memory'];
 const commands = ['view'];
 // Programs that another page shows, keyed by that page.
