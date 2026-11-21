@@ -1,0 +1,46 @@
+format cvrplib
+
+sections until "EOF" {
+  "NAME : {name:rest}" optional
+  "COMMENT : {comment:rest}" optional
+  "TYPE : CVRP"
+  "DIMENSION : {n:2..46340}"
+  "CAPACITY : {capacity:1..}"
+  "EDGE_WEIGHT_TYPE : {edge_weight_type:word}"
+  "EDGE_WEIGHT_FORMAT : {edge_weight_format:word}" optional
+  "DISPLAY_DATA_TYPE : {display_data_type:word}" optional
+  "NODE_COORD_SECTION" optional {
+    repeat n as nodes {
+      index 1
+      x: float
+      y: float
+    }
+  }
+  "EDGE_WEIGHT_SECTION" optional {
+    if !defined(edge_weight_format) {
+      let edge_weight_format = "FULL_MATRIX"
+    }
+    weight[n][n]: 0..gecode.int_max / n layout edge_weight_format
+  }
+  "DEMAND_SECTION" {
+    repeat n as demands {
+      index 1
+      demand: 0..
+    }
+  }
+  "DEPOT_SECTION" {
+    list depot: 1..n until -1
+  }
+}
+
+if edge_weight_type == "EXPLICIT" {
+  check defined(weight) "EXPLICIT needs an EDGE_WEIGHT_SECTION"
+} else {
+  check edge_weight_type == "EUC_2D" "EDGE_WEIGHT_TYPE must be EXPLICIT or EUC_2D"
+  check defined(x) "EUC_2D needs a NODE_COORD_SECTION"
+  check x >= -1e9 && x <= 1e9 && y >= -1e9 && y <= 1e9 "coordinates must be between -1e9 and 1e9"
+}
+check demand <= capacity "a demand exceeds CAPACITY"
+check size(depot) >= 1 "DEPOT_SECTION lists no depot"
+check distinct(depot) "DEPOT_SECTION lists a depot twice"
+check all(d in depot: demands[d - 1].demand == 0) "a depot must have demand 0"

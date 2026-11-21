@@ -1,8 +1,8 @@
 # Format library index
 
 The Iris repository's `formats/` directory holds ready-made Iris 0.1 reader
-specs for seven benchmark formats, six of them copied from Gecode 6.5.0's
-examples and PSPLIB written for the repository, each with a README and test cases (`formats/<name>/<name>.iris` and
+specs for eight benchmark formats, six of them copied from Gecode 6.5.0's
+examples and PSPLIB and CVRPLIB written for the repository, each with a README and test cases (`formats/<name>/<name>.iris` and
 `formats/<name>/cases/*/input.txt`). Before writing a spec, look here for a
 format with a similar shape and adapt its spec. The specs below are shown
 as `iris fmt` formats them, each with a sample input and the data read.
@@ -16,6 +16,7 @@ as `iris fmt` formats them, each with a sample input and the data read.
 | [Sudoku](#sudoku) | `# size=N box=WxH` header, character grid; several puzzles | header pattern, `alphabet` with `blank`, `instances` |
 | [Nonogram](#nonogram) | Keyword lines, comma-separated clue rows | `separators ","`, `list ... until eol`, ragged rows, row checks |
 | [PSPLIB](#psplib) | Labelled header lines, fixed-order parts closed by asterisk lines, rows of counted width | `line` patterns with padding and `...`, `index`, a counted array per record, checks on one record through `as` |
+| [CVRPLIB](#cvrplib) | TSPLIB-style `KEY : value` header, numbered rows per section, a depot list ended by `-1` | `sections until "EOF"`, optional arms with checks for the weight type, `index 1`, `list ... until -1`, `all(...)` over a list |
 
 The data from a spec copied from Gecode is what the corresponding Gecode
 example reads, so a spec that replaces one must define the same names.
@@ -456,4 +457,105 @@ n_resources = 2
 duration = [0, 3, 2, 4, 1, 0]
 request = [[0, 0], [2, 1], [1, 3], [3, 0], [2, 2], [0, 0]]
 capacity = [4, 4]
+```
+
+## CVRPLIB
+
+The capacitated vehicle routing files of CVRPLIB (`.vrp`), in TSPLIB's
+keyword layout. The header is a `sections` statement, as in TSPLIB; pattern
+blanks also match no space, so `EDGE_WEIGHT_FORMAT: LOWER_ROW` matches.
+`EDGE_WEIGHT_TYPE` decides which section the file needs, so both are
+optional arms and checks after the statement require the right one. Rows
+start with their node number, which `index 1` checks. `list depot: 1..n
+until -1` reads the depot list and drops the `-1`. A check on the demand of
+each depot looks it up through the record list: `demands[d - 1].demand`.
+Name a repeat whose fields a check lifts over (`as nodes`), so a failure
+names the record list.
+
+```iris
+format cvrplib
+
+sections until "EOF" {
+  "NAME : {name:rest}" optional
+  "COMMENT : {comment:rest}" optional
+  "TYPE : CVRP"
+  "DIMENSION : {n:2..46340}"
+  "CAPACITY : {capacity:1..}"
+  "EDGE_WEIGHT_TYPE : {edge_weight_type:word}"
+  "EDGE_WEIGHT_FORMAT : {edge_weight_format:word}" optional
+  "DISPLAY_DATA_TYPE : {display_data_type:word}" optional
+  "NODE_COORD_SECTION" optional {
+    repeat n as nodes {
+      index 1
+      x: float
+      y: float
+    }
+  }
+  "EDGE_WEIGHT_SECTION" optional {
+    if !defined(edge_weight_format) {
+      let edge_weight_format = "FULL_MATRIX"
+    }
+    weight[n][n]: 0..gecode.int_max / n layout edge_weight_format
+  }
+  "DEMAND_SECTION" {
+    repeat n as demands {
+      index 1
+      demand: 0..
+    }
+  }
+  "DEPOT_SECTION" {
+    list depot: 1..n until -1
+  }
+}
+
+if edge_weight_type == "EXPLICIT" {
+  check defined(weight) "EXPLICIT needs an EDGE_WEIGHT_SECTION"
+} else {
+  check edge_weight_type == "EUC_2D" "EDGE_WEIGHT_TYPE must be EXPLICIT or EUC_2D"
+  check defined(x) "EUC_2D needs a NODE_COORD_SECTION"
+  check x >= -1e9 && x <= 1e9 && y >= -1e9 && y <= 1e9 "coordinates must be between -1e9 and 1e9"
+}
+check demand <= capacity "a demand exceeds CAPACITY"
+check size(depot) >= 1 "DEPOT_SECTION lists no depot"
+check distinct(depot) "DEPOT_SECTION lists a depot twice"
+check all(d in depot: demands[d - 1].demand == 0) "a depot must have demand 0"
+```
+
+```input
+NAME : handmade-n6-k2
+COMMENT : (hand-made sample, No of trucks: 2)
+TYPE : CVRP
+DIMENSION : 6
+EDGE_WEIGHT_TYPE : EUC_2D 
+CAPACITY : 10
+NODE_COORD_SECTION 
+ 1 50 50
+ 2 20 70
+ 3 35 85
+ 4 80 60
+ 5 75 20
+ 6 40.5 15
+DEMAND_SECTION 
+1 0
+2 4
+3 5
+4 6
+5 3
+6 2
+DEPOT_SECTION 
+ 1  
+ -1  
+EOF 
+```
+
+```data
+name = "handmade-n6-k2"
+comment = "(hand-made sample, No of trucks: 2)"
+n = 6
+edge_weight_type = "EUC_2D"
+capacity = 10
+x = [50.0, 20.0, 35.0, 80.0, 75.0, 40.5]
+y = [50.0, 70.0, 85.0, 60.0, 20.0, 15.0]
+demand = [0, 4, 5, 6, 3, 2]
+depot = [1]
 ```

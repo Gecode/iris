@@ -1,0 +1,1 @@
+{"code":"E-EXPECTED-VALUE","message":"expected an int in 1..6, found 'EOF'","input_location":{"origin":"formats/cvrplib/cases/unterminated-depots/input.txt","line":23,"column":1},"spec_location":{"origin":"formats/cvrplib/cases/unterminated-depots/spec.iris","line":32,"column":null},"context":"section \"DEPOT_SECTION\" > depot","record_path":null}

@@ -1,7 +1,7 @@
 # Format library
 
-Ready-made Iris 0.1 reader specs for seven benchmark formats: six from
-Gecode's examples and PSPLIB, written for this repository. This is the format library in [PLAN.md §8.9](../PLAN.md#89-format-library-formats),
+Ready-made Iris 0.1 reader specs for eight benchmark formats: six from
+Gecode's examples, and PSPLIB and CVRPLIB, written for this repository. This is the format library in [PLAN.md §8.9](../PLAN.md#89-format-library-formats),
 part of milestone M2; its layout follows [§5](../PLAN.md#5-repository-layout).
 
 | Format | Samples |
@@ -13,6 +13,7 @@ part of milestone M2; its layout follows [§5](../PLAN.md#5-repository-layout).
 | [Sudoku](sudoku/) | A 4×4 grid with 2×2 boxes; incompatible box dimensions. |
 | [Nonogram](nonogram/) | A 5×5 X; a clue wider than the board. |
 | [PSPLIB](psplib/) | Four and three jobs; an unknown successor, a short successor list, a wrong job count. |
+| [CVRPLIB](cvrplib/) | Six EUC_2D and four EXPLICIT nodes; a demand above capacity, a depot list without -1, a depot with a demand. |
 
 Each `<format>/<format>.iris` from Gecode contains `instance_spec` from the
 corresponding Gecode example at commit
@@ -23,7 +24,7 @@ string literals without escape decoding; extraction was checked against
 bytes emitted by compiling the original literal. The
 [Gecode notices](GECODE-LICENSE.md) accompany these specs.
 
-A format added for the [1.0 design](../docs/1.0-ideas.md), such as PSPLIB,
+A format added for the [1.0 design](../docs/1.0-ideas.md), such as PSPLIB or CVRPLIB,
 has a reader spec written for this repository in Iris 0.1 as it is, formatted
 with `iris fmt`, and a README that cites the public format description and
 records what 0.1 makes awkward. Each awkward construction is an entry in

@@ -1,0 +1,1 @@
+{"code":"E-CHECK-FAILED","message":"check failed for record 5 of 'demands': a demand exceeds CAPACITY","input_location":{"origin":"formats/cvrplib/cases/over-capacity/input.txt","line":19,"column":1},"spec_location":{"origin":"formats/cvrplib/cases/over-capacity/spec.iris","line":43,"column":null},"context":null,"record_path":[4]}

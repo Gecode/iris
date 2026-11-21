@@ -1,0 +1,3 @@
+title = "Six nodes with Euclidean coordinates"
+source = "hand-written:design-006"
+tags = ["formats", "cvrplib"]

@@ -222,7 +222,7 @@ final class ViewsTest {
   void viewsHaveAHandleOfThePromisedTypeForEveryEntry() throws Exception {
     List<View> views = views();
     assertEquals(
-        7, views.stream().filter(view -> view.origin().startsWith("formats/")).count(), "formats");
+        8, views.stream().filter(view -> view.origin().startsWith("formats/")).count(), "formats");
     int handles = 0;
     for (View view : views) {
       List<OutputEntry> entries = entries(view);

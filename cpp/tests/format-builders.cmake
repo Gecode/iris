@@ -28,7 +28,7 @@ file(REAL_PATH "${REPOSITORY}" REPOSITORY)
 include("${CMAKE_CURRENT_LIST_DIR}/runner.cmake")
 # The format directories whose builders are not written yet. Their cases
 # still run through the conformance driver.
-set(pending psplib)
+set(pending cvrplib psplib)
 file(GLOB entries LIST_DIRECTORIES true "${REPOSITORY}/formats/*")
 set(formats "")
 foreach(entry IN LISTS entries)

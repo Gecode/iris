@@ -6,9 +6,9 @@
     "0.1",
     "formats"
   ],
-  "case_digest": "fnv1a64:7b1a6d3b226edccd",
+  "case_digest": "fnv1a64:04eee4fe9d129818",
   "total": {
-    "passed": 929,
+    "passed": 934,
     "failed": 0,
     "exempted": 9,
     "skipped": 0
@@ -21,7 +21,7 @@
       "skipped": 0
     },
     "read": {
-      "passed": 730,
+      "passed": 735,
       "failed": 0,
       "exempted": 6,
       "skipped": 0
@@ -102,6 +102,12 @@
     },
     "0.1/work-budgets": {
       "passed": 13,
+      "failed": 0,
+      "exempted": 0,
+      "skipped": 0
+    },
+    "formats/cvrplib": {
+      "passed": 5,
       "failed": 0,
       "exempted": 0,
       "skipped": 0

@@ -1,0 +1,3 @@
+title = "Four nodes with a lower-triangular weight matrix"
+source = "hand-written:design-006"
+tags = ["formats", "cvrplib"]

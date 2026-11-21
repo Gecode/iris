@@ -1,0 +1,3 @@
+title = "A depot section without its -1 terminator"
+source = "hand-written:design-006"
+tags = ["formats", "cvrplib"]

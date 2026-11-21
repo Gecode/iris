@@ -1,0 +1,3 @@
+title = "A depot with a nonzero demand"
+source = "hand-written:design-006"
+tags = ["formats", "cvrplib"]

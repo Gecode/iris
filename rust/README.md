@@ -302,7 +302,7 @@ crate's tests directory. Another implementation needs only to supply the four
 protocol commands; it does not need to link this library.
 
 Checks and structural record expressions are implemented. The full conformance
-test runs all 938 cases (155 parse, 736 read, 28 catalog, 19 dzn). Expression
+test runs all 943 cases (155 parse, 741 read, 28 catalog, 19 dzn). Expression
 and lifted traversal use iterative borrowed views;
 false-check diagnostics retain witness paths and saved record positions. The
 differential test has 3,072 probes, including 640 dzn probes at seed 73010, and

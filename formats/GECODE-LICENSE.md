@@ -1,6 +1,6 @@
 # Gecode reader spec notices
 
-The six reader specs other than psplib are copied from Gecode at commit
+The six reader specs other than cvrplib and psplib are copied from Gecode at commit
 `599f977b7855dba2a1a5f67db1892722372067d3`. The source files carry
 the following copyright notices and the permission notice below.
 

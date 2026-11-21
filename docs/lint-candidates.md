@@ -53,3 +53,24 @@ field outside its record, as
 [explicit check quantifiers](1.0-ideas.md#make-check-quantifiers-explicit-and-rules-reusable)
 proposes, would catch both. The spec now writes
 `jobs[n_jobs - 1].n_successors`.
+
+### A check that lifts over a repeat without a record name
+
+**Mistake.** A draft of the
+[cvrplib reader spec](../formats/cvrplib/cvrplib.iris) dropped `as nodes`
+from the coordinate repeat, because no expression named `nodes`. The
+coordinate bound `check x >= -1e9 && x <= 1e9 && ...` still lifts over
+those records, and without a record name its failure says "check failed
+for record 4 of 'x'", naming a field as if it were the record list. The
+spec is valid and passes every case; only the message got worse. The spec
+keeps `as nodes`, and the message says "record 4 of 'nodes'".
+
+**Detection.** Flag a check whose fields lift over the records of a
+repeat that has no `as` name, and suggest one. A record name that no
+expression uses is then not dead code, so a lint for unused names must not
+flag it.
+
+**False warnings.** None on the format library: every check that lifts
+does so over a named repeat (`jobs`, `rows`, `cols`, `nodes`, `demands`),
+and the unnamed repeats, in dimacs-cnf and tsplib's display data, have no
+check that lifts over them.

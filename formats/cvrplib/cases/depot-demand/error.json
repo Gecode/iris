@@ -1,0 +1,1 @@
+{"code":"E-CHECK-FAILED","message":"check failed for element 1 of 'depot': a depot must have demand 0","input_location":{"origin":"formats/cvrplib/cases/depot-demand/input.txt","line":19,"column":4},"spec_location":{"origin":"formats/cvrplib/cases/depot-demand/spec.iris","line":46,"column":null},"context":null,"record_path":[0]}

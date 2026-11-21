@@ -222,11 +222,11 @@ class IrisSpecProcessorTest {
                 .formatted(name, name, type));
       }
     }
-    assertEquals(14, sources.size(), "the format library has seven formats");
+    assertEquals(16, sources.size(), "the format library has eight formats");
     var compilation = compile(root(), sources.toArray(String[]::new));
     assertTrue(compilation.success(), compilation.messages().toString());
     try (Stream<Path> files = Files.list(scratch.resolve("generated/formats"))) {
-      assertEquals(14, files.count());
+      assertEquals(16, files.count());
     }
     // A package-private type gets package-private classes.
     assertTrue(
