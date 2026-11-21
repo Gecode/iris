@@ -449,6 +449,10 @@ no more of the data.
   Gecode's flattening `ints` and `numbers` to `flat_ints` and `flat_floats`
   in the guide.
 - **Language change:** no. Follow-up T6.
+- **Status:** addressed by task gecode7-019. `from_gecode.cpp` reads the
+  durations with `flat_ints<2>`, and the guide maps Gecode's flattening
+  `ints` and `numbers` to `flat_ints` and `flat_floats` in a section marked
+  as not in a C++ release yet.
 
 ### F14: Built-in instances bypass the reader
 

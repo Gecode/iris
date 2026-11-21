@@ -6,6 +6,7 @@ prev: false
 next: false
 ---
 import CheckedExample from '../../../components/docs/CheckedExample.astro';
+import Unreleased from '../../../components/docs/Unreleased.astro';
 
 Gecode 6.5.0's instance module, `gecode/instance.hh` in the namespace
 `Gecode::Instance`, implements Iris 0.1. A reader spec written for it reads
@@ -68,14 +69,16 @@ Include `iris/iris.hpp`, which declares the namespace `iris`.
 | `d.number(n, path)` | `data.number(n, path)`, which converts an integer as Gecode does |
 | `d.text(n, path)` | `data.text(n, path)`, a `std::string_view` |
 | `d.ints(n, path)`, an `IntArgs` | `data.ints(n, path)`, a `std::span<const std::int64_t>`, for a one-dimensional array only; see below |
+| `d.ints(n, path)` of a deeper array | In the next C++ release, `data.flat_ints<D>(n, path)` for a rectangular array; see [flattened arrays](#flattened-arrays) |
 | `d.numbers(n, path)`, an `ArgArray<double>` | `data.floats(n, path)`, a `std::span<const double>`, for a one-dimensional array of floats only; see below |
+| `d.numbers(n, path)` of a deeper array | In the next C++ release, `data.flat_floats<D>(n, path)` for a rectangular array of floats; see [flattened arrays](#flattened-arrays) |
 | `d.dzn(os)` | `os << data.dzn()` |
 | `Instance::Error`, a `Gecode::Exception` | `iris::Error`, a `std::runtime_error` |
 | `e.what()` | `e.what()`; `e.code()`, `e.message()` and the locations give the parts |
 | `throw Error(message)` | `throw iris::Error(code, message)`, which takes an `iris::ErrorCode`; see below |
 | `InstanceOptions opt("Name", spec)` | Embed the spec as a raw string and parse it with `iris::Spec::parse`. |
 | `-spec FILE` | `iris::Spec::load(FILE)` in place of the embedded spec |
-| `-param NAME=VALUE` | `params.set_assignment("NAME=VALUE")`, or `params.set(NAME, VALUE)` |
+| `-param NAME=VALUE` | `params.set(NAME, VALUE)`; the next C++ release adds `params.set_assignment("NAME=VALUE")` |
 | `opt.data()` | `spec.read(path, params)` |
 
 A path is a list of indices counted from 0, one per array level, as in
@@ -94,10 +97,9 @@ The data accessors differ from Gecode's in four ways:
 - `ints` and `floats` return one row: the value that the path selects must
   be a one-dimensional array, and anything else throws `AccessError`.
   Gecode's `ints` and `numbers` flatten an array of any depth, so for
-  `a[2][2]: int`, `d.ints("a")` returns all four integers. The iris library
-  has no flattened view; iterate the rows instead, as the function
-  `append_ints` in the [ported script](#a-gecode-script-ported) does for
-  `duration`.
+  `a[2][2]: int`, `d.ints("a")` returns all four integers. For a
+  rectangular array, the next C++ release adds `flat_ints` and
+  `flat_floats`, described under [flattened arrays](#flattened-arrays).
 - `floats` takes only floats, and throws for a row of integers, where
   Gecode's `numbers` converts them. Read such a row with `ints`, or each
   element with `number`.
@@ -119,7 +121,29 @@ exception of the program's own, such as `std::runtime_error`, or move the
 check into the reader spec as a `check` statement, which fails with
 `E-CHECK-FAILED`.
 
+### Flattened arrays
+
+<Unreleased component="cpp">
+
+`data.flat_ints<D>(n, path)` returns the integers of a `D`-dimensional
+array as one contiguous row-major sequence with its extents, without
+copying, as Gecode's `ints` does for an array of any depth;
+`data.flat_floats<D>` does the same for floats. For `a[2][2]: int`
+and `const auto m = data.flat_ints<2>("a");`, `m.elements()` is a span of
+all four integers, `m[i]` is row `i` and `m[i][j]` an element, `m.size()`
+is the number of rows, and a range-based `for` loop visits the rows. The
+depth is part of the type, and a value of another depth throws
+`AccessError`. The array must be rectangular: where Gecode's `ints` and
+`numbers` also flatten a ragged array, one whose rows differ in length,
+`flat_ints` and `flat_floats` throw `AccessError` for it, so read a ragged
+array row by row with `ints` or `floats`. Unlike Gecode's `numbers`,
+`flat_floats` takes only floats.
+
+</Unreleased>
+
 ## A Gecode script, ported
+
+<Unreleased component="cpp">
 
 A Gecode script reads its instance through `InstanceOptions`, which takes an
 embedded reader spec and accepts `-spec FILE` and `-param NAME=VALUE`. The
@@ -133,13 +157,15 @@ empty name, which the port reports as a usage error. Its `run` function
 takes a command line, and `main` gives it four: the third names an instance
 the file does not have, and the fourth passes `-param` an assignment
 without `=`. Where the script would call `d.ints("duration")` to get the
-durations of all jobs in one array, the port collects the rows with
-`append_ints`, which works for an array of any depth. The program reads
+durations of all jobs in one array, the port calls
+`data.flat_ints<2>("duration")`. The program reads
 files from the format library, so run it from the root of an Iris checkout;
 a test in `cpp/` compiles it, runs it and compares its output with the
 output shown here.
 
 <CheckedExample id="cpp-from_gecode" title="from_gecode.cpp" />
+
+</Unreleased>
 
 A replacement spec that `-spec` names must define the entries that the
 program reads, as in Gecode. The iris library does not check that when it

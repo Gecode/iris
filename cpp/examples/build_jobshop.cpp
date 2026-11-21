@@ -24,7 +24,7 @@ std::string list(std::span<const std::int64_t> row) {
 int main() {
   const Jobshop shop = jobshop();
   iris::Params params;
-  params.select_instance_named("handmade-or");
+  params.set("instance", "handmade-or");
   const iris::Data data =
       shop.spec.read("formats/jobshop/cases/or-library/input.txt", params);
   std::println("{}: {} jobs on {} machines",

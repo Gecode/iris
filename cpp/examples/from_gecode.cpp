@@ -23,19 +23,6 @@ repeat n_jobs {
 }
 )";
 
-// Appends the integers of `value`, an array of any depth, row by row: the
-// integers that Gecode's ints() returns for it.
-void append_ints(iris::ValueRef value, std::vector<std::int64_t> &out) {
-  if (value.depth() == 1) {
-    const std::span<const std::int64_t> row = value.ints();
-    out.insert(out.end(), row.begin(), row.end());
-    return;
-  }
-  for (std::size_t i = 0; i < value.size(); ++i) {
-    append_ints(value[i], out);
-  }
-}
-
 // Reads the instance file that ends `args` as InstanceOptions does: with the
 // embedded spec, or the one that `-spec FILE` names, and the parameters that
 // `-param NAME=VALUE` sets. `-instance-name NAME` selects an instance by name,
@@ -69,9 +56,9 @@ int run(std::span<const std::string_view> args) {
       std::println("job {}: machines {}, durations {}", j,
                    data.ints("machine", {j}), data.ints("duration", {j}));
     }
-    // Gecode's d.ints("duration") flattens the rows; data.ints takes one row.
-    std::vector<std::int64_t> durations;
-    append_ints(data.at("duration"), durations);
+    // Gecode's d.ints("duration") flattens the rows, as flat_ints does.
+    const std::span<const std::int64_t> durations =
+        data.flat_ints<2>("duration").elements();
     std::println(
         "horizon {}",
         std::accumulate(durations.begin(), durations.end(), std::int64_t{0}));
