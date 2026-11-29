@@ -141,8 +141,8 @@ avoids keeping two parsers in sync.
 
 The language version is a parameter of parsing from the start. Every
 implementation can be asked for a language version and refuses one it does
-not know (§10.2). Whether a package reads more than one version is open
-(§12, open question 1).
+not know (§10.2). Each 1.x package reads Iris 1.0 only
+([ADR 0019](docs/adr/0019-reading-0-1-after-1-0.md)).
 
 ### 4.3 The data model is part of the Specification
 
@@ -324,11 +324,12 @@ ranges, arrays, layouts, lists, repeat, records, sections, patterns,
 expressions, checks, params, instances, budgets, settings, errors.
 
 Cases are grouped by language version, and a case belongs to the suite of
-its version. Which 0.1 cases carry over into the 1.0 suite, and whether a
-package runs the 0.1 suite after 1.0, follow from §10.2 and from the
-decision on how conformance cases and error codes evolve, which
-[ADR 0020](docs/adr/0020-conformance-cases-and-error-codes-across-versions.md)
-proposes. [spec/schema/case.schema.json](spec/schema/case.schema.json)
+its version. Which 0.1 cases carry over into the 1.0 suite, and how error
+codes evolve, follow
+[ADR 0020](docs/adr/0020-conformance-cases-and-error-codes-across-versions.md):
+a ledger lists every 0.1 case as converted, rewritten or retired. The 1.x
+packages do not run the 0.1 suite, since they read Iris 1.0 only
+([ADR 0019](docs/adr/0019-reading-0-1-after-1-0.md)). [spec/schema/case.schema.json](spec/schema/case.schema.json)
 checks the case files.
 
 **Seeding the 0.1 suite:**
@@ -440,7 +441,7 @@ reported upstream. Gecode itself needs no changes.
 - Distribution name `gecode-iris`, import name `gecode_iris`. The name
   `iris` is taken on PyPI, and SciTools Iris imports as `iris`.
 - PyO3 with the `abi3` stable ABI (Python 3.10+, provisional until §12
-  open question 2 is decided), built by maturin. Wheels
+  open question 1 is decided), built by maturin. Wheels
   for manylinux and musllinux (x86_64 and aarch64), macOS (arm64 and
   x86_64), and Windows, built with `maturin-action`.
 - API:
@@ -1039,10 +1040,12 @@ has it, and none is changed only because it can be.
 - Every implementation can be asked for a language version and refuses
   one it does not know, with a defined error. This seam changes no 0.1
   behavior.
-- Whether 1.x packages also read 0.1, how a reader spec or a host names
-  the version if they do, and whether migration help is offered are
-  proposed in [ADR 0019](docs/adr/0019-reading-0-1-after-1-0.md) (§12,
-  open question 1).
+- The 1.x packages read Iris 1.0 only, and a host cannot ask for another
+  version. A 1.0 reader spec need not declare its version, so a 1.x package
+  reads a 0.1 reader spec as 1.0. Migration help is a best-effort
+  `iris migrate` in the CLI, with no guarantee. The 0.x line gets no fixes
+  after 1.0.0 ([ADR 0019](docs/adr/0019-reading-0-1-after-1-0.md), decided
+  on 2026-11-29).
 
 ---
 
@@ -1133,7 +1136,19 @@ before M4e.
   0.1 or Gecode 6.5.0, and every choice in it is judged on its merits
   (§10.2, ADR 0018), as the maintainer decided on 2026-11-14. This
   withdraws the compatible-by-default rules once proposed in §10.2.
-  Whether packages keep reading 0.1 is open question 1.
+- **Reading 0.1 after 1.0:** the 1.x packages read Iris 1.0 only; a host
+  cannot choose the version; a 1.0 reader spec need not declare it; migration
+  help is a best-effort `iris migrate` with no guarantee; the 0.x line gets no
+  fixes after 1.0.0, so no maintenance branch is kept; Java and Kotlin release
+  0.1.0 before 1.0 ([ADR 0019](docs/adr/0019-reading-0-1-after-1-0.md),
+  decided on 2026-11-29). A 0.1 reader spec given to a 1.x package is read as
+  1.0, so adding 0.1 reading later would be a breaking change.
+- **Cases and error codes across versions:** one case tree per language
+  version with a manifest, a ledger that carries each 0.1 case into 1.0 or
+  retires it, error codes that change only by retiring a spelling, and a
+  suite version with its own archive
+  ([ADR 0020](docs/adr/0020-conformance-cases-and-error-codes-across-versions.md),
+  accepted on 2026-11-29).
 - **Writing the name:** Iris or `iris`, never in capitals.
 - **C++ standard:** C++23. Revisit if Gecode 7 adopts the library and
   settles on C++20.
@@ -1189,14 +1204,4 @@ before M4e.
 
 ### Open
 
-1. **Reading 0.1 after 1.0.** Whether 1.x packages also read Iris 0.1, how
-   a reader spec or a host names a language version, and whether migration
-   help is offered. *Recommendation*
-   ([ADR 0019](docs/adr/0019-reading-0-1-after-1-0.md), Proposed): Iris
-   1.0 replaces Iris 0.1 in each package's 1.x line, and the 0.x line is
-   maintained on a branch for a period the maintainer sets. A 1.0 reader
-   spec must declare its language version in a form that 0.1 rejects, and
-   a 1.x package refuses a reader spec without the declaration with an
-   error that names Iris 0.1 and the 0.x packages. Migration help is a
-   best-effort `iris migrate` in the CLI, with no guarantee.
-2. **Python floor.** *Recommendation:* 3.10+ with `abi3`.
+1. **Python floor.** *Recommendation:* 3.10+ with `abi3`.

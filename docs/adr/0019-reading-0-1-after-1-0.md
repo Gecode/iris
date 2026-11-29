@@ -2,9 +2,44 @@
 
 ## Status
 
-Proposed, 2026-11-20. For the Iris 1.0 design
-([PLAN.md §10](../../PLAN.md#10-toward-iris-10)). It recommends but decides
-nothing; the maintainer decides it with the other 1.0 ground rules.
+Accepted with amendments, 2026-11-29. Proposed on 2026-11-20 for the Iris 1.0
+design ([PLAN.md §10](../../PLAN.md#10-toward-iris-10)). The maintainer chose
+A with C, as recommended, but without the required version declaration and
+without fixes to the 0.x line after 1.0.0. The Decision section states what
+holds; the sections after it are the proposal as weighed.
+
+## Decision
+
+1. **The 1.x packages read Iris 1.0 only.** Iris 1.0 replaces Iris 0.1 in
+   every package's 1.x line, and `main` drops the 0.1 code when the 1.0
+   implementations land. `spec/0.1` and `conformance/cases/0.1` stay, as
+   the record of what the 0.x packages read and as the corpus for
+   `iris migrate`. The builders and the generator target 1.0 only.
+2. **A 1.0 reader spec need not declare its language version.** A 1.x
+   package reads every reader spec as Iris 1.0. Whether 1.0 has an optional
+   declaration belongs to the triage of the
+   [header idea](../1.0-ideas.md#declare-the-language-version-and-lexical-settings-in-a-header).
+3. **A host does not choose the version.** Each package reports the one
+   language version it reads. Asking for another, through `parse_version`
+   or the driver's `--version`, is a usage error.
+4. **Migration help is a best-effort `iris migrate`** in the Rust CLI, which
+   Python users get through the console script, with no guarantee and no
+   quick fixes in the language server, as option C describes. The 1.0
+   Specification's appendix of differences from 0.1 is its guide.
+5. **The 0.x line gets no fixes after 1.0.0.** Patch releases of the 0.x
+   packages come from `main` until the 1.0 implementations replace the 0.1
+   code there. No maintenance branch is kept.
+6. **Java and Kotlin release 0.1.0** before 1.0, as the other packages did.
+7. **Gecode 7 need not read the reader specs of Gecode 6.5 users unchanged.**
+   This follows from the maintainer's decision of 2026-11-14 that Gecode 7
+   has no compatibility requirement with Gecode 6.5.0's instance API or
+   language.
+
+Without a required declaration, a 1.x package cannot tell a 0.1 reader spec
+from a 1.0 one. A 0.1 reader spec given to a 1.x package is read as 1.0: it
+may be refused with an ordinary 1.0 error, or it may read different data.
+Adding 0.1 reading to a 1.x package later is therefore a breaking change, not
+the compatible addition the recommendation kept open.
 
 ## Context
 

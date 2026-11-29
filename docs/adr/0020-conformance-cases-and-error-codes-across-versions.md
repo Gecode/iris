@@ -2,9 +2,18 @@
 
 ## Status
 
-Proposed, 2026-11-21. For the Iris 1.0 design
-([PLAN.md §10](../../PLAN.md#10-toward-iris-10)). It recommends but decides
-nothing; the maintainer decides it with the other 1.0 ground rules.
+Accepted, 2026-11-29. Proposed on 2026-11-21 for the Iris 1.0 design
+([PLAN.md §10](../../PLAN.md#10-toward-iris-10)). The maintainer accepted the
+recommendation as written, together with
+[ADR 0019](0019-reading-0-1-after-1-0.md).
+
+ADR 0019 was accepted with the 1.x packages reading 1.0 only, but without a
+required version declaration. So the 1.0 reader specs replace the 0.1 ones in
+`formats/`, as section 1 states, and the parts of this recommendation that
+depend on a required declaration do not apply. There are no
+`version-declaration` cases, the grammar check does not check a declaration,
+and the conversion of the ledger (section 3) adds none. If 1.0 gains an
+optional declaration, its cases are ordinary cases.
 
 ## Context
 

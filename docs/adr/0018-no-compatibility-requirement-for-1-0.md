@@ -48,14 +48,17 @@ keep implementing Iris 0.1.
 
 It does not decide whether packages read Iris 0.1 after 1.0, how a reader spec
 or a host names a language version, or whether migration help is offered.
-[ADR 0019](0019-reading-0-1-after-1-0.md) proposes those rules.
+[ADR 0019](0019-reading-0-1-after-1-0.md) decides those rules.
 
 ## Consequences
 
 The compatible-by-default rules of PLAN.md §10.2 are withdrawn. No 0.1 reader
 spec is promised to read the same data under 1.0, and no rewrite is promised
-for every change. A missing version line no longer means the newest version,
-because that default would read an unmarked 0.1 reader spec by 1.0 rules.
+for every change. This record withdrew the rule that a missing version line
+means the newest version, because that default reads an unmarked 0.1 reader
+spec by 1.0 rules. [ADR 0019](0019-reading-0-1-after-1-0.md) later accepted
+that behavior: a 1.x package reads Iris 1.0 only, a 1.0 reader spec need not
+declare its version, and a 0.1 reader spec is read as 1.0.
 
 Gecode 6.5.0 is no oracle for 1.0 behavior. The 1.0 conformance suite needs
 another way to stay honest, which the decision on how conformance cases and
@@ -69,7 +72,8 @@ Holders of 0.1 reader specs bear the cost, among them Gecode 6.5 users who
 move to Gecode 7. ADR 0019 weighs how much of that cost the project carries.
 
 The consequence in ADR 0001 that implementations support both language
-versions from 1.0 onward is reopened, and ADR 0019 proposes it again. The
+versions from 1.0 onward is reopened. ADR 0019 replaces it: the 1.x packages
+read Iris 1.0 only. The
 decision in [ADR 0003](0003-rust-reference-and-lossless-parser.md) that the
 language version is a parameter of parsing remains. It becomes the seam
 through which an implementation refuses a language version it does not know.

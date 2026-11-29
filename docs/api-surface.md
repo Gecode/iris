@@ -438,7 +438,7 @@ entry named as `iris gen --lang java` names it, and a `RecordReader`) and
 | `iris` commands `read`, `list`, `check`, `fmt`, `lsp`, `gen`, `conformance`, `completions`, `man-pages`, their options and exit statuses (0, 1, 2) | `rust/iris-cli/src/command.rs:28` | users, scripts, the Python console script | Stable for commands, options and exit statuses; human output not | — | Scripts depend on them | Language version option per design-018 |
 | `--error-format json` and `read --json` | `rust/iris-cli/README.md` | scripts | Stable | the schemas | They print the canonical documents | none |
 | `spec/schema/data.schema.json`, `error.schema.json` | `spec/schema` | every implementation, tools | Stable per language version | — | Canonical JSON is the contract ([ADR 0005](adr/0005-conformance-and-canonical-json.md)) | none |
-| `spec/schema/case.schema.json` and the case format | `spec/schema`, [conformance/README.md](../conformance/README.md) | implementers | Stable per suite version | the suite version of [ADR 0020](adr/0020-conformance-cases-and-error-codes-across-versions.md) (Proposed) | Implementers depend on it | Accept ADR 0020 |
+| `spec/schema/case.schema.json` and the case format | `spec/schema`, [conformance/README.md](../conformance/README.md) | implementers | Stable per suite version | the suite version of [ADR 0020](adr/0020-conformance-cases-and-error-codes-across-versions.md) (Accepted) | Implementers depend on it | Build the suite manifest, version and archive |
 | Driver protocol: four commands, `--params`, `--version`, exit statuses 0 to 3 | [conformance/README.md](../conformance/README.md#four-driver-commands), [PLAN.md §7.2](../PLAN.md#72-runner-and-driver-protocol) | implementers, the Gecode adapter | Stable | — | Every driver implements it | `--version` must accept 1.0 (design-020) |
 | Views: handle names, value types, depths and presence that `iris gen --lang L` prints, `iris!` returns and the processor writes | `rust/iris-gen/src/lib.rs:166` | hosts | Stable for names and types; layout not | — | User code names the handles | Name the presence rules in the Specification or the API docs, since they change handle types (`a283ea6`) |
 | Builder programs that `iris gen builder` prints | `rust/iris-gen/src/lib.rs:111` | the round-trip tests | Internal or unstable | documentation | A test generator | — |
@@ -456,7 +456,7 @@ offers today; "none" means the operation does not exist in that API.
 |---|---|---|---|---|---|---|
 | Parse a reader spec from text or bytes, with an origin | `Spec::parse(&[u8], &str)` returns `Result<Spec, Failure>`, `rust/iris-core/src/lib.rs:35` | `Spec.parse(str \| bytes, origin)` raises `Error`, `_native.pyi:20` | `Spec.parse(string \| Uint8Array, origin)` throws `IrisError`, `spec.ts:33` | `Spec::parse(string_view, origin, memory)` throws `Error`; `try_parse` returns `std::expected`, `spec.hpp:43`, `:47` | `Spec.parse(byte[] \| String [, origin])` throws `IrisException`, `Spec.java:83`–`118` | Result, exception or `expected`; C++ alone takes an allocator |
 | Parse a reader spec from a path | none | `Spec.load`, `_native.pyi:28` | none (no file system in the API) | `Spec::load`, `try_load`, `spec.hpp:53`, `:57` | none | Only Python and C++ |
-| Name a language version | `Spec::parse_version` with `LanguageVersion` (one variant), `lib.rs:39` | none | none | none | none | design-018 and design-019; [ADR 0019](adr/0019-reading-0-1-after-1-0.md) (Proposed) makes asking for an unknown version a usage error |
+| Name a language version | `Spec::parse_version` with `LanguageVersion` (one variant), `lib.rs:39` | none | none | none | none | design-018 and design-019; [ADR 0019](adr/0019-reading-0-1-after-1-0.md) (Accepted) makes asking for an unknown version a usage error |
 | Read input from bytes or text, with params | `read`, `lib.rs:89`; `read_with_options`, `:93` | `read(bytes, params, origin=)`, `_native.pyi:31` | `read(input, origin, options)`, `spec.ts:49` | `read_text`, `try_read_text`, `spec.hpp:71`, `:79` | `read(byte[] \| String, origin, params)`, `Spec.java:164`–`228` | A Python `str` is a path, a TypeScript or Java string is text |
 | Read input from a path | `read_path`, `lib.rs:178` | `read(str \| PathLike)` | none | `read(path)`, `try_read`, `spec.hpp:67`, `:76` | `read(Path)`, `Spec.java:240` | TypeScript has none |
 | Catalog | `catalog`, `catalog_path`, `lib.rs:128`, `:137` | `catalog`, `_native.pyi:40` | `catalog`, `spec.ts:54` | `catalog`, `catalog_text` and `try_` forms, `spec.hpp:86`–`101` | `catalog` overloads, `Spec.java:270`–`362` | Rust has no catalog with options |
@@ -706,8 +706,8 @@ the tasks.
 | Question | Settled by |
 |---|---|
 | How a language version is named through each API | design-018 (Rust crates and bindings), design-019 (C++ and Java) |
-| Whether 1.x packages also read 0.1 | [ADR 0019](adr/0019-reading-0-1-after-1-0.md), Proposed |
-| How error codes and conformance cases evolve across versions | [ADR 0020](adr/0020-conformance-cases-and-error-codes-across-versions.md), Proposed |
+| Whether 1.x packages also read 0.1 | [ADR 0019](adr/0019-reading-0-1-after-1-0.md), Accepted: they read 1.0 only |
+| How error codes and conformance cases evolve across versions | [ADR 0020](adr/0020-conformance-cases-and-error-codes-across-versions.md), Accepted |
 | Whether budgets are language semantics, and whether hosts get resource limits | design-015 |
 | How big integers reach each host language | design-014 |
 | Which 1.0 changes builders must absorb, and when | design-017 (the change set), design-025 (the implementation plan) |

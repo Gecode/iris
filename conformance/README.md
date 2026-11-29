@@ -108,10 +108,10 @@ classifies primary error codes as described below; it needs no additional metada
 
 ## Suite version and archive
 
-The suite has no version or archive yet; it is the repository tree, and running it
-needs a checkout. [ADR 0020](../docs/adr/0020-conformance-cases-and-error-codes-across-versions.md),
-which is Proposed, recommends the following, and this section becomes the contract if
-it is accepted.
+[ADR 0020](../docs/adr/0020-conformance-cases-and-error-codes-across-versions.md),
+accepted on 2026-11-29, makes the following the contract. None of it is built yet: the
+suite has no manifest, version or archive, it is the repository tree, and running it
+needs a checkout.
 
 - Each language version has its own case tree, `cases/0.1/` and later `cases/1.0/`,
   and each tree and `formats/` has a manifest `suite.toml` naming its language version
