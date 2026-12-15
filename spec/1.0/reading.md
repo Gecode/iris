@@ -7,8 +7,10 @@ invalid sequences and literal NUL anywhere, including comments. Names
 are case-sensitive ASCII identifiers. Reserve the boolean literals,
 `until` and words that start a statement, setting or reader.
 Other words such as `rows`, `upper` and `lower` are contextual only in
-the productions that use them. A field need never compete with a statement
-keyword. The grammar checker leaves reserved-name checks to resolution.
+the productions that use them. At the start of a section arm `optional`,
+`many` and `required` introduce modifiers. Immediately after `instances`,
+`key` introduces a key path. Write `instances (key)` to use a count
+called key. The grammar checker leaves reserved-name checks to resolution.
 Use LF or CRLF, space and tab. A `#` outside a string starts a comment to the
 end of the line. A newline or comma separates statements. An `after` arm may
 break before its body. Double-quoted strings use `\n`, `\r`, `\t`,
@@ -17,7 +19,7 @@ normalization. Labels use literal text and the whitespace rules below.
 Only patterns allow captures. Parentheses group expressions. Reader
 prefixes apply to the entire reader on their right. A newline, comma,
 closing delimiter or following option ends an open range. The option
-words `subtract`, `layout`, `wrapped` and `default` are reserved here.
+words `subtract`, `layout`, `strict`, `wrapped` and `default` are reserved here.
 
 Put settings, library uses and parameters before the first executable
 statement. An optional `format "name"` comes first. Each setting occurs
@@ -51,16 +53,26 @@ A `stop` line ends logical input, but the physical tail must still be valid UTF-
   If the preceding token reader used part of a line, finish **only
   that line** first.
   Accept its remaining separators and break, or fail on its first extra
-  token. Never skip the next blank line.
-  Starting a required line at end of input fails. `line R` gives R that one line. Require exhaustion except
-  for separators, consume the break if present and return R's value.
-  Neither nested line readers nor sections nor a wrapped matrix are
-  allowed inside it. A block can read several tokens inside one line.
+  token. By default the next blank line counts.
+  Starting a required line at end of input fails. `line R` gives R that
+  one line. Require exhaustion except for separators, consume the break
+  if present and return R's value.
+  Inside it, forbid operations that start a new physical line,
+  including sections, strict or wrapped matrices and blank-line skips.
+  A block can read several tokens inside one line.
 - `raw` takes the entire line, preserving every space, tab and additional
   separator. `chars` does the same and returns its Unicode scalar values
   as one-character strings. Both require the start of a bounded line.
   `rest` reads the unconsumed suffix, trimming outer spaces and tabs.
   All three require a bounded line and accept empty text.
+
+A blank line contains only spaces and tabs or is empty. The statement
+`skip blank lines` consumes zero or more such lines at this boundary,
+after finishing any partially used line as above. Leave the first
+nonblank line untouched. The setting `ignore blank lines` skips them at
+every line boundary, including before lookahead, dispatch and `line raw`.
+Neither setting changes original line numbers. Reject `[until blank]`
+anywhere under `ignore blank lines` because the delimiter would disappear.
 
 For example, the following reader consumes an empty line as its first
 row. The second row can contain a space as a cell.
@@ -77,7 +89,8 @@ A combining mark is a separate scalar. There is no implicit padding.
 `word` returns the next token as a string. `one of "low" | "high"`
 accepts a listed token and returns its spelling. With `as indices from b`
 return b plus its zero-based position as an int. The same mapping applies
-to a whole row of characters.
+to a whole row of characters. Without the mapping, `line chars "roygbv"`
+checks membership and keeps each letter as a string.
 
 ```iris
 colors: line chars "roygbv" as indices from 0
@@ -89,19 +102,36 @@ vocabulary of distinct symbols and a representable last index. On failure
 point to the token or scalar, including in the middle of a row.
 
 An integer token is an optional sign and one or more ASCII digits.
-Allow leading zeroes, always base ten. Floats and scaled integers allow
+Allow leading zeroes, always base ten. Floats and exact decimals allow
 a decimal point followed by one or more digits after the integer part.
 A float also allows a final `e` or `E`, optional sign and one or more
 digits. Conversion precedes [bounds and adjustment](values.md#numbers).
 A named scalar reader has the same conversion and restrictions as its
-definition.
+definition. In a scalar position a name must expand to a scalar reader.
+A reader such as `line int` still requires a line even though it produces
+an integer.
 
 ## Patterns
 
 A standalone `line "p {n:int}"` matches one whole line and adds its
 captures as fields. A field such as `header: line "p {n:int}"` returns
-the same captures grouped in a record. A capture has the form
-`{name:T}` with a built-in token reader, an integer range, `rest` or a
+the same captures grouped in a record. A bare `line { ... }` likewise adds
+its fields to the enclosing scope after the line succeeds. Usual duplicate
+name rules apply. Local type names stay inside the block. The following
+two headers give identical fields on `p cnf 3 2`.
+
+```iris
+line "p cnf {vars:0..} {n:0..}"
+```
+
+```iris
+line { expect "p", expect "cnf", vars: 0.., n: 0.. }
+```
+
+Prefix either with `header:` to get `header.vars` and `header.n`.
+
+A capture has the form
+`{name:T}` with a built-in token reader, a numeric range, `rest` or a
 named scalar reader. For example, `line "p {n:1..} {i:0..<n}"` reads a
 positive size and an index into it. The closing brace ends the range.
 Use `{{` and `}}` for literal braces. Check and bind captures from left
@@ -132,7 +162,9 @@ range to read. A range always consumes one count token, even for zero.
 | `[] int` | `2 5 7` | `[2,5,7]` |
 
 Evaluate or read the count once before the first element. A bare name
-in brackets always refers to a value. A range checks the count itself.
+in brackets always refers to a value. Given `type Count = 0..`,
+`[Count] int` is a source error. Use `n: Count` then `[n] int`.
+Both forms of count require `int`. A range checks the count itself.
 Report a malformed or out-of-range count at its token on the array path.
 Reject a negative count before starting the elements. Zero produces an
 empty array without evaluating the element reader's bounds.
@@ -162,7 +194,8 @@ reads a ragged array with an empty row for each blank line. Do not use
 `[]` to guess where a following field begins. An invalid element fails.
 For open repetition classify the **first input operation** statically.
 A pattern, line, keyed row, sections header or line choice begins at
-a line boundary, as do blank-delimited readers and wrapped matrices.
+a line boundary, as do `skip blank lines`, blank-delimited readers and
+strict or wrapped matrices.
 A scalar token, ordinary matrix, token choice or sentinel list
 begins with a token. Follow named readers and block bindings
 through nonreading statements. Both conditional arms must agree. Require
@@ -189,15 +222,47 @@ moves: [] line choice {
 {"moves":[{"$tag":"turn","degrees":90},{"$tag":"walk","distance":3}]}
 ```
 
-`choice line` instead consumes an entire literal label line and starts
-the body **after** it, as in [Taillard](formats.md#taillard). Match one
-token exactly or one trimmed label line using pattern whitespace.
-Require at least one branch, distinct labels and distinct tags.
-An optional final `otherwise` runs on a nonmatching item without
-consuming it. End of input is a missing item. Once matched, any failure
-is a failure of that branch. No retries. A chosen record retains its tag
-even when empty. Use `if e then R else S` for a decision already known
-from previous fields, with no label to consume and no tag.
+`choice line` matches a whole line and starts the body **after** it,
+as in [Taillard](formats.md#taillard). Captures are fields of the chosen
+record, available in the body before its other fields.
+
+```iris
+label: choice line {
+  "instance {id:int}" => numbered {}
+  "instance {name:word}" => named {}
+}
+```
+
+Here `instance 007` gives `{"label":{"$tag":"numbered","id":7}}`.
+Reversing the arms gives the name `"007"`. A token choice can distinguish
+`7` from `3-9` with the same capture syntax.
+
+```iris
+items: [] choice {
+  "{n:0..}" => single {}
+  "{lo:0..}-{hi:0..}" => interval { check lo <= hi "reversed interval" }
+}
+```
+
+1. Inspect one token or one trimmed line. Require at least one branch,
+   distinct tags and a final position for any `otherwise`. Test patterns
+   in source order using the splitting rules above. A token pattern
+   cannot contain whitespace or `rest`. Match the entire item.
+2. Match captures by spelling only. Integer readers recognize signed
+   digit sequences, decimal and float readers their respective numeric
+   syntax, and word readers any nonempty token. A vocabulary recognizes
+   its listed words. Ignore numeric range, precision and machine limits
+   while matching. Reject identical patterns after normalizing whitespace
+   and replacing captures by their spelling rules. Broader overlaps are
+   legal.
+3. Commit to the first match. Convert, bind and validate its captures
+   left to right, then run its body once. A too-large integer still
+   selects `numbered` and fails there. If none matches, `otherwise`
+   starts at the untouched item. Without it report an unknown variant.
+   End of input is a missing item even with a fallback.
+
+Use `if e then R else S` for a decision already known from previous
+fields, with no label to consume and no tag.
 
 ## Sections
 
@@ -227,20 +292,25 @@ For `Count: 2\nPoints\n3 4\n5 6\nEND\n` the result is
    this bare-line rule. Reject overlapping terminators too. Unknown
    lines fail unless `skip other` consumes that one line.
 3. Aliases separated by `|` share one field and occurrence count.
-   A plain arm occurs once, `optional` zero or once, `many` zero or
-   more in file order. A scalar with a default occurs zero or once and
-   always yields a value. A `required when` arm is optional unless its
-   boolean holds at close. It stays optional in the schema. Reject a
-   duplicate before reading its payload.
+   A [sparse keyed arm](#keyed-rows-and-matrices) occurs once per
+   supplied key. A plain arm occurs once, `optional` zero or once,
+   `many` zero or more in file order. A scalar with a default occurs
+   zero or once and always yields a value. A `required when` arm is
+   optional unless its boolean holds at close. Its declared field is
+   optional. Reject a duplicate before reading its payload.
 4. An inline arm reads the remainder as a bounded line. An `after`
-   arm consumes the header, then reads its body. Infer prerequisites
-   from all references in the body to earlier arms, even inside a
-   branch or zero-count read. Resolve them in declaration order. They
-   must be single required or defaulted fields. An unavailable
-   required value fails at this header, naming both labels.
-   An unseen default settles now. A later attempt to replace it fails.
-   Inline payloads use only outer bindings and their own fields.
-5. On close settle remaining defaults and check obligations in source
+   arm consumes the header, then reads its body. At either header,
+   check prerequisites before the payload. Infer them from references
+   to earlier arms anywhere in the reader, even in a conditional branch,
+   a named reader or a zero-count repetition. Resolve them in declaration
+   order. They must be single required or defaulted fields. Report a
+   missing prerequisite here, naming both labels. A `required when`
+   condition itself is a close-time obligation.
+5. Settle each unseen default at its first dependent header. Reject a
+   later declaration even if it gives the same value. Unrelated headers
+   can still arrive. To close a whole header together use a separate
+   `sections until` before the data.
+6. On close settle remaining defaults and check obligations in source
    order, including conditions over earlier settled fields. Defaults
    are constants checked against their scalar reader, with no optional
    or multiplicity modifier. Missing arms fail at the terminator or
@@ -256,11 +326,33 @@ at the key itself before reading further fields. Check the label range
 without wrapping. Exactly n distinct keys fill all slots. A missing row
 fails as a missing or malformed line. Plain repeats never reorder.
 
+A sparse section arm such as `weights: "n" keyed 1..nodes of 1.. default 1`
+reads one key and one payload on each matching line. The inclusive int
+bounds give the legal keys. Evaluate them once at the first header or
+close if unseen. A reversed range is empty. Require a representable
+length. Place the payload at key minus lower bound. Check each key before
+its payload, as for dense rows. A block payload can group several fields.
+At close, unfilled slots are absent or take the stated scalar default.
+The arm contributes one array even if no line matched.
+
+For four nodes and lines `n 1 2`, `n 2 3` and `n 4 2`, this gives
+`[2,3,1,2]`. Without the default the third position is absent. Use
+`many weights: "n" { node: 1..nodes, weight: 1.. }` for the three supplied
+records instead. That form preserves input order and allows repeated keys.
+
 `matrix[r, c] T` reads r rows of c numeric values, left to right, using
 free tokens. Evaluate both nonnegative dimensions once in order.
-`wrapped` additionally requires each nonempty row to begin on a fresh
-nonblank line and to finish its last line. Skip blank lines before each
-row. A row may span several lines. Zero columns consume nothing.
+The result retains both dimensions even with no rows. The suffix
+chooses the row boundary.
+
+| Suffix | How to read a row | Zero columns |
+|---|---|---|
+| None | Take the next c tokens across any lines | Consume nothing |
+| `strict` | Take exactly one physical line and require c tokens | Require an empty row for each line of the matrix |
+| `wrapped` | Start on a fresh nonblank line, skipping blank lines. Finish the last line used, even if the row spans several lines | Consume nothing |
+
+For example, `matrix[r, c] int strict` and `[r] line [c] int` take the
+same rows. Only the matrix retains c when r is zero.
 
 A `layouts` declaration maps distinct input words to cell orders. A
 field of that type exposes a string and retains its statically known

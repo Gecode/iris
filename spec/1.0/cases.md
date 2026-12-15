@@ -120,6 +120,199 @@ matched walk branch fails at distance. On `jump 2` no tag matches.
 With the [WCNF reader](formats.md#wcnf), `p bad 1 1 2` fails on
 `bad` in the legacy prefix. It never retries `p` as a weight.
 
+## Reuse and boundaries
+
+```iris
+type Point = { x: int, y: int }
+type Path = [0..] Point
+paths: [] line Path
+```
+
+On `1 4 5\n0\n` expect `{"paths":[[{"x":4,"y":5}],[]]}`.
+Given `type Count = 0..` reject `xs: [Count] int` before input.
+Given `n: 0..` and `type Row = line [n] int` accept `row: Row`
+and reject `row: line Row`, even when n will be zero.
+
+```iris
+skip blank lines
+n: 1..
+rows: [n] line [] int
+```
+
+On `\n \t\n2\n\n7\n` expect `[[],[7]]` for rows. Replacing the
+local skip with `ignore blank lines` gives a missing second row.
+With `ignore blank lines` and `title: line raw`, input `\n  x \n`
+gives `"  x "`. Reject that setting with `[until blank] line raw`.
+Both [DIMACS headers](reading.md#patterns) give `{"vars":3,"n":2}`
+on `p cnf 3 2`. Naming either header adds exactly one record level.
+
+| Reader | Input | Result |
+|---|---|---|
+| `matrix[1, 2] int strict` | `1\n2` | Short row after 1 |
+| `matrix[1, 2] int wrapped` | `1\n2` | One row `[1,2]` |
+| `matrix[2, 1] int wrapped` | `1 2` | Extra 2 on first row |
+| `matrix[2, 1] int` | `1 2` | Two rows |
+| `matrix[0, 3] int strict` | Empty | Shape `[0,3]` |
+| `matrix[2, 0] int strict` | `\n\n` | Shape `[2,0]` |
+
+## Ordered choice and settled defaults
+
+Use the [label and interval readers](reading.md#alternatives).
+`instance 007` gives numbered ID 7. `instance A7` gives the name A7.
+`instance 9223372036854775808` overflows in the numbered arm.
+Changing `{id:int}` to `{id:1..}` makes `instance 0` a bound error.
+With `7 3-9` expect a single followed by an interval. `9-3` fails the
+interval check.
+
+In [TSPLIB](formats.md#tsplib), take `DIMENSION: 2\nEDGE_WEIGHT_SECTION\n0 1 1 0\nEOF`.
+The absent packing settles to `FULL_MATRIX` at the section header.
+Inserting `COMMENT: late` before EOF succeeds. Inserting
+`EDGE_WEIGHT_FORMAT: FULL_MATRIX` there fails at that header. Move
+the dimension below the matrix and the failure moves up to
+`EDGE_WEIGHT_SECTION`, naming `DIMENSION` as its prerequisite.
+
+## Missing positions and original tokens
+
+```iris
+sections until eof {
+  weights: "n" keyed 1..4 of 1..
+}
+let known = flatten(weights)
+check all(w in known: w <= 3) "too heavy"
+```
+
+On `n 4 2\nn 1 2\nn 2 3` expect the following plain JSON.
+
+```json
+{"weights":[2,3,null,2],"known":[2,3,2]}
+```
+
+- Change the first line to `n 4 9`. Report the 9 at line 1 column 5,
+  bytes [4,5), path `weights[3]`, even though w is `known[2]`.
+- Append `\nn 2 bad` or `\nn 5 bad`. Report the key before the payload.
+- Add `let total = sum(weights)`. Reading fails on the missing third
+  value. Use `sum(known)` for 7. With `default 1`, omit the flattening
+  and sum the complete array for 8. Flattening plain integers is a
+  source error.
+
+```iris
+stations: [3] {
+  sections until "END" {
+    optional elevation: "E" int
+    optional samples: "S" { row: [] int }
+  }
+}
+let elevations = stations.elevation
+let rows = flatten(stations.samples.row)
+let samples = flatten(rows)
+```
+
+On `E 12\nS 1 2\nEND\nEND\nE 0\nS\nEND`, elevations are `[12,null,0]`,
+rows are `[[1,2],[]]` and samples are `[1,2]`. The second station is
+`{}`. Zero and an empty array both survive.
+
+## Checks and the iterator
+
+```iris
+instances key id {
+  id: line word
+  xs: line [] int
+  check size(xs) > 0 "empty"
+  check min(xs) >= 0 "negative"
+  tail: line { x: int, check x > 0 "zero" }
+}
+```
+
+| Input | Observation |
+|---|---|
+| `A\n\n0\nB\n-1\n1` | A rejects as empty. Skip both later checks, read 0, then reject B as negative. |
+| `A\n\nbad` | Conversion of tail.x aborts even after rejection. |
+| `A\n1\n1\nB\n2` | The iterator yields A, then fails. Ordinary selection of A fails too. |
+| `A\n1\n1\nA\n2\n1` | First item has key A. Full selection by A is ambiguous. |
+| `A\n1\n1\nB\n\n0` | Read A successfully. Catalog and iterator report B's rejection. |
+
+Remove the first check. On `A\n\n1` evaluating `min([])` aborts the
+file. Keeping the guard and changing the second check to `let lo = min(xs)`
+also aborts. With the [counted reader](operations.md#one-file-several-instances)
+on `1\nA\n1\nextra` the first iterator item succeeds and advancing
+again reports trailing input.
+
+For the [complete header](values.md#what-a-successful-check-establishes),
+`Title: X\nCount: 0\nDATA` yields required title and count, and an
+empty array. Omitting Count fails the check. Move the body inside
+`instances` and the missing count aborts at `[n]` after rejection.
+Replace the array with `check n > 0 "zero"` there and a missing count
+rejects just this instance. Removing the completeness check instead
+makes the absent operand in `n > 0` fatal. A check inside a possibly
+empty loop cannot make a surrounding optional field required.
+
+The optional name in [job shop](formats.md#job-shop) remains a valid
+key when an unnamed job fails a check. A key path into just one
+variant arm is a source error even if the body checks for that tag.
+The iterator needs the key for rejected arms too.
+
+Use [the stations reader](#missing-positions-and-original-tokens).
+Adding `check present(stations[0].elevation) "missing"` leaves the
+element field optional. Put `check present(elevation) "missing"` inside
+the station instead and it becomes required on success. The second
+station now fails. On valid input `flatten(stations.elevation)` still
+removes the declared optional layer.
+
+## Numbers and vocabulary
+
+```iris
+type Tenths = decimal places 1
+xs: [3] Tenths
+let total = sum(xs)
+x: float
+let nearest = round(x)
+let down = floor(x)
+let up = ceil(x)
+```
+
+Input `36.6 36.60 36 -2.5` yields `xs = [366,366,360]`, total 1092
+and conversions −3, −3, −2. Only the element schema of xs has
+`places = 1`. Reject `36.65` and `922337203685477580.8` in the first
+position. Replacing −2.5 with 2.5 gives 3, 2, 3. With `1e30` fail
+at `round`. Reject the reader `0..1.0` for mixed endpoints.
+
+Summing `1e16 1.0 -1e16` with `[3] float` yields zero. Evaluating
+`1e308 * 2.0` is fatal. For the [WCNF reader](formats.md#wcnf) the
+two maximum weights sum to 18446744073709551614. Multiplication of
+those weights is a source error.
+
+For `obbvb` the [colour reader](reading.md#scalar-readers) returns
+`[1,4,4,5,4]`. Drop `as indices from 0` and expect
+`["o","b","b","v","b"]`. On `high`, `one of "low" | "high"` returns
+`"high"` and adding `as indices from 1` gives 2.
+
+## Progress and large counts
+
+`rows: [1000000000] [0] int` on empty input describes a billion empty
+rows. A host may stop for resources. If it finishes, `size(rows)` is
+1000000000. With `rows: [1000000000] int` on `1 bad` a reader that
+finishes must report the malformed second token. It cannot infer an
+earlier missing item from the file length.
+
+```iris
+enabled: 0..1
+rows: [] [enabled] int
+```
+
+On `0 7` lookahead
+sees 7 and the first row consumes nothing. Report no progress. On
+`1 7` the result is `[[7]]`.
+
+## MiniZinc consumers
+
+Use the [job shop model](data.md#job-shop) on the two library inputs.
+Expect `"handmade-or"` and `<>` respectively for OR-Library and JSPLIB.
+Each pair must match the input in order. With three jobs, offsets
+`[0,2,2,3]`, machines `[0,1,1]` and durations `[4,3,9]` expect rows
+`[(0,4),(1,3)]`, `[]` and `[(1,9)]`. Adding a top-level
+`jobs_steps_offsets` field to the reader makes export fail before
+writing. A separate array of point records stays native.
+
 ## Check the proposed changes against the library
 
 The links go to the original case directories. These are predictions
@@ -132,9 +325,9 @@ current implementation's error wording.
 | [binpack](../../formats/binpack/cases/) | `triplets` sums to 2000 tenths. `uniform-by-name` selects u8_01. `catalog` lists three with only the second rejected. `oversized-item` selects that rejection. `missing-item` encounters the next identifier as an invalid size and aborts. |
 | [cvrplib](../../formats/cvrplib/cases/) | `explicit-four` mirrors the six lower entries. `six-nodes` has six coordinates. `over-capacity` selects node 5. `depot-demand` points to line 12 column 3. `unterminated-depots` sees EOF as an invalid integer while waiting for −1. |
 | [dimacs-cnf](../../formats/dimacs-cnf/cases/) | `three-variables` yields three arrays. `literal-out-of-range` fails at `clauses[0][1]`. Also require `p cnf 3 3\n1 -3\n2 0 0 3 0` to give `[[1,-3,2],[],[3]]`. |
-| [dimacs-col](../../formats/dimacs-col/cases/) | `five-cycle` has six edges, no weights. `both-directions-weights` keeps eight edges. `node-out-of-range` fails on 5. `repeated-node-line` selects the second 2. `too-few-edges` fails the size check. |
+| [dimacs-col](../../formats/dimacs-col/cases/) | `five-cycle` has six edges and five unit weights. `both-directions-weights` keeps eight edges and gives `[2,3,1,2]`. `node-out-of-range` fails on 5. `repeated-node-line` selects the second 2. `too-few-edges` fails the size check. |
 | [jobshop](../../formats/jobshop/cases/) | `jsplib` has no name. `or-library` selects handmade-or. `duplicate-machine` selects `jobs[0].steps[1].machine`. |
-| [nonogram](../../formats/nonogram/cases/) | `five-by-five` has five rows. `row-too-wide` fails at row 0. Replace width with columns and require the same result. Adding the alias alongside width must fail. |
+| [nonogram](../../formats/nonogram/cases/) | `five-by-five` has five rows. `row-too-wide` points to row 0 on line 5, with the clue 6. Replace width with columns and require the same result. Adding the alias alongside width must fail. |
 | [psplib](../../formats/psplib/cases/) | `four-jobs` includes the source and sink for six records. `nonrenewable` checks both R and N. `missing-successor` fails at line 21 column 37. `unknown-successor` fails on 7. `wrong-job-count` fails before precedence. |
 | [qaplib](../../formats/qaplib/cases/) | `one-row-per-line` and `wrapped-rows` both succeed. `short-row` fails at the 2 on line 5 and `size-too-small` at the 7 on line 3. |
 | [sudoku](../../formats/sudoku/cases/) | `four-by-four` gives first row `[1,0,0,4]`. `bad-box-size` rejects 3×2 for size 4. |

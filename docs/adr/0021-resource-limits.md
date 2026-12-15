@@ -2,9 +2,8 @@
 
 ## Status
 
-Proposed for Iris 1.0, 2026-12-15. The choice for the maintainer is whether
-to allow two hosts to stop at different points for lack of resources. I
-recommend yes. Whenever both finish, they must agree on the result.
+Proposed for Iris 1.0, 2026-12-15. Hosts may stop at different points
+for lack of resources. Whenever both finish, they must agree on the result.
 
 ## Context
 
@@ -74,6 +73,9 @@ successful catalog or an instance rejection. A streaming sink may already
 have received a prefix and must discard it. An implementation unable to
 represent a valid size reports a resource stop too. A driver reports such
 a stop as a driver failure. It can never satisfy an expected language error.
+
+A host iterator may already have yielded complete instances. Those results
+remain valid individually. A resource stop prevents successful exhaustion.
 
 ## Consequences
 

@@ -3,42 +3,44 @@
 start: _NL? (item _sep)* item?
 _sep: _NL | "," _NL?
 ?item: "format" STRING | "comment" STRING+ | "stop" STRING
-     | "separators" STRING | "use" NAME
+     | "ignore" "blank" "lines" | "separators" STRING | "use" NAME
      | "param" NAME ":" scalar ["=" expr]
      | "instances" [atom] ["key" path] block
      | stmt
 ?stmt: NAME ":" reader
      | "let" NAME "=" expr
-     | "type" NAME "=" (scalar | block)
+     | "type" NAME "=" reader
      | "check" expr ["at" path] STRING
      | "expect" STRING
-     | "line" STRING
+     | "skip" "blank" "lines"
+     | "line" (STRING | block)
      | "line" "of" STRING
      | "sections" "until" (STRING | "eof") ["skip" "other"] "{" _NL? (arm _sep)* arm? "}"
 ?arm: ["optional" | "many" | "required" "when" expr] NAME ":" labels scalar ["default" atom]
     | ["optional" | "many" | "required" "when" expr] NAME ":" labels block
+    | NAME ":" labels "keyed" sum ".." sum "of" (scalar ["default" atom] | block)
     | ["optional" | "required" "when" expr] NAME ":" "after" labels _NL? reader
 labels: STRING ("|" STRING)*
 block: "{" _NL? (stmt _sep)* stmt? "}"
 ?reader: scalar | block
        | "if" expr "then" reader "else" reader
        | "line" (reader | STRING) | "raw"
-       | "chars" [STRING "as" "indices" "from" INT]
+       | "chars" [STRING ["as" "indices" "from" INT]]
        | "[" [expr ["as" NAME]] "]" reader
-       | "[" int_range "]" reader
+       | "[" numeric_range "]" reader
        | "[" "until" "blank" "]" reader
        | "[" "until" (signed | STRING) "]" scalar
        | "keyed" atom "by" NAME "from" INT "line" block
-       | "matrix" "[" expr "," expr "]" scalar ["wrapped" | "layout" path]
+       | "matrix" "[" expr "," expr "]" scalar ["strict" | "wrapped" | "layout" path]
        | "choice" ["line"] "{" _NL? (branch _sep)* branch? "}"
 branch: (STRING | "otherwise") "=>" NAME block
-?scalar: ("int" | int_range) ["subtract" atom]
-       | ("float" | "bigint" | "scaled" INT) [bound]
+?scalar: ("int" | numeric_range) ["subtract" atom]
+       | "float" | "bigint" | "decimal" "places" INT [bound]
        | "word" | "rest" | "one" "of" labels ["as" "indices" "from" INT]
        | "layouts" "{" _NL? (packing _sep)* packing? "}"
        | NAME
 packing: STRING "=>" ("full" | ("lower" | "upper") ["diagonal"] "by" ("rows" | "columns"))
-int_range: sum ".." [sum] | ".." sum | [sum] "..<" sum
+numeric_range: sum ".." [sum] | ".." sum | [sum] "..<" sum
 bound: ("<=" | ">=" | "<" | ">") sum | "in" sum (".." | "..<") sum
 ?expr: conjunction ("||" conjunction)*
 ?conjunction: comparison ("&&" comparison)*

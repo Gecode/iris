@@ -3,9 +3,7 @@
 ## Status
 
 Proposed, 2026-12-15. Review together with [0022](0022-readers-and-data.md).
-The choices for the maintainer are how much lookahead to allow, whether
-to require section dependencies in the text, and how far to go beyond
-machine integers. The [triage](../1.0-triage.md) records the release cut.
+The [triage](../1.0-triage.md) records the release cut.
 
 ## Context
 
@@ -18,42 +16,38 @@ a different format. It would also require rolling back data and diagnostics.
 
 ## Decision
 
-- Read tokens across lines by default. Give `line` exactly one physical
-  line, even when empty. Use `raw` for its untrimmed contents. Confine
-  pattern matching to the same boundary. A reader never borrows a token
-  from the next line to finish a short row.
-- Choose a variant by a literal token or a whole label line. An explicit
-  fallback leaves the discriminator for its reader. A matching label
-  commits. Use `sections` for labelled fields arriving in input order,
-  with prerequisites inferred from field uses, one obligation per alias group, and
-  defaults fixed on first use or close.
-- Read a word from a finite vocabulary as text. Request indices
-  explicitly, with a base, for either words or Unicode scalar values.
-  A range is itself a checked signed 64-bit integer reader. Write
-  `1..` for a positive count, `0..<m` for an index and `int` for an
-  unrestricted integer. Brackets distinguish array lengths from
-  element ranges. Request `bigint` explicitly
-  for decimal integers needing equality, ordering or sums beyond that
-  range. Use scaled integers for fixed decimal places. A host may supply
-  typed constants by namespace. No solver participates in tokenization.
-- Keep iteration local. Test a terminator at the cursor before the next
-  element. On an unsuccessful read never try the next arm or return the
-  prefix as a shorter array. Follow [0021](0021-resource-limits.md) for
+- A token reader can cross lines. `line` takes one physical line, even
+  when empty. Use `skip blank lines` locally or `ignore blank lines`
+  throughout. A bare line block contributes fields like a bare pattern.
+- Choose by spelling. Test literals and captures on one token or line in
+  source order. The first match commits, even if conversion, bounds or
+  the body fail. An explicit fallback gets the untouched item.
+- Infer section prerequisites from all references and check them at the
+  header. Settle a default on first dependency or close. A later
+  declaration is an error. For stricter order use `sections until`.
+- Keep layout explicit. A matrix retains its dimensions with free tokens,
+  strict rows or wrapped rows. `keyed` places records or values into an
+  array by external key. Missing sparse entries are absent unless given a
+  default. `many` keeps the supplied records in input order.
+- Use the common type of the bounds for a numeric range. Unrestricted
+  readers are `int`, `bigint` and `float`. Keep sign, comparisons,
+  addition, subtraction and sums for big integers. Use binary64 for
+  floating arithmetic and explicit conversions to integers. Read exact
+  fractional quantities with `decimal places p` into integers and retain
+  `p` in the field schema. Vocabularies yield text unless the author
+  requests indices with a base.
+- Test a terminator before the next element. A failed read cannot end
+  a repetition successfully. Follow [0021](0021-resource-limits.md) for
   progress and resource stops.
 
 ## Consequences
 
-This revises the proposals in 0012–0015. Their original examples document
-the alternatives. The [draft rules](../../spec/1.0/reading.md) and
-[format readers](../../spec/1.0/formats.md) give the combined proposal.
-The lexer can dispatch on a fixed set of labels. A reader may buffer a
-line, with a host limit. A wrong typed capture can identify the bad token.
-
-A user needing mixtures such as `7` and `3-9` in the same position must
-currently read a word or change the format. Arbitrary backtracking,
-recursive grammars, general decimal arithmetic and radix conversion would
-all introduce new failure and cost rules. Revisit if this excludes
-important instances that cannot be handled by bounded token inspection.
+This revises 0012–0015. See the [draft rules](../../spec/1.0/reading.md)
+and [format readers](../../spec/1.0/formats.md). A reader may buffer
+one token or line under a host limit. Literal labels permit direct lookup.
+Overlapping patterns must preserve source order. For example, `7` and
+`3-9` can select different arms without speculative reads of either body.
+An author who puts a general word first can mask a later integer pattern.
 
 ## Alternatives considered
 

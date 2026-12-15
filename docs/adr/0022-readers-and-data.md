@@ -2,10 +2,8 @@
 
 ## Status
 
-Proposed, 2026-12-15. The first decision for the maintainer is whether a
-record belongs in the data. If it does, should the same names work in a
-check, an untyped lookup, a generated view and JSON? I recommend yes to
-both.
+Proposed, 2026-12-15. Use the same names and nesting in checks, untyped
+lookups, generated views and JSON.
 
 ## Context
 
@@ -54,6 +52,22 @@ one nonnegative integer and that many steps. Only the array goes into
 the result. If a step uses the count as a bound, give it a field as
 above. Use `[]` when the input boundary determines the length.
 
+A `type` names any reader, including a line or a repetition. Its input
+requirements still apply at each use. A name inside brackets always
+denotes a value. Even if `type Count = 0..` exists, `[Count]` cannot
+silently consume a token.
+
+Projection preserves positions, including absent fields. `flatten`
+removes one declared layer, dropping absent elements or joining arrays.
+An expression that needs a missing value fails at that use. Infer a small
+set of facts about presence, tags and values. Publish the stronger type
+where these rules guarantee it for every successful result.
+
+Only a false check rejects one instance. Skip its remaining checks,
+finish its reads and calculations, and resume checks in the next instance.
+Evaluation errors always abort. Ordinary selection validates the whole
+file. A separate iterator lets a caller accept a prefix explicitly.
+
 Resolve and type-check the whole reader spec up front,
 including empty repeats, absent fields and unselected alternatives.
 Use the same schema for the reader, builders, generated views and encoders.
@@ -66,10 +80,12 @@ multi-instance file yields one record per selection.
   Each native implementation may store columns or rows. A column can be
   strided. Contiguous access has a separate contract.
 - JSON preserves record names and array boundaries. dzn handles records
-  where the model can use them and has a fixed representation for ragged
-  rows. Conversion may fail independently of reading.
+  where the model can use them. Nested repetitions share offsets across
+  their columns, even when every row happens to have the same length. Conversion may fail independently of reading.
 - A check inside a block can fail before the next row is read. A check on
   a complete column runs once. Moving a check can change failure order.
+  Report the original token when a check singles out one input value,
+  including through projection, indexing, keyed placement and `flatten`.
 - This replaces the 0.1 rules on lifting, `as` and `each`, including
   [ADR 0016](0016-size-lifts-like-count.md) for 1.0 only. Migration needs
   human judgement wherever the intended grouping is unclear.

@@ -56,6 +56,7 @@ deliberate restriction for this profile.
 
 ```iris
 comment "#" "+++"
+ignore blank lines
 instances key name {
   sections until "{n_jobs:1..} {n_machines:1..}" skip other {
     optional name: "instance" word
@@ -71,8 +72,9 @@ instances key name {
 ```
 
 The description and separators in the [OR-Library sample](../../formats/jobshop/cases/or-library/input.txt)
-precede the two counts. A line starting with an integer commits to the
-counts. This profile rejects prose that starts with an integer. In the
+precede the two counts. This profile ignores blank padding even after
+the last job. A line starting with an integer commits to the counts,
+so a description cannot start with a number. In the
 [JSPLIB sample](../../formats/jobshop/cases/jsplib/input.txt) the instance
 has no name. It is still selectable by ordinal.
 
@@ -80,20 +82,21 @@ has no name. It is still selectable by ordinal.
 
 ```iris
 comment "c"
+ignore blank lines
 type Kind = one of "edge" | "edges"
 line "p {_:Kind} {nodes:0..} {n:0..}"
 type Node = 1..nodes
 sections until eof {
   many edges: "e" { u: Node, v: Node }
-  many weights: "n" { node: Node, weight: 1.. }
+  weights: "n" keyed 1..nodes of 1.. default 1
 }
 check size(edges) == n "wrong number of edges"
-check distinct(weights.node) "two weights for one node"
 ```
 
-Edges and weights may interleave. Both arrays keep their own input order.
-The data stays sparse. The consuming model supplies 1 for an unlisted node.
-The repeated-node check sees the entire column.
+Edges and weights may interleave. Edges keep input order. Node i has
+weight `weights[i - 1]`, defaulting to 1. A repeated node fails at the
+second key. Use [`many`](reading.md#keyed-rows-and-matrices) for only
+the supplied weights.
 
 ## [Sudoku](../../formats/sudoku/)
 
@@ -115,7 +118,7 @@ cannot take a digit from its neighbour.
 
 ```iris
 type Count = 1..
-type Tenths = scaled 1 > 0
+type Tenths = decimal places 1 > 0
 problems: line Count
 instances problems key name {
   name: line word
@@ -128,7 +131,8 @@ instances problems key name {
 ```
 
 The triplet sample gives capacity 1000 and sizes totalling 2000, in
-tenths. The uniform files use the same unit. The number of problems now
+tenths. The schema records `places = 1` for capacity and the elements
+of sizes. The uniform files use the same unit. The number of problems now
 controls how many instances must be present. The
 [oversized item](../../formats/binpack/cases/oversized-item/input.txt)
 is a check failure, so a catalog can still list the next problem.
@@ -162,13 +166,13 @@ An empty clue line is a rejected row. No subsequent check needs to call
 
 ```iris
 comment "c"
-type Weight = bigint in 1n..<9223372036854775808n
+type Weight = 1n..<9223372036854775808n
 formula: choice {
   "p" => legacy {
     expect "wcnf"
     vars: 0..
     n: 0..
-    top: bigint >= 1n
+    top: 1n..
     clauses: [n] {
       weight: Weight
       literals: [until 0] -vars..vars
@@ -211,14 +215,14 @@ instances key shop.seed {
     "number of jobs, number of machines, initial seed, upper bound and lower bound :" => flow {
       line "{jobs:Count} {machines:Count} {seed:int} {upper:int} {lower:int}"
       line "processing times :"
-      duration_by_machine: [machines] line [jobs] 0..
+      duration_by_machine: matrix[machines, jobs] 0.. strict
     }
     "Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound" => job {
       line "{jobs:Count} {machines:Count} {seed:int} {machine_seed:int} {upper:int} {lower:int}"
       line "Times"
-      duration_by_job: [jobs] line [machines] 0..
+      duration_by_job: matrix[jobs, machines] 0.. strict
       line "Machines"
-      order: [jobs] line [machines] 1..machines subtract 1
+      order: matrix[jobs, machines] 1..machines subtract 1 strict
       check all(row in order: distinct(row)) "machine repeated"
     }
   }
@@ -227,13 +231,14 @@ instances key shop.seed {
 ```
 
 Use different names for the two axis orders so the host must inspect
-the tag to get durations. Both arms share the key and bounds. A seed of 5678 is a key even though it consists of digits.
+the tag to get durations. Both arms share the key and bounds. A seed
+of 5678 is an integer key.
 
 ## [TSPLIB](../../formats/tsplib/)
 
 ```iris
 type Metric = one of "EXPLICIT" | "EUC_2D" | "CEIL_2D" | "ATT" | "GEO"
-type Coord = float in -1e9..1e9
+type Coord = -1e9..1e9
 type Packing = layouts {
   "FULL_MATRIX" => full
   "LOWER_ROW" => lower by rows
@@ -272,7 +277,7 @@ from the names used in the body.
 
 ```iris
 type Metric = one of "EXPLICIT" | "EUC_2D"
-type Coord = float in -1e9..1e9
+type Coord = -1e9..1e9
 type Packing = layouts {
   "FULL_MATRIX" => full
   "LOWER_ROW" => lower by rows
@@ -313,7 +318,7 @@ line of "*"
 line "file with basedata : {basedata:word}"
 line "initial value random generator : {seed:int}"
 line of "*"
-line "projects : 1"
+line "projects : {_:1..1}"
 line "jobs (incl. supersource/sink ) : {jobs:Count}"
 check jobs >= 3 "project needs a job"
 line "horizon : {horizon:Count}"
@@ -325,7 +330,7 @@ let resources = renewable + nonrenewable + doubly
 line of "*"
 line "PROJECT INFORMATION:"
 line "pronr. #jobs rel.date duedate tardcost MPM-Time"
-line "1 {actual:Count} {release:Count} {due:Count} {cost:Count} {mpm:Count}"
+line "{_:1..1} {actual:Count} {release:Count} {due:Count} {cost:Count} {mpm:Count}"
 check actual == jobs - 2 "wrong job count"
 line of "*"
 line "PRECEDENCE RELATIONS:"
@@ -333,7 +338,7 @@ line "jobnr. #modes #successors successors"
 precedence: [jobs as i] line {
   id: int
   check id == i + 1 "wrong job number"
-  expect "1"
+  _: 1..1
   successors: [0..<jobs] 2..jobs
   check distinct(successors) "duplicate successor"
 }
@@ -345,7 +350,7 @@ type ResourceLabels = {
   _: [doubly as i] { expect "D", k: int, check k == i + 1 "wrong D" }
 }
 line "REQUESTS/DURATIONS:"
-_: line {
+line {
   expect "jobnr."
   expect "mode"
   expect "duration"
@@ -355,7 +360,7 @@ line of "-"
 requests: [jobs as i] line {
   id: int
   check id == i + 1 "wrong job number"
-  expect "1"
+  _: 1..1
   duration: Count
   demand: [resources] Count
 }

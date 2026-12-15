@@ -5,9 +5,8 @@
 Proposed, 2026-11-03. For the Iris 1.0 design
 ([PLAN.md §10](../../PLAN.md#10-toward-iris-10)).
 
-**Revision proposed 2026-12-15.** Read untrimmed text with `line raw` and
-map a whole line with `chars`. The open question is whether Unicode scalar
-values suffice for cells.
+**Revision proposed 2026-12-15.** Read untrimmed text with `line raw`.
+Read Unicode scalar values with `chars` and request indices explicitly.
 See [ADR 0023](0023-format-decisions.md) and the [draft](../../spec/1.0/README.md)
 for the current proposal. The text below records the earlier design.
 

@@ -3,7 +3,8 @@
 The first trials used earlier spellings. They tested whether readers
 could infer that a marked count was hidden. They did not establish
 a need to hide it. The current draft keeps named counts in the data
-and uses a range directly as an integer reader.
+and infers the numeric reader from the range bounds. The trials below
+record the spellings actually shown.
 
 ## Reading without a manual
 
@@ -254,7 +255,18 @@ A first keyed row with ID one billion must not allocate one billion
 slots. Append rows in wire order and keep a sparse key index until
 enough rows arrive to justify dense storage. Check a duplicate before
 converting its payload. Access by key can use a permutation without
-copying every row.
+copying every row. Sparse weights with a default need only the logical
+length, the default and the supplied entries. `size(weights)` needs no
+scan. Traversing the logical array or printing it can still visit a
+billion positions.
+
+Compute check facts once while preparing the reader spec. A rejected
+instance needs only a flag and the first diagnostic to skip subsequent
+checks. For `sum(flatten(stations.elevation))` walk the presence bits
+and add in order. A check on that traversal can keep the current station
+index without allocating a second array of source positions. An arbitrary
+later subscript into the same result may need an index or a second walk.
+Keep token locations reachable for as long as a check can select them.
 
 For a fixed reader spec, scanner work should grow with bytes visited
 plus reader invocations and produced cells. Count empty rows, mirrored

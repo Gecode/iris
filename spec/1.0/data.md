@@ -8,6 +8,12 @@ absence from emptiness and inspect a variant tag. A generated view adds
 typed names. Both routes reach the same values. No consumer has to
 reconstruct records by zipping columns or infer types from the first row.
 
+Use the [success guarantees](values.md#what-a-successful-check-establishes)
+for dynamic schemas and generated types alike. An unconditional
+`check present(title)` makes title required on success. A conditional
+check on only one path leaves it optional. A rejection carries a
+diagnostic and no typed record.
+
 For [job shop](formats.md#job-shop) the following are API sketches.
 The goal is that the loop is ordinary host code. Generated names may
 follow host conventions. Own the data for as long as a borrowed view lives.
@@ -54,6 +60,8 @@ Plain JSON is for people and host interchange. Write records as objects,
 omit absent fields, preserve empty records and arrays, and write a variant
 as a record with `"$tag"` first. The dollar sign is unavailable in
 identifiers. Emit arrays in index order and matrices as arrays of rows.
+An absent array element is `null`. Thus a missing name and weights
+12, missing and zero give `{"weights":[12,null,0]}`. No element shifts.
 Strings, booleans and ints use JSON strings, booleans and integer tokens.
 Big integers use canonical signed decimal **strings**, with zero written
 as `"0"`. A generic JavaScript JSON parser can round large int tokens.
@@ -63,7 +71,11 @@ For conformance, wrap the same data with the language version and its
 schema. A record is an ordered list of pairs. `optional`, `array` and
 `matrix` wrap an element schema. A variant maps each tag to a record
 schema in branch order, using the same ordered pair list. Scalar schemas
-are their value type names. Include matrix dimensions in the canonical
+are their value type names, except that an exact decimal read uses
+`{"type":"int","places":1}` for tenths, and likewise for other scales.
+The value is an integer in both encodings. For example, a direct read
+of `36.60` in tenths gives 366. A computed total has schema `"int"`.
+Include matrix dimensions in the canonical
 value, even when its rows are empty. For example, a 0 by 3 matrix and
 a ragged array with a single empty row give
 
@@ -94,29 +106,69 @@ Reject other names and collisions with generated names. No special case
 for a single field. The initial export subset is deliberately smaller
 than the read language.
 
-- Export a top-level record as one assignment per field. Use scalar
-  literals, one-dimensional arrays and record literals for records of
-  supported scalars. Arrays of those records retain their field names.
-- Export a matrix as `array2d(1..r, 1..c, [...])` in row order. For an
-  array of arrays of scalars always write `name_values` and
-  `name_offsets`. Offsets are counts preceding each row plus the final
-  count. Row i in a one-based model occupies
-  `offsets[i]+1..offsets[i+1]`. Equal offsets denote an empty row.
+- Give each top-level field its own assignment. Keep scalar values,
+  records of scalars and arrays of either in native MiniZinc form.
+  For example, `nodes = [(x: 3, y: 4)];` preserves `nodes[1].x`.
+  Use `<>` for an absent optional scalar, including in an array.
+- Export a matrix as `array2d(1..r, 1..c, [...])` in row order.
+- When a repeated record contains another repetition, split that
+  collection into columns. Join path components with underscores.
+  Each repeated level below the first gets **one** `_offsets` array
+  shared by all its columns. Append the number of preceding elements
+  for each parent in order, then the final total. Flatten children in
+  that order and apply the same rule recursively. For unnamed inner
+  arrays use `_values` for the child path. Thus `clauses: [] [until 0] int`
+  produces `clauses_offsets` and `clauses_values`. Keep independent
+  top-level collections in native form when possible.
 - Emit int as decimal, bool as lowercase, float as a round-trip decimal
   with a decimal point and at least one fractional digit, string as a
   quoted MiniZinc string with backslash, quote and control escapes.
-  Index mappings and scaled integers are already ints.
-- For optional fields, variants, bigint, deeper nesting or a record
-  containing an array, fail export with the first unsupported schema
-  path, even if this particular value would fit. A projection supplied
-  by the host can select supported fields. A future general encoder
-  must address job shop and WCNF before claiming full dzn coverage.
+  Index mappings and exact decimals are already ints.
+- For unsupported shapes such as variants, bigint, optional collections
+  or nested matrices, fail export with the first unsupported schema
+  path, even if this particular value would fit. A host may project
+  supported fields before export.
 
-For the [opening example](README.md#read-the-result-straight-from-the-reader-spec),
-a host that needs only durations can export `jobs.steps.duration` under
-the name `durations`. This gives `durations_values = [4, 3]` and
-`durations_offsets = [0, 2, 2]`. The projection preserves the empty job.
-The original data still includes both counts and the machine numbers.
+### Job shop
+
+The [opening example](README.md#read-the-result-straight-from-the-reader-spec)
+exports `n`, `jobs_m`, `jobs_steps_offsets`, `jobs_steps_machine` and
+`jobs_steps_duration`. The offsets are `[0,2,2]`. In a one-based model,
+job j occupies `offsets[j]+1..offsets[j+1]`. Equal neighbours give an
+empty range. Offsets are counts, independent of the base of machine IDs.
+
+The [library reader](formats.md#job-shop) has a name and two counts
+outside the jobs. Even though every job has the same number of steps,
+its [unnamed instance](../../formats/jobshop/cases/jsplib/input.txt)
+uses exactly the same columns.
+
+```minizinc
+name = <>;
+n_jobs = 3;
+n_machines = 3;
+jobs_steps_offsets = [0, 3, 6, 9];
+jobs_steps_machine = [0, 2, 1, 1, 0, 2, 2, 1, 0];
+jobs_steps_duration = [3, 2, 4, 2, 1, 3, 4, 3, 2];
+```
+
+This model prints the pairs in their original jobs.
+
+```minizinc
+opt string: name;
+int: n_jobs;
+int: n_machines;
+array[int] of int: jobs_steps_offsets;
+array[int] of int: jobs_steps_machine;
+array[int] of int: jobs_steps_duration;
+solve satisfy;
+output [show(name) ++ "\n"] ++ [
+  show([(jobs_steps_machine[k], jobs_steps_duration[k])
+        | k in jobs_steps_offsets[j] + 1 .. jobs_steps_offsets[j + 1]]) ++ "\n"
+  | j in 1 .. n_jobs
+];
+```
+
+### Other shapes
 
 These assignments compile together under MiniZinc 2.11.0 with the
 matching model below. This tests the data syntax. Solver-specific

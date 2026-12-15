@@ -21,7 +21,7 @@ from every record in an array.
 | `x: R` | Run reader R once | Bind its value as field x |
 | `let x = e` | None | Evaluate e once and bind field x |
 | `_: R` | Run all of R including its checks | No binding or field |
-| `type T = R` | None | Name a scalar or block reader for later use |
+| `type T = R` | None | Name any reader for later use |
 | `check e "message"` | None | Require a true boolean |
 | `{ ... }` | Execute statements in order | Return a record in source order |
 | `[n] R` | Evaluate n and run R that many times | Return an array, even for zero or one |
@@ -35,14 +35,17 @@ an outer binding. The right side still sees the outer binding. Reader
 names, library namespaces and values share a scope. A named reader
 uses bindings visible where defined, including an enclosing iteration's
 values. Execute its body and evaluate bounds at each use. No forward
-references or recursion. Check line-only operations at use sites.
+references or recursion. Check the expanded reader at every use.
+For example, `type Path = [0..] Point` reads its own count each time.
+Given `type Row = line [n] int`, `line Row` contains a nested line and
+is a source error. Where a scalar is required, a name must denote one.
 Every named read statement and `let` defines a field, including a count
 used only to read another field. Only a read, including a capture or section arm,
 can use `_` to discard its result. Parameters, iteration indices
 and expression binders are in scope without adding fields.
 
-The outermost block yields a record too. An unassigned pattern statement
-adds its captures directly to that block. Section arms add fields to the
+The outermost block yields a record too. A bare line pattern or line block
+adds its fields directly to the enclosing record. Section arms add fields to the
 same block in declaration order. No other statement silently adds fields.
 A missing optional field has a place in the schema and no value. An
 empty array, an empty string, zero and a record with no fields are all
@@ -58,30 +61,47 @@ a row. Each matrix value retains its dimensions even for zero rows.
 Ordinary nested arrays can be ragged. There is no implicit rectangularity
 test. A matrix and an array of arrays have different schemas.
 
-A field may be optional. `present(x)` accepts an optional path. Only use
-its value on a path guarded by that test, for example on the right of
-`present(x) && ...` or `!present(x) || ...`. The same rule holds for
-`v is tag` and fields specific to that tag. A variant field with the
-same name, type and optionality in every arm is always accessible.
-Guards narrow the tested path in the true arm of an `if`, in the body
-of a filtered aggregate and through short-circuit evaluation. A prior
-`check` gives no such guarantee, since catalog can continue after a
-failed check. Comparing schemas includes names, order, optionality, tags
-and shape kinds, excluding validation bounds and run-time lengths.
+A field or array element can be optional. `present(x)` tests whether
+a path has a value. A use that needs a value tests for presence at that
+point and fails if absent. This includes arithmetic, comparisons and
+array dimensions. A skipped use demands nothing. A direct alias such
+as `let copy = x` preserves absence. Testing `present(copy)` tests the
+same value as `present(x)`. A missing field differs from a bad index,
+which fails even inside `present`. An unknown field is
+always a source error. For a variant, common fields with identical
+schemas are accessible directly. Selecting an arm-specific field
+requires a known tag, for example on the right of `v is edge && ...`.
+Schema equality compares names, order, optionality, tags, decimal
+places and shape kinds. It ignores validation bounds and run-time lengths.
 
-For `a: array of record { steps: array of record { duration: int } }`,
-`a.steps.duration` is an array of arrays of integers. It preserves empty
-rows and order. The equation
+## Projection and flattening
+
+For jobs with arrays of steps, these paths select the same value.
 
 ```text
-a.steps.duration[i][j] == a[i].steps[j].duration
+jobs.steps.duration[i][j] == jobs[i].steps[j].duration
 ```
 
-holds whenever the indices exist. Projection distributes over array
-levels, never through an optional field. Projecting an optional field
-would require an array of missing values and is rejected. An explicit
-binder can filter records first. Indexing costs no copy. Paths in the
-language use zero-based indices even for one-based labels in the file.
+Project through any number of arrays. Preserve order and every position,
+including empty rows. A missing record or field gives an absent position.
+Selecting a field never concatenates rows. Indexing uses zero-based
+positions even for one-based labels. Neither operation requires a copy.
+
+`flatten(xs)` removes one layer according to the **declared** element
+type of xs, before any narrowing. For optional elements keep each
+present value once. Otherwise the elements must be arrays. Concatenate
+them in order. The result is an array in both cases.
+
+| xs | `flatten(xs)` | `flatten(flatten(xs))` |
+|---|---|---|
+| Optional integers `[12, absent, 0]` | `[12, 0]` | Type error |
+| Optional rows `[[1, 2], absent, []]` | `[[1, 2], []]` | `[1, 2]` |
+| Rows of optional integers `[[12], [], [absent, 0]]` | `[12, absent, 0]` | `[12, 0]` |
+
+Thus `sum(stations.elevation)` requires every elevation. Write
+`sum(flatten(stations.elevation))` to total just the known elevations.
+The first call on optional rows keeps the same meaning even if a check
+has established that every row is present.
 
 ## Numbers
 
@@ -98,36 +118,44 @@ language use zero-based indices even for one-based labels in the file.
   ties-to-even. Permit subnormals and underflow to signed zero. Reject a
   result that rounds to infinity. Preserve the sign of zero on input
   and unary minus. Zeros compare equal. Permit ordering and equality.
-  Defer binary float arithmetic and sums.
-- `scaled p` reads a decimal directly into an `int` in units of
-  10 to the power −p. The literal p is 0 through 18. Append zeroes to
-  the fractional part up to p places. Reject extra places, exponents
-  and overflow. `scaled 1` reads both `36.6` and `36`, returning 366
-  and 360. Bounds, arithmetic, JSON and dzn use those integers. Include
-  the unit in a field name when it is not obvious to a caller.
+  Evaluate `+`, `-`, `*` and `/` with the same rounding after **each**
+  operation. Division by either zero and any nonfinite result fail.
+  Sum in order from positive zero. No reassociation or fused operations
+  that change an intermediate result or failure.
+- `floor(x)`, `ceil(x)` and `round(x)` convert a float to an int, rounding
+  down, up and to nearest respectively. For `round`, exact halves go
+  away from zero. Thus `round(2.5)` is 3 and `round(-2.5)` is −3.
+  Fail if the mathematical integer is outside the signed 64-bit range.
+- `decimal places p` reads decimal text exactly as an `int` in units of
+  10 to the power −p. The literal p is 0 through 18. Pad the fractional
+  part with zeroes or discard only trailing zeroes beyond p. Reject
+  exponents, rounding and overflow. Never convert through a float.
+  With `type Tenths = decimal places 1`, both `36.6` and `36.60` give
+  366, `36` gives 360 and `36.65` fails. Bounds and arithmetic use these
+  integers. Retain `places` on directly read fields through aliases and
+  array elements. A computed field gets no inferred scale.
 - Operands have the same type. No promotion, truthiness, implicit
   string conversion or equality by rounding. A float reader accepts
   integer text by explicit choice of that reader. Integer expressions
   never become floats because one input happened to contain a dot.
 
-An integer range is a reader. Its bounds are int expressions. The
-result always has type `int`.
+A numeric range is a reader. Infer the conversion from the common type
+of the supplied bounds. Require at least one bound and reject mixed
+types. An endpoint can be an expression. `lo..hi` includes both ends,
+`lo..<hi` excludes hi. An omitted end imposes no extra bound. Never
+compute `hi - 1` for an exclusive bound.
 
-| Reader | Accepted integers |
-|---|---|
-| `int` | All signed 64-bit integers |
-| `lo..` | At least lo |
-| `..hi`, `..<hi` | At most hi, or strictly below hi, respectively |
-| `lo..hi`, `lo..<hi` | From lo through hi, or from lo up to but excluding hi |
+| Reader | Type | Meaning |
+|---|---|---|
+| `1..` | int | Positive integer |
+| `0..<m` with int m | int | Zero-based index below m |
+| `..0` | int | Nonpositive integer |
+| `1n..<9223372036854775808n` | bigint | Positive weight below 2⁶³ |
+| `-1e9..1e9` | float | Coordinate in the closed interval |
 
-For example, `[n] 1..n` reads n integers, each between 1 and n.
-An open end imposes no extra bound. Do not compute `hi - 1` for an
-exclusive bound, since hi can be the minimum integer.
-
-Other numeric readers name their conversion explicitly, for example
-`float in -1e9..1e9`, `bigint >= 1n` and `scaled 1 > 0`. They accept
-a one-sided comparison or `in` followed by a two-ended range. Bounds
-have the result type. Evaluate the supplied bounds from left to right,
+Use `int`, `bigint` or `float` without bounds. An exact decimal reader
+can append a comparison or `in` with a two-ended integer range, for
+example `decimal places 1 > 0`. Evaluate bounds from left to right,
 then any adjustment, on entry to the scalar reader.
 An empty interval accepts no ordinary value. It is useful for zero nodes,
 and constructing an empty array of that type succeeds. `subtract k` on
@@ -147,12 +175,15 @@ No comparison of records or arrays. A subscript must be an in-bounds int.
 | Expression | Result |
 |---|---|
 | `size(a)` | Number of immediate elements, rows for a matrix, Unicode scalar values for a string |
-| `distinct(a)` | Whether a one-dimensional array of scalars has no equal pair |
-| `sum(a)` | Left-to-right checked sum of int or bigint elements, zero of that type if empty |
+| `distinct(a)` | Visit scalars in order, returning false at the first repeat and true at the end |
+| `sum(a)` | Left-to-right checked sum of numeric elements, zero of that type if empty |
 | `min(a)`, `max(a)` | First least or greatest ordered scalar, failure if empty |
 | `all(x in a: p)`, `any(x in a: p)` | Stop at the first deciding boolean, respectively true and false on empty input |
 | `sum(x in a where p: e)` | Add e for each element satisfying p, in order, without forming a new array |
 
+`size` needs only the length. `distinct`, `sum`, `min` and `max` demand
+each scalar when visited, in order. Thus `distinct` on `[2,2,absent]`
+returns false and on `[2,absent,2]` fails at the second position.
 Aggregates other than `size` on a direct argument take one array level.
 Use nested binders for nested sums. The binder ranges over immediate
 elements or matrix rows. The optional `where` filter works with `sum`,
@@ -161,3 +192,61 @@ would fail on a rejected element. Check the types of **all** expressions,
 including skipped ones, before reading. Arithmetic faults arise only in
 expressions actually evaluated. No expression changes its scope or
 iteration rules inside a check.
+
+## What a successful check establishes
+
+Determine the declared shape first. Then track facts on paths through
+the reader spec. For example, suppose a file can omit a title and a count.
+
+```iris
+sections until "DATA" {
+  optional title: "Title:" rest
+  optional n: "Count:" 0..
+}
+let complete = present(title) && present(n)
+check complete "need a title and a count"
+xs: [n] int
+```
+
+At top level, the count is available when the array starts. The host
+gets a required title and count. Inside `instances` a false check leaves
+the array read running. If n is absent, that read aborts the file.
+The next **check** can still rely on both facts because it runs only
+when every earlier check on its path passed.
+
+Use the following rules to derive the same public types before input.
+
+1. Track a binding and its fixed field paths, including literal indices.
+   Follow direct aliases and named boolean tests. Use the adjusted
+   value of a read. Record presence from `present(x)`, a tag from
+   `v is tag`, equality to a literal and integer bounds from comparisons
+   with integer literals, including on `size(xs)`. A comparison that
+   completed on a direct scalar path establishes its presence on both
+   outcomes. Reverse comparisons when the literal is on the left.
+   False comparisons contribute their complements.
+2. Negation exchanges the true and false paths. For `a && b` assume a
+   while testing b. For `a || b` assume its negation. Combine facts
+   along each path and keep only common guarantees where paths meet.
+   Apply these rules to conditional readers and filters too. After
+   sections close, a known true `required when` condition implies
+   presence. Match the condition after resolving aliases or use the
+   recorded literal facts. For [TSPLIB](formats.md#tsplib), knowing
+   `metric == "EXPLICIT"` guarantees weights. Having weights alone
+   says nothing about the metric.
+3. A check adds its true facts to subsequent execution where failure
+   ends reading. Inside an instance keep those facts for subsequent
+   checks and successful results only. Reads and computed fields
+   must remain safe to execute after rejection. A fact about an
+   iteration is local. Apply guarantees of the element reader to its
+   element schema, never to the enclosing scope after a repetition.
+   Conversely `check present(rows[0].x)` tells us about that one row.
+   Only the element reader can make x required for every row.
+4. At each successful exit make guaranteed fields required and restrict
+   a known variant to its tag. Retain ordinary scalar types. Bounds
+   can justify omitting a run-time test. They introduce no host
+   subtypes. Additional proofs may optimise execution only. Preserve
+   the first failure and its location.
+
+No general theorem proving is required. In particular keep checks for
+presence, indices, overflow and empty extrema whenever needed. Adding
+or removing a check can change a generated API.
