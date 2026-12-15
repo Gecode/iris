@@ -24,13 +24,13 @@ block: "{" _NL? (stmt _sep)* stmt? "}"
        | "if" expr "then" reader "else" reader
        | "line" (reader | STRING) | "raw"
        | "chars" [STRING "as" "indices" "from" INT]
-       | "[" [count ["as" NAME]] "]" reader
+       | "[" [expr ["as" NAME]] "]" reader
+       | "[" int_range "]" reader
        | "[" "until" "blank" "]" reader
        | "[" "until" (signed | STRING) "]" scalar
        | "keyed" atom "by" NAME "from" INT "line" block
        | "matrix" "[" expr "," expr "]" scalar ["wrapped" | "layout" path]
        | "choice" ["line"] "{" _NL? (branch _sep)* branch? "}"
-?count: expr | [NAME ":"] int_range
 branch: (STRING | "otherwise") "=>" NAME block
 ?scalar: ("int" | int_range) ["subtract" atom]
        | ("float" | "bigint" | "scaled" INT) [bound]

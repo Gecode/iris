@@ -38,7 +38,7 @@ values. Execute its body and evaluate bounds at each use. No forward
 references or recursion. Check line-only operations at use sites.
 Every named read statement and `let` defines a field, including a count
 used only to read another field. Only a read, including a capture or section arm,
-can use `_` to discard its result. Parameters, names bound inside brackets
+can use `_` to discard its result. Parameters, iteration indices
 and expression binders are in scope without adding fields.
 
 The outermost block yields a record too. An unassigned pattern statement

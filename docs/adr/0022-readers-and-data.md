@@ -50,10 +50,9 @@ a new check change the host API. A host can select just the fields it
 needs.
 
 A range inside brackets reads the count itself. `[0..] Step` consumes
-one nonnegative integer and that many steps. `[m: 0..] 0..<m` uses that
-count as the upper bound for each element. Like an iteration index, a name in
-brackets belongs to the repetition. It adds no field. Use `[]` when
-there is no count token and the input boundary determines the length.
+one nonnegative integer and that many steps. Only the array goes into
+the result. If a step uses the count as a bound, give it a field as
+above. Use `[]` when the input boundary determines the length.
 
 Resolve and type-check the whole reader spec up front,
 including empty repeats, absent fields and unselected alternatives.

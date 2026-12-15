@@ -66,23 +66,10 @@ checks. The counts are ordinary fields too. `jobs.m` gives `[2,0]`.
 Compare `[] int` and `[0..] int` on `2 5 7`. The first gives
 `[2,5,7]`. The second reads 2 as the count and gives `[5,7]`.
 
-In the job example the machine bound uses m. We can name that count
-just for the steps, keeping only the steps in each job.
-
-```iris
-n: 1..
-jobs: [n] line {
-  steps: [m: 0..] {
-    machine: 0..<m
-    duration: 0..
-  }
-  check distinct(steps.machine) "machine used twice"
-}
-```
-
-The same input now gives `{"steps":[]}` for the second job.
-`size(jobs[1].steps)` is zero. When the elements need no reference
-to their count, omit the name too, as in `successors: [0..<jobs] 2..jobs`.
+In `successors: [0..<jobs] 2..jobs` the first range checks the count
+and the second checks each successor. The count needs no name.
+In the job example, `machine: 0..<m` uses the count too, so we read
+it once as `m: 0..` and reuse it in both `[m]` and `0..<m`.
 
 ## Four questions to ask of any reader
 

@@ -50,10 +50,10 @@ advances the cursor even though it produces no elements. Empty input
 gives no rows. Input `2 5` fails at `rows[0][1]` and `-1` fails at
 `rows[0]` before any element is read.
 
-Use the [job reader with a scoped count](README.md#when-the-count-belongs-to-the-array).
-Input `1\n2 0 4 2 3` fails at `jobs[0].steps[1].machine`. Replacing
-`[m: 0..]` with `[0..]` while keeping `0..<m` leaves m unbound, a source
-error even for a job with no steps.
+Use the [job reader](README.md#read-the-result-straight-from-the-reader-spec).
+Input `1\n2 0 4 2 3` fails at `jobs[0].steps[1].machine`. Removing
+`m: 0..` and changing `[m]` to `[0..]` leaves m in `0..<m` unbound,
+a source error even for a job with no steps.
 
 ## Distinguish the wire order from the data order
 

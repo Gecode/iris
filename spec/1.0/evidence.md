@@ -93,9 +93,10 @@ clause and one worked example before asking someone to author a reader.
 ### Reading the count inside brackets
 
 Two fresh Luna sessions got the model above with examples of `0..`,
-`[n]` and `[]` in place of the earlier visibility rule. Both read
-`steps: [m: 0..] { machine: 0..<m, duration: 0.. }` correctly, including
-the empty job. Both saw that removing `m:` leaves m undefined.
+`[n]` and `[]` in place of the earlier visibility rule. Both understood
+a trial syntax that named the count inside the brackets and saw that
+omitting the name left `0..<m` without a bound. We dropped that syntax
+to keep one way to name a count, an ordinary field.
 On `xs: [0..] int` with `2 5 7`, one predicted `[5,7]` and the other
 `[2,5,7]`. Teach `[0..]` alongside `[]` on the same input so the
 extra count token is visible.

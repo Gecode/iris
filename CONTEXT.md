@@ -59,7 +59,7 @@ The language terms above continue to describe Iris 0.1.
 | Term | Proposed meaning |
 |---|---|
 | reader | A part of a reader spec that consumes input and produces one value. A reader can consume nothing, for example when reading an empty array. |
-| binding | A name associated with an immutable value in a scope. Named read statements and `let` add fields to the record. Names inside repetition brackets are local to the element reader. |
+| binding | A name associated with an immutable value in a scope. Named read statements and `let` add fields to the record. |
 | record and field | A record is a value with ordered, named fields. A field is a binding exposed in that record. The result of reading one instance is a record. |
 | schema | The description of the possible result known before reading, including fields, optionality, scalar types, arrays, matrices and tagged alternatives. |
 | projection | Selection of a field across an array of records, preserving each array level. |
