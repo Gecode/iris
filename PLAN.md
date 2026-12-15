@@ -1015,6 +1015,9 @@ are for review. [ADR 0021](docs/adr/0021-resource-limits.md),
 [ADR 0022](docs/adr/0022-readers-and-data.md) and
 [ADR 0023](docs/adr/0023-format-decisions.md) are proposals.
 
+The [implementation plan](docs/1.0-implementation.md) breaks M8–M11 into
+steps, starting with conformance tooling and the opening job shop example.
+
 ### 10.1 Where the changes come from
 
 - Formats in the library (§8.9) that 0.1 cannot express or expresses
