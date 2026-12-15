@@ -1,5 +1,10 @@
 # What changed after trying the design
 
+The trials below used earlier spellings. They tested whether readers
+could infer that a marked count was hidden. They did not establish
+a need to hide it. The current draft keeps named counts in the data
+and uses a range directly as an integer reader.
+
 ## Reading without a manual
 
 On 2026-12-15 I gave each set of examples to one fresh session each of
@@ -101,18 +106,19 @@ END               END
 ```
 
 ```iris
-n: int >= 1
+n: 1..
 rows: [n] line {
-  private count: int >= 0
-  ids: [count] int in 1..n
+  count: 0..
+  ids: [count] 1..n
 }
 ```
 
 Give `3\n2 1 3\n0\n1 2\n` and `3\n2 1\n0\n1 2\n`.
-Look separately at the root object, names, cardinality, omitted fields,
+Look separately at the root object, names, cardinality, returned counts,
 first bad location and uncertainty. For a human trial, also ask the
-reader to change the format to allow wrapped rows and then to add a
-public count. Predicting an example tests only half the task.
+reader to change the format to allow wrapped rows and then to change
+the IDs to zero-based indices. Predicting an example tests only half
+the task.
 
 ## What other designs contributed
 
@@ -215,7 +221,7 @@ an end offset for `line`. No substring copy is required. A matrix
 reader can fill its destination directly. For a counted run of scalars
 the conversion loop can live inside one instruction.
 
-For `clauses: [n] [until 0] int in -vars..vars`, cache the
+For `clauses: [n] [until 0] -vars..vars`, cache the
 invariant bounds when the first token needs them, append accepted
 integers to one buffer, start offsets at zero and append the current
 length for each sentinel. On `1 -3 2 0 0 3 0`, values are
@@ -227,8 +233,9 @@ repeat.
 For jobs, use one contiguous region of steps plus dimensions when every
 job has the same number of steps. For ragged jobs share one offsets
 vector across the step fields. A step view needs only the backing store
-and position. A private count can die after its last use. Keep token
-offsets for a later indexed demand check, but discard each job's
+and position. A count equal to a row length can share its representation
+with that length. Keep token offsets for a later indexed demand
+check, but discard each job's
 distinctness table as soon as the job is finished. A single request for
 a column should never cause the entire input to be transposed.
 

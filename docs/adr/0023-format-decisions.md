@@ -29,7 +29,10 @@ a different format. It would also require rolling back data and diagnostics.
   defaults fixed on first use or close.
 - Read a word from a finite vocabulary as text. Request indices
   explicitly, with a base, for either words or Unicode scalar values.
-  Use checked signed 64-bit `int` normally. Request `bigint` explicitly
+  A range is itself a checked signed 64-bit integer reader. Write
+  `1..` for a positive count, `0..<m` for an index and `int` for an
+  unrestricted integer. Brackets distinguish array lengths from
+  element ranges. Request `bigint` explicitly
   for decimal integers needing equality, ordering or sums beyond that
   range. Use scaled integers for fixed decimal places. A host may supply
   typed constants by namespace. No solver participates in tokenization.

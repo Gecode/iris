@@ -22,17 +22,17 @@ rows: [] line [] int
 | `4 8\n?\n15` | Malformed integer at `rows[1][0]`, line 2 column 1, bytes [4,5) |
 
 ```iris
-n: line int >= 0
+n: line 0..
 rows: [n] line {
-  private k: int >= 0
-  ids: [k] int in 1..n
+  k: 0..
+  ids: [k] 1..n
 }
 ```
 
 For `3\n2 1 3\n0\n1 2\n` require
 
 ```json
-{"n":3,"rows":[{"ids":[1,3]},{"ids":[]},{"ids":[2]}]}
+{"n":3,"rows":[{"k":2,"ids":[1,3]},{"k":0,"ids":[]},{"k":1,"ids":[2]}]}
 ```
 
 For `3\n2 1\n0\n1 2\n` require a missing integer at `rows[0].ids[1]`,
@@ -54,7 +54,7 @@ conversion of `bad`.
 ```iris
 type Order = layouts { "L" => lower by rows }
 order: Order
-cost: matrix[3, 3] int >= 1 subtract 1 layout order
+cost: matrix[3, 3] 1.. subtract 1 layout order
 ```
 
 `L 5 8 10` yields `[[0,4,7],[4,0,9],[7,9,0]]` for cost. The
@@ -63,7 +63,7 @@ diagonal is zero even though a file value of zero is invalid.
 ## No widened values, no guesses
 
 ```iris
-values: [until -1] int in 1..3 subtract 1
+values: [until -1] 1..3 subtract 1
 ```
 
 `1 3 -01` yields `[0,2]`. `-1` yields `[]`. `0 -1` fails on a
@@ -72,7 +72,7 @@ bound and `1 3` fails on a missing sentinel. A following token in
 
 ```iris
 param divisor: int = 0
-param count: int >= 0 = 6 / divisor
+param count: 0.. = 6 / divisor
 values: [count] int
 ```
 
@@ -81,11 +81,11 @@ fails on division before input. A negative supplied count fails as an
 argument, without evaluating its default.
 
 ```iris
-private flag: int in 0..1
+flag: 0..1
 point: if flag == 1 then { x: int } else { let x = 0 }
 ```
 
-Input `0` yields `{"point":{"x":0}}`. Input `1` fails for missing x.
+Input `0` yields `{"flag":0,"point":{"x":0}}`. Input `1` fails for missing x.
 Changing the second x to y is a schema error even on input `1 5`.
 An unbound name or a call to `min` on an array of records in an
 unselected arm is likewise a source error.

@@ -24,36 +24,41 @@ level. Move `line` to change the boundary. The data keeps its shape.
 
 ## Read the result straight from the reader spec
 
-A delivery route starts with a stop count. Each stop occupies one line.
-Its first number says how many parcels follow. A stop may have none.
-
-```text
-3
-2 17 42
-0
-1 9
-```
+Each job occupies one line. It starts with the number of machines,
+followed by a machine and duration for each step.
 
 ```iris
-private n: line int >= 1
-stops: [n] line {
-  private count: int >= 0
-  parcels: [count] int >= 1
-  check distinct(parcels) "parcel listed twice at this stop"
+n: 1..
+jobs: [n] line {
+  m: 0..
+  steps: [m] {
+    machine: 0..<m
+    duration: 0..
+  }
+  check distinct(steps.machine) "machine used twice"
 }
 ```
 
+For `2\n2 0 4 1 3\n0\n` the result is
+
 ```json
-{"stops":[{"parcels":[17,42]},{"parcels":[]},{"parcels":[9]}]}
+{
+  "n": 2,
+  "jobs": [
+    {"m": 2, "steps": [{"machine": 0, "duration": 4}, {"machine": 1, "duration": 3}]},
+    {"m": 0, "steps": []}
+  ]
+}
 ```
 
-A host can ask for `stops[0].parcels[1]`. It gets 42. A check can use
-exactly that path. The count was useful while reading. It stays private.
-If a caller also needs it, remove `private`.
+The brackets say how many. The range says which values. In the first
+job, two distinct machines in `0..<2` must be 0 and 1 in some order.
+In the second, `[0]` reads nothing. The empty range `0..<0` is never
+asked to accept a machine.
 
-Change the second line to `2 17`. The reader still needs one parcel,
-at `stops[0].parcels[1]`. It stops just after 17. Taking the zero from
-the next stop would hide which line was wrong.
+A host can ask for `jobs[0].steps[1].duration` and get 3, or ask for
+`jobs.steps.duration` and get `[[4,3],[]]`. The same paths work in
+checks. The counts are ordinary fields too. `jobs.m` gives `[2,0]`.
 
 ## Four questions to ask of any reader
 
@@ -61,8 +66,8 @@ the next stop would hide which line was wrong.
 |---|---|
 | Where am I reading? | At the first unread input. Tokens can cross line boundaries between values. `line` confines its reader to one line. |
 | What value do I get? | `int` reads an integer. A block yields a record. `[n]` yields an array. A wrapper such as `line` preserves its reader's result. |
-| Where does it go? | `name: reader` adds a field here. `private` keeps a binding inside its block. `_` discards it immediately. |
-| When does a check run? | Once, when reached. Inside the block above it runs once per stop. Outside it runs once for the route. |
+| Where does it go? | `name: reader` adds a field here. `_` discards it immediately. |
+| When does a check run? | Once, when reached. Inside the block above it runs once per job. Outside it runs once for the file. |
 
 A simpler file with one ID per line needs no block around an ID.
 

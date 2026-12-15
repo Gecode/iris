@@ -14,7 +14,10 @@ end of the line. A newline or comma separates statements. An `after` arm may
 break before its body. Double-quoted strings use `\n`, `\r`, `\t`,
 `\"`, `\\` and `\u{...}` for one Unicode scalar in hex. No
 normalization. Labels use literal text and the whitespace rules below.
-Only patterns allow captures.
+Only patterns allow captures. Parentheses group expressions. Reader
+prefixes apply to the entire reader on their right. A newline, comma,
+closing delimiter or following option ends an open range. The option
+words `subtract`, `layout`, `wrapped` and `default` are reserved here.
 
 Put settings, library uses and parameters before the first executable
 statement. An optional `format "name"` comes first. Each setting occurs
@@ -98,7 +101,9 @@ definition.
 A standalone `line "p {n:int}"` matches one whole line and adds its
 captures as fields. A field such as `header: line "p {n:int}"` returns
 the same captures grouped in a record. A capture has the form
-`{name:T}` with a built-in token reader, `rest` or named scalar reader.
+`{name:T}` with a built-in token reader, an integer range, `rest` or a
+named scalar reader. For example, `line "p {n:1..} {i:0..<n}"` reads a
+positive size and an index into it. The closing brace ends the range.
 Use `{{` and `}}` for literal braces. Check and bind captures from left
 to right. A final `rest` may be empty. Disallow adjacent captures.
 
@@ -119,7 +124,7 @@ scalar after trimming. It rejects `* note`.
 
 Evaluate an int count once. Negative counts fail before reading.
 Run the element reader in a fresh scope each time. `[n as i] R`
-binds i to 0 through n−1 for R. The index is private.
+binds i to 0 through n−1 for R. The index is in scope only within R.
 
 | Form | Before each iteration |
 |---|---|
@@ -129,7 +134,7 @@ binds i to 0 through n−1 for R. The index is private.
 
 For a value sentinel use an int, bigint or string literal of the base
 type. Limit T to int, bigint or word readers, including bounded integer
-aliases. In particular `-1` can end `[until -1] int in 1..n`.
+aliases. In particular `-1` can end `[until -1] 1..n`.
 No floating sentinel or equality by text for numbers. `+00` ends an
 integer list terminated by zero.
 
@@ -141,7 +146,7 @@ For open repetition classify the **first input operation** statically.
 A pattern, line, keyed row, sections header or line choice begins at
 a line boundary, as do blank-delimited readers and wrapped matrices.
 A scalar token, ordinary matrix, token choice or sentinel list
-begins with a token. Follow named readers, parentheses and block bindings
+begins with a token. Follow named readers and block bindings
 through nonreading statements. Both conditional arms must agree. Require
 an unambiguous start, otherwise use an explicit count or line wrapper.
 A counted reader inherits its element's start mode. Inside a bounded
@@ -154,7 +159,7 @@ The lookahead alone never counts. See [ADR 0021](../../docs/adr/0021-resource-li
 ```iris
 moves: [] line choice {
   "left" => turn { degrees: int }
-  "go" => walk { distance: int >= 0 }
+  "go" => walk { distance: 0.. }
 }
 ```
 

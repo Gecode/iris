@@ -5,7 +5,7 @@
 Proposed, 2026-12-15. The first decision for the maintainer is whether a
 record belongs in the data. If it does, should the same names work in a
 check, an untyped lookup, a generated view and JSON? I recommend yes to
-both. A separate choice is whether an unmarked binding is public.
+both.
 
 ## Context
 
@@ -22,7 +22,7 @@ Use three ideas throughout the language.
 
 1. A **reader** consumes input at the cursor and produces one value.
    A field binds that value. A block reads in order and yields a record
-   of its public fields. The outermost block works the same way.
+   of its fields. The outermost block works the same way.
 2. **Repetition** makes an array of the value the inner reader produces.
    Repeating an integer yields integers, repeating a block yields records,
    and repeating a list yields arrays. A line boundary changes where the
@@ -43,8 +43,13 @@ Adding a second field leaves both paths valid. No field is silently
 unwrapped. The scalar form solves the one-column case without an extra
 name. A host that needs only the length asks for the length of the array.
 
-Use `private` for a named helper and `_` to discard. Keep a computed
-field with `let`. Resolve and type-check the whole reader spec up front,
+Every named read and `let` contributes a field. Use `_` to check and
+discard a read. A count such as `m: 0..` stays available even when
+`steps: [m] Step` depends on it. Hiding fields based on use would let
+a new check change the host API. A host can select just the fields it
+needs.
+
+Resolve and type-check the whole reader spec up front,
 including empty repeats, absent fields and unselected alternatives.
 Use the same schema for the reader, builders, generated views and encoders.
 The [draft](../../spec/1.0/README.md) gives the rules, including how a

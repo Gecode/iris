@@ -20,7 +20,6 @@ from every record in an array.
 |---|---|---|
 | `x: R` | Run reader R once | Bind its value as field x |
 | `let x = e` | None | Evaluate e once and bind field x |
-| `private` before either | Unchanged | Bind x for later use in this block only |
 | `_: R` | Run all of R including its checks | No binding or field |
 | `type T = R` | None | Name a scalar or block reader for later use |
 | `check e "message"` | None | Require a true boolean |
@@ -36,8 +35,10 @@ names, library namespaces and values share a scope. A named reader
 uses bindings visible where defined, including an enclosing iteration's
 values. Execute its body and evaluate bounds at each use. No forward
 references or recursion. Check line-only operations at use sites.
-Private bindings cannot be selected through a completed record. Only a
-read, including a capture or section arm, can bind the discard `_`.
+Every named read and `let` defines a field, including a count used only
+to read another field. Only a read, including a capture or section arm,
+can use `_` to discard its result. Parameters, indices and expression
+binders are in scope without adding fields.
 
 The outermost block yields a record too. An unassigned pattern statement
 adds its captures directly to that block. Section arms add fields to the
@@ -102,15 +103,31 @@ language use zero-based indices even for one-based labels in the file.
   the fractional part up to p places. Reject extra places, exponents
   and overflow. `scaled 1` reads both `36.6` and `36`, returning 366
   and 360. Bounds, arithmetic, JSON and dzn use those integers. Include
-  the unit in a public name when it is not obvious to a caller.
+  the unit in a field name when it is not obvious to a caller.
 - Operands have the same type. No promotion, truthiness, implicit
   string conversion or equality by rounding. A float reader accepts
   integer text by explicit choice of that reader. Integer expressions
   never become floats because one input happened to contain a dot.
 
-Numeric bounds are one-sided comparisons or `in lo..hi` (closed) or
-`in lo..<hi` (upper end excluded). Bounds have the result type. Evaluate
-lower then upper then any adjustment on entry to the scalar reader.
+An integer range is a reader. Its bounds are int expressions. The
+result always has type `int`.
+
+| Reader | Accepted integers |
+|---|---|
+| `int` | All signed 64-bit integers |
+| `lo..` | At least lo |
+| `..hi`, `..<hi` | At most hi, or strictly below hi, respectively |
+| `lo..hi`, `lo..<hi` | From lo through hi, or from lo up to but excluding hi |
+
+For example, `[n] 1..n` reads n integers, each between 1 and n.
+An open end imposes no extra bound. Do not compute `hi - 1` for an
+exclusive bound, since hi can be the minimum integer.
+
+Other numeric readers name their conversion explicitly, for example
+`float in -1e9..1e9`, `bigint >= 1n` and `scaled 1 > 0`. They accept
+a one-sided comparison or `in` followed by a two-ended range. Bounds
+have the result type. Evaluate the supplied bounds from left to right,
+then any adjustment, on entry to the scalar reader.
 An empty interval accepts no ordinary value. It is useful for zero nodes,
 and constructing an empty array of that type succeeds. `subtract k` on
 an int checks the file value first, then subtracts the int k with overflow

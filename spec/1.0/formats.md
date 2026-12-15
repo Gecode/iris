@@ -9,7 +9,7 @@ from its own library.
 ## [QAPLIB](../../formats/qaplib/)
 
 ```iris
-n: int >= 1
+n: 1..
 a: matrix[n, n] int wrapped
 b: matrix[n, n] int wrapped
 ```
@@ -25,9 +25,8 @@ cell's intended position from whitespace alone.
 ```iris
 comment "c"
 stop "%"
-type Count = int >= 0
-line "p cnf {vars:Count} {n:Count}"
-clauses: [n] [until 0] int in -vars..vars
+line "p cnf {vars:0..} {n:0..}"
+clauses: [n] [until 0] -vars..vars
 ```
 
 For `p cnf 3 3\n1 -3\n2 0 0 3 0`, the clauses are `[[1,-3,2],[],[3]]`.
@@ -38,9 +37,9 @@ at end of input is an error even if every literal is in range.
 
 ```iris
 comment "#"
-n: int in 2..1000
-dist: matrix[n, n] int >= 0
-type Time = int >= 0
+n: 2..1000
+dist: matrix[n, n] 0..
+type Time = 0..
 nodes: [n] line {
   ready: Time
   due: Time
@@ -57,15 +56,14 @@ deliberate restriction for this profile.
 
 ```iris
 comment "#" "+++"
-type Count = int >= 1
 instances key name {
-  sections until "{n_jobs:Count} {n_machines:Count}" skip other {
+  sections until "{n_jobs:1..} {n_machines:1..}" skip other {
     optional name: "instance" word
   }
   jobs: [n_jobs] line {
     steps: [n_machines] {
-      machine: int in 0..<n_machines
-      duration: int >= 0
+      machine: 0..<n_machines
+      duration: 0..
     }
     check distinct(steps.machine) "a job uses a machine twice"
   }
@@ -83,12 +81,11 @@ has no name. It is still selectable by ordinal.
 ```iris
 comment "c"
 type Kind = one of "edge" | "edges"
-type Count = int >= 0
-line "p {_:Kind} {nodes:Count} {n:Count}"
-type Node = int in 1..nodes
+line "p {_:Kind} {nodes:0..} {n:0..}"
+type Node = 1..nodes
 sections until eof {
   many edges: "e" { u: Node, v: Node }
-  many weights: "n" { node: Node, weight: int >= 1 }
+  many weights: "n" { node: Node, weight: 1.. }
 }
 check size(edges) == n "wrong number of edges"
 check distinct(weights.node) "two weights for one node"
@@ -101,7 +98,7 @@ The repeated-node check sees the entire column.
 ## [Sudoku](../../formats/sudoku/)
 
 ```iris
-type Size = int in 1..36
+type Size = 1..36
 instances {
   line "# size={n:Size} box={width:Size}x{height:Size}"
   check width * height == n "wrong box area"
@@ -117,9 +114,9 @@ cannot take a digit from its neighbour.
 ## [Bin packing](../../formats/binpack/)
 
 ```iris
-type Count = int >= 1
+type Count = 1..
 type Tenths = scaled 1 > 0
-private problems: line Count
+problems: line Count
 instances problems key name {
   name: line word
   line "{capacity:Tenths} {n:Count} {best_bins:Count}"
@@ -140,14 +137,14 @@ is a check failure, so a catalog can still list the next problem.
 
 ```iris
 separators ","
-type Size = int >= 1
+type Size = 1..
 sections until eof skip other {
   width: "width" | "columns" Size
   height: "height" | "rows" Size
   rows: after "rows"
-    [height] line [] int >= 0
+    [height] line [] 0..
   cols: after "columns"
-    [width] line [] int >= 0
+    [width] line [] 0..
 }
 check height <= 1000000 / width "board too large"
 check all(r in rows: size(r) == 1 || (size(r) > 1 && min(r) > 0)) "bad row clues"
@@ -169,12 +166,12 @@ type Weight = bigint in 1n..<9223372036854775808n
 formula: choice {
   "p" => legacy {
     expect "wcnf"
-    vars: int >= 0
-    n: int >= 0
+    vars: 0..
+    n: 0..
     top: bigint >= 1n
     clauses: [n] {
       weight: Weight
-      literals: [until 0] int in -vars..vars
+      literals: [until 0] -vars..vars
       let hard = weight == top
       check weight <= top "weight above top"
     }
@@ -208,20 +205,20 @@ fails at the weight token. The former variant parameter is gone.
 ## [Taillard](../../formats/taillard/)
 
 ```iris
-type Count = int >= 1
+type Count = 1..
 instances key shop.seed {
   shop: choice line {
     "number of jobs, number of machines, initial seed, upper bound and lower bound :" => flow {
       line "{jobs:Count} {machines:Count} {seed:int} {upper:int} {lower:int}"
       line "processing times :"
-      duration_by_machine: [machines] line [jobs] int >= 0
+      duration_by_machine: [machines] line [jobs] 0..
     }
     "Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound" => job {
       line "{jobs:Count} {machines:Count} {seed:int} {machine_seed:int} {upper:int} {lower:int}"
       line "Times"
-      duration_by_job: [jobs] line [machines] int >= 0
+      duration_by_job: [jobs] line [machines] 0..
       line "Machines"
-      order: [jobs] line [machines] int in 1..machines subtract 1
+      order: [jobs] line [machines] 1..machines subtract 1
       check all(row in order: distinct(row)) "machine repeated"
     }
   }
@@ -252,7 +249,7 @@ sections until "EOF" {
   optional name: "NAME :" rest
   many comments: "COMMENT :" rest
   optional kind: "TYPE :" word
-  n: "DIMENSION :" int >= 2
+  n: "DIMENSION :" 2..
   metric: "EDGE_WEIGHT_TYPE :" Metric default "EXPLICIT"
   packing: "EDGE_WEIGHT_FORMAT :" Packing default "FULL_MATRIX"
   optional coord_type: "NODE_COORD_TYPE :" word
@@ -260,7 +257,7 @@ sections until "EOF" {
   required when metric != "EXPLICIT" nodes: after "NODE_COORD_SECTION"
     keyed n by id from 1 line { id: int, x: Coord, y: Coord }
   required when metric == "EXPLICIT" weights: after "EDGE_WEIGHT_SECTION"
-    matrix[n, n] int >= 0 layout packing
+    matrix[n, n] 0.. layout packing
   optional display: after "DISPLAY_DATA_SECTION"
     keyed n by id from 1 line { id: int, x: float, y: float }
 }
@@ -284,19 +281,19 @@ sections until "EOF" {
   optional name: "NAME :" rest
   many comments: "COMMENT :" rest
   _: "TYPE :" one of "CVRP"
-  n: "DIMENSION :" int >= 2
-  capacity: "CAPACITY :" int >= 1
+  n: "DIMENSION :" 2..
+  capacity: "CAPACITY :" 1..
   metric: "EDGE_WEIGHT_TYPE :" Metric
   packing: "EDGE_WEIGHT_FORMAT :" Packing default "FULL_MATRIX"
   optional display_type: "DISPLAY_DATA_TYPE :" word
   required when metric == "EUC_2D" nodes: after "NODE_COORD_SECTION"
     keyed n by id from 1 line { id: int, x: Coord, y: Coord }
   required when metric == "EXPLICIT" weights: after "EDGE_WEIGHT_SECTION"
-    matrix[n, n] int >= 0 layout packing
+    matrix[n, n] 0.. layout packing
   demands: after "DEMAND_SECTION"
-    keyed n by id from 1 line { id: int, amount: int >= 0 }
+    keyed n by id from 1 line { id: int, amount: 0.. }
   depots: after "DEPOT_SECTION"
-    [until -1] int in 1..n
+    [until -1] 1..n
 }
 check all(d in demands: d.amount <= capacity) "demand over capacity"
 check size(depots) > 0 && distinct(depots) "need distinct depots"
@@ -311,7 +308,7 @@ even when the depot list came later.
 ## [PSPLIB](../../formats/psplib/)
 
 ```iris
-type Count = int >= 0
+type Count = 0..
 line of "*"
 line "file with basedata : {basedata:word}"
 line "initial value random generator : {seed:int}"
@@ -324,7 +321,7 @@ line "RESOURCES"
 line "- renewable : {renewable:Count} R"
 line "- nonrenewable : {nonrenewable:Count} N"
 line "- doubly constrained : {doubly:Count} D"
-private let resources = renewable + nonrenewable + doubly
+let resources = renewable + nonrenewable + doubly
 line of "*"
 line "PROJECT INFORMATION:"
 line "pronr. #jobs rel.date duedate tardcost MPM-Time"
@@ -337,8 +334,8 @@ precedence: [jobs as i] line {
   id: int
   check id == i + 1 "wrong job number"
   expect "1"
-  private n: int in 0..jobs - 1
-  successors: [n] int in 2..jobs
+  n: 0..<jobs
+  successors: [n] 2..jobs
   check distinct(successors) "duplicate successor"
 }
 check size(precedence[jobs - 1].successors) == 0 "sink has successors"

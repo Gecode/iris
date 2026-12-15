@@ -11,8 +11,8 @@ reader spec can never be executed.
 
 ```iris
 use Gecode
-param limit: int >= 1 = Gecode.max_int
-n: int in 1..limit
+param limit: 1.. = Gecode.max_int
+n: 1..limit
 values: [n] int
 ```
 
@@ -50,7 +50,7 @@ fails before input. Parameters never become fields by themselves.
 
 Without `instances` the file describes one record. With it, read the
 prefix once. Run the body once per instance in a fresh scope inheriting
-that prefix. The selected record has the public prefix fields followed
+that prefix. The selected record has the prefix fields followed
 by that instance's fields. Reject name collisions. An optional count
 requires exactly that many bodies and then exhaustion. Otherwise apply
 the eof repetition and progress rules. The optional key path is resolved
@@ -58,7 +58,7 @@ in the completed record. It selects a string or int, possibly absent.
 A key never changes which statements execute.
 
 ```iris
-private count: line int >= 0
+count: line 0..
 instances count key name {
   name: line word
   value: line int
@@ -67,7 +67,7 @@ instances count key name {
 ```
 
 For `2\n2\n7\nb\n-1\n`, selecting the string key `"2"` returns
-`{"name":"2","value":7}`. Selecting **ordinal 2** fails the check.
+`{"count":2,"name":"2","value":7}`. Selecting **ordinal 2** fails the check.
 The catalog has two entries, with keys `"2"` and `"b"`, the latter
 carrying the rejection. A digit string is never tried as an ordinal.
 
@@ -140,8 +140,6 @@ only on failure. Otherwise use the following deterministic witness.
 3. Use the original token span for a selected input scalar and the start
    of a selected record or array otherwise. Empty records start at the
    cursor on entry. Keyed placement changes the path, never the span.
-   A private binding may appear in a diagnostic even though it cannot
-   be selected in the data.
 
 For example, the depot check in [CVRPLIB](formats.md#cvrplib) first
 selects `depots[0]`, which contains 1. Its comparison reads

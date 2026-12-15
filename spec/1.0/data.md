@@ -2,7 +2,7 @@
 
 ## The interface
 
-A host can inspect the schema, iterate public fields in declaration
+A host can inspect the schema, iterate fields in declaration
 order, access a field by name, index an array, project a field, distinguish
 absence from emptiness and inspect a variant tag. A generated view adds
 typed names. Both routes reach the same values. No consumer has to
@@ -112,21 +112,11 @@ than the read language.
   by the host can select supported fields. A future general encoder
   must address job shop and WCNF before claiming full dzn coverage.
 
-For a model that wants job durations alone, a reader spec can keep the
-records private and export a projection. The projection preserves an
-empty job and needs no copy of the durations in a column store.
-
-```iris
-private jobs: [] line {
-  private n: int >= 0
-  steps: [n] { machine: int, duration: int >= 0 }
-}
-let durations = jobs.steps.duration
-```
-
-With `2 0 4 1 3\n0\n` this gives `durations_values = [4, 3]` and
-`durations_offsets = [0, 2, 2]`. The public field can outlive the private
-binding. A view keeps its underlying storage alive.
+For the [opening example](README.md#read-the-result-straight-from-the-reader-spec),
+a host that needs only durations can export `jobs.steps.duration` under
+the name `durations`. This gives `durations_values = [4, 3]` and
+`durations_offsets = [0, 2, 2]`. The projection preserves the empty job.
+The original data still includes both counts and the machine numbers.
 
 These assignments compile together under MiniZinc 2.11.0 with the
 matching model below. This tests the data syntax. Solver-specific

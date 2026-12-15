@@ -7,8 +7,8 @@ _sep: _NL | "," _NL?
      | "param" NAME ":" scalar ["=" expr]
      | "instances" [atom] ["key" path] block
      | stmt
-?stmt: "private"? NAME ":" reader
-     | "private"? "let" NAME "=" expr
+?stmt: NAME ":" reader
+     | "let" NAME "=" expr
      | "type" NAME "=" (scalar | block)
      | "check" expr ["at" path] STRING
      | "expect" STRING
@@ -20,7 +20,7 @@ _sep: _NL | "," _NL?
     | ["optional" | "required" "when" expr] NAME ":" "after" labels _NL? reader
 labels: STRING ("|" STRING)*
 block: "{" _NL? (stmt _sep)* stmt? "}"
-?reader: scalar | block | "(" reader ")"
+?reader: scalar | block
        | "if" expr "then" reader "else" reader
        | "line" (reader | STRING) | "raw"
        | "chars" [STRING "as" "indices" "from" INT]
@@ -31,12 +31,13 @@ block: "{" _NL? (stmt _sep)* stmt? "}"
        | "matrix" "[" expr "," expr "]" scalar ["wrapped" | "layout" path]
        | "choice" ["line"] "{" _NL? (branch _sep)* branch? "}"
 branch: (STRING | "otherwise") "=>" NAME block
-?scalar: number [bound] ["subtract" atom]
+?scalar: ("int" | int_range) ["subtract" atom]
+       | ("float" | "bigint" | "scaled" INT) [bound]
        | "word" | "rest" | "one" "of" labels ["as" "indices" "from" INT]
        | "layouts" "{" _NL? (packing _sep)* packing? "}"
        | NAME
 packing: STRING "=>" ("full" | ("lower" | "upper") ["diagonal"] "by" ("rows" | "columns"))
-number: "int" | "float" | "bigint" | "scaled" INT
+int_range: sum ".." [sum] | ".." sum | [sum] "..<" sum
 bound: ("<=" | ">=" | "<" | ">") sum | "in" sum (".." | "..<") sum
 ?expr: conjunction ("||" conjunction)*
 ?conjunction: comparison ("&&" comparison)*
