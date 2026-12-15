@@ -927,16 +927,8 @@ fn selected_language_reaches_the_driver_and_counts_for_nested_cases() {
     )
     .unwrap();
     let root = dir.path().join("cases");
-    for (name, spec) in [("count", "n: 1..\n"), ("row", "xs: line [] int\n")] {
-        let case = root.join(name);
-        fs::create_dir_all(&case).unwrap();
-        fs::write(case.join("case.toml"), "operation = 'parse'\n").unwrap();
-        fs::write(case.join("spec.iris"), spec).unwrap();
-        fs::write(
-            case.join("expected.json"),
-            r#"{"iris":"1.0","parsed":true}"#,
-        )
-        .unwrap();
+    gecode_iris_conformance::examples::extract(&fixtures("examples/1.0"), &root, false).unwrap();
+    for case in discover(std::slice::from_ref(&root), None).unwrap() {
         fs::write(
             case.join("canned.json"),
             r#"{"operation":"parse","version":"1.0","output_file":"expected.json"}"#,
@@ -945,11 +937,36 @@ fn selected_language_reaches_the_driver_and_counts_for_nested_cases() {
     }
     let mut opts = options(root.clone());
     opts.version = "1.0".into();
-    opts.roots.push(root.join("row"));
+    opts.roots.push(root.join("01-draft--draft-count"));
     let result = run_with_counts(&opts).unwrap();
     assert_eq!(result.counts.version, "1.0");
     assert_eq!(result.counts.total.passed, 2, "{}", result.report.render());
+    assert_eq!(result.counts.operations.parse.passed, 2);
     assert_eq!(result.report.cases.len(), 2);
+
+    let counts = dir.path().join("counts.json");
+    let output = Command::new(env!("CARGO_BIN_EXE_iris-conformance"))
+        .args([
+            "run",
+            "--driver",
+            &driver(),
+            "--version",
+            "1.0",
+            "--counts-json",
+        ])
+        .arg(&counts)
+        .arg(&root)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let counts: Value = serde_json::from_slice(&fs::read(counts).unwrap()).unwrap();
+    assert_eq!(counts["version"], "1.0");
+    assert_eq!(counts["total"]["passed"], 2);
+    assert_eq!(counts["operations"]["parse"]["passed"], 2);
 }
 
 #[test]

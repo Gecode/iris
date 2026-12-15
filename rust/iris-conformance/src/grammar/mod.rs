@@ -1,11 +1,13 @@
-//! Independent recognition of case reader specs using the embedded formal grammar.
+//! Independent recognition of case reader specs using their version's formal grammar.
 mod ebnf;
 mod recognize;
 mod source;
 
 use std::fmt::Write;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 use crate::canonical::Outcome;
@@ -56,32 +58,47 @@ impl GrammarReport {
 /// Check case roots without invoking an implementation or a driver. Empty roots
 /// select the build-time checkout's conformance cases and format cases.
 pub fn check_grammar(roots: &[PathBuf]) -> Result<GrammarReport, String> {
-    let grammar = Grammar::parse(GRAMMAR)?;
+    check_grammar_for_version(roots, "0.1", None)
+}
+
+/// Select a suite by language version. Iris 0.1 uses the embedded EBNF unless
+/// `specification` supplies a directory with grammar.ebnf. Iris 1.0 uses
+/// grammar.lark from that directory, or spec/VERSION in the build-time checkout.
+pub fn check_grammar_for_version(
+    roots: &[PathBuf],
+    version: &str,
+    specification: Option<&Path>,
+) -> Result<GrammarReport, String> {
+    case::validate_version(version)?;
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let defaults;
     let roots = if roots.is_empty() {
-        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        defaults = [
-            repository.join("conformance/cases/0.1"),
-            repository.join("formats"),
-        ];
+        defaults = if version == "0.1" {
+            vec![
+                repository.join("conformance/cases/0.1"),
+                repository.join("formats"),
+            ]
+        } else {
+            vec![repository.join("conformance/cases").join(version)]
+        };
         &defaults
     } else {
         roots
     };
-    let cases = case::discover_for_version(roots, "0.1", None)?
+    let cases = case::discover_for_version(roots, version, None)?
         .iter()
-        .map(|path| Case::load(path, "0.1"))
+        .map(|path| Case::load(path, version))
         .collect::<Result<Vec<_>, _>>()?;
+    let results = if version == "0.1" {
+        recognize_ebnf(&cases, specification)?
+    } else {
+        let default = repository.join("spec").join(version);
+        recognize_lark(&cases, specification.unwrap_or(&default))?
+    };
     let mut report = GrammarReport::default();
-    for case in cases {
+    for (case, rejection) in cases.into_iter().zip(results) {
         let should_accept = expects_acceptance(&case.expected);
-        let bytes =
-            fs::read(&case.spec).map_err(|error| format!("{}: {error}", case.spec.display()))?;
-        let result = Recognizer::recognize(&grammar, &bytes);
-        if let Err(Failure::Configuration(message)) = &result {
-            return Err(message.clone());
-        }
-        let accepted = result.is_ok();
+        let accepted = rejection.is_none();
         report.total += 1;
         if should_accept {
             report.valid += 1;
@@ -98,14 +115,13 @@ pub fn check_grammar(roots: &[PathBuf]) -> Result<GrammarReport, String> {
                 Outcome::Error(error) => error.code.as_str(),
                 _ => "success",
             };
-            let details = match result {
-                Err(Failure::Rejected(rejection)) => {
+            let details = match rejection {
+                Some(rejection) => {
                     format!("expected acceptance ({code}); {rejection}")
                 }
-                Ok(()) => format!(
+                None => format!(
                     "expected rejection ({code}); reader spec was accepted despite its grammar-negative expected code"
                 ),
-                _ => unreachable!("recognize returns a rejection or a configuration error"),
             };
             report
                 .failures
@@ -113,6 +129,81 @@ pub fn check_grammar(roots: &[PathBuf]) -> Result<GrammarReport, String> {
         }
     }
     Ok(report)
+}
+
+fn recognize_ebnf(
+    cases: &[Case],
+    specification: Option<&Path>,
+) -> Result<Vec<Option<String>>, String> {
+    let source = match specification {
+        Some(directory) => {
+            let path = directory.join("grammar.ebnf");
+            fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?
+        }
+        None => GRAMMAR.into(),
+    };
+    let grammar = Grammar::parse(&source)?;
+    cases
+        .iter()
+        .map(|case| {
+            let bytes = fs::read(&case.spec)
+                .map_err(|error| format!("{}: {error}", case.spec.display()))?;
+            match Recognizer::recognize(&grammar, &bytes) {
+                Ok(()) => Ok(None),
+                Err(Failure::Rejected(rejection)) => Ok(Some(rejection.to_string())),
+                Err(Failure::Configuration(message)) => Err(message),
+                Err(Failure::Mismatch) => {
+                    unreachable!("recognition reports mismatches as rejections")
+                }
+            }
+        })
+        .collect()
+}
+
+fn recognize_lark(cases: &[Case], specification: &Path) -> Result<Vec<Option<String>>, String> {
+    let grammar = specification.join("grammar.lark");
+    if !grammar.is_file() {
+        return Err(format!("{}: grammar file not found", grammar.display()));
+    }
+    let paths: Vec<&Path> = cases.iter().map(|case| case.spec.as_path()).collect();
+    let request = serde_json::to_vec(&paths).map_err(|error| error.to_string())?;
+    let mut child = Command::new("uv")
+        .args([
+            "run",
+            "--with",
+            "lark==1.3.1",
+            "python",
+            "-c",
+            include_str!("lark_check.py"),
+        ])
+        .arg(&grammar)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("draft grammar check requires uv: {error}"))?;
+    let written = child
+        .stdin
+        .take()
+        .expect("stdin is piped")
+        .write_all(&request);
+    let output = child
+        .wait_with_output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(format!(
+            "{}: Lark check failed: {}",
+            grammar.display(),
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    written.map_err(|error| error.to_string())?;
+    let results: Vec<Option<String>> = serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("invalid Lark check output: {error}"))?;
+    if results.len() != cases.len() {
+        return Err("Lark check returned the wrong number of results".into());
+    }
+    Ok(results)
 }
 
 /// The concrete syntax of `bytes`, from the recognizer `check_grammar` uses, or

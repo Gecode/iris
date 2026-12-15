@@ -20,6 +20,16 @@ lists the codes in the first column of `spec/0.1/errors.md`, one per line.
 `tests/embedded.rs` fails when either differs from the Specification; after a
 change to those files, update the copies to match.
 
+`run --version V` selects a suite whose `suite.toml` names V. JSON counts
+include that language version. `extract-examples` takes a `spec/VERSION`
+directory and uses its version for expectations and generated links.
+`check-grammar --version 1.0 --spec-dir ../spec/1.0 CASE_ROOT` checks draft
+cases with that directory's `grammar.lark`, using Lark 1.3.1 through `uv`.
+The default grammar check still uses the embedded 0.1 grammar. Draft 1.0
+support covers parse successes and dzn results pending the data and error
+schemas; it does not implement the language.
+The draft grammar fixture in `cargo test` requires `uv` on `PATH` too.
+
 ## Comparing reader specs
 
 `compare` tells whether two reader specs are the same program. It is how the

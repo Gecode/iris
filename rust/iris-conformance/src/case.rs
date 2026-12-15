@@ -381,9 +381,7 @@ pub(crate) fn discover_for_version(
     language: &str,
     filter: Option<&str>,
 ) -> Result<Vec<PathBuf>, String> {
-    if !matches!(language, "0.1" | "1.0") {
-        return Err(format!("unsupported language version {language:?}"));
-    }
+    validate_version(language)?;
     let cases = discover_paths(roots)?;
     let mut manifests = BTreeSet::new();
     for root in roots {
@@ -404,6 +402,14 @@ pub(crate) fn discover_for_version(
             .map_err(|error| format!("{}: {error}", manifest.display()))?;
     }
     select(cases, filter)
+}
+
+pub(crate) fn validate_version(language: &str) -> Result<(), String> {
+    if matches!(language, "0.1" | "1.0") {
+        Ok(())
+    } else {
+        Err(format!("unsupported language version {language:?}"))
+    }
 }
 
 fn enclosing_manifest(path: &Path) -> Result<PathBuf, String> {

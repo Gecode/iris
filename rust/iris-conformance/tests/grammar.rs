@@ -143,3 +143,62 @@ fn repository_cases_and_formats_agree_with_the_formal_grammar() {
     assert_eq!(report.valid, report.accepted);
     assert_eq!(report.invalid, report.rejected);
 }
+
+#[test]
+fn draft_cases_use_the_selected_version_and_grammar_directory() {
+    let dir = TempDir::new().unwrap();
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let specification = dir.path().join("1.0");
+    fs::create_dir(&specification).unwrap();
+    fs::copy(
+        repository.join("spec/1.0/grammar.lark"),
+        specification.join("grammar.lark"),
+    )
+    .unwrap();
+    fs::write(
+        specification.join("01-draft.md"),
+        include_str!("fixtures/examples/1.0/01-draft.md"),
+    )
+    .unwrap();
+    let cases = dir.path().join("cases");
+    gecode_iris_conformance::examples::extract(&specification, &cases, false).unwrap();
+    fs::write(
+        dir.path().join("suite.toml"),
+        "language = '1.0'\nversion = '1.0.0-draft.1'\n",
+    )
+    .unwrap();
+    let invoke = || {
+        Command::new(env!("CARGO_BIN_EXE_iris-conformance"))
+            .args(["check-grammar", "--version", "1.0", "--spec-dir"])
+            .arg(&specification)
+            .arg(&cases)
+            .arg(cases.join("01-draft--draft-count"))
+            .output()
+            .unwrap()
+    };
+    let output = invoke();
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "Grammar summary: total=2 valid=2 invalid=0 accepted=2 rejected=0 fail=0\n"
+    );
+    assert_eq!(command(&[&cases]).status.code(), Some(2));
+    // Reading the supplied file, rather than a cached or embedded draft, matters.
+    fs::write(specification.join("grammar.lark"), "start: \"other\"\n").unwrap();
+    let output = invoke();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .ends_with("Grammar summary: total=2 valid=2 invalid=0 accepted=0 rejected=2 fail=2\n")
+    );
+    fs::write(specification.join("grammar.lark"), "start: missing\n").unwrap();
+    assert_eq!(invoke().status.code(), Some(2));
+    fs::remove_file(specification.join("grammar.lark")).unwrap();
+    assert_eq!(invoke().status.code(), Some(2));
+}

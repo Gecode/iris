@@ -352,7 +352,14 @@ example or the extractor:
   ../spec/0.1 ../conformance/cases/0.1/spec-examples --check)
 ```
 
-The extractor fully owns `cases/0.1/spec-examples/`: regeneration replaces its contents,
+The source directory's name selects the language version: `spec/0.1` or
+`spec/1.0`. Generated links and expectation validation use that version.
+Only 0.1 examples receive the Gecode annotations below. Draft 1.0 examples
+currently support parse successes and dzn results; data and error expectations
+wait for the 1.0 schemas. The executable block notation is the same in both
+versions; ordinary `iris` fences are not extracted.
+
+The extractor fully owns its destination: regeneration replaces its contents,
 including deleting stale cases and support files. Keep generated cases in Git; edit
 examples or extractor-owned annotations rather than generated files. The command needs
 a Rust build, so `scripts/check-repo.sh` does not invoke it. The
@@ -405,9 +412,15 @@ From `rust/`, check reader specs independently of any implementation or driver:
 ```sh
 cargo run --locked -p gecode-iris-conformance -- check-grammar
 cargo run --locked -p gecode-iris-conformance -- check-grammar ../conformance/cases ../formats
+cargo run --locked -p gecode-iris-conformance -- check-grammar --version 1.0 \
+  --spec-dir ../spec/1.0 PATH_TO_DRAFT_CASES
 ```
 
-The command interprets [grammar.ebnf](../spec/0.1/grammar.ebnf), including its named
+The default version is `0.1`. Discovery checks `suite.toml` against the
+selected version before reading the grammar, just as the runner does.
+Roots for different language versions require separate invocations.
+
+For 0.1, the command interprets [grammar.ebnf](../spec/0.1/grammar.ebnf), including its named
 predicates, lexical rules, decoded patterns and parser limits. The grammar is embedded
 at build time; `cargo run` rebuilds after it changes. With no paths, the command uses
 `conformance/cases/0.1` and `formats` in the build-time checkout. Supply explicit,
@@ -415,7 +428,16 @@ invocation-relative case roots when using an installed or moved binary. Discover
 loading and canonical deduplication use the same rules as the runner, including
 `spec.bin` and file symlinks. Overlapping roots do not inflate counts.
 
-Success expectations require grammar acceptance. A primary error expectation requires
+For 1.0, it reads `grammar.lark` from `--spec-dir`, defaulting to `spec/1.0`
+in the build-time checkout, and uses Lark 1.3.1 through `uv run --with`.
+This requires `uv` on `PATH` and downloads Lark on first use, as the draft's
+[example check](../spec/1.0/check.py) does. With no case paths, it selects
+`conformance/cases/1.0`. Supply explicit paths while that suite is being
+drafted. `--spec-dir` also accepts a 0.1 directory with `grammar.ebnf`.
+Draft parse successes and dzn results can be checked now; 1.0 data and error
+expectations remain unavailable until their schemas are defined.
+
+Success expectations require grammar acceptance. In 0.1, a primary error expectation requires
 rejection for these codes:
 
 - `E-SPEC-UTF8`, `E-SPEC-CHARACTER`, `E-SPEC-STRING`, `E-SPEC-NUMBER`;
@@ -441,7 +463,7 @@ decoded byte offset. Successful cases have no individual output line.
 The final line has this format (counts shown for the current corpus):
 
 ```text
-Grammar summary: total=932 valid=873 invalid=59 accepted=873 rejected=59 fail=0
+Grammar summary: total=971 valid=910 invalid=61 accepted=910 rejected=61 fail=0
 ```
 
 `valid` and `invalid` count expected classes; `accepted` and `rejected` count actual
@@ -470,8 +492,8 @@ cargo run --locked -p gecode-iris-conformance -- run --driver '<command>' \
 
 The default language is `0.1`. The runner also accepts `--version 1.0`
 for draft suite discovery, parse successes and byte-for-byte dzn results.
-It refuses 1.0 data and error documents pending their schemas. Grammar
-checking and differential generation still target 0.1.
+It refuses 1.0 data and error documents pending their schemas. Differential
+generation still targets 0.1.
 
 The timeout is
 positive and defaults to 30 seconds per case. Execution is serial. The driver
@@ -511,7 +533,9 @@ link. XPASS identifies a stale annotation and requires its removal.
 
 `--counts-json PATH` also writes the run's counts by operation and by area to
 `PATH`, in the document that [`results/README.md`](results/README.md) describes;
-a file that cannot be written is exit 2. `iris conformance` takes the same
+a file that cannot be written is exit 2. Each run selects one language version;
+the document's `version` identifies which version its counts describe.
+`iris conformance` takes the same
 option. The files in [`results/`](results) are these counts for every
 implementation, and the site's conformance page shows them.
 

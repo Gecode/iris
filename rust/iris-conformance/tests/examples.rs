@@ -6,16 +6,24 @@ use gecode_iris_conformance::case::{Case, Operation, OutputFormat, discover};
 use gecode_iris_conformance::examples::extract;
 use tempfile::TempDir;
 
-fn fixture() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/examples")
+fn write_fixture(root: &Path) -> PathBuf {
+    let source = root.join("0.1");
+    fs::create_dir(&source).unwrap();
+    fs::write(
+        source.join("02-fixture.md"),
+        include_str!("fixtures/examples/02-fixture.md"),
+    )
+    .unwrap();
+    source
 }
 
 #[test]
 fn fixture_extracts_exact_bytes_and_replaces_the_owned_tree() {
     let temp = TempDir::new().unwrap();
+    let source = write_fixture(temp.path());
     let output = temp.path().join("generated");
     assert_eq!(
-        extract(&fixture(), &output, false).unwrap(),
+        extract(&source, &output, false).unwrap(),
         "Generated 6 cases (1 with spec.bin)"
     );
     let case = |id: &str| output.join(format!("02-fixture--fixture-{id}"));
@@ -42,23 +50,23 @@ fn fixture_extracts_exact_bytes_and_replaces_the_owned_tree() {
     for path in paths {
         Case::load(&path, "0.1").unwrap();
     }
-    extract(&fixture(), &output, true).unwrap();
-    extract(&fixture(), &output, false).unwrap();
-    extract(&fixture(), &output, true).unwrap();
+    extract(&source, &output, true).unwrap();
+    extract(&source, &output, false).unwrap();
+    extract(&source, &output, true).unwrap();
 
     fs::write(case("literal").join("input.bin"), b"changed").unwrap();
     fs::create_dir_all(output.join("stale/empty")).unwrap();
     fs::write(output.join("stale/old.bin"), b"stale").unwrap();
-    let error = extract(&fixture(), &output, true).unwrap_err();
+    let error = extract(&source, &output, true).unwrap_err();
     assert!(error.contains("changed 02-fixture--fixture-literal/input.bin"));
     assert!(error.contains("stale stale/old.bin"));
     assert!(error.contains("stale directory stale/empty"));
     assert_eq!(bytes("literal", "input.bin"), b"changed");
-    extract(&fixture(), &output, false).unwrap();
+    extract(&source, &output, false).unwrap();
     assert!(!output.join("stale").exists());
     fs::remove_file(case("literal").join("input.bin")).unwrap();
     assert!(
-        extract(&fixture(), &output, true)
+        extract(&source, &output, true)
             .unwrap_err()
             .contains("missing")
     );
@@ -67,7 +75,7 @@ fn fixture_extracts_exact_bytes_and_replaces_the_owned_tree() {
 #[test]
 fn malformed_examples_fail_before_changing_the_destination() {
     let temp = TempDir::new().unwrap();
-    let source = temp.path().join("source");
+    let source = temp.path().join("0.1");
     let output = temp.path().join("output");
     fs::create_dir(&source).unwrap();
     fs::create_dir(&output).unwrap();
@@ -118,10 +126,11 @@ fn malformed_examples_fail_before_changing_the_destination() {
 #[test]
 fn cli_check_returns_nonzero_without_writing() {
     let temp = TempDir::new().unwrap();
+    let source = write_fixture(temp.path());
     let output = temp.path().join("generated");
     let invoke = |check: bool| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_iris-conformance"));
-        command.arg("extract-examples").arg(fixture()).arg(&output);
+        command.arg("extract-examples").arg(&source).arg(&output);
         if check {
             command.arg("--check");
         }
@@ -134,4 +143,38 @@ fn cli_check_returns_nonzero_without_writing() {
     fs::write(output.join("extra"), b"stale").unwrap();
     assert!(!invoke(true).status.success());
     assert!(output.join("extra").exists());
+}
+
+#[test]
+fn draft_examples_use_the_source_version_without_gecode_annotations() {
+    let temp = TempDir::new().unwrap();
+    let source = temp.path().join("1.0");
+    fs::create_dir(&source).unwrap();
+    let chapter = include_str!("fixtures/examples/1.0/01-draft.md")
+        .replace("draft-count", "reader-invalid-utf8-comment");
+    fs::write(source.join("01-draft.md"), &chapter).unwrap();
+    let output = temp.path().join("generated");
+    assert_eq!(
+        extract(&source, &output, false).unwrap(),
+        "Generated 2 cases (0 with spec.bin)"
+    );
+    extract(&source, &output, true).unwrap();
+    for path in discover(std::slice::from_ref(&output), None).unwrap() {
+        let case = Case::load(&path, "1.0").unwrap();
+        assert!(case.known_failures.is_empty());
+        let metadata = fs::read_to_string(path.join("case.toml")).unwrap();
+        assert!(metadata.contains("spec/1.0/01-draft.md"), "{metadata}");
+        assert!(!metadata.contains("0.1"), "{metadata}");
+    }
+    fs::write(
+        source.join("01-draft.md"),
+        chapter.replace("\"1.0\"", "\"0.1\""),
+    )
+    .unwrap();
+    assert!(
+        extract(&source, &output, false)
+            .unwrap_err()
+            .contains("selected iris version")
+    );
+    assert_eq!(discover(&[output], None).unwrap().len(), 2);
 }

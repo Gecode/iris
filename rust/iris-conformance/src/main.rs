@@ -20,7 +20,14 @@ struct Cli {
 #[derive(Subcommand)]
 enum Commands {
     /// Check reader specs against the formal grammar, independently of drivers.
-    CheckGrammar { paths: Vec<PathBuf> },
+    CheckGrammar {
+        #[arg(long, default_value = "0.1")]
+        version: String,
+        /// Read the formal grammar from this Specification directory.
+        #[arg(long)]
+        spec_dir: Option<PathBuf>,
+        paths: Vec<PathBuf>,
+    },
     /// Compare two reader specs as syntax trees, or each line of a manifest.
     /// Exits 0 when they agree, 1 on a difference and 2 when a spec cannot be
     /// read or recognized.
@@ -133,8 +140,16 @@ fn compare_manifest(manifest: &Path) -> ExitCode {
 
 fn main() -> ExitCode {
     match Cli::parse().command {
-        Commands::CheckGrammar { paths } => {
-            match gecode_iris_conformance::grammar::check_grammar(&paths) {
+        Commands::CheckGrammar {
+            paths,
+            version,
+            spec_dir,
+        } => {
+            match gecode_iris_conformance::grammar::check_grammar_for_version(
+                &paths,
+                &version,
+                spec_dir.as_deref(),
+            ) {
                 Ok(report) => {
                     print!("{}", report.render());
                     ExitCode::from(report.exit_code())
