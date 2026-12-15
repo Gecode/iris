@@ -1,6 +1,6 @@
 use lsp_types::{MarkupContent, MarkupKind};
 
-const SPECIFICATION_URL: &str = "https://github.com/Gecode/iris/blob/main/spec/0.1/";
+use gecode_iris_syntax::LanguageVersion;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -25,7 +25,10 @@ impl Documentation {
             .sections
             .iter()
             .map(|section| {
-                let url = format!("{SPECIFICATION_URL}{section}");
+                let url = format!(
+                    "https://github.com/Gecode/iris/blob/main/spec/{}/{section}",
+                    LanguageVersion::SUPPORTED.as_str()
+                );
                 if markdown {
                     format!("[Specification]({url})")
                 } else {

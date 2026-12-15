@@ -19,7 +19,13 @@ assert!(parsed.diagnostics().is_empty());
 # Ok::<(), gecode_iris_syntax::ParseError>(())
 ```
 
-The version is an explicit parameter; only `LanguageVersion::V0_1` exists.
+`LanguageVersion::SUPPORTED` reports the package's one language version.
+Its `as_str()` returns `"0.1"`. Parsing a version string with `FromStr`
+accepts `"0.1"` and returns `UnsupportedLanguageVersion` for any other value,
+before parsing a reader spec. Existing typed parsing signatures stay unchanged.
+Only `V0_1` exists. The enum stays exhaustive. Replacing that variant when
+Iris 1.0 lands is a deliberate major API break under
+[ADR 0019](../../docs/adr/0019-reading-0-1-after-1-0.md).
 `Parse` shares the tree and owns the diagnostics, version, and source origin.
 `syntax()` returns the root `SyntaxNode`. Nodes, tokens, node text and the
 iterators over them wrap rowan's and keep their tree, so they may outlive the

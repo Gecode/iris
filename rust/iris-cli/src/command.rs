@@ -17,7 +17,7 @@ mod read;
 #[derive(Parser)]
 #[command(
     name = "iris",
-    version = concat!(env!("CARGO_PKG_VERSION"), " (languages: 0.1)"),
+    version = format!("{} (languages: {})", env!("CARGO_PKG_VERSION"), gecode_iris_syntax::LanguageVersion::SUPPORTED.as_str()),
     about = "Read inputs, check and format Iris reader specs, and run conformance cases"
 )]
 struct Arguments {

@@ -7,6 +7,8 @@ from numpy.typing import NDArray
 from gecode_iris._data import Entry, Value
 from gecode_iris.build import Field
 
+LANGUAGE_VERSION: str
+
 _T = TypeVar("_T")
 
 @final

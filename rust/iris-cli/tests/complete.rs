@@ -146,10 +146,12 @@ fn output_modes_and_subcommand_usage_exit_two() {
         assert_status(&output, 2);
         assert!(output.stdout.is_empty());
     }
-    let output = iris(&["--version"]);
-    assert_status(&output, 0);
-    assert_eq!(
-        output.stdout,
-        format!("iris {} (languages: 0.1)\n", env!("CARGO_PKG_VERSION")).as_bytes()
-    );
+    for flag in ["--version", "-V"] {
+        let output = iris(&[flag]);
+        assert_status(&output, 0);
+        assert_eq!(
+            output.stdout,
+            format!("iris {} (languages: 0.1)\n", env!("CARGO_PKG_VERSION")).as_bytes()
+        );
+    }
 }

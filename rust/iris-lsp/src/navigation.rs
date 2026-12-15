@@ -306,7 +306,7 @@ fn validate_rename(
             new_name,
         );
     }
-    let parsed = gecode_iris_syntax::parse(renamed.as_bytes(), origin, LanguageVersion::V0_1)
+    let parsed = gecode_iris_syntax::parse(renamed.as_bytes(), origin, LanguageVersion::SUPPORTED)
         .map_err(|error| failed(error.to_string()))?;
     let analysis = gecode_iris_sema::analyze(&parsed);
     if let Some(error) = analysis.first_error() {

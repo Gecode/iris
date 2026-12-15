@@ -68,6 +68,16 @@ crate with the workspace's `wasm` profile, generates the glue into `wasm/` with
 of the inline entry and prints its sizes, and compiles `src/` into `dist/`. `wasm/` and `dist/` are build output and are not committed. The build
 respects `CARGO_TARGET_DIR`.
 
+## Language version
+
+`languageVersion(): string` reports `"0.1"` from the Rust reader through every
+package entry point. With `gecode-iris/manual`, await `initialize()` before
+calling it, as for `Spec.parse`. Parsing and builder signatures stay unchanged.
+Under [ADR 0019](../docs/adr/0019-reading-0-1-after-1-0.md), this preparation
+adds no 1.0 reading or host version selection. The conformance driver checks
+`--version` against the report before opening the reader spec. Other versions
+are usage errors with exit 2 and empty standard output.
+
 ## Runtimes
 
 Spec builders define specs at module scope, so every entry point loads the

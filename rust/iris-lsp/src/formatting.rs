@@ -45,7 +45,7 @@ fn document_edits(
     let formatted = match gecode_iris_syntax::format(
         document.source.as_bytes(),
         uri.as_str(),
-        LanguageVersion::V0_1,
+        LanguageVersion::SUPPORTED,
         options(uri)?,
     ) {
         Ok(formatted) => formatted,
@@ -83,7 +83,7 @@ fn range_edits(
     let formatted = match gecode_iris_syntax::format_range(
         document.source.as_bytes(),
         uri.as_str(),
-        LanguageVersion::V0_1,
+        LanguageVersion::SUPPORTED,
         TextRange::new(start, end),
         options(uri)?,
     ) {

@@ -39,3 +39,21 @@ test("initialize() resolves promised sources and may be retried after a failure"
 test("a pending initialize() never replaces a module that an entry installed", () => {
   assert.deepEqual(readWith("initialize-race.ts", ["--expose-gc"]), expected);
 });
+
+for (const entry of ["gecode-iris", "gecode-iris/inline", "gecode-iris/manual"]) {
+  test(`${entry} reports its language version`, () => {
+    const initialize = entry.endsWith("/manual")
+      ? `assert.throws(() => languageVersion(), /await initialize\\(\\) first/);
+         await initialize(readFileSync(new URL("./wasm/iris_js_bg.wasm", import.meta.url)));`
+      : "";
+    const script = `import assert from "node:assert/strict";
+      import { readFileSync } from "node:fs";
+      import { languageVersion, initialize } from "${entry}";
+      ${initialize}
+      assert.equal(languageVersion(), "0.1");`;
+    const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+  });
+}

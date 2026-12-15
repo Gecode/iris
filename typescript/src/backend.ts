@@ -5,6 +5,7 @@
 // replacement. Every glue call goes through call(), so none can skip either.
 import {
   instanceMemory,
+  languageVersion as languageVersionGlue,
   renderDzn as renderDznGlue,
   renderJson as renderJsonGlue,
   SpecHandle,
@@ -68,6 +69,14 @@ export class BoundSpec {
     this.#generation = instanceGeneration();
     return handle;
   }
+}
+
+/** The one language version this package reads. Requires initialization. */
+export function languageVersion(): string {
+  if (!isLoaded()) {
+    throw new Error("the WebAssembly module is not loaded; await initialize() first");
+  }
+  return call(() => languageVersionGlue());
 }
 
 export function renderJson(data: Uint8Array): string {

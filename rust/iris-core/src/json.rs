@@ -14,8 +14,12 @@ impl Data {
 
     /// Write canonical JSON, including its final newline, without buffering it.
     pub fn write_json(&self, out: &mut impl Write) -> Result<(), serde_json::Error> {
-        out.write_all(b"{\"iris\":\"0.1\",\"entries\":[")
-            .map_err(serde_json::Error::io)?;
+        write!(
+            out,
+            "{{\"iris\":\"{}\",\"entries\":[",
+            crate::LanguageVersion::SUPPORTED.as_str()
+        )
+        .map_err(serde_json::Error::io)?;
         for (index, entry) in self.entries.iter().enumerate() {
             if index > 0 {
                 out.write_all(b",").map_err(serde_json::Error::io)?;

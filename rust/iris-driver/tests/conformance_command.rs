@@ -107,3 +107,44 @@ fn conformance_defaults_options_exemptions_and_exit_statuses() {
         assert!(output.stdout.is_empty());
     }
 }
+
+#[test]
+fn conformance_can_select_a_language_the_runtime_does_not_read() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("suite.toml"),
+        "language = '1.0'\nversion = '1.0.0-draft.1'\n",
+    )
+    .unwrap();
+    let fixtures =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../iris-conformance/tests");
+    let root = dir.path().join("cases");
+    gecode_iris_conformance::examples::extract(
+        &fixtures.join("fixtures/examples/1.0"),
+        &root,
+        false,
+    )
+    .unwrap();
+    for case in gecode_iris_conformance::case::discover(std::slice::from_ref(&root), None).unwrap()
+    {
+        std::fs::write(
+            case.join("canned.json"),
+            r#"{"operation":"parse","version":"1.0","output_file":"expected.json"}"#,
+        )
+        .unwrap();
+    }
+    let driver = format!(
+        "python3 \"{}\"",
+        fixtures.join("canned-driver.py").display()
+    );
+    let output = run_conformance(
+        dir.path(),
+        &[&driver, root.to_str().unwrap(), "--version", "1.0"],
+    );
+    assert_status(&output, 0);
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .ends_with("Summary: total=2 pass=2 xfail=0 fail=0 xpass=0 unrepresentable=0\n")
+    );
+}

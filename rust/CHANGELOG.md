@@ -4,6 +4,10 @@
 
 ### Breaking changes
 
+- `gecode_iris_cli::protocol::PARSE_SUCCESS` is replaced by `parse_success()`,
+  which returns the same JSON bytes using the supported language version.
+  Call the function instead of copying the constant.
+
 - An entry that an `if` defines on every path through it is required in
   gecode-iris-sema's output entries (`possibly_absent` is `false`), and so in
   the handles of `iris gen` in every language and of `gecode_iris::iris!`.

@@ -31,6 +31,12 @@ use serde_json::json;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::wasm_bindgen;
 
+/// The one language version this package reads.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = languageVersion))]
+pub fn language_version() -> String {
+    gecode_iris_core::LanguageVersion::SUPPORTED.as_str().into()
+}
+
 /// A parsed reader spec, read any number of times.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub struct SpecHandle {

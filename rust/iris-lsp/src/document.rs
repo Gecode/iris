@@ -88,8 +88,11 @@ impl Document {
 
     pub(crate) fn analyze(&mut self, origin: &str) -> Result<&Analysis, ParseError> {
         if self.snapshot.is_none() {
-            let parsed =
-                gecode_iris_syntax::parse(self.source.as_bytes(), origin, LanguageVersion::V0_1)?;
+            let parsed = gecode_iris_syntax::parse(
+                self.source.as_bytes(),
+                origin,
+                LanguageVersion::SUPPORTED,
+            )?;
             let analysis = gecode_iris_sema::analyze(&parsed);
             self.snapshot = Some(AnalysisSnapshot { parsed, analysis });
         }

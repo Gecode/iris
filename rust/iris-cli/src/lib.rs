@@ -27,11 +27,12 @@ impl std::fmt::Display for CheckFailure {
 }
 impl std::error::Error for CheckFailure {}
 pub fn check_spec(bytes: &[u8], origin: &str) -> Result<CheckedSpec, CheckFailure> {
-    let parsed =
-        gecode_iris_syntax::parse(bytes, origin, LanguageVersion::V0_1).map_err(|e| match e {
+    let parsed = gecode_iris_syntax::parse(bytes, origin, LanguageVersion::SUPPORTED).map_err(
+        |e| match e {
             ParseError::InvalidUtf8(d) => CheckFailure::Language(gecode_iris_sema::Error::from(&d)),
             other => CheckFailure::Host(other),
-        })?;
+        },
+    )?;
     let analysis = gecode_iris_sema::analyze(&parsed);
     if let Some(error) = analysis.first_error() {
         return Err(CheckFailure::Language(error.clone()));

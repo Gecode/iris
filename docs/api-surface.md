@@ -12,6 +12,17 @@ Iris 1.0 owes no compatibility to Iris 0.1 or to the 0.x packages
 proposals ask what each package should promise from 1.0.0 on, not what it
 already promises.
 
+The version reporting APIs now follow
+[ADR 0019](adr/0019-reading-0-1-after-1-0.md): Rust exposes
+`LanguageVersion::SUPPORTED`, `as_str()` and `FromStr`, Python exposes
+`LANGUAGE_VERSION: str`, and TypeScript exposes `languageVersion(): string`.
+They report `"0.1"`. Rust retains its typed parse signatures and exhaustive
+version enum. Replacing `V0_1` at 1.0 is a deliberate major API break.
+The CLI protocol constant `PARSE_SUCCESS` becomes `parse_success()` with the
+same output bytes. These changes add no 1.0 runtime support. The remaining
+language and stability decisions in the proposed ADRs and this report remain
+with the maintainer.
+
 ## 1. Status, scope and terms
 
 Every count and line number was measured at commit `1d9c9e9`, with the

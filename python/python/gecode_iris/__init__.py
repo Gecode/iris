@@ -10,6 +10,6 @@ Rust ``iris`` binary.
 
 from gecode_iris._data import Entry, Value
 from gecode_iris._error import CallSite, Error, Location
-from gecode_iris._native import Data, Spec
+from gecode_iris._native import LANGUAGE_VERSION, Data, Spec
 
-__all__ = ["CallSite", "Data", "Entry", "Error", "Location", "Spec", "Value"]
+__all__ = ["LANGUAGE_VERSION", "CallSite", "Data", "Entry", "Error", "Location", "Spec", "Value"]

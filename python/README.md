@@ -41,6 +41,14 @@ commands; its build checks that they still appear here.
 
 ## API
 
+`LANGUAGE_VERSION: str`, exported by `gecode_iris`, reports `"0.1"` from the
+Rust reader. The package reads this one language. Parsing and builder APIs
+keep their existing signatures. Under
+[ADR 0019](../docs/adr/0019-reading-0-1-after-1-0.md), this preparation adds
+no 1.0 reading or host version selection. The conformance driver checks
+`--version` against this report before opening the reader spec. Other versions
+are usage errors with exit 2 and empty standard output.
+
 - `Spec.parse(text, origin="<string>")` parses a reader spec. A `str` is
   encoded as UTF-8; `bytes` are used as given, so invalid UTF-8 raises
   `E-SPEC-UTF8`. `Spec.load(path)` reads a file and uses the path as the

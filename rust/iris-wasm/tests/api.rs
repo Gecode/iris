@@ -125,3 +125,21 @@ fn deep_preview_stops_before_omitted_subtrees() {
             .all(|row| row["path"].as_array().unwrap().len() <= 16)
     );
 }
+
+#[test]
+fn all_operations_reject_unsupported_versions_as_request_errors() {
+    for version in ["1.0", "99.0"] {
+        let spec = json!({"language":version,"spec":"x:int","specOrigin":"x.iris"});
+        let read = json!({"language":version,"spec":"x:int","specOrigin":"x.iris","input":"7","inputOrigin":"input","params":[]});
+        for response in [
+            iris_wasm::check(&spec.to_string()),
+            iris_wasm::format(&spec.to_string()),
+            iris_wasm::read(&read.to_string()),
+        ] {
+            assert_eq!(
+                serde_json::from_str::<Value>(&response).unwrap(),
+                json!({"kind":"host","category":"request","message":"Unsupported language version; expected 0.1."})
+            );
+        }
+    }
+}

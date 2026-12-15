@@ -11,7 +11,7 @@ mod suggestion;
 mod syntax;
 mod tree;
 
-use std::{fmt, sync::Arc};
+use std::{fmt, str::FromStr, sync::Arc};
 
 pub use checks::{ParseCheck, ParseCheckKind};
 pub use diagnostic::{Diagnostic, DiagnosticCode, DiagnosticPhase, SourceLocation};
@@ -28,6 +28,45 @@ pub use tree::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LanguageVersion {
     V0_1,
+}
+
+impl LanguageVersion {
+    /// The one language version this package reads.
+    pub const SUPPORTED: Self = Self::V0_1;
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::V0_1 => "0.1",
+        }
+    }
+}
+
+/// A request for a language version this package does not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsupportedLanguageVersion(pub String);
+
+impl fmt::Display for UnsupportedLanguageVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "unsupported language version {}; supported: {}",
+            self.0,
+            LanguageVersion::SUPPORTED.as_str()
+        )
+    }
+}
+impl std::error::Error for UnsupportedLanguageVersion {}
+
+impl FromStr for LanguageVersion {
+    type Err = UnsupportedLanguageVersion;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        if value == Self::SUPPORTED.as_str() {
+            Ok(Self::SUPPORTED)
+        } else {
+            Err(UnsupportedLanguageVersion(value.into()))
+        }
+    }
 }
 
 /// A parsed reader spec: its concrete syntax tree, diagnostics and checks.

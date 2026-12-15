@@ -185,3 +185,9 @@ def test_one_spec_reads_concurrently() -> None:
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(lambda _: read_row(spec), range(64)))
     assert results == [ROW_JSON] * 64
+
+
+def test_reports_language_version() -> None:
+    from gecode_iris import LANGUAGE_VERSION
+
+    assert LANGUAGE_VERSION == "0.1"

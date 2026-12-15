@@ -8,10 +8,10 @@
 //
 // test/format-builder-driver.ts runs `main` with another way to load a spec.
 import { readFileSync } from "node:fs";
-import { IrisError, Spec } from "gecode-iris";
+import { IrisError, languageVersion, Spec } from "gecode-iris";
 
-const PARSE_SUCCESS = '{"iris":"0.1","parsed":true}\n';
-const SUPPORTED_VERSION = "0.1";
+const SUPPORTED_VERSION = languageVersion();
+const PARSE_SUCCESS = `{"iris":"${SUPPORTED_VERSION}","parsed":true}\n`;
 const INPUT_OPERATIONS: ReadonlySet<string> = new Set(["read", "catalog", "dzn"]);
 
 const EXIT_LANGUAGE_ERROR = 1;

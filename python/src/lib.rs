@@ -10,6 +10,10 @@ use pyo3::prelude::*;
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add(
+        "LANGUAGE_VERSION",
+        gecode_iris::LanguageVersion::SUPPORTED.as_str(),
+    )?;
     module.add_class::<spec::PySpec>()?;
     module.add_class::<data::PyData>()?;
     module.add_function(wrap_pyfunction!(cli::run_cli, module)?)?;

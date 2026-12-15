@@ -1713,3 +1713,31 @@ fn deeply_nested_instance_bodies_use_the_work_stack() {
         assert_eq!(output.status.code(), Some(0), "{output:?}");
     }
 }
+
+#[test]
+fn unsupported_versions_are_usage_errors_before_opening_sources() {
+    for version in ["1.0", "99.0"] {
+        for operation in ["parse", "read", "catalog", "dzn"] {
+            let mut args = vec![operation, "missing-spec.iris"];
+            if operation != "parse" {
+                args.push("missing-input.txt");
+            }
+            args.extend(["--version", version]);
+            let output = driver(&args);
+            assert_eq!(output.status.code(), Some(2));
+            assert!(output.stdout.is_empty());
+            assert_eq!(
+                String::from_utf8(output.stderr).unwrap(),
+                format!("iris-driver: unsupported language version {version}; supported: 0.1\n")
+            );
+        }
+    }
+}
+
+#[test]
+fn textual_version_reaches_the_existing_typed_parse_entry() {
+    use gecode_iris_core::{LanguageVersion, Spec};
+    let version = "0.1".parse::<LanguageVersion>().unwrap();
+    let spec = Spec::parse_version(b"x:int", "x.iris", version).unwrap();
+    assert_eq!(spec.read(b"7", "input", &Default::default()).unwrap().to_json().unwrap(), b"{\"iris\":\"0.1\",\"entries\":[{\"name\":\"x\",\"type\":\"int\",\"depth\":0,\"value\":7}]}\n");
+}

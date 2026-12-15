@@ -73,3 +73,19 @@ def test_parse_accepts_an_empty_parameter_map(spec: str) -> None:
 def test_missing_arguments_are_misuse(args: list[str]) -> None:
     result = run_driver(*args)
     assert (result.returncode, result.stdout) == (2, b"")
+
+
+@pytest.mark.parametrize("version", ["1.0", "99.0"])
+@pytest.mark.parametrize("operation", ["parse", "read", "catalog", "dzn"])
+def test_version_is_rejected_before_opening_sources(version: str, operation: str) -> None:
+    args = [operation, "missing-spec.iris"]
+    if operation != "parse":
+        args.append("missing-input.txt")
+    result = run_driver(*args, "--version", version)
+    assert (result.returncode, result.stdout) == (2, b"")
+    assert (
+        result.stderr
+        == (
+            f"conformance-driver: unsupported language version {version}; supported: 0.1\n"
+        ).encode()
+    )

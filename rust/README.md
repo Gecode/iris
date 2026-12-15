@@ -146,6 +146,20 @@ cargo +1.88.0 check -p iris-js --target wasm32-unknown-unknown --locked
 The MSRV target must be installed for that compiler. Native tests exercise the
 same API; the site checks execute the optimized WASM binary.
 
+## Language version
+
+Under [ADR 0019](../docs/adr/0019-reading-0-1-after-1-0.md), preparation for
+1.0 reports the one supported language and removes scattered runtime version
+literals. It adds no 1.0 reading and no host version selection.
+`LanguageVersion::SUPPORTED.as_str()` reports `"0.1"`. Rust callers can
+validate a textual request with `str::parse::<LanguageVersion>()` before
+calling the existing `Spec::parse_version`.
+Semantic analysis and generation use `Parse` and its analysis. Builders
+finish through `Spec::parse`. Their APIs and generated programs stay unchanged.
+The conformance runner, grammar check and example extraction select their
+suite version independently, including draft 1.0 fixtures. Grammar checks
+establish syntax only. Draft read results remain hand-derived predictions.
+
 ## API stability
 
 Package versions and language versions are separate. The Rust packages use
@@ -261,7 +275,8 @@ cargo run --locked -p gecode-iris-cli -- conformance target/debug/iris-driver ..
 `iris conformance` calls the `gecode-iris-conformance` library directly. With no roots,
 it uses `conformance/cases/0.1` relative to the invocation directory (run from
 the repository root or supply explicit roots). Version defaults to `0.1`, the
-only supported language version; timeout defaults to 30 positive seconds per
+runtime language version. Suite selection also accepts `1.0` independently
+of runtime support. The timeout defaults to 30 positive seconds per
 case. The driver string uses shell quoting for its executable and prefix
 arguments, without running a shell. Quote a path containing spaces inside that
 string. Options match `iris-conformance run`; its `--driver` becomes a positional

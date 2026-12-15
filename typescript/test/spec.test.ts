@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { IrisError, Spec } from "gecode-iris";
+import { IrisError, languageVersion, Spec } from "gecode-iris";
 
 const COUNTED = "n: int  a[n]: int";
 const NAMED = "param n = 1\ninstances { name: word  a[n]: int }";
@@ -103,4 +103,8 @@ test("rejects ill-formed strings and non-string params with TypeError", () => {
     // @ts-expect-error -- deliberately mistyped
     assert.throws(() => spec.read("1 1", "in.txt", { params }), TypeError);
   }
+});
+
+test("reports the supported language version", () => {
+  assert.equal(languageVersion(), "0.1");
 });

@@ -17,8 +17,8 @@ from dataclasses import dataclass
 
 import gecode_iris as iris
 
-PARSE_SUCCESS = '{"iris":"0.1","parsed":true}\n'
-SUPPORTED_VERSION = "0.1"
+SUPPORTED_VERSION = iris.LANGUAGE_VERSION
+PARSE_SUCCESS = f'{{"iris":"{SUPPORTED_VERSION}","parsed":true}}\n'
 INPUT_OPERATIONS = ("read", "catalog", "dzn")
 
 EXIT_SUCCESS = 0

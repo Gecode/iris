@@ -33,7 +33,7 @@ pub struct Spec {
 }
 impl Spec {
     pub fn parse(source: &[u8], origin: &str) -> Result<Self, Failure> {
-        Self::parse_version(source, origin, LanguageVersion::V0_1)
+        Self::parse_version(source, origin, LanguageVersion::SUPPORTED)
     }
 
     pub fn parse_version(

@@ -164,18 +164,19 @@ fn load(source: &SpecSource) -> syn::Result<LoadedSpec<'_>> {
 
 /// The spec's typed handles, or its first error in the order `iris check` uses.
 fn checked_view(spec: &LoadedSpec) -> syn::Result<RustView> {
-    let parsed = match gecode_iris_syntax::parse(&spec.bytes, &spec.origin, LanguageVersion::V0_1) {
-        Ok(parsed) => parsed,
-        Err(ParseError::InvalidUtf8(diagnostic)) => {
-            return Err(spec.language_error(&gecode_iris_sema::Error::from(&diagnostic)));
-        }
-        Err(error) => {
-            return Err(syn::Error::new(
-                spec.source.literal().span(),
-                format!("{}: {error}", spec.origin),
-            ));
-        }
-    };
+    let parsed =
+        match gecode_iris_syntax::parse(&spec.bytes, &spec.origin, LanguageVersion::SUPPORTED) {
+            Ok(parsed) => parsed,
+            Err(ParseError::InvalidUtf8(diagnostic)) => {
+                return Err(spec.language_error(&gecode_iris_sema::Error::from(&diagnostic)));
+            }
+            Err(error) => {
+                return Err(syn::Error::new(
+                    spec.source.literal().span(),
+                    format!("{}: {error}", spec.origin),
+                ));
+            }
+        };
     rust_view(&gecode_iris_sema::analyze(&parsed)).map_err(|error| spec.language_error(&error))
 }
 

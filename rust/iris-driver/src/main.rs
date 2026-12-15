@@ -1,5 +1,5 @@
 use gecode_iris_cli::{CheckFailure, check_spec, protocol};
-use gecode_iris_core::{Failure, Params, Spec};
+use gecode_iris_core::{Failure, LanguageVersion, Params, Spec};
 use std::{
     ffi::OsString,
     io::{self, Write},
@@ -70,10 +70,10 @@ fn parse_request() -> Result<Request, String> {
                     _ => return Err("expected catalog format json or dzn".into()),
                 };
             }
-            "--version" if value != "0.1" => {
-                return Err(format!(
-                    "unsupported language version {value}; supported: 0.1"
-                ));
+            "--version" => {
+                value
+                    .parse::<LanguageVersion>()
+                    .map_err(|error| error.to_string())?;
             }
             "--params" => {
                 if matches!(operation, Operation::Parse) {
@@ -136,7 +136,7 @@ fn run() -> Result<u8, (u8, String)> {
         .map_err(|e| (3, format!("{}: {e}", request.spec.display())))?;
     let (status, document) = match request.operation {
         Operation::Parse => match check_spec(&bytes, &request.spec.to_string_lossy()) {
-            Ok(_) => (0, protocol::PARSE_SUCCESS.to_vec()),
+            Ok(_) => (0, protocol::parse_success()),
             Err(CheckFailure::Language(error)) => (
                 1,
                 protocol::error_json(&error).map_err(|e| (3, e.to_string()))?,

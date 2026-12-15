@@ -65,6 +65,10 @@ test("every entry point type-checks in a strict consumer of the packed package",
     (_, i) => `export const load${i}: Promise<void> = initialize${i}(new URL("file:///iris.wasm"));
 export const parse${i}: (text: string) => Spec${i} = (text) => Spec${i}.parse(text);`,
   );
+  for (const [i, entry] of ENTRY_POINTS.slice(0, 3).entries()) {
+    imports.push(`import { languageVersion as version${i} } from "${entry}";`);
+    uses.push(`export const language${i}: string = version${i}();`);
+  }
   writeFileSync(join(consumer, "entries.ts"), [...imports, ...uses].join("\n") + "\n");
   run(process.execPath, [tsc, "-p", join(consumer, "tsconfig.json")], consumer);
 });
@@ -127,4 +131,15 @@ function run(command: string, args: readonly string[], cwd: string): string {
     `${command} ${args.join(" ")} failed:\n${result.error?.message ?? ""}${result.stdout}${result.stderr}`,
   );
   return result.stdout;
+}
+
+for (const entry of ENTRY_POINTS.slice(0, 3)) {
+  test(`${entry} reports its language version from the packed package`, () => {
+    const script = `import assert from "node:assert/strict";
+      import { readFileSync } from "node:fs";
+      import { initialize, languageVersion } from "${entry}";
+      ${entry.endsWith("/manual") ? `await initialize(readFileSync(new URL("./node_modules/gecode-iris/wasm/iris_js_bg.wasm", import.meta.url)));` : ""}
+      assert.equal(languageVersion(), "0.1");`;
+    run(process.execPath, ["--input-type=module", "-e", script], consumer);
+  });
 }

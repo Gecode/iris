@@ -69,7 +69,7 @@ pub fn read(request_json: &str) -> String {
         let spec = Spec::parse_version(
             request.spec.as_bytes(),
             &request.spec_origin,
-            LanguageVersion::V0_1,
+            LanguageVersion::SUPPORTED,
         )
         .map_err(|failure| language_failure(failure, &request.spec))?;
         let data = spec
@@ -103,7 +103,7 @@ pub fn check(request_json: &str) -> String {
         let parsed = gecode_iris_syntax::parse(
             request.spec.as_bytes(),
             &request.spec_origin,
-            LanguageVersion::V0_1,
+            LanguageVersion::SUPPORTED,
         )
         .map_err(|error| host("resource", &error.to_string()))?;
         let colors = presentation::colors(&parsed, &request.spec);
@@ -133,7 +133,7 @@ pub fn format(request_json: &str) -> String {
         match gecode_iris_syntax::format(
             request.spec.as_bytes(),
             &request.spec_origin,
-            LanguageVersion::V0_1,
+            LanguageVersion::SUPPORTED,
             FormatOptions::default(),
         ) {
             Ok(spec) => Ok(json!({"kind":"formatted", "spec":spec})),
@@ -158,10 +158,13 @@ fn decode<T: for<'de> Deserialize<'de>>(text: &str) -> Result<T, Value> {
     serde_json::from_str(text).map_err(|error| host("request", &error.to_string()))
 }
 fn validate_spec(language: &str, spec: &str, origin: &str) -> Result<(), Value> {
-    if language != "0.1" {
+    if language.parse::<LanguageVersion>().is_err() {
         return Err(host(
             "request",
-            "Unsupported language version; expected 0.1.",
+            &format!(
+                "Unsupported language version; expected {}.",
+                LanguageVersion::SUPPORTED.as_str()
+            ),
         ));
     }
     if spec.len() > SOURCE_LIMIT || origin.len() > ORIGIN_LIMIT {

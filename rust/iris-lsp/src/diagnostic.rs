@@ -2,13 +2,17 @@ use crate::document::{LineIndex, Positions};
 use gecode_iris_sema::Error;
 use lsp_types::{CodeDescription, Diagnostic, DiagnosticSeverity, NumberOrString};
 
-const DIAGNOSTIC_DOCS_BASE_URL: &str = "https://iris.gecode.dev/specification/0.1/errors/";
+use gecode_iris_syntax::LanguageVersion;
 
 fn code_description(code: &str) -> CodeDescription {
     CodeDescription {
-        href: format!("{DIAGNOSTIC_DOCS_BASE_URL}#{}", code.to_ascii_lowercase())
-            .parse()
-            .expect("the documentation URL and error code form a valid URI"),
+        href: format!(
+            "https://iris.gecode.dev/specification/{}/errors/#{}",
+            LanguageVersion::SUPPORTED.as_str(),
+            code.to_ascii_lowercase()
+        )
+        .parse()
+        .expect("the documentation URL and error code form a valid URI"),
     }
 }
 

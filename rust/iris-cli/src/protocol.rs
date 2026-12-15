@@ -9,7 +9,13 @@ use std::{collections::HashSet, fmt};
 pub fn error_json(error: &Error) -> Result<Vec<u8>, serde_json::Error> {
     gecode_iris_core::Error::from_spec(error).to_json()
 }
-pub const PARSE_SUCCESS: &[u8] = b"{\"iris\":\"0.1\",\"parsed\":true}\n";
+pub fn parse_success() -> Vec<u8> {
+    format!(
+        "{{\"iris\":\"{}\",\"parsed\":true}}\n",
+        gecode_iris_syntax::LanguageVersion::SUPPORTED.as_str()
+    )
+    .into_bytes()
+}
 
 struct Parameters(gecode_iris_core::Params);
 impl<'de> Deserialize<'de> for Parameters {
