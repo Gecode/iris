@@ -1,132 +1,118 @@
-# 0014. Integers beyond 64 bits and in other radixes
+# 0014. Exact decimal integers beyond 64 bits
 
 ## Status
 
-Proposed, 2026-11-03. For the Iris 1.0 design
-([PLAN.md §10](../../PLAN.md#10-toward-iris-10)).
+Proposed for Iris 1.0, 2026-11-03. Revised 2026-12-15 under
+[PLAN.md §10](../../PLAN.md#10-toward-iris-10).
 
-**Revision proposed 2026-12-15.** Keep exact decimal big integers with
-sign, comparisons, addition, subtraction and sums. Defer radix conversion.
-See [ADR 0023](0023-format-decisions.md) and the [draft](../../spec/1.0/README.md)
-for the current proposal. The text below records the earlier design.
+## Maintainer review
+
+A separate exact decimal type with comparisons, addition, subtraction and
+sums follows the design brief and [ADR 0023](0023-format-decisions.md).
+Decide whether to adopt required support in every implementation, the
+host representations and the JSON and dzn contracts below. Radix
+conversion and further arithmetic remain deferred. This replaces the
+earlier string value, `symbols` and `digits` proposals.
 
 ## Context
 
-Iris 0.1 integers are signed 64-bit and decimal
-([§3.4](../../spec/0.1/03-data-model.md#34-integers),
-[§4.4](../../spec/0.1/04-input.md#44-integer-tokens)). In a survey of the
-2500 most-solved Open Kattis problems, 34 problems have larger integers
-([idea entry](../1.0-ideas.md#read-integers-beyond-64-bits)): up to 10^100,
-500 or 100000 decimal digits, a million binary digits, base-62 numerals.
-A few use octal or other radixes within 64 bits.
-
-Iris 0.1 reads such a number in two ways, and neither checks it. `x: word`
-returns the token as a string, whatever it holds. `tokens "0123456789"`
-makes each digit a token, and `list digit: 0..9 until eol` reads one
-number per line as a digit array; it fails when two numbers share a line,
-because the digits run together, and the setting stays on for the rest of
-the input.
-
-Gecode and MiniZinc models cannot compute with such numbers either. The
-program consuming the data does, so Iris must deliver them exactly and
-validate their form, not do arithmetic on them.
+WCNF bounds each weight below 2⁶³ but permits a sum below 2⁶⁴ − 1.
+A legacy header's `top` must exceed its soft sum. Two weights of
+9223372036854775807 sum to 18446744073709551614. Checked 64-bit arithmetic
+cannot validate that file. Reading a word leaves the value unvalidated
+and prevents numeric comparisons. The [worked WCNF reader](../../spec/1.0/formats.md#wcnf)
+uses a separate numeric type for weights and top.
 
 ## Decision
 
-Add a per-token symbol array, a decimal string type, and a radix option.
-The data model does not change.
+### Values and operations
 
-**`symbols "..."`** reads one ordinary token and maps each character to
-its index in the string plus `base`, as an alphabet maps a cell
-([§6.10](../../spec/0.1/06-types-and-values.md#610-alphabets)). Characters
-are Unicode scalar values, as for [pictures](0013-raw-lines-and-character-matrices.md),
-and a repeated character maps by its first occurrence. The result is an
-`int` array one depth deeper than the declaration, most significant symbol
-first; any other character, including a sign, is `E-SYMBOL`. `base`
-defaults to 1, as for an alphabet; digits use `base 0`. Because it reads
-one token, several numbers on one line stay apart:
+Require `bigint` in every Iris 1.0 implementation as a separate exact
+signed decimal integer type. Keep `int` signed 64-bit with checked
+arithmetic. Counts, lengths, dimensions and indices still require int.
+There is no implicit promotion between int, bigint and float.
 
-```iris
-type decimal = symbols "0123456789" base 0
-list n: decimal until eol
-check all(d in n: d[0] != 0 || size(d) == 1) "no leading zeros"
-```
+Input has an optional `+` or `-` and one or more ASCII digits, always
+base ten. Allow leading zeroes. A bigint literal in a reader spec ends
+in `n`, for example `-7n`. Input never has that suffix. Decimal access
+returns no leading plus or redundant zeroes, and returns `0` for every
+zero spelling, including `-000`.
 
-```input
-12345678901234567890123 0 7
-```
+Numeric range readers infer bigint from bigint bounds, as in
+`1n..<9223372036854775808n`. Require the same type for both bounds and
+for operands. Support unary minus, equality, ordering, addition,
+subtraction and left-to-right `sum`. An empty sum returns bigint zero `0n`
+from its declared element type. Filtered sums add selected values in
+iteration order. Multiplication, division, remainder and radix conversion
+are outside the initial type. Unsupported operations are source errors,
+including in an unselected arm or an empty array.
 
-```data
-n = [[1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3], [0], [7]]
-```
+Use the existing [sentinel order](../../spec/1.0/reading.md#repetition):
+convert a token with the base type, compare a same-type sentinel, then
+validate the ordinary value's bounds. Thus `[until 0n] 1n..` accepts
+`+00` as its terminator. A malformed token cannot terminate a list.
+No string sentinel or equality by rounded float substitutes for bigint.
 
-The same type reads binary (`"01"`), base 62
-(`"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"`), and
-strings over a small alphabet, such as DNA over `"ACGT"`. Checks see the
-digits, so `size` bounds the length. A string sentinel for a list of
-symbol arrays is compared with the token before mapping, as in
-[§6.9](../../spec/0.1/06-types-and-values.md#69-sentinel-and-end-of-line-lists),
-and a numeric sentinel is `E-SPEC-TYPE`; the other terminators work as
-for any token list.
+### Hosts and output
 
-**`bigint`** reads one token in the form of a 0.1 integer token,
-`[+-]?[0-9]+`, of any length, and reports `E-EXPECTED-VALUE` for any other
-token. The value is a `string` holding the number in canonical form: no
-`+`, no leading zeros, and `0` for every zero, so `+007` reads as `"7"` and
-`-0` as `"0"`. The program converts it with its own big-number type. The
-option `digits lo..hi` bounds the number of digits in the canonical form,
-without the sign; a count outside it is `E-EXPECTED-VALUE`:
+Preserve exact values in dynamic access and typed views, following
+[the data contract](../../spec/1.0/data.md).
 
-```iris
-x: bigint digits 1..101
-```
+| Host | bigint representation |
+|---|---|
+| Rust | Exact big-integer values with canonical decimal access |
+| C++ | Canonical decimal digits with sign, owned or borrowed with documented ownership |
+| Java | `BigInteger` |
+| Kotlin | `BigInteger` through the Java API |
+| Python | Native `int` |
+| TypeScript | Native `bigint` |
 
-So `bigint` adds to `word` the validation, the digit bound, and one
-spelling per number. A format that forbids leading zeros checks them with
-`symbols`. A string sentinel for a `bigint` list is compared with the
-token before conversion, and a numeric sentinel is `E-SPEC-TYPE`.
+C++ borrowed digits require live, stable backing data. Document copies
+and lifetimes, including retention across instance iteration. The
+Rust arithmetic dependency and C++ internal storage remain implementation
+choices. Python and TypeScript use one host type for both integer
+kinds, while the Iris schema retains their distinction.
 
-**`radix r`** reads an `int` or a range in radix r, an integer literal
-from 2 to 36. A token has an optional sign and then digits, with letters
-in either case for digits above 9; leading zeros are accepted, as in
-0.1. The value must fit in 64 bits, as in 0.1, and is stored as an
-ordinary integer, so ranges, sentinels, and offsets apply to it
-unchanged: `state: 0..19682 radix 3`.
+Provide scalar and bulk checked narrowing to the target machine range.
+Fail at the first offending path without truncation or rounding. A
+successful read remains successful if a later conversion fails.
 
-`bigint` and radix reads can be capture types in patterns; `symbols`,
-whose value is an array, cannot.
+Plain and canonical JSON encode bigint as canonical decimal strings,
+including `"0"`. The canonical schema says `"bigint"`, even when the value
+fits in int. dzn rejects bigint by schema at the first unsupported path,
+including a zero value or an empty array. A host may project supported
+fields before export. No value-dependent narrowing changes that rule.
 
-**Compatibility.** `bigint` is a reading type only where 0.1 would report
-`E-SPEC-UNKNOWN-TYPE`, as for `raw` in ADR 0013, and `digits` follows only
-it. `symbols` is a reading type only when a string literal follows it,
-which is a syntax error in 0.1. `radix` is an option only when an integer
-literal follows it, so `x: 1.. radix` keeps its 0.1 meaning, a range up to
-a value named `radix`. A spec without these reads exactly as in 0.1.
+### Limits
+
+There is no language digit cap or optional bigint feature. Apply
+[ADR 0021](0021-resource-limits.md) to token bytes, retained and temporary
+storage, conversion, arithmetic, traversal and output. A host can stop a
+large operation for resources. That stop does not establish invalid input
+or satisfy a language-error expectation. Implementations that finish must
+agree on exact values and failures.
+
+Solver limits belong in explicitly solver-bound readers through the
+[proposed host libraries](0024-host-libraries.md). Portable readers keep
+the format's bounds and can narrow after reading. A solver-bound range
+failure, a later checked conversion failure and a resource stop remain
+distinct outcomes.
 
 ## Consequences
 
-Every big-integer problem in the survey reads exactly, including several
-numbers on a line and binary and base-62 numerals, without the `tokens`
-workaround and its effect on later reads.
+WCNF can validate its top and total exactly while literal IDs remain int.
+Every native implementation needs exact comparison and addition. Costs
+grow with the number of digits, including for a running sum. Decimal
+strings preserve JSON interchange without making the Iris value a string.
+The [candidate cases](../../spec/1.0/cases.md#bigint-values-and-exports)
+supplement WCNF with canonical zero, typed empty sums and export failures.
+They are hand-derived predictions pending executable 1.0 conformance.
 
-Checks cannot compare big values numerically. A bound such as at most
-10^100 becomes a digit count, or a test on the digit array. If the survey's
-consumers need numeric comparison, a later design can add it to `bigint`.
+## Alternatives considered
 
-`symbols` is the per-token, one-dimensional companion of an alphabet, and
-it decides characters over bytes ahead of 0.1 alphabets.
-
-The Specification needs the three reading types and options, their
-errors, the canonical form, the compatibility rules, and their column
-rules.
-
-## Alternative considered
-
-A big-integer value type in the data model, serialized as a JSON number of
-any length. JSON allows it, but many decoders round such numbers, dzn
-consumers cannot use them, and Gecode's instance API has no type for
-them. A string keeps the value exact everywhere.
-
-Keeping the token's spelling in `bigint`, and rejecting `+` and leading
-zeros. It would differ from 0.1 `int` on the same tokens, and leave each
-program to compare spellings of one number.
+A string-only value validates spelling but cannot express WCNF's sum
+check. Unbounded int makes every count and ordinary integer operation
+pay for arbitrary precision. JSON numbers can lose precision in common
+consumers. Optional bigint support makes a portable reader depend on its
+host. Separate required bigint and canonical string output avoid these
+costs. Other radixes can be judged later against concrete formats.

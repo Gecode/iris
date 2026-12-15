@@ -164,12 +164,67 @@ Changing `{id:int}` to `{id:1..}` makes `instance 0` a bound error.
 With `7 3-9` expect a single followed by an interval. `9-3` fails the
 interval check.
 
+Put a literal `"instance 007" => special {}` before those label patterns
+and expect tag special. Put it after them and expect numbered ID 7.
+Reject otherwise-identical patterns using int and bigint captures, or
+two differently bounded int captures. Their spelling rules are identical.
+Keep the broader integer-before-word overlap legal. Empty input for a
+required choice is a missing item, even with `otherwise`.
+
+With [WCNF](formats.md#wcnf), input `7 1 0` selects current, then soft
+with weight 7 and literals `[1]`. Both fallbacks leave the first weight
+untouched. Input `h 1 0` selects hard and has no weight field.
+
 In [TSPLIB](formats.md#tsplib), take `DIMENSION: 2\nEDGE_WEIGHT_SECTION\n0 1 1 0\nEOF`.
 The absent packing settles to `FULL_MATRIX` at the section header.
 Inserting `COMMENT: late` before EOF succeeds. Inserting
 `EDGE_WEIGHT_FORMAT: FULL_MATRIX` there fails at that header. Move
 the dimension below the matrix and the failure moves up to
 `EDGE_WEIGHT_SECTION`, naming `DIMENSION` as its prerequisite.
+
+## Variant composition and exports
+
+```iris
+type Item = choice {
+  "pair" => pair {
+    point: { x: int, y: int }
+    extra: choice {
+      "yes" => some { n: int }
+      "no" => none {}
+    }
+  }
+  "value" => single { n: int }
+}
+groups: [2] { items: [0..] Item }
+```
+
+Input `2 pair 3 4 yes 5 value 6 0` gives the following plain JSON.
+
+```json
+{"groups":[{"items":[{"$tag":"pair","point":{"x":3,"y":4},"extra":{"$tag":"some","n":5}},{"$tag":"single","n":6}]},{"items":[]}]}
+```
+
+The named choice composes with records, arrays and a nested choice.
+Canonical JSON retains both Item arms in declaration order and both
+extra arms, including the empty none record. The empty second items
+array has that same element schema. Reading `groups[0].items[0].n`
+without establishing tag single is a source error. In
+[Taillard](formats.md#taillard), `shop.seed` is common and either duration
+field needs the appropriate tag. Reject a choice used as a pattern
+capture or a named line choice inside `line`, including in a zero-count
+array. Reject a reader that refers to itself.
+
+```iris
+items: [0] choice {
+  "n" => number { x: int }
+  "s" => text { name: word }
+}
+```
+
+Empty input gives `{"items":[]}`. Its canonical schema keeps number
+with x and text with name in that order. dzn fails at the variant element
+schema of items. With count 1 and input `n 3`, dzn fails at the same
+schema path even though the selected record contains only an int.
 
 ## Missing positions and original tokens
 
@@ -285,6 +340,81 @@ For `obbvb` the [colour reader](reading.md#scalar-readers) returns
 `[1,4,4,5,4]`. Drop `as indices from 0` and expect
 `["o","b","b","v","b"]`. On `high`, `one of "low" | "high"` returns
 `"high"` and adding `as indices from 1` gives 2.
+
+## Bigint values and exports
+
+```iris
+numbers: [3] bigint
+terms: [0..] bigint
+let total = sum(terms)
+```
+
+Input `+000 -0 -007 0` gives the following plain JSON.
+
+```json
+{"numbers":["0","0","-7"],"terms":[],"total":"0"}
+```
+
+The canonical schema marks both array element types and total as bigint.
+The empty sum has bigint zero. Replacing either zero spelling with
+`000` preserves the value. Replacing `-007` with `+007` gives `"7"`.
+An input token `7n` is malformed. Reuse the WCNF sum above for large values.
+Adding `let product = total * 2n` is a source error even for empty terms.
+Mixed bounds `1n..2`, mixed addition `total + 1` and a bigint array count
+are source errors. Sign, comparisons, addition and subtraction use bigint
+operands, so `-total + 1n - 2n` is `-1n` when terms is empty.
+
+For `weights: [until 0n] 1n..`, input `1 +00` gives `["1"]`.
+Input `0` gives `[]`, `-1 0` fails the lower bound and `1` fails for
+a missing sentinel. Conversion still rejects `bad 0` at bad.
+
+dzn rejects `value: bigint` on input `0` at value, regardless of magnitude.
+It also rejects `values: [0] bigint` on empty input at the element schema
+of values. A successful read and its exact JSON remain available when
+export fails. See [the schema-based subset](data.md#dzn).
+
+## Library resolution
+
+```iris
+use Gecode
+n: 0..Gecode.max_int
+values: [n] int
+```
+
+Supply the following portable declaration to preparation.
+
+```text
+library Gecode
+const max_int: int = 2
+```
+
+With input `2 5 7`, every host returns `{"n":2,"values":[5,7]}`.
+Use the identical declaration in checking tools, generators and drivers.
+The constant adds no field. Input `3 5 7 9` fails the declared bound at n.
+Without that bound, a host conversion to a target range ending at 2
+fails after reading n = 3 successfully. A resource stop under a small
+host policy establishes neither result.
+
+| Preparation change | Expected failure before input |
+|---|---|
+| Omit the registered Gecode library | Missing library at `use Gecode` |
+| Omit `use Gecode` but register the table | Namespace is not imported at `Gecode.max_int` |
+| Replace the member reference with `Gecode.absent` | Unknown member |
+| Register Gecode twice or register `iris` | Duplicate or reserved namespace |
+| Repeat max_int in the library or repeat `use Gecode` | Duplicate constant or use |
+| Declare `const max_int: int = 2n` | Literal type mismatch |
+| Declare `const max_int: int = 9223372036854775808` | Int literal out of range |
+| Add `const scale: float = 1e309` | Nonfinite float |
+| Replace 2 with `iris.max_int` or an arithmetic expression | Declaration requires a literal |
+
+Add `const max_total: bigint = 18446744073709551615n` and
+`const scale: float = 1.5` to the table. Both are legal in every host.
+Direct typed registration and this text must resolve to the same types
+and values. The intrinsic `iris.min_int`, `iris.max_int`, `iris.min_float`
+and `iris.max_float` need no use or supplied file. Libraries cannot
+execute callbacks, import another file or search for a missing namespace.
+These library declarations are hand-derived preparation expectations.
+The draft grammar check parses reader specs and decodes JSON only.
 
 ## Progress and large counts
 
