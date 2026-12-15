@@ -22,19 +22,27 @@ would need the final byte count before it could enforce the expression
 limit. See [the critique](../1.0-critique.md#budgets-and-limits) and
 [PLAN.md §10](../../PLAN.md#10-toward-iris-10).
 
-## Decision
+## Recommendation
 
 ### What a reader spec means
 
 | Iris 0.1 rule | Recommendation for Iris 1.0 |
 |---|---|
-| Integer and float bounds (§3), checked arithmetic (§8) | Keep numeric domains and arithmetic errors in the language. `int` is signed 64-bit. A separate `bigint` has no language digit cap. Host constants and explicit ranges can impose narrower bounds. |
-| Dimensions, repeat and skip counts, index bases up to 2³¹−1 (§§6–7) | Use nonnegative `int` for lengths, counts and zero-based indices. Require an index smaller than the selected length. Check arithmetic on external labels as on any other integer. |
+| Integer bounds (§3), checked arithmetic (§8) | Keep signed 64-bit `int` and checked arithmetic as language rules. A separate `bigint` has no language digit cap. |
+| Float bounds and conversion (§§3–4) | Keep finite binary64 as a language domain. Follow the [draft numeric rules](../../spec/1.0/values.md#numbers), which allow subnormals and underflow to signed zero. Nonfinite results and out-of-range conversions to int fail. |
+| Fixed `gecode.int_min` and `gecode.int_max` (§8.11) | Host libraries supply solver limits. Explicit ranges and checks enforce format or caller bounds. They are language checks even when the host supplies a bound. |
+| Dimensions, repeat and skip counts, index bases up to 2³¹−1 (§§6–7) | Use nonnegative `int` through 2⁶³−1 for lengths and counts. Require zero-based indices below the selected length. Check arithmetic on external labels and keyed range lengths as on any other integer. |
 | Array prefix products, matrix and alphabet cell counts up to 2³¹−1 (§6) | Drop the product bound. Each array has its own length. An explicit `n * m` in a reader spec still uses checked arithmetic. |
 | No progress in an indefinite repeat or instance (§§7, 9) | Keep a language failure. Each successful body of an input-driven loop must advance the cursor. Check before starting the next iteration. Consuming an empty physical line advances it. Peeking or reaching end of input does not. Counted repeats may produce empty records. |
 | Two parser counters up to 256 (§5.12) | Remove both. The implementation must bound recursion or use explicit stacks, including in checking, rendering and cleanup. |
 | Idle work up to 2²⁰ and expression effort up to 2²⁰ + 16 times the input byte count (§10) | Retire both formulas, their charges, reset rules, failure positions and precedence. |
-| Source size, token count, statements, strings and number of dimensions (§5.12) | Keep these free of additional language caps. The dzn rank cutoff (§B.5) is a rendering choice and the 100-byte excerpt (§11.1) is presentation. Neither restricts a read. |
+| Source size, token count, statements, strings and number of dimensions (§5.12) | Keep these free of additional language caps. Host limits bound their storage and processing. |
+| dzn rectangular rank cutoff at 6 (§B.5), 100-byte excerpt (§11.1) | Export and presentation rules, independent of read limits. Follow the [draft export subset](../../spec/1.0/data.md#dzn) and diagnostic windows. |
+
+The draft adds `decimal places p` with p from 0 through 18. This is a
+language bound. Its scaled result must fit `int` without rounding.
+Implementation maxima, including native size and recursion limits, cause
+resource stops. They never narrow these language domains.
 
 Check lengths before converting to a native size. Grow storage as values
 arrive or reserve a checked, bounded amount. A claimed size alone never
@@ -86,14 +94,39 @@ stay in place.
 | Cases | Disposition |
 |---|---|
 | `reader-specs/checks-4` through `checks-6`, `reader-specs/comprehensions-10` | Retire the parser counter tests. Exercise deep syntax under small limits in each library. |
-| `types/robustness-9`, `params-instances/skipped-instances-13` | Retire the old upper bounds. Add a short input with a large legal count and a separate failure while skipping an instance. |
+| `types/robustness-9` | Rewrite: count 2147483648 is legal, so its empty tail fails for a missing element. |
+| `params-instances/skipped-instances-13` | Rewrite: after the first instance's false check, continue reading its matrix and fail on `instance` where the third integer is required. No product-limit error remains. |
 | `types/robustness-19`, `types/robustness-20`, `pinned/order-dimension-before-layout` | Rewrite to test missing elements and invalid dimensions without large allocations. |
-| `structure/progress-1`, `structure/progress-3`, `params-instances/instances-14` | Rewrite to exercise no progress, including a branch that consumes nothing. |
-| `work-budgets/*`, `pinned/idle-*`, `pinned/effort-*`, `pinned/budget-deferred-hard`, `pinned/dzn-effort-equal` | Retire the accounting tests. Reuse tiny versions of the expensive checks, empty rows and catalog traversals in host tests. Test evaluation order separately without filling a counter. |
+| `structure/progress-1` through `progress-3`, `params-instances/instances-14` | Rewrite to exercise no progress, including a branch that consumes nothing. Preserve `progress-2`'s success when the terminator precedes any body execution. |
+| `types/robustness-23`, `smoke/empty-arrays` | Rewrite the successful empty-array cases with the 1.0 shapes. Keep empty rows and zero-count success. |
+| `work-budgets/*`, `pinned/idle-*`, `pinned/effort-*`, `pinned/budget-deferred-hard`, `pinned/dzn-effort-equal` | Retire the accounting tests, including their successful boundary cases. Preserve small checks, empty rows and catalog results as language cases. Exercise exhaustion in host tests. Test evaluation order without filling a counter. |
+| `pinned/float-below-normal`, `pinned/float-underflow-to-zero` | Rewrite as successful subnormal and signed-zero conversions under the draft numeric rules. |
 | `spec-examples/*` | Retire as a group under ADR 0020. Replace boundary examples in §§5–7, 9–10 and appendix B with examples of the retained language rules. |
 
+These are hand-derived 1.0 outcomes, pending implementations. Add a
+successful `matrix[0, 2147483648] int` case that retains both dimensions
+without cells, plus negative and overflowing count expressions. The
+[draft numeric cases](../../spec/1.0/cases.md#numbers-and-vocabulary)
+cover exact decimal overflow and bigint growth. Keep integer-boundary
+successes and arithmetic failures when rewriting their syntax. Reuse the
+[progress and large-count candidates](../../spec/1.0/cases.md#progress-and-large-counts).
+
 Retire `E-SPEC-NESTING`, `E-SIZE-LIMIT` and `E-BUDGET`. Retire `E-COUNT`
-as well, since its set of failures changes. Test cancellation during parsing
-and reading, bounded rejection of large empty results, and output limits in
-each library. The suite should test observable values and errors without
-requiring every evaluator to simulate the same work.
+as well, since its set of failures changes. Under ADR 0020 §4, retained
+count failures need fresh spellings registered with reproducing cases.
+Never reuse a retired spelling for a resource stop or narrow it to the
+remaining failures. Apply the same rule to numeric and export codes whose
+meaning changes. This ADR registers no codes.
+
+Test small size and work caps, cancellation and expired deadlines during
+preparation, reading and rendering in each library. Include large empty
+results, discarded instances and output prefixes. The suite should test
+observable values and errors without requiring every evaluator to simulate
+the same work.
+
+## Points for the maintainer
+
+- Confirm the proposed separation of language bounds, implementation maxima
+  and caller controls, including finite defaults across the whole operation.
+- Confirm the case dispositions and code retirements above. Exact defaults,
+  metering units and API signatures belong to each implementation.
