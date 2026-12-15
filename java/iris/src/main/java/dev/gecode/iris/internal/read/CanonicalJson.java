@@ -2,6 +2,7 @@ package dev.gecode.iris.internal.read;
 
 import dev.gecode.iris.IrisError;
 import dev.gecode.iris.Location;
+import dev.gecode.iris.Spec;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -15,7 +16,9 @@ public final class CanonicalJson {
 
   /** Returns the data document of {@code entries}. */
   public static String data(Map<String, Stored> entries) {
-    StringBuilder out = new StringBuilder("{\"iris\":\"0.1\",\"entries\":[");
+    StringBuilder out = new StringBuilder("{\"iris\":");
+    string(out, Spec.languageVersion());
+    out.append(",\"entries\":[");
     boolean isFirst = true;
     for (Map.Entry<String, Stored> entry : entries.entrySet()) {
       out.append(isFirst ? "{\"name\":" : ",{\"name\":");

@@ -1,0 +1,46 @@
+# Check version requests and unchanged output through every driver operation.
+cmake_minimum_required(VERSION 3.28)
+file(MAKE_DIRECTORY "${WORK}")
+set(spec "${WORK}/spec.iris")
+set(input "${WORK}/input.txt")
+file(WRITE "${spec}" "n: int\n")
+file(WRITE "${input}" "5\n")
+
+function(check_output expected)
+  foreach(version IN ITEMS omitted 0.1)
+    set(args ${ARGN})
+    if(NOT version STREQUAL "omitted")
+      list(APPEND args --version "${version}")
+    endif()
+    execute_process(COMMAND "${DRIVER}" ${args}
+      RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE errors)
+    if(NOT status STREQUAL "0" OR NOT output STREQUAL expected OR NOT errors STREQUAL "")
+      message(FATAL_ERROR "${args}: status ${status}, stdout '${output}', stderr '${errors}'")
+    endif()
+  endforeach()
+endfunction()
+
+check_output("{\"iris\":\"0.1\",\"parsed\":true}\n" parse "${spec}")
+check_output("{\"iris\":\"0.1\",\"entries\":[{\"name\":\"n\",\"type\":\"int\",\"depth\":0,\"value\":5}]}\n"
+  read "${spec}" "${input}")
+set(catalog "{\"iris\":\"0.1\",\"entries\":[{\"name\":\"instances\",\"type\":\"int\",\"depth\":0,\"value\":1}]}\n")
+check_output("${catalog}" catalog "${spec}" "${input}")
+check_output("${catalog}" catalog "${spec}" "${input}" --format json)
+check_output("instances = 1;\n" catalog "${spec}" "${input}" --format dzn)
+check_output("n = 5;\n" dzn "${spec}" "${input}")
+
+foreach(operation IN ITEMS parse read catalog dzn)
+  foreach(version IN ITEMS 1.0 9.9)
+    set(args "${operation}" "${WORK}/missing.iris")
+    if(NOT operation STREQUAL "parse")
+      list(APPEND args "${WORK}/missing-input.txt")
+    endif()
+    list(APPEND args --version "${version}")
+    execute_process(COMMAND "${DRIVER}" ${args}
+      RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE errors)
+    if(NOT status STREQUAL "2" OR NOT output STREQUAL "" OR
+       NOT errors MATCHES "unsupported Iris language version: ${version}; supported: 0.1")
+      message(FATAL_ERROR "${args}: status ${status}, stdout '${output}', stderr '${errors}'")
+    endif()
+  endforeach()
+endforeach()

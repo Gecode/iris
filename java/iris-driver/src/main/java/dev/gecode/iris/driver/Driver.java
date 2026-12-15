@@ -132,7 +132,9 @@ public final class Driver {
       Operation operation, String spec, String input, Params params, Format format) {
     private static final String USAGE =
         "usage: iris-driver parse|read|catalog|dzn SPEC [INPUT] "
-            + "[--params JSON] [--version 0.1] [--format json|dzn]";
+            + "[--params JSON] [--version "
+            + Spec.languageVersion()
+            + "] [--format json|dzn]";
 
     static Request of(String[] args) {
       if (args.length < 2) {
@@ -205,8 +207,12 @@ public final class Driver {
     private static void checkOption(Operation operation, String option, String value) {
       switch (option) {
         case "--version" -> {
-          if (!value.equals("0.1")) {
-            throw new Misuse("unsupported language version: " + value);
+          if (!value.equals(Spec.languageVersion())) {
+            throw new Misuse(
+                "unsupported Iris language version: "
+                    + value
+                    + "; supported: "
+                    + Spec.languageVersion());
           }
         }
         case "--format" -> {

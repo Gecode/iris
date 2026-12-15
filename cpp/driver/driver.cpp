@@ -64,7 +64,10 @@ Response execute_request(const Request &request,
             .status = language_error_status};
   }
   if (request.operation == Operation::Parse)
-    return {.output = "{\"iris\":\"0.1\",\"parsed\":true}\n", .status = 0};
+    return {.output = "{\"iris\":" +
+                      iris::driver::quote_json(iris::Spec::language_version()) +
+                      ",\"parsed\":true}\n",
+            .status = 0};
   iris::Params params;
   for (const auto &[name, value] : request.params)
     params.set(name, value);
@@ -98,7 +101,9 @@ Operation parse_operation(std::string_view command) {
 Request parse_request(int argc, char **argv) {
   if (argc < 3)
     throw Misuse("usage: iris-driver parse|read|catalog|dzn SPEC [INPUT] "
-                 "[--params JSON] [--version 0.1] [--format json|dzn]");
+                 "[--params JSON] [--version " +
+                 std::string(iris::Spec::language_version()) +
+                 "] [--format json|dzn]");
   const std::vector<std::string_view> args(argv + 1, argv + argc);
   Request request;
   request.operation = parse_operation(args[0]);
@@ -126,8 +131,10 @@ Request parse_request(int argc, char **argv) {
       throw Misuse("missing option value: " + std::string(option));
     const std::string_view value = args[next++];
     if (option == "--version") {
-      if (value != "0.1")
-        throw Misuse("unsupported Iris version: " + std::string(value));
+      if (value != iris::Spec::language_version())
+        throw Misuse(
+            "unsupported Iris language version: " + std::string(value) +
+            "; supported: " + std::string(iris::Spec::language_version()));
     } else if (option == "--params") {
       request.params = iris::driver::decode_params(value);
     } else if ((request.operation != Operation::Catalog) ||

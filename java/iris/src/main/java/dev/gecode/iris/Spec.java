@@ -74,6 +74,16 @@ public final class Spec {
   private record Parsed(Ast.Program program, Resolution resolution) {}
 
   /**
+   * Returns the one language version this package reads. All parsing, reading, cataloging and spec
+   * builders use this version.
+   *
+   * @return the supported language version
+   */
+  public static String languageVersion() {
+    return "0.1";
+  }
+
+  /**
    * Parses a reader spec without an origin.
    *
    * @param source the UTF-8 bytes of the reader spec

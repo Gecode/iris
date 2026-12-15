@@ -3,12 +3,15 @@ package dev.gecode.iris.driver;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -32,8 +35,12 @@ class DriverTest {
   private record Result(int status, String document) {}
 
   private static Result run(String... args) {
+    return run(new ByteArrayOutputStream(), args);
+  }
+
+  private static Result run(ByteArrayOutputStream errors, String... args) {
     var out = new ByteArrayOutputStream();
-    var err = new PrintStream(new ByteArrayOutputStream(), true, UTF_8);
+    var err = new PrintStream(errors, true, UTF_8);
     int status = Driver.run(args, out, err);
     return new Result(status, out.toString(UTF_8));
   }
@@ -46,7 +53,7 @@ class DriverTest {
   @Test
   void answersAValidSpec() {
     assertEquals(new Result(0, "{\"iris\":\"0.1\",\"parsed\":true}\n"), run("parse", valid));
-    assertEquals(0, run("parse", valid, "--params", " { } ", "--version", "0.1").status());
+    assertEquals(run("parse", valid), run("parse", valid, "--params", " { } ", "--version", "0.1"));
   }
 
   @Test
@@ -74,6 +81,7 @@ class DriverTest {
         "{\"iris\":\"0.1\",\"entries\":[{\"name\":\"n\",\"type\":\"int\",\"depth\":0,"
             + "\"value\":5}]}\n";
     assertEquals(new Result(0, document), run("read", valid, input));
+    assertEquals(new Result(0, document), run("read", valid, input, "--version", "0.1"));
   }
 
   @Test
@@ -136,17 +144,24 @@ class DriverTest {
             + "\"value\":1}]}\n";
     assertEquals(new Result(0, document), run("catalog", valid, input));
     assertEquals(new Result(0, document), run("catalog", valid, input, "--format", "json"));
+    assertEquals(
+        new Result(0, document),
+        run("catalog", valid, input, "--format", "json", "--version", "0.1"));
   }
 
   @Test
   void writesTheCatalogInDzn() {
     assertEquals(
         new Result(0, "instances = 1;\n"), run("catalog", valid, input, "--format", "dzn"));
+    assertEquals(
+        new Result(0, "instances = 1;\n"),
+        run("catalog", valid, input, "--format", "dzn", "--version", "0.1"));
   }
 
   @Test
   void writesDzn() {
     assertEquals(new Result(0, "n = 5;\n"), run("dzn", valid, input));
+    assertEquals(new Result(0, "n = 5;\n"), run("dzn", valid, input, "--version", "0.1"));
   }
 
   @ParameterizedTest
@@ -174,6 +189,23 @@ class DriverTest {
   @Test
   void reportsAnUnreadableSpecAsAHostFailure() {
     assertEquals(new Result(3, ""), run("parse", directory.resolve("missing.iris").toString()));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"parse", "read", "catalog", "dzn"})
+  void rejectsUnsupportedVersionsBeforeLoadingFiles(String operation) {
+    for (String version : List.of("1.0", "9.9")) {
+      var args = new ArrayList<>(List.of(operation, directory.resolve("missing.iris").toString()));
+      if (!operation.equals("parse")) {
+        args.add(directory.resolve("missing-input").toString());
+      }
+      args.addAll(List.of("--version", version));
+      var errors = new ByteArrayOutputStream();
+      assertEquals(new Result(2, ""), run(errors, args.toArray(String[]::new)));
+      String diagnostic = errors.toString(UTF_8);
+      assertTrue(diagnostic.contains("unsupported Iris language version: " + version), diagnostic);
+      assertTrue(diagnostic.contains("supported: 0.1"), diagnostic);
+    }
   }
 
   @Test

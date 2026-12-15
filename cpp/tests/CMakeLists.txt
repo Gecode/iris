@@ -4,6 +4,12 @@ set_target_properties(iris-spec-test PROPERTIES CXX_EXTENSIONS OFF)
 iris_set_warnings(iris-spec-test)
 add_test(NAME spec-api COMMAND iris-spec-test)
 
+add_test(NAME driver-version
+  COMMAND "${CMAKE_COMMAND}"
+    "-DDRIVER=$<TARGET_FILE:iris-driver>"
+    "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/driver-version"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/driver-version.cmake")
+
 # The data test also checks the driver's JSON of data, so it builds that
 # too, and it renders on a thread of its own.
 find_package(Threads REQUIRED)

@@ -1,12 +1,13 @@
 package dev.gecode.iris.driver;
 
+import dev.gecode.iris.Spec;
 import java.util.LinkedHashMap;
 import java.util.SequencedMap;
 
 /** The JSON of the driver protocol: the document of a parse and the decoder of parameters. */
 final class Json {
   /** The document of a successful parse. */
-  static final String PARSED = "{\"iris\":\"0.1\",\"parsed\":true}\n";
+  static final String PARSED = "{\"iris\":\"" + Spec.languageVersion() + "\",\"parsed\":true}\n";
 
   private final String text;
   private int position = 0;

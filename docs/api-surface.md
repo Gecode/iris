@@ -16,8 +16,15 @@ The version reporting APIs now follow
 [ADR 0019](adr/0019-reading-0-1-after-1-0.md): Rust exposes
 `LanguageVersion::SUPPORTED`, `as_str()` and `FromStr`, Python exposes
 `LANGUAGE_VERSION: str`, and TypeScript exposes `languageVersion(): string`.
-They report `"0.1"`. Rust retains its typed parse signatures and exhaustive
-version enum. Replacing `V0_1` at 1.0 is a deliberate major API break.
+C++ exposes `static constexpr std::string_view Spec::language_version() noexcept`,
+and Java and Kotlin use `public static String Spec.languageVersion()`.
+Design-019 follows the narrowed decision by centralizing reporting without
+version arguments or stored per-spec versions. The native drivers use these
+accessors for option validation, usage and JSON. An unsupported request returns
+status 2 with empty stdout before loading files and names the requested and
+supported versions. All five APIs report `"0.1"`. Rust retains its typed parse
+signatures and exhaustive version enum. Replacing `V0_1` at 1.0 is a deliberate
+major API break.
 The CLI protocol constant `PARSE_SUCCESS` becomes `parse_success()` with the
 same output bytes. These changes add no 1.0 runtime support. The remaining
 language and stability decisions in the proposed ADRs and this report remain

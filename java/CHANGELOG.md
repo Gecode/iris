@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `Spec.languageVersion()` reports the package's supported language, currently
+  `"0.1"`, to Java and Kotlin callers. The driver and canonical JSON use it.
+  Unsupported driver versions report both the requested and supported versions
+  before loading files, with exit status 2 and empty stdout.
+
 - An entry that an `if` defines on every path through it is required in the
   output entries behind `@IrisSpec` handles and `Spec.reader` records, as in
   `iris gen`: a branch defines a name when its condition proves `defined(x)`

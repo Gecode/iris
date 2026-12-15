@@ -35,6 +35,11 @@ class SpecTest {
   }
 
   @Test
+  void reportsThePackageLanguageVersion() {
+    assertEquals("0.1", Spec.languageVersion());
+  }
+
+  @Test
   void reportsCodeAndLocationOfTheFirstError() {
     IrisError error = errorOf("let a = 1\nlet = 2\nlet = 3\n");
     assertEquals(ErrorCode.SPEC_SYNTAX, error.code());

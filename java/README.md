@@ -10,6 +10,16 @@ Specification, reads input into columnar data under the work budgets of chapter
 10, lists the instances of an input, and writes dzn. `iris-kotlin` adds Kotlin
 extensions; [its README](iris-kotlin/README.md) shows them.
 
+`Spec.languageVersion()` reports the package's one supported language,
+currently `"0.1"`, from Java or Kotlin. Parsing, reading, cataloging, spec
+builders and the annotation processor derive their language from the package.
+Following [ADR 0019](../docs/adr/0019-reading-0-1-after-1-0.md), design-019
+adds version reporting without a version argument or stored per-spec version.
+The driver checks `--version` against this accessor before loading files. An
+unsupported request, including `1.0`, returns status 2 with empty stdout and a
+diagnostic naming the requested and supported versions. No Iris 1.0 behavior
+is added.
+
 ```java
 import dev.gecode.iris.Data;
 import dev.gecode.iris.IrisException;

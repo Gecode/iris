@@ -1,5 +1,7 @@
 #include "json.hpp"
 
+#include <iris/spec.hpp>
+
 #include <array>
 #include <charconv>
 #include <cmath>
@@ -353,7 +355,8 @@ std::string encode_float(double x) {
 }
 
 std::string encode_data(const Data &data) {
-  std::string out = R"({"iris":"0.1","entries":[)";
+  std::string out =
+      "{\"iris\":" + quote_json(Spec::language_version()) + ",\"entries\":[";
   for (std::size_t i = 0; i < data.size(); ++i) {
     const ValueRef value = data.value(i);
     if (i > 0)

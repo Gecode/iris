@@ -15,6 +15,9 @@
 
 namespace {
 
+static_assert(iris::Spec::language_version() == "0.1");
+static_assert(noexcept(iris::Spec::language_version()));
+
 int failures = 0;
 
 void check(bool condition, std::string_view what,

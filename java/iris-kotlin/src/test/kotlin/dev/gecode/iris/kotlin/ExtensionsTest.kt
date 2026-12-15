@@ -17,6 +17,11 @@ class ExtensionsTest {
     private val rows: Value = read("repeat 3 {\nn: int\na[n]: int\n}", "2 1 2 0 1 3")["a"]
 
     @Test
+    fun reportsThePackageLanguageVersion() {
+        assertEquals("0.1", Spec.languageVersion())
+    }
+
+    @Test
     fun getSelectsByNameAndIndex() {
         val data = read("clause[4]: int", "5 6 7 8")
         assertEquals(8, data["clause"][3].asLong())

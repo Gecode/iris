@@ -10,6 +10,15 @@ Gecode, built with CMake. It is designed so that Gecode 7 can adopt it.
 it, and its [API reference](https://iris.gecode.dev/using/cpp/api/) lists
 every public class and method.
 
+`iris::Spec::language_version()` reports the package's one supported language,
+currently `"0.1"`. Parsing, loading, reading, cataloging and spec builders
+all derive their language from the package. Following
+[ADR 0019](../docs/adr/0019-reading-0-1-after-1-0.md), design-019 adds version
+reporting without a version argument or stored per-spec version. The driver
+checks `--version` against this accessor before loading files. An unsupported
+request, including `1.0`, returns status 2 with empty stdout and a diagnostic
+naming the requested and supported versions. No Iris 1.0 behavior is added.
+
 The ported files keep Gecode's copyright notice. Like Gecode and the rest of
 this repository, the library is released under the [MIT License](../LICENSE).
 

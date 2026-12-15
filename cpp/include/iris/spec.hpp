@@ -38,6 +38,12 @@ struct SpecAccess;
  */
 class Spec {
 public:
+  /// Return the one language version this package reads. All parsing,
+  /// loading, reading, cataloging and spec builders use this version.
+  [[nodiscard]] static constexpr std::string_view language_version() noexcept {
+    return "0.1";
+  }
+
   /// Parse the reader spec `text` from `origin`, which names it in errors,
   /// and allocate from `memory`. Throws Error for every parse-time error.
   IRIS_API static Spec

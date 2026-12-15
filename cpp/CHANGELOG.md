@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `iris::Spec::language_version()` reports the package's supported language,
+  currently `"0.1"`. The driver and canonical JSON use it. Unsupported
+  driver versions report both the requested and supported versions before
+  loading files, with exit status 2 and empty stdout.
+
 - Reading a large input takes less memory at its peak: the 100 MB DIMACS
   file of the benchmark against Gecode peaks at 278 MiB rather than 531 MiB
   on macOS. Reading a file allocates its bytes once, sized by the file's

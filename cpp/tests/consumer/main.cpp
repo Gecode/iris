@@ -7,6 +7,8 @@
 #include <iostream>
 #include <span>
 
+static_assert(iris::Spec::language_version() == "0.1");
+
 int main() {
   const iris::Spec spec = iris::Spec::parse(R"(format dimacs-cnf
 comment "c"
