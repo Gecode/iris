@@ -23,7 +23,7 @@ def main() -> int:
     args = parser.parse_args()
     control = json.loads((args.spec.parent / "canned.json").read_text(encoding="utf-8"))
     assert args.operation == control["operation"]
-    assert args.version == "0.1"
+    assert args.version == control.get("version", "0.1")
     assert args.spec.is_absolute()
     assert args.params == control.get("params")
     assert args.prefix == control.get("prefix", "")

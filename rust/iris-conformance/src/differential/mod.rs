@@ -296,7 +296,7 @@ pub fn run(options: &Options) -> Result<Report, String> {
         .iter()
         .map(|driver| DriverCommand::parse(driver))
         .collect::<Result<_, _>>()?;
-    let seeds = mutate::load_seeds(&options.roots)?;
+    let seeds = mutate::load_seeds(&options.roots, &options.version)?;
     let session = Session {
         options,
         drivers: &drivers,

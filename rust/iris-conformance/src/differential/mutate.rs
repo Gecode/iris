@@ -27,12 +27,12 @@ pub(super) struct Mutated {
 const WORK_BUDGET_CHAPTER: &str = "spec/0.1/10-work-budgets.md";
 
 /// Load the seeds from every case under `roots`.
-pub(super) fn load_seeds(roots: &[PathBuf]) -> Result<Vec<Seed>, String> {
+pub(super) fn load_seeds(roots: &[PathBuf], version: &str) -> Result<Vec<Seed>, String> {
     if roots.is_empty() {
         return Ok(Vec::new());
     }
     let mut seeds = Vec::new();
-    for path in case::discover(roots, None)? {
+    for path in case::discover_for_version(roots, version, None)? {
         let seed = load_seed(&path).map_err(|error| format!("{}: {error}", path.display()))?;
         seeds.extend(seed);
     }

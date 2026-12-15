@@ -7,6 +7,7 @@ use serde_json::json;
 use tempfile::TempDir;
 
 fn case(root: &Path, name: &str, source: &[u8], code: Option<&str>) -> std::path::PathBuf {
+    fs::write(root.join("suite.toml"), include_str!("fixtures/suite.toml")).unwrap();
     let path = root.join(name);
     fs::create_dir_all(&path).unwrap();
     let extension = if std::str::from_utf8(source).is_ok() {
@@ -133,7 +134,7 @@ fn loading_io_zero_selection_and_cli_errors_exit_two() {
 fn repository_cases_and_formats_agree_with_the_formal_grammar() {
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let report = check_grammar(&[
-        repository.join("conformance/cases"),
+        repository.join("conformance/cases/0.1"),
         repository.join("formats"),
     ])
     .unwrap();

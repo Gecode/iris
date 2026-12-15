@@ -108,18 +108,31 @@ classifies primary error codes as described below; it needs no additional metada
 
 ## Suite version and archive
 
-[ADR 0020](../docs/adr/0020-conformance-cases-and-error-codes-across-versions.md),
-accepted on 2026-11-29, makes the following the contract. None of it is built yet: the
-suite has no manifest, version or archive, it is the repository tree, and running it
-needs a checkout.
+Each case belongs to the nearest enclosing `suite.toml`, starting in the
+case directory. The [0.1 cases](cases/0.1/suite.toml) and the
+[format library](../formats/suite.toml) each declare their language and
+suite version.
 
-- Each language version has its own case tree, `cases/0.1/` and later `cases/1.0/`,
-  and each tree and `formats/` has a manifest `suite.toml` naming its language version
-  and suite version. A case applies to the language version of its tree only.
+```toml
+language = "0.1"
+version = "0.1.0"
+```
+
+For a local suite, put this file above your cases. You can pass the whole
+tree, a subdirectory or individual cases to the runner. Every discovered
+case must have a manifest, even when filtered out. A missing or malformed
+manifest, a suite version for a different language, or a root or case
+whose language differs from `--version` fails before the first driver
+request. Run suites for different languages separately.
+
+[ADR 0020](../docs/adr/0020-conformance-cases-and-error-codes-across-versions.md)
+also defines the release archive. Until it ships, run the suite from the
+repository.
+
 - The suite is a component with the tag `conformance-vVERSION`. VERSION is
   `MAJOR.MINOR.PATCH`: `MAJOR.MINOR` is the language version tested, and PATCH counts
   the suite's releases for it. Any change that can change a run's result raises PATCH.
-  A suite for a draft Specification is a pre-release, such as `1.0.0-draft.3`.
+  Drafts add `-draft.N`, for example `1.0.0-draft.3`.
 - `iris-conformance-VERSION.tar.gz` and its `.sha256` file are built from the tag's
   tree and attached to the GitHub release. The archive holds `suite.toml`, the
   version's `cases/` with the format cases under `cases/formats/` and symlinks
@@ -154,8 +167,8 @@ DRIVER dzn SPEC INPUT         [--params JSON] [--version V]
 
 `SPEC` and `INPUT` are file paths, with no required extension. `JSON` is inline JSON
 text, not a pathname.
-`--version` defaults to `0.1`; the runner always supplies its selected version
-explicitly. The first runner supports only `0.1`, rejecting other selections clearly.
+`--version` defaults to `0.1`. The runner always supplies its selected
+language version explicitly. The current reader implementations support 0.1.
 Options may follow the positional arguments as shown. Unknown/repeated options, missing
 arguments, a nonempty parse parameter map, and unsupported versions are driver misuse.
 Parse must parse and resolve only, without reading input, executing defaults or
@@ -451,11 +464,16 @@ From `rust/`:
 
 ```sh
 cargo run --locked -p gecode-iris-conformance -- run --driver '<command>' \
-  [--driver-id ID] [--filter PATTERN] [--skip PATTERN]... [--version 0.1] [--timeout SECONDS] \
+  [--driver-id ID] [--filter PATTERN] [--skip PATTERN]... [--version V] [--timeout SECONDS] \
   [--counts-json PATH] <cases-dir>...
 ```
 
-The version defaults to `0.1`, the only supported selection. The timeout is
+The default language is `0.1`. The runner also accepts `--version 1.0`
+for draft suite discovery, parse successes and byte-for-byte dzn results.
+It refuses 1.0 data and error documents pending their schemas. Grammar
+checking and differential generation still target 0.1.
+
+The timeout is
 positive and defaults to 30 seconds per case. Execution is serial. The driver
 string is split once using shell quoting rules; its first word is the executable
 and the remaining words are prefix arguments. No shell runs: there is no glob,

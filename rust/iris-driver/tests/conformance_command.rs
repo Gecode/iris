@@ -22,8 +22,14 @@ fn run_conformance(cwd: &Path, args: &[&str]) -> Output {
 #[test]
 fn conformance_defaults_options_exemptions_and_exit_statuses() {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("conformance/cases/0.1/tiny");
+    let suite = dir.path().join("conformance/cases/0.1");
+    let root = suite.join("tiny");
     std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        suite.join("suite.toml"),
+        "language = '0.1'\nversion = '0.1.0'\n",
+    )
+    .unwrap();
     std::fs::write(root.join("spec.iris"), "x:int").unwrap();
     std::fs::write(root.join("input.txt"), "7").unwrap();
     let metadata = "operation = \"read\"\n";

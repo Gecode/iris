@@ -68,7 +68,7 @@ pub fn check_grammar(roots: &[PathBuf]) -> Result<GrammarReport, String> {
     } else {
         roots
     };
-    let cases = case::discover(roots, None)?
+    let cases = case::discover_for_version(roots, "0.1", None)?
         .iter()
         .map(|path| Case::load(path, "0.1"))
         .collect::<Result<Vec<_>, _>>()?;

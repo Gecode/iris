@@ -23,6 +23,10 @@ pub enum OutcomeKind {
 
 impl Outcome {
     pub fn decode(kind: OutcomeKind, bytes: &[u8], version: &str) -> Result<Self, String> {
+        // Never judge draft results using the 0.1 column schema or error registry.
+        if version == "1.0" && matches!(kind, OutcomeKind::Data | OutcomeKind::Error) {
+            return Err(format!("Iris 1.0 {kind:?} comparison is not available yet"));
+        }
         match kind {
             OutcomeKind::Data => decode_data(bytes, version).map(Self::Data),
             OutcomeKind::Parse => {

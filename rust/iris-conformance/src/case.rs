@@ -370,7 +370,96 @@ fn is_difference_link(link: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
+/// Discover files without a suite context, e.g. for freshly extracted examples.
 pub fn discover(roots: &[PathBuf], filter: Option<&str>) -> Result<Vec<PathBuf>, String> {
+    select(discover_paths(roots)?, filter)
+}
+
+/// Validate the entire selection before filtering or invoking any driver.
+pub(crate) fn discover_for_version(
+    roots: &[PathBuf],
+    language: &str,
+    filter: Option<&str>,
+) -> Result<Vec<PathBuf>, String> {
+    if !matches!(language, "0.1" | "1.0") {
+        return Err(format!("unsupported language version {language:?}"));
+    }
+    let cases = discover_paths(roots)?;
+    let mut manifests = BTreeSet::new();
+    for root in roots {
+        let manifest = root.join("suite.toml");
+        if manifest
+            .try_exists()
+            .map_err(|error| format!("{}: {error}", manifest.display()))?
+        {
+            manifests.insert(manifest.canonicalize().map_err(|error| error.to_string())?);
+        }
+    }
+    for path in &cases {
+        // Callers can pass a suite, an area, or even a single case.
+        manifests.insert(enclosing_manifest(path)?);
+    }
+    for manifest in manifests {
+        check_manifest(&manifest, language)
+            .map_err(|error| format!("{}: {error}", manifest.display()))?;
+    }
+    select(cases, filter)
+}
+
+fn enclosing_manifest(path: &Path) -> Result<PathBuf, String> {
+    for dir in path.ancestors() {
+        let manifest = dir.join("suite.toml");
+        match fs::symlink_metadata(&manifest) {
+            Ok(_) => return Ok(manifest),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(format!("{}: {error}", manifest.display())),
+        }
+    }
+    Err(format!("{}: no enclosing suite.toml", path.display()))
+}
+
+fn check_manifest(path: &Path, language: &str) -> Result<(), String> {
+    #[derive(Deserialize)]
+    struct Suite {
+        language: String,
+        version: String,
+    }
+    let text = fs::read_to_string(path).map_err(|error| error.to_string())?;
+    let suite: Suite = toml::from_str(&text).map_err(|error| error.to_string())?;
+    if suite.language != language {
+        return Err(format!(
+            "suite tests Iris {}, requested Iris {language}",
+            suite.language
+        ));
+    }
+    if !valid_suite_version(&suite.version, language) {
+        return Err(format!(
+            "invalid suite version {:?} for Iris {language}",
+            suite.version
+        ));
+    }
+    Ok(())
+}
+
+fn valid_suite_version(version: &str, language: &str) -> bool {
+    fn number(part: &str) -> bool {
+        !part.is_empty()
+            && (part == "0" || !part.starts_with('0'))
+            && part.bytes().all(|byte| byte.is_ascii_digit())
+    }
+    let Some(suffix) = version
+        .strip_prefix(language)
+        .and_then(|s| s.strip_prefix('.'))
+    else {
+        return false;
+    };
+    match suffix.split_once("-draft.") {
+        Some((patch, draft)) => number(patch) && number(draft),
+        None => number(suffix),
+    }
+}
+
+fn discover_paths(roots: &[PathBuf]) -> Result<BTreeSet<PathBuf>, String> {
     let mut cases = BTreeSet::new();
     for root in roots {
         if !fs::symlink_metadata(root)
@@ -384,6 +473,10 @@ pub fn discover(roots: &[PathBuf], filter: Option<&str>) -> Result<Vec<PathBuf>,
         }
         discover_directory(root, &mut cases)?;
     }
+    Ok(cases)
+}
+
+fn select(cases: BTreeSet<PathBuf>, filter: Option<&str>) -> Result<Vec<PathBuf>, String> {
     let mut selected = Vec::new();
     for path in cases {
         if filter.is_none_or(|pattern| display_path(&path).is_ok_and(|text| text.contains(pattern)))

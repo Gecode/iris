@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use gecode_iris_conformance::canonical::{Outcome, OutcomeKind};
 use gecode_iris_conformance::case::{Case, Operation, OutputFormat, discover};
 use gecode_iris_conformance::report::differences;
-use gecode_iris_conformance::{CaseStatus, RunOptions, run};
+use gecode_iris_conformance::{CaseStatus, RunOptions, run, run_with_counts};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -57,7 +57,12 @@ fn copy_directory(source: &Path, target: &Path) {
 fn fixture_copy(name: &str) -> TempDir {
     let dir = TempDir::new().unwrap();
     copy_directory(&fixtures(name), dir.path());
+    copy_manifest(dir.path());
     dir
+}
+
+fn copy_manifest(directory: &Path) {
+    fs::copy(fixtures("suite.toml"), directory.join("suite.toml")).unwrap();
 }
 
 fn change_control(path: &Path, change: impl FnOnce(&mut Value)) {
@@ -876,6 +881,7 @@ fn signal_termination_is_a_hard_failure() {
 #[test]
 fn command_prefix_and_paths_with_spaces_are_separate_arguments() {
     let dir = TempDir::new().unwrap();
+    copy_manifest(dir.path());
     let path = dir.path().join("case with spaces");
     copy_directory(&fixtures("passing/read"), &path);
     let script = dir.path().join("driver with spaces.py");
@@ -899,6 +905,7 @@ fn command_prefix_and_paths_with_spaces_are_separate_arguments() {
 #[test]
 fn configuration_is_loaded_before_any_driver_execution() {
     let dir = TempDir::new().unwrap();
+    copy_manifest(dir.path());
     let first = dir.path().join("a");
     copy_directory(&fixtures("passing/read"), &first);
     let pid = dir.path().join("pid");
@@ -909,6 +916,65 @@ fn configuration_is_loaded_before_any_driver_execution() {
     fs::write(dir.path().join("z/case.toml"), "").unwrap();
     assert!(run(&options(dir.path().into())).is_err());
     assert!(!pid.exists());
+}
+
+#[test]
+fn selected_language_reaches_the_driver_and_counts_for_nested_cases() {
+    let dir = TempDir::new().unwrap();
+    fs::write(
+        dir.path().join("suite.toml"),
+        "language = '1.0'\nversion = '1.0.0-draft.1'\n",
+    )
+    .unwrap();
+    let root = dir.path().join("cases");
+    for (name, spec) in [("count", "n: 1..\n"), ("row", "xs: line [] int\n")] {
+        let case = root.join(name);
+        fs::create_dir_all(&case).unwrap();
+        fs::write(case.join("case.toml"), "operation = 'parse'\n").unwrap();
+        fs::write(case.join("spec.iris"), spec).unwrap();
+        fs::write(
+            case.join("expected.json"),
+            r#"{"iris":"1.0","parsed":true}"#,
+        )
+        .unwrap();
+        fs::write(
+            case.join("canned.json"),
+            r#"{"operation":"parse","version":"1.0","output_file":"expected.json"}"#,
+        )
+        .unwrap();
+    }
+    let mut opts = options(root.clone());
+    opts.version = "1.0".into();
+    opts.roots.push(root.join("row"));
+    let result = run_with_counts(&opts).unwrap();
+    assert_eq!(result.counts.version, "1.0");
+    assert_eq!(result.counts.total.passed, 2, "{}", result.report.render());
+    assert_eq!(result.report.cases.len(), 2);
+}
+
+#[test]
+fn a_filter_cannot_hide_a_missing_or_mismatched_suite() {
+    let dir = TempDir::new().unwrap();
+    let case = dir.path().join("other");
+    copy_directory(&fixtures("passing/parse"), &case);
+    let mut opts = options(fixtures("passing"));
+    opts.roots.push(case);
+    opts.filter = Some("passing/read".into());
+    assert!(run(&opts).unwrap_err().0.contains("suite.toml"));
+    fs::write(
+        dir.path().join("suite.toml"),
+        "language = '1.0'\nversion = '1.0.0-draft.1'\n",
+    )
+    .unwrap();
+    let error = run(&opts).unwrap_err().0;
+    assert!(error.contains("1.0") && error.contains("0.1"), "{error}");
+
+    fs::write(
+        dir.path().join("suite.toml"),
+        "language = '0.1'\nversion = '1.0.0'\n",
+    )
+    .unwrap();
+    assert!(run(&opts).unwrap_err().0.contains("invalid suite version"));
 }
 
 #[test]
@@ -942,6 +1008,7 @@ fn cli_exit_codes_summary_and_configuration_diagnostics() {
     for args in [
         vec!["--filter", "NO-MATCH"],
         vec!["--version", "1.0"],
+        vec!["--version", "9.9"],
         vec!["--timeout", "0"],
         vec!["--timeout", "NaN"],
     ] {
@@ -1023,6 +1090,7 @@ fn counts_json_tallies_operations_and_areas_wherever_the_roots_lie() {
             copy_directory(&fixtures(group), &root);
             root
         });
+        copy_manifest(directory);
         let counts = directory.join("counts.json");
         let output = Command::new(binary)
             .args(["run", "--driver", &driver(), "--driver-id", "canned"])
