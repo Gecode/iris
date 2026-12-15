@@ -39,6 +39,22 @@ For `3\n2 1\n0\n1 2\n` require a missing integer at `rows[0].ids[1]`,
 line 2 column 4, bytes [5,5). For `1\n0 4\n` require extra content
 at line 2 column 3. No row consumes part of another.
 
+## A count on the wire
+
+```iris
+rows: [] [0..] int
+```
+
+Input `2 5 7 0 1 9` yields `{"rows":[[5,7],[],[9]]}`. The zero
+advances the cursor even though it produces no elements. Empty input
+gives no rows. Input `2 5` fails at `rows[0][1]` and `-1` fails at
+`rows[0]` before any element is read.
+
+Use the [job reader with a scoped count](README.md#when-the-count-belongs-to-the-array).
+Input `1\n2 0 4 2 3` fails at `jobs[0].steps[1].machine`. Replacing
+`[m: 0..]` with `[0..]` while keeping `0..<m` leaves m unbound, a source
+error even for a job with no steps.
+
 ## Distinguish the wire order from the data order
 
 ```iris

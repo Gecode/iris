@@ -1,6 +1,6 @@
 # What changed after trying the design
 
-The trials below used earlier spellings. They tested whether readers
+The first trials used earlier spellings. They tested whether readers
 could infer that a marked count was hidden. They did not establish
 a need to hide it. The current draft keeps named counts in the data
 and uses a range directly as an integer reader.
@@ -89,6 +89,16 @@ could reproduce the complete binding syntax from the introduction.
 They differed on whether `[2,3]` implied a flat buffer. Keep the
 word `matrix` for the distinct rectangular contract. Show a wrapped
 clause and one worked example before asking someone to author a reader.
+
+### Reading the count inside brackets
+
+Two fresh Luna sessions got the model above with examples of `0..`,
+`[n]` and `[]` in place of the earlier visibility rule. Both read
+`steps: [m: 0..] { machine: 0..<m, duration: 0.. }` correctly, including
+the empty job. Both saw that removing `m:` leaves m undefined.
+On `xs: [0..] int` with `2 5 7`, one predicted `[5,7]` and the other
+`[2,5,7]`. Teach `[0..]` alongside `[]` on the same input so the
+extra count token is visible.
 
 ### A repeatable exercise
 

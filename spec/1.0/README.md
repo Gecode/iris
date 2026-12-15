@@ -14,6 +14,7 @@ the same names and shapes as the host. This is the model to test.
 | Reader | Input | Result |
 |---|---|---|
 | `[3] int` | `4 8\n15` | `[4,8,15]` |
+| `[0..] int` | `3 4 8 15` | `[4,8,15]` |
 | `line [3] int` | `4 8 15` | `[4,8,15]` |
 | `[3] line int` | `4\n8\n15` | `[4,8,15]` |
 | `[] line [] int` | `4 8\n\n15` | `[[4,8],[],[15]]` |
@@ -60,13 +61,36 @@ A host can ask for `jobs[0].steps[1].duration` and get 3, or ask for
 `jobs.steps.duration` and get `[[4,3],[]]`. The same paths work in
 checks. The counts are ordinary fields too. `jobs.m` gives `[2,0]`.
 
+## When the count belongs to the array
+
+Compare `[] int` and `[0..] int` on `2 5 7`. The first gives
+`[2,5,7]`. The second reads 2 as the count and gives `[5,7]`.
+
+In the job example the machine bound uses m. We can name that count
+just for the steps, keeping only the steps in each job.
+
+```iris
+n: 1..
+jobs: [n] line {
+  steps: [m: 0..] {
+    machine: 0..<m
+    duration: 0..
+  }
+  check distinct(steps.machine) "machine used twice"
+}
+```
+
+The same input now gives `{"steps":[]}` for the second job.
+`size(jobs[1].steps)` is zero. When the elements need no reference
+to their count, omit the name too, as in `successors: [0..<jobs] 2..jobs`.
+
 ## Four questions to ask of any reader
 
 | Question | Answer |
 |---|---|
 | Where am I reading? | At the first unread input. Tokens can cross line boundaries between values. `line` confines its reader to one line. |
 | What value do I get? | `int` reads an integer. A block yields a record. `[n]` yields an array. A wrapper such as `line` preserves its reader's result. |
-| Where does it go? | `name: reader` adds a field here. `_` discards it immediately. |
+| Where does it go? | A `name: reader` statement adds a field here. `_` discards it immediately. |
 | When does a check run? | Once, when reached. Inside the block above it runs once per job. Outside it runs once for the file. |
 
 A simpler file with one ID per line needs no block around an ID.

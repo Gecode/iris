@@ -334,8 +334,7 @@ precedence: [jobs as i] line {
   id: int
   check id == i + 1 "wrong job number"
   expect "1"
-  n: 0..<jobs
-  successors: [n] 2..jobs
+  successors: [0..<jobs] 2..jobs
   check distinct(successors) "duplicate successor"
 }
 check size(precedence[jobs - 1].successors) == 0 "sink has successors"

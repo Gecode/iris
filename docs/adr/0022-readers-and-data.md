@@ -43,11 +43,17 @@ Adding a second field leaves both paths valid. No field is silently
 unwrapped. The scalar form solves the one-column case without an extra
 name. A host that needs only the length asks for the length of the array.
 
-Every named read and `let` contributes a field. Use `_` to check and
+Every named read statement and `let` contributes a field. Use `_` to check and
 discard a read. A count such as `m: 0..` stays available even when
 `steps: [m] Step` depends on it. Hiding fields based on use would let
 a new check change the host API. A host can select just the fields it
 needs.
+
+A range inside brackets reads the count itself. `[0..] Step` consumes
+one nonnegative integer and that many steps. `[m: 0..] 0..<m` uses that
+count as the upper bound for each element. Like an iteration index, a name in
+brackets belongs to the repetition. It adds no field. Use `[]` when
+there is no count token and the input boundary determines the length.
 
 Resolve and type-check the whole reader spec up front,
 including empty repeats, absent fields and unselected alternatives.

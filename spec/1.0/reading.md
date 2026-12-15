@@ -122,9 +122,27 @@ scalar after trimming. It rejects `* note`.
 
 ## Repetition
 
-Evaluate an int count once. Negative counts fail before reading.
-Run the element reader in a fresh scope each time. `[n as i] R`
-binds i to 0 through n−1 for R. The index is in scope only within R.
+A count in brackets is either an expression to evaluate or an integer
+range to read. A range always consumes one count token, even for zero.
+
+| Reader | Input | Result |
+|---|---|---|
+| `[2] int` | `5 7` | `[5,7]` |
+| `[0..] int` | `2 5 7` | `[5,7]` |
+| `[] int` | `2 5 7` | `[2,5,7]` |
+| `[m: 0..] 0..<m` | `2 1 0` | `[1,0]` |
+
+Evaluate or read the count once before the first element. A bare name
+in brackets always refers to a value. A range checks the count itself.
+Report a malformed or out-of-range count at its token on the array path.
+Reject a negative count before starting the elements. Zero produces an
+empty array without evaluating the element reader's bounds.
+
+In `[m: 0..] R`, bind m to the count for R only. The count range uses
+the enclosing scope. In `[n as i] R`, bind i to 0 through n−1 in turn.
+Both forms can combine as `[m: 0.. as i] R` with distinct names. Run R
+in a fresh scope per element. Neither binding becomes a field.
+Afterwards `size` of the array gives the count.
 
 | Form | Before each iteration |
 |---|---|
@@ -149,7 +167,8 @@ A scalar token, ordinary matrix, token choice or sentinel list
 begins with a token. Follow named readers and block bindings
 through nonreading statements. Both conditional arms must agree. Require
 an unambiguous start, otherwise use an explicit count or line wrapper.
-A counted reader inherits its element's start mode. Inside a bounded
+A reader with a count expression inherits its element's start mode.
+A reader with a range in brackets starts with the count token. Inside a bounded
 line `[]` ranges over tokens only. Reject `[] raw` and `[] chars`.
 A successful unbounded iteration must advance past its starting cursor.
 The lookahead alone never counts. See [ADR 0021](../../docs/adr/0021-resource-limits.md).

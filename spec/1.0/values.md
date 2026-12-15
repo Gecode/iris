@@ -24,7 +24,8 @@ from every record in an array.
 | `type T = R` | None | Name a scalar or block reader for later use |
 | `check e "message"` | None | Require a true boolean |
 | `{ ... }` | Execute statements in order | Return a record in source order |
-| `[n] R` | Run R n times in order | Return an array, even for zero or one |
+| `[n] R` | Evaluate n and run R that many times | Return an array, even for zero or one |
+| `[0..] R` | Read a nonnegative count and run R that many times | Return the array of elements |
 | `if e then R else S` | Run only the chosen reader | Return its value, both arms have the same schema |
 
 Read a block left to right with a fresh scope extending the enclosing one.
@@ -35,10 +36,10 @@ names, library namespaces and values share a scope. A named reader
 uses bindings visible where defined, including an enclosing iteration's
 values. Execute its body and evaluate bounds at each use. No forward
 references or recursion. Check line-only operations at use sites.
-Every named read and `let` defines a field, including a count used only
-to read another field. Only a read, including a capture or section arm,
-can use `_` to discard its result. Parameters, indices and expression
-binders are in scope without adding fields.
+Every named read statement and `let` defines a field, including a count
+used only to read another field. Only a read, including a capture or section arm,
+can use `_` to discard its result. Parameters, names bound inside brackets
+and expression binders are in scope without adding fields.
 
 The outermost block yields a record too. An unassigned pattern statement
 adds its captures directly to that block. Section arms add fields to the
