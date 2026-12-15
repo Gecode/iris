@@ -51,6 +51,20 @@ the Specification.
 | host constant | A predefined value associated with the host: in Iris 0.1, `gecode.int_max` and `gecode.int_min` are fixed at 2147483646 and -2147483646. General host-supplied constants are an Iris 1.0 topic. | Treating these as the limits of Iris's 64-bit integers. |
 | work budget | A limit on values visited by expressions, including checks over records, or on repeat iterations and empty rows created without reading input. The accounting and limits are defined in the Specification. | Treating a work budget as a wall-clock timeout. |
 
+## Iris 1.0 design terms
+
+The [design draft](spec/1.0/README.md) proposes the following meanings.
+The language terms above continue to describe Iris 0.1.
+
+| Term | Proposed meaning |
+|---|---|
+| reader | A part of a reader spec that consumes input and produces one value. A reader can consume nothing, for example when reading an empty array. |
+| binding | A name associated with an immutable value in a scope. A private binding is available locally. |
+| record and field | A record is a value with ordered, named fields. A field is a binding exposed in that record. The result of reading one instance is a record. |
+| schema | The description of the possible result known before reading, including fields, optionality, scalar types, arrays, matrices and tagged alternatives. |
+| projection | Selection of a field across an array of records, preserving each array level. |
+| path | A sequence of field names and zero-based indices selecting a value. |
+
 ## Tooling terms
 
 The following terms describe the planned tooling and conformance contract in

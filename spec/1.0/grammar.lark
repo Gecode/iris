@@ -1,0 +1,58 @@
+// Recognition grammar for the design examples. See reading.md for patterns,
+// lexical restrictions, placement, type and progress checks.
+start: _NL? (item _sep)* item?
+_sep: _NL | "," _NL?
+?item: "format" STRING | "comment" STRING+ | "stop" STRING
+     | "separators" STRING | "use" NAME
+     | "param" NAME ":" scalar ["=" expr]
+     | "instances" [atom] ["key" path] block
+     | stmt
+?stmt: "private"? NAME ":" reader
+     | "private"? "let" NAME "=" expr
+     | "type" NAME "=" (scalar | block)
+     | "check" expr ["at" path] STRING
+     | "expect" STRING
+     | "line" STRING
+     | "line" "of" STRING
+     | "sections" "until" (STRING | "eof") ["skip" "other"] "{" _NL? (arm _sep)* arm? "}"
+?arm: ["optional" | "many" | "required" "when" expr] NAME ":" labels scalar ["default" atom]
+    | ["optional" | "many" | "required" "when" expr] NAME ":" labels block
+    | ["optional" | "required" "when" expr] NAME ":" "after" labels _NL? reader
+labels: STRING ("|" STRING)*
+block: "{" _NL? (stmt _sep)* stmt? "}"
+?reader: scalar | block | "(" reader ")"
+       | "if" expr "then" reader "else" reader
+       | "line" (reader | STRING) | "raw"
+       | "chars" [STRING "as" "indices" "from" INT]
+       | "[" [expr ["as" NAME]] "]" reader
+       | "[" "until" "blank" "]" reader
+       | "[" "until" (signed | STRING) "]" scalar
+       | "keyed" atom "by" NAME "from" INT "line" block
+       | "matrix" "[" expr "," expr "]" scalar ["wrapped" | "layout" path]
+       | "choice" ["line"] "{" _NL? (branch _sep)* branch? "}"
+branch: (STRING | "otherwise") "=>" NAME block
+?scalar: number [bound] ["subtract" atom]
+       | "word" | "rest" | "one" "of" labels ["as" "indices" "from" INT]
+       | "layouts" "{" _NL? (packing _sep)* packing? "}"
+       | NAME
+packing: STRING "=>" ("full" | ("lower" | "upper") ["diagonal"] "by" ("rows" | "columns"))
+number: "int" | "float" | "bigint" | "scaled" INT
+bound: ("<=" | ">=" | "<" | ">") sum | "in" sum (".." | "..<") sum
+?expr: conjunction ("||" conjunction)*
+?conjunction: comparison ("&&" comparison)*
+?comparison: sum [("==" | "!=" | "<" | ">" | "<=" | ">=") sum | "is" NAME]
+?sum: product (("+" | "-") product)*
+?product: unary (("*" | "/" | "%") unary)*
+?unary: ("-" | "!") unary | atom
+?atom: INT | BIG | FLOAT | STRING | "true" | "false" | "(" expr ")" | path
+     | NAME "(" (NAME "in" expr ["where" expr] ":" expr | expr ("," expr)*) ")"
+path: NAME ("." NAME | "[" expr "]")*
+signed: ["-"] (INT | BIG)
+BIG.2: /[0-9]+n/
+FLOAT.2: /[0-9]+(\.[0-9]+([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)/
+INT: /[0-9]+/
+NAME: /[a-zA-Z_][a-zA-Z0-9_]*/
+STRING: /"([^"\\\x00-\x1f]|\\(["\\nrt]|u\{[a-fA-F0-9]{1,6}\}))*"/
+_NL: /(\r?\n[ \t]*(#[^\r\n]*)?)+/
+%ignore /[ \t]+/
+%ignore /#[^\r\n]*/

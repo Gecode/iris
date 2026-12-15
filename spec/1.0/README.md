@@ -1,0 +1,112 @@
+# Iris 1.0 · Design draft
+
+**Proposed for review.** This is a working draft of the Iris Language
+Specification. The [decisions](../../docs/adr/0022-readers-and-data.md)
+are still open. The released tools read [Iris 0.1](../0.1/README.md).
+No version line is required in a reader spec.
+
+A reader consumes text and produces one value. A block yields a record,
+brackets build arrays, and `line` sets an input boundary. A check sees
+the same names and shapes as the host. This is the model to test.
+
+## A line in the right place
+
+| Reader | Input | Result |
+|---|---|---|
+| `[3] int` | `4 8\n15` | `[4,8,15]` |
+| `line [3] int` | `4 8 15` | `[4,8,15]` |
+| `[3] line int` | `4\n8\n15` | `[4,8,15]` |
+| `[] line [] int` | `4 8\n\n15` | `[[4,8],[],[15]]` |
+| `[3] [until 0] int` | `4 8 0 0 15 0` | `[[4,8],[],[15]]` |
+
+Read from the outside in. Each bracketed repetition contributes one array
+level. Move `line` to change the boundary. The data keeps its shape.
+
+## Read the result straight from the reader spec
+
+A delivery route starts with a stop count. Each stop occupies one line.
+Its first number says how many parcels follow. A stop may have none.
+
+```text
+3
+2 17 42
+0
+1 9
+```
+
+```iris
+private n: line int >= 1
+stops: [n] line {
+  private count: int >= 0
+  parcels: [count] int >= 1
+  check distinct(parcels) "parcel listed twice at this stop"
+}
+```
+
+```json
+{"stops":[{"parcels":[17,42]},{"parcels":[]},{"parcels":[9]}]}
+```
+
+A host can ask for `stops[0].parcels[1]`. It gets 42. A check can use
+exactly that path. The count was useful while reading. It stays private.
+If a caller also needs it, remove `private`.
+
+Change the second line to `2 17`. The reader still needs one parcel,
+at `stops[0].parcels[1]`. It stops just after 17. Taking the zero from
+the next stop would hide which line was wrong.
+
+## Four questions to ask of any reader
+
+| Question | Answer |
+|---|---|
+| Where am I reading? | At the first unread input. Tokens can cross line boundaries between values. `line` confines its reader to one line. |
+| What value do I get? | `int` reads an integer. A block yields a record. `[n]` yields an array. A wrapper such as `line` preserves its reader's result. |
+| Where does it go? | `name: reader` adds a field here. `private` keeps a binding inside its block. `_` discards it immediately. |
+| When does a check run? | Once, when reached. Inside the block above it runs once per stop. Outside it runs once for the route. |
+
+A simpler file with one ID per line needs no block around an ID.
+
+```iris
+containers: [] line int
+check size(containers) >= 3 "need three IDs"
+```
+
+For `5\n7\n5\n9\n` the data is `{"containers":[5,7,5,9]}`. A name
+has one meaning even in a check. `distinct(containers)` is false.
+
+## Review paths
+
+- **Write a reader spec.** Start with [the thirteen formats](formats.md).
+  Compare DIMACS clauses, a job with several steps, and the two dialects
+  of WCNF. Try predicting the result before reading the explanations.
+- **Implement the language.** Read [values and expressions](values.md),
+  [input and control](reading.md), [operations and errors](operations.md)
+  and [host access and encodings](data.md). The [grammar](grammar.lark)
+  covers the outer syntax. The prose adds static and input rules.
+- **Challenge the choices.** See the [readability trials and measurements](evidence.md),
+  the [candidate cases](cases.md), the [triage and migration notes](../../docs/1.0-triage.md)
+  and [resource limits](../../docs/adr/0021-resource-limits.md).
+
+## Decisions with the largest consequences
+
+1. **Should the record be real in every API?** I recommend that the name
+   of a repeat be a field and its elements be the values the author wrote.
+   This changes every view generator. Grouping only typed handles leaves
+   the dynamic host and JSON with a different vocabulary.
+2. **How strict should a line be?** I recommend that a blank physical
+   line count. Skipping it silently changes the number of rows. Most
+   numeric formats need no line handling at all.
+3. **Which costs belong in the core?** I recommend explicit numeric
+   readers, tagged alternatives and named blocks. Keep arbitrary search,
+   recursion and general-purpose transformation out. Review whether
+   keyed rows and packed matrices justify two specialised readers.
+4. **Which output is the contract?** I recommend ordinary records for the
+   host and JSON data, with a separate schema for conformance. dzn is a
+   projection with its own failures. It must never change shape because
+   all rows happened to be the same length.
+
+Run `uv run spec/1.0/check.py` from the root to parse the fenced Iris
+examples and decode the JSON examples. This checks syntax only. The
+draft precedes a maintainer decision, the versioned runner, the error
+registry and the case ledger of [ADR 0020](../../docs/adr/0020-conformance-cases-and-error-codes-across-versions.md).
+The examples do not claim conformance or a working 1.0 implementation.

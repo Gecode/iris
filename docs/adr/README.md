@@ -28,3 +28,6 @@ the Specification and new conformance cases
 | 0018 | [Iris 1.0 has no compatibility requirement](0018-no-compatibility-requirement-for-1-0.md) | Accepted |
 | 0019 | [Reading Iris 0.1 after Iris 1.0](0019-reading-0-1-after-1-0.md) | Accepted with amendments |
 | 0020 | [Conformance cases and error codes across language versions](0020-conformance-cases-and-error-codes-across-versions.md) | Accepted |
+| 0021 | [Resource limits belong to the host](0021-resource-limits.md) | Proposed |
+| 0022 | [A reader produces one value](0022-readers-and-data.md) | Proposed |
+| 0023 | [Decide what to read before reading the body](0023-format-decisions.md) | Proposed |

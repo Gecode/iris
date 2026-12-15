@@ -5,6 +5,9 @@ for each language version. The [0.1 chapter index](0.1/README.md) lists the
 chapters, the formal grammar, the error code registry, and the
 [errata](0.1/errata.md).
 
+The [Iris 1.0 design draft](1.0/README.md) is open for review. Its
+[examples](1.0/formats.md) use proposed syntax.
+
 The Draft 2020-12 schemas for [data](schema/data.schema.json) and
 [errors](schema/error.schema.json) check the canonical JSON encodings. Their
 [semantic limits](0.1/03-data-model.md#39-schema-validation) are part of the

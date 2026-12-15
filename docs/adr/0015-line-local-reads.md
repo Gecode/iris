@@ -5,6 +5,12 @@
 Proposed, 2026-11-03. For the Iris 1.0 design
 ([PLAN.md §10](../../PLAN.md#10-toward-iris-10)).
 
+**Revision proposed 2026-12-15.** Make `line` a boundary around a reader,
+including an empty row. The open question is whether skipping blank lines
+should ever be implicit.
+See [ADR 0023](0023-format-decisions.md) and the [draft](../../spec/1.0/README.md)
+for the current proposal. The text below records the earlier design.
+
 ## Context
 
 Line-aware reads in Iris 0.1 move on when the line is used up: `list ...

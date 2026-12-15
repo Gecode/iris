@@ -1,0 +1,251 @@
+# Reading input
+
+## Source
+
+The [grammar](grammar.lark) uses Lark notation. Source is UTF-8. Reject
+invalid sequences and literal NUL anywhere, including comments. Names
+are case-sensitive ASCII identifiers. Reserve the boolean literals,
+`until` and words that start a statement, setting or reader.
+Other words such as `rows`, `upper` and `lower` are contextual only in
+the productions that use them. A field need never compete with a statement
+keyword. The grammar checker leaves reserved-name checks to resolution.
+Use LF or CRLF, space and tab. A `#` outside a string starts a comment to the
+end of the line. A newline or comma separates statements. An `after` arm may
+break before its body. Double-quoted strings use `\n`, `\r`, `\t`,
+`\"`, `\\` and `\u{...}` for one Unicode scalar in hex. No
+normalization. Labels use literal text and the whitespace rules below.
+Only patterns allow captures.
+
+Put settings, library uses and parameters before the first executable
+statement. An optional `format "name"` comes first. Each setting occurs
+at most once. No repeated prefix or symbol within a setting. A single
+`instances` comes last at top level. Neither settings nor instances are
+permitted inside a reader.
+
+## Cursor
+
+The input is UTF-8, with LF or CRLF line breaks. A lone CR is data.
+Remove one initial UTF-8 BOM. Retain original byte offsets. A nonempty
+final suffix is one line. Thus `x\n` is one line, `x\n\n` two, and
+an empty file has none. Validate each physical line before using it,
+including comments. Fail on the first invalid sequence in that line.
+After the last reader, allow trailing separators, breaks and comment
+lines. Fail on the first extra token. A successful read consumes the file.
+A `stop` line ends logical input, but the physical tail must still be valid UTF-8.
+
+- At the start of a line outside a bounded reader, skip comment lines
+  and recognize stop lines. Test after horizontal padding. `comment`
+  lists literal prefixes and `stop` takes one prefix. Reject overlapping
+  stop and comment prefixes and empty prefixes. There are no inline
+  comments. Omit these settings for pictures in which every line matters.
+- A token is a maximal run excluding space, tab, line breaks and any
+  additional scalars named by `separators`. Skip runs of separators.
+  Between tokens one may pass through any number of lines, including
+  blank ones. Never split a token to make a conversion succeed.
+  `expect "x"` consumes exactly one token equal to x.
+- Every switch to line mode starts at a physical line boundary. This
+  includes section dispatch, `choice line` and lookahead for `[] line`.
+  If the preceding token reader used part of a line, finish **only
+  that line** first.
+  Accept its remaining separators and break, or fail on its first extra
+  token. Never skip the next blank line.
+  Starting a required line at end of input fails. `line R` gives R that one line. Require exhaustion except
+  for separators, consume the break if present and return R's value.
+  Neither nested line readers nor sections nor a wrapped matrix are
+  allowed inside it. A block can read several tokens inside one line.
+- `raw` takes the entire line, preserving every space, tab and additional
+  separator. `chars` does the same and returns its Unicode scalar values
+  as one-character strings. Both require the start of a bounded line.
+  `rest` reads the unconsumed suffix, trimming outer spaces and tabs.
+  All three require a bounded line and accept empty text.
+
+For example, the following reader consumes an empty line as its first
+row. The second row can contain a space as a cell.
+
+```iris
+rows: [2] line chars
+```
+
+With `\na é\n`, the result is `{"rows":[[],["a"," ","é"]]}`.
+A combining mark is a separate scalar. There is no implicit padding.
+
+## Scalar readers
+
+`word` returns the next token as a string. `one of "low" | "high"`
+accepts a listed token and returns its spelling. With `as indices from b`
+return b plus its zero-based position as an int. The same mapping applies
+to a whole row of characters.
+
+```iris
+colors: line chars "roygbv" as indices from 0
+check size(colors) >= 3 "too short"
+```
+
+For `obbvb` the result is `{"colors":[1,4,4,5,4]}`. Require a nonempty
+vocabulary of distinct symbols and a representable last index. On failure
+point to the token or scalar, including in the middle of a row.
+
+An integer token is an optional sign and one or more ASCII digits.
+Allow leading zeroes, always base ten. Floats and scaled integers allow
+a decimal point followed by one or more digits after the integer part.
+A float also allows a final `e` or `E`, optional sign and one or more
+digits. Conversion precedes [bounds and adjustment](values.md#numbers).
+A named scalar reader has the same conversion and restrictions as its
+definition.
+
+## Patterns
+
+A standalone `line "p {n:int}"` matches one whole line and adds its
+captures as fields. A field such as `header: line "p {n:int}"` returns
+the same captures grouped in a record. A capture has the form
+`{name:T}` with a built-in token reader, `rest` or named scalar reader.
+Use `{{` and `}}` for literal braces. Check and bind captures from left
+to right. A final `rest` may be empty. Disallow adjacent captures.
+
+Trim outer space and tab. Match runs of pattern space and tab to one
+or more horizontal blanks, except immediately beside a literal colon
+where zero also suffices. Other literal text must match exactly.
+A token capture ends at the next horizontal blank or the end of the
+line. When followed immediately by literal text, end it at the **first**
+occurrence of the first literal scalar within the token instead.
+Require the delimiter. Convert that one slice, with no search for a
+later split. This reads `box=2x3` and both `NAME : abc` and
+`NAME:abc`. Use the same rule for a literal colon preceded by optional
+padding. Pattern separators are independent of extra token separators.
+`line of "*"` requires one or more copies of exactly one specified
+scalar after trimming. It rejects `* note`.
+
+## Repetition
+
+Evaluate an int count once. Negative counts fail before reading.
+Run the element reader in a fresh scope each time. `[n as i] R`
+binds i to 0 through n−1 for R. The index is private.
+
+| Form | Before each iteration |
+|---|---|
+| `[] R` | Stop if R's input mode has no next item. A line reader sees a blank line. A token reader looks past separators. |
+| `[until blank] R` | At a line boundary, consume one empty or space/tab-only line and stop. Missing delimiter at end of input fails. R must read whole lines. |
+| `[until s] T` | Read a token, convert with T's base conversion and test equality to s **before** its bounds or adjustment. Consume and omit the sentinel. Missing sentinel fails. |
+
+For a value sentinel use an int, bigint or string literal of the base
+type. Limit T to int, bigint or word readers, including bounded integer
+aliases. In particular `-1` can end `[until -1] int in 1..n`.
+No floating sentinel or equality by text for numbers. `+00` ends an
+integer list terminated by zero.
+
+`[]` reads to the end of the current input, which is the end of the
+bounded line inside `line` and end of file otherwise. Thus `[] line [] int`
+reads a ragged array with an empty row for each blank line. Do not use
+`[]` to guess where a following field begins. An invalid element fails.
+For open repetition classify the **first input operation** statically.
+A pattern, line, keyed row, sections header or line choice begins at
+a line boundary, as do blank-delimited readers and wrapped matrices.
+A scalar token, ordinary matrix, token choice or sentinel list
+begins with a token. Follow named readers, parentheses and block bindings
+through nonreading statements. Both conditional arms must agree. Require
+an unambiguous start, otherwise use an explicit count or line wrapper.
+A counted reader inherits its element's start mode. Inside a bounded
+line `[]` ranges over tokens only. Reject `[] raw` and `[] chars`.
+A successful unbounded iteration must advance past its starting cursor.
+The lookahead alone never counts. See [ADR 0021](../../docs/adr/0021-resource-limits.md).
+
+## Alternatives
+
+```iris
+moves: [] line choice {
+  "left" => turn { degrees: int }
+  "go" => walk { distance: int >= 0 }
+}
+```
+
+`line choice` puts a token choice and its body on one line. With
+`left 90\ngo 3\n` the result is
+
+```json
+{"moves":[{"$tag":"turn","degrees":90},{"$tag":"walk","distance":3}]}
+```
+
+`choice line` instead consumes an entire literal label line and starts
+the body **after** it, as in [Taillard](formats.md#taillard). Match one
+token exactly or one trimmed label line using pattern whitespace.
+Require at least one branch, distinct labels and distinct tags.
+An optional final `otherwise` runs on a nonmatching item without
+consuming it. End of input is a missing item. Once matched, any failure
+is a failure of that branch. No retries. A chosen record retains its tag
+even when empty. Use `if e then R else S` for a decision already known
+from previous fields, with no label to consume and no tag.
+
+## Sections
+
+```iris
+sections until "END" {
+  optional title: "Title:" rest
+  n: "Count:" int
+  points: after "Points"
+    [n] line { x: int, y: int }
+}
+```
+
+For `Count: 2\nPoints\n3 4\n5 6\nEND\n` the result is
+`{"n":2,"points":[{"x":3,"y":4},{"x":5,"y":6}]}`.
+
+1. At each line boundary, test the terminator first. `until eof`
+   closes at logical end. A quoted terminator is a required whole
+   pattern. Its captures become fields after the arms. Require a literal
+   first word or an initial integer capture. Commit on that word or
+   a signed decimal integer token respectively. A bad remaining capture
+   fails even with `skip other`.
+2. Otherwise dispatch by label. Match a literal prefix with pattern
+   padding, ending at a token boundary or a colon. An `after` label
+   requires the whole trimmed line. It wins over an equal inline label
+   on a bare line. This distinguishes `rows` from `rows 5`. Require
+   labels to be disjoint after whitespace normalization, except for
+   this bare-line rule. Reject overlapping terminators too. Unknown
+   lines fail unless `skip other` consumes that one line.
+3. Aliases separated by `|` share one field and occurrence count.
+   A plain arm occurs once, `optional` zero or once, `many` zero or
+   more in file order. A scalar with a default occurs zero or once and
+   always yields a value. A `required when` arm is optional unless its
+   boolean holds at close. It stays optional in the schema. Reject a
+   duplicate before reading its payload.
+4. An inline arm reads the remainder as a bounded line. An `after`
+   arm consumes the header, then reads its body. Infer prerequisites
+   from all references in the body to earlier arms, even inside a
+   branch or zero-count read. Resolve them in declaration order. They
+   must be single required or defaulted fields. An unavailable
+   required value fails at this header, naming both labels.
+   An unseen default settles now. A later attempt to replace it fails.
+   Inline payloads use only outer bindings and their own fields.
+5. On close settle remaining defaults and check obligations in source
+   order, including conditions over earlier settled fields. Defaults
+   are constants checked against their scalar reader, with no optional
+   or multiplicity modifier. Missing arms fail at the terminator or
+   end. A missing terminator takes precedence. Partial sections have
+   no value.
+
+## Keyed rows and matrices
+
+`keyed n by id from b line { ... }` reads n lines. Require an int id
+as the first field, b a nonnegative literal. Place each record at
+index id−b. Reject a key outside the n consecutive labels or a duplicate
+at the key itself before reading further fields. Check the label range
+without wrapping. Exactly n distinct keys fill all slots. A missing row
+fails as a missing or malformed line. Plain repeats never reorder.
+
+`matrix[r, c] T` reads r rows of c numeric values, left to right, using
+free tokens. Evaluate both nonnegative dimensions once in order.
+`wrapped` additionally requires each nonempty row to begin on a fresh
+nonblank line and to finish its last line. Skip blank lines before each
+row. A row may span several lines. Zero columns consume nothing.
+
+A `layouts` declaration maps distinct input words to cell orders. A
+field of that type exposes a string and retains its statically known
+table for reading. A layout path must be present and have one identical
+table on every possible branch. A plain word or a conditional mixing
+different tables cannot select a layout.
+`layout field` selects that order before reading cells. Full is ordinary
+row order. All other orders require a square matrix. Visit pairs (i,j)
+in increasing (i,j) order for rows or (j,i) order for columns. Keep
+i > j for lower or i < j for upper, adding i = j with `diagonal`.
+Mirror adjusted values across the diagonal. Fill an omitted diagonal
+with positive zero of T, without applying bounds or adjustments.

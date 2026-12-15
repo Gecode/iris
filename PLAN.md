@@ -1010,6 +1010,11 @@ every language. In short:
 
 ## 10. Toward Iris 1.0
 
+The [design draft](spec/1.0/README.md) and [proposed triage](docs/1.0-triage.md)
+are for review. [ADR 0021](docs/adr/0021-resource-limits.md),
+[ADR 0022](docs/adr/0022-readers-and-data.md) and
+[ADR 0023](docs/adr/0023-format-decisions.md) are proposals.
+
 ### 10.1 Where the changes come from
 
 - Formats in the library (§8.9) that 0.1 cannot express or expresses
