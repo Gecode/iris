@@ -404,6 +404,11 @@ trigger restrictions.
 
 ## Performance
 
+The [pre-1.0 reader baseline](../docs/0.1-reader-baseline.md) adds deterministic
+doubling DIMACS, uneven-job and catalog workloads, phase timings and process
+memory measurements. It records the 0.1 source revision and how to rebuild it
+after the reader has been replaced.
+
 Run `cargo bench` to benchmark every `formats/*/cases/*/input.txt`, including
 rejected inputs and case parameters. The Criterion suite parses reader specs and
 loads inputs before timing; each iteration reads and drops its result. Input-byte

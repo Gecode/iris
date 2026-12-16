@@ -234,6 +234,11 @@ the end-to-end CLI benchmark.
 
 ## What an interpreter needs
 
+The [0.1 reader baseline](../../docs/0.1-reader-baseline.md) records actual
+reader measurements at doubling sizes, separately from the storage and
+dispatch experiments above. It includes reproducible inputs, phase boundaries,
+failure locations, measurement limits and the old reader's source revision.
+
 Prepare an immutable plan once. Resolve paths to field slots, attach
 scalar conversions and bounds, compile patterns into literal and capture
 runs and group labels by their first word. A block needs slots for the

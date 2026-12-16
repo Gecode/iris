@@ -1,0 +1,1423 @@
+{
+  "environment": {
+    "started_utc": "2026-12-16T18:25:09.530207+00:00",
+    "reader_revision": "422002f2d155b6e836a9396e9243ff75a084a1b4",
+    "machine": "arm64 MacBookPro18,4\nApple M1 Max\n68719476736\n10",
+    "system": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)\nbinary: rustc\ncommit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67\ncommit-date: 2026-10-13\nhost: aarch64-apple-darwin\nrelease: 1.99.1\nLLVM version: 23.1.1",
+    "cargo": "cargo 1.99.1 (5f94df478 2026-08-27)",
+    "python": "3.15.1",
+    "profile": "bench (release defaults)",
+    "rustflags": "",
+    "encoded_rustflags": "",
+    "cargo_lock_sha256": "653b0743319962eb9361968add3ee98f628f85c142861422b2de0cd55b1ea7cc",
+    "binary_sha256": "edc6b0cdd352c5f7f34e5ec72eb577a21a4cc3a5b99ecefde2ece5d9b02cc657",
+    "harness_sha256": "496e9d0350d9728633f10fab6fe8a124271f35b9c2c540c2873bffb5819fd661",
+    "runner_sha256": "add390704286ad5bcccabe30a5227d5ca46ac5b3ef769fb66e955f011057b69f",
+    "generator_sha256": "f0923a03b820ed9c079f19afa4503795b2b518b645f24256f238a88774d17369",
+    "cpp_driver_sha256": "ea0300d706e748d20c2256794246f8073c81ef2041aba0005b6df7e95c02bbbf",
+    "allocations": null,
+    "allocation_limitation": "No allocator hook; RSS is not allocated or live heap bytes.",
+    "load_average_at_start": [
+      15.16796875,
+      43.55126953125,
+      42.3115234375
+    ]
+  },
+  "options": {
+    "sizes": [
+      1024,
+      2048,
+      4096,
+      8192
+    ],
+    "samples": 5,
+    "warmups": 1
+  },
+  "results": [
+    {
+      "workload": "dimacs",
+      "size": 1024,
+      "input_bytes": 1048635,
+      "counts": {
+        "clauses": 49542,
+        "literals": 148626,
+        "variables": 100000
+      },
+      "validation": {
+        "checksum": 1239546,
+        "json_bytes": 1048777,
+        "leaf_and_offset_bytes": 1585384,
+        "validated": true
+      },
+      "files": {
+        "early.json": "efdf49e802c8b86974323542e1ff85b13428016e60c7afa3ef4dcc415ee6a246",
+        "early.txt": "d7a700497df91bffb862aaa142d7879d4c07448712815b043dd45e276094a446",
+        "expected.json": "84b0f84156b7a20f3d8babe9af61898f02bf9c0131e45083d94a8794409c7c75",
+        "input.txt": "a47bb12c0d3187036c64cd9620b7ce105cf05434bdaaf6c1f578052caba643e4",
+        "late.json": "ece192833e19f4ed27afcdaa9b72cc2e67cfbf3237615825b609d96881aa6f48",
+        "late.txt": "216aa4c0df1be8fb5bf8862eb8f0d41fe6ca8616dd1523d4271f04d04e4185d1",
+        "spec.iris": "295995d65e2415318872a0c7f739d75205ef8b2c7bed8f91329a42b09e68ac87"
+      },
+      "measurements": {
+        "prepare": {
+          "phase": "prepare",
+          "samples_ns": [
+            125000,
+            109833,
+            101917,
+            114625,
+            93750
+          ],
+          "peak_rss_bytes": 4374528,
+          "median_ns": 109833
+        },
+        "cold": {
+          "phase": "cold",
+          "samples_ns": [
+            15879666,
+            15693833,
+            15711791,
+            15609000,
+            15625959
+          ],
+          "peak_rss_bytes": 9568256,
+          "median_ns": 15693833
+        },
+        "read": {
+          "phase": "read",
+          "samples_ns": [
+            15881792,
+            15606458,
+            15610833,
+            15787375,
+            15576459
+          ],
+          "peak_rss_bytes": 15187968,
+          "median_ns": 15610833,
+          "bytes_per_second": 67173545.44757476
+        },
+        "traverse": {
+          "phase": "traverse",
+          "samples_ns": [
+            18375,
+            18459,
+            18125,
+            18333,
+            18292
+          ],
+          "peak_rss_bytes": 7503872,
+          "median_ns": 18333
+        },
+        "render": {
+          "phase": "render",
+          "samples_ns": [
+            7915791,
+            8086291,
+            8011375,
+            7882792,
+            8021667
+          ],
+          "peak_rss_bytes": 10256384,
+          "median_ns": 8011375
+        },
+        "failure_early": {
+          "phase": "failure",
+          "samples_ns": [
+            53167,
+            57500,
+            51791,
+            50250,
+            49583
+          ],
+          "peak_rss_bytes": 3964928,
+          "median_ns": 51791
+        },
+        "failure_late": {
+          "phase": "failure",
+          "samples_ns": [
+            15476417,
+            15575834,
+            15700916,
+            15656625,
+            15759958
+          ],
+          "peak_rss_bytes": 12664832,
+          "median_ns": 15656625
+        }
+      }
+    },
+    {
+      "workload": "jobs",
+      "size": 1024,
+      "input_bytes": 41187,
+      "counts": {
+        "jobs": 1024,
+        "steps": 7680
+      },
+      "validation": {
+        "checksum": 432464,
+        "json_bytes": 45637,
+        "leaf_and_offset_bytes": 147528,
+        "validated": true
+      },
+      "files": {
+        "early.json": "758002e973fbea060eb4acfc7b30ca40b8023f5cc5638bc65df1a3d486104ca9",
+        "early.txt": "185b7deba02fa61f2d82efb766536be33bfd6762b993c25d0fd86ea2bb5324d8",
+        "expected.json": "c9638867df8ae5173e37f0b7d1d9924e104d6249d93d0389f42fcdef216c9049",
+        "input.txt": "ae34b43546858a223b7a68d68505d35730bd4995380b7d36332ce9afc4ded356",
+        "late.json": "b36dbddb1ed3834f614a991303e3b9b729955bb0e672dc8663ffb2abe53c141c",
+        "late.txt": "1a2c861d961643b1a38f4875885aad37c4338952c157cae15df177586ba07bf7",
+        "spec.iris": "9e5c61e6e91b79e5ee2c6ff36d108b4982253f9d93247db6cc4f06028efa4f41"
+      },
+      "measurements": {
+        "prepare": {
+          "phase": "prepare",
+          "samples_ns": [
+            122500,
+            107166,
+            103916,
+            107625,
+            90250
+          ],
+          "peak_rss_bytes": 3358720,
+          "median_ns": 107166
+        },
+        "cold": {
+          "phase": "cold",
+          "samples_ns": [
+            14821250,
+            14907666,
+            14990333,
+            14934167,
+            15051000
+          ],
+          "peak_rss_bytes": 5963776,
+          "median_ns": 14934167
+        },
+        "read": {
+          "phase": "read",
+          "samples_ns": [
+            14847375,
+            15083458,
+            14911625,
+            15041917,
+            14855167
+          ],
+          "peak_rss_bytes": 5603328,
+          "median_ns": 14911625,
+          "bytes_per_second": 2762073.214689881
+        },
+        "traverse": {
+          "phase": "traverse",
+          "samples_ns": [
+            2041,
+            1917,
+            1875,
+            1875,
+            1875
+          ],
+          "peak_rss_bytes": 4718592,
+          "median_ns": 1875
+        },
+        "render": {
+          "phase": "render",
+          "samples_ns": [
+            637125,
+            631333,
+            631209,
+            633417,
+            632667
+          ],
+          "peak_rss_bytes": 4915200,
+          "median_ns": 632667
+        },
+        "duration": {
+          "phase": "duration",
+          "samples_ns": [
+            875,
+            791,
+            833,
+            792,
+            833
+          ],
+          "peak_rss_bytes": 4653056,
+          "median_ns": 833
+        },
+        "failure_early": {
+          "phase": "failure",
+          "samples_ns": [
+            14833,
+            12416,
+            16875,
+            10667,
+            9875
+          ],
+          "peak_rss_bytes": 3014656,
+          "median_ns": 12416
+        },
+        "failure_late": {
+          "phase": "failure",
+          "samples_ns": [
+            12921583,
+            12671583,
+            12674584,
+            12754167,
+            12885500
+          ],
+          "peak_rss_bytes": 4784128,
+          "median_ns": 12754167
+        }
+      }
+    },
+    {
+      "workload": "catalog",
+      "size": 1024,
+      "input_bytes": 67283,
+      "counts": {
+        "instances": 1024,
+        "payload_integers": 16384
+      },
+      "validation": {
+        "checksum": 520518,
+        "json_bytes": 12424,
+        "leaf_and_offset_bytes": 9240,
+        "validated": true
+      },
+      "files": {
+        "early.json": "823ee0a72a11d5cc239c7da403f8490d30e42139a22b19afdebcb0c0d553e7c6",
+        "early.txt": "a7a7a3fedad86926fb35a8da4d508f822c07104c8883fee537cd08d09233873b",
+        "expected.json": "1c40194ae7c7926a06f74b4f1af5be5411740d6bcff73ae5ba101c851ee883bc",
+        "input.txt": "c0a34f4e0b1bf1e6174d505604befab688e0b1d91240f002f279806d8eb31ddc",
+        "late.json": "12ee240d7b0eade3c8924fdbc75987a337b52998f15315cf019c344ebf41c880",
+        "late.txt": "2dd725899e47a4718250a34599ebbf82a4bccb6ef079c6faea5e23769f2a5cda",
+        "spec.iris": "36e59f229788fdf54e71878fedee46afe46c36fb21020c105f66c4b59c7ac46f"
+      },
+      "measurements": {
+        "prepare": {
+          "phase": "prepare",
+          "samples_ns": [
+            87000,
+            75208,
+            68458,
+            67000,
+            64917
+          ],
+          "peak_rss_bytes": 3129344,
+          "median_ns": 68458
+        },
+        "cold": {
+          "phase": "cold",
+          "samples_ns": [
+            4714792,
+            4668625,
+            4730208,
+            4646584,
+            4647791
+          ],
+          "peak_rss_bytes": 3637248,
+          "median_ns": 4668625
+        },
+        "read": {
+          "phase": "read",
+          "samples_ns": [
+            4646125,
+            4628459,
+            4689542,
+            4669000,
+            4640542
+          ],
+          "peak_rss_bytes": 3473408,
+          "median_ns": 4646125,
+          "bytes_per_second": 14481530.307514327
+        },
+        "traverse": {
+          "phase": "traverse",
+          "samples_ns": [
+            7750,
+            7625,
+            7458,
+            7500,
+            7459
+          ],
+          "peak_rss_bytes": 3424256,
+          "median_ns": 7500
+        },
+        "render": {
+          "phase": "render",
+          "samples_ns": [
+            18042,
+            14584,
+            14459,
+            13542,
+            13709
+          ],
+          "peak_rss_bytes": 3457024,
+          "median_ns": 14459
+        },
+        "failure_early": {
+          "phase": "failure",
+          "samples_ns": [
+            7958,
+            6709,
+            6375,
+            6250,
+            11542
+          ],
+          "peak_rss_bytes": 2932736,
+          "median_ns": 6709
+        },
+        "failure_late": {
+          "phase": "failure",
+          "samples_ns": [
+            4816750,
+            4784542,
+            4903708,
+            4919500,
+            4867542
+          ],
+          "peak_rss_bytes": 3489792,
+          "median_ns": 4867542
+        }
+      }
+    },
+    {
+      "workload": "dimacs",
+      "size": 2048,
+      "input_bytes": 2097217,
+      "counts": {
+        "clauses": 99076,
+        "literals": 297228,
+        "variables": 100000
+      },
+      "validation": {
+        "checksum": -26794149,
+        "json_bytes": 2097359,
+        "leaf_and_offset_bytes": 3170472,
+        "validated": true
+      },
+      "files": {
+        "early.json": "efdf49e802c8b86974323542e1ff85b13428016e60c7afa3ef4dcc415ee6a246",
+        "early.txt": "06b9c160d5b49f853b7d3f69c55422d5838dfd601a49269a569c9c115db08667",
+        "expected.json": "898237b1204d0d80931e798c1c379aeb7ec2c71d5e20d24ccc18b2958b6c7a40",
+        "input.txt": "a17e53f6e0e136cc4040000f2f3cbb2946dcee7b78778932a0bee3fc2227f44e",
+        "late.json": "84c304cf63312fac877612d926c42bc4ccd3ffe974e26b549d7014b050bad4f6",
+        "late.txt": "7bf32ec513c2912e1a02a075665d5983cdcade8110f43f37285ac4832f08c717",
+        "spec.iris": "295995d65e2415318872a0c7f739d75205ef8b2c7bed8f91329a42b09e68ac87"
+      },
+      "measurements": {
+        "prepare": {
+          "phase": "prepare",
+          "samples_ns": [
+            124167,
+            107375,
+            101583,
+            112792,
+            91333
+          ],
+          "peak_rss_bytes": 5423104,
+          "median_ns": 107375
+        },
+        "cold": {
+          "phase": "cold",
+          "samples_ns": [
+            31534166,
+            31441625,
+            31252416,
+            31210541,
+            31404834
+          ],
+          "peak_rss_bytes": 20529152,
+          "median_ns": 31404834
+        },
+        "read": {
+          "phase": "read",
+          "samples_ns": [
+            31450000,
+            31467875,
+            30987416,
+            31073125,
+            31102958
+          ],
+          "peak_rss_bytes": 21086208,
+          "median_ns": 31102958,
+          "bytes_per_second": 67428216.95608501
+        },
+        "traverse": {
+          "phase": "traverse",
+          "samples_ns": [
+            36042,
+            35917,
+            35875,
+            35917,
+            35833
+          ],
+          "peak_rss_bytes": 17235968,
+          "median_ns": 35917
+        },
+        "render": {
+          "phase": "render",
+          "samples_ns": [
+            15971958,
+            15830167,
+            16085125,
+            15774667,
+            15879334
+          ],
+          "peak_rss_bytes": 18546688,
+          "median_ns": 15879334
+        },
+        "failure_early": {
+          "phase": "failure",
+          "samples_ns": [
+            95541,
+            100166,
+            93667,
+            93083,
+            94875
+          ],
+          "peak_rss_bytes": 4997120,
+          "median_ns": 94875
+        },
+        "failure_late": {
+          "phase": "failure",
+          "samples_ns": [
+            31612458,
+            31413917,
+            31183917,
+            31220541,
+            31147458
+          ],
+          "peak_rss_bytes": 20578304,
+          "median_ns": 31220541
+        }
+      }
+    },
+    {
+      "workload": "jobs",
+      "size": 2048,
+      "input_bytes": 82377,
+      "counts": {
+        "jobs": 2048,
+        "steps": 15360
+      },
+      "validation": {
+        "checksum": 865168,
+        "json_bytes": 91051,
+        "leaf_and_offset_bytes": 294984,
+        "validated": true
+      },
+      "files": {
+        "early.json": "758002e973fbea060eb4acfc7b30ca40b8023f5cc5638bc65df1a3d486104ca9",
+        "early.txt": "83aea14885e55cb8be418ecc887a0ed5894588d5b61d1a5ef3f88b5b533aeb01",
+        "expected.json": "9ae6c6cec80643d6d5701d920fbf7ca5b9b103ad9da9c800d120cd0221ce06fa",
+        "input.txt": "409a3c02be1f84dcc1ee019bd30ca3277edfe47c80f500452611961c1a02b587",
+        "late.json": "6f13ab8c8a802215ad99ef3493803de6156b42907adc091fdf8c7ef0c2a285e1",
+        "late.txt": "451e4672c307c1531cf787f75507847e56bd2295694a8f33cd6cab1058567f7f",
+        "spec.iris": "9e5c61e6e91b79e5ee2c6ff36d108b4982253f9d93247db6cc4f06028efa4f41"
+      },
+      "measurements": {
+        "prepare": {
+          "phase": "prepare",
+          "samples_ns": [
+            118834,
+            105042,
+            113000,
+            108292,
+            87708
+          ],
+          "peak_rss_bytes": 3358720,
+          "median_ns": 108292
+        },
+        "cold": {
+          "phase": "cold",
+          "samples_ns": [
+            29911000,
+            29880250,
+            30290042,
+            29940458,
+            30332708
+          ],
+          "peak_rss_bytes": 7487488,
+          "median_ns": 29940458
+        },
+        "read": {
+          "phase": "read",
+          "samples_ns": [
+            30397625,
+            30438125,
+            30271917,
+            30120250,
+            30141875
+          ],
+          "peak_rss_bytes": 7012352,
+          "median_ns": 30271917,
+          "bytes_per_second": 2721234.9981007148
+        },
+        "traverse": {
+          "phase": "traverse",
+          "samples_ns": [
+            4375,
+            4166,
+            4208,
+            4167,
+            4167
+          ],
+          "peak_rss_bytes": 5718016,
+          "median_ns": 4167
+        },
+        "render": {
+          "phase": "render",
+          "samples_ns": [
+            1270458,
+            1274625,
+            1264166,
+            1308125,
+            1309666
+          ],
+          "peak_rss_bytes": 6045696,
+          "median_ns": 1274625
+        },
+        "duration": {
+          "phase": "duration",
+          "samples_ns": [
+            1583,
+            1625,
+            1625,
+            1667,
+            1666
+          ],
+          "peak_rss_bytes": 5799936,
+          "median_ns": 1625
+        },
+        "failure_early": {
+          "phase": "failure",
+          "samples_ns": [
+            17334,
+            14291,
+            19834,
+            12541,
+            11458
+          ],
+          "peak_rss_bytes": 3063808,
+          "median_ns": 14291
+        },
+        "failure_late": {
+          "phase": "failure",
+          "samples_ns": [
+            25364708,
+            25462459,
+            25337333,
+            25347375,
+            25301000
+          ],
+          "peak_rss_bytes": 5996544,
+          "median_ns": 25347375
+        }
+      }
+    },
+    {
+      "workload": "catalog",
+      "size": 2048,
+      "input_bytes": 134611,
+      "counts": {
+        "instances": 2048,
+        "payload_integers": 32768
+      },
+      "validation": {
+        "checksum": 1042156,
+        "json_bytes": 24712,
+        "leaf_and_offset_bytes": 18456,
+        "validated": true
+      },
+      "files": {
+        "early.json": "823ee0a72a11d5cc239c7da403f8490d30e42139a22b19afdebcb0c0d553e7c6",
+        "early.txt": "10aae954d8b3cdff9756ec53042684bdf2690d6e79b77faac51276e2a98f020e",
+        "expected.json": "2146135052905364bf6f5fd6fc66d3b0574a05b5a482f3d836eae3a7612b013f",
+        "input.txt": "d009432d8a98749354a5b0cc8455d5f64c0e6a385ffb59f54ba86ce9caac1b00",
+        "late.json": "6d04a5fed988e1a340a2da603259dd6b21121c80ade7c098d8fb004bf400dae7",
+        "late.txt": "c794bb88fbfdb4105c93b2bfab5056d22ab02aafaaf82e90233e9baeccb45acb",
+        "spec.iris": "36e59f229788fdf54e71878fedee46afe46c36fb21020c105f66c4b59c7ac46f"
+      },
+      "measurements": {
+        "prepare": {
+          "phase": "prepare",
+          "samples_ns": [
+            86541,
+            81500,
+            69667,
+            74208,
+            72375
+          ],
+          "peak_rss_bytes": 3244032,
+          "median_ns": 74208
+        },
+        "cold": {
+          "phase": "cold",
+          "samples_ns": [
+            9652459,
+            9526125,
+            9600250,
+            9524042,
+            9621000
+          ],
+          "peak_rss_bytes": 3981312,
+          "median_ns": 9600250
+        },
+        "read": {
+          "phase": "read",
+          "samples_ns": [
+            9414958,
+            9494375,
+            9641333,
+            9456750,
+            9357500
+          ],
+          "peak_rss_bytes": 3801088,
+          "median_ns": 9456750,
+          "bytes_per_second": 14234382.8482301
+        },
+        "traverse": {
+          "phase": "traverse",
+          "samples_ns": [
+            15292,
+            15209,
+            15000,
+            15000,
+            15041
+          ],
+          "peak_rss_bytes": 3653632,
+          "median_ns": 15041
+        },
+        "render": {
+          "phase": "render",
+          "samples_ns": [
+            39208,
+            27375,
+            27041,
+            26750,
+            26750
+          ],
+          "peak_rss_bytes": 3801088,
+          "median_ns": 27041
+        },
+        "failure_early": {
+          "phase": "failure",
+          "samples_ns": [
+            11417,
+            9833,
+            9375,
+            9250,
+            9166
+          ],
+          "peak_rss_bytes": 2965504,
+          "median_ns": 9375
+        },
+        "failure_late": {
+          "phase": "failure",
+          "samples_ns": [
+            9603958,
+            9543375,
+            9487834,
+            9595750,
+            9726084
+          ],
+          "peak_rss_bytes": 3817472,
+          "median_ns": 9595750
+        }
+      }
+    },
+    {
+      "workload": "dimacs",
+      "size": 4096,
+      "input_bytes": 4194359,
+      "counts": {
+        "clauses": 198148,
+        "literals": 594444,
+        "variables": 100000
+      },
+      "validation": {
+        "checksum": -23492170,
+        "json_bytes": 4194501,
+        "leaf_and_offset_bytes": 6340776,
+        "validated": true
+      },
+      "files": {
+        "early.json": "efdf49e802c8b86974323542e1ff85b13428016e60c7afa3ef4dcc415ee6a246",
+        "early.txt": "adad94cfbd411f55629d05afd2272dcb0b09cba15b3314e657c14b29e00a0fb0",
+        "expected.json": "698dcb98447caea3d2613940b75e5ba21a11aa9cd0ace89bb2486e3b5798a4da",
+        "input.txt": "bf71cd825e78050cd031d9fb0b48259d043f0ed78f1256299e4647fdefcbda08",
+        "late.json": "3984717c79d70ae4a56a86d931578ee733045765c829f1643e999b65296e6872",
+        "late.txt": "f5e661ca6a2822caccdada5956b82cc0166b861f2b9cc7aa595bb529f5aeaf74",
+        "spec.iris": "295995d65e2415318872a0c7f739d75205ef8b2c7bed8f91329a42b09e68ac87"
+      },
+      "measurements": {
+        "prepare": {
+          "phase": "prepare",
+          "samples_ns": [
+            131791,
+            107084,
+            103041,
+            107917,
+            111167
+          ],
+          "peak_rss_bytes": 7487488,
+          "median_ns": 107917
+        },
+        "cold": {
+          "phase": "cold",
+          "samples_ns": [
+            62651708,
+            62271666,
+            62411833,
+            62383000,
+            62666958
+          ],
+          "peak_rss_bytes": 27164672,
+          "median_ns": 62411833
+        },
+        "read": {
+          "phase": "read",
+          "samples_ns": [
+            62061042,
+            61896666,
+            62576208,
+            63095541,
+            62072250
+          ],
+          "peak_rss_bytes": 29999104,
+          "median_ns": 62072250,
+          "bytes_per_second": 67572208.19287202
+        },
+        "traverse": {
+          "phase": "traverse",
+          "samples_ns": [
+            73167,
+            73125,
+            73334,
+            73084,
+            72834
+          ],
+          "peak_rss_bytes": 20922368,
+          "median_ns": 73125
+        },
+        "render": {
+          "phase": "render",
+          "samples_ns": [
+            31732750,
+            31728834,
+            31727000,
+            31790125,
+            31740958
+          ],
+          "peak_rss_bytes": 46415872,
+          "median_ns": 31732750
+        },
+        "failure_early": {
+          "phase": "failure",
+          "samples_ns": [
+            184292,
+            194209,
+            194458,
+            182166,
+            184625
+          ],
+          "peak_rss_bytes": 7110656,
+          "median_ns": 184625
+        },
+        "failure_late": {
+          "phase": "failure",
+          "samples_ns": [
+            62663667,
+            62385333,
+            62830541,
+            62127667,
+            62142625
+          ],
+          "peak_rss_bytes": 30375936,
+          "median_ns": 62385333
+        }
+      }
+    },
+    {
+      "workload": "jobs",
+      "size": 4096,
+      "input_bytes": 164755,
+      "counts": {
+        "jobs": 4096,
+        "steps": 30720
+      },
+      "validation": {
+        "checksum": 1730496,
+        "json_bytes": 181877,
+        "leaf_and_offset_bytes": 589896,
+        "validated": true
+      },
+      "files": {
+        "early.json": "758002e973fbea060eb4acfc7b30ca40b8023f5cc5638bc65df1a3d486104ca9",
+        "early.txt": "6c0ebdaff28b8404fc1f8b4c921ad906ea8218e00df5ddf753f234037ed03b07",
+        "expected.json": "85348103c9b124048c236f6e9125a6ffd72306077d9e8f2b6512baeb28359e70",
+        "input.txt": "b696eed931a630c7be8baca89d9e78c59c7afe9f11ce8981c8b7b22b3b8a2438",
+        "late.json": "0528564001205dba85d359799718ca608e25ced7eb225af88646d5586b5e3ff5",
+        "late.txt": "4e609b1f0c8ec441cca650dea08ad3b9988d66d9790879d2b355588bf9a8f5af",
+        "spec.iris": "9e5c61e6e91b79e5ee2c6ff36d108b4982253f9d93247db6cc4f06028efa4f41"
+      },
+      "measurements": {
+        "prepare": {
+          "phase": "prepare",
+          "samples_ns": [
+            128791,
+            101458,
+            110791,
+            110458,
+            89292
+          ],
+          "peak_rss_bytes": 3489792,
+          "median_ns": 110458
+        },
+        "cold": {
+          "phase": "cold",
+          "samples_ns": [
+            57476416,
+            57448000,
+            57552083,
+            58052500,
+            59084167
+          ],
+          "peak_rss_bytes": 9568256,
+          "median_ns": 57552083
+        },
+        "read": {
+          "phase": "read",
+          "samples_ns": [
+            60500750,
+            60107041,
+            60290500,
+            60220333,
+            60351542
+          ],
+          "peak_rss_bytes": 7979008,
+          "median_ns": 60290500,
+          "bytes_per_second": 2732685.912374255
+        },
+        "traverse": {
+          "phase": "traverse",
+          "samples_ns": [
+            8208,
+            8333,
+            8292,
+            8250,
+            8292
+          ],
+          "peak_rss_bytes": 7733248,
+          "median_ns": 8292
+        },
+        "render": {
+          "phase": "render",
+          "samples_ns": [
+            2517958,
+            2510875,
+            2516083,
+            2529834,
+            2515042
+          ],
+          "peak_rss_bytes": 7815168,
+          "median_ns": 2516083
+        },
+        "duration": {
+          "phase": "duration",
+          "samples_ns": [
+            3875,
+            3792,
+            3750,
+            3750,
+            3750
+          ],
+          "peak_rss_bytes": 7716864,
+          "median_ns": 3750
+        },
+        "failure_early": {
+          "phase": "failure",
+          "samples_ns": [
+            20208,
+            19250,
+            20292,
+            17625,
+            16167
+          ],
+          "peak_rss_bytes": 3162112,
+          "median_ns": 19250
+        },
+        "failure_late": {
+          "phase": "failure",
+          "samples_ns": [
+            49784084,
+            49795709,
+            49786291,
+            49827333,
+            50050209
+          ],
+          "peak_rss_bytes": 6668288,
+          "median_ns": 49795709
+        }
+      }
+    },
+    {
+      "workload": "catalog",
+      "size": 4096,
+      "input_bytes": 269216,
+      "counts": {
+        "instances": 4096,
+        "payload_integers": 65536
+      },
+      "validation": {
+        "checksum": 2088738,
+        "json_bytes": 49288,
+        "leaf_and_offset_bytes": 36888,
+        "validated": true
+      },
+      "files": {
+        "early.json": "823ee0a72a11d5cc239c7da403f8490d30e42139a22b19afdebcb0c0d553e7c6",
+        "early.txt": "7c58105fd1b2f1132e16f8896b2e6c0356179d0a88e41ec2ce7702adffec7228",
+        "expected.json": "3b0bcbd61d1ce8ef41dc4e749a852551ed9f883b1cca74ce56ea8a5b49981892",
+        "input.txt": "eeae67e70e5dfb820092741bfacdc4dba87da2300fb7f0d70c2661ddaf57b331",
+        "late.json": "f2a5a3fed11a064528a044c86b30dbfeee544b3668b84b3f791643e683ca55b5",
+        "late.txt": "d4d35adfa42d6f24313e9732d858ac4dfce27ac7810215fa8689e85f9d00741a",
+        "spec.iris": "36e59f229788fdf54e71878fedee46afe46c36fb21020c105f66c4b59c7ac46f"
+      },
+      "measurements": {
+        "prepare": {
+          "phase": "prepare",
+          "samples_ns": [
+            88417,
+            74042,
+            65792,
+            67834,
+            64208
+          ],
+          "peak_rss_bytes": 3342336,
+          "median_ns": 67834
+        },
+        "cold": {
+          "phase": "cold",
+          "samples_ns": [
+            18278333,
+            18325958,
+            18253291,
+            18634250,
+            18389125
+          ],
+          "peak_rss_bytes": 4423680,
+          "median_ns": 18325958
+        },
+        "read": {
+          "phase": "read",
+          "samples_ns": [
+            18376292,
+            18446209,
+            18392708,
+            18417500,
+            18427709
+          ],
+          "peak_rss_bytes": 4046848,
+          "median_ns": 18417500,
+          "bytes_per_second": 14617401.927514592
+        },
+        "traverse": {
+          "phase": "traverse",
+          "samples_ns": [
+            30417,
+            30208,
+            30042,
+            30125,
+            30084
+          ],
+          "peak_rss_bytes": 3964928,
+          "median_ns": 30125
+        },
+        "render": {
+          "phase": "render",
+          "samples_ns": [
+            53458,
+            49417,
+            49000,
+            49333,
+            49333
+          ],
+          "peak_rss_bytes": 4079616,
+          "median_ns": 49333
+        },
+        "failure_early": {
+          "phase": "failure",
+          "samples_ns": [
+            16708,
+            15500,
+            15000,
+            14917,
+            14959
+          ],
+          "peak_rss_bytes": 3096576,
+          "median_ns": 15000
+        },
+        "failure_late": {
+          "phase": "failure",
+          "samples_ns": [
+            18786875,
+            18835667,
+            18864417,
+            18705917,
+            18732375
+          ],
+          "peak_rss_bytes": 4046848,
+          "median_ns": 18786875
+        }
+      }
+    },
+    {
+      "workload": "dimacs",
+      "size": 8192,
+      "input_bytes": 8388664,
+      "counts": {
+        "clauses": 396315,
+        "literals": 1188945,
+        "variables": 100000
+      },
+      "validation": {
+        "checksum": 9337091,
+        "json_bytes": 8388806,
+        "leaf_and_offset_bytes": 12682120,
+        "validated": true
+      },
+      "files": {
+        "early.json": "efdf49e802c8b86974323542e1ff85b13428016e60c7afa3ef4dcc415ee6a246",
+        "early.txt": "784e658d0ce5239b0ad0f68f2a1f44d4becef33e5fa9d1c952c8d9f4258d7b49",
+        "expected.json": "5a9ab21b5b9339efbe879b75aea45c5fc5891a309bb7aaf8a257b3bfa4fa94a3",
+        "input.txt": "906ac8b3beb59f92011783d468a0457bc4f49e55d958c8f4dfb3419d2d6af715",
+        "late.json": "591cc4d68e6ab46cafd7d29d014c536d42062e51ddcedd3a9870b28e0a20d3dc",
+        "late.txt": "83af7645f8e6a7a5e90706c1fa813fbca595afd291a7c37b0b1debfd42096f94",
+        "spec.iris": "295995d65e2415318872a0c7f739d75205ef8b2c7bed8f91329a42b09e68ac87"
+      },
+      "measurements": {
+        "prepare": {
+          "phase": "prepare",
+          "samples_ns": [
+            137459,
+            109542,
+            102166,
+            117250,
+            90959
+          ],
+          "peak_rss_bytes": 11730944,
+          "median_ns": 109542
+        },
+        "cold": {
+          "phase": "cold",
+          "samples_ns": [
+            125124750,
+            124955375,
+            125312833,
+            124778583,
+            125040000
+          ],
+          "peak_rss_bytes": 50528256,
+          "median_ns": 125040000
+        },
+        "read": {
+          "phase": "read",
+          "samples_ns": [
+            125817583,
+            125234375,
+            124546042,
+            124507792,
+            124414417
+          ],
+          "peak_rss_bytes": 52166656,
+          "median_ns": 124546042,
+          "bytes_per_second": 67353918.80217278
+        },
+        "traverse": {
+          "phase": "traverse",
+          "samples_ns": [
+            165459,
+            165667,
+            166791,
+            163167,
+            162084
+          ],
+          "peak_rss_bytes": 34668544,
+          "median_ns": 165459
+        },
+        "render": {
+          "phase": "render",
+          "samples_ns": [
+            63438834,
+            63462667,
+            63450000,
+            63683417,
+            63695250
+          ],
+          "peak_rss_bytes": 62783488,
+          "median_ns": 63462667
+        },
+        "failure_early": {
+          "phase": "failure",
+          "samples_ns": [
+            364208,
+            376250,
+            365542,
+            362292,
+            362167
+          ],
+          "peak_rss_bytes": 11304960,
+          "median_ns": 364208
+        },
+        "failure_late": {
+          "phase": "failure",
+          "samples_ns": [
+            124942250,
+            124576500,
+            124537000,
+            124655375,
+            125880250
+          ],
+          "peak_rss_bytes": 50036736,
+          "median_ns": 124655375
+        }
+      }
+    },
+    {
+      "workload": "jobs",
+      "size": 8192,
+      "input_bytes": 329502,
+      "counts": {
+        "jobs": 8192,
+        "steps": 61440
+      },
+      "validation": {
+        "checksum": 3460932,
+        "json_bytes": 363520,
+        "leaf_and_offset_bytes": 1179720,
+        "validated": true
+      },
+      "files": {
+        "early.json": "758002e973fbea060eb4acfc7b30ca40b8023f5cc5638bc65df1a3d486104ca9",
+        "early.txt": "b04a128df2520ce5d5f5c516d2c2411ba47f97d127581d0d70bd00a7da2e185c",
+        "expected.json": "fc80562fe790c76eee58e829eed4cc6a00d5bc40daa431e3e69d3e45fabfab30",
+        "input.txt": "14ba03455d82d875e2ca2bce9adc261e01c0654315d4613cea8f6838d3d42e7b",
+        "late.json": "ee0fc5f6c42a1ce8657e6f031c250e7926348ca4c949c782a4c532cb9862022a",
+        "late.txt": "996812b1fbaba4384ae56b3dfff035ffe6956d4538c98e304e39cff7956ed0f4",
+        "spec.iris": "9e5c61e6e91b79e5ee2c6ff36d108b4982253f9d93247db6cc4f06028efa4f41"
+      },
+      "measurements": {
+        "prepare": {
+          "phase": "prepare",
+          "samples_ns": [
+            123375,
+            105125,
+            111125,
+            113667,
+            93542
+          ],
+          "peak_rss_bytes": 3620864,
+          "median_ns": 111125
+        },
+        "cold": {
+          "phase": "cold",
+          "samples_ns": [
+            115294417,
+            114833417,
+            115559834,
+            116389833,
+            118768292
+          ],
+          "peak_rss_bytes": 14876672,
+          "median_ns": 115559834
+        },
+        "read": {
+          "phase": "read",
+          "samples_ns": [
+            118197791,
+            118336500,
+            118402500,
+            118773917,
+            118256291
+          ],
+          "peak_rss_bytes": 12550144,
+          "median_ns": 118336500,
+          "bytes_per_second": 2784449.430226515
+        },
+        "traverse": {
+          "phase": "traverse",
+          "samples_ns": [
+            16125,
+            16042,
+            15958,
+            15958,
+            15958
+          ],
+          "peak_rss_bytes": 12320768,
+          "median_ns": 15958
+        },
+        "render": {
+          "phase": "render",
+          "samples_ns": [
+            5126750,
+            5095791,
+            5121625,
+            5268250,
+            5163875
+          ],
+          "peak_rss_bytes": 12419072,
+          "median_ns": 5126750
+        },
+        "duration": {
+          "phase": "duration",
+          "samples_ns": [
+            7542,
+            7459,
+            7417,
+            7500,
+            7500
+          ],
+          "peak_rss_bytes": 12353536,
+          "median_ns": 7500
+        },
+        "failure_early": {
+          "phase": "failure",
+          "samples_ns": [
+            28917,
+            28292,
+            25042,
+            24084,
+            22584
+          ],
+          "peak_rss_bytes": 3325952,
+          "median_ns": 25042
+        },
+        "failure_late": {
+          "phase": "failure",
+          "samples_ns": [
+            100603542,
+            100985708,
+            100722292,
+            101152416,
+            100737708
+          ],
+          "peak_rss_bytes": 9846784,
+          "median_ns": 100737708
+        }
+      }
+    },
+    {
+      "workload": "catalog",
+      "size": 8192,
+      "input_bytes": 538431,
+      "counts": {
+        "instances": 8192,
+        "payload_integers": 131072
+      },
+      "validation": {
+        "checksum": 4194352,
+        "json_bytes": 98440,
+        "leaf_and_offset_bytes": 73752,
+        "validated": true
+      },
+      "files": {
+        "early.json": "823ee0a72a11d5cc239c7da403f8490d30e42139a22b19afdebcb0c0d553e7c6",
+        "early.txt": "9311a35b5adf80a5dbeabfbbbbe0665f0bd70212f3fb1d16e2c122d29eff3a92",
+        "expected.json": "0e02e034f5a1a56d15b8c632d711419f6d53d59c781e3607c55f887077ae6dfe",
+        "input.txt": "555d6bc7a9b28ba1ae9feeceda3bb0bfdbc6104df937c1387db0fdf6709b00f6",
+        "late.json": "3057f2858510326b3734011ce520e8dcedefc19ed09d3215845f63b7ac5e49fc",
+        "late.txt": "89f47e52e4a063124b013692cec974d981dc4e5902aa7a0c99ddf2714dac0de4",
+        "spec.iris": "36e59f229788fdf54e71878fedee46afe46c36fb21020c105f66c4b59c7ac46f"
+      },
+      "measurements": {
+        "prepare": {
+          "phase": "prepare",
+          "samples_ns": [
+            85625,
+            76959,
+            70541,
+            75167,
+            69709
+          ],
+          "peak_rss_bytes": 3637248,
+          "median_ns": 75167
+        },
+        "cold": {
+          "phase": "cold",
+          "samples_ns": [
+            36474333,
+            36194500,
+            36421292,
+            36554416,
+            36640833
+          ],
+          "peak_rss_bytes": 4800512,
+          "median_ns": 36474333
+        },
+        "read": {
+          "phase": "read",
+          "samples_ns": [
+            37569125,
+            37728583,
+            37533875,
+            37540000,
+            37566666
+          ],
+          "peak_rss_bytes": 4587520,
+          "median_ns": 37566666,
+          "bytes_per_second": 14332679.9349189
+        },
+        "traverse": {
+          "phase": "traverse",
+          "samples_ns": [
+            60792,
+            60250,
+            60208,
+            60208,
+            60166
+          ],
+          "peak_rss_bytes": 4521984,
+          "median_ns": 60208
+        },
+        "render": {
+          "phase": "render",
+          "samples_ns": [
+            102084,
+            96709,
+            97041,
+            96375,
+            98750
+          ],
+          "peak_rss_bytes": 4554752,
+          "median_ns": 97041
+        },
+        "failure_early": {
+          "phase": "failure",
+          "samples_ns": [
+            27875,
+            26916,
+            26500,
+            26375,
+            31583
+          ],
+          "peak_rss_bytes": 3391488,
+          "median_ns": 26916
+        },
+        "failure_late": {
+          "phase": "failure",
+          "samples_ns": [
+            37106541,
+            37133500,
+            37391042,
+            37523250,
+            37279625
+          ],
+          "peak_rss_bytes": 4571136,
+          "median_ns": 37279625
+        }
+      }
+    }
+  ]
+}

@@ -29,3 +29,8 @@ criterion = { version = "0.8", default-features = false }
 name = "formats"
 path = "../benches/formats.rs"
 harness = false
+
+[[bench]]
+name = "baseline"
+path = "../benches/baseline.rs"
+harness = false
