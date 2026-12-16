@@ -1,11 +1,13 @@
 # Public API of the Iris packages
 
-This report lists what each published Iris package exposes to its users
-and proposes which part of it Iris 1.0 should keep stable. It decides
-nothing. Design-022, "Decide the stability promises for 1.0", decides,
-records the decision in an ADR and creates the follow-up tasks; every tier
-below is a proposal for that task, and every change marked as needed
-before 1.0 is a candidate follow-up.
+[ADR 0025](adr/0025-public-contracts.md) sets the stability policy at
+publication. The documented reading, data and error APIs, CLI commands,
+machine output and public generated interfaces are stable then. This
+includes Java's annotation processor contract. Decide builder stability
+after real 1.0 trials in each language; no builder tier is assigned yet.
+Interfaces can change freely before publication. The inventory below
+describes the 0.1 packages. Section 6 separates the work needed for
+1.0 from earlier proposals.
 
 Iris 1.0 owes no compatibility to Iris 0.1 or to the 0.x packages
 ([ADR 0018](adr/0018-no-compatibility-requirement-for-1-0.md)), so the
@@ -26,9 +28,8 @@ supported versions. All five APIs report `"0.1"`. Rust retains its typed parse
 signatures and exhaustive version enum. Replacing `V0_1` at 1.0 is a deliberate
 major API break.
 The CLI protocol constant `PARSE_SUCCESS` becomes `parse_success()` with the
-same output bytes. These changes add no 1.0 runtime support. The remaining
-language and stability decisions in the proposed ADRs and this report remain
-with the maintainer.
+same output bytes. These changes add no 1.0 runtime support. The
+[language decisions](1.0-triage.md) apply to the 1.0 target.
 
 ## 1. Status, scope and terms
 
@@ -154,7 +155,9 @@ table of path prefixes: `rust/iris-build`, `rust/iris-gen`,
 
 ## 3. Inventory and proposal per package
 
-Each table groups items by module or type group. "Used by" names the code
+The original proposals predate ADR 0025. Use that ADR for the accepted
+guarantees and section 6 for implementation follow-ups. Each table groups
+items by module or type group. "Used by" names the code
 in this repository that depends on the group; an item used only by sibling
 crates or bindings is a candidate for the internal tier.
 
@@ -428,7 +431,7 @@ parameter, which is stable in Kotlin 2.4
 | Item | Where | Used by | Proposed tier | Marker or mechanism | Reason | Change needed before 1.0 (candidate) |
 |---|---|---|---|---|---|---|
 | Data extensions: `Value.get`, `toIntArray`, `toLongArray`, `toDoubleArray`, `asSequence`, `leaves`, `Data.asSequence`, `Map.toParams` | `Extensions.kt:16`–`80` | hosts | Stable | — | Thin and follows the Java data API | none found |
-| `dev.gecode.iris.kotlin.build` | 6 files | hosts | Same tier as the Java builder, see [section 5](#5-builders-and-generated-code) | `@RequiresOptIn` if unstable | It sits on the Java builder | — |
+| `dev.gecode.iris.kotlin.build` | 6 files | hosts | Decide after Kotlin trials, see [section 5](#5-builders-and-generated-code) | `@RequiresOptIn` if unstable | It sits on the Java builder | — |
 
 ### 3.7 The annotation processor
 
@@ -444,7 +447,7 @@ entry named as `iris gen --lang java` names it, and a `RecordReader`) and
 
 | Item | Where | Used by | Proposed tier | Marker or mechanism | Reason | Change needed before 1.0 (candidate) |
 |---|---|---|---|---|---|---|
-| `@IrisSpec` and the option `iris.root` | `IrisSpec.java:46` | hosts | Stable if views are stable | — | The annotation alone is small | none |
+| `@IrisSpec` and the option `iris.root` | `IrisSpec.java:46` | hosts | Stable at publication | — | The annotation alone is small | none |
 | Names and types of the generated handles and record components | `Generator.java` | hosts | Same tier as views ([section 3.8](#38-non-library-surfaces)) | — | User code names them | none found |
 | Layout and helpers of the generated classes | `Generator.java`, `Layout.java` | — | Internal | documentation | Users should not depend on them | State it |
 | Use of the library's internal packages | `build.gradle.kts` | the processor | Internal | — | Ties the processor's version to the library's | Publish both with one version, as now |
@@ -459,7 +462,7 @@ entry named as `iris gen --lang java` names it, and a `RecordReader`) and
 | `spec/schema/case.schema.json` and the case format | `spec/schema`, [conformance/README.md](../conformance/README.md) | implementers | Stable per suite version | the suite version of [ADR 0020](adr/0020-conformance-cases-and-error-codes-across-versions.md) (Accepted) | Implementers depend on it | Build the suite manifest, version and archive |
 | Driver protocol: four commands, `--params`, `--version`, exit statuses 0 to 3 | [conformance/README.md](../conformance/README.md#four-driver-commands), [PLAN.md §7.2](../PLAN.md#72-runner-and-driver-protocol) | implementers, the Gecode adapter | Stable | — | Every driver implements it | `--version` must accept 1.0 (design-020) |
 | Views: handle names, value types, depths and presence that `iris gen --lang L` prints, `iris!` returns and the processor writes | `rust/iris-gen/src/lib.rs:166` | hosts | Stable for names and types; layout not | — | User code names the handles | Name the presence rules in the Specification or the API docs, since they change handle types (`a283ea6`) |
-| Builder programs that `iris gen builder` prints | `rust/iris-gen/src/lib.rs:111` | the round-trip tests | Internal or unstable | documentation | A test generator | — |
+| Builder programs that `iris gen builder` prints | `rust/iris-gen/src/lib.rs:111` | the round-trip tests | Decide after each language’s 1.0 builder trial | documentation | Depends on the builder contract; source formatting is an implementation choice | — |
 | Formatter output | `rust/iris-syntax/src/lib.rs:19` | `iris fmt`, editors | Changes only in minor releases, as now | changelog | [rust/README.md](../rust/README.md#api-stability) already says so | none |
 | Language server: `iris lsp`, its capabilities and the `# iris: sample` directive comment | `rust/iris-lsp/src/server.rs:119`, `rust/iris-lsp/README.md` | editors, the JetBrains plugin | Stable for the command and the directive; capabilities additive | — | Editors and reader specs depend on them | none found |
 
@@ -636,15 +639,15 @@ under every choice, and the Specification and conformance cases.
 |---|---|---|---|---|---|
 | A new built-in function, such as a comparison for big integers | 20–80 lines in 2–5 files (an expression helper, its signature and a test; `distinct` touches 1–5 files per builder) | 30–120 lines; `distinct` appears in 14 generator files | 150–600 | same work; a language may follow later | lowering only, or Rust alone: 30–200 |
 | A statement change, such as ADR 0013's raw lines or ADR 0015's line-local reads | 100–400 lines: a statement method, printer, checks, type tests | 50–150 per backend and lowering | 1,000–3,000 in 40–70 files | same work; may lag; no major version | 15–25 % of stable |
-| Variants as [ADR 0012](adr/0012-variant-types.md) proposes: constructors with four kinds of recognizer, bodies, defaults, new placement and name rules; no change to the data model | 400–1,200 lines, comparable to `sections` and `if` together | 150–400 per backend; presence rules in sema and Java's `OutputEntries`, 300–700 each (`a283ea6`) | 4,000–10,000 | same work; may lag | Rust builder and lowering: 1,000–2,500 |
-| Big integers as ADR 0014 proposes: the reading types `bigint`, `symbols` and option `radix`; no new value type | 60–250 lines | 30–100 per backend | 800–2,500 | same work; may lag | 150–600 |
+| Earlier variant sketch, before [ADR 0012](adr/0012-variant-types.md) adopted tagged records | 400–1,200 lines, comparable to `sections` and `if` together | 150–400 per backend; presence rules in sema and Java's `OutputEntries`, 300–700 each (`a283ea6`) | 4,000–10,000 | same work; may lag | Rust builder and lowering: 1,000–2,500 |
+| Earlier big-integer sketch with digit arrays and radix options, superseded by [ADR 0014](adr/0014-integers-beyond-64-bits.md) | 60–250 lines | 30–100 per backend | 800–2,500 | same work; may lag | 150–600 |
 | Big integers as a separate value type ([idea entry](1.0-ideas.md#support-big-integers-as-a-separate-type)) | builder as above, plus a handle value kind: 160–550 | view printers in six languages, `iris!`, processor records; plus the data APIs, canonical JSON, the schema and dzn in five implementations, 300–1,000 each | 5,000–12,000 | the builder part may lag; the data API part is stable whatever the builder tier | the builder part shrinks; the data API part stays |
 
-Under each choice:
+These estimates compare uniform policies. Apply the trade-off separately
+to each builder after its trial.
 
-- **Stable.** All six builders carry the construct in the release that adds
-  it, and removing or reshaping a builder construct needs a new major
-  version. The cost above is paid at once.
+- **Stable.** A stable builder carries the construct in the release that
+  adds it. Removing or reshaping a construct requires a major version. The cost above is paid at once.
 - **Unstable.** The work is the same in the end, but a builder may follow
   in a later minor release, and a builder construct can change without a
   major version. Users of the builder accept breakage in minor releases.
@@ -671,7 +674,7 @@ Under each choice:
 
 ### 5.5 Markers per language
 
-How "unstable" could be spelled, for design-022 to choose from. None is in
+How a builder could mark an experimental API after its trial. None is in
 use for this purpose yet; the precedents are named.
 
 | Language | Options | Precedent in the repository |
@@ -682,42 +685,55 @@ use for this purpose yet; the precedents are named.
 | C++ | `iris::experimental`; a macro the includer must define; the separate header | `namespace detail` |
 | Java | an `@Experimental` annotation; a separate artifact; a non-exported package | `dev.gecode.iris.internal` |
 | Kotlin | `@RequiresOptIn` | — |
-| Processor | a documented version of the generated-class shape | — |
 
-## 6. Candidate follow-ups for design-022
+## 6. Implementation follow-ups for 1.0
 
-Each is a proposal. Design-022 accepts, rejects or reshapes it and creates
-the tasks.
+Use [ADR 0025](adr/0025-public-contracts.md) for the guarantees and the
+[data interface](../spec/1.0/data.md#the-interface) for the operations
+that callers need.
 
-1. Write one stability policy for all packages, beside the Rust one in
-   `rust/README.md` and `RELEASING.md`, naming the stable tier of each.
-2. Add `#[non_exhaustive]` to `LanguageVersion` and to both `ErrorCode`
-   enums in Rust, with or before design-018.
-3. Take `TextRange` and `TextSize` out of `Error` and `UnsupportedFeature`,
-   and `serde_json::Error` out of `to_json`, so that the umbrella's stable
-   API names no foreign type.
-4. Hide `Spec::with_call_sites`, `Spec::call_sites`, `CallSites`,
-   `Error::from_spec` and `gecode_iris_core::summary`.
-5. Decide which crates go to 1.0 with the umbrella and which stay 0.x;
-   hide `gecode_iris_gen::{program, view, lower}` and the CLI's driver
-   plumbing in any case.
-6. Give C++ canonical JSON for data and errors.
-7. Fix TypeScript's `Data.toJSON()` (D5).
-8. Move Python's `Field` and handle types out of `gecode_iris.build`.
-9. Settle the Python `str`-as-path rule of `read` and `catalog` against the
-   other languages.
-10. Give Rust, TypeScript and Java flat access to rectangular arrays, and
-    checked narrowing in Rust and TypeScript, with Java's naming the index
-    and the entry (the two Library API entries in `docs/1.0-ideas.md`).
-11. State the thread-safety of a parsed reader spec in every data API, and
-    decide whether Rust's `Spec` should become `Send` and `Sync`.
-12. State the C++ promise in its three parts: source, ABI and `detail`.
-13. Say whether adding a constant to a Java or C++ error-code enum is a
-    breaking change.
-14. Choose the builders' tier and its marker in each language, and the
-    processor's.
-15. Name the view contract: handle names, types, depths and presence are
-    stable; layout is not.
+1. **Document package boundaries.** State the stable reading, data, typed
+   access and error surface in each package's API documentation and release
+   policy. Identify internal tooling and plumbing, including published Rust
+   implementation crates. State C++ source and ABI promises separately and
+   exclude `detail` from the public contract.
+2. **Complete the data and reading contracts.** Implement and document the
+   adopted 1.0 operations and host types: preparation, whole-file validation,
+   read, read-all, catalog, index and key selection, owned results, records,
+   projections, matrices, bulk access, checked narrowing, exact bigint
+   and presence guarantees. State access failure, lifetime and thread-sharing
+   rules in each host API. Recheck the 0.1 gaps in section 4 against the
+   1.0 design.
+3. **Keep structured errors extensible.** Apply ADR 0020's additive code
+   policy to Rust's error-code enums and document it for Java and C++.
+   Cover structured locations, field paths and failures; message wording
+   and excerpts can evolve. Retain the settled language-version decisions.
+4. **Cover CLI and machine contracts.** Document and check command names,
+   options, exit statuses, versioned schemas and the driver protocol against
+   1.0. Provide canonical data and error output in C++ and correct
+   TypeScript's `Data.toJSON()` for the adopted JSON contract. Check machine
+   output separately from human presentation.
+5. **Check generated clients.** For unchanged reader specs and library
+   declarations, cover public names, types, nesting and presence in all
+   `iris gen` views, Rust's `iris!` and Java's processor. Include `@IrisSpec`,
+   `iris.root`, generated handles, record components and accessors. Compile
+   or type-check a hand-written client with explicit names and types.
+   Deriving the client from the generator's output can hide a breaking
+   rename. Layout and helpers remain implementation choices.
+6. **Trial builders before assigning tiers.** Exercise each language's 1.0
+   builder with real formats: construction, typed use, diagnostics and
+   generated examples. Then record each language's stability decision and
+   any opt-in mechanism before publishing that builder. Kotlin needs its
+   own trial even though it wraps Java. Data and generated public interfaces
+   retain their guarantees regardless of the builder's tier.
+
+**Optional implementation suggestions from the inventory.** Replacing Rust's
+foreign error types with Iris types, hiding call-site and generator plumbing,
+moving Python handles out of `gecode_iris.build` and changing Python's path
+convention are possible ways to improve the API. Evaluate them against the
+adopted contracts and real use. ADR 0025 leaves these changes, crate versions,
+markers and API spellings open. Document the public contract of each
+stable data or handle type independently of the builder's eventual tier.
 
 ## 7. Questions this report leaves open
 
@@ -730,4 +746,4 @@ the tasks.
 | How big integers reach each host language | design-014 |
 | Which 1.0 changes builders must absorb, and when | design-017 (the change set), design-025 (the implementation plan) |
 | Whether the C++ API keeps requiring C++23 | [ADR 0009](adr/0009-cpp23-and-java27-baselines.md) and the Gecode 7 work |
-| The stable tier of every item above | design-022 |
+| Public contracts at publication | [ADR 0025](adr/0025-public-contracts.md). Each builder needs its own trial before a stability decision. |

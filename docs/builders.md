@@ -309,16 +309,18 @@ methods, since the open block is a scoped value.
 
 ### 10. Builders follow language versions
 
-A builder targets one language version that its package reads, and prints
-any version declaration that version requires
-([ADR 0019](adr/0019-reading-0-1-after-1-0.md)). A construct appears in a
-builder only for the language versions that have it. Variant types,
-if 1.0 adds them
-([idea entry](1.0-ideas.md#add-variant-types-for-values-with-several-forms)),
-map to each language's sum types: Rust enums, C++ `std::variant`, sealed
-interfaces in Java and Kotlin, Python classes matched with `match`, and
-TypeScript discriminated unions. Value types follow the data model. If 1.0
-adds integers wider than 64 bits, handles gain a matching host type.
+Each builder targets the language its package reads. For Iris 1.0,
+[choices](adr/0012-variant-types.md) have tagged values and
+[big integers](adr/0014-integers-beyond-64-bits.md) have exact host
+representations. A local `let` binds an expression for reuse. Only
+named reads and computed fields contribute result handles.
+
+Try each 1.0 builder on real formats, including construction, typed use,
+diagnostics and generated examples, before choosing its stability tier and
+any opt-in mechanism. No language has a builder tier yet. Interfaces can
+change freely before publication. The published data and generated view guarantees
+apply independently of the builder, as [ADR 0025](adr/0025-public-contracts.md)
+specifies. The following examples describe the 0.1 builders.
 
 ## The running example
 
