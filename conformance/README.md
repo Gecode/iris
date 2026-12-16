@@ -494,10 +494,10 @@ cargo run --locked -p gecode-iris-conformance -- run --driver '<command>' \
   [--counts-json PATH] <cases-dir>...
 ```
 
-The default language is `0.1`. The runner also accepts `--version 1.0`
-for draft suite discovery, parse successes and byte-for-byte dzn results.
-It refuses 1.0 data and error documents pending their schemas. Differential
-generation still targets 0.1.
+The default language is `0.1`. Use `--version 1.0` for the
+[draft cases](#draft-10-cases), including recursive data, structured
+errors and byte-for-byte dzn results. Running those cases requires a
+driver that supports 1.0. Differential generation still targets 0.1.
 
 The timeout is
 positive and defaults to 30 seconds per case. Execution is serial. The driver
