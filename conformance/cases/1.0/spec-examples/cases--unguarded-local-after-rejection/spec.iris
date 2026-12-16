@@ -1,0 +1,7 @@
+instances key id {
+  id: line word
+  xs: line [] int
+  check size(xs) > 0 "empty"
+  let lo = min(xs)
+  tail: line { x: int, check x > 0 "zero" }
+}

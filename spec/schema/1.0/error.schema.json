@@ -1,0 +1,917 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "iris": {
+      "const": "1.0"
+    },
+    "code": {
+      "enum": [
+        "E-SPEC-UTF8",
+        "E-SOURCE-CHARACTER",
+        "E-SOURCE-STRING",
+        "E-SOURCE-NUMBER",
+        "E-SOURCE-SYNTAX",
+        "E-SOURCE-PATTERN",
+        "E-SOURCE-NAME",
+        "E-SOURCE-DUPLICATE",
+        "E-SOURCE-TYPE",
+        "E-SOURCE-CONTEXT",
+        "E-SOURCE-LIBRARY",
+        "E-LIBRARY-SYNTAX",
+        "E-LIBRARY-CONSTANT",
+        "E-CALL-VERSION",
+        "E-CALL-PARAMETER",
+        "E-CALL-SELECTOR",
+        "E-CALL-SELECTION",
+        "E-INPUT-UTF8",
+        "E-INPUT-MISSING",
+        "E-INPUT-TOKEN",
+        "E-INPUT-OVERFLOW",
+        "E-INPUT-BOUNDS",
+        "E-INPUT-SYMBOL",
+        "E-INPUT-LITERAL",
+        "E-INPUT-LINE-EXTRA",
+        "E-INPUT-SENTINEL",
+        "E-TRAILING-INPUT",
+        "E-STRUCTURE-TERMINATOR",
+        "E-STRUCTURE-UNKNOWN",
+        "E-STRUCTURE-MISSING",
+        "E-STRUCTURE-REPEATED",
+        "E-STRUCTURE-ORDER",
+        "E-STRUCTURE-KEY",
+        "E-NO-PROGRESS",
+        "E-EVAL-COUNT",
+        "E-EVAL-INDEX",
+        "E-EVAL-ABSENT",
+        "E-EVAL-DIVISION",
+        "E-EVAL-OVERFLOW",
+        "E-EVAL-NONFINITE",
+        "E-EVAL-EMPTY",
+        "E-EVAL-LAYOUT",
+        "E-CHECK-FAILED",
+        "E-EXPORT-SCHEMA",
+        "E-EXPORT-NAME"
+      ]
+    },
+    "class": {
+      "enum": [
+        "caller",
+        "check",
+        "evaluation",
+        "export",
+        "input",
+        "source",
+        "structure"
+      ]
+    },
+    "message": {
+      "type": "string"
+    },
+    "spec_span": {
+      "$ref": "#/$defs/span"
+    },
+    "input_span": {
+      "$ref": "#/$defs/span"
+    },
+    "path": {
+      "$ref": "#/$defs/path"
+    },
+    "instance": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "context": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/path"
+          },
+          "input_span": {
+            "$ref": "#/$defs/span"
+          }
+        },
+        "required": [
+          "path",
+          "input_span"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "iris",
+    "code",
+    "class",
+    "message",
+    "spec_span",
+    "input_span",
+    "path",
+    "instance",
+    "context"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-SPEC-UTF8"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "source"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-SOURCE-CHARACTER"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "source"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-SOURCE-STRING"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "source"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-SOURCE-NUMBER"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "source"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-SOURCE-SYNTAX"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "source"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-SOURCE-PATTERN"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "source"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-SOURCE-NAME"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "source"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-SOURCE-DUPLICATE"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "source"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-SOURCE-TYPE"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "source"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-SOURCE-CONTEXT"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "source"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-SOURCE-LIBRARY"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "source"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-LIBRARY-SYNTAX"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "source"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-LIBRARY-CONSTANT"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "source"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-CALL-VERSION"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "caller"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-CALL-PARAMETER"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "caller"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-CALL-SELECTOR"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "caller"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-CALL-SELECTION"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "caller"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-INPUT-UTF8"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "input"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-INPUT-MISSING"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "input"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-INPUT-TOKEN"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "input"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-INPUT-OVERFLOW"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "input"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-INPUT-BOUNDS"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "input"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-INPUT-SYMBOL"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "input"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-INPUT-LITERAL"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "input"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-INPUT-LINE-EXTRA"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "input"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-INPUT-SENTINEL"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "input"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-TRAILING-INPUT"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "input"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-STRUCTURE-TERMINATOR"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "structure"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-STRUCTURE-UNKNOWN"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "structure"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-STRUCTURE-MISSING"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "structure"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-STRUCTURE-REPEATED"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "structure"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-STRUCTURE-ORDER"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "structure"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-STRUCTURE-KEY"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "structure"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-NO-PROGRESS"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "structure"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-EVAL-COUNT"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "evaluation"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-EVAL-INDEX"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "evaluation"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-EVAL-ABSENT"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "evaluation"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-EVAL-DIVISION"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "evaluation"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-EVAL-OVERFLOW"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "evaluation"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-EVAL-NONFINITE"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "evaluation"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-EVAL-EMPTY"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "evaluation"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-EVAL-LAYOUT"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "evaluation"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-CHECK-FAILED"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "check"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-EXPORT-SCHEMA"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "export"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E-EXPORT-NAME"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "export"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "span": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "origin": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "start": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807
+            },
+            "end": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807
+            },
+            "line": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            },
+            "column": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          },
+          "required": [
+            "origin",
+            "start",
+            "end",
+            "line",
+            "column"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "path": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?:[A-Za-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+)(?![\\s\\S])"
+              },
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9223372036854775807
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

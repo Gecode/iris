@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["stations",{"array":{"record":[["elevation",{"optional":"int"}],["samples",{"optional":{"record":[["row",{"array":"int"}]]}}]]}}]]},"data":{"stations":[{"elevation":12,"samples":{"row":[1,2]}},{},{"elevation":0,"samples":{"row":[]}}]}}

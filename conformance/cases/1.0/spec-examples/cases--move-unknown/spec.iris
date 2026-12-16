@@ -1,0 +1,4 @@
+moves: [] line choice {
+  "left" => turn { degrees: int }
+  "go" => walk { distance: 0.. }
+}

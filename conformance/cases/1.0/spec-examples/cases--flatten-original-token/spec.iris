@@ -1,0 +1,5 @@
+sections until eof {
+  weights: "n" keyed 1..4 of 1..
+}
+known = flatten(weights)
+check all(w in known: w <= 3) "too heavy"

@@ -1,0 +1,57 @@
+type Count = 0..
+line of "*"
+line "file with basedata : {basedata:word}"
+line "initial value random generator : {seed:int}"
+line of "*"
+line "projects : {_:1..1}"
+line "jobs (incl. supersource/sink ) : {jobs:Count}"
+check jobs >= 3 "project needs a job"
+line "horizon : {horizon:Count}"
+line "RESOURCES"
+line "- renewable : {renewable:Count} R"
+line "- nonrenewable : {nonrenewable:Count} N"
+line "- doubly constrained : {doubly:Count} D"
+let resources = renewable + nonrenewable + doubly
+line of "*"
+line "PROJECT INFORMATION:"
+line "pronr. #jobs rel.date duedate tardcost MPM-Time"
+line "{_:1..1} {actual:Count} {release:Count} {due:Count} {cost:Count} {mpm:Count}"
+check actual == jobs - 2 "wrong job count"
+line of "*"
+line "PRECEDENCE RELATIONS:"
+line "jobnr. #modes #successors successors"
+precedence: [jobs as i] line {
+  id: int
+  check id == i + 1 "wrong job number"
+  _: 1..1
+  successors: [0..<jobs] 2..jobs
+  check distinct(successors) "duplicate successor"
+}
+check size(precedence[jobs - 1].successors) == 0 "sink has successors"
+line of "*"
+type ResourceLabels = {
+  _: [renewable as i] { expect "R", k: int, check k == i + 1 "wrong R" }
+  _: [nonrenewable as i] { expect "N", k: int, check k == i + 1 "wrong N" }
+  _: [doubly as i] { expect "D", k: int, check k == i + 1 "wrong D" }
+}
+line "REQUESTS/DURATIONS:"
+line {
+  expect "jobnr."
+  expect "mode"
+  expect "duration"
+  _: ResourceLabels
+}
+line of "-"
+requests: [jobs as i] line {
+  id: int
+  check id == i + 1 "wrong job number"
+  _: 1..1
+  duration: Count
+  demand: [resources] Count
+}
+check requests[0].duration == 0 && requests[jobs - 1].duration == 0 "nonzero endpoint"
+line of "*"
+line "RESOURCEAVAILABILITIES:"
+_: line ResourceLabels
+capacity: line [resources] Count
+line of "*"

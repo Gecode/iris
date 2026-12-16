@@ -1,0 +1,4 @@
+label: choice {
+  line "instance {id:1..}" => numbered {}
+  line "instance {name:word}" => named {}
+}

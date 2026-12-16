@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["nodes","int"],["n","int"],["edges",{"array":{"record":[["u","int"],["v","int"]]}}],["weights",{"array":"int"}]]},"data":{"nodes":4,"n":8,"edges":[{"u":1,"v":2},{"u":2,"v":1},{"u":1,"v":3},{"u":3,"v":1},{"u":2,"v":3},{"u":3,"v":2},{"u":3,"v":4},{"u":4,"v":3}],"weights":[2,3,1,2]}}

@@ -1,0 +1,2 @@
+colors: line chars "roygbv"
+check size(colors) >= 3 "too short"

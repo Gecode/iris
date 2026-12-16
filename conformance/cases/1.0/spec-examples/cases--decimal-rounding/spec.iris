@@ -1,0 +1,7 @@
+type Tenths = decimal places 1
+xs: [3] Tenths
+total = sum(xs)
+x: float
+nearest = round(x)
+down = floor(x)
+up = ceil(x)

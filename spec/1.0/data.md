@@ -16,7 +16,9 @@ diagnostic and no typed record.
 
 For [job shop](formats.md#job-shop) the following are API sketches.
 The goal is that the loop is ordinary host code. Generated names may
-follow host conventions. Own the data for as long as a borrowed view lives.
+follow host conventions. The caller owns each read result.
+Views borrow from that result. Discarding the reader or reading another
+file cannot invalidate them while the result lives.
 
 ```python
 for job in data.jobs:
@@ -96,7 +98,67 @@ array of ints. Encode finite floats using a shortest round-trip decimal,
 keeping negative zero. Compare decoded values by schema, including the
 binary64 sign of zero, ordered schema pairs and dimensions. Insignificant
 JSON whitespace, escapes and object order do not affect comparison.
-This proposal needs its own schema before becoming the driver contract.
+Canonical documents have exactly the members defined below. JSON object
+member order is insignificant; array order is significant. Reject duplicate
+object members, unknown members and a language version other than `"1.0"`.
+JSON Schema checks the document structure. The conformance loader also checks
+each value against its schema, including lengths and optional positions.
+
+### Recursive canonical schema
+
+A schema is exactly one of these forms. S and T stand for schemas, n for a
+field name and t for a tag. Names use the source identifier rules, excluding
+`_`. Names and tags in each pair list are unique.
+
+| Schema | Canonical value |
+|---|---|
+| `"int"` | A JSON integer token in −9223372036854775808 through 9223372036854775807 |
+| `"bigint"` | A string matching `0` or `-?[1-9][0-9]*` |
+| `"float"` | A finite JSON number interpreted as binary64, preserving negative zero |
+| `"bool"` | A JSON boolean |
+| `"string"` | A JSON string of Unicode scalar values |
+| `{"type":"int","places":p}` | An int; p is an integer from 0 through 18 |
+| `{"optional":S}` | A value of S or absence, encoded as described below |
+| `{"array":S}` | An array of values of S |
+| `{"matrix":S}` | `{"shape":[r,c],"rows":[...]}`; S is int, bigint, float or a scaled int |
+| `{"record":[[n,S],...]}` | An object with exactly its present declared fields |
+| `{"variant":[[t,{"record":[...]}],...]}` | An object with `"$tag":t` and exactly the present fields of that arm |
+
+A record pair list may be empty. A variant has at least one arm. An optional
+wrapper cannot directly contain another optional wrapper. In a record, omit
+an absent optional field; never write it as null. In an array, write null for
+an absent optional element. Null has no other use as a data value. A variant
+uses only its selected arm's fields, even if a different arm declares more.
+A field present in several arms can have different schemas; operations on
+that field must first establish a compatible arm as specified in
+[Values](values.md#types-and-shapes).
+
+Matrix r and c are nonnegative signed 64-bit integers. `rows` contains
+exactly r arrays, each with exactly c values. Retain c when r is zero.
+No shape is attached to an ordinary array. Compare float values after
+binary64 conversion, including the sign of zero; compare integers and bigint
+digits exactly. Compare schemas recursively, preserving field and arm order,
+decimal places and optional wrappers. Object member order does not change
+data equality. A serializer emits shortest round-trip floats; a comparator
+accepts equivalent decimal spellings that decode to the same binary64 value.
+
+### Operation documents
+
+Read results use `{"iris":"1.0","schema":S,"data":v}`,
+where S is the successful result's record schema and v matches S. Read-all
+uses the same envelope with `{"array":S}` and an array of complete instance
+records. The element schema exists even when there are no instances.
+A parse success is exactly `{"iris":"1.0","parsed":true}`.
+
+Catalog uses `{"iris":"1.0","catalog":[...]}`. Each entry has a required
+`index`, a nonnegative signed 64-bit integer, a required `rejection` that
+is null or an [error document](errors.md#structured-errors), and an optional
+`key`. The key is `{"type":"int","value":i}` or
+`{"type":"string","value":s}`. Omit it when the key is absent. Indices
+are consecutive from zero. A rejection's `instance` equals its entry index.
+Catalog entries contain no instance data or shared prefix fields. An empty
+catalog is an empty array. A fatal error returns an error document instead
+of any operation success. dzn success is text, with no JSON envelope.
 
 ## dzn
 
@@ -110,6 +172,14 @@ than the read language.
   records of scalars and arrays of either in native MiniZinc form.
   For example, `nodes = [(x: 3, y: 4)];` preserves `nodes[1].x`.
   Use `<>` for an absent optional scalar, including in an array.
+- Encode bigint as a canonical decimal string, including small values.
+  Use `opt string` where a bigint can be absent.
+- Export a simple choice as a record. Give it a string `tag` containing
+  the selected arm name. Collect scalar fields in first declaration order
+  across arms. A field missing or optional in any arm is optional. Fill
+  missing positions with `<>`. Reject a field named `tag`, incompatible
+  field types or nonscalar payloads. Validate all arms even for an empty
+  array. This rule applies wherever a scalar record is supported.
 - Export a matrix as `array2d(1..r, 1..c, [...])` in row order.
 - When a repeated record contains another repetition, split that
   collection into columns. Join path components with underscores.
@@ -124,7 +194,7 @@ than the read language.
   with a decimal point and at least one fractional digit, string as a
   quoted MiniZinc string with backslash, quote and control escapes.
   Index mappings and exact decimals are already ints.
-- For unsupported shapes such as variants, bigint, optional collections
+- For unsupported shapes such as optional collections
   or nested matrices, fail export with the first unsupported schema
   path, even if this particular value would fit. A host may project
   supported fields before export.
@@ -167,6 +237,26 @@ output [show(name) ++ "\n"] ++ [
   | j in 1 .. n_jobs
 ];
 ```
+
+### Choices and exact weights
+
+For a standalone array of hard and soft costs the model can declare
+
+```minizinc
+array[int] of record(string: tag, opt string: weight): costs;
+```
+
+The following data distinguishes a hard clause from a soft clause of
+weight zero and preserves even integers outside the target parser's range.
+
+```minizinc
+costs = [(tag: "hard", weight: <>), (tag: "soft", weight: "0"),
+         (tag: "soft", weight: "18446744073709551615")];
+```
+
+This illustrates the encoding for a choice with a `bigint` field. The
+[WCNF reader](formats.md#wcnf) additionally restricts individual weights
+and has a top-level choice containing arrays.
 
 ### Other shapes
 

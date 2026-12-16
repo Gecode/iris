@@ -1,0 +1,4 @@
+comment "c"
+stop "%"
+line "p cnf {vars:0..} {n:0..}"
+clauses: [n] [until 0] -vars..vars

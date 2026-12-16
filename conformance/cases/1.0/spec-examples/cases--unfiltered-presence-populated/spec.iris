@@ -1,0 +1,5 @@
+stations: [2] {
+  sections until "END" { optional elevation: "E" int }
+}
+check all(s in stations: present(s.elevation)) "missing"
+known = flatten(stations.elevation)

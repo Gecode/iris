@@ -1,0 +1,3 @@
+groups: [] {
+  rows: [until blank] line raw
+}

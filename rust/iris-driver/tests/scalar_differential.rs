@@ -126,6 +126,9 @@ fn write_probe(directory: &Path, probe: &Probe) -> Case {
         spec,
         input: Some(input),
         params: Some(probe.params.clone()),
+        selector: None,
+        libraries: Vec::new(),
+        requested_version: None,
         expected: Outcome::Parse,
         known_failures: vec![],
     }

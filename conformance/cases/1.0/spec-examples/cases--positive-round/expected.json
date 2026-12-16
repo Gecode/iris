@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["xs",{"array":{"type":"int","places":1}}],["total","int"],["x","float"],["nearest","int"],["down","int"],["up","int"]]},"data":{"xs":[366,366,360],"total":1092,"x":2.5,"nearest":3,"down":2,"up":3}}

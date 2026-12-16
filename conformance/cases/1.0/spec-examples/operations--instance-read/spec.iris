@@ -1,0 +1,6 @@
+count: line 0..
+instances count key name {
+  name: line word
+  value: line int
+  check value >= 0 at value "negative score"
+}

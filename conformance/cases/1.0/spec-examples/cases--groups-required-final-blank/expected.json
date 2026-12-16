@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["groups",{"array":{"record":[["rows",{"array":"string"}]]}}]]},"data":{"groups":[{"rows":["A"]},{"rows":["B"]}]}}

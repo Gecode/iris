@@ -508,6 +508,9 @@ fn write_request(
         spec,
         input: (!parse).then_some(input),
         params: case.params.clone().filter(|_| !parse),
+        selector: None,
+        libraries: Vec::new(),
+        requested_version: None,
         expected: Outcome::Parse,
         known_failures: Vec::new(),
     })

@@ -1,0 +1,443 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Iris 1.0 draft conformance case metadata",
+  "description": "The case.toml of a conformance case, decoded from TOML to the JSON data model. An omitted case.toml means the empty object. $defs/params checks params.json and $defs/parseSuccess the expected.json of a parse case; data.schema.json and error.schema.json check the other expectations. conformance/README.md defines the files of a case and the rules between them.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "operation": {
+      "enum": [
+        "parse",
+        "read",
+        "catalog",
+        "dzn",
+        "read_all"
+      ]
+    },
+    "output": {
+      "enum": [
+        "json",
+        "dzn"
+      ]
+    },
+    "title": {
+      "$ref": "#/$defs/text"
+    },
+    "section": {
+      "description": "A repository-relative link to the Specification, with an anchor when available.",
+      "type": "string",
+      "pattern": "^spec/[0-9]+\\.[0-9]+/[^#\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+\\.md(#[a-z0-9-]+)?$"
+    },
+    "source": {
+      "$ref": "#/$defs/text"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "known_failure": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/knownFailure"
+      }
+    },
+    "selector": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "index": {
+              "type": "integer",
+              "minimum": -9223372036854775808,
+              "maximum": 9223372036854775807
+            }
+          },
+          "required": [
+            "index"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "key_int": {
+              "type": "integer",
+              "minimum": -9223372036854775808,
+              "maximum": 9223372036854775807
+            }
+          },
+          "required": [
+            "key_int"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "key_string": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "key_string"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "libraries": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_/-]+[.]iris-library(?![\\s\\S])"
+      }
+    },
+    "requested_version": {
+      "type": "string"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "operation"
+        ],
+        "properties": {
+          "operation": {
+            "enum": [
+              "parse",
+              "read"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "output": {
+            "const": "json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "not": {
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      "then": {
+        "properties": {
+          "output": {
+            "const": "json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "operation"
+        ],
+        "properties": {
+          "operation": {
+            "const": "dzn"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "output": {
+            "const": "dzn"
+          }
+        }
+      }
+    },
+    {
+      "description": "An alternate outcome is an error or the success of the operation and output: parse-success for parse, dzn for dzn output, and data otherwise.",
+      "if": {
+        "required": [
+          "operation"
+        ],
+        "properties": {
+          "operation": {
+            "const": "parse"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "known_failure": {
+            "items": {
+              "properties": {
+                "outcome": {
+                  "enum": [
+                    "parse",
+                    "error",
+                    "unrepresentable"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "anyOf": [
+          {
+            "required": [
+              "operation"
+            ],
+            "properties": {
+              "operation": {
+                "const": "dzn"
+              }
+            }
+          },
+          {
+            "required": [
+              "output"
+            ],
+            "properties": {
+              "output": {
+                "const": "dzn"
+              }
+            }
+          }
+        ]
+      },
+      "then": {
+        "properties": {
+          "known_failure": {
+            "items": {
+              "properties": {
+                "outcome": {
+                  "enum": [
+                    "dzn",
+                    "error",
+                    "unrepresentable"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "anyOf": [
+          {
+            "required": [
+              "operation"
+            ],
+            "properties": {
+              "operation": {
+                "enum": [
+                  "parse",
+                  "dzn"
+                ]
+              }
+            }
+          },
+          {
+            "required": [
+              "output"
+            ],
+            "properties": {
+              "output": {
+                "const": "dzn"
+              }
+            }
+          }
+        ]
+      },
+      "else": {
+        "properties": {
+          "known_failure": {
+            "items": {
+              "properties": {
+                "outcome": {
+                  "enum": [
+                    "data",
+                    "error",
+                    "unrepresentable"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "read_all"
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "output": {
+            "const": "json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "selector"
+        ]
+      },
+      "then": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "read",
+              "dzn"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "text": {
+      "description": "A string with a character that is not Unicode White_Space. The class lists White_Space explicitly, so it means the same in ECMA-262, whose \\s also matches U+FEFF and not U+0085, and in other regular expression dialects.",
+      "type": "string",
+      "pattern": "[^\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
+    },
+    "knownFailure": {
+      "type": "object",
+      "required": [
+        "driver",
+        "outcome",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "driver": {
+          "$ref": "#/$defs/text"
+        },
+        "outcome": {
+          "enum": [
+            "data",
+            "parse",
+            "dzn",
+            "error",
+            "unrepresentable"
+          ]
+        },
+        "expected_file": {
+          "description": "A case-relative path with no absolute prefix, no drive letter and no .. segment.",
+          "type": "string",
+          "pattern": "^[^/\\\\]",
+          "not": {
+            "anyOf": [
+              {
+                "pattern": "(^|[/\\\\])\\.\\.([/\\\\]|$)"
+              },
+              {
+                "pattern": "^[A-Za-z]:"
+              }
+            ]
+          }
+        },
+        "reason": {
+          "$ref": "#/$defs/text"
+        },
+        "difference": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "driver": {
+                "pattern": "^gecode-"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "difference"
+            ],
+            "properties": {
+              "difference": {
+                "type": "string",
+                "pattern": "^spec/0\\.1/appendix-c-differences\\.md#c[0-9]+-[a-z0-9-]+$"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "outcome": {
+                "const": "unrepresentable"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "expected_file"
+              ]
+            },
+            "properties": {
+              "driver": {
+                "pattern": "^gecode-"
+              },
+              "difference": {
+                "const": "spec/0.1/appendix-c-differences.md#c1-unicode-strings"
+              }
+            }
+          },
+          "else": {
+            "required": [
+              "expected_file"
+            ]
+          }
+        }
+      ]
+    },
+    "params": {
+      "title": "Iris conformance case parameters",
+      "description": "params.json: parameter names mapped to their values, both strings, in the order the driver sets them.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "parseSuccess": {
+      "title": "Iris 1.0 parse success",
+      "description": "The protocol object of a successful parse, in the expected.json of a parse case.",
+      "type": "object",
+      "required": [
+        "iris",
+        "parsed"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "iris": {
+          "const": "1.0"
+        },
+        "parsed": {
+          "const": true
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,3 @@
+terms: [0..] bigint
+total = sum(terms)
+answer = -total + 1n - 2n

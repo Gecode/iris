@@ -1,0 +1,2 @@
+xs: [0] word
+x = sum(xs)

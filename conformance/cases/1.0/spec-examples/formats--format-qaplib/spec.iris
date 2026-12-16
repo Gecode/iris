@@ -1,0 +1,3 @@
+n: 1..
+a: matrix[n, n] int wrapped
+b: matrix[n, n] int wrapped

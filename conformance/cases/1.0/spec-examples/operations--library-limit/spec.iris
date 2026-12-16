@@ -1,0 +1,3 @@
+param limit: 1.. = Gecode.max_int
+n: 1..limit
+values: [n] int

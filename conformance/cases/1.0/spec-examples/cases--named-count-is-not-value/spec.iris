@@ -1,0 +1,2 @@
+type Count = 0..
+xs: [Count] int

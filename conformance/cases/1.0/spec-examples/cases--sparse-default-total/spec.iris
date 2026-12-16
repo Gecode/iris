@@ -1,0 +1,2 @@
+sections until eof { weights: "n" keyed 1..4 of 1.. default 1 }
+total = sum(weights)

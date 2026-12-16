@@ -1,0 +1,3 @@
+type Order = layouts { "L" => lower by rows }
+order: Order
+cost: matrix[3, 3] 1.. subtract 1 layout order

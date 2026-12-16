@@ -1,0 +1,4 @@
+items: [0] choice {
+  "n" => number { x: int }
+  "s" => text { name: word }
+}

@@ -12,6 +12,8 @@ pub enum Operation {
     Parse,
     #[default]
     Read,
+    #[serde(rename = "read_all")]
+    ReadAll,
     Catalog,
     Dzn,
 }
@@ -21,6 +23,7 @@ impl Operation {
         match self {
             Self::Parse => "parse",
             Self::Read => "read",
+            Self::ReadAll => "read_all",
             Self::Catalog => "catalog",
             Self::Dzn => "dzn",
         }
@@ -40,6 +43,10 @@ pub struct CaseMetadata {
     #[serde(default)]
     pub operation: Operation,
     pub output: Option<OutputFormat>,
+    pub selector: Option<Selector>,
+    #[serde(default)]
+    pub libraries: Vec<PathBuf>,
+    pub requested_version: Option<String>,
     pub title: Option<String>,
     pub section: Option<String>,
     pub source: Option<String>,
@@ -47,6 +54,14 @@ pub struct CaseMetadata {
     pub tags: Vec<String>,
     #[serde(default)]
     pub known_failure: Vec<KnownFailureMetadata>,
+}
+
+#[derive(Clone, Debug, Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Selector {
+    Index(i64),
+    KeyInt(i64),
+    KeyString(String),
 }
 
 #[derive(Debug, Deserialize)]
@@ -84,6 +99,9 @@ pub struct Case {
     pub spec: PathBuf,
     pub input: Option<PathBuf>,
     pub params: Option<String>,
+    pub selector: Option<Selector>,
+    pub libraries: Vec<PathBuf>,
+    pub requested_version: Option<String>,
     pub expected: Outcome,
     pub known_failures: Vec<KnownFailure>,
 }
@@ -111,12 +129,39 @@ impl Case {
 
 fn load_case(path: &Path, version: &str) -> Result<Case, String> {
     let metadata = load_metadata(path)?;
+    if version == "0.1"
+        && (metadata.operation == Operation::ReadAll
+            || metadata.selector.is_some()
+            || !metadata.libraries.is_empty()
+            || metadata.requested_version.is_some())
+    {
+        return Err("1.0 case inputs are unavailable in 0.1".into());
+    }
+    if metadata.selector.is_some()
+        && !matches!(metadata.operation, Operation::Read | Operation::Dzn)
+    {
+        return Err("selector requires read or dzn".into());
+    }
+    let mut libraries = Vec::new();
+    for file in &metadata.libraries {
+        if file.as_os_str().is_empty()
+            || file
+                .components()
+                .any(|part| !matches!(part, Component::Normal(_)))
+        {
+            return Err("library path must be case-relative without ..".into());
+        }
+        let file = path.join(file);
+        fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
+        libraries.push(file);
+    }
     let output = output_format(metadata.operation, metadata.output)?;
     let spec = spec_path(path)?;
     let input = input_path(path, metadata.operation)?;
     let params = load_params(path, metadata.operation)?;
     let success = success_kind(metadata.operation, output);
     let expected = load_primary(path, success, version)?;
+    validate_envelope(metadata.operation, &expected)?;
     let known_failures =
         load_known_failures(path, metadata.known_failure, &expected, success, version)?;
     Ok(Case {
@@ -127,9 +172,26 @@ fn load_case(path: &Path, version: &str) -> Result<Case, String> {
         spec,
         input,
         params,
+        selector: metadata.selector,
+        libraries,
+        requested_version: metadata.requested_version,
         expected,
         known_failures,
     })
+}
+
+pub(crate) fn validate_envelope(operation: Operation, outcome: &Outcome) -> Result<(), String> {
+    if let Outcome::DraftData(document) = outcome {
+        let compatible = match operation {
+            Operation::Catalog => document.get("catalog").is_some(),
+            Operation::ReadAll => document["schema"].get("array").is_some(),
+            _ => document["schema"].get("record").is_some(),
+        };
+        if !compatible {
+            return Err("data envelope is incompatible with operation".into());
+        }
+    }
+    Ok(())
 }
 
 fn spec_path(path: &Path) -> Result<PathBuf, String> {
@@ -183,7 +245,7 @@ fn output_format(
         OutputFormat::Json
     });
     match (operation, output) {
-        (Operation::Parse | Operation::Read, OutputFormat::Dzn)
+        (Operation::Parse | Operation::Read | Operation::ReadAll, OutputFormat::Dzn)
         | (Operation::Dzn, OutputFormat::Json) => {
             return Err("incompatible operation and output".into());
         }

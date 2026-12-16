@@ -1,4 +1,6 @@
 //! Boundary validation for Specification chapter 3 and the canonical schemas.
+pub(crate) mod draft;
+
 use std::collections::HashSet;
 
 use serde::{Deserialize, Deserializer};
@@ -7,6 +9,8 @@ use serde_json::value::RawValue;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
     Data(Data),
+    DraftData(serde_json::Value),
+    DraftError(serde_json::Value),
     Parse,
     Dzn(Vec<u8>),
     Error(ErrorKey),
@@ -23,9 +27,13 @@ pub enum OutcomeKind {
 
 impl Outcome {
     pub fn decode(kind: OutcomeKind, bytes: &[u8], version: &str) -> Result<Self, String> {
-        // Never judge draft results using the 0.1 column schema or error registry.
-        if version == "1.0" && matches!(kind, OutcomeKind::Data | OutcomeKind::Error) {
-            return Err(format!("Iris 1.0 {kind:?} comparison is not available yet"));
+        crate::case::validate_version(version)?;
+        if version == "1.0" {
+            match kind {
+                OutcomeKind::Data => return draft::decode_data(bytes).map(Self::DraftData),
+                OutcomeKind::Error => return draft::decode_error(bytes).map(Self::DraftError),
+                _ => {}
+            }
         }
         match kind {
             OutcomeKind::Data => decode_data(bytes, version).map(Self::Data),
@@ -49,12 +57,20 @@ impl Outcome {
         }
     }
 
+    pub fn error_code(&self) -> Option<&str> {
+        match self {
+            Self::Error(error) => Some(&error.code),
+            Self::DraftError(error) => error["code"].as_str(),
+            _ => None,
+        }
+    }
+
     pub fn kind(&self) -> OutcomeKind {
         match self {
-            Self::Data(_) => OutcomeKind::Data,
+            Self::Data(_) | Self::DraftData(_) => OutcomeKind::Data,
             Self::Parse => OutcomeKind::Parse,
             Self::Dzn(_) => OutcomeKind::Dzn,
-            Self::Error(_) => OutcomeKind::Error,
+            Self::Error(_) | Self::DraftError(_) => OutcomeKind::Error,
         }
     }
 }

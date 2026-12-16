@@ -1,0 +1,5 @@
+format "example"
+stop "%"
+comment "#"
+separators ","
+x: int

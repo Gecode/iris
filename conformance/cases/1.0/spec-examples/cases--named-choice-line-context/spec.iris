@@ -1,0 +1,2 @@
+type Item = line choice { "a" => a {} }
+xs: [0] line Item

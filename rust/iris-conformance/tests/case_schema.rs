@@ -27,9 +27,12 @@ struct Schemas {
 }
 
 impl Schemas {
-    fn load() -> Self {
+    fn load_version(version: &str) -> Self {
         let load = |name: &str| -> Value {
-            let path = repository().join("spec/schema").join(name);
+            let path = repository()
+                .join("spec/schema")
+                .join(if version == "0.1" { "" } else { "1.0" })
+                .join(name);
             serde_json::from_slice(&fs::read(&path).unwrap())
                 .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
         };
@@ -38,6 +41,10 @@ impl Schemas {
             data: load("data.schema.json"),
             error: load("error.schema.json"),
         }
+    }
+
+    fn load() -> Self {
+        Self::load_version("0.1")
     }
 
     fn metadata(&self, value: &Value) -> Result<(), String> {
@@ -136,10 +143,23 @@ fn every_case_matches_the_case_schema() {
         repository().join("conformance/cases"),
         repository().join("formats"),
     ];
+    let draft = Schemas::load_version("1.0");
     let cases = discover(&roots, None).unwrap();
     let mut problems = Vec::new();
     for case in &cases {
-        for problem in check_case(&schemas, case) {
+        for problem in check_case(
+            if case.starts_with(
+                repository()
+                    .join("conformance/cases/1.0")
+                    .canonicalize()
+                    .unwrap(),
+            ) {
+                &draft
+            } else {
+                &schemas
+            },
+            case,
+        ) {
             problems.push(format!("{}: {problem}", case.display()));
         }
     }
@@ -533,6 +553,26 @@ fn validate(value: &Value, schema: &Value, root: &Value) -> Result<(), String> {
                 for (index, item) in value.as_array().into_iter().flatten().enumerate() {
                     validate(item, argument, root)
                         .map_err(|problem| format!("[{index}]: {problem}"))?;
+                }
+            }
+            "prefixItems" => {
+                for (value, schema) in value
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .zip(argument.as_array().unwrap())
+                {
+                    validate(value, schema, root)?;
+                }
+            }
+            "minItems" | "maxItems" => {
+                if let Some(items) = value.as_array() {
+                    let bound = argument.as_u64().unwrap() as usize;
+                    if (keyword == "minItems" && items.len() < bound)
+                        || (keyword == "maxItems" && items.len() > bound)
+                    {
+                        return Err("incorrect array length".into());
+                    }
                 }
             }
             "minimum" => {

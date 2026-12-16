@@ -1,0 +1,24 @@
+Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound
+          2           2        1111        2222           9           7
+Times
+  3  4
+  5  2
+Machines
+  1  2
+  2  1
+Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound
+          2           2        3333        4444          10           8
+Times
+  2  6
+  4  3
+Machines
+  2  2
+  1  2
+Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound
+          2           2        5555        6666           7           9
+Times
+  1  5
+  3  4
+Machines
+  1  2
+  1  2

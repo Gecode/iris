@@ -1,0 +1,9 @@
+stations: [3] {
+  sections until "END" {
+    optional elevation: "E" int
+    optional samples: "S" { row: [] int }
+  }
+}
+elevations = stations.elevation
+rows = flatten(stations.samples.row)
+samples = flatten(rows)

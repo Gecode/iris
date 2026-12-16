@@ -1,0 +1,1 @@
+xs: keyed 1 by id from 1 line { id: int, x: int }

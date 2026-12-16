@@ -1,0 +1,19 @@
+type Count = 1..
+instances key shop.seed {
+  shop: choice {
+    line "number of jobs, number of machines, initial seed, upper bound and lower bound :" => flow {
+      line "{jobs:Count} {machines:Count} {seed:int} {upper:int} {lower:int}"
+      line "processing times :"
+      duration_by_machine: matrix[machines, jobs] 0.. strict
+    }
+    line "Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound" => job {
+      line "{jobs:Count} {machines:Count} {seed:int} {machine_seed:int} {upper:int} {lower:int}"
+      line "Times"
+      duration_by_job: matrix[jobs, machines] 0.. strict
+      line "Machines"
+      order: matrix[jobs, machines] 1..machines subtract 1 strict
+      check all(row in order: distinct(row)) "machine repeated"
+    }
+  }
+  check shop.lower <= shop.upper "bounds reversed"
+}

@@ -1,0 +1,1 @@
+line { expect "p", expect "cnf", vars: 0.., n: 0.. }

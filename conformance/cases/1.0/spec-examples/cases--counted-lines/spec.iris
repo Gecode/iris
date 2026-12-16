@@ -1,0 +1,5 @@
+n: line 0..
+rows: [n] line {
+  k: 0..
+  ids: [k] 1..n
+}

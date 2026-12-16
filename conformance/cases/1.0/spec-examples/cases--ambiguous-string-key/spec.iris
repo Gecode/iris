@@ -1,0 +1,7 @@
+instances key id {
+  id: line word
+  xs: line [] int
+  check size(xs) > 0 "empty"
+  check min(xs) >= 0 "negative"
+  tail: line { x: int, check x > 0 "zero" }
+}

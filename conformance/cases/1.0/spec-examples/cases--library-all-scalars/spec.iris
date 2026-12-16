@@ -1,0 +1,4 @@
+x = Limits.total
+y = Limits.scale
+z = Limits.label
+b = Limits.enabled

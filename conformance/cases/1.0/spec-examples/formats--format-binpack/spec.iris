@@ -1,0 +1,11 @@
+type Count = 1..
+type Tenths = decimal places 1 > 0
+problems: line Count
+instances problems key name {
+  name: line word
+  line "{capacity:Tenths} {n:Count} {best_bins:Count}"
+  check best_bins <= n "more bins than items"
+  sizes: [n] line Tenths
+  check all(s in sizes: s <= capacity) "item does not fit"
+  check sum(sizes) <= best_bins * capacity "too much for the stated bins"
+}

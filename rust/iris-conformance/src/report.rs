@@ -122,6 +122,14 @@ pub(crate) fn known_failure_details(known: &KnownFailure) -> String {
 pub fn differences(expected: &Outcome, actual: &Outcome) -> Vec<String> {
     match (expected, actual) {
         (Outcome::Data(expected), Outcome::Data(actual)) => data_differences(expected, actual),
+        (Outcome::DraftData(expected), Outcome::DraftData(actual))
+        | (Outcome::DraftError(expected), Outcome::DraftError(actual)) => {
+            if expected == actual {
+                Vec::new()
+            } else {
+                vec![format!("document: expected {expected}, actual {actual}")]
+            }
+        }
         (Outcome::Dzn(expected), Outcome::Dzn(actual)) if expected != actual => {
             vec![byte_difference(expected, actual)]
         }

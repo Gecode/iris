@@ -1,0 +1,10 @@
+comment "c"
+ignore blank lines
+type Kind = one of "edge" | "edges"
+line "p {_:Kind} {nodes:0..} {n:0..}"
+type Node = 1..nodes
+sections until eof {
+  many edges: "e" { u: Node, v: Node }
+  weights: "n" keyed 1..nodes of 1.. default 1
+}
+check size(edges) == n "wrong number of edges"

@@ -1,0 +1,2 @@
+n: 0..Gecode.max_int
+values: [n] int

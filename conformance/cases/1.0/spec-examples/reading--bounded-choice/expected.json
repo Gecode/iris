@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["moves",{"array":{"variant":[["turn",{"record":[["degrees","int"]]}],["walk",{"record":[["distance","int"]]}]]}}]]},"data":{"moves":[{"$tag":"turn","degrees":90},{"$tag":"walk","distance":4}]}}

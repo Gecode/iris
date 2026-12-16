@@ -1,0 +1,4 @@
+stations: [2] {
+  sections until "END" { optional elevation: "E" int }
+}
+check all(s in stations where present(s.elevation): s.elevation >= 0) "negative"

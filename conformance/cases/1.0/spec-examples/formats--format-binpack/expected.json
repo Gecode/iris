@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["problems","int"],["name","string"],["capacity",{"type":"int","places":1}],["n","int"],["best_bins","int"],["sizes",{"array":{"type":"int","places":1}}]]},"data":{"problems":1,"name":"t6_00","capacity":1000,"n":6,"best_bins":2,"sizes":[366,254,492,375,259,254]}}

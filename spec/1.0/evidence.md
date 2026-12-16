@@ -117,12 +117,21 @@ Points            3 4
 END               END
 ```
 
-```iris
+```iris example
+id: exercise-rows
+operation: read
+--- spec
 n: 1..
 rows: [n] line {
   count: 0..
   ids: [count] 1..n
 }
+--- input
+2
+2 1 2
+0
+--- expected data
+{"iris":"1.0","schema":{"record":[["n","int"],["rows",{"array":{"record":[["count","int"],["ids",{"array":"int"}]]}}]]},"data":{"n":2,"rows":[{"count":2,"ids":[1,2]},{"count":0,"ids":[]}]}}
 ```
 
 Give `3\n2 1 3\n0\n1 2\n` and `3\n2 1\n0\n1 2\n`.

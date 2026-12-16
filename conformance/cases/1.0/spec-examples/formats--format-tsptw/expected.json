@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["n","int"],["dist",{"matrix":"int"}],["nodes",{"array":{"record":[["ready","int"],["due","int"]]}}]]},"data":{"n":3,"dist":{"shape":[3,3],"rows":[[0,2,4],[3,0,2],[4,3,0]]},"nodes":[{"ready":0,"due":20},{"ready":2,"due":8},{"ready":5,"due":12}]}}

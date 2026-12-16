@@ -1,0 +1,29 @@
+type Metric = one of "EXPLICIT" | "EUC_2D" | "CEIL_2D" | "ATT" | "GEO"
+type Coord = -1e9..1e9
+type Packing = layouts {
+  "FULL_MATRIX" => full
+  "LOWER_ROW" => lower by rows
+  "UPPER_ROW" => upper by rows
+  "LOWER_COL" => lower by columns
+  "UPPER_COL" => upper by columns
+  "LOWER_DIAG_ROW" => lower diagonal by rows
+  "UPPER_DIAG_ROW" => upper diagonal by rows
+  "LOWER_DIAG_COL" => lower diagonal by columns
+  "UPPER_DIAG_COL" => upper diagonal by columns
+}
+sections until "EOF" {
+  optional name: "NAME :" rest
+  many comments: "COMMENT :" rest
+  optional kind: "TYPE :" word
+  n: "DIMENSION :" 2..
+  metric: "EDGE_WEIGHT_TYPE :" Metric default "EXPLICIT"
+  packing: "EDGE_WEIGHT_FORMAT :" Packing default "FULL_MATRIX"
+  optional coord_type: "NODE_COORD_TYPE :" word
+  optional display_type: "DISPLAY_DATA_TYPE :" word
+  required when metric != "EXPLICIT" nodes: after "NODE_COORD_SECTION"
+    keyed n by id from 1 line { id: int, x: Coord, y: Coord }
+  required when metric == "EXPLICIT" weights: after "EDGE_WEIGHT_SECTION"
+    matrix[n, n] 0.. layout packing
+  optional display: after "DISPLAY_DATA_SECTION"
+    keyed n by id from 1 line { id: int, x: float, y: float }
+}

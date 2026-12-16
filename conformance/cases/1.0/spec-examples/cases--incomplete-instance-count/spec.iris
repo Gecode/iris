@@ -1,0 +1,9 @@
+instances {
+sections until "DATA" {
+  optional title: "Title:" rest
+  optional n: "Count:" 0..
+}
+let complete = present(title) && present(n)
+check complete "need a title and a count"
+xs: [n] int
+}

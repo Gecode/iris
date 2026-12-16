@@ -1,0 +1,5 @@
+library Limits
+let total = 18446744073709551615n
+let scale = 1.5
+let label = "ok"
+let enabled = true

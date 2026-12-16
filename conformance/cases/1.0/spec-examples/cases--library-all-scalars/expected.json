@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["x","bigint"],["y","float"],["z","string"],["b","bool"]]},"data":{"x":"18446744073709551615","y":1.5,"z":"ok","b":true}}

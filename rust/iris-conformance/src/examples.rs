@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::canonical::{Outcome, OutcomeKind, validate_params};
-use crate::case::{Operation, validate_version};
+use crate::case::{Operation, validate_envelope, validate_version};
 
 type Files = BTreeMap<PathBuf, Vec<u8>>;
 
@@ -161,6 +161,7 @@ enum PartKind {
     Spec,
     Input,
     Params,
+    Options,
     Expected(OutcomeKind),
 }
 
@@ -188,6 +189,7 @@ fn parse_example(lines: &[&str], version: &str) -> Result<Example, String> {
         index += 1;
         match value {
             "read" => Operation::Read,
+            "read_all" if version == "1.0" => Operation::ReadAll,
             "parse" => Operation::Parse,
             "catalog" => Operation::Catalog,
             "dzn" => Operation::Dzn,
@@ -252,6 +254,7 @@ fn parse_marker(line: &str) -> Result<(PartKind, Modifier), String> {
         "spec" => PartKind::Spec,
         "input" => PartKind::Input,
         "params" => PartKind::Params,
+        "options" => PartKind::Options,
         "expected data" => PartKind::Expected(OutcomeKind::Data),
         "expected parse" => PartKind::Expected(OutcomeKind::Parse),
         "expected dzn" => PartKind::Expected(OutcomeKind::Dzn),
@@ -276,18 +279,27 @@ fn validate_parts(operation: Operation, parts: &[Part], version: &str) -> Result
             PartKind::Spec => 0,
             PartKind::Input => 1,
             PartKind::Params => 2,
-            PartKind::Expected(_) => 3,
+            PartKind::Options => 3,
+            PartKind::Expected(_) => 4,
         })
         .collect();
     if ranks.first() != Some(&0)
-        || ranks.last() != Some(&3)
+        || ranks.last() != Some(&4)
         || ranks.windows(2).any(|pair| pair[0] >= pair[1])
         || (operation != Operation::Parse && !ranks.contains(&1))
     {
-        return Err("parts must be spec, input (optional for parse), optional params, exactly one expected part".into());
+        return Err("parts must be spec, input (optional for parse), optional params, optional options, exactly one expected part".into());
     }
     for part in parts {
         match part.kind {
+            PartKind::Options => {
+                let options = parse_options(&part.text, version)?;
+                if options.selector.is_some()
+                    && !matches!(operation, Operation::Read | Operation::Dzn)
+                {
+                    return Err("selector requires read or dzn".into());
+                }
+            }
             PartKind::Params => {
                 let empty = validate_params(&part.text)?;
                 if operation == Operation::Parse && !empty {
@@ -298,13 +310,17 @@ fn validate_parts(operation: Operation, parts: &[Part], version: &str) -> Result
                 let compatible = match kind {
                     OutcomeKind::Error => true,
                     OutcomeKind::Parse => operation == Operation::Parse,
-                    OutcomeKind::Data => matches!(operation, Operation::Read | Operation::Catalog),
+                    OutcomeKind::Data => matches!(
+                        operation,
+                        Operation::Read | Operation::ReadAll | Operation::Catalog
+                    ),
                     OutcomeKind::Dzn => matches!(operation, Operation::Dzn | Operation::Catalog),
                 };
                 if !compatible {
                     return Err("expected part is incompatible with operation".into());
                 }
-                Outcome::decode(kind, &decode_part(part)?, version)?;
+                let outcome = Outcome::decode(kind, &decode_part(part)?, version)?;
+                validate_envelope(operation, &outcome)?;
             }
             _ => {
                 decode_part(part)?;
@@ -374,6 +390,28 @@ fn add_example(
     for part in example.parts {
         let bytes = decode_part(&part)?;
         let name = match part.kind {
+            PartKind::Options => {
+                let options = parse_options(&part.text, version)?;
+                if let Some(selector) = options.selector {
+                    metadata.push_str(&format!(
+                        "selector = {}\n",
+                        toml::Value::try_from(selector).map_err(|e| e.to_string())?
+                    ));
+                }
+                if let Some(requested) = options.requested_version {
+                    metadata.push_str(&format!("requested_version = {requested:?}\n"));
+                }
+                if !options.libraries.is_empty() {
+                    let names: Vec<String> = (0..options.libraries.len())
+                        .map(|i| format!("library-{i}.iris-library"))
+                        .collect();
+                    metadata.push_str(&format!("libraries = {names:?}\n"));
+                    for (name, source) in names.into_iter().zip(options.libraries) {
+                        files.insert(directory.join(name), source.into_bytes());
+                    }
+                }
+                continue;
+            }
             PartKind::Spec if std::str::from_utf8(&bytes).is_err() => "spec.bin",
             PartKind::Spec => "spec.iris",
             PartKind::Input => "input.bin",
@@ -556,4 +594,22 @@ fn read_tree(
         }
     }
     Ok(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Options {
+    selector: Option<crate::case::Selector>,
+    #[serde(default)]
+    libraries: Vec<String>,
+    requested_version: Option<String>,
+}
+
+fn parse_options(text: &str, version: &str) -> Result<Options, String> {
+    if version != "1.0" {
+        return Err("options require Iris 1.0".into());
+    }
+    // Decode using the same duplicate-member checks as draft documents.
+    let value = crate::canonical::draft::decode_json(text.as_bytes())?;
+    serde_json::from_value(value).map_err(|error| error.to_string())
 }

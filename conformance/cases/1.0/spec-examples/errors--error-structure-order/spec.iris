@@ -1,0 +1,4 @@
+sections until "END" {
+  n: "Count:" int
+  points: after "Points" [n] line int
+}

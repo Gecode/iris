@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["label",{"variant":[["numbered",{"record":[["id","int"]]}],["named",{"record":[["name","string"]]}]]}]]},"data":{"label":{"$tag":"named","name":"A7"}}}

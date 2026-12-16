@@ -49,6 +49,8 @@ pub struct Tally {
 pub struct Operations {
     pub parse: Tally,
     pub read: Tally,
+    #[serde(skip_serializing_if = "Tally::is_empty")]
+    pub read_all: Tally,
     pub catalog: Tally,
     pub dzn: Tally,
 }
@@ -62,6 +64,10 @@ pub(crate) struct CountedCase {
 }
 
 impl Tally {
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
     fn add(&mut self, status: Option<CaseStatus>) {
         let count = match status {
             None => &mut self.skipped,
@@ -78,6 +84,7 @@ impl Operations {
         match operation {
             Operation::Parse => &mut self.parse,
             Operation::Read => &mut self.read,
+            Operation::ReadAll => &mut self.read_all,
             Operation::Catalog => &mut self.catalog,
             Operation::Dzn => &mut self.dzn,
         }

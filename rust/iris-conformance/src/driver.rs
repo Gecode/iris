@@ -51,7 +51,17 @@ impl DriverCommand {
         if let Some(params) = &case.params {
             command.arg("--params").arg(params);
         }
-        command.arg("--version").arg(version);
+        command
+            .arg("--version")
+            .arg(case.requested_version.as_deref().unwrap_or(version));
+        if let Some(selector) = &case.selector {
+            command
+                .arg("--selector")
+                .arg(serde_json::to_string(selector).expect("selector serializes"));
+        }
+        for library in &case.libraries {
+            command.arg("--library").arg(library);
+        }
         if case.operation == Operation::Catalog {
             command
                 .arg("--format")

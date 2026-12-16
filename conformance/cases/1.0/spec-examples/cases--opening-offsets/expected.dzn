@@ -1,0 +1,5 @@
+n = 2;
+jobs_m = [2, 0];
+jobs_steps_offsets = [0, 2, 2];
+jobs_steps_machine = [0, 1];
+jobs_steps_duration = [4, 3];

@@ -1,0 +1,27 @@
+type Metric = one of "EXPLICIT" | "EUC_2D"
+type Coord = -1e9..1e9
+type Packing = layouts {
+  "FULL_MATRIX" => full
+  "LOWER_ROW" => lower by rows
+}
+sections until "EOF" {
+  optional name: "NAME :" rest
+  many comments: "COMMENT :" rest
+  _: "TYPE :" one of "CVRP"
+  n: "DIMENSION :" 2..
+  capacity: "CAPACITY :" 1..
+  metric: "EDGE_WEIGHT_TYPE :" Metric
+  packing: "EDGE_WEIGHT_FORMAT :" Packing default "FULL_MATRIX"
+  optional display_type: "DISPLAY_DATA_TYPE :" word
+  required when metric == "EUC_2D" nodes: after "NODE_COORD_SECTION"
+    keyed n by id from 1 line { id: int, x: Coord, y: Coord }
+  required when metric == "EXPLICIT" weights: after "EDGE_WEIGHT_SECTION"
+    matrix[n, n] 0.. layout packing
+  demands: after "DEMAND_SECTION"
+    keyed n by id from 1 line { id: int, amount: 0.. }
+  depots: after "DEPOT_SECTION"
+    [until -1] 1..n
+}
+check all(d in demands: d.amount <= capacity) "demand over capacity"
+check size(depots) > 0 && distinct(depots) "need distinct depots"
+check all(d in depots: demands[d - 1].amount == 0) "depot has demand"

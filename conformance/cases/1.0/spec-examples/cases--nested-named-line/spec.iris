@@ -1,0 +1,3 @@
+n: 0..
+type Row = line [n] int
+row: line Row

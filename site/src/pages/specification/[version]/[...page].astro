@@ -28,6 +28,9 @@ const pagination = (target: Page | undefined) => target ? { label: target.title,
       {versions.map(item => <a class="inline-flex min-h-11 items-center px-2 aria-current:border-b-2 aria-current:border-iris-orange" href={item.pages.find(target => target.file === page.file)?.url ?? item.pages[0].url} aria-current={item.version === version ? 'true' : undefined}>{item.version}</a>)}
       <a class="ms-auto" href={`/specification/${version}/`}>Chapter index</a>
     </nav>
+    {page.draft && <aside class="mb-8 border-s-4 border-iris-orange ps-4" aria-label="Draft Specification">
+      <p><strong>Iris {version} draft.</strong> The language can change before publication. Released tools implement <a href="/specification/0.1/">Iris 0.1</a>.</p>
+    </aside>}
     <p class="mb-8 text-sm text-iris-muted"><a href={`https://github.com/Gecode/iris/blob/main/${page.path}`}>Specification source</a></p>
     <div data-specification-source={page.path}>
       {rendered.titleAnchor && <span id={rendered.titleAnchor} />}

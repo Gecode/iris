@@ -1,0 +1,2 @@
+type Item = choice { "a" => a {} }
+line "{x:Item}"

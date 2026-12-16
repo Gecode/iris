@@ -19,7 +19,8 @@ from every record in an array.
 | Form | Effect on input | Effect on bindings and data |
 |---|---|---|
 | `x: R` | Run reader R once | Bind its value as field x |
-| `let x = e` | None | Evaluate e once and bind field x |
+| `x = e` | None | Evaluate e once and bind field x |
+| `let x = e` | None | Evaluate e once and bind a local name |
 | `_: R` | Run all of R including its checks | No binding or field |
 | `type T = R` | None | Name any reader for later use |
 | `check e "message"` | None | Require a true boolean |
@@ -39,8 +40,11 @@ references or recursion. Check the expanded reader at every use.
 For example, `type Path = [0..] Point` reads its own count each time.
 Given `type Row = line [n] int`, `line Row` contains a nested line and
 is a source error. Where a scalar is required, a name must denote one.
-Every named read statement and `let` defines a field, including a count
-used only to read another field. Only a read, including a capture or section arm,
+Every named read defines a field, even a count used only by another
+reader. A computed field `x = e` is visible on the same terms. A local
+`let x = e` is available in scope and absent from the result schema.
+All bindings are immutable. Reject `let x: R` and assignment to an
+existing name in the same scope. Only a read, including a capture or section arm,
 can use `_` to discard its result. Parameters, iteration indices
 and expression binders are in scope without adding fields.
 
@@ -68,9 +72,15 @@ array dimensions. A skipped use demands nothing. A direct alias such
 as `let copy = x` preserves absence. Testing `present(copy)` tests the
 same value as `present(x)`. A missing field differs from a bad index,
 which fails even inside `present`. An unknown field is
-always a source error. For a variant, common fields with identical
-schemas are accessible directly. Selecting an arm-specific field
-requires a known tag, for example on the right of `v is edge && ...`.
+always a source error.
+
+For a variant, a field available in only some arms is optional when
+its underlying schema agrees wherever it occurs. For example, a hard
+clause has no weight. Its `cost.weight` is absent. Projecting across
+soft 7, hard and soft 2 yields `[7, absent, 2]`. A field in every arm
+is required if required in each. A known tag selects its arm's schema.
+If the field has incompatible types, narrow by tag before accessing it.
+A name found in no arm is always a source error.
 Schema equality compares names, order, optionality, tags, decimal
 places and shape kinds. It ignores validation bounds and run-time lengths.
 
@@ -198,7 +208,10 @@ iteration rules inside a check.
 Determine the declared shape first. Then track facts on paths through
 the reader spec. For example, suppose a file can omit a title and a count.
 
-```iris
+```iris example
+id: complete-header
+operation: read
+--- spec
 sections until "DATA" {
   optional title: "Title:" rest
   optional n: "Count:" 0..
@@ -206,11 +219,17 @@ sections until "DATA" {
 let complete = present(title) && present(n)
 check complete "need a title and a count"
 xs: [n] int
+--- input
+Title: X
+Count: 0
+DATA
+--- expected data
+{"iris":"1.0","schema":{"record":[["title","string"],["n","int"],["xs",{"array":"int"}]]},"data":{"title":"X","n":0,"xs":[]}}
 ```
 
 At top level, the count is available when the array starts. The host
-gets a required title and count. Inside `instances` a false check leaves
-the array read running. If n is absent, that read aborts the file.
+gets a required title and count. The local `complete` adds no field.
+Inside `instances` a false check leaves the array read running. If n is absent, that read aborts the file.
 The next **check** can still rely on both facts because it runs only
 when every earlier check on its path passed.
 
@@ -240,7 +259,11 @@ Use the following rules to derive the same public types before input.
    iteration is local. Apply guarantees of the element reader to its
    element schema, never to the enclosing scope after a repetition.
    Conversely `check present(rows[0].x)` tells us about that one row.
-   Only the element reader can make x required for every row.
+   A direct, unfiltered `check all(r in rows: present(r.x)) "missing x"`
+   makes x required on every element, just as a check inside the
+   element reader would. This holds for an empty array, without proving
+   any element exists. A filtered check covers only its subset and
+   cannot strengthen the column. `flatten` still uses the declared type.
 4. At each successful exit make guaranteed fields required and restrict
    a known variant to its tag. Retain ordinary scalar types. Bounds
    can justify omitting a run-time test. They introduce no host

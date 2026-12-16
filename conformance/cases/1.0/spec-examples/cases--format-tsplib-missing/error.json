@@ -1,0 +1,1 @@
+{"iris":"1.0","code":"E-STRUCTURE-MISSING","class":"structure","message":"","spec_span":{"origin":null,"start":1009,"end":1030,"line":25,"column":53},"input_span":{"origin":null,"start":85,"end":88,"line":5,"column":1},"path":["weights"],"instance":null,"context":[]}

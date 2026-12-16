@@ -1,0 +1,11 @@
+type Item = choice {
+  "pair" => pair {
+    point: { x: int, y: int }
+    extra: choice {
+      "yes" => some { n: int }
+      "no" => none {}
+    }
+  }
+  "value" => single { n: int }
+}
+groups: [2] { items: [0..] Item }

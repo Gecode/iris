@@ -1,0 +1,3 @@
+numbers: [3] bigint
+terms: [0..] bigint
+total = sum(terms)

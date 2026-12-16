@@ -1,13 +1,17 @@
 // Recognition grammar for the design examples. See reading.md for patterns,
 // lexical restrictions, placement, type and progress checks.
 start: _NL? (item _sep)* item?
+library_file: _NL? "library" NAME _sep (library_constant _sep)* library_constant?
+library_constant: "let" NAME "=" library_literal
+?library_literal: ["+" | "-"] (INT | BIG | FLOAT) | STRING | "true" | "false"
 _sep: _NL | "," _NL?
 ?item: "format" STRING | "comment" STRING+ | "stop" STRING
-     | "ignore" "blank" "lines" | "separators" STRING | "use" NAME
+     | "ignore" "blank" "lines" | "separators" STRING
      | "param" NAME ":" scalar ["=" expr]
      | "instances" [atom] ["key" path] block
      | stmt
 ?stmt: NAME ":" reader
+     | NAME "=" expr
      | "let" NAME "=" expr
      | "type" NAME "=" reader
      | "check" expr ["at" path] STRING
@@ -28,12 +32,12 @@ block: "{" _NL? (stmt _sep)* stmt? "}"
        | "chars" [STRING ["as" "indices" "from" INT]]
        | "[" [expr ["as" NAME]] "]" reader
        | "[" numeric_range "]" reader
-       | "[" "until" "blank" "]" reader
+       | "[" "until" "blank" ["or" "eof"] "]" reader
        | "[" "until" (signed | STRING) "]" scalar
        | "keyed" atom "by" NAME "from" INT "line" block
        | "matrix" "[" expr "," expr "]" scalar ["strict" | "wrapped" | "layout" path]
-       | "choice" ["line"] "{" _NL? (branch _sep)* branch? "}"
-branch: (STRING | "otherwise") "=>" NAME block
+       | "choice" "{" _NL? (branch _sep)* branch? "}"
+branch: (["line"] STRING | "otherwise") "=>" NAME block
 ?scalar: ("int" | numeric_range) ["subtract" atom]
        | "float" | "bigint" | "decimal" "places" INT [bound]
        | "word" | "rest" | "one" "of" labels ["as" "indices" "from" INT]
@@ -56,7 +60,8 @@ BIG.2: /[0-9]+n/
 FLOAT.2: /[0-9]+(\.[0-9]+([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)/
 INT: /[0-9]+/
 NAME: /[a-zA-Z_][a-zA-Z0-9_]*/
-STRING: /"([^"\\\x00-\x1f]|\\(["\\nrt]|u\{[a-fA-F0-9]{1,6}\}))*"/
+// Unicode escapes denote scalars: at most 10ffff, excluding d800..dfff.
+STRING: /"([^"\\\x00-\x1f]|\\(["\\nrt]|u\{(?!0{0,2}[dD][89a-fA-F][a-fA-F0-9]{2}\})([a-fA-F0-9]{1,5}|0[a-fA-F0-9]{5}|10[a-fA-F0-9]{4})\}))*"/
 _NL: /(\r?\n[ \t]*(#[^\r\n]*)?)+/
 %ignore /[ \t]+/
 %ignore /#[^\r\n]*/

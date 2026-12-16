@@ -1,0 +1,2 @@
+library Gecode
+let max_int = 9223372036854775808

@@ -25,9 +25,13 @@ include that language version. `extract-examples` takes a `spec/VERSION`
 directory and uses its version for expectations and generated links.
 `check-grammar --version 1.0 --spec-dir ../spec/1.0 CASE_ROOT` checks draft
 cases with that directory's `grammar.lark`, using Lark 1.3.1 through `uv`.
-The default grammar check still uses the embedded 0.1 grammar. Draft 1.0
-support covers parse successes and dzn results pending the data and error
-schemas; it does not implement the language.
+The default grammar check still uses the embedded 0.1 grammar. Draft 1.0 support validates recursive data, catalog and structured error
+documents with versioned schemas, without implementing the language.
+`canonical::draft` owns this boundary; extraction splits and validates blocks,
+case loading validates metadata and operation envelopes, and grammar recognition
+checks source and portable declarations. The driver transports `read_all`,
+separate typed selectors and ordered library files only for 1.0. See the
+[case notation](../../spec/1.0/cases.md#executable-example-notation).
 The draft grammar fixture in `cargo test` requires `uv` on `PATH` too.
 
 ## Comparing reader specs

@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["order","string"],["cost",{"matrix":"int"}]]},"data":{"order":"L","cost":{"shape":[3,3],"rows":[[0,4,7],[4,0,9],[7,9,0]]}}}

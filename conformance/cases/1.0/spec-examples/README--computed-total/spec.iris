@@ -1,0 +1,4 @@
+values: [0..] int
+let count = size(values)
+check count > 0 "empty list"
+total = sum(values)

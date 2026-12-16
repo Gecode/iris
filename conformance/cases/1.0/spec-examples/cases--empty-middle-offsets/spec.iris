@@ -1,0 +1,1 @@
+jobs: [3] { steps: [0..] { machine: int, duration: int } }

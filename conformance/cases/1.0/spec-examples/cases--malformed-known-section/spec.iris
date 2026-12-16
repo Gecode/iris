@@ -1,0 +1,6 @@
+sections until "END" {
+  optional title: "Title:" rest
+  n: "Count:" int
+  points: after "Points"
+    [n] line { x: int, y: int }
+}

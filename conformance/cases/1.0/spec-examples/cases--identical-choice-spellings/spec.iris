@@ -1,0 +1,4 @@
+label: choice {
+  line "instance {id:int}" => numbered {}
+  line "instance {name:bigint}" => named {}
+}

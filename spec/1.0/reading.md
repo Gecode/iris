@@ -21,7 +21,7 @@ prefixes apply to the entire reader on their right. A newline, comma,
 closing delimiter or following option ends an open range. The option
 words `subtract`, `layout`, `strict`, `wrapped` and `default` are reserved here.
 
-Put settings, library uses and parameters before the first executable
+Put settings and parameters before the first executable
 statement. An optional `format "name"` comes first. Each setting occurs
 at most once. No repeated prefix or symbol within a setting. A single
 `instances` comes last at top level. Neither settings nor instances are
@@ -49,7 +49,7 @@ A `stop` line ends logical input, but the physical tail must still be valid UTF-
   blank ones. Never split a token to make a conversion succeed.
   `expect "x"` consumes exactly one token equal to x.
 - Every switch to line mode starts at a physical line boundary. This
-  includes section dispatch, `choice line` and lookahead for `[] line`.
+  includes section dispatch, choices with line patterns and lookahead for `[] line`.
   If the preceding token reader used part of a line, finish **only
   that line** first.
   Accept its remaining separators and break, or fail on its first extra
@@ -72,13 +72,22 @@ after finishing any partially used line as above. Leave the first
 nonblank line untouched. The setting `ignore blank lines` skips them at
 every line boundary, including before lookahead, dispatch and `line raw`.
 Neither setting changes original line numbers. Reject `[until blank]`
-anywhere under `ignore blank lines` because the delimiter would disappear.
+and `[until blank or eof]` under `ignore blank lines` because the
+delimiter would disappear.
 
 For example, the following reader consumes an empty line as its first
 row. The second row can contain a space as a cell.
 
-```iris
+```iris example
+id: unicode-picture
+operation: read
+--- spec
 rows: [2] line chars
+--- input
+
+a é
+--- expected data
+{"iris":"1.0","schema":{"record":[["rows",{"array":{"array":"string"}}]]},"data":{"rows":[[],["a"," ","é"]]}}
 ```
 
 With `\na é\n`, the result is `{"rows":[[],["a"," ","é"]]}`.
@@ -92,9 +101,16 @@ return b plus its zero-based position as an int. The same mapping applies
 to a whole row of characters. Without the mapping, `line chars "roygbv"`
 checks membership and keeps each letter as a string.
 
-```iris
+```iris example
+id: colour-indices
+operation: read
+--- spec
 colors: line chars "roygbv" as indices from 0
 check size(colors) >= 3 "too short"
+--- input
+obbvb
+--- expected data
+{"iris":"1.0","schema":{"record":[["colors",{"array":"int"}]]},"data":{"colors":[1,4,4,5,4]}}
 ```
 
 For `obbvb` the result is `{"colors":[1,4,4,5,4]}`. Require a nonempty
@@ -120,12 +136,26 @@ its fields to the enclosing scope after the line succeeds. Usual duplicate
 name rules apply. Local type names stay inside the block. The following
 two headers give identical fields on `p cnf 3 2`.
 
-```iris
+```iris example
+id: header-pattern
+operation: read
+--- spec
 line "p cnf {vars:0..} {n:0..}"
+--- input
+p cnf 3 2
+--- expected data
+{"iris":"1.0","schema":{"record":[["vars","int"],["n","int"]]},"data":{"vars":3,"n":2}}
 ```
 
-```iris
+```iris example
+id: header-block
+operation: read
+--- spec
 line { expect "p", expect "cnf", vars: 0.., n: 0.. }
+--- input
+p cnf 3 2
+--- expected data
+{"iris":"1.0","schema":{"record":[["vars","int"],["n","int"]]},"data":{"vars":3,"n":2}}
 ```
 
 Prefix either with `header:` to get `header.vars` and `header.n`.
@@ -180,6 +210,7 @@ index i runs from 0 through n−1. It is local to R and adds no field.
 |---|---|
 | `[] R` | Stop if R's input mode has no next item. A line reader sees a blank line. A token reader looks past separators. |
 | `[until blank] R` | At a line boundary, consume one empty or space/tab-only line and stop. Missing delimiter at end of input fails. R must read whole lines. |
+| `[until blank or eof] R` | The same rule, also accepting logical end between complete elements. A partly read row must still finish. |
 | `[until s] T` | Read a token, convert with T's base conversion and test equality to s **before** its bounds or adjustment. Consume and omit the sentinel. Missing sentinel fails. |
 
 For a value sentinel use an int, bigint or string literal of the base
@@ -208,11 +239,19 @@ The lookahead alone never counts. See [ADR 0021](../../docs/adr/0021-resource-li
 
 ## Alternatives
 
-```iris
+```iris example
+id: bounded-choice
+operation: read
+--- spec
 moves: [] line choice {
   "left" => turn { degrees: int }
   "go" => walk { distance: 0.. }
 }
+--- input
+left 90
+go 4
+--- expected data
+{"iris":"1.0","schema":{"record":[["moves",{"array":{"variant":[["turn",{"record":[["degrees","int"]]}],["walk",{"record":[["distance","int"]]}]]}}]]},"data":{"moves":[{"$tag":"turn","degrees":90},{"$tag":"walk","distance":4}]}}
 ```
 
 `line choice` puts a token choice and its body on one line. With
@@ -222,31 +261,48 @@ moves: [] line choice {
 {"moves":[{"$tag":"turn","degrees":90},{"$tag":"walk","distance":3}]}
 ```
 
-`choice line` matches a whole line and starts the body **after** it,
+`line` on a pattern matches a whole line and starts the body **after** it,
 as in [Taillard](formats.md#taillard). Captures are fields of the chosen
 record, available in the body before its other fields.
 
-```iris
-label: choice line {
-  "instance {id:int}" => numbered {}
-  "instance {name:word}" => named {}
+```iris example
+id: ordered-label
+operation: read
+--- spec
+label: choice {
+  line "instance {id:int}" => numbered {}
+  line "instance {name:word}" => named {}
 }
+--- input
+instance 007
+--- expected data
+{"iris":"1.0","schema":{"record":[["label",{"variant":[["numbered",{"record":[["id","int"]]}],["named",{"record":[["name","string"]]}]]}]]},"data":{"label":{"$tag":"numbered","id":7}}}
 ```
 
 Here `instance 007` gives `{"label":{"$tag":"numbered","id":7}}`.
 Reversing the arms gives the name `"007"`. A token choice can distinguish
 `7` from `3-9` with the same capture syntax.
 
-```iris
+```iris example
+id: token-patterns
+operation: read
+--- spec
 items: [] choice {
   "{n:0..}" => single {}
   "{lo:0..}-{hi:0..}" => interval { check lo <= hi "reversed interval" }
 }
+--- input
+7 3-9
+--- expected data
+{"iris":"1.0","schema":{"record":[["items",{"array":{"variant":[["single",{"record":[["n","int"]]}],["interval",{"record":[["lo","int"],["hi","int"]]}]]}}]]},"data":{"items":[{"$tag":"single","n":7},{"$tag":"interval","lo":3,"hi":9}]}}
 ```
 
-1. Inspect one token or one trimmed line. Require at least one branch,
-   distinct tags and a final position for any `otherwise`. Test patterns
-   in source order using the splitting rules above. A token pattern
+1. Inspect one token or one trimmed line. All explicit patterns in a
+   choice must have the same scope. Use `line` on every pattern for
+   whole-line matching or omit it on every pattern for tokens.
+   The final `otherwise` has no prefix. A fallback alone uses token mode.
+   Require at least one branch, distinct tags and at most one fallback,
+   which must come last. Test patterns in source order using the splitting rules above. A token pattern
    cannot contain whitespace or `rest`. Match the entire item.
 2. Match captures by spelling only. Integer readers recognize signed
    digit sequences, decimal and float readers their respective numeric
@@ -266,13 +322,24 @@ fields, with no label to consume and no tag.
 
 ## Sections
 
-```iris
+```iris example
+id: section-points
+operation: read
+--- spec
 sections until "END" {
   optional title: "Title:" rest
   n: "Count:" int
   points: after "Points"
     [n] line { x: int, y: int }
 }
+--- input
+Count: 2
+Points
+3 4
+5 6
+END
+--- expected data
+{"iris":"1.0","schema":{"record":[["title",{"optional":"string"}],["n","int"],["points",{"array":{"record":[["x","int"],["y","int"]]}}]]},"data":{"n":2,"points":[{"x":3,"y":4},{"x":5,"y":6}]}}
 ```
 
 For `Count: 2\nPoints\n3 4\n5 6\nEND\n` the result is

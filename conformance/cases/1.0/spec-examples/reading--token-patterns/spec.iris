@@ -1,0 +1,4 @@
+items: [] choice {
+  "{n:0..}" => single {}
+  "{lo:0..}-{hi:0..}" => interval { check lo <= hi "reversed interval" }
+}

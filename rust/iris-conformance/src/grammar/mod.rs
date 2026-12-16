@@ -97,7 +97,7 @@ pub fn check_grammar_for_version(
     };
     let mut report = GrammarReport::default();
     for (case, rejection) in cases.into_iter().zip(results) {
-        let should_accept = expects_acceptance(&case.expected);
+        let should_accept = expects_acceptance(&case.expected, version);
         let accepted = rejection.is_none();
         report.total += 1;
         if should_accept {
@@ -111,10 +111,7 @@ pub fn check_grammar_for_version(
             report.rejected += 1;
         }
         if accepted != should_accept {
-            let code = match &case.expected {
-                Outcome::Error(error) => error.code.as_str(),
-                _ => "success",
-            };
+            let code = case.expected.error_code().unwrap_or("success");
             let details = match rejection {
                 Some(rejection) => {
                     format!("expected acceptance ({code}); {rejection}")
@@ -165,8 +162,21 @@ fn recognize_lark(cases: &[Case], specification: &Path) -> Result<Vec<Option<Str
     if !grammar.is_file() {
         return Err(format!("{}: grammar file not found", grammar.display()));
     }
-    let paths: Vec<&Path> = cases.iter().map(|case| case.spec.as_path()).collect();
-    let request = serde_json::to_vec(&paths).map_err(|error| error.to_string())?;
+    #[derive(serde::Serialize)]
+    struct Source<'a> {
+        spec: &'a Path,
+        libraries: &'a [PathBuf],
+        library_syntax_error: bool,
+    }
+    let sources: Vec<_> = cases
+        .iter()
+        .map(|case| Source {
+            spec: &case.spec,
+            libraries: &case.libraries,
+            library_syntax_error: case.expected.error_code() == Some("E-LIBRARY-SYNTAX"),
+        })
+        .collect();
+    let request = serde_json::to_vec(&sources).map_err(|error| error.to_string())?;
     let mut child = Command::new("uv")
         .args([
             "run",
@@ -230,7 +240,13 @@ pub(crate) fn embedded_rule_names() -> Vec<String> {
         .collect()
 }
 
-fn expects_acceptance(outcome: &Outcome) -> bool {
+fn expects_acceptance(outcome: &Outcome, version: &str) -> bool {
+    if version == "1.0" {
+        return !matches!(
+            outcome.error_code(),
+            Some("E-SPEC-UTF8" | "E-SOURCE-CHARACTER" | "E-SOURCE-STRING" | "E-SOURCE-SYNTAX")
+        );
+    }
     // Error ownership: Specification errors.md §§11.4/11.6 and appendix A.5.
     // New registry codes must be assessed here; E-SPEC- also covers semantics.
     !matches!(outcome, Outcome::Error(error) if matches!(error.code.as_str(),

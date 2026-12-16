@@ -354,9 +354,8 @@ example or the extractor:
 
 The source directory's name selects the language version: `spec/0.1` or
 `spec/1.0`. Generated links and expectation validation use that version.
-Only 0.1 examples receive the Gecode annotations below. Draft 1.0 examples
-currently support parse successes and dzn results; data and error expectations
-wait for the 1.0 schemas. The executable block notation is the same in both
+Only 0.1 examples receive the Gecode annotations below. Draft 1.0 examples use the recursive data and structured error schemas in
+`spec/schema/1.0`, separately from the frozen 0.1 documents. The executable block notation is the same in both
 versions; ordinary `iris` fences are not extracted.
 
 The extractor fully owns its destination: regeneration replaces its contents,
@@ -430,12 +429,17 @@ loading and canonical deduplication use the same rules as the runner, including
 
 For 1.0, it reads `grammar.lark` from `--spec-dir`, defaulting to `spec/1.0`
 in the build-time checkout, and uses Lark 1.3.1 through `uv run --with`.
-This requires `uv` on `PATH` and downloads Lark on first use, as the draft's
-[example check](../spec/1.0/check.py) does. With no case paths, it selects
+This requires `uv` on `PATH` and downloads Lark on first use. With no case paths, it selects
 `conformance/cases/1.0`. Supply explicit paths while that suite is being
 drafted. `--spec-dir` also accepts a 0.1 directory with `grammar.ebnf`.
-Draft parse successes and dzn results can be checked now; 1.0 data and error
-expectations remain unavailable until their schemas are defined.
+The 1.0 boundary checks recursive schemas and values, matrix dimensions,
+canonical bigint strings, optional positions, tagged arms and catalog entries.
+It compares binary64 floats by value including the sign of zero, ordered
+schema pairs, and every diagnostic member except message and origin strings.
+The grammar-negative 1.0 codes are E-SPEC-UTF8, E-SOURCE-CHARACTER,
+E-SOURCE-STRING and E-SOURCE-SYNTAX. Type, context, pattern and preparation
+errors still require acceptance by the outer grammar. Library files use
+`library_file`; only E-LIBRARY-SYNTAX expects rejection there.
 
 Success expectations require grammar acceptance. In 0.1, a primary error expectation requires
 rejection for these codes:
@@ -570,3 +574,41 @@ Non-Unicode reference string results fail at the serialization boundary with
 exit 3 and empty stdout, for both JSON and dzn; they are not language errors. Only a
 selected `unrepresentable` annotation with the exact C.1 link and exact diagnostic line
 above exempts that serialization failure. Other exit 3 results remain hard failures.
+
+## Draft 1.0 cases
+
+The checked-in draft is `cases/1.0`, version `1.0.0-draft.1`. It contains
+Specification examples only. Migration of the old corpus and a published
+suite archive remain later work. No existing driver implements 1.0.
+
+From the repository root:
+
+```sh
+(cd rust && cargo run --locked -p gecode-iris-conformance -- extract-examples ../spec/1.0 ../conformance/cases/1.0/spec-examples --check)
+(cd rust && cargo test --locked -p gecode-iris-conformance --test case_schema --test draft -- --nocapture)
+(cd rust && cargo run --locked -p gecode-iris-conformance -- check-grammar --version 1.0 --spec-dir ../spec/1.0 ../conformance/cases/1.0)
+```
+
+Omit `--check` to regenerate the owned example tree. Its [block
+notation](../spec/1.0/cases.md#executable-example-notation) adds an optional
+JSON `options` part for separate typed selectors, ordered library source
+strings and version-refusal requests. Generated case metadata stores a
+`selector` table, case-relative `libraries` filenames and `requested_version`.
+The 1.0 metadata schema is `spec/schema/1.0/case.schema.json`. These inputs
+are forbidden in 0.1. `read_all` is the additional 1.0 operation.
+
+The draft driver transport uses the existing argv protocol, plus
+`read_all SPEC INPUT`, `--selector JSON` for read/dzn and one
+`--library FILE` per supplied declaration, in order. Selector JSON has exactly
+one of `index`, `key_int` or `key_string`. `requested_version` replaces only
+the driver's `--version` value, allowing an unsupported-version test without
+changing the selected suite or expectation schema. Catalog takes no selector.
+The existing 0.1 argv protocol and comparison remain unchanged.
+
+Document validation rejects duplicate JSON members, wrong versions, unknown
+schema constructors, wrong value types, field/arm duplicates, malformed
+bigint strings and mismatched shapes before a driver runs. JSON Schema tests
+check structural contracts; the case loader additionally checks relationships
+between schema and value and between operation and envelope. Grammar checking
+performs recognition only. Expected results are reviewed predictions, not
+results obtained by running a 1.0 implementation.

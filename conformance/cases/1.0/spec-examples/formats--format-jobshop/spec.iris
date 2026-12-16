@@ -1,0 +1,14 @@
+comment "#" "+++"
+ignore blank lines
+instances key name {
+  sections until "{n_jobs:1..} {n_machines:1..}" skip other {
+    optional name: "instance" word
+  }
+  jobs: [n_jobs] line {
+    steps: [n_machines] {
+      machine: 0..<n_machines
+      duration: 0..
+    }
+    check distinct(steps.machine) "a job uses a machine twice"
+  }
+}

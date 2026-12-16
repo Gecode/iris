@@ -1,0 +1,7 @@
+stations: [3] {
+  sections until "END" {
+    optional elevation: "E" int
+    optional samples: "S" { row: [] int }
+  }
+}
+check present(stations[0].elevation) "missing"

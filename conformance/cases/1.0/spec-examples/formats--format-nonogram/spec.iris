@@ -1,0 +1,15 @@
+separators ","
+type Size = 1..
+sections until eof skip other {
+  width: "width" | "columns" Size
+  height: "height" | "rows" Size
+  rows: after "rows"
+    [height] line [] 0..
+  cols: after "columns"
+    [width] line [] 0..
+}
+check height <= 1000000 / width "board too large"
+check all(r in rows: size(r) == 1 || (size(r) > 1 && min(r) > 0)) "bad row clues"
+check all(c in cols: size(c) == 1 || (size(c) > 1 && min(c) > 0)) "bad column clues"
+check all(r in rows: sum(r) + size(r) - 1 <= width) "row does not fit"
+check all(c in cols: sum(c) + size(c) - 1 <= height) "column does not fit"

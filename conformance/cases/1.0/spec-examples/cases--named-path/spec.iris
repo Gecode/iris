@@ -1,0 +1,3 @@
+type Point = { x: int, y: int }
+type Path = [0..] Point
+paths: [] line Path

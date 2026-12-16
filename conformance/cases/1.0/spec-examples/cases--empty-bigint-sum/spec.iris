@@ -1,0 +1,2 @@
+xs: [0] bigint
+total = sum(xs)

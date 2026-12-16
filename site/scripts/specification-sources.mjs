@@ -13,31 +13,35 @@ export async function discoverSpecificationSources() {
     const directory = `spec/${version}`;
     const index = await readFile(resolve(repository, directory, 'README.md'), 'utf8');
     // The chapter index owns the reading order, including the grammar beside appendix A.
-    const files = ['README.md', ...new Set([...index.matchAll(/\]\(([^/#)]+\.(?:md|ebnf))\)/g)].map(match => match[1]))];
-    const entries = await readdir(resolve(repository, directory));
-    for (const file of entries) {
-      if (!files.includes(file)) throw new Error(`${directory}/${file}: missing from the chapter index`);
+    const files = ['README.md', ...new Set([...index.matchAll(/\]\(([^/#)]+\.(?:md|ebnf|lark))\)/g)].map(match => match[1]))];
+    const entries = await readdir(resolve(repository, directory), { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isFile() && /\.(?:md|ebnf|lark)$/.test(entry.name) && !files.includes(entry.name)) {
+        throw new Error(`${directory}/${entry.name}: missing from the chapter index`);
+      }
     }
+    const draft = version === '1.0';
     const pages = await Promise.all(files.map(async file => {
       const path = `${directory}/${file}`;
       const text = await readFile(resolve(repository, path), 'utf8');
-      const slug = file === 'README.md' ? '' : file.replace(/\.(?:md|ebnf)$/, '');
-      const title = file.endsWith('.ebnf') ? 'EBNF grammar' : text.match(/^# (.+)$/m)?.[1];
+      const slug = file === 'README.md' ? '' : file.replace(/\.(?:md|ebnf|lark)$/, '');
+      const title = file.endsWith('.ebnf') ? 'EBNF grammar' : file.endsWith('.lark') ? 'Draft grammar' : text.match(/^# (.+)$/m)?.[1];
       if (!title) throw new Error(`${path}: missing title`);
-      return { file, path, text, slug, title, url: `/specification/${version}/${slug ? `${slug}/` : ''}` };
+      return { file, path, text, slug, title, draft, url: `/specification/${version}/${slug ? `${slug}/` : ''}` };
     }));
-    return { version, pages };
+    return { version, draft, pages };
   }));
 }
 
 export async function renderSpecificationPage(page, versions) {
   const processor = await createSatteriMarkdownProcessor({ syntaxHighlight: false, smartypants: false });
-  const markdown = page.file.endsWith('.ebnf') ? `\`\`\`ebnf\n${page.text}\`\`\`\n` : page.text;
+  const markdown = specificationMarkdown(page);
   const rendered = await processor.render(markdown);
   const document = parseFragment(rendered.code);
   const title = document.childNodes.find(node => node.tagName === 'h1');
   const titleAnchor = title?.attrs.find(attr => attr.name === 'id')?.value;
   document.childNodes = document.childNodes.filter(node => node !== title);
+  const errorCodes = new Set();
   for (const node of descendants(document)) {
     for (const attr of node.attrs ?? []) {
       if (attr.name === 'href' || attr.name === 'src') {
@@ -47,7 +51,7 @@ export async function renderSpecificationPage(page, versions) {
         });
       }
     }
-    if (page.file === 'errors.md' && node.tagName === 'tr') addErrorAnchor(node);
+    if (page.file === 'errors.md' && node.tagName === 'tr') addErrorAnchor(node, errorCodes);
   }
   wrapTables(document, page.title);
   // Keep the Markdown parser's heading IDs and markup; Code supplies the site's
@@ -60,6 +64,12 @@ export async function renderSpecificationPage(page, versions) {
     return { code: nodeText(code).replace(/\n$/, ''), lang };
   });
   return { blocks, titleAnchor, headings: rendered.metadata.headings.filter(heading => heading.depth > 1) };
+}
+
+export function specificationMarkdown(page) {
+  if (page.file.endsWith('.ebnf')) return `\`\`\`ebnf\n${page.text}\`\`\`\n`;
+  if (page.file.endsWith('.lark')) return `\`\`\`text\n${page.text}\`\`\`\n`;
+  return page.text;
 }
 
 function wrapTables(document, title) {
@@ -113,10 +123,11 @@ function addTableRoles(table) {
   }
 }
 
-function addErrorAnchor(row) {
+function addErrorAnchor(row, errorCodes) {
   const cell = row.childNodes.find(node => node.tagName === 'td');
   const code = cell && nodeText(cell).trim();
-  if (!code || !/^E-[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(code)) return;
+  if (!code || !/^E-[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(code) || errorCodes.has(code)) return;
+  errorCodes.add(code);
   const anchor = code.toLowerCase();
   const link = parseFragment(`<a id="${anchor}" href="#${anchor}">${serialize(cell)}</a>`).childNodes[0];
   cell.childNodes = [link];

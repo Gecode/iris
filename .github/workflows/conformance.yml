@@ -103,6 +103,12 @@ jobs:
         run: rust/target/debug/iris fmt --check formats/
       - name: Check Specification examples
         run: (cd rust && cargo run --locked -p gecode-iris-conformance -- extract-examples ../spec/0.1 ../conformance/cases/0.1/spec-examples --check)
+      - name: Check draft Specification examples
+        working-directory: rust
+        run: cargo run --locked -p gecode-iris-conformance -- extract-examples ../spec/1.0 ../conformance/cases/1.0/spec-examples --check
+      - name: Check draft formal grammar
+        working-directory: rust
+        run: cargo run --locked -p gecode-iris-conformance -- check-grammar --version 1.0 --spec-dir ../spec/1.0 ../conformance/cases/1.0
       - name: Check formal grammar
         run: (cd rust && cargo run --locked -p gecode-iris-conformance -- check-grammar)
       # Each run writes its counts for the site's conformance page and fails

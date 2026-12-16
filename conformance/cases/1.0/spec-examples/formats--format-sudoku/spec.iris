@@ -1,0 +1,8 @@
+type Size = 1..36
+instances {
+  line "# size={n:Size} box={width:Size}x{height:Size}"
+  check width * height == n "wrong box area"
+  cells: [n] line chars ".123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0" as indices from 0
+  check all(row in cells: size(row) == n) "wrong row width"
+  check all(row in cells: all(cell in row: cell <= n)) "digit too large"
+}

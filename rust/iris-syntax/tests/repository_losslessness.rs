@@ -14,6 +14,8 @@ fn repository_losslessness() {
             "-z",
             "--",
             "*.iris",
+            // Draft 1.0 has its own grammar; these checks exercise the 0.1 tools.
+            ":(exclude)conformance/cases/1.0/**",
         ])
         .output()
         .unwrap();

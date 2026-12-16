@@ -1,0 +1,10 @@
+comment "#"
+n: 2..1000
+dist: matrix[n, n] 0..
+type Time = 0..
+nodes: [n] line {
+  ready: Time
+  due: Time
+  check ready <= due at due "window closes before it opens"
+}
+check nodes[0].ready == 0 "depot must open at zero"

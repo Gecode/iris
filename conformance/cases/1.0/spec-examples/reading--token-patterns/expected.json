@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["items",{"array":{"variant":[["single",{"record":[["n","int"]]}],["interval",{"record":[["lo","int"],["hi","int"]]}]]}}]]},"data":{"items":[{"$tag":"single","n":7},{"$tag":"interval","lo":3,"hi":9}]}}
