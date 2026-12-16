@@ -123,11 +123,14 @@ tree, a subdirectory or individual cases to the runner. Every discovered
 case must have a manifest, even when filtered out. A missing or malformed
 manifest, a suite version for a different language, or a root or case
 whose language differs from `--version` fails before the first driver
-request. Run suites for different languages separately.
+request. All manifests in a selection must also name the same suite version,
+including cases excluded by a filter. Run suites for different languages or
+suite versions separately.
 
 [ADR 0020](../docs/adr/0020-conformance-cases-and-error-codes-across-versions.md)
-also defines the release archive. Until it ships, run the suite from the
-repository.
+defines the release archive. Build and verify it locally with the
+[archive scripts](../scripts/README.md#build-the-conformance-suite-archive);
+[RELEASING.md](../RELEASING.md#conformance-suite) describes publication.
 
 - The suite is a component with the tag `conformance-vVERSION`. VERSION is
   `MAJOR.MINOR.PATCH`: `MAJOR.MINOR` is the language version tested, and PATCH counts
@@ -140,6 +143,28 @@ repository.
   this case format and driver protocol, and the MIT and Gecode licenses. The released
   runner, `iris conformance`, runs it and refuses a manifest whose language version
   it does not support.
+
+The builder currently packages frozen Iris 0.1 only. It reads a selected Git
+commit, including both 0.1 manifests and all format reader specs, without
+reading working-tree fixture bytes. The generated manifest records the full
+source commit, suite version, total cases and counts by operation. Its single
+manifest covers all archived cases; no nested manifests shadow it.
+
+After verifying the adjacent SHA-256 file, extract away from the checkout and
+run from the archive directory with an installed 0.x CLI:
+
+```sh
+iris conformance '/absolute/path/to/driver' cases --counts-json counts.json
+```
+
+The CLI takes DRIVER positionally; the standalone runner uses
+`iris-conformance run --driver CMD cases`. Core case identities retain their
+paths below `cases/`. The explicit format mapping is
+`formats/<format>/cases/<case>` to `cases/formats/<format>/<case>`.
+The archive checker compares every mapped identity and classification with
+both source roots, as well as every fixture and support-file byte. The
+[Gecode adapter](adapters/gecode/README.md#archived-01-inputs) uses these
+archived inputs after the live formats move to 1.0.
 
 ## Parameters
 
@@ -538,7 +563,8 @@ link. XPASS identifies a stale annotation and requires its removal.
 `--counts-json PATH` also writes the run's counts by operation and by area to
 `PATH`, in the document that [`results/README.md`](results/README.md) describes;
 a file that cannot be written is exit 2. Each run selects one language version;
-the document's `version` identifies which version its counts describe.
+the document's `version` identifies the language, and `suite_version` records
+the common suite version of the selected manifests.
 `iris conformance` takes the same
 option. The files in [`results/`](results) are these counts for every
 implementation, and the site's conformance page shows them.

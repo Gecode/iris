@@ -55,8 +55,8 @@ pub fn run(options: &RunOptions) -> Result<RunReport, RunError> {
 pub fn run_with_counts(options: &RunOptions) -> Result<CountedRun, RunError> {
     validate_options(options).map_err(RunError)?;
     let command = DriverCommand::parse(&options.driver).map_err(RunError)?;
-    let paths =
-        case::discover_for_version(&options.roots, &options.version, options.filter.as_deref())
+    let (paths, suite_version) =
+        case::discover_suite(&options.roots, &options.version, options.filter.as_deref())
             .map_err(RunError)?;
     // The counts name each case by its path below its root.
     let roots: Vec<PathBuf> = options
@@ -93,6 +93,7 @@ pub fn run_with_counts(options: &RunOptions) -> Result<CountedRun, RunError> {
     }
     let counts = Counts::new(
         &options.version,
+        &suite_version,
         options.driver_id.as_deref(),
         &roots,
         &counted,

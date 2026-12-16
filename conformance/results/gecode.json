@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "version": "0.1",
+  "suite_version": "0.1.0",
   "driver_id": "gecode-6.5.0-599f977b7855",
   "roots": [
     "0.1",

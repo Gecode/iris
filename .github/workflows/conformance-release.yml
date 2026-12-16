@@ -1,0 +1,62 @@
+name: Conformance release
+
+# Build and verify a frozen 0.1 suite from the tag's tree. Publication requires
+# approval through the github-release environment. See RELEASING.md.
+on:
+  push:
+    tags:
+      - 'conformance-v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: conformance-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dist:
+    name: Build and verify suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/rust-toolchain
+      - name: Check tag, build archive and checksum
+        run: python3 -I scripts/conformance-dist.py "${GITHUB_REF_NAME#conformance-v}" dist
+      - name: Build runner and Rust driver
+        working-directory: rust
+        run: cargo build --locked -p gecode-iris-conformance -p iris-driver
+      - name: Verify the standalone archive against its original roots
+        run: |
+          python3 -I scripts/check-conformance-dist.py \
+            "dist/iris-conformance-${GITHUB_REF_NAME#conformance-v}.tar.gz" \
+            "\"$PWD/rust/target/debug/iris-driver\""
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: conformance-dist
+          path: |
+            dist/iris-conformance-*.tar.gz
+            dist/iris-conformance-*.tar.gz.sha256
+          if-no-files-found: error
+
+  release:
+    name: Create GitHub release
+    needs: dist
+    runs-on: ubuntu-latest
+    environment: github-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: conformance-dist
+          path: dist
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "Iris conformance ${GITHUB_REF_NAME#conformance-v}" \
+            --notes 'Standalone suite, schemas, case format and driver protocol. Verify the SHA-256 checksum before extracting.' \
+            dist/iris-conformance-*.tar.gz dist/iris-conformance-*.tar.gz.sha256

@@ -443,6 +443,15 @@ pub(crate) fn discover_for_version(
     language: &str,
     filter: Option<&str>,
 ) -> Result<Vec<PathBuf>, String> {
+    discover_suite(roots, language, filter).map(|(cases, _)| cases)
+}
+
+/// The selected cases and the common suite version of all their manifests.
+pub(crate) fn discover_suite(
+    roots: &[PathBuf],
+    language: &str,
+    filter: Option<&str>,
+) -> Result<(Vec<PathBuf>, String), String> {
     validate_version(language)?;
     let cases = discover_paths(roots)?;
     let mut manifests = BTreeSet::new();
@@ -459,11 +468,19 @@ pub(crate) fn discover_for_version(
         // Callers can pass a suite, an area, or even a single case.
         manifests.insert(enclosing_manifest(path)?);
     }
+    let mut versions = BTreeSet::new();
     for manifest in manifests {
-        check_manifest(&manifest, language)
-            .map_err(|error| format!("{}: {error}", manifest.display()))?;
+        versions.insert(
+            check_manifest(&manifest, language)
+                .map_err(|error| format!("{}: {error}", manifest.display()))?,
+        );
     }
-    select(cases, filter)
+    if versions.len() != 1 {
+        return Err(format!(
+            "selection must name one suite version, found {versions:?}"
+        ));
+    }
+    Ok((select(cases, filter)?, versions.pop_first().unwrap()))
 }
 
 pub(crate) fn validate_version(language: &str) -> Result<(), String> {
@@ -486,7 +503,7 @@ fn enclosing_manifest(path: &Path) -> Result<PathBuf, String> {
     Err(format!("{}: no enclosing suite.toml", path.display()))
 }
 
-fn check_manifest(path: &Path, language: &str) -> Result<(), String> {
+fn check_manifest(path: &Path, language: &str) -> Result<String, String> {
     #[derive(Deserialize)]
     struct Suite {
         language: String,
@@ -506,7 +523,7 @@ fn check_manifest(path: &Path, language: &str) -> Result<(), String> {
             suite.version
         ));
     }
-    Ok(())
+    Ok(suite.version)
 }
 
 fn valid_suite_version(version: &str, language: &str) -> bool {

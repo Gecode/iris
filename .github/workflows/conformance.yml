@@ -15,6 +15,9 @@ on:
       - 'formats/**'
       # The Gecode reference that the adapter builds against.
       - 'scripts/gecode-reference.sh'
+      # Versioned standalone suite packaging and its integration test.
+      - 'scripts/*conformance-dist.py'
+      - '.github/workflows/conformance-release.yml'
       # extract-examples checks spec/0.1, the CLI's diagnostics tests
       # validate against spec/schema/error.schema.json, and the runner's
       # case_schema test validates every case against spec/schema.
@@ -129,6 +132,24 @@ jobs:
         run: |
           (cd rust && cargo run --locked -p gecode-iris-conformance -- run --driver "\"$PWD/target/debug/iris-driver\"" --counts-json ../conformance/results/rust.json ../conformance/cases/0.1 ../formats)
           git diff --exit-code -- conformance/results/rust.json
+      - name: Check suite archive scripts
+        run: |
+          uvx ruff@0.17.3 format --check --line-length 100 scripts/*conformance-dist.py
+          uvx ruff@0.17.3 check --line-length 100 --select E,F,I,UP,B scripts/*conformance-dist.py
+          uvx ty@0.0.96 check --python-version 3.11 scripts/*conformance-dist.py
+      - name: Test standalone suite archive
+        run: python3 -I scripts/test-conformance-dist.py
+      - name: Build and verify the frozen suite archive with Gecode
+        run: |
+          python3 -I scripts/conformance-dist.py 0.1.0 dist
+          options=()
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            while read -r pattern; do
+              [[ -z "$pattern" || "$pattern" == \#* ]] || options+=(--skip "$pattern")
+            done < conformance/adapters/gecode/libstdcxx-skips.txt
+          fi
+          python3 -I scripts/check-conformance-dist.py dist/iris-conformance-0.1.0.tar.gz \
+            "\"$adapter\"" --driver-id gecode-6.5.0-599f977b7855 "${options[@]}"
       - name: Check Rust formatting
         working-directory: rust
         run: cargo fmt --all -- --check

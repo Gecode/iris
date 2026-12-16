@@ -48,6 +48,25 @@ instance and renders its data. Omitted params and `{}` both mean an empty
 map. Values are decoded once and passed pair by pair, preserving member
 order, commas, whitespace, and numeric text.
 
+## Archived 0.1 inputs
+
+The adapter remains a 0.1 driver after the live packages and `formats/` move
+to 1.0. Keep `iris-conformance-0.1.0.tar.gz` and its `.sha256` from the
+`conformance-v0.1.0` release, or build them from a 0.1 commit with the
+[archive scripts](../../../scripts/README.md#build-the-conformance-suite-archive).
+Verify the checksum before extracting. From the extracted suite directory,
+with an installed 0.x CLI and the absolute adapter path from `build.sh`, run:
+
+```sh
+iris conformance "\"$adapter\"" --driver-id gecode-6.5.0-599f977b7855 cases
+```
+
+Use these archived cases, including their dereferenced format reader specs,
+instead of a later live `formats/` tree. On Linux, pass the same `--skip`
+patterns from [libstdcxx-skips.txt](libstdcxx-skips.txt) as CI. These platform
+skips remain separate from the documented language differences. On macOS,
+the complete archived suite has no skips.
+
 ## Diagnostics and reference limits
 
 The driver returns 0 for success, 1 for canonical language-error JSON,

@@ -19,6 +19,7 @@ tags; [§11](PLAN.md#11-milestones) defines the release milestones.
 | TypeScript | `typescript-vVERSION` | Released: 0.1.0 on npm; trusted publishing is set up after the first release, below |
 | Java and Kotlin | `java-vVERSION` | Ready: the release workflow needs the Maven Central setup below |
 | C++ | `cpp-vVERSION` | Released: 0.1.0 as a source archive on GitHub; vcpkg and Conan planned |
+| Conformance suite | `conformance-vVERSION` | Frozen 0.1 archive and checksum; local rehearsal below |
 | JetBrains plugin | `jetbrains-vVERSION` | Plugin built and verified; Marketplace publication planned for M7 |
 | VS Code extension | `vscode-vVERSION` | Not built yet |
 | Documentation site | No version tag; deploys from `main` | Deploys to iris.gecode.dev from a push to `main` that touches a path the [site workflow](.github/workflows/site.yml) watches, once its build and checks pass, and only when the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets are set |
@@ -363,6 +364,43 @@ Set this up once before the first tag: create the `github-release` environment
 on GitHub with a required reviewer, so that a tag alone cannot publish. The
 release job uses the workflow's own token with `contents: write`, so it needs no
 secret. A vcpkg port and a Conan recipe come later.
+
+## Conformance suite
+
+Suite versions follow [ADR 0020 §5](docs/adr/0020-conformance-cases-and-error-codes-across-versions.md#5-the-suite-has-its-own-version-and-archive).
+They are independent of package versions: `MAJOR.MINOR` names the language
+and PATCH counts suite releases. The archive builder currently supports the
+frozen 0.1 suite only. Choose a commit whose `conformance/cases/0.1/suite.toml`
+and `formats/suite.toml` both name the requested version; once formats move to
+1.0, use the archived 0.1 commit rather than the live tree.
+
+Rehearse the [archive build and verification](scripts/README.md#build-the-conformance-suite-archive)
+locally before publication. Build the runner and Rust driver, then:
+
+```sh
+suite_dist=$(mktemp -d)
+python3 -I scripts/conformance-dist.py 0.1.0 "$suite_dist" HEAD
+python3 -I scripts/check-conformance-dist.py "$suite_dist/iris-conformance-0.1.0.tar.gz" \
+  "\"$PWD/rust/target/debug/iris-driver\""
+python3 -I scripts/test-conformance-dist.py
+actionlint .github/workflows/conformance-release.yml .github/workflows/conformance.yml
+```
+
+Repeat the checker with the pinned Gecode adapter and
+`--driver-id gecode-6.5.0-599f977b7855`; on Linux add the existing platform
+skips documented by the adapter. The checker requires the SHA-256 sidecar,
+extracts outside the checkout, checks every fixture byte against Git, and
+compares every mapped case and classification with both original roots.
+Keep both artifacts for the adapter after the live language switch.
+
+Only after explicit publication authorization, tag the verified source commit
+`conformance-v0.1.0` and push that one tag. The
+[release workflow](.github/workflows/conformance-release.yml) checks the tag
+version against both source manifests through the builder, builds the runner
+and driver, and verifies the archive. Its `github-release` environment must
+require maintainer approval. The protected release job attaches only
+`iris-conformance-VERSION.tar.gz` and its `.sha256` to the GitHub release.
+The dry run above creates no tag, upload, release or deployment.
 
 ## Java and Kotlin
 

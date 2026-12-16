@@ -20,6 +20,8 @@ pub const SCHEMA: u32 = 1;
 pub struct Counts {
     pub schema: u32,
     pub version: String,
+    /// The common suite version declared by the selected manifests.
+    pub suite_version: String,
     /// The driver ID whose known failures the run applied.
     pub driver_id: Option<String>,
     /// The directory name of each case root, in the order given.
@@ -95,6 +97,7 @@ impl Counts {
     /// Counts `cases`, each of which lies in one of the canonical `roots`.
     pub(crate) fn new(
         version: &str,
+        suite_version: &str,
         driver_id: Option<&str>,
         roots: &[PathBuf],
         cases: &[CountedCase],
@@ -102,6 +105,7 @@ impl Counts {
         let mut counts = Counts {
             schema: SCHEMA,
             version: version.into(),
+            suite_version: suite_version.into(),
             driver_id: driver_id.map(Into::into),
             roots: roots.iter().map(|root| root_name(root)).collect(),
             case_digest: String::new(),

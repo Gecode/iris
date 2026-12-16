@@ -240,6 +240,62 @@ from `PATH` and the compiler that `CXX` names, works in a temporary directory
 that it removes unless `WORKDIR` is given, and exits non-zero at the first
 failure. The C++ release workflow runs both scripts.
 
+## Build the conformance suite archive
+
+The scripts need Python 3.11+ and Git. From the repository root:
+
+```sh
+python3 -I scripts/conformance-dist.py VERSION OUTDIR [REV]
+python3 -I scripts/check-conformance-dist.py OUTDIR/iris-conformance-VERSION.tar.gz DRIVER \
+  [--runner PATH] [--driver-id ID] [--skip PATTERN]...
+```
+
+`REV` defaults to `HEAD` and resolves once to a commit. The builder reads raw
+Git blobs, never working-tree payloads, and requires both `suite.toml` files
+in that commit to declare Iris 0.1 and VERSION. It packages the frozen core
+and format cases, resolves file symlinks within that revision, and includes
+the three 0.1 schemas, case format, driver protocol and licences. The root
+manifest records the source commit, suite version, total and operation counts.
+Core paths map to `cases/`; `formats/<format>/cases/<case>` maps to
+`cases/formats/<format>/<case>`. Nested manifests are rejected.
+
+The archive has sorted members, fixed owners and modes, the commit timestamp,
+and gzip without a filename or timestamp. Identical commits produce identical
+bytes. The adjacent `.sha256` names the archive. The checker requires this
+checksum before extraction into a temporary directory outside the checkout.
+It checks the complete mapped file inventory and bytes against the recorded
+Git revision, then runs the existing runner on the archive and both original
+roots. Every normalized case identity and classification must agree.
+
+DRIVER is a shell-quoted command beginning with an absolute executable path.
+`--runner` names the built `iris-conformance` executable, defaulting to
+`rust/target/debug/iris-conformance`. The checker needs the source commit in
+local Git; standalone consumers need only the extracted suite and a 0.x CLI.
+The CLI command is `iris conformance DRIVER cases`, with positional DRIVER.
+
+Local dry run, without tags or uploads:
+
+```sh
+(cd rust && cargo build --locked -p gecode-iris-conformance -p iris-driver)
+suite_dist=$(mktemp -d)
+python3 -I scripts/conformance-dist.py 0.1.0 "$suite_dist" HEAD
+python3 -I scripts/check-conformance-dist.py "$suite_dist/iris-conformance-0.1.0.tar.gz" \
+  "\"$PWD/rust/target/debug/iris-driver\""
+python3 -I scripts/test-conformance-dist.py
+```
+
+The focused integration test checks deterministic bytes, counts, dereferenced
+reader specs, missing inputs or symlink targets, missing or wrong manifests,
+a requested version mismatch, and missing or corrupt checksums and payloads.
+It uses temporary artifacts and never stages files or creates commits. Its
+optional `--revision`, `--runner` and `--driver` select local test inputs.
+Check the scripts with Ruff 0.17.3 (`format --check --line-length 100` and
+`check --line-length 100 --select E,F,I,UP,B`) and ty 0.0.96
+(`check --python-version 3.11`), passing `scripts/*conformance-dist.py`.
+The conformance workflow runs these checks and verifies the archive with
+Rust and Gecode, retaining the existing live-root checks.
+[RELEASING.md](../RELEASING.md#conformance-suite) describes the tag workflow.
+
 ## Benchmark the C++ library against Gecode
 
 From any directory:

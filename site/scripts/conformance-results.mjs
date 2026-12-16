@@ -64,9 +64,10 @@ function malformations(counts, implementation) {
   const problems = [];
   const isTally = value => isObject(value) && sameKeys(value, statuses) && statuses.every(status => Number.isSafeInteger(value[status]) && value[status] >= 0);
   if (!isObject(counts)) return ['not a JSON object'];
-  if (!sameKeys(counts, ['schema', 'version', 'driver_id', 'roots', 'case_digest', 'total', 'operations', 'areas'])) problems.push('unexpected or missing fields');
+  if (!sameKeys(counts, ['schema', 'version', 'suite_version', 'driver_id', 'roots', 'case_digest', 'total', 'operations', 'areas'])) problems.push('unexpected or missing fields');
   if (counts.schema !== 1) problems.push(`schema ${JSON.stringify(counts.schema)} is not 1`);
   if (counts.version !== '0.1') problems.push(`version ${JSON.stringify(counts.version)} is not "0.1"`);
+  if (typeof counts.suite_version !== 'string' || !/^0\.1\.(0|[1-9][0-9]*)$/.test(counts.suite_version)) problems.push('suite_version is not a 0.1 suite version');
   if (counts.driver_id !== implementation.driverId) problems.push(`driver_id ${JSON.stringify(counts.driver_id)} is not ${JSON.stringify(implementation.driverId)}`);
   if (JSON.stringify(counts.roots) !== JSON.stringify(Object.keys(roots))) problems.push(`roots ${JSON.stringify(counts.roots)} are not ${JSON.stringify(Object.keys(roots))}`);
   if (typeof counts.case_digest !== 'string' || !/^fnv1a64:[0-9a-f]{16}$/.test(counts.case_digest)) problems.push('case_digest is not fnv1a64: and 16 hexadecimal digits');
@@ -90,7 +91,12 @@ function malformations(counts, implementation) {
  */
 export async function currentCaseSet() {
   const cases = [];
+  let suiteVersion;
   for (const [name, path] of Object.entries(roots)) {
+    const manifest = parseToml(await readFile(resolve(repository, path, 'suite.toml'), 'utf8'));
+    if (manifest.language !== '0.1' || !/^0\.1\.(0|[1-9][0-9]*)$/.test(manifest.version)) throw new Error(`${path}/suite.toml: expected a 0.1 suite`);
+    if (suiteVersion !== undefined && suiteVersion !== manifest.version) throw new Error('case roots name different suite versions');
+    suiteVersion = manifest.version;
     for (const relative of await discover(resolve(repository, path), [])) {
       const parts = relative.length === 0 ? [] : relative.split('/');
       cases.push({
@@ -106,12 +112,13 @@ export async function currentCaseSet() {
     byOperation[operation]++;
     byArea[area] = (byArea[area] ?? 0) + 1;
   }
-  return { total: cases.length, operations: byOperation, areas: byArea, digest: caseDigest(cases) };
+  return { suiteVersion, total: cases.length, operations: byOperation, areas: byArea, digest: caseDigest(cases) };
 }
 
 /** The ways in which `counts` no longer describe `caseSet`. */
 export function staleness(counts, caseSet) {
   const problems = [];
+  if (counts.suite_version !== caseSet.suiteVersion) problems.push(`suite_version ${counts.suite_version} differs from the tree's ${caseSet.suiteVersion}`);
   for (const operation of operations) {
     const recorded = caseCount(counts.operations[operation]);
     if (recorded !== caseSet.operations[operation]) problems.push(`${recorded} ${operation} cases recorded, ${caseSet.operations[operation]} in the tree`);

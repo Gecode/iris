@@ -28,7 +28,8 @@ cargo run --locked -p gecode-iris-conformance -- run --driver '<command>' \
 Add `--driver-id gecode-6.5.0-599f977b7855` for the Gecode adapter, and no
 `--skip`. `npm run check:conformance` in `site/` fails when a file is missing
 or malformed, or when the case tree no longer matches it: another number of
-cases per operation or per area, or another `case_digest`. It runs no driver.
+cases per operation or per area, another `case_digest`, or a different suite
+version in the manifests. It runs no driver.
 
 ## The document
 
@@ -36,6 +37,7 @@ cases per operation or per area, or another `case_digest`. It runs no driver.
 {
   "schema": 1,
   "version": "0.1",
+  "suite_version": "0.1.0",
   "driver_id": null,
   "roots": ["0.1", "formats"],
   "case_digest": "fnv1a64:7e2d549ea9af92b8",
@@ -54,7 +56,10 @@ cases per operation or per area, or another `case_digest`. It runs no driver.
 ```
 
 - `schema` is the version of this shape, now 1. `version` is the language
-  version of the run.
+  version of the run. `suite_version` is the suite release named by every
+  selected manifest, as ADR 0020 requires for conformance claims. The runner
+  refuses a selection of different suite versions before filtering or running
+  a driver.
 - `driver_id` is the `--driver-id` whose known failures applied, or `null`.
 - `roots` are the directory names of the case roots, in the order given.
 - Each tally partitions its cases: `passed` matched the primary expectation;

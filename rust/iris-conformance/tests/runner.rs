@@ -940,6 +940,7 @@ fn selected_language_reaches_the_driver_and_counts_for_nested_cases() {
     opts.roots.push(root.join("01-draft--draft-count"));
     let result = run_with_counts(&opts).unwrap();
     assert_eq!(result.counts.version, "1.0");
+    assert_eq!(result.counts.suite_version, "1.0.0-draft.1");
     assert_eq!(result.counts.total.passed, 2, "{}", result.report.render());
     assert_eq!(result.counts.operations.parse.passed, 2);
     assert_eq!(result.report.cases.len(), 2);
@@ -965,6 +966,7 @@ fn selected_language_reaches_the_driver_and_counts_for_nested_cases() {
     );
     let counts: Value = serde_json::from_slice(&fs::read(counts).unwrap()).unwrap();
     assert_eq!(counts["version"], "1.0");
+    assert_eq!(counts["suite_version"], "1.0.0-draft.1");
     assert_eq!(counts["total"]["passed"], 2);
     assert_eq!(counts["operations"]["parse"]["passed"], 2);
 }
@@ -992,6 +994,13 @@ fn a_filter_cannot_hide_a_missing_or_mismatched_suite() {
     )
     .unwrap();
     assert!(run(&opts).unwrap_err().0.contains("invalid suite version"));
+
+    fs::write(
+        dir.path().join("suite.toml"),
+        "language = '0.1'\nversion = '0.1.1'\n",
+    )
+    .unwrap();
+    assert!(run(&opts).unwrap_err().0.contains("one suite version"));
 }
 
 #[test]
@@ -1141,6 +1150,7 @@ fn counts_json_tallies_operations_and_areas_wherever_the_roots_lie() {
         json!({
             "schema": 1,
             "version": "0.1",
+            "suite_version": "0.1.0",
             "driver_id": "canned",
             "roots": ["passing", "known", "failing"],
             "case_digest": null,
