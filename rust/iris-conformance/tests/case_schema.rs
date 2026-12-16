@@ -171,6 +171,42 @@ fn every_case_matches_the_case_schema() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+#[test]
+fn accounting_metadata_is_specific_to_1_0() {
+    let draft = Schemas::load_version("1.0");
+    let old = Schemas::load();
+    for source in ["read/scalar", "formats/tiny/one"] {
+        let carried = json!({"carried_from":source});
+        assert!(draft.metadata(&carried).is_ok());
+        assert!(old.metadata(&carried).is_err());
+        let rewritten = json!({"carried_from":source,
+            "change":"spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"});
+        assert!(draft.metadata(&rewritten).is_ok());
+    }
+    for source in [
+        "",
+        "/absolute",
+        "../escape",
+        "read/../escape",
+        "read//case",
+        "read/./case",
+        "read/case\n",
+        "read\\case",
+    ] {
+        assert!(
+            draft.metadata(&json!({"carried_from":source})).is_err(),
+            "{source:?}"
+        );
+    }
+    for metadata in [
+        json!({"change":"spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"}),
+        json!({"carried_from":"read/scalar", "change":"spec/0.1/errors.md#x"}),
+        json!({"carried_from":"read/scalar", "change":"spec/1.0/appendix-a-from-0.1.md"}),
+    ] {
+        assert!(draft.metadata(&metadata).is_err(), "{metadata}");
+    }
+}
+
 /// A case directory whose `case.toml` is `metadata`, with a reader spec, an
 /// input, an error expectation, which every operation and output allows, and
 /// an alternate expectation of each kind in `known`.

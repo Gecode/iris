@@ -50,6 +50,8 @@ pub struct CaseMetadata {
     pub title: Option<String>,
     pub section: Option<String>,
     pub source: Option<String>,
+    pub carried_from: Option<String>,
+    pub change: Option<String>,
     #[serde(default)]
     pub tags: Vec<String>,
     #[serde(default)]
@@ -133,7 +135,9 @@ fn load_case(path: &Path, version: &str) -> Result<Case, String> {
         && (metadata.operation == Operation::ReadAll
             || metadata.selector.is_some()
             || !metadata.libraries.is_empty()
-            || metadata.requested_version.is_some())
+            || metadata.requested_version.is_some()
+            || metadata.carried_from.is_some()
+            || metadata.change.is_some())
     {
         return Err("1.0 case inputs are unavailable in 0.1".into());
     }
@@ -215,7 +219,7 @@ fn spec_path(path: &Path) -> Result<PathBuf, String> {
     Ok(specs.into_iter().next().expect("one spec was validated"))
 }
 
-fn load_metadata(path: &Path) -> Result<CaseMetadata, String> {
+pub(crate) fn load_metadata(path: &Path) -> Result<CaseMetadata, String> {
     let metadata_path = path.join("case.toml");
     let metadata: CaseMetadata = if metadata_path.exists() {
         toml::from_str(&fs::read_to_string(metadata_path).map_err(|error| error.to_string())?)
@@ -232,7 +236,41 @@ fn load_metadata(path: &Path) -> Result<CaseMetadata, String> {
             return Err(format!("{key} must be nonempty"));
         }
     }
+    if let Some(source) = &metadata.carried_from {
+        validate_case_id(source)?;
+    }
+    if let Some(change) = &metadata.change {
+        if metadata.carried_from.is_none() {
+            return Err("change requires carried_from".into());
+        }
+        if !change
+            .strip_prefix("spec/1.0/appendix-a-from-0.1.md#")
+            .is_some_and(|anchor| {
+                !anchor.is_empty()
+                    && anchor
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            })
+        {
+            return Err("change must link to an entry of the 1.0 differences appendix".into());
+        }
+    }
     Ok(metadata)
+}
+
+pub(crate) fn validate_case_id(id: &str) -> Result<(), String> {
+    if id.is_empty()
+        || id.split('/').any(|part| {
+            part.is_empty()
+                || matches!(part, "." | "..")
+                || !part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        })
+    {
+        return Err(format!("invalid case identifier {id:?}"));
+    }
+    Ok(())
 }
 
 fn output_format(

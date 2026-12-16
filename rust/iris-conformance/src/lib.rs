@@ -2,11 +2,13 @@
 pub mod canonical;
 pub mod case;
 pub mod compare;
+pub mod conversion;
 pub mod counts;
 pub mod differential;
 pub mod driver;
 pub mod examples;
 pub mod grammar;
+pub mod ledger;
 pub mod report;
 
 use std::path::PathBuf;

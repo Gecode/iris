@@ -115,3 +115,13 @@ and read.
 
 Version 0.1.0 is published on crates.io, as are the other publishable crates of
 the workspace.
+
+## Accounting between suites
+
+`check-ledger SOURCE TARGET` checks `TARGET/from-0.1.toml` against complete
+independent inventories; `--source-formats` and `--target-formats` include
+separate format roots. `convert-case SOURCE_CASE --carried-from ID` prints a
+read-only conversion dry run for the deliberately narrow integer-read subset.
+See the [ledger format, identifiers, commands and limits](../../conformance/README.md#accounting-for-the-01-corpus).
+Neither command changes the language any package reads. Repository migration
+and its ledger remain deferred; `tests/ledger.rs` uses small complete fixtures.

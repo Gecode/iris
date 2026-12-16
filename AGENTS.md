@@ -106,3 +106,5 @@ Draft Specification checks, from the root (no 1.0 language implementation):
 `(cd rust && cargo run --locked -p gecode-iris-conformance -- check-grammar --version 1.0 --spec-dir ../spec/1.0 ../conformance/cases/1.0)`.
 The grammar check needs uv and pinned Lark 1.3.1. Omit `--check` to regenerate
 only the owned draft example tree. The 0.1 commands above remain separate.
+
+Case accounting, from `rust/`: `cargo test --locked -p gecode-iris-conformance --test ledger` checks complete small inventories, conversions, format identities and grouped retirement. `cargo run --locked -p gecode-iris-conformance -- check-ledger SOURCE TARGET` checks an explicitly supplied ledger; include separate format roots with `--source-formats` and `--target-formats`. `convert-case SOURCE_CASE --carried-from ID` prints a read-only conversion dry run. See [the accounting contract](conformance/README.md#accounting-for-the-01-corpus). The repository ledger and corpus migration remain deferred.

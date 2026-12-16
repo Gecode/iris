@@ -638,3 +638,112 @@ check structural contracts; the case loader additionally checks relationships
 between schema and value and between operation and envelope. Grammar checking
 performs recognition only. Expected results are reviewed predictions, not
 results obtained by running a 1.0 implementation.
+
+## Accounting for the 0.1 corpus
+
+[ADR 0020 §3](../docs/adr/0020-conformance-cases-and-error-codes-across-versions.md#3-the-10-suite-is-built-from-a-ledger-of-the-01-suite)
+requires a complete ledger at `cases/1.0/from-0.1.toml` when the corpus is
+ported. The checker is available now; the repository ledger and actual corpus
+migration are deferred. Ordinary runs, schema checks and example extraction do
+not require a ledger. Small complete inventories exercise the contract:
+
+```sh
+(cd rust && cargo test --locked -p gecode-iris-conformance --test ledger)
+```
+
+Once a complete ledger exists, check it from `rust/` with:
+
+```sh
+cargo run --locked -p gecode-iris-conformance -- check-ledger SOURCE TARGET --source-formats OLD_FORMATS --target-formats NEW_FORMATS
+```
+
+`SOURCE` and `TARGET` are the full independent 0.1 and 1.0 suite roots.
+`TARGET/from-0.1.toml` is the ledger. Supply every separate format root through
+the corresponding option; omit that option only when its cases are already
+inside the suite root or there are no formats in that fixture. Do not select
+subtrees to claim complete repository coverage. Each inventory uses its
+language's manifests and case loader, without running a driver. Both roots in
+one inventory must declare the same suite version. `--repository PATH` selects
+the checkout used to resolve decision links; its default is the build checkout.
+The command exits 0 on success and 2 on invalid accounting or input.
+
+Case identifiers use `/`, without a leading slash, empty segment, `.` or `..`.
+Segments contain ASCII letters, digits, `_`, `-` and `.`. Core identifiers are
+paths below the suite root, for example `read/ranges/exclusive-upper`.
+A live format case `OLD_FORMATS/tiny/cases/one` has identifier
+`formats/tiny/one`, the same as the archived `SOURCE/formats/tiny/one`.
+Supplying both copies is a duplicate identifier, not two source cases.
+
+The ledger has only these entry forms (the names below illustrate the format):
+
+```toml
+[[case]]
+source = "read/scalar"
+disposition = "converted"
+
+[[case]]
+source = "read/computed"
+disposition = "rewritten"
+
+[[case]]
+source = "read/obsolete"
+disposition = "retired"
+reason = "Tests a removed rule; explain the specific rule here."
+decision = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"
+
+[[retired_group]]
+source = "spec-examples"
+reason = "The 1.0 Specification supplies its own executable examples."
+decision = "docs/adr/0020-conformance-cases-and-error-codes-across-versions.md#3-the-10-suite-is-built-from-a-ledger-of-the-01-suite"
+```
+
+Every source occurs exactly once, including format cases. The single
+`spec-examples` group covers all `spec-examples/` descendants and cannot overlap
+individual entries. No other group or glob is supported. Every retirement
+requires a nonblank reason and a decision link into `docs/adr/` or `spec/1.0/`.
+Linked files and supplied heading anchors must exist.
+
+Each converted or rewritten source has exactly one target whose `case.toml`
+says `carried_from = "SOURCE_IDENTIFIER"`. A retired source has none. Conversely,
+every `carried_from` resolves to one converted or rewritten ledger entry.
+New 1.0 cases omit `carried_from` and `change`. A rewritten target requires
+`change = "spec/1.0/appendix-a-from-0.1.md#ENTRY"`; a converted target forbids it.
+The checker rejects a missing, duplicate or dangling link in either direction,
+including a link from a retired example. Gecode annotations remain in 0.1.
+These metadata keys are forbidden in 0.1 and described by the 1.0 case schema.
+
+### Conservative conversion dry run
+
+The standalone runner prints a deterministic JSON object mapping filenames to
+UTF-8 file contents. It never writes a destination or modifies the source:
+
+```sh
+cargo run --locked -p gecode-iris-conformance -- convert-case SOURCE_CASE --carried-from read/scalar
+```
+
+This supports only a successful `read` of unique, non-keyword `name: int`
+declarations, one per line, with no settings, parameters, annotations, arrays,
+checks or other statements. Source uses printable ASCII, tabs and LF; input
+uses complete signed decimal i64 tokens separated by spaces, tabs or LF.
+The source expectation must agree with those tokens, in declaration order,
+with one depth-zero integer entry per field. The only supported files are
+`spec.iris`, `input.txt`, `expected.json` and optional `case.toml`; file symlinks
+are read as their contents. Blank source lines are allowed. Names start with
+an ASCII letter and continue with ASCII letters, digits or underscores.
+
+For this subset the source and input bytes are unchanged. The converter builds
+the 1.0 record schema and data from the validated 0.1 entries, adds `carried_from`
+and sets `section` and `source` to the 1.0 scalar-reader rules. It adds no language
+version declaration. Everything else is refused, including errors: the old
+locations cannot in general establish the new spans, path or context. Extending
+this subset needs its own semantic justification and fixtures. This is case
+accounting tooling, not the deferred `iris migrate` command.
+
+A converted target must equal that conversion. File sets, source and input are
+compared byte for byte; TOML metadata and JSON are compared as values so layout
+does not turn a conversion into a rewrite. `change` itself is excluded from that
+comparison, then checked against the disposition: an otherwise identical
+conversion cannot claim a rewrite just by adding a link. Unsupported conversion
+requires rewriting with a reviewed difference link or retirement. A rewritten
+expectation still needs independent review against the Specification; accounting
+and grammar recognition cannot establish its semantic correctness.

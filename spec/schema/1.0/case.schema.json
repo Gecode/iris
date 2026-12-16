@@ -96,6 +96,19 @@
     },
     "requested_version": {
       "type": "string"
+    },
+    "carried_from": {
+      "description": "Source identifier below the frozen 0.1 root; format cases use formats/FORMAT/CASE. Checked against from-0.1.toml by check-ledger.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*(?![\\s\\S])",
+      "not": {
+        "pattern": "(^|/)\\.{1,2}(/|$)"
+      }
+    },
+    "change": {
+      "description": "Required for a rewrite, forbidden for a mechanical conversion. check-ledger checks the linked heading and the classification.",
+      "type": "string",
+      "pattern": "^spec/1[.]0/appendix-a-from-0[.]1[.]md#[a-z0-9-]+(?![\\s\\S])"
     }
   },
   "allOf": [
@@ -309,6 +322,18 @@
             ]
           }
         }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "change"
+        ]
+      },
+      "then": {
+        "required": [
+          "carried_from"
+        ]
       }
     }
   ],

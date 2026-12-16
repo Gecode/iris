@@ -19,6 +19,27 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Check complete 0.1-to-1.0 accounting in TARGET/from-0.1.toml.
+    CheckLedger {
+        source: PathBuf,
+        target: PathBuf,
+        /// Live 0.1 format root, when not already archived below SOURCE/formats.
+        #[arg(long)]
+        source_formats: Option<PathBuf>,
+        /// Live 1.0 format root, when separate from TARGET.
+        #[arg(long)]
+        target_formats: Option<PathBuf>,
+        /// Resolve decision links against this checkout.
+        #[arg(long)]
+        repository: Option<PathBuf>,
+    },
+    /// Print a JSON filename-to-text map for a supported integer-read case.
+    /// Dry run only: never writes or overwrites a case.
+    ConvertCase {
+        source: PathBuf,
+        #[arg(long)]
+        carried_from: String,
+    },
     /// Check reader specs against the formal grammar, independently of drivers.
     CheckGrammar {
         #[arg(long, default_value = "0.1")]
@@ -140,6 +161,45 @@ fn compare_manifest(manifest: &Path) -> ExitCode {
 
 fn main() -> ExitCode {
     match Cli::parse().command {
+        Commands::CheckLedger {
+            source,
+            target,
+            source_formats,
+            target_formats,
+            repository,
+        } => {
+            let options = gecode_iris_conformance::ledger::Options {
+                source,
+                target,
+                source_formats,
+                target_formats,
+                repository: repository
+                    .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")),
+            };
+            match gecode_iris_conformance::ledger::check(&options) {
+                Ok(report) => {
+                    print!("{report}");
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    ExitCode::from(2)
+                }
+            }
+        }
+        Commands::ConvertCase {
+            source,
+            carried_from,
+        } => match gecode_iris_conformance::conversion::converted_files(&source, &carried_from) {
+            Ok(files) => {
+                println!("{}", serde_json::to_string_pretty(&files).unwrap());
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("error: {error}");
+                ExitCode::from(2)
+            }
+        },
         Commands::CheckGrammar {
             paths,
             version,
