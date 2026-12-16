@@ -1,0 +1,59 @@
+# SYNTAX TEST "source.iris.1.0" "Iris 1.0 scope boundaries"
+let lower = -123n
+#   ^^^^^ variable.other.local.definition.iris - keyword.control.iris
+#            ^^^^ constant.numeric.bigint.iris
+computed = 1.25e-3
+# <-------- variable.other.definition.iris
+#          ^^^^^^^ constant.numeric.float.iris
+param n: int = 2
+#        ^^^ storage.type.iris - variable.other.definition.iris
+line { x = 1, y = 2 }
+#      ^ variable.other.definition.iris
+#             ^ variable.other.definition.iris
+type Count = 0..
+#    ^^^^^ entity.name.type.iris
+#             ^^ keyword.operator.range.iris
+values: [0..<3] int
+# <------ variable.other.definition.iris
+#         ^^^ keyword.operator.range.iris
+#               ^^^ storage.type.iris
+items: [n as i] int
+#            ^ variable.other.definition.iris
+colors: line chars "ab" as indices from 0
+#                          ^^^^^^^ keyword.control.iris - variable.other.definition.iris
+level: one of "low" | "high" as indices from 1
+#                               ^^^^^^^ keyword.control.iris - variable.other.definition.iris
+result = values[0].lower
+#                  ^^^^^ variable.other.member.iris - keyword.control.iris
+check sum(rows) >= 0 "empty"
+#         ^^^^ variable.other.iris - keyword.control.iris
+line "{{literal}} {width:1..}x{height:0..<width} {_:word}"
+#     ^^ constant.character.escape.iris - meta.capture.iris
+#                  ^^^^^ meta.capture.iris variable.other.definition.iris
+#                         ^^ meta.capture.iris keyword.operator.range.iris
+#                              ^^^^^^ meta.capture.iris variable.other.definition.iris
+#                                      ^^^ meta.capture.iris keyword.operator.range.iris
+#                                                 ^ meta.capture.iris variable.other.definition.iris
+#                                                   ^^^^ meta.capture.iris storage.type.iris
+line "{shade:one of \"red\" | \"blue\"} {tail:rest}"
+#                    ^^^ string.quoted.double.type.iris - variable.other.iris
+#                                        ^^^^ meta.capture.iris variable.other.definition.iris
+line of "{ordinary}"
+#        ^^^^^^^^^^ string.quoted.double.iris - meta.capture.iris
+expect "{ordinary}"
+#       ^^^^^^^^^^ string.quoted.double.iris - meta.capture.iris
+text = "\r\u{10ffff}"
+#       ^^^^^^^^^^^^ constant.character.escape.iris
+sections until "END {n:int}" {
+#                    ^ meta.capture.iris variable.other.definition.iris
+  optional title: "{ordinary}" rest
+#                   ^^^^^^^^ string.quoted.double.iris - meta.capture.iris
+}
+items: [] choice {
+  "{lo:0..}-{hi:0..}" => interval {
+#   ^^ meta.capture.iris variable.other.definition.iris
+#                        ^^^^^^^^ entity.name.tag.iris
+    check lo <= hi "{ordinary}"
+#                   ^^^^^^^^^^ string.quoted.double.iris - meta.capture.iris
+  }
+}

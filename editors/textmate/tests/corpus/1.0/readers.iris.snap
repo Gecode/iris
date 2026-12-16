@@ -1,0 +1,513 @@
+>format "highlights"
+#^^^^^^ source.iris.1.0 keyword.control.iris
+#      ^ source.iris.1.0
+#       ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.begin.iris
+#        ^^^^^^^^^^ source.iris.1.0 string.quoted.double.iris
+#                  ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.end.iris
+>comment "#" "//"
+#^^^^^^^ source.iris.1.0 keyword.control.iris
+#       ^ source.iris.1.0
+#        ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.begin.iris
+#         ^ source.iris.1.0 string.quoted.double.iris
+#          ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.end.iris
+#           ^ source.iris.1.0
+#            ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.begin.iris
+#             ^^ source.iris.1.0 string.quoted.double.iris
+#               ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.end.iris
+>separators ",\t"
+#^^^^^^^^^^ source.iris.1.0 keyword.control.iris
+#          ^ source.iris.1.0
+#           ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.begin.iris
+#            ^ source.iris.1.0 string.quoted.double.iris
+#             ^^ source.iris.1.0 string.quoted.double.iris constant.character.escape.iris
+#               ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.end.iris
+>param n: int = 2
+#^^^^^ source.iris.1.0 keyword.control.iris
+#     ^ source.iris.1.0
+#      ^ source.iris.1.0 variable.other.definition.iris
+#       ^ source.iris.1.0 punctuation.separator.type.iris
+#        ^ source.iris.1.0
+#         ^^^ source.iris.1.0 storage.type.iris
+#            ^ source.iris.1.0
+#             ^ source.iris.1.0 keyword.operator.iris
+#              ^ source.iris.1.0
+#               ^ source.iris.1.0 constant.numeric.integer.iris
+>let lower = -1n
+#^^^ source.iris.1.0 keyword.control.iris
+#   ^ source.iris.1.0
+#    ^^^^^ source.iris.1.0 variable.other.local.definition.iris
+#         ^ source.iris.1.0
+#          ^ source.iris.1.0 keyword.operator.iris
+#           ^ source.iris.1.0
+#            ^ source.iris.1.0 keyword.operator.iris
+#             ^^ source.iris.1.0 constant.numeric.bigint.iris
+>let upper = 999999999999999999999n
+#^^^ source.iris.1.0 keyword.control.iris
+#   ^ source.iris.1.0
+#    ^^^^^ source.iris.1.0 variable.other.local.definition.iris
+#         ^ source.iris.1.0
+#          ^ source.iris.1.0 keyword.operator.iris
+#           ^ source.iris.1.0
+#            ^^^^^^^^^^^^^^^^^^^^^^ source.iris.1.0 constant.numeric.bigint.iris
+>ratio = 1.25e-3
+#^^^^^ source.iris.1.0 variable.other.definition.iris
+#     ^ source.iris.1.0
+#      ^ source.iris.1.0 keyword.operator.iris
+#       ^ source.iris.1.0
+#        ^^^^^^^ source.iris.1.0 constant.numeric.float.iris
+>scale = 4E+2
+#^^^^^ source.iris.1.0 variable.other.definition.iris
+#     ^ source.iris.1.0
+#      ^ source.iris.1.0 keyword.operator.iris
+#       ^ source.iris.1.0
+#        ^^^^ source.iris.1.0 constant.numeric.float.iris
+>text = "\r\n\t\"\\\u{10ffff}"
+#^^^^ source.iris.1.0 variable.other.definition.iris
+#    ^ source.iris.1.0
+#     ^ source.iris.1.0 keyword.operator.iris
+#      ^ source.iris.1.0
+#       ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.begin.iris
+#        ^^ source.iris.1.0 string.quoted.double.iris constant.character.escape.iris
+#          ^^ source.iris.1.0 string.quoted.double.iris constant.character.escape.iris
+#            ^^ source.iris.1.0 string.quoted.double.iris constant.character.escape.iris
+#              ^^ source.iris.1.0 string.quoted.double.iris constant.character.escape.iris
+#                ^^ source.iris.1.0 string.quoted.double.iris constant.character.escape.iris
+#                  ^^^^^^^^^^ source.iris.1.0 string.quoted.double.iris constant.character.escape.iris
+#                            ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.end.iris
+>type Count = 0..
+#^^^^ source.iris.1.0 keyword.control.iris
+#    ^ source.iris.1.0
+#     ^^^^^ source.iris.1.0 entity.name.type.iris
+#          ^ source.iris.1.0
+#           ^ source.iris.1.0 keyword.operator.iris
+#            ^ source.iris.1.0
+#             ^ source.iris.1.0 constant.numeric.integer.iris
+#              ^^ source.iris.1.0 keyword.operator.range.iris
+>count: Count
+#^^^^^ source.iris.1.0 variable.other.definition.iris
+#     ^ source.iris.1.0 punctuation.separator.type.iris
+#      ^ source.iris.1.0
+#       ^^^^^ source.iris.1.0 variable.other.iris
+>values: [0..<n] 1..n subtract 1
+#^^^^^^ source.iris.1.0 variable.other.definition.iris
+#      ^ source.iris.1.0 punctuation.separator.type.iris
+#       ^ source.iris.1.0
+#        ^ source.iris.1.0 punctuation.section.brackets.iris
+#         ^ source.iris.1.0 constant.numeric.integer.iris
+#          ^^^ source.iris.1.0 keyword.operator.range.iris
+#             ^ source.iris.1.0 variable.other.iris
+#              ^ source.iris.1.0 punctuation.section.brackets.iris
+#               ^ source.iris.1.0
+#                ^ source.iris.1.0 constant.numeric.integer.iris
+#                 ^^ source.iris.1.0 keyword.operator.range.iris
+#                   ^ source.iris.1.0 variable.other.iris
+#                    ^ source.iris.1.0
+#                     ^^^^^^^^ source.iris.1.0 keyword.control.iris
+#                             ^ source.iris.1.0
+#                              ^ source.iris.1.0 constant.numeric.integer.iris
+>weights: matrix [n, n] float layout packing
+#^^^^^^^ source.iris.1.0 variable.other.definition.iris
+#       ^ source.iris.1.0 punctuation.separator.type.iris
+#        ^ source.iris.1.0
+#         ^^^^^^ source.iris.1.0 keyword.control.iris
+#               ^ source.iris.1.0
+#                ^ source.iris.1.0 punctuation.section.brackets.iris
+#                 ^ source.iris.1.0 variable.other.iris
+#                  ^ source.iris.1.0 punctuation.separator.iris
+#                   ^ source.iris.1.0
+#                    ^ source.iris.1.0 variable.other.iris
+#                     ^ source.iris.1.0 punctuation.section.brackets.iris
+#                      ^ source.iris.1.0
+#                       ^^^^^ source.iris.1.0 storage.type.iris
+#                            ^ source.iris.1.0
+#                             ^^^^^^ source.iris.1.0 keyword.control.iris
+#                                   ^ source.iris.1.0
+#                                    ^^^^^^^ source.iris.1.0 variable.other.iris
+>packing: layouts {
+#^^^^^^^ source.iris.1.0 variable.other.definition.iris
+#       ^ source.iris.1.0 punctuation.separator.type.iris
+#        ^ source.iris.1.0
+#         ^^^^^^^ source.iris.1.0 keyword.control.iris
+#                ^ source.iris.1.0
+#                 ^ source.iris.1.0 punctuation.section.block.begin.iris
+>  "FULL" => full
+#^^ source.iris.1.0
+#  ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.begin.iris
+#   ^^^^ source.iris.1.0 string.quoted.double.iris
+#       ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.end.iris
+#        ^ source.iris.1.0
+#         ^^ source.iris.1.0 keyword.operator.iris
+#           ^ source.iris.1.0
+#            ^^^^ source.iris.1.0 keyword.control.iris
+>  "LOWER" => lower diagonal by rows
+#^^ source.iris.1.0
+#  ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.begin.iris
+#   ^^^^^ source.iris.1.0 string.quoted.double.iris
+#        ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.end.iris
+#         ^ source.iris.1.0
+#          ^^ source.iris.1.0 keyword.operator.iris
+#            ^ source.iris.1.0
+#             ^^^^^ source.iris.1.0 keyword.control.iris
+#                  ^ source.iris.1.0
+#                   ^^^^^^^^ source.iris.1.0 keyword.control.iris
+#                           ^ source.iris.1.0
+#                            ^^ source.iris.1.0 keyword.control.iris
+#                              ^ source.iris.1.0
+#                               ^^^^ source.iris.1.0 keyword.control.iris
+>}
+#^ source.iris.1.0 punctuation.section.block.end.iris
+>line "box={width:1..}x{height:1..} {{literal}} {_:word}"
+#^^^^ source.iris.1.0 keyword.control.iris
+#    ^ source.iris.1.0
+#     ^ source.iris.1.0 string.quoted.double.pattern.iris punctuation.definition.string.begin.iris
+#      ^^^^ source.iris.1.0 string.quoted.double.pattern.iris
+#          ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.section.interpolation.begin.iris
+#           ^^^^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris variable.other.definition.iris
+#                ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.separator.type.iris
+#                 ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris constant.numeric.integer.iris
+#                  ^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris keyword.operator.range.iris
+#                    ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.section.interpolation.end.iris
+#                     ^ source.iris.1.0 string.quoted.double.pattern.iris
+#                      ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.section.interpolation.begin.iris
+#                       ^^^^^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris variable.other.definition.iris
+#                             ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.separator.type.iris
+#                              ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris constant.numeric.integer.iris
+#                               ^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris keyword.operator.range.iris
+#                                 ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.section.interpolation.end.iris
+#                                  ^ source.iris.1.0 string.quoted.double.pattern.iris
+#                                   ^^ source.iris.1.0 string.quoted.double.pattern.iris constant.character.escape.iris
+#                                     ^^^^^^^ source.iris.1.0 string.quoted.double.pattern.iris
+#                                            ^^ source.iris.1.0 string.quoted.double.pattern.iris constant.character.escape.iris
+#                                              ^ source.iris.1.0 string.quoted.double.pattern.iris
+#                                               ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.section.interpolation.begin.iris
+#                                                ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris variable.other.definition.iris
+#                                                 ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.separator.type.iris
+#                                                  ^^^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris storage.type.iris
+#                                                      ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.section.interpolation.end.iris
+#                                                       ^ source.iris.1.0 string.quoted.double.pattern.iris punctuation.definition.string.end.iris
+>line "{shade:one of \"red\" | \"blue\"} {tail:rest}"
+#^^^^ source.iris.1.0 keyword.control.iris
+#    ^ source.iris.1.0
+#     ^ source.iris.1.0 string.quoted.double.pattern.iris punctuation.definition.string.begin.iris
+#      ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.section.interpolation.begin.iris
+#       ^^^^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris variable.other.definition.iris
+#            ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.separator.type.iris
+#             ^^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris keyword.control.iris
+#                ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris
+#                 ^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris keyword.control.iris
+#                   ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris
+#                    ^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris string.quoted.double.type.iris
+#                      ^^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris string.quoted.double.type.iris
+#                         ^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris string.quoted.double.type.iris
+#                           ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris
+#                            ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris keyword.operator.iris
+#                             ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris
+#                              ^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris string.quoted.double.type.iris
+#                                ^^^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris string.quoted.double.type.iris
+#                                    ^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris string.quoted.double.type.iris
+#                                      ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.section.interpolation.end.iris
+#                                       ^ source.iris.1.0 string.quoted.double.pattern.iris
+#                                        ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.section.interpolation.begin.iris
+#                                         ^^^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris variable.other.definition.iris
+#                                             ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.separator.type.iris
+#                                              ^^^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris storage.type.iris
+#                                                  ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.section.interpolation.end.iris
+#                                                   ^ source.iris.1.0 string.quoted.double.pattern.iris punctuation.definition.string.end.iris
+>line of "*"
+#^^^^ source.iris.1.0 keyword.control.iris
+#    ^ source.iris.1.0
+#     ^^ source.iris.1.0 keyword.control.iris
+#       ^ source.iris.1.0
+#        ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.begin.iris
+#         ^ source.iris.1.0 string.quoted.double.iris
+#          ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.end.iris
+>rows: [until blank or eof] line chars "ab" as indices from 0
+#^^^^ source.iris.1.0 variable.other.definition.iris
+#    ^ source.iris.1.0 punctuation.separator.type.iris
+#     ^ source.iris.1.0
+#      ^ source.iris.1.0 punctuation.section.brackets.iris
+#       ^^^^^ source.iris.1.0 keyword.control.iris
+#            ^ source.iris.1.0
+#             ^^^^^ source.iris.1.0 keyword.control.iris
+#                  ^ source.iris.1.0
+#                   ^^ source.iris.1.0 keyword.control.iris
+#                     ^ source.iris.1.0
+#                      ^^^ source.iris.1.0 keyword.control.iris
+#                         ^ source.iris.1.0 punctuation.section.brackets.iris
+#                          ^ source.iris.1.0
+#                           ^^^^ source.iris.1.0 keyword.control.iris
+#                               ^ source.iris.1.0
+#                                ^^^^^ source.iris.1.0 keyword.control.iris
+#                                     ^ source.iris.1.0
+#                                      ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.begin.iris
+#                                       ^^ source.iris.1.0 string.quoted.double.iris
+#                                         ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.end.iris
+#                                          ^ source.iris.1.0
+#                                           ^^ source.iris.1.0 keyword.control.iris
+#                                             ^ source.iris.1.0
+#                                              ^^^^^^^ source.iris.1.0 keyword.control.iris
+#                                                     ^ source.iris.1.0
+#                                                      ^^^^ source.iris.1.0 keyword.control.iris
+#                                                          ^ source.iris.1.0
+#                                                           ^ source.iris.1.0 constant.numeric.integer.iris
+>items: [] choice {
+#^^^^^ source.iris.1.0 variable.other.definition.iris
+#     ^ source.iris.1.0 punctuation.separator.type.iris
+#      ^ source.iris.1.0
+#       ^ source.iris.1.0 punctuation.section.brackets.iris
+#        ^ source.iris.1.0 punctuation.section.brackets.iris
+#         ^ source.iris.1.0
+#          ^^^^^^ source.iris.1.0 keyword.control.iris
+#                ^ source.iris.1.0
+#                 ^ source.iris.1.0 punctuation.section.block.begin.iris
+>  "{lo:0..}-{hi:0..}" => interval {
+#^^ source.iris.1.0
+#  ^ source.iris.1.0 string.quoted.double.pattern.iris punctuation.definition.string.begin.iris
+#   ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.section.interpolation.begin.iris
+#    ^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris variable.other.definition.iris
+#      ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.separator.type.iris
+#       ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris constant.numeric.integer.iris
+#        ^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris keyword.operator.range.iris
+#          ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.section.interpolation.end.iris
+#           ^ source.iris.1.0 string.quoted.double.pattern.iris
+#            ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.section.interpolation.begin.iris
+#             ^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris variable.other.definition.iris
+#               ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.separator.type.iris
+#                ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris constant.numeric.integer.iris
+#                 ^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris keyword.operator.range.iris
+#                   ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.section.interpolation.end.iris
+#                    ^ source.iris.1.0 string.quoted.double.pattern.iris punctuation.definition.string.end.iris
+#                     ^ source.iris.1.0
+#                      ^^ source.iris.1.0 keyword.operator.iris
+#                        ^ source.iris.1.0
+#                         ^^^^^^^^ source.iris.1.0 entity.name.tag.iris
+#                                 ^ source.iris.1.0
+#                                  ^ source.iris.1.0 punctuation.section.block.begin.iris
+>    check lo <= hi "reversed {literal}"
+#^^^^ source.iris.1.0
+#    ^^^^^ source.iris.1.0 keyword.control.iris
+#         ^ source.iris.1.0
+#          ^^ source.iris.1.0 variable.other.iris
+#            ^ source.iris.1.0
+#             ^^ source.iris.1.0 keyword.operator.iris
+#               ^ source.iris.1.0
+#                ^^ source.iris.1.0 variable.other.iris
+#                  ^ source.iris.1.0
+#                   ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.begin.iris
+#                    ^^^^^^^^^^^^^^^^^^ source.iris.1.0 string.quoted.double.iris
+#                                      ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.end.iris
+>  }
+#^^ source.iris.1.0
+#  ^ source.iris.1.0 punctuation.section.block.end.iris
+>  otherwise => fallback { value: word }
+#^^ source.iris.1.0
+#  ^^^^^^^^^ source.iris.1.0 keyword.control.iris
+#           ^ source.iris.1.0
+#            ^^ source.iris.1.0 keyword.operator.iris
+#              ^ source.iris.1.0
+#               ^^^^^^^^ source.iris.1.0 entity.name.tag.iris
+#                       ^ source.iris.1.0
+#                        ^ source.iris.1.0 punctuation.section.block.begin.iris
+#                         ^ source.iris.1.0
+#                          ^^^^^ source.iris.1.0 variable.other.definition.iris
+#                               ^ source.iris.1.0 punctuation.separator.type.iris
+#                                ^ source.iris.1.0
+#                                 ^^^^ source.iris.1.0 storage.type.iris
+#                                     ^ source.iris.1.0
+#                                      ^ source.iris.1.0 punctuation.section.block.end.iris
+>}
+#^ source.iris.1.0 punctuation.section.block.end.iris
+>sections until "END {total:int}" skip other {
+#^^^^^^^^ source.iris.1.0 keyword.control.iris
+#        ^ source.iris.1.0
+#         ^^^^^ source.iris.1.0 keyword.control.iris
+#              ^ source.iris.1.0
+#               ^ source.iris.1.0 string.quoted.double.pattern.iris punctuation.definition.string.begin.iris
+#                ^^^^ source.iris.1.0 string.quoted.double.pattern.iris
+#                    ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.section.interpolation.begin.iris
+#                     ^^^^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris variable.other.definition.iris
+#                          ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.separator.type.iris
+#                           ^^^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris storage.type.iris
+#                              ^ source.iris.1.0 string.quoted.double.pattern.iris meta.capture.iris punctuation.section.interpolation.end.iris
+#                               ^ source.iris.1.0 string.quoted.double.pattern.iris punctuation.definition.string.end.iris
+#                                ^ source.iris.1.0
+#                                 ^^^^ source.iris.1.0 keyword.control.iris
+#                                     ^ source.iris.1.0
+#                                      ^^^^^ source.iris.1.0 keyword.control.iris
+#                                           ^ source.iris.1.0
+#                                            ^ source.iris.1.0 punctuation.section.block.begin.iris
+>  optional title: "Title:" rest
+#^^ source.iris.1.0
+#  ^^^^^^^^ source.iris.1.0 keyword.control.iris
+#          ^ source.iris.1.0
+#           ^^^^^ source.iris.1.0 variable.other.definition.iris
+#                ^ source.iris.1.0 punctuation.separator.type.iris
+#                 ^ source.iris.1.0
+#                  ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.begin.iris
+#                   ^^^^^^ source.iris.1.0 string.quoted.double.iris
+#                         ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.end.iris
+#                          ^ source.iris.1.0
+#                           ^^^^ source.iris.1.0 storage.type.iris
+>  many entry: "Entry:" { id: int, amount: decimal places 2 >= 0 }
+#^^ source.iris.1.0
+#  ^^^^ source.iris.1.0 keyword.control.iris
+#      ^ source.iris.1.0
+#       ^^^^^ source.iris.1.0 variable.other.definition.iris
+#            ^ source.iris.1.0 punctuation.separator.type.iris
+#             ^ source.iris.1.0
+#              ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.begin.iris
+#               ^^^^^^ source.iris.1.0 string.quoted.double.iris
+#                     ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.end.iris
+#                      ^ source.iris.1.0
+#                       ^ source.iris.1.0 punctuation.section.block.begin.iris
+#                        ^ source.iris.1.0
+#                         ^^ source.iris.1.0 variable.other.definition.iris
+#                           ^ source.iris.1.0 punctuation.separator.type.iris
+#                            ^ source.iris.1.0
+#                             ^^^ source.iris.1.0 storage.type.iris
+#                                ^ source.iris.1.0 punctuation.separator.iris
+#                                 ^ source.iris.1.0
+#                                  ^^^^^^ source.iris.1.0 variable.other.definition.iris
+#                                        ^ source.iris.1.0 punctuation.separator.type.iris
+#                                         ^ source.iris.1.0
+#                                          ^^^^^^^ source.iris.1.0 storage.type.iris
+#                                                 ^ source.iris.1.0
+#                                                  ^^^^^^ source.iris.1.0 keyword.control.iris
+#                                                        ^ source.iris.1.0
+#                                                         ^ source.iris.1.0 constant.numeric.integer.iris
+#                                                          ^ source.iris.1.0
+#                                                           ^^ source.iris.1.0 keyword.operator.iris
+#                                                             ^ source.iris.1.0
+#                                                              ^ source.iris.1.0 constant.numeric.integer.iris
+#                                                               ^ source.iris.1.0
+#                                                                ^ source.iris.1.0 punctuation.section.block.end.iris
+>  points: after "Points"
+#^^ source.iris.1.0
+#  ^^^^^^ source.iris.1.0 variable.other.definition.iris
+#        ^ source.iris.1.0 punctuation.separator.type.iris
+#         ^ source.iris.1.0
+#          ^^^^^ source.iris.1.0 keyword.control.iris
+#               ^ source.iris.1.0
+#                ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.begin.iris
+#                 ^^^^^^ source.iris.1.0 string.quoted.double.iris
+#                       ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.end.iris
+>    [n as i] line { x: int, y: int }
+#^^^^ source.iris.1.0
+#    ^ source.iris.1.0 punctuation.section.brackets.iris
+#     ^ source.iris.1.0 variable.other.iris
+#      ^ source.iris.1.0
+#       ^^ source.iris.1.0 keyword.control.iris
+#         ^ source.iris.1.0
+#          ^ source.iris.1.0 variable.other.definition.iris
+#           ^ source.iris.1.0 punctuation.section.brackets.iris
+#            ^ source.iris.1.0
+#             ^^^^ source.iris.1.0 keyword.control.iris
+#                 ^ source.iris.1.0
+#                  ^ source.iris.1.0 punctuation.section.block.begin.iris
+#                   ^ source.iris.1.0
+#                    ^ source.iris.1.0 variable.other.definition.iris
+#                     ^ source.iris.1.0 punctuation.separator.type.iris
+#                      ^ source.iris.1.0
+#                       ^^^ source.iris.1.0 storage.type.iris
+#                          ^ source.iris.1.0 punctuation.separator.iris
+#                           ^ source.iris.1.0
+#                            ^ source.iris.1.0 variable.other.definition.iris
+#                             ^ source.iris.1.0 punctuation.separator.type.iris
+#                              ^ source.iris.1.0
+#                               ^^^ source.iris.1.0 storage.type.iris
+#                                  ^ source.iris.1.0
+#                                   ^ source.iris.1.0 punctuation.section.block.end.iris
+>}
+#^ source.iris.1.0 punctuation.section.block.end.iris
+>let total = sum(v in values where v > 0: v)
+#^^^ source.iris.1.0 keyword.control.iris
+#   ^ source.iris.1.0
+#    ^^^^^ source.iris.1.0 variable.other.local.definition.iris
+#         ^ source.iris.1.0
+#          ^ source.iris.1.0 keyword.operator.iris
+#           ^ source.iris.1.0
+#            ^^^ source.iris.1.0 support.function.iris
+#               ^ source.iris.1.0 punctuation.section.group.iris
+#                ^ source.iris.1.0 variable.other.iris
+#                 ^ source.iris.1.0
+#                  ^^ source.iris.1.0 keyword.control.iris
+#                    ^ source.iris.1.0
+#                     ^^^^^^ source.iris.1.0 variable.other.iris
+#                           ^ source.iris.1.0
+#                            ^^^^^ source.iris.1.0 keyword.control.iris
+#                                 ^ source.iris.1.0
+#                                  ^ source.iris.1.0 variable.other.iris
+#                                   ^ source.iris.1.0
+#                                    ^ source.iris.1.0 keyword.operator.iris
+#                                     ^ source.iris.1.0
+#                                      ^ source.iris.1.0 constant.numeric.integer.iris
+#                                       ^ source.iris.1.0 punctuation.separator.type.iris
+#                                        ^ source.iris.1.0
+#                                         ^ source.iris.1.0 variable.other.iris
+#                                          ^ source.iris.1.0 punctuation.section.group.iris
+>check total >= 0 at values "invalid {ordinary}"
+#^^^^^ source.iris.1.0 keyword.control.iris
+#     ^ source.iris.1.0
+#      ^^^^^ source.iris.1.0 variable.other.iris
+#           ^ source.iris.1.0
+#            ^^ source.iris.1.0 keyword.operator.iris
+#              ^ source.iris.1.0
+#               ^ source.iris.1.0 constant.numeric.integer.iris
+#                ^ source.iris.1.0
+#                 ^^ source.iris.1.0 keyword.control.iris
+#                   ^ source.iris.1.0
+#                    ^^^^^^ source.iris.1.0 variable.other.iris
+#                          ^ source.iris.1.0
+#                           ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.begin.iris
+#                            ^^^^^^^^^^^^^^^^^^ source.iris.1.0 string.quoted.double.iris
+#                                              ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.end.iris
+>result = items[0].lo
+#^^^^^^ source.iris.1.0 variable.other.definition.iris
+#      ^ source.iris.1.0
+#       ^ source.iris.1.0 keyword.operator.iris
+#        ^ source.iris.1.0
+#         ^^^^^ source.iris.1.0 variable.other.iris
+#              ^ source.iris.1.0 punctuation.section.brackets.iris
+#               ^ source.iris.1.0 constant.numeric.integer.iris
+#                ^ source.iris.1.0 punctuation.section.brackets.iris
+#                 ^ source.iris.1.0 punctuation.accessor.iris
+#                  ^^ source.iris.1.0 variable.other.member.iris
+>selected: if true then bigint else int
+#^^^^^^^^ source.iris.1.0 variable.other.definition.iris
+#        ^ source.iris.1.0 punctuation.separator.type.iris
+#         ^ source.iris.1.0
+#          ^^ source.iris.1.0 keyword.control.iris
+#            ^ source.iris.1.0
+#             ^^^^ source.iris.1.0 constant.language.iris
+#                 ^ source.iris.1.0
+#                  ^^^^ source.iris.1.0 keyword.control.iris
+#                      ^ source.iris.1.0
+#                       ^^^^^^ source.iris.1.0 storage.type.iris
+#                             ^ source.iris.1.0
+#                              ^^^^ source.iris.1.0 keyword.control.iris
+#                                  ^ source.iris.1.0
+#                                   ^^^ source.iris.1.0 storage.type.iris
+>instances key id { id: word, payload: line raw }
+#^^^^^^^^^ source.iris.1.0 keyword.control.iris
+#         ^ source.iris.1.0
+#          ^^^ source.iris.1.0 keyword.control.iris
+#             ^ source.iris.1.0
+#              ^^ source.iris.1.0 variable.other.iris
+#                ^ source.iris.1.0
+#                 ^ source.iris.1.0 punctuation.section.block.begin.iris
+#                  ^ source.iris.1.0
+#                   ^^ source.iris.1.0 variable.other.definition.iris
+#                     ^ source.iris.1.0 punctuation.separator.type.iris
+#                      ^ source.iris.1.0
+#                       ^^^^ source.iris.1.0 storage.type.iris
+#                           ^ source.iris.1.0 punctuation.separator.iris
+#                            ^ source.iris.1.0
+#                             ^^^^^^^ source.iris.1.0 variable.other.definition.iris
+#                                    ^ source.iris.1.0 punctuation.separator.type.iris
+#                                     ^ source.iris.1.0
+#                                      ^^^^ source.iris.1.0 keyword.control.iris
+#                                          ^ source.iris.1.0
+#                                           ^^^ source.iris.1.0 keyword.control.iris
+#                                              ^ source.iris.1.0
+#                                               ^ source.iris.1.0 punctuation.section.block.end.iris
+>

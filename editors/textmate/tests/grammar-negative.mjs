@@ -7,6 +7,9 @@ const rejectionCodes = new Set([
   'E-SPEC-SYNTAX', 'E-SPEC-PLACEMENT', 'E-SPEC-PATTERN',
   'E-SPEC-UNKNOWN-TYPE', 'E-SPEC-NESTING',
 ]);
+const draftRejectionCodes = new Set([
+  'E-SPEC-UTF8', 'E-SOURCE-CHARACTER', 'E-SOURCE-STRING', 'E-SOURCE-SYNTAX',
+]);
 
 export async function isGrammarNegative(root, path) {
   if (!path.startsWith('conformance/cases/') && !path.startsWith('formats/')) return false;
@@ -17,5 +20,6 @@ export async function isGrammarNegative(root, path) {
     if (error.code === 'ENOENT') return false;
     throw error;
   }
-  return rejectionCodes.has(JSON.parse(expected).code);
+  const codes = path.startsWith('conformance/cases/1.0/') ? draftRejectionCodes : rejectionCodes;
+  return codes.has(JSON.parse(expected).code);
 }

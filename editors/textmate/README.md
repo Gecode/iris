@@ -33,6 +33,40 @@ within its statement. Semantic tokens from the language server correct
 these classifications. The Rust parser and the language server own
 complete syntax and semantic diagnostics.
 
+## Preparing Iris 1.0
+
+[`iris-1.0.tmLanguage.json`](iris-1.0.tmLanguage.json) highlights the
+accepted 1.0 draft as `source.iris.1.0`. Select `iris-1.0` explicitly in a
+TextMate client. It has no file-extension association: `.iris`, the site
+and the JetBrains plugin continue to use the 0.1 grammar during preparation.
+The packages still read 0.1.
+
+The separate grammar covers read and computed fields, local definitions,
+record paths, arrays, choices, sections, ranges, bigint and float literals,
+and the 1.0 string escapes. Line patterns, choice patterns and section
+terminators highlight `{name:T}` captures and doubled literal braces.
+Section labels, check messages and `line of` strings remain ordinary strings.
+Strings and incomplete captures recover at the next physical line.
+
+For a local Shiki highlighter, load the JSON explicitly, for example:
+
+```js
+import { createHighlighter } from 'shiki';
+import grammar from './iris-1.0.tmLanguage.json' with { type: 'json' };
+
+const highlighter = await createHighlighter({
+  themes: ['github-dark'],
+  langs: [{ ...grammar, name: 'iris-1.0' }],
+});
+const html = highlighter.codeToHtml(source, { lang: 'iris-1.0', theme: 'github-dark' });
+highlighter.dispose();
+```
+
+This remains a lexical highlighter. It does not resolve local references or
+named readers, validate patterns, or parse captures introduced by decoded
+Unicode escapes. Contextual words outside expression groups can retain
+keyword scopes. The parser and semantic tokens own those distinctions.
+
 ## Tests
 
 With Node LTS and npm, run in this directory:
@@ -52,6 +86,10 @@ npm test
   including positive name scopes and excluded keyword scopes for
   keyword-shaped declarations, captures versus references, and ordinary
   strings versus patterns.
+- The 1.0 assertions in
+  [`tests/assertions/scopes-1.0.iris`](tests/assertions/scopes-1.0.iris),
+  snapshots in `tests/corpus/1.0/` (including the accepted opening job shop
+  case), and a focused test of recovery after broken strings and captures.
 - `vscode-tmgrammar-test` snapshots for the twelve reader specs in
   `tests/corpus/`: six focused handwritten files and the six unchanged
   Gecode fixtures. Their [upstream notice](tests/corpus/gecode/README.md)
@@ -76,6 +114,12 @@ npm test
   skipped separately. Tokenized counts are per real file rather than per case.
   The invalid scopes currently identify illegal source characters and
   string escapes; absence of those scopes does not establish syntax validity.
+
+The sweep selects the 1.0 grammar for `conformance/cases/1.0/` and the local
+1.0 fixtures. Its grammar-negative codes match the 1.0 formal grammar check:
+`E-SPEC-UTF8`, `E-SOURCE-CHARACTER`, `E-SOURCE-STRING` and `E-SOURCE-SYNTAX`.
+All other paths keep the 0.1 grammar and its existing negative classification.
+The report includes separate tokenized counts for each language.
 
 The tokenization check uses the same pinned TextMate and Oniguruma versions
 as the assertion and snapshot runner. Its optional grammar-path argument lets

@@ -6,8 +6,8 @@
   "scripts": {
     "test": "node --test tests/*.test.mjs && npm run test:assertions && npm run test:snapshots && npm run check-repo-specs",
     "test:assertions": "vscode-tmgrammar-test 'tests/assertions/*.iris'",
-    "test:snapshots": "vscode-tmgrammar-snap 'tests/corpus/**/*.iris'",
-    "update-snapshots": "npm run test:snapshots -- --updateSnapshot",
+    "test:snapshots": "vscode-tmgrammar-snap 'tests/corpus/*.iris' 'tests/corpus/gecode/*.iris' && vscode-tmgrammar-snap --scope source.iris.1.0 'tests/corpus/1.0/*.iris'",
+    "update-snapshots": "vscode-tmgrammar-snap 'tests/corpus/*.iris' 'tests/corpus/gecode/*.iris' --updateSnapshot && vscode-tmgrammar-snap --scope source.iris.1.0 'tests/corpus/1.0/*.iris' --updateSnapshot",
     "check-repo-specs": "node tests/check-repo-specs.mjs"
   },
   "contributes": {
@@ -17,6 +17,9 @@
         "extensions": [
           ".iris"
         ]
+      },
+      {
+        "id": "iris-1.0"
       }
     ],
     "grammars": [
@@ -24,6 +27,11 @@
         "language": "iris",
         "scopeName": "source.iris",
         "path": "./iris.tmLanguage.json"
+      },
+      {
+        "language": "iris-1.0",
+        "scopeName": "source.iris.1.0",
+        "path": "./iris-1.0.tmLanguage.json"
       }
     ]
   },

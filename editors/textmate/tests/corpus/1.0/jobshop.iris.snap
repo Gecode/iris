@@ -1,0 +1,69 @@
+>n: 1..
+#^ source.iris.1.0 variable.other.definition.iris
+# ^ source.iris.1.0 punctuation.separator.type.iris
+#  ^ source.iris.1.0
+#   ^ source.iris.1.0 constant.numeric.integer.iris
+#    ^^ source.iris.1.0 keyword.operator.range.iris
+>jobs: [n] line {
+#^^^^ source.iris.1.0 variable.other.definition.iris
+#    ^ source.iris.1.0 punctuation.separator.type.iris
+#     ^ source.iris.1.0
+#      ^ source.iris.1.0 punctuation.section.brackets.iris
+#       ^ source.iris.1.0 variable.other.iris
+#        ^ source.iris.1.0 punctuation.section.brackets.iris
+#         ^ source.iris.1.0
+#          ^^^^ source.iris.1.0 keyword.control.iris
+#              ^ source.iris.1.0
+#               ^ source.iris.1.0 punctuation.section.block.begin.iris
+>  m: 0..
+#^^ source.iris.1.0
+#  ^ source.iris.1.0 variable.other.definition.iris
+#   ^ source.iris.1.0 punctuation.separator.type.iris
+#    ^ source.iris.1.0
+#     ^ source.iris.1.0 constant.numeric.integer.iris
+#      ^^ source.iris.1.0 keyword.operator.range.iris
+>  steps: [m] {
+#^^ source.iris.1.0
+#  ^^^^^ source.iris.1.0 variable.other.definition.iris
+#       ^ source.iris.1.0 punctuation.separator.type.iris
+#        ^ source.iris.1.0
+#         ^ source.iris.1.0 punctuation.section.brackets.iris
+#          ^ source.iris.1.0 variable.other.iris
+#           ^ source.iris.1.0 punctuation.section.brackets.iris
+#            ^ source.iris.1.0
+#             ^ source.iris.1.0 punctuation.section.block.begin.iris
+>    machine: 0..<m
+#^^^^ source.iris.1.0
+#    ^^^^^^^ source.iris.1.0 variable.other.definition.iris
+#           ^ source.iris.1.0 punctuation.separator.type.iris
+#            ^ source.iris.1.0
+#             ^ source.iris.1.0 constant.numeric.integer.iris
+#              ^^^ source.iris.1.0 keyword.operator.range.iris
+#                 ^ source.iris.1.0 variable.other.iris
+>    duration: 0..
+#^^^^ source.iris.1.0
+#    ^^^^^^^^ source.iris.1.0 variable.other.definition.iris
+#            ^ source.iris.1.0 punctuation.separator.type.iris
+#             ^ source.iris.1.0
+#              ^ source.iris.1.0 constant.numeric.integer.iris
+#               ^^ source.iris.1.0 keyword.operator.range.iris
+>  }
+#^^ source.iris.1.0
+#  ^ source.iris.1.0 punctuation.section.block.end.iris
+>  check distinct(steps.machine) "machine used twice"
+#^^ source.iris.1.0
+#  ^^^^^ source.iris.1.0 keyword.control.iris
+#       ^ source.iris.1.0
+#        ^^^^^^^^ source.iris.1.0 support.function.iris
+#                ^ source.iris.1.0 punctuation.section.group.iris
+#                 ^^^^^ source.iris.1.0 variable.other.iris
+#                      ^ source.iris.1.0 punctuation.accessor.iris
+#                       ^^^^^^^ source.iris.1.0 variable.other.member.iris
+#                              ^ source.iris.1.0 punctuation.section.group.iris
+#                               ^ source.iris.1.0
+#                                ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.begin.iris
+#                                 ^^^^^^^^^^^^^^^^^^ source.iris.1.0 string.quoted.double.iris
+#                                                   ^ source.iris.1.0 string.quoted.double.iris punctuation.definition.string.end.iris
+>}
+#^ source.iris.1.0 punctuation.section.block.end.iris
+>

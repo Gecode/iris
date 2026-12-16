@@ -42,4 +42,16 @@ test('only primary grammar rejection codes are skipped, regardless of operation'
   await mkdir(dirname(formatError), { recursive: true });
   await writeFile(formatError, JSON.stringify({ code: 'E-SPEC-SYNTAX' }));
   assert.equal(await isGrammarNegative(root, formatPath), true, 'format case');
+
+  const draftPath = 'conformance/cases/1.0/example/spec.iris';
+  const draftError = join(root, dirname(draftPath), 'error.json');
+  await mkdir(dirname(draftError), { recursive: true });
+  for (const code of ['E-SPEC-UTF8', 'E-SOURCE-CHARACTER', 'E-SOURCE-STRING', 'E-SOURCE-SYNTAX']) {
+    await writeFile(draftError, JSON.stringify({ code }));
+    assert.equal(await isGrammarNegative(root, draftPath), true, code);
+  }
+  for (const code of ['E-SOURCE-NUMBER', 'E-SOURCE-PATTERN', 'E-SOURCE-TYPE', 'E-INPUT-LITERAL']) {
+    await writeFile(draftError, JSON.stringify({ code }));
+    assert.equal(await isGrammarNegative(root, draftPath), false, code);
+  }
 });

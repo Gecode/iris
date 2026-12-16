@@ -1,0 +1,38 @@
+format "highlights"
+comment "#" "//"
+separators ",\t"
+param n: int = 2
+let lower = -1n
+let upper = 999999999999999999999n
+ratio = 1.25e-3
+scale = 4E+2
+text = "\r\n\t\"\\\u{10ffff}"
+type Count = 0..
+count: Count
+values: [0..<n] 1..n subtract 1
+weights: matrix [n, n] float layout packing
+packing: layouts {
+  "FULL" => full
+  "LOWER" => lower diagonal by rows
+}
+line "box={width:1..}x{height:1..} {{literal}} {_:word}"
+line "{shade:one of \"red\" | \"blue\"} {tail:rest}"
+line of "*"
+rows: [until blank or eof] line chars "ab" as indices from 0
+items: [] choice {
+  "{lo:0..}-{hi:0..}" => interval {
+    check lo <= hi "reversed {literal}"
+  }
+  otherwise => fallback { value: word }
+}
+sections until "END {total:int}" skip other {
+  optional title: "Title:" rest
+  many entry: "Entry:" { id: int, amount: decimal places 2 >= 0 }
+  points: after "Points"
+    [n as i] line { x: int, y: int }
+}
+let total = sum(v in values where v > 0: v)
+check total >= 0 at values "invalid {ordinary}"
+result = items[0].lo
+selected: if true then bigint else int
+instances key id { id: word, payload: line raw }

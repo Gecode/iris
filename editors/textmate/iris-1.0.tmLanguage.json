@@ -1,0 +1,227 @@
+{
+  "name": "Iris 1.0",
+  "scopeName": "source.iris.1.0",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#binding" },
+    { "include": "#field" },
+    { "include": "#member" },
+    { "include": "#expression-group" },
+    { "include": "#block" },
+    { "include": "#choice" },
+    { "include": "#sections" },
+    { "include": "#line" },
+    { "include": "#string" },
+    { "include": "#tokens" }
+  ],
+  "repository": {
+    "comment": { "name": "comment.line.number-sign.iris", "match": "#.*$" },
+    "binding": {
+      "patterns": [
+        {
+          "match": "\\b(let)[ \\t]+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.control.iris" },
+            "2": { "name": "variable.other.local.definition.iris" }
+          }
+        },
+        {
+          "match": "\\b(type)[ \\t]+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.control.iris" },
+            "2": { "name": "entity.name.type.iris" }
+          }
+        },
+        {
+          "match": "\\b(param|library)[ \\t]+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.control.iris" },
+            "2": { "name": "variable.other.definition.iris" }
+          }
+        }
+      ]
+    },
+    "field": {
+      "patterns": [
+        { "name": "variable.other.definition.iris", "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=[ \\t]*:)" },
+        {
+          "comment": "Computed fields start a statement; a parameter's scalar reader before its default is not a field name.",
+          "match": "(?:^|(?<=[{,]))[ \\t]*([A-Za-z_][A-Za-z0-9_]*)(?=[ \\t]*=(?!=|>))",
+          "captures": { "1": { "name": "variable.other.definition.iris" } }
+        }
+      ]
+    },
+    "member": {
+      "match": "(?<!\\.)(\\.)(?!\\.)[ \\t]*([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "punctuation.accessor.iris" },
+        "2": { "name": "variable.other.member.iris" }
+      }
+    },
+    "expression-group": {
+      "comment": "Calls, grouped expressions and array counts contain names, including contextual words such as rows and lower.",
+      "begin": "(\\()|(\\[)",
+      "beginCaptures": {
+        "1": { "name": "punctuation.section.group.iris" },
+        "2": { "name": "punctuation.section.brackets.iris" }
+      },
+      "end": "(\\))|(\\])|$",
+      "endCaptures": {
+        "1": { "name": "punctuation.section.group.iris" },
+        "2": { "name": "punctuation.section.brackets.iris" }
+      },
+      "patterns": [
+        { "include": "#comment" },
+        { "include": "#string" },
+        { "include": "#expression-group" },
+        { "include": "#member" },
+        {
+          "match": "\\b(as)[ \\t]+([A-Za-z_][A-Za-z0-9_]*)(?=[ \\t]*\\])",
+          "captures": {
+            "1": { "name": "keyword.control.iris" },
+            "2": { "name": "variable.other.definition.iris" }
+          }
+        },
+        { "name": "constant.language.iris", "match": "\\b(?:true|false)\\b" },
+        { "name": "keyword.control.iris", "match": "\\b(?:until|blank|or|eof|in|where|is)\\b" },
+        { "name": "support.function.iris", "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=[ \\t]*\\()" },
+        { "name": "variable.other.iris", "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b" },
+        { "include": "#tokens" }
+      ]
+    },
+    "block": {
+      "begin": "\\{",
+      "beginCaptures": { "0": { "name": "punctuation.section.block.begin.iris" } },
+      "end": "\\}",
+      "endCaptures": { "0": { "name": "punctuation.section.block.end.iris" } },
+      "patterns": [{ "include": "$self" }]
+    },
+    "choice": {
+      "begin": "\\b(choice)[ \\t]*(\\{)",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.iris" },
+        "2": { "name": "punctuation.section.block.begin.iris" }
+      },
+      "end": "\\}",
+      "endCaptures": { "0": { "name": "punctuation.section.block.end.iris" } },
+      "patterns": [
+        { "include": "#comment" },
+        { "include": "#pattern-string" },
+        { "include": "#block" },
+        {
+          "match": "(=>)[ \\t]*([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.operator.iris" },
+            "2": { "name": "entity.name.tag.iris" }
+          }
+        },
+        { "include": "#tokens" }
+      ]
+    },
+    "sections": {
+      "begin": "\\bsections\\b",
+      "beginCaptures": { "0": { "name": "keyword.control.iris" } },
+      "end": "\\}|(?=\\S)",
+      "endCaptures": { "0": { "name": "punctuation.section.block.end.iris" } },
+      "applyEndPatternLast": true,
+      "patterns": [
+        { "include": "#comment" },
+        { "include": "#pattern-string" },
+        { "name": "keyword.control.iris", "match": "\\b(?:until|eof|skip|other)\\b" },
+        {
+          "begin": "\\{",
+          "beginCaptures": { "0": { "name": "punctuation.section.block.begin.iris" } },
+          "end": "(?=\\})",
+          "patterns": [{ "include": "$self" }]
+        }
+      ]
+    },
+    "line": {
+      "begin": "\\bline\\b",
+      "beginCaptures": { "0": { "name": "keyword.control.iris" } },
+      "end": "(?=\\S)|$",
+      "applyEndPatternLast": true,
+      "patterns": [
+        { "include": "#comment" },
+        {
+          "begin": "\\bof\\b",
+          "beginCaptures": { "0": { "name": "keyword.control.iris" } },
+          "end": "(?=\\S)|$",
+          "applyEndPatternLast": true,
+          "patterns": [{ "include": "#string" }]
+        },
+        { "include": "#pattern-string" }
+      ]
+    },
+    "string": {
+      "name": "string.quoted.double.iris",
+      "begin": "\"",
+      "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.iris" } },
+      "end": "\"|$",
+      "endCaptures": { "0": { "name": "punctuation.definition.string.end.iris" } },
+      "patterns": [{ "include": "#escape" }]
+    },
+    "escape": {
+      "patterns": [
+        { "name": "constant.character.escape.iris", "match": "\\\\(?:[nrt\\\\\"]|u\\{(?!0{0,2}[dD][89a-fA-F][a-fA-F0-9]{2}\\})(?:[a-fA-F0-9]{1,5}|0[a-fA-F0-9]{5}|10[a-fA-F0-9]{4})\\})" },
+        { "name": "invalid.illegal.escape.iris", "match": "\\\\." },
+        { "name": "invalid.illegal.character.iris", "match": "[\\x00-\\x1f]" }
+      ]
+    },
+    "pattern-string": {
+      "name": "string.quoted.double.pattern.iris",
+      "begin": "\"",
+      "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.iris" } },
+      "end": "\"|$",
+      "endCaptures": { "0": { "name": "punctuation.definition.string.end.iris" } },
+      "patterns": [
+        { "include": "#escape" },
+        { "name": "constant.character.escape.iris", "match": "\\{\\{|\\}\\}" },
+        {
+          "name": "meta.capture.iris",
+          "begin": "(\\{)([A-Za-z_][A-Za-z0-9_]*)(:)",
+          "beginCaptures": {
+            "1": { "name": "punctuation.section.interpolation.begin.iris" },
+            "2": { "name": "variable.other.definition.iris" },
+            "3": { "name": "punctuation.separator.type.iris" }
+          },
+          "end": "\\}|(?=\"|$)",
+          "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.iris" } },
+          "patterns": [
+            {
+              "name": "string.quoted.double.type.iris",
+              "begin": "\\\\\"",
+              "end": "\\\\\"|(?=\"|$)",
+              "patterns": [
+                { "name": "constant.character.escape.iris", "match": "\\\\\\\\(?:[nrt]|\\\\\\\\|\\\\\"|u\\{[a-fA-F0-9]+\\})" },
+                { "include": "#escape" }
+              ]
+            },
+            { "include": "#escape" },
+            { "include": "#member" },
+            { "include": "#tokens" }
+          ]
+        }
+      ]
+    },
+    "tokens": {
+      "patterns": [
+        { "name": "constant.language.iris", "match": "\\b(?:true|false)\\b" },
+        { "name": "storage.type.iris", "match": "\\b(?:int|float|bigint|decimal|word|rest)\\b" },
+        { "name": "keyword.control.iris", "match": "\\b(?:format|comment|stop|ignore|blank|lines|separators|param|instances|key|let|type|check|at|expect|skip|line|of|sections|until|eof|other|optional|many|required|when|default|after|keyed|if|then|else|raw|chars|as|indices|from|or|by|matrix|strict|wrapped|layout|choice|otherwise|subtract|places|one|layouts|full|lower|upper|diagonal|rows|columns|in|where|is|library)\\b" },
+        { "name": "support.function.iris", "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=[ \\t]*\\()" },
+        { "name": "constant.numeric.bigint.iris", "match": "\\b[0-9]+n\\b" },
+        { "name": "constant.numeric.float.iris", "match": "\\b[0-9]+(?:\\.[0-9]+(?:[eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)\\b" },
+        { "name": "constant.numeric.integer.iris", "match": "\\b[0-9]+\\b" },
+        { "name": "keyword.operator.range.iris", "match": "\\.\\.<|\\.\\." },
+        { "name": "keyword.operator.iris", "match": "=>|==|!=|<=|>=|&&|\\|\\||[=<>+*/%!|\\-]" },
+        { "name": "punctuation.separator.type.iris", "match": ":" },
+        { "name": "punctuation.separator.iris", "match": "[,\\.]" },
+        { "name": "punctuation.section.group.iris", "match": "[()]" },
+        { "name": "punctuation.section.brackets.iris", "match": "[\\[\\]]" },
+        { "name": "variable.other.iris", "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b" },
+        { "name": "invalid.illegal.character.iris", "match": "[^ \\t\\r\\n{}]" }
+      ]
+    }
+  }
+}
