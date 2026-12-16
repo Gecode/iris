@@ -422,6 +422,12 @@ is set as below. `./gradlew publishToMavenCentral` does upload, a deployment tha
 waits for a manual release in the Portal, so it needs the same authorization as a
 tag.
 
+For an unsigned rehearsal in a temporary Maven repository, follow the
+[local release recipe](java/release-check/README.md). It checks the packaged
+processor and Kotlin API from a standalone consumer, without installing Iris
+in the user's Maven repository or resolving it from project sources. It also
+lists the external setup that the maintainer must confirm separately.
+
 Set this up once before the first tag:
 
 1. Create an account on the [Central Portal](https://central.sonatype.com) and

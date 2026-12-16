@@ -151,6 +151,10 @@ dependency to `dev.gecode:iris`.
 
 ## Using it from another project
 
+Before a release, run the [local rehearsal](release-check/README.md) to stage
+unsigned artifacts in a temporary Maven repository and check the processor
+and Kotlin API from a standalone consumer.
+
 `dev.gecode:iris`, `dev.gecode:iris-kotlin` and `dev.gecode:iris-processor`
 are not on Maven Central yet. A `java-vVERSION` tag will publish them there under
 those coordinates, as [RELEASING.md](../RELEASING.md#java-and-kotlin) describes,

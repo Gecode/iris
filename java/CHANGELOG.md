@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.0 (unpublished)
+
 - `Spec.languageVersion()` reports the package's supported language, currently
   `"0.1"`, to Java and Kotlin callers. The driver and canonical JSON use it.
   Unsupported driver versions report both the requested and supported versions
