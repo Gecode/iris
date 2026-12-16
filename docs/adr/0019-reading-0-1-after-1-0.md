@@ -2,30 +2,24 @@
 
 ## Status
 
-Accepted with amendments, 2026-11-29. Proposed on 2026-11-20 for the Iris 1.0
-design ([PLAN.md §10](../../PLAN.md#10-toward-iris-10)). The maintainer chose
-A with C, as recommended, but without the required version declaration and
-without fixes to the 0.x line after 1.0.0. The Decision section states what
-holds; the sections after it are the proposal as weighed.
+Accepted with amendments, 2026-12-16. The decision below governs 1.0.
+The options retain the evidence considered for the original decision.
 
 ## Decision
 
 1. **The 1.x packages read Iris 1.0 only.** Iris 1.0 replaces Iris 0.1 in
    every package's 1.x line, and `main` drops the 0.1 code when the 1.0
    implementations land. `spec/0.1` and `conformance/cases/0.1` stay, as
-   the record of what the 0.x packages read and as the corpus for
-   `iris migrate`. The builders and the generator target 1.0 only.
-2. **A 1.0 reader spec need not declare its language version.** A 1.x
-   package reads every reader spec as Iris 1.0. Whether 1.0 has an optional
-   declaration belongs to the triage of the
-   [header idea](../1.0-ideas.md#declare-the-language-version-and-lexical-settings-in-a-header).
+   the record of what the 0.x packages read. The builders and the
+   generator target 1.0 only.
+2. **Iris 1.0 has no language version declaration.** A 1.x package reads
+   every reader spec as Iris 1.0.
 3. **A host does not choose the version.** Each package reports the one
    language version it reads. Asking for another, through `parse_version`
    or the driver's `--version`, is a usage error.
-4. **Migration help is a best-effort `iris migrate`** in the Rust CLI, which
-   Python users get through the console script, with no guarantee and no
-   quick fixes in the language server, as option C describes. The 1.0
-   Specification's appendix of differences from 0.1 is its guide.
+4. **Defer `iris migrate`.** Use the [worked 1.0 examples](../../spec/1.0/formats.md)
+   to guide authors. Rewriting the spelling alone cannot recover the
+   intended record boundaries or the scope of a lifted check.
 5. **The 0.x line gets no fixes after 1.0.0.** Patch releases of the 0.x
    packages come from `main` until the 1.0 implementations replace the 0.1
    code there. No maintenance branch is kept.
@@ -38,17 +32,13 @@ holds; the sections after it are the proposal as weighed.
 Without a required declaration, a 1.x package cannot tell a 0.1 reader spec
 from a 1.0 one. A 0.1 reader spec given to a 1.x package is read as 1.0: it
 may be refused with an ordinary 1.0 error, or it may read different data.
-Adding 0.1 reading to a 1.x package later is therefore a breaking change, not
-the compatible addition the recommendation kept open.
+Adding 0.1 reading to a 1.x package later is therefore a breaking change.
 
 ## Context
 
 [ADR 0018](0018-no-compatibility-requirement-for-1-0.md) removed the
-requirement that Iris 1.0 be compatible with Iris 0.1. Three questions
-remain ([PLAN.md §12](../../PLAN.md#12-decisions), open question 1):
-whether packages keep reading Iris 0.1 after 1.0, how a reader spec or a host
-names a language version if they do, and whether any migration help is
-offered.
+requirement that Iris 1.0 be compatible with Iris 0.1. The original review
+considered package support, version selection and migration help.
 
 ### Releases
 
@@ -148,6 +138,9 @@ drivers built from the same commit.
 
 ## Options
 
+These were the alternatives before the decision. Option A was adopted
+without a maintenance branch or a version declaration. Option C is deferred.
+
 ### A. Iris 1.0 replaces Iris 0.1 in every package
 
 The 1.x packages read only Iris 1.0, and the 0.x packages only Iris 0.1. Fixes
@@ -199,8 +192,9 @@ What B costs each implementation:
 
 ### C. A one-time migration tool with no guarantee
 
-`iris migrate FILE...` exists only in the Rust CLI, and Python users get it
-through the console script. It parses 0.1, preferably through the published
+Under this option `iris migrate FILE...` would be a Rust CLI command
+available to Python users through the console script. It would parse
+0.1, preferably through the published
 0.1 crates as a renamed dependency, so that `main` keeps no 0.1 code. Whether
 Cargo accepts those crates beside the 1.x workspace crates of the same names
 must be checked before relying on it. The tool writes 1.0 text and refuses,
@@ -237,86 +231,10 @@ These bear on the options without deciding between them.
   it without loss, so the data side of B is cheap. The typed handles and the
   generated views still differ between the versions.
 
-## Recommendation
-
-Choose A with C, and require a version declaration in Iris 1.0:
-
-1. Iris 1.0 replaces Iris 0.1 in each package's 1.x line. The 0.x line is
-   maintained on a branch for a period the maintainer sets.
-2. A 1.0 reader spec must declare its language version, in a form that 0.1
-   rejects. The `iris 1.0` line of the
-   [header idea](../1.0-ideas.md#declare-the-language-version-and-lexical-settings-in-a-header)
-   is the natural form; its syntax belongs to the triage of that idea. A 1.x
-   package refuses a reader spec without the declaration with an error,
-   defined in the 1.0 Specification, that names Iris 0.1 and the 0.x
-   packages, and it refuses a declared version it does not read. A host does
-   not choose the version; asking for one the package does not read, through
-   `parse_version` or the driver's `--version`, is a usage error.
-3. Migration help is a best-effort `iris migrate` in the CLI, with no
-   guarantee and no quick fixes in the language server. The 1.0
-   Specification's appendix of differences from 0.1 is its guide.
-
-The reasons:
-
-- **Cost.** No reader is duplicated in three native code bases, six builders,
-  and the generator.
-- **Consistency with ADR 0018.** 1.x carries no 0.1 maintenance indefinitely.
-- **Reversibility.** The required declaration keeps 0.1 reader specs
-  recognizable, so one package can later add 0.1 reading without breaking
-  anyone. Choosing B and dropping it later would be a breaking removal.
-- **The WebAssembly budget** stays intact.
-- **Rust and TypeScript hosts** can already depend on both majors.
-
-The costs:
-
-- Gecode 6.5 users who move to Gecode 7 must convert their reader specs. The
-  tool helps but guarantees nothing.
-- A Python, Java or C++ host cannot use both published packages side by
-  side in one process: it must isolate one version (a Java module layer or
-  class loader), or rename and rebuild it (shading in Java, a vendored
-  package in Python, another namespace in C++).
-- The 0.x line needs a maintenance branch.
-- The tool's quality depends on the size of the 1.0 change set.
-
 ## Consequences
 
-If the recommendation is accepted:
-
-- The version seam in each implementation stays small: the version literals
-  go, each package reports the one language version it reads, and it refuses
-  any other.
-- The runner and the grammar check still need to select by version, since
-  both suites stay in the repository.
-- `iris migrate` needs its own specification: what it converts, what it
-  refuses, and how it is tested.
-- [RELEASING.md](../../RELEASING.md) gains the 0.x maintenance branch.
-- A 0.1.x patch release may make the 0.x message for an `iris` line name
-  Iris 1.0. The error code and location stay the same, and message wording is
-  not normative.
-
-## Alternatives considered
-
-B1, B2 and B3, as weighed above. C alone, with no maintained 0.x line, which
-leaves 0.1 users without fixes. Reading both versions only in the packages
-backed by Rust, which was rejected because the packages would then disagree
-on what they read.
-
-## Condition to revisit
-
-Gecode 7, if it adopts the C++ library, or users of the C++, Java or Python
-packages need Iris 0.1 and Iris 1.0 in one process. Then that package adds
-B2, which the required declaration allows without a breaking change.
-
-## Points for the maintainer
-
-1. Which of A, B1, B2, B3 and C to choose. The recommendation is A with C and
-   a required declaration.
-2. How long the 0.x line is maintained, for example until Gecode 7 plus a
-   stated period, and on which branch.
-3. Whether the 1.0 version declaration is required. This ties to the triage
-   of the header idea.
-4. Whether Gecode 7 must read the reader specs of Gecode 6.5 users unchanged.
-   That is the strongest case for B2 in C++ alone, and the condition to
-   revisit.
-5. Whether to release Java 0.1.0 at all. Unreleased, it has no 0.1 users, so
-   A costs Java nothing.
+The 1.x implementation carries one parser and one data model. Preserve
+the frozen 0.1 Specification and cases independently. Readers moving from
+0.1 need to check grouping, units, validation and host paths against the
+worked examples. Only reconsider a migration command if actual reader
+specs establish useful rewrites whose meaning can be checked.

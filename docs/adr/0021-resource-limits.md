@@ -2,8 +2,7 @@
 
 ## Status
 
-Proposed for Iris 1.0, 2026-12-15. Hosts may stop at different points
-for lack of resources. Whenever both finish, they must agree on the result.
+Accepted for Iris 1.0, 2026-12-16.
 
 ## Context
 
@@ -22,11 +21,11 @@ would need the final byte count before it could enforce the expression
 limit. See [the critique](../1.0-critique.md#budgets-and-limits) and
 [PLAN.md §10](../../PLAN.md#10-toward-iris-10).
 
-## Recommendation
+## Decision
 
 ### What a reader spec means
 
-| Iris 0.1 rule | Recommendation for Iris 1.0 |
+| Iris 0.1 rule | Iris 1.0 rule |
 |---|---|
 | Integer bounds (§3), checked arithmetic (§8) | Keep signed 64-bit `int` and checked arithmetic as language rules. A separate `bigint` has no language digit cap. |
 | Float bounds and conversion (§§3–4) | Keep finite binary64 as a language domain. Follow the [draft numeric rules](../../spec/1.0/values.md#numbers), which allow subnormals and underflow to signed zero. Nonfinite results and out-of-range conversions to int fail. |
@@ -53,10 +52,10 @@ need not seek to its end.
 
 ### What a host can stop
 
-Every library should expose finite, documented defaults that admit the
-conformance suite, and let the caller lower or raise them subject to
-documented implementation maxima. Apply them across a whole operation,
-including ignored text that is scanned, discarded instances and any
+Enable documented finite limits by default in the CLI and editor.
+Library callers opt in. Implementation maxima always apply. Let callers
+adjust the limits within those maxima. Apply enabled limits across the
+whole operation, including scanned comments, discarded instances and any
 rendering it performs. A new line, arm or instance never resets them.
 
 - Bound reader-spec bytes, input bytes and output bytes separately. Check
@@ -82,12 +81,9 @@ have received a prefix and must discard it. An implementation unable to
 represent a valid size reports a resource stop too. A driver reports such
 a stop as a driver failure. It can never satisfy an expected language error.
 
-A host iterator may already have yielded complete instances. Those results
-remain valid individually. A resource stop prevents successful exhaustion.
-
 ## Consequences
 
-These are recommendations for the [ADR 0020 ledger](0020-conformance-cases-and-error-codes-across-versions.md)
+Use these dispositions for the [ADR 0020 ledger](0020-conformance-cases-and-error-codes-across-versions.md)
 under [the 0.1 case tree](../../conformance/cases/0.1/). The frozen cases
 stay in place.
 
@@ -123,10 +119,3 @@ preparation, reading and rendering in each library. Include large empty
 results, discarded instances and output prefixes. The suite should test
 observable values and errors without requiring every evaluator to simulate
 the same work.
-
-## Points for the maintainer
-
-- Confirm the proposed separation of language bounds, implementation maxima
-  and caller controls, including finite defaults across the whole operation.
-- Confirm the case dispositions and code retirements above. Exact defaults,
-  metering units and API signatures belong to each implementation.

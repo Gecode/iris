@@ -2,33 +2,7 @@
 
 ## Status
 
-Proposed, 2026-11-03. Revised proposal, 2026-12-15, for
-[Iris 1.0](../../PLAN.md#10-toward-iris-10). Review together with
-[ADR 0015](0015-line-local-reads.md).
-
-## Points for maintainer review
-
-The brief settles Unicode scalar strings as character cells, explicit
-index mapping, blank physical rows counting by default, global blank
-ignoring before raw reads, and input requirements preserved through named
-readers. Iris 1.0 has no compatibility requirement with 0.1
-([ADR 0018](0018-no-compatibility-requirement-for-1-0.md)).
-
-Approve these remaining details of the [draft](../../spec/1.0/reading.md):
-
-- Read raw text with `line raw` and character rows with `line chars`.
-  Preserve spaces and tabs without normalization, expansion or padding.
-- Apply comment and stop prefixes before selecting raw lines. A picture
-  that needs comment-like rows omits those settings.
-- Require a blank delimiter for `[until blank]`, including the last group.
-  Use explicit counts when a blank row belongs to the picture.
-- Remove the earlier `picture`, width and padding options and raw-line
-  string sentinels. Check widths with ordinary expressions.
-
-This proposal replaces the earlier body. It follows proposed
-[ADR 0023](0023-format-decisions.md) and the [triage](../1.0-triage.md).
-There is no whole-program search for names such as `eof` or `blank` and
-no active 0.1 compatibility rule.
+Accepted for Iris 1.0, 2026-12-16.
 
 ## Context
 
@@ -41,7 +15,7 @@ The library's sudoku reader exercises a restricted character vocabulary.
 Its other formats do not exercise arbitrary raw text or blank-delimited
 pictures. The small examples below fill that evidence gap.
 
-## Proposal
+## Decision
 
 ### Raw text and character rows
 
@@ -107,6 +81,11 @@ On `a\n \t\nb\n\n`, groups is
 delimiter, so even an empty group advances. On `\n\n`, the result is two
 records with empty rows arrays. Empty input yields no groups. On `a\n`,
 the first group fails for a missing blank delimiter at logical end.
+
+Use `[until blank or eof]` for groups separated by blank lines when the
+last group needs no terminator. On `a\n\nb\n` the two groups contain
+`["a"]` and `["b"]`. Test for end only between complete elements.
+A short row still fails.
 A counted picture can retain a space-only row that this delimiter would
 consume. `[until "END"] raw` is invalid: string sentinels are token
 readers only. Use a section terminator for a labelled whole-line boundary.
@@ -120,7 +99,7 @@ stop setting when such a prefix belongs to the picture.
 
 `skip blank lines` consumes the blank run only where written.
 `ignore blank lines` removes blank rows at every boundary, including before
-`line raw`. Reject that setting together with `[until blank]` anywhere,
+`line raw`. Reject that setting with either blank-delimited repetition,
 including through aliases. Neither policy changes source positions.
 
 ### Boundary predictions and failures
@@ -170,7 +149,7 @@ would require segmentation rules and obscure the original scalar positions.
 Unicode scalars give a precise portable contract. Hosts can interpret
 visible glyphs or pad a drawing after reading it.
 
-Required blank delimiters make truncation observable. A count or eof-driven
-line array is available when the last group needs no delimiter. The shared
+Required blank delimiters make truncation observable. Use `[until blank or eof]`
+when a blank line merely separates groups. The shared
 cursor and existing array and check forms cover these cases without another
 picture reader or a second set of scanner rules.

@@ -2,17 +2,7 @@
 
 ## Status
 
-Proposed for Iris 1.0, 2026-11-03. Revised 2026-12-15 under
-[PLAN.md §10](../../PLAN.md#10-toward-iris-10).
-
-## Maintainer review
-
-A separate exact decimal type with comparisons, addition, subtraction and
-sums follows the design brief and [ADR 0023](0023-format-decisions.md).
-Decide whether to adopt required support in every implementation, the
-host representations and the JSON and dzn contracts below. Radix
-conversion and further arithmetic remain deferred. This replaces the
-earlier string value, `symbols` and `digits` proposals.
+Accepted for Iris 1.0, 2026-12-16.
 
 ## Context
 
@@ -68,7 +58,7 @@ Preserve exact values in dynamic access and typed views, following
 | TypeScript | Native `bigint` |
 
 C++ borrowed digits require live, stable backing data. Document copies
-and lifetimes, including retention across instance iteration. The
+and lifetimes relative to the owned result. The
 Rust arithmetic dependency and C++ internal storage remain implementation
 choices. Python and TypeScript use one host type for both integer
 kinds, while the Iris schema retains their distinction.
@@ -79,9 +69,10 @@ successful read remains successful if a later conversion fails.
 
 Plain and canonical JSON encode bigint as canonical decimal strings,
 including `"0"`. The canonical schema says `"bigint"`, even when the value
-fits in int. dzn rejects bigint by schema at the first unsupported path,
-including a zero value or an empty array. A host may project supported
-fields before export. No value-dependent narrowing changes that rule.
+fits in int. Use the same decimal strings in dzn for every bigint,
+including small values and array elements. A missing optional value
+is `<>`. This preserves the digits even when the target parser cannot
+read them as an integer. A MiniZinc model receives text.
 
 ### Limits
 
@@ -93,7 +84,7 @@ or satisfy a language-error expectation. Implementations that finish must
 agree on exact values and failures.
 
 Solver limits belong in explicitly solver-bound readers through the
-[proposed host libraries](0024-host-libraries.md). Portable readers keep
+[host libraries](0024-host-libraries.md). Portable readers keep
 the format's bounds and can narrow after reading. A solver-bound range
 failure, a later checked conversion failure and a resource stop remain
 distinct outcomes.
@@ -105,7 +96,7 @@ Every native implementation needs exact comparison and addition. Costs
 grow with the number of digits, including for a running sum. Decimal
 strings preserve JSON interchange without making the Iris value a string.
 The [candidate cases](../../spec/1.0/cases.md#bigint-values-and-exports)
-supplement WCNF with canonical zero, typed empty sums and export failures.
+supplement WCNF with canonical zero, typed empty sums and exact exports.
 They are hand-derived predictions pending executable 1.0 conformance.
 
 ## Alternatives considered

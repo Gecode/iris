@@ -2,15 +2,7 @@
 
 ## Status
 
-Proposed for Iris 1.0, 2026-11-03. Revised 2026-12-15 under
-[PLAN.md §10](../../PLAN.md#10-toward-iris-10).
-
-## Maintainer review
-
-Ordered selection by spelling and a tagged record follow the design brief
-and [ADR 0023](0023-format-decisions.md). Decide whether to adopt the
-composition rules, host representations and initial dzn restriction below.
-This proposal replaces the earlier constructors and columns padded with defaults.
+Accepted for Iris 1.0, 2026-12-16.
 
 ## Context
 
@@ -46,21 +38,22 @@ line. Pattern captures must expand to scalar readers allowed in that
 pattern. A choice, record or array cannot be a capture. Bodies use the
 ordinary statements permitted by their enclosing input context.
 
-Common fields with identical schemas are accessible directly. An
-arm-specific field requires a known tag, as in
-`c.cost is soft && c.cost.weight > 0n`. The
-[draft narrowing rules](../../spec/1.0/values.md#what-a-successful-check-establishes)
-apply through aliases, conditions, checks and filtered sums. Taillard's
-`shop.seed` and bounds are common fields. Its two duration fields require
-the corresponding tag. Bounds do not affect schema equality.
+A field shared by all arms with the same schema is available directly.
+A field missing from some arms is optional when its value type agrees
+wherever it occurs. For hard clauses `c.cost.weight` is absent. Across
+soft 7, hard and soft 2, `clauses.cost.weight` gives `[7, absent, 2]`.
+`sum(flatten(clauses.cost.weight))` gives 9. A known tag refines the
+available fields. If the same field has incompatible types, first narrow
+to a matching arm. An unknown field is a source error.
+See [narrowing](../../spec/1.0/values.md#what-a-successful-check-establishes).
 
 ### Select, then validate
 
-`choice` tests one token. `line choice` confines that token choice and
-its body to one physical line. `choice line` matches a whole line and
-starts its body after the matched line. A successful pattern contributes
-its captures before the body runs. Follow the
-[draft pattern and boundary rules](../../spec/1.0/reading.md#alternatives).
+In `line choice { ... }` the token match and body share one line.
+In `choice { line "size" => size { n: line int } }` the pattern takes
+the entire header line and the body reads the next line. All explicit
+patterns must agree on token or whole-line matching. A final `otherwise`
+has no pattern. Follow the [boundary rules](../../spec/1.0/reading.md#alternatives).
 
 1. Test literal labels and capture patterns together in source order.
    Match the entire token or trimmed line. Token patterns cannot contain
@@ -101,8 +94,8 @@ schema-derived views, following [the data contract](../../spec/1.0/data.md).
 | TypeScript | Read-only discriminated union with the tag selecting the record fields |
 
 Keep row or column storage internal. Borrowed payloads require the backing
-data to remain alive and stable. Retaining a view across instance iteration
-must keep its storage valid. Document any copies at binding boundaries.
+data to remain alive and stable. Views borrow from the owned result. A later read cannot
+invalidate that result. Document any copies at binding boundaries.
 Generated class and accessor spellings follow host conventions.
 
 Plain JSON writes `"$tag"` first, followed by the selected record's fields.
@@ -111,15 +104,15 @@ and includes every arm's record schema in branch order, even for an
 empty array or an unselected arm. See the
 [JSON rules](../../spec/1.0/data.md#json).
 
-dzn rejects a variant schema at the first unsupported schema path. This
-includes empty arrays and a selected arm containing only supported scalars.
-A host can project supported fields before export. See the
-[dzn subset](../../spec/1.0/data.md#dzn).
+For dzn, a simple choice becomes a MiniZinc record with a string `tag`
+and the union of compatible scalar fields. Use optional fields when an
+arm omits them. Reject a field named `tag`, incompatible field types or
+unsupported shapes at export. See the [dzn subset](../../spec/1.0/data.md#dzn).
 
 ## Consequences
 
-Authors describe each form's own fields without padding. Hosts must
-inspect the tag before accessing fields unique to that arm. Preparation
+Authors describe each form's own fields without padding. Hosts can
+inspect the tag or use compatible fields as optional values. Preparation
 knows all possible shapes before reading. Lookahead needs at most one
 token or line, subject to [host resource limits](0021-resource-limits.md).
 

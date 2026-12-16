@@ -2,8 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-15. Review together with [0022](0022-readers-and-data.md).
-The [triage](../1.0-triage.md) records the release cut.
+Accepted for Iris 1.0, 2026-12-16.
 
 ## Context
 
@@ -21,7 +20,9 @@ a different format. It would also require rolling back data and diagnostics.
   throughout. A bare line block contributes fields like a bare pattern.
 - Choose by spelling. Test literals and captures on one token or line in
   source order. The first match commits, even if conversion, bounds or
-  the body fail. An explicit fallback gets the untouched item.
+  the body fail. An explicit fallback gets the untouched item. Prefix
+  each whole-line pattern with `line`. Prefix the choice itself with
+  `line` to confine a token choice and its body to one physical line.
 - Infer section prerequisites from all references and check them at the
   header. Settle a default on first dependency or close. A later
   declaration is an error. For stricter order use `sections until`.

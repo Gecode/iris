@@ -2,8 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-15. Use the same names and nesting in checks, untyped
-lookups, generated views and JSON.
+Accepted for Iris 1.0, 2026-12-16.
 
 ## Context
 
@@ -41,11 +40,13 @@ Adding a second field leaves both paths valid. No field is silently
 unwrapped. The scalar form solves the one-column case without an extra
 name. A host that needs only the length asks for the length of the array.
 
-Every named read statement and `let` contributes a field. Use `_` to check and
-discard a read. A count such as `m: 0..` stays available even when
-`steps: [m] Step` depends on it. Hiding fields based on use would let
-a new check change the host API. A host can select just the fields it
-needs.
+A named read `x: R` adds a field. A computed field `x = e` and a local
+binding `let x = e` each evaluate an expression once without reading.
+The read and the computed field appear in the result. The local name
+stays in scope only. All three bindings are immutable.
+Use `_` to check and discard a read. A count such as `m: 0..` stays
+available even when `steps: [m] Step` depends on it. There are no local
+reads. A host can select just the fields it needs.
 
 A range inside brackets reads the count itself. `[0..] Step` consumes
 one nonnegative integer and that many steps. Only the array goes into
@@ -61,12 +62,18 @@ Projection preserves positions, including absent fields. `flatten`
 removes one declared layer, dropping absent elements or joining arrays.
 An expression that needs a missing value fails at that use. Infer a small
 set of facts about presence, tags and values. Publish the stronger type
-where these rules guarantee it for every successful result.
+where these rules guarantee it for every successful result. Include
+direct, unfiltered `all` checks of element presence. A test of only one
+index or a filtered subset cannot strengthen the entire column.
 
 Only a false check rejects one instance. Skip its remaining checks,
 finish its reads and calculations, and resume checks in the next instance.
 Evaluation errors always abort. Ordinary selection validates the whole
-file. A separate iterator lets a caller accept a prefix explicitly.
+file. So do catalog and read-all. Select by zero-based index or typed
+key. Read-all returns a plain array of the same records, each with its
+shared fields, or reports the first rejection after validation. The
+caller owns the result. Views borrow from it. Subsequent reads have
+independent storage.
 
 Resolve and type-check the whole reader spec up front,
 including empty repeats, absent fields and unselected alternatives.

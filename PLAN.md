@@ -431,8 +431,7 @@ reported upstream. Gecode itself needs no changes.
   `iris read SPEC FILE... [--summary|--json|--dzn] [--param k=v]`,
   `iris list`, `iris check SPEC`, `iris fmt` (§8.12), `iris lint`
   (§8.13, if built), `iris lsp`,
-  `iris conformance DRIVER`, and `iris migrate` if migration help is
-  offered for 1.0 (§10.2). The exit codes match `gecode-instance` (2 for
+  and `iris conformance DRIVER`. The exit codes match `gecode-instance` (2 for
   usage errors, 1 for spec or instance errors). Release binaries are built with `cargo-dist`, with
   shell and PowerShell install scripts.
 
@@ -715,8 +714,7 @@ dark mode.
   [`docs/formatting.md`](docs/formatting.md).
 - **It never changes meaning.** It changes only whitespace and line
   breaks: it never rewrites strings, line patterns, numbers, or names, and
-  never reorders statements. Rewrites belong to lint fixes and to
-  migration help, if any is offered (§10.2). It formats each language
+  never reorders statements. Rewrites belong to lint fixes where applicable. It formats each language
   version that its package reads.
 - **Broken input:** `iris fmt` refuses a spec with syntax errors and
   leaves it unchanged. The LSP still formats a range that parses cleanly.
@@ -787,9 +785,6 @@ The rest of this section describes the linter if the decision reopens.
     arm matches every line it would; a `check` whose condition is
     constant, so it never fails or always fails; a range with constant
     bounds that is empty; a named type or `each` name that is never used.
-  - *Versions (from 1.0):* if a package reads 0.1 after 1.0 (§10.2), a
-    0.1 construct that has a different 1.0 form, such as the `gecode.*`
-    host constants (§6.3), with the migration rewrite as its fix.
   - Style is the formatter's job, not the linter's.
 - **Fixes:** a lint may offer a fix. `iris lint --fix` applies the fixes
   that are safe to apply without review, and the LSP offers every fix as a
@@ -1010,10 +1005,46 @@ every language. In short:
 
 ## 10. Toward Iris 1.0
 
-The [design draft](spec/1.0/README.md) and [proposed triage](docs/1.0-triage.md)
-are for review. [ADR 0021](docs/adr/0021-resource-limits.md),
-[ADR 0022](docs/adr/0022-readers-and-data.md) and
-[ADR 0023](docs/adr/0023-format-decisions.md) are proposals.
+The [draft Specification](spec/1.0/README.md) and
+[63 design decisions](docs/1.0-triage.md) define the working language
+adopted on 2026-12-16. Develop against 1.0 now. Hold publication while
+we try it on real formats and solvers. Change unpublished interfaces
+and syntax freely, keeping examples and consumers current without
+compatibility shims or a history of draft changes.
+
+- **Data and checks.** [ADR 0022](docs/adr/0022-readers-and-data.md)
+  gives blocks record values and repetitions arrays. Projections keep
+  every level. `flatten` removes one. `x: R` reads a field, `x = e`
+  computes one and `let x = e` binds a local calculation. Successful
+  checks can strengthen host types, including a direct unfiltered `all`
+  checking element presence.
+- **Input.** [Raw lines](docs/adr/0013-raw-lines-and-character-matrices.md)
+  preserve spaces. [Line boundaries](docs/adr/0015-line-local-reads.md)
+  constrain a complete reader or pattern. Blank lines count. Use
+  `[until blank or eof]` when the last delimiter is optional.
+  [Choices](docs/adr/0012-variant-types.md) commit on the first matching
+  spelling and yield tagged records with optional projections.
+- **Formats and numbers.** [ADR 0023](docs/adr/0023-format-decisions.md)
+  defines section dependencies, defaults, keyed arrays, explicit matrix
+  layouts, numeric ranges, binary64 arithmetic, exact scaled decimals
+  and vocabularies. [Exact bigint](docs/adr/0014-integers-beyond-64-bits.md)
+  supports comparisons and sums. [Host libraries](docs/adr/0024-host-libraries.md)
+  declare constants with `let`. Use qualified names directly.
+- **Files.** Read one, read all and catalog validate the whole file.
+  A false check rejects its instance. Evaluation errors abort the file.
+  Select by zero-based index or typed key. Read-all returns an array
+  of the same records, including shared fields, or fails on the first
+  rejection after validation. The caller owns the result. Resource
+  limits default on in the CLI and editor. Library callers opt in
+  ([ADR 0021](docs/adr/0021-resource-limits.md)).
+- **Output.** [JSON and dzn](spec/1.0/data.md) use decimal strings for
+  bigint. Plain JSON preserves array positions and writes matrices as
+  rows. Canonical JSON also keeps the shape. Use native MiniZinc records
+  for simple choices and shared offsets for nested repetitions.
+- **Publication.** [ADR 0025](docs/adr/0025-public-contracts.md) covers
+  the documented reading, data and error APIs, generated interfaces
+  including Java's annotation processor, CLI and machine output. Decide
+  builder stability separately for each language after using its new builder.
 
 The [implementation plan](docs/1.0-implementation.md) breaks M8–M11 into
 steps, starting with conformance tooling and the opening job shop example.
@@ -1049,11 +1080,10 @@ has it, and none is changed only because it can be.
   one it does not know, with a defined error. This seam changes no 0.1
   behavior.
 - The 1.x packages read Iris 1.0 only, and a host cannot ask for another
-  version. A 1.0 reader spec need not declare its version, so a 1.x package
-  reads a 0.1 reader spec as 1.0. Migration help is a best-effort
-  `iris migrate` in the CLI, with no guarantee. The 0.x line gets no fixes
-  after 1.0.0 ([ADR 0019](docs/adr/0019-reading-0-1-after-1-0.md), decided
-  on 2026-11-29).
+  version. There is no version declaration. A 1.x package reads a 0.1
+  reader spec as 1.0. Defer `iris migrate` and use the [worked
+  examples](spec/1.0/formats.md) for guidance. The 0.x line gets no fixes
+  after 1.0.0 ([ADR 0019](docs/adr/0019-reading-0-1-after-1-0.md)).
 
 ---
 
@@ -1098,7 +1128,7 @@ before M4e.
 | # | Milestone | Contents | Done when |
 |---|---|---|---|
 | M8 | 1.0 design | Ideas from §10.1 triaged on their merits, ADRs, `spec/1.0/` draft, the version rules of §10.2 (whether 0.1 is still read, how a version is named, any migration help), a version seam in every implementation, and conformance and grammar checks selected by version | The version rules are decided, every implementation refuses an unknown language version, and the 1.0 Specification is feature-complete as a draft |
-| M9 | 1.0 implementations | 1.0 in Rust, C++, Java, Python, and TypeScript, the builders and tooling, and the 0.1 support and migration help that §10.2 decides | 100% on the 1.0 suite, and on the 0.1 suite in every package that still reads 0.1 |
+| M9 | 1.0 implementations | 1.0 in Rust, C++, Java, Python, and TypeScript, the builders and tooling, and worked 1.0 examples | 100% on the 1.0 suite, and on the 0.1 suite in every package that still reads 0.1 |
 | M10 | Gecode 7 integration | Decide whether Gecode 7 adopts the C++ library; if so, integrate it and run Gecode's examples and tests on it | Gecode 7 reads Iris 1.0 specs |
 | M11 | 1.0.0 release | 1.0 Specification frozen, all packages at 1.0.0 | Released together with Gecode 7 |
 
@@ -1145,8 +1175,8 @@ before M4e.
   (§10.2, ADR 0018), as the maintainer decided on 2026-11-14. This
   withdraws the compatible-by-default rules once proposed in §10.2.
 - **Reading 0.1 after 1.0:** the 1.x packages read Iris 1.0 only; a host
-  cannot choose the version; a 1.0 reader spec need not declare it; migration
-  help is a best-effort `iris migrate` with no guarantee; the 0.x line gets no
+  cannot choose the version. There is no version declaration. The worked
+  examples guide users moving from 0.1. The 0.x line gets no
   fixes after 1.0.0, so no maintenance branch is kept; Java and Kotlin release
   0.1.0 before 1.0 ([ADR 0019](docs/adr/0019-reading-0-1-after-1-0.md),
   decided on 2026-11-29). A 0.1 reader spec given to a 1.x package is read as

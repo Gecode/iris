@@ -192,8 +192,8 @@ test returns.
 
 A check fails when a 0.1 case is missing from the ledger or listed twice, or
 when a converted or rewritten entry has no 1.0 case with that
-`carried_from`, or the reverse. The triage is then complete and reviewable,
-and the ledger is the corpus that `iris migrate` (ADR 0019) is tested on.
+`carried_from`, or the reverse. This makes the triage complete and reviewable. The ledger accounts
+for coverage independently of the deferred migration command.
 
 The 1.0 suite stays honest without Gecode by these rules:
 
@@ -242,7 +242,7 @@ does.
    designed on its merits. A 1.0 code reuses a 0.1 spelling only if it means
    the same. A 0.1 code whose meaning changes gets a new spelling in 1.0.
    The 1.0 registry has a table from each 0.1 code to its 1.0 codes, or to
-   none, which the ledger's conversion and `iris migrate` use.
+   none, for use in the ledger's conversion.
 4. **Adding a code.** In a draft Specification, codes are added freely. Once
    a language version is frozen, its registry is closed: a code is added
    only by a later language version. An implementation never reports an

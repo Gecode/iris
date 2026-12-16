@@ -2,35 +2,7 @@
 
 ## Status
 
-Proposed, 2026-11-03. Revised proposal, 2026-12-15, for
-[Iris 1.0](../../PLAN.md#10-toward-iris-10). Review together with
-[ADR 0013](0013-raw-lines-and-character-matrices.md).
-
-## Points for maintainer review
-
-The brief settles that blank physical rows count, local and global blank
-handling are distinct, named readers preserve input requirements, bare
-line patterns and blocks expose the same fields, and open iterations must
-advance. Iris 1.0 has no compatibility requirement with 0.1
-([ADR 0018](0018-no-compatibility-requirement-for-1-0.md)).
-
-Approve the remaining details proposed in the [draft](../../spec/1.0/reading.md):
-
-- Finish only a partially used line before selecting the next physical
-  line, rejecting its first extra token. Require the selected line to be
-  exhausted except for separators.
-- Infer an open repetition's starting mode locally from its first input
-  operation. Reject ambiguous starts and nested line operations through
-  aliases, even under a zero count.
-- Require a blank delimiter for `[until blank]`. Apply comment and stop
-  prefixes before every unbounded line selection, including raw text.
-- Use strict rows for the profiles below where a row has a fixed physical
-  boundary. Keep explicit wrapped and free-token readers for other layouts.
-
-This proposal and ADR 0013 replace their earlier bodies. They add no 1.0
-runtime work. The rules below follow proposed ADRs
-[0021](0021-resource-limits.md), [0022](0022-readers-and-data.md) and
-[0023](0023-format-decisions.md), and the [triage](../1.0-triage.md).
+Accepted for Iris 1.0, 2026-12-16.
 
 ## Context
 
@@ -44,7 +16,7 @@ interaction with sections and host limits. ADR 0013 owns raw text and
 character rows. The [format library](../../formats/README.md) supplies the
 input evidence. Its executable reader specs still use Iris 0.1.
 
-## Proposal
+## Decision
 
 ### Physical lines and the cursor
 
@@ -67,7 +39,7 @@ reader partly consumed the current line, accept only its remaining
 separators and break, or fail on its first extra token. Finish only that
 line. At the start of input or immediately after a break, select the line
 there, even if blank. The same rule governs `line`, section dispatch,
-`choice line` and lookahead for a line repetition.
+a choice with line patterns and lookahead for a line repetition.
 
 At unbounded physical line boundaries, recognize `comment` and `stop`
 prefixes after horizontal padding. Comments consume whole lines. A stop
@@ -82,7 +54,7 @@ consumes only the blank run at this boundary, leaving the next data line
 untouched. It does not change later row handling. `ignore blank lines`
 applies at every boundary, including before lookahead, dispatch and
 `line raw`. Original line numbers never change. Reject its combination
-with `[until blank]`, including through a named reader.
+with either blank-delimited repetition, including through a named reader.
 
 ### Reader forms and placement
 
@@ -98,6 +70,7 @@ syntax. R below is a reader and T is a token scalar reader.
 | `[0..] R` | Read and validate an anonymous int count, then read that many values. A bare name in brackets always refers to a value, so `[Count] R` cannot invoke `type Count = 0..`. |
 | `[] R` | Test for a next item before each element. Stop at logical end, or at the bounded line end inside `line`. An invalid element fails. |
 | `[until blank] R` | R must read whole lines. Before each element, test the next physical line. Consume one blank delimiter and stop. Missing delimiter at logical end fails. |
+| `[until blank or eof] R` | As above, also accepting logical end between complete elements. |
 | `[until s] T` | Convert one token using T's base conversion, test equality before bounds or adjustment, and consume and omit a matching sentinel. A missing sentinel fails, including at a bounded line end. |
 | `matrix[r, c] T` | Read r rows of c numeric values as free tokens. Retain both dimensions, including c when r is zero. |
 | `matrix[r, c] T strict` | Read exactly one physical line per row. With zero columns, require an empty row for each of the r lines. |
@@ -116,7 +89,7 @@ trimming outer spaces and tabs. `raw` and `chars` require the start of the
 bounded line, as defined in ADR 0013.
 
 Reject operations that select another physical line inside a bounded line:
-nested `line`, patterns, `line of`, sections, `choice line`, keyed line
+nested `line`, patterns, `line of`, sections, a choice with line patterns, keyed line
 rows, strict or wrapped matrices and blank-line skips or delimiters.
 Check placement through every named reader, conditional arm and zero-count
 use before input. Given `type Row = line [n] int`, `row: Row` is legal
@@ -144,7 +117,7 @@ Classify the first input operation of an open repetition before reading:
 | Scalar token, free-token matrix, token choice, token sentinel array | Line reader or pattern, keyed row, sections header, line choice, blank-line skip or delimiter, strict or wrapped matrix |
 
 Follow named readers and block statements past nonreading declarations,
-`let` and checks. A count expression inherits its element's starting mode.
+computed fields, `let` and checks. A count expression inherits its element's starting mode.
 An inline count range starts with its count token. Both conditional arms
 must agree. Reject a missing or ambiguous start and require an explicit
 count or line wrapper. This classification depends only on the reader at
@@ -193,6 +166,8 @@ even with the same value. Check duplicates before payloads. At close,
 settle defaults and obligations in source order. A missing terminator
 precedes missing-arm failures.
 
+Use `line choice { ... }` for a token choice confined to one line.
+For a choice of header lines prefix every explicit pattern with `line`.
 Token and line choices test spelling in source order. The first match
 commits before conversion, bounds and body checks. A fallback starts at
 the untouched item. A short chosen row cannot retry another arm or become
@@ -213,11 +188,10 @@ Leave code spellings and registration to
 | Check | First false check, using its explicit path or the draft's witness rule |
 
 Retain original half-open byte spans, one-based display line and byte column,
-field path and instance ordinal where applicable. A rejected instance still
+field path and zero-based instance index where applicable. A rejected instance still
 finishes reads and calculations, with later checks suppressed. A later input,
-structure or evaluation failure aborts the file. Ordinary selection and
-catalog validate the whole file. Only an explicit host iterator can stop
-at a completed prefix without validating the tail.
+structure or evaluation failure aborts the file. Selection, catalog and
+read-all validate the whole file before returning any result.
 
 Follow ADR 0021. Retire the fixed parser counters, product caps and old
 idle/effort formulas. Use nonnegative int lengths. Validate native sizes
@@ -231,13 +205,12 @@ lookahead, checks and output. Large arrays of empty rows still cost result
 size and traversal work. A new line, arm or instance never resets a limit.
 Bound buffering before growth and check cancellation or deadlines within
 long scans. A resource stop reports its reason separately from input errors
-and check rejections. It yields no successful whole-file result. An iterator's
-earlier completed instances remain individually valid, without successful
-exhaustion. No fixed charge or implementation algorithm defines the language.
+and check rejections. It yields no partial data.
+No fixed charge or implementation algorithm defines the language.
 
 ## Format evidence
 
-Each proposed reader below stands alone and follows
+Each reader below stands alone and follows
 [the draft rewrites](../../spec/1.0/formats.md). The source reader, README
 and cases remain unchanged. The consumption, shapes and first failures
 are hand-derived against their actual inputs and
@@ -503,7 +476,7 @@ formula: choice {
     clauses: [n] {
       weight: Weight
       literals: [until 0] -vars..vars
-      let hard = weight == top
+      hard = weight == top
       check weight <= top "weight above top"
     }
     check sum(c in clauses where !c.hard: c.weight) < top "soft weights reach top"
@@ -522,7 +495,7 @@ formula: choice {
 }
 ```
 
-This is the token-reading control. Neither dialect's header nor its clauses
+This example reads tokens throughout. Neither dialect's header nor its clauses
 require physical rows. The formula field is a tagged record. Legacy
 clauses contain weight, literals and hard. Current clauses contain a
 cost tag and literals, with weight in soft costs. A fallback sees the
@@ -546,13 +519,13 @@ may be empty. Actual weights remain below 2^63 even when top is larger.
 ```iris
 type Count = 1..
 instances key shop.seed {
-  shop: choice line {
-    "number of jobs, number of machines, initial seed, upper bound and lower bound :" => flow {
+  shop: choice {
+    line "number of jobs, number of machines, initial seed, upper bound and lower bound :" => flow {
       line "{jobs:Count} {machines:Count} {seed:int} {upper:int} {lower:int}"
       line "processing times :"
       duration_by_machine: matrix[machines, jobs] 0.. strict
     }
-    "Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound" => job {
+    line "Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound" => job {
       line "{jobs:Count} {machines:Count} {seed:int} {machine_seed:int} {upper:int} {lower:int}"
       line "Times"
       duration_by_job: matrix[jobs, machines] 0.. strict
