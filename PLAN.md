@@ -1007,10 +1007,12 @@ every language. In short:
 
 The [draft Specification](spec/1.0/README.md) and
 [63 design decisions](docs/1.0-triage.md) define the working language
-adopted on 2026-12-16. Develop against 1.0 now. Hold publication while
-we try it on real formats and solvers. Change unpublished interfaces
-and syntax freely, keeping examples and consumers current without
-compatibility shims or a history of draft changes.
+adopted on 2026-12-16. The maintainer accepted the complete draft as the
+basis for implementation on that date. Develop against 1.0 now, subject
+to the final 0.x release gate in the [implementation plan](docs/1.0-implementation.md#1-make-the-draft-testable-while-01-still-ships-m8).
+Hold publication while we try it on real formats and solvers. Change
+unpublished interfaces and syntax freely, keeping examples and consumers
+current without compatibility shims or a history of draft changes.
 
 - **Data and checks.** [ADR 0022](docs/adr/0022-readers-and-data.md)
   gives blocks record values and repetitions arrays. Projections keep
@@ -1127,8 +1129,8 @@ before M4e.
 
 | # | Milestone | Contents | Done when |
 |---|---|---|---|
-| M8 | 1.0 design | Ideas from §10.1 triaged on their merits, ADRs, `spec/1.0/` draft, the version rules of §10.2 (whether 0.1 is still read, how a version is named, any migration help), a version seam in every implementation, and conformance and grammar checks selected by version | The version rules are decided, every implementation refuses an unknown language version, and the 1.0 Specification is feature-complete as a draft |
-| M9 | 1.0 implementations | 1.0 in Rust, C++, Java, Python, and TypeScript, the builders and tooling, and worked 1.0 examples | 100% on the 1.0 suite, and on the 0.1 suite in every package that still reads 0.1 |
+| M8 | 1.0 design | Ideas from §10.1 triaged on their merits, ADRs, `spec/1.0/` draft, the version rules of §10.2 (whether 0.1 is still read, how a version is named, any migration help), a version seam in every implementation, and conformance and grammar checks selected by version | The version rules are decided, every implementation refuses an unknown language version, and the feature-complete draft Specification is accepted for implementation |
+| M9 | 1.0 implementations | 1.0 in Rust, C++, Java and Kotlin, Python, and TypeScript, all six builders, generated interfaces, CLI, editors, site, playground and skill, and worked 1.0 examples | Every 1.0 case and format passes in all five drivers without exemptions; public consumer checks, tooling checks and differential runs pass. The 0.1 corpus remains separate under ADR 0020 |
 | M10 | Gecode 7 integration | Decide whether Gecode 7 adopts the C++ library; if so, integrate it and run Gecode's examples and tests on it | Gecode 7 reads Iris 1.0 specs |
 | M11 | 1.0.0 release | 1.0 Specification frozen, all packages at 1.0.0 | Released together with Gecode 7 |
 
