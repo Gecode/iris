@@ -1,0 +1,37 @@
+{
+  "grammars": [
+    {
+      "name": "iris",
+      "camelcase": "Iris",
+      "scope": "source.iris",
+      "path": ".",
+      "file-types": ["iris"],
+      "highlights": "queries/highlights.scm",
+      "injections": "queries/injections.scm",
+      "locals": "queries/locals.scm",
+      "tags": "queries/tags.scm"
+    },
+    {
+      "name": "iris_pattern",
+      "camelcase": "IrisPattern",
+      "scope": "source.iris_pattern",
+      "path": "pattern",
+      "highlights": "pattern/queries/highlights.scm"
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "license": "MIT",
+    "description": "Incremental Iris 1.0 reader spec and pattern grammars",
+    "authors": [{ "name": "Gecode team" }],
+    "links": { "repository": "https://github.com/Gecode/iris" }
+  },
+  "bindings": {
+    "c": false,
+    "go": false,
+    "node": true,
+    "python": false,
+    "rust": true,
+    "swift": false
+  }
+}

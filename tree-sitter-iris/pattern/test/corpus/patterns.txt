@@ -1,0 +1,31 @@
+==================
+capture readers
+==================
+é {{braces}} {n:0..} {i:0..<n} {s:word} {r:rest} {t:T}
+---
+
+(pattern (text) (literal_brace) (text) (literal_brace) (text) (capture name: (identifier) reader: (integer_reader (numeric_range lower: (integer)))) (text) (capture name: (identifier) reader: (integer_reader (numeric_range lower: (integer) upper: (path root: (identifier))))) (text) (capture name: (identifier) reader: (primitive_reader)) (text) (capture name: (identifier) reader: (primitive_reader)) (text) (capture name: (identifier) reader: (identifier)))
+
+==================
+escaped source bytes
+==================
+\u{7b}\u{78}:int\u{7d} {s:one of \"a\" | \"b\"}
+---
+
+(pattern (capture name: (identifier) reader: (integer_reader)) (text) (capture name: (identifier) reader: (vocabulary_reader (space) (space) (string) (space) (space) (string))))
+
+==================
+bounds and arithmetic
+==================
+{n:decimal places 2 in 0..<100} {x:-1e9..1e9} {w:0n..99n} {i:(size(rows) - 1).. subtract 1}
+---
+
+(pattern (capture name: (identifier) reader: (decimal_reader (space) (space) (integer) (space) (bound (space) (integer) (integer)))) (text) (capture name: (identifier) reader: (integer_reader (numeric_range lower: (unary_expression operand: (float_literal)) upper: (float_literal)))) (text) (capture name: (identifier) reader: (integer_reader (numeric_range lower: (big_integer) upper: (big_integer)))) (text) (capture name: (identifier) reader: (integer_reader (numeric_range lower: (parenthesized_expression (binary_expression left: (call_expression function: (identifier) (path root: (identifier))) (space) (space) right: (integer)))) (space) (space) (integer))))
+
+==================
+malformed capture
+==================
+{x} {n:int
+---
+
+(pattern (ERROR (identifier) (UNEXPECTED ' ') (identifier)))

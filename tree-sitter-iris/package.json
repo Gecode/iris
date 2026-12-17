@@ -1,0 +1,48 @@
+{
+  "name": "tree-sitter-iris",
+  "version": "0.1.0",
+  "description": "Tree-sitter grammars for Iris 1.0 reader specs and patterns",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Gecode/iris",
+    "directory": "tree-sitter-iris"
+  },
+  "files": [
+    "grammar.js",
+    "tree-sitter.json",
+    "binding.gyp",
+    "bindings/node/*",
+    "src/**",
+    "queries/*",
+    "pattern/grammar.js",
+    "pattern/src/**",
+    "pattern/queries/*"
+  ],
+  "main": "bindings/node",
+  "types": "bindings/node/index.d.ts",
+  "scripts": {
+    "install": "node-gyp-build",
+    "generate": "tree-sitter generate && cd pattern && tree-sitter generate",
+    "test": "tree-sitter test && (cd pattern && tree-sitter test) && node --test test/*.test.cjs",
+    "check:corpus": "node test/corpus-check.cjs",
+    "check:generated": "node test/generated.cjs",
+    "test:package": "node test/package.cjs"
+  },
+  "dependencies": {
+    "node-addon-api": "8.3.1",
+    "node-gyp-build": "4.8.4"
+  },
+  "devDependencies": {
+    "tree-sitter": "0.25.0"
+  },
+  "peerDependencies": {
+    "tree-sitter": "^0.25.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "allowScripts": {
+    "tree-sitter": true
+  }
+}

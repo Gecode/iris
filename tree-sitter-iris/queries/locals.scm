@@ -1,0 +1,11 @@
+[(source_file) (block) (binder) (array_reader) (keyed_reader)] @local.scope
+(read_declaration name: (identifier) @local.definition)
+(computed_declaration name: (identifier) @local.definition)
+(let_declaration name: (identifier) @local.definition)
+(type_declaration name: (identifier) @local.definition)
+(parameter name: (identifier) @local.definition)
+(section_arm name: (identifier) @local.definition)
+(binder name: (identifier) @local.definition)
+(array_reader index: (identifier) @local.definition)
+(keyed_reader key: (identifier) @local.definition)
+(path root: (identifier) @local.reference)

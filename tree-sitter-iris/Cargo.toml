@@ -1,0 +1,24 @@
+[package]
+name = "tree-sitter-iris"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Tree-sitter languages for Iris 1.0 reader specs and patterns"
+repository = "https://github.com/Gecode/iris"
+build = "bindings/rust/build.rs"
+include = ["bindings/rust/**", "src/**", "pattern/src/**", "queries/*", "pattern/queries/*", "grammar.js", "pattern/grammar.js", "tree-sitter.json", "LICENSE", "README.md"]
+
+[lib]
+path = "bindings/rust/lib.rs"
+
+[dependencies]
+tree-sitter-language = "=0.1.5"
+
+[build-dependencies]
+cc = "=1.2.65"
+
+[dev-dependencies]
+tree-sitter = "=0.25.3"
+tree-sitter-highlight = "=0.25.3"
+
+[workspace]

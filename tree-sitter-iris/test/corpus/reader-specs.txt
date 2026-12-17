@@ -1,0 +1,151 @@
+==================
+settings and declarations
+==================
+format "test"
+comment "#" "c"
+stop "%"
+ignore blank lines
+separators ","
+param n: 0.. = 2
+let k = n + 2 * 3
+x = k
+line { line: int, y: float }
+type T = [n] int
+instances (key) key row.id { row: { id: int, value: T } }
+
+---
+
+(source_file (setting (string (string_content))) (setting (string (string_content)) (string (string_content))) (setting (string (string_content))) (setting) (setting (string (string_content))) (parameter name: (identifier) reader: (integer_reader (numeric_range lower: (integer))) value: (integer)) (let_declaration name: (identifier) value: (binary_expression left: (path root: (identifier)) right: (binary_expression left: (integer) right: (integer)))) (computed_declaration name: (identifier) value: (path root: (identifier))) (line_statement (block (read_declaration name: (identifier) reader: (integer_reader)) (read_declaration name: (identifier) reader: (primitive_reader)))) (type_declaration name: (identifier) reader: (array_reader (path root: (identifier)) element: (integer_reader))) (instances count: (parenthesized_expression (path root: (identifier))) key: (path root: (identifier) field: (identifier)) body: (block (read_declaration name: (identifier) reader: (block (read_declaration name: (identifier) reader: (integer_reader)) (read_declaration name: (identifier) reader: (identifier)))))))
+
+==================
+reader families
+==================
+a: if true then [2 as i] line { x: 0.. subtract 1, check i >= 0 "index" } else [] line { x: int }
+b: [0..] int
+c: [until blank or eof] line chars "ab" as indices from 1
+d: [until -1n] 1n..<999n
+e: keyed (size(a)) by id from 1 line { id: int, value: word }
+f: matrix[2, 3] decimal places 2 in 0..<100 strict
+g: matrix[0, 0] int wrapped
+h: matrix[0, 0] int layout packing
+j: line raw
+k: line chars
+line of "*"
+skip blank lines
+expect "END"
+
+---
+
+(source_file (read_declaration name: (identifier) reader: (conditional_reader condition: (boolean) consequence: (array_reader (integer) index: (identifier) element: (line_reader (block (read_declaration name: (identifier) reader: (integer_reader (numeric_range lower: (integer)) adjustment: (integer))) (check_statement condition: (comparison_expression left: (path root: (identifier)) right: (integer)) message: (string (string_content)))))) alternative: (array_reader element: (line_reader (block (read_declaration name: (identifier) reader: (integer_reader))))))) (read_declaration name: (identifier) reader: (array_reader (numeric_range lower: (integer)) element: (integer_reader))) (read_declaration name: (identifier) reader: (array_reader element: (line_reader (chars_reader (string (string_content)) (index_mapping (integer)))))) (read_declaration name: (identifier) reader: (array_reader (signed_integer (big_integer)) element: (integer_reader (numeric_range lower: (big_integer) upper: (big_integer))))) (read_declaration name: (identifier) reader: (keyed_reader count: (parenthesized_expression (call_expression function: (identifier) (path root: (identifier)))) key: (identifier) (integer) (block (read_declaration name: (identifier) reader: (integer_reader)) (read_declaration name: (identifier) reader: (primitive_reader))))) (read_declaration name: (identifier) reader: (matrix_reader rows: (integer) columns: (integer) element: (decimal_reader (integer) (bound (integer) (integer))))) (read_declaration name: (identifier) reader: (matrix_reader rows: (integer) columns: (integer) element: (integer_reader))) (read_declaration name: (identifier) reader: (matrix_reader rows: (integer) columns: (integer) element: (integer_reader) (path root: (identifier)))) (read_declaration name: (identifier) reader: (line_reader (raw_reader))) (read_declaration name: (identifier) reader: (line_reader (chars_reader))) (line_statement (string (string_content))) (skip_statement) (expect_statement (string (string_content))))
+
+==================
+choices sections and layouts
+==================
+type Packing = layouts { "FULL" => full, "LOW" => lower diagonal by rows, "UP" => upper by columns }
+x: choice {
+ line "soft {w:0..}" => soft { cost: int }
+ "hard" => hard {}
+ otherwise => other {}
+}
+sections until eof skip other {
+ optional n: "N:" | "COUNT:" 0.. default 0
+ many r: "R:" { a: int, b: word }
+ required when x is soft title: "TITLE:" rest
+ weights: "W:" keyed 1..n of 0.. default 1
+ body: after "BODY"
+ [n] line int
+}
+
+---
+
+(source_file (type_declaration name: (identifier) reader: (layouts_reader (packing (string (string_content))) (packing (string (string_content))) (packing (string (string_content))))) (read_declaration name: (identifier) reader: (choice_reader (choice_branch (pattern_string (string_content)) tag: (identifier) body: (block (read_declaration name: (identifier) reader: (integer_reader)))) (choice_branch (pattern_string (string_content)) tag: (identifier) body: (block)) (choice_branch tag: (identifier) body: (block)))) (sections (section_arm (arm_modifier) name: (identifier) (labels (string (string_content)) (string (string_content))) (integer_reader (numeric_range lower: (integer))) (integer)) (section_arm (arm_modifier) name: (identifier) (labels (string (string_content))) (block (read_declaration name: (identifier) reader: (integer_reader)) (read_declaration name: (identifier) reader: (primitive_reader)))) (section_arm (arm_modifier (tag_expression value: (path root: (identifier)) tag: (identifier))) name: (identifier) (labels (string (string_content))) (primitive_reader)) (section_arm name: (identifier) (labels (string (string_content))) lower: (integer) upper: (path root: (identifier)) (integer_reader (numeric_range lower: (integer))) (integer)) (section_arm name: (identifier) (labels (string (string_content))) (array_reader (path root: (identifier)) element: (line_reader (integer_reader))))))
+
+==================
+expressions and binders
+==================
+let result = sum(x in rows where x.ok && !(x.n == 0): x.n * 2 + x.m / 3 % 4)
+check all(r in rows: r.n >= 0) || any(r in rows: r.n != 2) at rows[0].n "failed"
+let f = -1.5e+2 + 3e-1
+let b = 999999999999999999999999999999n
+check x is soft "tag"
+
+---
+
+(source_file (let_declaration name: (identifier) value: (call_expression function: (identifier) (binder name: (identifier) collection: (path root: (identifier)) filter: (binary_expression left: (path root: (identifier) field: (identifier)) right: (unary_expression operand: (parenthesized_expression (comparison_expression left: (path root: (identifier) field: (identifier)) right: (integer))))) body: (binary_expression left: (binary_expression left: (path root: (identifier) field: (identifier)) right: (integer)) right: (binary_expression left: (binary_expression left: (path root: (identifier) field: (identifier)) right: (integer)) right: (integer)))))) (check_statement condition: (binary_expression left: (call_expression function: (identifier) (binder name: (identifier) collection: (path root: (identifier)) body: (comparison_expression left: (path root: (identifier) field: (identifier)) right: (integer)))) right: (call_expression function: (identifier) (binder name: (identifier) collection: (path root: (identifier)) body: (comparison_expression left: (path root: (identifier) field: (identifier)) right: (integer))))) path: (path root: (identifier) index: (integer) field: (identifier)) message: (string (string_content))) (let_declaration name: (identifier) value: (binary_expression left: (unary_expression operand: (float)) right: (float))) (let_declaration name: (identifier) value: (big_integer)) (check_statement condition: (tag_expression value: (path root: (identifier)) tag: (identifier)) message: (string (string_content))))
+
+==================
+contextual names and range endings
+==================
+line: int
+if: word
+type: float
+true: int
+lower: 0..upper
+strictness: 0..default_value
+x: matrix[1, 1] 0.. strict
+y: matrix[1, 1] 0.. wrapped
+z: matrix[1, 1] 0.. layout lower
+q: if true then 0.. else 0..
+sections until "END" { n: "N" 0.. default 0 }
+a: { b: 0.., c: 0.. }
+
+---
+
+(source_file (read_declaration name: (identifier) reader: (integer_reader)) (read_declaration name: (identifier) reader: (primitive_reader)) (read_declaration name: (identifier) reader: (primitive_reader)) (read_declaration name: (identifier) reader: (integer_reader)) (read_declaration name: (identifier) reader: (integer_reader (numeric_range lower: (integer) upper: (path root: (identifier))))) (read_declaration name: (identifier) reader: (integer_reader (numeric_range lower: (integer) upper: (path root: (identifier))))) (read_declaration name: (identifier) reader: (matrix_reader rows: (integer) columns: (integer) element: (integer_reader (numeric_range lower: (integer))))) (read_declaration name: (identifier) reader: (matrix_reader rows: (integer) columns: (integer) element: (integer_reader (numeric_range lower: (integer))))) (read_declaration name: (identifier) reader: (matrix_reader rows: (integer) columns: (integer) element: (integer_reader (numeric_range lower: (integer))) (path root: (identifier)))) (read_declaration name: (identifier) reader: (conditional_reader condition: (boolean) consequence: (integer_reader (numeric_range lower: (integer))) alternative: (integer_reader (numeric_range lower: (integer))))) (sections (pattern_string (string_content)) (section_arm name: (identifier) (labels (string (string_content))) (integer_reader (numeric_range lower: (integer))) (integer))) (read_declaration name: (identifier) reader: (block (read_declaration name: (identifier) reader: (integer_reader (numeric_range lower: (integer)))) (read_declaration name: (identifier) reader: (integer_reader (numeric_range lower: (integer)))))))
+
+==================
+CRLF comments and separators
+==================
+a: int, # comma
+b: 0.. # range
+# blank comment
+c: line "é {n:0..}"
+
+---
+
+(source_file (read_declaration name: (identifier) reader: (integer_reader)) (comment) (read_declaration name: (identifier) reader: (integer_reader (numeric_range lower: (integer)))) (comment) (read_declaration name: (identifier) reader: (line_reader (pattern_string (string_content)))))
+
+==================
+missing separator
+==================
+a: int b: int
+
+---
+
+(source_file (read_declaration name: (identifier) reader: (integer_reader)) (MISSING _newline) (read_declaration name: (identifier) reader: (integer_reader)))
+
+==================
+invalid escape
+==================
+line "\q"
+---
+
+(source_file (line_statement (pattern_string (ERROR (UNEXPECTED 'q') (identifier)))))
+
+==================
+surrogate escape
+==================
+line "\u{0d800}"
+---
+
+(source_file (line_statement (pattern_string (ERROR (UNEXPECTED '}')))))
+
+==================
+broken delimiter
+==================
+a: [2] int)
+x: int
+
+---
+
+(source_file (read_declaration name: (identifier) reader: (array_reader (integer) element: (integer_reader))) (ERROR) (read_declaration name: (identifier) reader: (integer_reader)))
+
+==================
+broken string
+==================
+line "broken
+x: int
+
+---
+
+(source_file (line_statement (pattern_string (string_content) (MISSING """))) (read_declaration name: (identifier) reader: (integer_reader)))
