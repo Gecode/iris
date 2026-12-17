@@ -1008,8 +1008,11 @@ every language. In short:
 The [draft Specification](spec/1.0/README.md) and
 [63 design decisions](docs/1.0-triage.md) define the working language
 adopted on 2026-12-16. The maintainer accepted the complete draft as the
-basis for implementation on that date. Develop against 1.0 now, subject
-to the final 0.x release gate in the [implementation plan](docs/1.0-implementation.md#1-make-the-draft-testable-while-01-still-ships-m8).
+basis for implementation on that date. On 2026-12-17 the maintainer
+directed development of Iris 1.0 and all its tools now, independently of
+0.x releases and adoption by Gecode. The [implementation plan](docs/1.0-implementation.md#1-confirm-the-basis-for-implementation-m8)
+keeps the standalone 0.1 baseline reproducible from a saved pre-port Git
+revision.
 Hold publication while we try it on real formats and solvers. Change
 unpublished interfaces and syntax freely, keeping examples and consumers
 current without compatibility shims or a history of draft changes.
@@ -1131,8 +1134,8 @@ before M4e.
 |---|---|---|---|
 | M8 | 1.0 design | Ideas from §10.1 triaged on their merits, ADRs, `spec/1.0/` draft, the version rules of §10.2 (whether 0.1 is still read, how a version is named, any migration help), a version seam in every implementation, and conformance and grammar checks selected by version | The version rules are decided, every implementation refuses an unknown language version, and the feature-complete draft Specification is accepted for implementation |
 | M9 | 1.0 implementations | 1.0 in Rust, C++, Java and Kotlin, Python, and TypeScript, all six builders, generated interfaces, CLI, editors, site, playground and skill, and worked 1.0 examples | Every 1.0 case and format passes in all five drivers without exemptions; public consumer checks, tooling checks and differential runs pass. The 0.1 corpus remains separate under ADR 0020 |
-| M10 | Gecode 7 integration | Decide whether Gecode 7 adopts the C++ library; if so, integrate it and run Gecode's examples and tests on it | Gecode 7 reads Iris 1.0 specs |
-| M11 | 1.0.0 release | 1.0 Specification frozen, all packages at 1.0.0 | Released together with Gecode 7 |
+| M10 | Independent consumer trials | Iris owns an independent installed C++23 client and trials on real solver inputs | Public interfaces and solver-facing values pass the Iris trials. Gecode owns its adoption and integration separately |
+| M11 | 1.0.0 release | Freeze the Specification after M9 and Iris consumer trials, confirm builder stability per language and rehearse all artifacts | Publish only with separate explicit maintainer approval |
 
 ---
 
@@ -1179,10 +1182,11 @@ before M4e.
 - **Reading 0.1 after 1.0:** the 1.x packages read Iris 1.0 only; a host
   cannot choose the version. There is no version declaration. The worked
   examples guide users moving from 0.1. The 0.x line gets no
-  fixes after 1.0.0, so no maintenance branch is kept; Java and Kotlin release
-  0.1.0 before 1.0 ([ADR 0019](docs/adr/0019-reading-0-1-after-1-0.md),
-  decided on 2026-11-29). A 0.1 reader spec given to a 1.x package is read as
-  1.0, so adding 0.1 reading later would be a breaking change.
+  fixes after 1.0.0, so no maintenance branch is kept. The release order
+  for Java and Kotlin in [ADR 0019](docs/adr/0019-reading-0-1-after-1-0.md)
+  leaves development and trials of 1.0 free to proceed now. A 0.1 reader
+  spec given to a 1.x package is read as 1.0, so adding 0.1 reading later
+  would be a breaking change.
 - **Cases and error codes across versions:** one case tree per language
   version with a manifest, a ledger that carries each 0.1 case into 1.0 or
   retires it, error codes that change only by retiring a spelling, and a
