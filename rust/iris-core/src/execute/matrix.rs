@@ -18,6 +18,7 @@ impl<'a> Execution<'a> {
         let Column::Matrix { element: cells, .. } = self.columns[column] else {
             unreachable!("matrix column")
         };
+        let entry = self.cursor.offset;
         let rows = self.dimension(rows)?;
         let columns = self.dimension(columns)?;
         let element = element.base();
@@ -37,6 +38,7 @@ impl<'a> Execution<'a> {
         };
         shapes.push((rows, columns));
         offsets.push(end);
+        self.finish_collection(column, entry);
         Ok(())
     }
     /// Evaluate a matrix dimension, which must not be negative.

@@ -2,7 +2,11 @@
 //! and the splicing of inline blocks and patterns into the enclosing record.
 use super::{
     Block, Expression, ExpressionKind, Field, LineContext, Reader, ReaderKind, Resolver, Schema,
-    Settings, Statement, Target, keyword, scope::Entry, settings::Placement, span, tokens,
+    Settings, Statement, Target, keyword,
+    readers::public,
+    scope::{Entry, Known},
+    settings::Placement,
+    span, tokens,
 };
 use crate::{Error, ErrorCode};
 use gecode_iris_syntax::{DecodedString, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange};
@@ -44,13 +48,61 @@ const RESERVED_NAMES: &[&str] = &[
 /// Where the statements of a scope write their fields.
 pub(super) struct Fields<'f> {
     pub fields: &'f mut Vec<Field>,
+    /// The public schema of each field, which checks narrow.
+    pub public: &'f mut Vec<Schema>,
+    /// The number of the record the fields belong to.
+    pub record: usize,
     /// The scope an inline block or pattern splices its fields into.
     pub enclosing: Option<usize>,
 }
+/// The fields of a new record, before they become a block's.
+#[derive(Default)]
+pub(super) struct NewFields {
+    fields: Vec<Field>,
+    public: Vec<Schema>,
+    record: usize,
+}
+impl NewFields {
+    pub fn target(&mut self) -> Fields<'_> {
+        Fields {
+            fields: &mut self.fields,
+            public: &mut self.public,
+            record: self.record,
+            enclosing: None,
+        }
+    }
+    pub fn block(self, statements: Vec<Statement>) -> Block {
+        let public = self
+            .fields
+            .iter()
+            .zip(self.public)
+            .map(|(field, schema)| Field {
+                name: field.name.clone(),
+                schema,
+            })
+            .collect();
+        Block {
+            statements,
+            fields: self.fields,
+            public,
+        }
+    }
+    pub fn into_fields(self) -> Vec<Field> {
+        self.fields
+    }
+}
 impl Resolver<'_> {
+    /// Start the fields of a new record.
+    pub(super) fn new_fields(&mut self) -> NewFields {
+        self.records += 1;
+        NewFields {
+            record: self.records,
+            ..NewFields::default()
+        }
+    }
     pub(super) fn root(&mut self, node: &SyntaxNode) -> Result<(Settings, Block), Error> {
         self.scopes.push();
-        let mut fields = Vec::new();
+        let mut fields = self.new_fields();
         let mut statements = Vec::new();
         let mut placement = Placement::default();
         for child in node.children() {
@@ -59,17 +111,14 @@ impl Resolver<'_> {
                 continue;
             }
             placement.statement(&child);
-            let mut target = Fields {
-                fields: &mut fields,
-                enclosing: None,
-            };
-            statements.extend(self.statement(&child, &mut target, LineContext::Unbounded)?);
+            statements.extend(self.statement(
+                &child,
+                &mut fields.target(),
+                LineContext::Unbounded,
+            )?);
         }
         self.scopes.pop();
-        Ok((
-            std::mem::take(&mut self.settings),
-            Block { statements, fields },
-        ))
+        Ok((std::mem::take(&mut self.settings), fields.block(statements)))
     }
     /// A block read as a record in its own scope.
     pub(super) fn record(
@@ -78,17 +127,10 @@ impl Resolver<'_> {
         context: LineContext,
     ) -> Result<Block, Error> {
         self.scopes.push();
-        let mut fields = Vec::new();
-        let statements = self.statements(
-            node,
-            &mut Fields {
-                fields: &mut fields,
-                enclosing: None,
-            },
-            context,
-        )?;
+        let mut fields = self.new_fields();
+        let statements = self.statements(node, &mut fields.target(), context)?;
         self.scopes.pop();
-        Ok(Block { statements, fields })
+        Ok(fields.block(statements))
     }
     fn statements(
         &mut self,
@@ -110,7 +152,8 @@ impl Resolver<'_> {
     ) -> Result<Option<Statement>, Error> {
         let statement = match node.kind() {
             K::Declaration | K::Let => self.declaration(node, target, context)?,
-            K::Check => self.check(node)?,
+            K::Check => self.check(node, target)?,
+            K::Sections => self.sections(node, target, context)?,
             K::TypeDefinition => {
                 self.type_definition(node, target)?;
                 return Ok(None);
@@ -171,19 +214,30 @@ impl Resolver<'_> {
         }
         Ok(())
     }
-    /// Store a read or computed value in a new field and bind it.
+    /// Store a read or computed value in a new field and bind it. `public`
+    /// is the field's schema after a successful read.
     pub(super) fn declare_field(
         &mut self,
         name: &str,
         schema: &Schema,
+        public: Schema,
         target: &mut Fields<'_>,
     ) -> usize {
         target.fields.push(Field {
             name: name.into(),
             schema: schema.clone(),
         });
-        self.scopes.bind_value(name, schema.clone());
-        target.fields.len() - 1
+        target.public.push(public);
+        let field = target.fields.len() - 1;
+        let slot = self.scopes.bind_value(name, schema.clone());
+        self.scopes.know(
+            slot,
+            Known {
+                field: Some((target.record, field)),
+                alias: None,
+            },
+        );
+        field
     }
     /// Resolves a field declaration or a `let` binding.
     fn declaration(
@@ -211,29 +265,41 @@ impl Resolver<'_> {
             let reader = self.reader(&value, context)?;
             let target = (!discarded).then(|| Target {
                 name: name.text().into(),
-                field: self.declare_field(name.text(), &reader.schema, target),
+                field: self.declare_field(name.text(), &reader.schema, public(&reader), target),
             });
             return Ok(Statement::Read { reader, target });
         }
         let expression = self.expression(&value)?;
+        let alias = self.alias(&expression);
         let field = if local {
             self.scopes
                 .bind_value(name.text(), expression.schema.clone());
             None
         } else {
-            Some(self.declare_field(name.text(), &expression.schema, target))
+            let schema = expression.schema.clone();
+            Some(self.declare_field(name.text(), &schema, schema.clone(), target))
         };
+        let slot = self.scopes.next_slot() - 1;
+        let record = field.map(|field| (target.record, field));
+        self.scopes.know(
+            slot,
+            Known {
+                field: record,
+                alias,
+            },
+        );
         Ok(Statement::Compute {
             name: name.text().into(),
             expression,
             field,
         })
     }
-    fn check(&mut self, node: &SyntaxNode) -> Result<Statement, Error> {
+    fn check(&mut self, node: &SyntaxNode, target: &mut Fields<'_>) -> Result<Statement, Error> {
         let mut children = node.children();
         let condition = children.next().expect("check condition");
         let expression = self.expression(&condition)?;
         self.require(&expression, &Schema::Bool)?;
+        self.narrow(&expression, target);
         let at = children
             .next()
             .map(|path| self.check_location(&path))
@@ -262,7 +328,7 @@ impl Resolver<'_> {
             ));
         }
         if matches!(
-            path.schema,
+            path.schema.required(),
             Schema::Array(_) | Schema::Matrix(_) | Schema::Record(_)
         ) {
             // Their effective source, the start of their first element, is
@@ -320,6 +386,7 @@ impl Resolver<'_> {
                     kind: ReaderKind::Record(Block {
                         statements,
                         fields: Vec::new(),
+                        public: Vec::new(),
                     }),
                 };
                 Ok(Statement::Inline {
@@ -375,6 +442,8 @@ impl Resolver<'_> {
             self,
             &mut Fields {
                 fields: &mut *target.fields,
+                public: &mut *target.public,
+                record: target.record,
                 enclosing: Some(enclosing),
             },
         )?;
@@ -386,8 +455,15 @@ impl Resolver<'_> {
             })
             .collect();
         self.scopes.pop();
-        for field in &target.fields[first..] {
-            self.scopes.bind_value(&field.name, field.schema.clone());
+        for (index, field) in target.fields.iter().enumerate().skip(first) {
+            let slot = self.scopes.bind_value(&field.name, field.schema.clone());
+            self.scopes.know(
+                slot,
+                Known {
+                    field: Some((target.record, index)),
+                    alias: None,
+                },
+            );
         }
         Ok((resolved, exports))
     }

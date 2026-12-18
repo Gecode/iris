@@ -2,7 +2,7 @@
 // one column per schema node. Integer and offset arrays stay views of the
 // buffer; strings are decoded once.
 
-const FORMAT_VERSION = 2;
+const FORMAT_VERSION = 3;
 // Keeps a leading U+FEFF, which is part of the reader's string.
 const utf8 = new TextDecoder("utf-8", { ignoreBOM: true });
 // Typed arrays use the platform's byte order, and the layout is little-endian.
@@ -19,12 +19,15 @@ export interface FieldColumn {
  * a record is row `r` of each field. Array row `r` holds the element rows
  * `offsets[r]` to `offsets[r + 1]`, and matrix row `r` the cells in that range
  * of its int column, with `shapes[2r]` rows of `shapes[2r + 1]` columns.
+ * Optional row `r` is absent when that range is empty, and else element row
+ * `offsets[r]`.
  */
 export type Column =
   | { readonly kind: "int"; readonly values: BigInt64Array }
   | { readonly kind: "bool"; readonly values: Uint8Array }
   | { readonly kind: "string"; readonly values: readonly string[] }
   | { readonly kind: "array"; readonly offsets: Uint32Array; readonly element: Column }
+  | { readonly kind: "optional"; readonly offsets: Uint32Array; readonly element: Column }
   | {
       readonly kind: "matrix";
       readonly offsets: Uint32Array;
@@ -39,13 +42,13 @@ export type RecordColumn = Extract<Column, { readonly kind: "record" }>;
 /** A schema node before its values are known; the columns follow the whole schema. */
 type SchemaNode =
   | { readonly kind: "int" | "bool" | "string" }
-  | { readonly kind: "array" | "matrix"; readonly element: SchemaNode }
+  | { readonly kind: "array" | "matrix" | "optional"; readonly element: SchemaNode }
   | {
       readonly kind: "record";
       readonly fields: readonly { readonly name: string; readonly schema: SchemaNode }[];
     };
 
-const SCHEMA_KINDS = ["int", "bool", "string", "array", "matrix", "record"] as const;
+const SCHEMA_KINDS = ["int", "bool", "string", "array", "matrix", "record", "optional"] as const;
 
 export function decode(bytes: Uint8Array): RecordColumn {
   if (!littleEndian) {
@@ -94,6 +97,7 @@ class Reader {
         return { kind };
       case "array":
       case "matrix":
+      case "optional":
         return { kind, element: this.schema() };
     }
     return {
@@ -126,7 +130,8 @@ class Reader {
         return { kind: "string", values };
       }
       case "array":
-        return { kind: "array", offsets: this.#offsets(), element: this.columns(node.element) };
+      case "optional":
+        return { kind: node.kind, offsets: this.#offsets(), element: this.columns(node.element) };
       case "matrix": {
         const offsets = this.#offsets();
         const shapes = this.#u32Array(2 * (offsets.length - 1));

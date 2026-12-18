@@ -26,6 +26,9 @@ fn generated_views_compile_and_the_opening_client_retains_borrowed_data() {
         ("psplib", "formats--format-psplib"),
         ("qaplib", "formats--format-qaplib"),
         ("tsptw", "formats--format-tsptw"),
+        ("nonogram", "formats--format-nonogram"),
+        ("col", "formats--format-col"),
+        ("sparse", "cases--sparse-flatten"),
     ] {
         let reader = fs::read(examples.join(case).join("spec.iris")).unwrap();
         let checked = gecode_iris_cli::check_spec(&reader, module).unwrap();

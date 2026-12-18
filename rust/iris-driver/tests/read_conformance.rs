@@ -1,9 +1,10 @@
 use gecode_iris_conformance::{RunOptions, case};
 use std::{path::PathBuf, time::Duration};
 
-/// The required cases so far: the reader-case table's steps 0 to 2, the
-/// opening job shop, DIMACS CNF and PSPLIB, and QAPLIB and time windows.
-const REQUIRED_CASES: usize = 113;
+/// The required cases so far: the reader-case table's steps 0 to 3, the
+/// opening job shop, DIMACS CNF and PSPLIB, QAPLIB and time windows, and
+/// Nonogram and DIMACS colouring.
+const REQUIRED_CASES: usize = 143;
 
 #[test]
 fn all_cases_of_finished_steps_pass_without_gaps() {
@@ -13,7 +14,7 @@ fn all_cases_of_finished_steps_pass_without_gaps() {
         .split("## 0. Opening job shop")
         .nth(1)
         .unwrap()
-        .split("## 3.")
+        .split("## 4.")
         .next()
         .unwrap();
     let ids: Vec<_> = steps

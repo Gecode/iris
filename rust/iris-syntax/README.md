@@ -5,7 +5,9 @@ byte, including broken syntax. It parses the readers of the opening job shop,
 DIMACS CNF and PSPLIB steps: counted, open, blank-delimited and
 sentinel-delimited repetitions, bounded lines, `line of`, patterns, records,
 ranges, `subtract`, `raw`, input settings and checks. It also parses
-matrices with their row boundary or layout and the `at` path of a check.
+matrices with their row boundary or layout and the `at` path of a check,
+and `sections` with label aliases, `after` headers, modifiers, defaults and
+sparse keyed arms, `one of` vocabularies and filtered comprehensions.
 Complete formatting belongs to v1-064.
 
 See [development checks](../../conformance/gaps/README.md) for active checks,

@@ -312,6 +312,30 @@ impl<'a> Cursor<'a> {
         }
         start..end
     }
+    /// The line at the cursor, at a line start, without its outer spaces
+    /// and tabs.
+    pub fn trimmed_line(&mut self) -> Result<Range<usize>, Failure> {
+        let line = self.line_at(self.offset)?;
+        let start = self.skip_padding(self.offset, line.content_end);
+        let mut end = line.content_end;
+        while end > start && matches!(self.bytes[end - 1], b' ' | b'\t') {
+            end -= 1;
+        }
+        Ok(start..end)
+    }
+    /// Whether a token ends at `at` in a line whose content ends at
+    /// `limit`: there, or before a space, tab or listed separator.
+    pub fn boundary(&self, at: usize, limit: usize) -> bool {
+        at >= limit || self.separator(at) > 0
+    }
+    /// The end of the token that starts at `at` in a line whose content
+    /// ends at `limit`.
+    pub fn token_end(&self, mut at: usize, limit: usize) -> usize {
+        while !self.boundary(at, limit) {
+            at += scalar_len(self.bytes[at]);
+        }
+        at
+    }
     /// Whether the line at the cursor, at a line start, is blank.
     pub fn blank_line(&mut self) -> Result<bool, Failure> {
         let line = self.line_at(self.offset)?;

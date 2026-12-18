@@ -4,7 +4,7 @@
 //! sees only what was visible where it was defined: at its use, scopes
 //! between the definition and the use are hidden and the defining scopes are
 //! cut back to their length at the definition.
-use super::{LineContext, Reader, Schema};
+use super::{LineContext, Reader, Schema, facts::Alias};
 use gecode_iris_syntax::SyntaxNode;
 use std::{collections::HashMap, sync::Arc};
 
@@ -13,13 +13,23 @@ pub(super) enum Entry {
     Value { slot: usize, schema: Schema },
     Type(usize),
 }
+/// What preparation knows about a value binding besides its schema.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Known {
+    /// The record field that stores the value: the record's number and the
+    /// field's index.
+    pub field: Option<(usize, usize)>,
+    /// The direct path or boolean test the name stands for in a fact.
+    pub alias: Option<Alias>,
+}
 #[derive(Default)]
 struct Scope {
     names: HashMap<String, usize>,
     entries: Vec<Entry>,
     /// The number of entries a lookup sees.
     visible: usize,
-    values: usize,
+    /// One entry per value slot.
+    known: Vec<Known>,
 }
 /// A named reader: its definition and the expansions made so far, keyed by
 /// the level and line context of the use.
@@ -58,11 +68,24 @@ impl Scopes {
     /// Bind a value in the innermost scope and return its slot.
     pub fn bind_value(&mut self, name: &str, schema: Schema) -> usize {
         let scope = self.scopes.last_mut().expect("a scope");
-        let slot = scope.values;
-        scope.values += 1;
+        let slot = scope.known.len();
+        scope.known.push(Known::default());
         scope.names.insert(name.into(), scope.entries.len());
         scope.entries.push(Entry::Value { slot, schema });
         slot
+    }
+    /// The slot the next value bound in the innermost scope takes.
+    pub fn next_slot(&self) -> usize {
+        self.scopes.last().expect("a scope").known.len()
+    }
+    /// Record what is known about `slot` of the innermost scope.
+    pub fn know(&mut self, slot: usize, known: Known) {
+        self.scopes.last_mut().expect("a scope").known[slot] = known;
+    }
+    /// What is known about `slot` of the scope at `level`, while that scope
+    /// is open.
+    pub fn known(&self, level: usize, slot: usize) -> Option<&Known> {
+        self.scopes.get(level)?.known.get(slot)
     }
     /// Define a named reader in the innermost scope, seeing what is visible
     /// now and not itself.

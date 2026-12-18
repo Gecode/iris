@@ -1,0 +1,134 @@
+//! `sections until (STRING | eof) [skip other] { arm, ... }` and its arms.
+//!
+//! An arm is `[optional | many | required when EXPR] NAME: ...` followed by
+//! labels and a scalar with an optional default, a block, a sparse
+//! `keyed LOWER..UPPER of PAYLOAD`, or `after LABELS READER`. The modifiers
+//! are contextual, so a field may still be named `optional` or `many`.
+use super::{C, K, PResult, Parser};
+
+impl Parser<'_> {
+    /// After the `sections` keyword: the terminator, `skip other` and the
+    /// arms.
+    pub(super) fn sections(&mut self) -> PResult {
+        self.require("until")?;
+        if !self.eat("eof") {
+            self.pattern()?;
+        }
+        if self.eat("skip") {
+            self.require("other")?;
+        }
+        self.require("{")?;
+        while !self.eof() && !self.at("}") {
+            self.arm();
+            self.separator();
+        }
+        if self.eof() {
+            self.fail(C::Syntax, "missing '}'")
+        } else {
+            self.require("}")
+        }
+    }
+    /// One arm, in its own node. A failed arm skips to the next line, comma
+    /// or closing brace outside any brackets.
+    fn arm(&mut self) {
+        self.trivia();
+        self.start(K::Arm);
+        let before = self.position();
+        if self.owning(Self::arm_contents).is_err() {
+            self.start(K::Error);
+            let mut depth = 0usize;
+            while !self.eof() {
+                let boundary = self.at("}")
+                    || self.at(",")
+                    || (self.position() > before && self.newline_before());
+                if depth == 0 && boundary {
+                    break;
+                }
+                if self.at("{") || self.at("[") || self.at("(") {
+                    depth += 1;
+                }
+                if self.at("}") || self.at("]") || self.at(")") {
+                    depth = depth.saturating_sub(1);
+                }
+                self.bump();
+            }
+            self.finish();
+        }
+        self.finish();
+    }
+    fn arm_contents(&mut self) -> PResult {
+        if (self.at("optional") || self.at("many")) && self.next_kind_is(K::Ident) {
+            self.bump();
+        } else if self.at("required") && self.next_is("when") {
+            self.bump();
+            self.bump();
+            self.expression()?;
+        }
+        self.name(true)?;
+        self.require(":")?;
+        if self.at("after") && self.next_kind_is(K::String) {
+            self.bump();
+            self.labels()?;
+            return self.read_type();
+        }
+        self.labels()?;
+        if self.at("keyed") {
+            return self.sparse_keyed();
+        }
+        self.read_type()?;
+        self.default()
+    }
+    /// `keyed LOWER..UPPER of PAYLOAD`, where the payload is a scalar with
+    /// an optional default or a block.
+    fn sparse_keyed(&mut self) -> PResult {
+        self.trivia();
+        self.start(K::SparseKeyed);
+        let result = (|| {
+            self.bump();
+            self.expression()?;
+            self.require("..")?;
+            self.expression()?;
+            self.require("of")?;
+            self.read_type()?;
+            self.default()
+        })();
+        self.finish();
+        result
+    }
+    /// An optional `default ATOM` after a scalar.
+    fn default(&mut self) -> PResult {
+        if !self.at("default") {
+            return Ok(());
+        }
+        self.trivia();
+        self.start(K::Default);
+        self.bump();
+        let result = self.postfix().map(|_| ());
+        self.finish();
+        result
+    }
+    /// One or more strings separated by `|`.
+    pub(super) fn labels(&mut self) -> PResult {
+        self.trivia();
+        self.start(K::Labels);
+        let result = (|| {
+            self.string("a label")?;
+            while self.eat("|") {
+                self.string("a label")?;
+            }
+            Ok(())
+        })();
+        self.finish();
+        result
+    }
+    /// Whether the significant token after the current one is spelled `text`.
+    fn next_is(&self, text: &str) -> bool {
+        self.token_at(self.stream.significant(self.position() + 1), text)
+    }
+    fn next_kind_is(&self, kind: K) -> bool {
+        self.stream
+            .tokens
+            .get(self.stream.significant(self.position() + 1))
+            .is_some_and(|token| token.kind == kind)
+    }
+}

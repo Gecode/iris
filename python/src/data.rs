@@ -15,7 +15,8 @@ use pyo3::{
 ///
 /// Records become `dict`s in field order, arrays become lists, int matrices
 /// become lists of rows, each a list of `int`s, and scalars become `int`,
-/// `bool` or `str`. The copies share nothing with the data, so they stay
+/// `bool` or `str`. A present optional value becomes its value, and an
+/// absent one `None`, or no key of its record's `dict`. The copies share nothing with the data, so they stay
 /// valid whatever is read next.
 #[pyclass(name = "Data", module = "gecode_iris", frozen)]
 pub struct PyData(Data);
@@ -33,6 +34,7 @@ impl PyData {
         let path = path_from_key(key)?;
         match select(self.root(), &path)? {
             Selection::Value(value) => copy(py, value, &[]),
+            Selection::Absent => Ok(py.None().into_bound(py)),
             Selection::Row(row) => row.into_bound_py_any(py),
             Selection::Cell(cell) => cell.into_bound_py_any(py),
         }
@@ -140,27 +142,41 @@ fn path_from_key(key: &Bound<'_, PyAny>) -> PyResult<Vec<Step>> {
     )))
 }
 
-/// What a path selects: a value of the data, or a row or cell of an int
-/// matrix, which the data does not store as values of their own.
+/// What a path selects: a value of the data, an absent optional value, or a
+/// row or cell of an int matrix, which the data does not store as values of
+/// their own.
 enum Selection<'a> {
     Value(RecordRef<'a>),
+    Absent,
     Row(&'a [i64]),
     Cell(i64),
 }
 
 impl<'a> Selection<'a> {
+    /// The selection of `value`, through its optional layers.
+    fn of(mut value: RecordRef<'a>) -> Result<Self, AccessError> {
+        while let Schema::Optional(_) = value.schema() {
+            match value.optional()? {
+                Some(present) => value = present,
+                None => return Ok(Self::Absent),
+            }
+        }
+        Ok(Self::Value(value))
+    }
+
     fn step(self, step: &Step) -> Result<Self, AccessError> {
         match (self, step) {
-            (Self::Value(value), Step::Field(name)) => value.field(name).map(Self::Value),
+            (Self::Value(value), Step::Field(name)) => Self::of(value.field(name)?),
             (Self::Value(value), Step::Index(index)) => match value.schema() {
                 Schema::Matrix(_) => row(value.as_int_matrix()?, *index).map(Self::Row),
-                _ => value.index(resolve(*index, value.len()?)?).map(Self::Value),
+                _ => Self::of(value.index(resolve(*index, value.len()?)?)?),
             },
             (Self::Row(row), Step::Index(index)) => {
                 Ok(Self::Cell(row[resolve(*index, row.len())?]))
             }
             (Self::Row(_) | Self::Cell(_), Step::Field(_)) => Err(AccessError::ExpectedRecord),
             (Self::Cell(_), Step::Index(_)) => Err(AccessError::ExpectedArray),
+            (Self::Absent, _) => unreachable!("selection stops at an absent value"),
         }
     }
 }
@@ -168,6 +184,12 @@ impl<'a> Selection<'a> {
 fn select<'a>(root: RecordRef<'a>, path: &[Step]) -> PyResult<Selection<'a>> {
     let mut selection = Selection::Value(root);
     for (taken, step) in path.iter().enumerate() {
+        if let Selection::Absent = selection {
+            return Err(PyKeyError::new_err(format!(
+                "{}: the value is absent",
+                path_text(&path[..taken])
+            )));
+        }
         selection = selection
             .step(step)
             .map_err(|error| access_error(&path[..=taken], error))?;
@@ -265,6 +287,15 @@ fn visit<'py, 'a>(
 ) -> PyResult<Visit<'py, 'a>> {
     loop {
         let schema = value.schema();
+        if let Schema::Optional(_) = schema {
+            match value.optional().map_err(internal_error)? {
+                Some(present) => {
+                    value = present;
+                    continue;
+                }
+                None => return Ok(Visit::Copied(py.None().into_bound(py))),
+            }
+        }
         if let Schema::Array(_) = schema {
             let elements = value.iter().map_err(internal_error)?;
             return Ok(Visit::Opened(Container {
@@ -297,8 +328,11 @@ fn visit<'py, 'a>(
                 return Ok(Visit::Opened(Container {
                     object: PyDict::new(py).into_any(),
                     key,
+                    // An absent field has no key.
                     children: Box::new(
-                        fields.map(|(field, value)| (Some(field.name.as_str()), value)),
+                        fields
+                            .filter(|(_, value)| !absent(*value))
+                            .map(|(field, value)| (Some(field.name.as_str()), value)),
                     ),
                     names: &[],
                 }));
@@ -307,10 +341,17 @@ fn visit<'py, 'a>(
                 let matrix = value.as_int_matrix().map_err(internal_error)?;
                 PyList::new(py, matrix.rows()).map(Bound::into_any)
             }
-            Schema::Array(_) => unreachable!("arrays open a list above"),
+            Schema::Array(_) | Schema::Optional(_) => {
+                unreachable!("arrays and optional values are handled above")
+            }
         };
         return copied.map(Visit::Copied);
     }
+}
+
+/// Whether `value` is an absent optional value.
+fn absent(value: RecordRef<'_>) -> bool {
+    matches!(value.optional(), Ok(None))
 }
 
 /// Builds the exception for an invalid path given by the caller.

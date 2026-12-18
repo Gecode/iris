@@ -286,3 +286,135 @@ fn a_wrapped_matrix_starts_after_the_line_before_it() {
     assert_eq!(error.input_span().unwrap().bytes, 2..3);
     assert_eq!(error.path().unwrap(), [Field("x".into()), Index(0)]);
 }
+
+/// The code, spec text, input bytes and path of the failure of reading
+/// `input` with `spec`.
+fn section_failure(spec: &str, input: &str) -> (String, String, Option<Range<usize>>, String) {
+    let parsed = Spec::parse(spec.as_bytes(), "reader").unwrap();
+    let Err(Failure::Language(error)) = parsed.read(input.as_bytes(), "input", &Params::new())
+    else {
+        panic!("{spec} reads {input:?}");
+    };
+    let at = error.spec_span().map_or(String::new(), |span| {
+        spec[usize::from(span.start())..usize::from(span.end())].to_owned()
+    });
+    let path = serde_json::to_string(&error.path()).unwrap();
+    let bytes = error.input_span().map(|span| span.bytes.clone());
+    (error.code.as_str().to_owned(), at, bytes, path)
+}
+
+fn section_data(spec: &str, input: &str) -> serde_json::Value {
+    let parsed = Spec::parse(spec.as_bytes(), "reader").unwrap();
+    let data = parsed
+        .read(input.as_bytes(), "input", &Params::new())
+        .unwrap();
+    data.record().unwrap().to_json()
+}
+
+#[test]
+fn section_headers_match_labels_with_padding_up_to_a_token_boundary() {
+    let spec = "sections until eof skip other { n: \"Count:\" int, many xs: \"x y\" int }";
+    let data = section_data(spec, "Counts: 9\nCount :4\nx\ty 1\nxy 2\nx y 3\n");
+    assert_eq!(data, serde_json::json!({"n": 4, "xs": [1, 3]}));
+    // Without `skip other` an unknown line fails at its first token.
+    let spec = "sections until \"END\" { n: \"n\" int }";
+    assert_eq!(
+        section_failure(spec, "n 1\nnn 2\nEND\n"),
+        (
+            "E-STRUCTURE-UNKNOWN".into(),
+            "sections".into(),
+            Some(4..6),
+            "[]".into()
+        )
+    );
+    // A missing terminator takes precedence over a missing arm.
+    assert_eq!(
+        section_failure(spec, ""),
+        (
+            "E-STRUCTURE-TERMINATOR".into(),
+            "until".into(),
+            Some(0..0),
+            "[]".into()
+        )
+    );
+    // A terminator line must match its whole pattern.
+    assert_eq!(section_failure(spec, "n 1\nEND now\n").0, "E-INPUT-LITERAL");
+}
+
+#[test]
+fn a_terminator_commits_on_a_leading_integer_and_binds_its_captures() {
+    let spec = "sections until \"{k:1..n} done\" skip other { n: \"n\" int }\nm = k + n";
+    assert_eq!(
+        section_data(spec, "n 3\nnote\n2 done\n"),
+        serde_json::json!({"n": 3, "k": 2, "m": 5})
+    );
+    // A bad capture fails even with `skip other`.
+    assert_eq!(
+        section_failure(spec, "n 3\n-4 done\n"),
+        (
+            "E-INPUT-BOUNDS".into(),
+            "1..n".into(),
+            Some(4..6),
+            "[\"k\"]".into()
+        )
+    );
+}
+
+#[test]
+fn a_default_settles_at_its_first_dependent_header() {
+    let spec = "sections until eof { n: \"n\" int default 2, xs: after \"xs\" [n] int }";
+    assert_eq!(
+        section_data(spec, "xs\n4 5\n"),
+        serde_json::json!({"n": 2, "xs": [4, 5]})
+    );
+    assert_eq!(
+        section_failure(spec, "xs\n4 5\nn 2\n"),
+        (
+            "E-STRUCTURE-REPEATED".into(),
+            "\"n\"".into(),
+            Some(7..8),
+            "[\"n\"]".into()
+        )
+    );
+    // A default is checked against its reader's bounds when it settles.
+    let spec = "sections until eof { n: \"n\" 1..3 default 7 }";
+    assert_eq!(
+        section_failure(spec, ""),
+        ("E-INPUT-BOUNDS".into(), "7".into(), None, "[\"n\"]".into())
+    );
+}
+
+#[test]
+fn sparse_keys_fill_slots_in_key_order() {
+    let spec = "sections until eof { w: \"w\" keyed 2..4 of { a: int, b: word } }";
+    assert_eq!(
+        section_data(spec, "w 4 1 x\nw 2 3 y\n"),
+        serde_json::json!({"w": [{"a": 3, "b": "y"}, null, {"a": 1, "b": "x"}]})
+    );
+    // A reversed range has no keys, and an unseen arm still yields its array.
+    let spec = "sections until eof { w: \"w\" keyed 3..1 of int default 1, many v: \"v\" int }";
+    assert_eq!(
+        section_data(spec, "v 1\n"),
+        serde_json::json!({"w": [], "v": [1]})
+    );
+    assert_eq!(
+        section_failure(spec, "w 2 5\n"),
+        (
+            "E-STRUCTURE-KEY".into(),
+            "keyed".into(),
+            Some(2..3),
+            "[\"w\"]".into()
+        )
+    );
+    // A payload failure has the path of its slot.
+    let spec = "sections until eof { w: \"w\" keyed 1..3 of { a: int } }";
+    assert_eq!(
+        section_failure(spec, "w 3 x\n"),
+        (
+            "E-INPUT-TOKEN".into(),
+            "int".into(),
+            Some(4..5),
+            "[\"w\",2,\"a\"]".into()
+        )
+    );
+}

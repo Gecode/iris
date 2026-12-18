@@ -1,7 +1,10 @@
 mod cnf;
+mod col;
 mod generated;
+mod nonogram;
 mod psplib;
 mod qaplib;
+mod sparse;
 mod tsptw;
 use gecode_iris::{Failure, HostError, Params, PathElement, ReadOptions, Spec};
 
@@ -123,9 +126,71 @@ fn matrices() {
     assert_eq!(record.to_json(), serde_json::json!({"x": []}));
 }
 
+// Nonogram and DIMACS colouring through generated views of sections:
+// aliases, `after` arms, sparse keyed arms with and without a default, and
+// the optional slots `flatten` drops.
+fn sections() {
+    let nonogram = Spec::parse(include_bytes!("nonogram.iris"), "nonogram").unwrap();
+    let data = nonogram
+        .read(
+            include_bytes!("nonogram.txt"),
+            "nonogram.txt",
+            &Params::new(),
+        )
+        .unwrap();
+    let root = nonogram::root(&data);
+    assert_eq!((root.width(), root.height()), (5, 5));
+    let rows: Vec<Vec<i64>> = root.rows().map(Iterator::collect).collect();
+    assert_eq!(
+        rows,
+        [vec![1, 1], vec![1, 1], vec![1], vec![1, 1], vec![1, 1]]
+    );
+    assert_eq!(root.cols().len(), 5);
+
+    let col = Spec::parse(include_bytes!("col.iris"), "col").unwrap();
+    let data = col
+        .read(include_bytes!("col.txt"), "col.txt", &Params::new())
+        .unwrap();
+    let root = col::root(&data);
+    assert_eq!(root.weights().collect::<Vec<_>>(), [2, 3, 1, 2]);
+    let edges: Vec<(i64, i64)> = root.edges().map(|edge| (edge.u(), edge.v())).collect();
+    assert_eq!(edges.len(), 8);
+    assert_eq!(edges[6], (3, 4));
+
+    // Without a default the slot no line supplies is absent, not 1.
+    let sparse = Spec::parse(include_bytes!("sparse.iris"), "sparse").unwrap();
+    let data = sparse
+        .read(include_bytes!("sparse.txt"), "sparse.txt", &Params::new())
+        .unwrap();
+    let root = sparse::root(&data);
+    assert_eq!(
+        root.weights().collect::<Vec<_>>(),
+        [Some(2), Some(3), None, Some(2)]
+    );
+    assert_eq!(root.known().collect::<Vec<_>>(), [2, 3, 2]);
+    assert_eq!(
+        data.record().unwrap().to_json(),
+        serde_json::json!({"weights": [2, 3, null, 2], "known": [2, 3, 2]})
+    );
+
+    // A repeated key fails at the key, before its malformed payload.
+    let Err(Failure::Language(error)) =
+        col.read(b"p edge 4 0\nn 2 3\nn 2 bad\n", "repeated", &Params::new())
+    else {
+        panic!("a repeated key is a structure error");
+    };
+    assert_eq!(error.code.as_str(), "E-STRUCTURE-KEY");
+    assert_eq!(error.input_span().unwrap().bytes, 19..20);
+    assert_eq!(
+        error.path().unwrap(),
+        [PathElement::Field("weights".into())]
+    );
+}
+
 fn main() {
     formats();
     matrices();
+    sections();
     let source = include_bytes!("reader.iris");
     let spec = Spec::parse(source, "opening").unwrap();
     let first = spec
@@ -232,6 +297,6 @@ fn main() {
         Err(Failure::Language(_))
     ));
     println!(
-        "borrowed records, projection, ownership, empty arrays, limits, DIMACS CNF, PSPLIB, QAPLIB and TSPTW passed"
+        "borrowed records, projection, ownership, empty arrays, limits, DIMACS CNF, PSPLIB, QAPLIB, TSPTW, Nonogram and DIMACS colouring passed"
     );
 }

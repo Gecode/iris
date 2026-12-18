@@ -1,8 +1,9 @@
 # iris-driver
 
 The live Rust driver reports Iris 1.0 and uses its schema, data and error
-documents. All 113 acceptance cases of the opening job shop, DIMACS CNF and
-PSPLIB, and QAPLIB and time windows steps must pass. The development
+documents. All 143 acceptance cases of the opening job shop, DIMACS CNF and
+PSPLIB, QAPLIB and time windows, and Nonogram and DIMACS colouring steps
+must pass. The development
 check also executes every other draft case and accounts for each unfinished
 result separately.
 

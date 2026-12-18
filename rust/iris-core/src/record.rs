@@ -28,6 +28,12 @@ pub(crate) enum Column {
         offsets: Vec<usize>,
         element: usize,
     },
+    /// Value `i` is present when `offsets[i + 1] > offsets[i]`, and then it
+    /// is row `offsets[i]` of `element`.
+    Optional {
+        offsets: Vec<usize>,
+        element: usize,
+    },
 }
 impl Column {
     pub(crate) fn allocate(schema: &Schema, columns: &mut Vec<Column>) -> usize {
@@ -53,6 +59,10 @@ impl Column {
                 offsets: vec![0],
                 element: Self::allocate(element, columns),
             },
+            Schema::Optional(element) => Self::Optional {
+                offsets: vec![0],
+                element: Self::allocate(element, columns),
+            },
         };
         columns[id] = column;
         id
@@ -63,8 +73,66 @@ impl Column {
             Self::Bool(v) => v.len(),
             Self::String(v) => v.len(),
             Self::Record { len, .. } => *len,
-            Self::Array { offsets, .. } => offsets.len() - 1,
+            Self::Array { offsets, .. } | Self::Optional { offsets, .. } => offsets.len() - 1,
             Self::Matrix { shapes, .. } => shapes.len(),
+        }
+    }
+    /// Replace each optional layer of the `storage` schema that `public`
+    /// makes required by its element column, below the column `id` that
+    /// holds `storage`. Returns the column that then holds `public`. Every
+    /// value of a replaced layer must be present.
+    pub(crate) fn relink(
+        columns: &mut [Column],
+        storage: &Schema,
+        public: &Schema,
+        id: usize,
+    ) -> usize {
+        match (storage, public) {
+            (Schema::Optional(storage), Schema::Optional(public)) => {
+                let Column::Optional { element, .. } = columns[id] else {
+                    unreachable!("optional column")
+                };
+                let element = Self::relink(columns, storage, public, element);
+                if let Column::Optional { element: old, .. } = &mut columns[id] {
+                    *old = element;
+                }
+                id
+            }
+            (Schema::Optional(storage), public) => {
+                let Column::Optional {
+                    element,
+                    ref offsets,
+                } = columns[id]
+                else {
+                    unreachable!("optional column")
+                };
+                debug_assert!(offsets.windows(2).all(|ends| ends[1] == ends[0] + 1));
+                Self::relink(columns, storage, public, element)
+            }
+            (Schema::Array(storage), Schema::Array(public)) => {
+                let Column::Array { element, .. } = columns[id] else {
+                    unreachable!("array column")
+                };
+                let element = Self::relink(columns, storage, public, element);
+                if let Column::Array { element: old, .. } = &mut columns[id] {
+                    *old = element;
+                }
+                id
+            }
+            (Schema::Record(storage), Schema::Record(public)) => {
+                let Column::Record { ref fields, .. } = columns[id] else {
+                    unreachable!("record column")
+                };
+                let mut fields = fields.clone();
+                for ((field, storage), public) in fields.iter_mut().zip(storage).zip(public) {
+                    *field = Self::relink(columns, &storage.schema, &public.schema, *field);
+                }
+                if let Column::Record { fields: old, .. } = &mut columns[id] {
+                    *old = fields;
+                }
+                id
+            }
+            _ => id,
         }
     }
 }
@@ -178,6 +246,22 @@ impl<'a> RecordRef<'a> {
             _ => Err(AccessError::ExpectedString),
         }
     }
+    /// The value of an optional field or element, or `None` when it is
+    /// absent.
+    pub fn optional(self) -> Result<Option<Self>, AccessError> {
+        let (Schema::Optional(schema), Column::Optional { offsets, element }) =
+            (self.schema, &self.columns[self.column])
+        else {
+            return Err(AccessError::ExpectedOptional);
+        };
+        let start = offsets[self.row];
+        Ok((offsets[self.row + 1] > start).then_some(Self {
+            schema,
+            columns: self.columns,
+            column: *element,
+            row: start,
+        }))
+    }
     pub fn as_int_matrix(self) -> Result<IntMatrix<'a>, AccessError> {
         let Column::Matrix {
             shapes,
@@ -216,12 +300,22 @@ impl<'a> RecordRef<'a> {
             (Schema::Int, Column::Int(v)) => json!(v[self.row]),
             (Schema::Bool, Column::Bool(v)) => json!(v[self.row]),
             (Schema::String, Column::String(v)) => json!(v[self.row]),
+            // An absent field has no member.
             (Schema::Record(_), Column::Record { .. }) => Json::Object(
                 self.fields()
                     .expect("record schema")
-                    .map(|(field, value)| (field.name.clone(), value.render(encoding)))
+                    .filter_map(|(field, value)| {
+                        let value = value.render(encoding);
+                        (!value.is_null()).then(|| (field.name.clone(), value))
+                    })
                     .collect(),
             ),
+            (Schema::Optional(_), Column::Optional { .. }) => {
+                match self.optional().expect("optional schema") {
+                    Some(value) => value.render(encoding),
+                    None => Json::Null,
+                }
+            }
             (Schema::Array(_), Column::Array { .. }) => Json::Array(
                 self.iter()
                     .expect("array schema")
@@ -391,6 +485,7 @@ pub fn schema_json(schema: &Schema) -> Json {
         Schema::String => json!("string"),
         Schema::Array(element) => json!({ "array": schema_json(element) }),
         Schema::Matrix(element) => json!({ "matrix": schema_json(element) }),
+        Schema::Optional(element) => json!({ "optional": schema_json(element) }),
         Schema::Record(fields) => {
             let fields: Vec<Json> = fields
                 .iter()

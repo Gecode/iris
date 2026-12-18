@@ -39,6 +39,12 @@ impl Parser<'_> {
             self.finish();
             return result;
         }
+        if self.at("one") {
+            self.start(K::Vocabulary);
+            let result = self.vocabulary();
+            self.finish();
+            return result;
+        }
         if matches!(self.text(), "int" | "float" | "word" | "rest" | "raw") {
             let adjustable = self.at("int");
             self.start(K::BaseType);
@@ -124,6 +130,17 @@ impl Parser<'_> {
             return Ok(());
         }
         self.expression_option("layout", K::Layout)
+    }
+    /// `one of LABELS`, optionally `as indices from INT`.
+    fn vocabulary(&mut self) -> PResult {
+        self.bump();
+        self.require("of")?;
+        self.labels()?;
+        if self.eat("as") {
+            self.require_words(&["indices", "from"])?;
+            self.require_kind(K::Integer)?;
+        }
+        Ok(())
     }
     /// What ends an `until` repetition: a blank line, optionally or the end
     /// of input, or a sentinel literal.

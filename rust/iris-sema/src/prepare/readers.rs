@@ -1,8 +1,8 @@
 //! Readers: scalars, repetitions, matrices, lines, records and named
 //! readers, and the static input start of each.
 use super::{
-    Adjustment, Count, Expression, InputStart, LineContext, Reader, ReaderKind, Resolver,
-    RowBoundary, Schema, Sentinel, Statement, keyword, scope::Entry, span, tokens,
+    Adjustment, Constant, Count, Expression, InputStart, LineContext, Reader, ReaderKind, Resolver,
+    RowBoundary, Schema, Statement, keyword, scope::Entry, span, tokens,
 };
 use crate::{Error, ErrorCode};
 use gecode_iris_syntax::{DecodedString, SyntaxKind as K, SyntaxNode, TextRange};
@@ -40,6 +40,7 @@ impl Resolver<'_> {
                 _ => return Err(self.unsupported(reader_span, "this reader")),
             },
             K::Range => (self.int(Some(&node), adjustment.as_ref())?, Schema::Int),
+            K::Vocabulary => (self.vocabulary(&node)?, Schema::String),
             K::TypeName => {
                 let name = tokens(&node.first_child().expect("type name"))[0].clone();
                 return self.named(name.text(), name.text_range(), context);
@@ -104,6 +105,32 @@ impl Resolver<'_> {
             exclusive,
             adjustment,
         })
+    }
+    /// `one of "a" | "b"`: distinct words read as text.
+    fn vocabulary(&self, node: &SyntaxNode) -> Result<ReaderKind, Error> {
+        if let Some(indices) = keyword(node, "as") {
+            return Err(self.deferred(indices, "reading a vocabulary as indices", "v1-026"));
+        }
+        let labels = node
+            .children()
+            .find(|child| child.kind() == K::Labels)
+            .expect("vocabulary words");
+        let mut words: Vec<String> = Vec::new();
+        for token in tokens(&labels)
+            .into_iter()
+            .filter(|t| t.kind() == K::String)
+        {
+            let word = DecodedString::new(token.text()).text;
+            if words.contains(&word) {
+                return Err(self.error(
+                    ErrorCode::NameConflict,
+                    token.text_range(),
+                    "this word is already in the vocabulary",
+                ));
+            }
+            words.push(word);
+        }
+        Ok(ReaderKind::OneOf(words))
     }
     /// A named reader, expanded for this use in the view of its definition.
     fn named(
@@ -197,18 +224,12 @@ impl Resolver<'_> {
         let child = node.children().next().expect("line contents");
         if child.kind() == K::Pattern {
             self.scopes.push();
-            let mut fields = Vec::new();
-            let pattern = self.pattern(
-                &child,
-                &mut super::statements::Fields {
-                    fields: &mut fields,
-                    enclosing: None,
-                },
-            )?;
+            let mut fields = self.new_fields();
+            let pattern = self.pattern(&child, &mut fields.target())?;
             self.scopes.pop();
             return Ok(Reader {
                 kind: ReaderKind::Pattern { keyword, pattern },
-                schema: Schema::Record(fields),
+                schema: Schema::Record(fields.into_fields()),
                 span: span(node),
             });
         }
@@ -320,10 +341,10 @@ impl Resolver<'_> {
                 keyword,
             });
         };
-        let value = self.sentinel(&value)?;
+        let value = self.constant(&value)?;
         let matches = matches!(
             (&value, &element.base().kind),
-            (Sentinel::Int(_), ReaderKind::Int { .. }) | (Sentinel::String(_), ReaderKind::Word)
+            (Constant::Int(_), ReaderKind::Int { .. }) | (Constant::String(_), ReaderKind::Word)
         );
         if !matches {
             return Err(self.error(
@@ -334,7 +355,8 @@ impl Resolver<'_> {
         }
         Ok(Count::Sentinel { value, keyword })
     }
-    fn sentinel(&self, node: &SyntaxNode) -> Result<Sentinel, Error> {
+    /// An int or string literal, such as a sentinel or a default.
+    pub(super) fn constant(&self, node: &SyntaxNode) -> Result<Constant, Error> {
         let (negative, literal) = if node.kind() == K::Unary {
             (true, node.first_child().expect("negated literal"))
         } else {
@@ -342,14 +364,14 @@ impl Resolver<'_> {
         };
         let token = tokens(&literal)[0].clone();
         match token.kind() {
-            K::String if !negative => Ok(Sentinel::String(DecodedString::new(token.text()).text)),
+            K::String if !negative => Ok(Constant::String(DecodedString::new(token.text()).text)),
             K::Integer => {
                 let text = if negative {
                     format!("-{}", token.text())
                 } else {
                     token.text().into()
                 };
-                text.parse().map(Sentinel::Int).map_err(|_| {
+                text.parse().map(Constant::Int).map_err(|_| {
                     self.error(
                         ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Number),
                         span(node),
@@ -360,9 +382,20 @@ impl Resolver<'_> {
             _ => Err(self.error(
                 ErrorCode::Type,
                 span(node),
-                "a sentinel is an int or a string",
+                "expected an int or a string literal",
             )),
         }
+    }
+}
+/// The schema a successful read of `reader` delivers: its declared schema
+/// with the fields its blocks' checks guarantee made required.
+pub(super) fn public(reader: &Reader) -> Schema {
+    match &reader.kind {
+        ReaderKind::Record(block) => Schema::Record(block.public.clone()),
+        ReaderKind::Repeat { element, .. } => Schema::Array(Box::new(public(element))),
+        ReaderKind::Line { element, .. } => public(element),
+        ReaderKind::Named(inner) => public(inner),
+        _ => reader.schema.clone(),
     }
 }
 /// Whether `node` has a direct token spelled `text`.
@@ -372,9 +405,11 @@ fn keyword_in(node: &SyntaxNode, text: &str) -> bool {
 /// The first input operation of `reader`, if it reads any input.
 pub(super) fn start(reader: &Reader) -> Option<InputStart> {
     match &reader.kind {
-        ReaderKind::Int { .. } | ReaderKind::Word | ReaderKind::Rest | ReaderKind::Raw => {
-            Some(InputStart::Token)
-        }
+        ReaderKind::Int { .. }
+        | ReaderKind::Word
+        | ReaderKind::OneOf(_)
+        | ReaderKind::Rest
+        | ReaderKind::Raw => Some(InputStart::Token),
         ReaderKind::Repeat { count, element, .. } => match count {
             Count::Evaluated(_) | Count::UntilBlank { .. } => start(element),
             Count::Read(_) | Count::Sentinel { .. } => Some(InputStart::Token),
@@ -401,6 +436,9 @@ pub(super) fn start(reader: &Reader) -> Option<InputStart> {
                     Statement::LineOf { keyword, .. } | Statement::SkipBlankLines { keyword } => {
                         Some(InputStart::Line { keyword: *keyword })
                     }
+                    Statement::Sections(sections) => Some(InputStart::Line {
+                        keyword: sections.keyword,
+                    }),
                     Statement::Compute { .. } | Statement::Check { .. } => None,
                 })
         }

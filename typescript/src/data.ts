@@ -19,10 +19,11 @@ export type Path = readonly PathStep[];
 
 /**
  * A copy of a value with integers as `number`: records become objects with
- * their fields in declaration order, arrays become arrays, and int matrices
- * become arrays of rows.
+ * their fields in declaration order, arrays become arrays, int matrices
+ * become arrays of rows, and an absent optional value becomes `null`, or no
+ * property of its record, as in the canonical JSON document.
  */
-export type Value = number | boolean | string | Value[] | RecordValue;
+export type Value = number | boolean | string | null | Value[] | RecordValue;
 
 /** A record as an object from field name to value. */
 export interface RecordValue {
@@ -30,7 +31,7 @@ export interface RecordValue {
 }
 
 /** A value with integers as `bigint`, which is always exact. */
-export type BigIntValue = bigint | boolean | string | BigIntValue[] | BigIntRecordValue;
+export type BigIntValue = bigint | boolean | string | null | BigIntValue[] | BigIntRecordValue;
 
 /** A record with integers as `bigint`. */
 export interface BigIntRecordValue {
@@ -38,7 +39,7 @@ export interface BigIntRecordValue {
 }
 
 /** A copy with integers as either type, as the accessors' options decide. */
-type Copy = number | bigint | boolean | string | Copy[] | RecordCopy;
+type Copy = number | bigint | boolean | string | null | Copy[] | RecordCopy;
 interface RecordCopy {
   [field: string]: Copy;
 }
@@ -59,8 +60,9 @@ const DOCUMENT_VERSION = "1.0";
  * copies and the data stay valid whatever is read next. Integers become
  * `number` unless `{ bigint: true }` is given, and an integer beyond
  * `Number.MAX_SAFE_INTEGER` in magnitude then throws `RangeError`. A path
- * through an unknown field or past the end of an array throws `RangeError`,
- * and a step that the value at that point cannot take throws `TypeError`.
+ * through an unknown field, past the end of an array or past an absent value
+ * throws `RangeError`, and a step that the value at that point cannot take
+ * throws `TypeError`.
  */
 export class Data {
   readonly #root: RecordColumn;
@@ -84,10 +86,11 @@ export class Data {
    * handle names.
    *
    * Indices select the elements of an array, and the rows and then the cells
-   * of an int matrix. Through a handle, the result has the type that the
-   * handle promises, and `undefined` for an absent field that the handle
-   * allows to be absent; a field whose shape breaks the promise throws
-   * `TypeError`, which means that the handle belongs to another reader spec.
+   * of an int matrix, and a path that ends at an absent optional value gives
+   * `null`. Through a handle, the result has the type that the handle
+   * promises, and `undefined` for an absent field that the handle allows to
+   * be absent; a field whose shape breaks the promise throws `TypeError`,
+   * which means that the handle belongs to another reader spec.
    */
   get(path: Path, options?: { readonly bigint?: false }): Value;
   get(path: Path, options: { readonly bigint: true }): BigIntValue;
@@ -108,8 +111,9 @@ export class Data {
   /**
    * The values that a path of field names reaches from the root record, with
    * one array for each array on the way: `data.project(["jobs", "steps",
-   * "duration"])` gives each job's durations. The whole path must fit the
-   * schema, even beneath empty arrays.
+   * "duration"])` gives each job's durations, and `null` for each absent
+   * optional value at its end. The whole path must fit the schema, even
+   * beneath empty arrays, and cannot pass through an optional value.
    */
   project(names: readonly string[], options?: { readonly bigint?: false }): Value;
   project(names: readonly string[], options: { readonly bigint: true }): BigIntValue;
@@ -122,7 +126,10 @@ export class Data {
     return projected(this.#root, 0, names, options.bigint ?? false);
   }
 
-  /** The root record as an object from field name to value, in field order. */
+  /**
+   * The root record as an object from field name to value, in field order,
+   * without the fields whose optional values are absent.
+   */
   toObject(options?: { readonly bigint?: false }): RecordValue;
   toObject(options: { readonly bigint: true }): BigIntRecordValue;
   toObject(options?: ValueOptions): RecordValue | BigIntRecordValue;
@@ -164,13 +171,18 @@ export class Data {
     if (mismatch !== undefined) {
       throw new TypeError(`field '${handle.name}' does not match its handle: ${mismatch}`);
     }
-    return copy(field.column, 0, bigint);
+    const selection = valueAt(field.column, 0);
+    return selection.kind === "absent" ? undefined : copySelection(selection, bigint);
   }
 }
 
-/** What a path selects: a value of the data, or a row or cell of an int matrix. */
+/**
+ * What a path selects: a value of the data, an absent optional value, or a
+ * row or cell of an int matrix.
+ */
 type Selection =
   | { readonly kind: "value"; readonly column: Column; readonly row: number }
+  | { readonly kind: "absent" }
   | { readonly kind: "matrix row"; readonly cells: BigInt64Array }
   | { readonly kind: "cell"; readonly value: bigint };
 
@@ -179,23 +191,44 @@ function select(root: RecordColumn, path: Path): Selection {
   let selection: Selection = { kind: "value", column: root, row: 0 };
   let where = "";
   for (const step of path) {
+    if (selection.kind === "absent") {
+      throw new RangeError(`${where}: the value is absent`);
+    }
     where += typeof step === "number" ? `[${step}]` : where === "" ? step : `.${step}`;
     selection = take(selection, step, where);
   }
   return selection;
 }
 
+/** The selection of row `row` of `column`, through its optional layers. */
+function valueAt(column: Column, row: number): Selection {
+  while (column.kind === "optional") {
+    const { start, end } = rangeOf(column.offsets, row);
+    if (start === end) {
+      return { kind: "absent" };
+    }
+    row = start;
+    column = column.element;
+  }
+  return { kind: "value", column, row };
+}
+
 function copySelection(selection: Selection, bigint: boolean): Copy {
   switch (selection.kind) {
     case "value":
       return copy(selection.column, selection.row, bigint);
+    case "absent":
+      return null;
     case "matrix row":
       return Array.from(selection.cells, (cell) => integer(cell, bigint));
   }
   return integer(selection.value, bigint);
 }
 
-/** The selection one step below `selection`; `where` names the path so far. */
+/**
+ * The selection one step below `selection`, which is not absent; `where`
+ * names the path so far.
+ */
 function take(selection: Selection, step: PathStep, where: string): Selection {
   if (typeof step === "string") {
     if (selection.kind !== "value" || selection.column.kind !== "record") {
@@ -205,7 +238,7 @@ function take(selection: Selection, step: PathStep, where: string): Selection {
     if (field === undefined) {
       throw new RangeError(`${where}: no such field`);
     }
-    return { kind: "value", column: field.column, row: selection.row };
+    return valueAt(field.column, selection.row);
   }
   if (!Number.isSafeInteger(step)) {
     throw new TypeError(`${where}: path steps are field names or integer indices`);
@@ -219,7 +252,7 @@ function take(selection: Selection, step: PathStep, where: string): Selection {
   if (selection.kind === "value" && selection.column.kind === "array") {
     const { offsets, element } = selection.column;
     const { start, end } = rangeOf(offsets, selection.row);
-    return { kind: "value", column: element, row: start + resolve(step, end - start, where) };
+    return valueAt(element, start + resolve(step, end - start, where));
   }
   if (selection.kind === "value" && selection.column.kind === "matrix") {
     const rows = matrixRows(selection.column, selection.row);
@@ -288,15 +321,25 @@ function copy(column: Column, row: number, bigint: boolean): Copy {
       return matrixRows(column, row).map((cells) =>
         Array.from(cells, (cell) => integer(cell, bigint)),
       );
+    case "optional": {
+      const { start, end } = rangeOf(column.offsets, row);
+      return start === end ? null : copy(column.element, start, bigint);
+    }
   }
   return copyRecord(column, row, bigint);
 }
 
+/** Copies row `row` of a record, without its absent fields. */
 function copyRecord(column: RecordColumn, row: number, bigint: boolean): RecordCopy {
   // fromEntries defines each field, even one named __proto__, as its own property.
   return Object.fromEntries(
-    column.fields.map(({ name, column: field }) => [name, copy(field, row, bigint)]),
+    presentFields(column, row).map(({ name, column: field }) => [name, copy(field, row, bigint)]),
   );
+}
+
+/** The fields of row `row` of a record whose values are not absent. */
+function presentFields(column: RecordColumn, row: number): FieldColumn[] {
+  return column.fields.filter(({ column: field }) => valueAt(field, row).kind !== "absent");
 }
 
 /** Appends the canonical JSON of the schema of `column`. */
@@ -315,6 +358,11 @@ function writeSchema(column: Column, parts: string[]): void {
     case "matrix":
       parts.push('{"matrix":"int"}');
       return;
+    case "optional":
+      parts.push('{"optional":');
+      writeSchema(column.element, parts);
+      parts.push("}");
+      return;
     case "record":
       parts.push('{"record":[');
       column.fields.forEach(({ name, column: field }, index) => {
@@ -329,8 +377,8 @@ function writeSchema(column: Column, parts: string[]): void {
 
 /**
  * Appends the canonical JSON of row `row` of `column`, as gecode-iris-core
- * writes it: integers exactly, and matrices with their shape, which survives
- * zero rows.
+ * writes it: integers exactly, matrices with their shape, which survives zero
+ * rows, an absent value as `null`, and a record without its absent fields.
  */
 function writeValue(column: Column, row: number, parts: string[]): void {
   switch (column.kind) {
@@ -361,9 +409,18 @@ function writeValue(column: Column, row: number, parts: string[]): void {
       parts.push(`{"shape":[${height},${width}],"rows":[${rows.join(",")}]}`);
       return;
     }
+    case "optional": {
+      const { start, end } = rangeOf(column.offsets, row);
+      if (start === end) {
+        parts.push("null");
+      } else {
+        writeValue(column.element, start, parts);
+      }
+      return;
+    }
     case "record":
       parts.push("{");
-      column.fields.forEach(({ name, column: field }, index) => {
+      presentFields(column, row).forEach(({ name, column: field }, index) => {
         parts.push(`${index === 0 ? "" : ","}${JSON.stringify(name)}:`);
         writeValue(field, row, parts);
       });
@@ -372,12 +429,26 @@ function writeValue(column: Column, row: number, parts: string[]): void {
   }
 }
 
-/** Why `column` breaks the promise of `handle`, or `undefined` when it keeps it. */
+/**
+ * Why `column` breaks the promise of `handle`, or `undefined` when it keeps
+ * it. An optional field needs a handle that allows it to be absent, and only
+ * a `dyn` handle, whose values include `null`, holds absent elements.
+ */
 function handleMismatch(handle: Handle, column: Column): string | undefined {
-  let depth = 0;
   let leaf = column;
-  while (leaf.kind === "array") {
-    depth += 1;
+  if (leaf.kind === "optional") {
+    if (handle.presence === "required") {
+      return "the handle requires the field, but the field is optional";
+    }
+    leaf = leaf.element;
+  }
+  let depth = 0;
+  while (leaf.kind === "array" || leaf.kind === "optional") {
+    if (leaf.kind === "array") {
+      depth += 1;
+    } else if (handle.valueType !== "dyn") {
+      return `the handle holds ${handle.valueType} values, but the field holds optional values at depth ${depth}`;
+    }
     leaf = leaf.element;
   }
   const leafKind = leaf.kind === "matrix" ? "int" : leaf.kind;

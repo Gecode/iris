@@ -1,7 +1,7 @@
 //! Expressions: literals, names, paths, operators and array functions.
 use super::{
-    BinaryOperator, Expression, ExpressionKind, Function, Resolver, Schema, UnaryOperator,
-    scope::Entry, span, tokens,
+    BinaryOperator, Expression, ExpressionKind, Function, Layer, Quantifier, Resolver, Schema,
+    UnaryOperator, scope::Entry, span, tokens,
 };
 use crate::{Error, ErrorCode};
 use gecode_iris_syntax::{DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode, TextRange};
@@ -40,8 +40,10 @@ impl BinaryOperator {
     }
 }
 impl Resolver<'_> {
+    /// Fail unless `expression` has `schema`, or is an optional `schema`
+    /// that its use demands at run time.
     pub(super) fn require(&self, expression: &Expression, schema: &Schema) -> Result<(), Error> {
-        if expression.schema == *schema {
+        if expression.schema.required() == schema {
             Ok(())
         } else {
             Err(self.error(
@@ -91,7 +93,7 @@ impl Resolver<'_> {
                 let base = self.expression(&children[0])?;
                 let index = self.expression(&children[1])?;
                 self.require(&index, &Schema::Int)?;
-                let element = match &base.schema {
+                let element = match base.schema.required() {
                     Schema::Array(element) => element,
                     Schema::Matrix(_) => {
                         return Err(self.unsupported(span(node), "indexing a matrix"));
@@ -154,7 +156,7 @@ impl Resolver<'_> {
                         self.unsupported(operator_token.text_range(), "this operator")
                     })?;
                 let operand = operator.operand_schema();
-                if left.schema != operand || right.schema != operand {
+                if *left.schema.required() != operand || *right.schema.required() != operand {
                     return Err(self.error(
                         ErrorCode::Type,
                         operator_token.text_range(),
@@ -172,6 +174,7 @@ impl Resolver<'_> {
                 )
             }
             K::Call => return self.call(node, &children),
+            K::Comprehension => return self.comprehension(node),
             _ => return Err(self.unsupported(span(node), "this expression")),
         };
         Ok(Expression {
@@ -242,16 +245,54 @@ impl Resolver<'_> {
         let [argument] = arguments else {
             return Err(self.unsupported(span(node), "a call with several arguments"));
         };
-        let argument = self.expression(argument)?;
-        let element = match &argument.schema {
+        let argument = Box::new(self.expression(argument)?);
+        if name.text() == "present" {
+            return Ok(Expression {
+                kind: ExpressionKind::Present {
+                    name_span,
+                    argument,
+                },
+                schema: Schema::Bool,
+                span: span(node),
+            });
+        }
+        let element = match argument.schema.required() {
             Schema::Array(element) => element,
+            Schema::Matrix(_) if name.text() == "flatten" => {
+                return Err(self.deferred(name_span, "flattening matrices", "v1-027"));
+            }
             Schema::Matrix(_) => {
                 return Err(self.unsupported(name_span, "a function of a matrix"));
             }
             _ => return Err(self.error(ErrorCode::Type, name_span, "expected an array")),
         };
-        let ints = **element == Schema::Int;
+        let ints = *element.required() == Schema::Int;
         let (function, schema) = match name.text() {
+            "flatten" => {
+                let (layer, schema) = match &**element {
+                    Schema::Optional(inner) => (Layer::Optional, Schema::Array(inner.clone())),
+                    Schema::Array(inner) => (Layer::Array, Schema::Array(inner.clone())),
+                    Schema::Matrix(_) => {
+                        return Err(self.deferred(name_span, "flattening matrices", "v1-027"));
+                    }
+                    _ => {
+                        return Err(self.error(
+                            ErrorCode::Type,
+                            name_span,
+                            "flatten needs an array of optional values or of arrays",
+                        ));
+                    }
+                };
+                return Ok(Expression {
+                    kind: ExpressionKind::Flatten {
+                        name_span,
+                        argument,
+                        layer,
+                    },
+                    schema,
+                    span: span(node),
+                });
+            }
             "size" => (Function::Size, Schema::Int),
             "distinct" if ints => (Function::Distinct, Schema::Bool),
             "sum" if ints => (Function::Sum, Schema::Int),
@@ -270,9 +311,66 @@ impl Resolver<'_> {
             kind: ExpressionKind::Call {
                 function,
                 name_span,
-                argument: Box::new(argument),
+                argument,
             },
             schema,
+            span: span(node),
+        })
+    }
+    /// `all(x in xs [where filter]: body)` or the same with `any`, binding
+    /// `x` to each element in a scope of its own.
+    fn comprehension(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
+        let words = tokens(node);
+        let name_span = words[0].text_range();
+        let quantifier = match words[0].text() {
+            "all" => Quantifier::All,
+            "any" => Quantifier::Any,
+            _ => return Err(self.deferred(name_span, "this comprehension", "v1-025")),
+        };
+        // The name, the opening parenthesis, then the binder.
+        let binder = words[2].clone();
+        self.bindable(&binder)?;
+        let mut children = node.children();
+        let source = self.expression(&children.next().expect("comprehension source"))?;
+        let element = match source.schema.required() {
+            Schema::Array(element) => (**element).clone(),
+            Schema::Matrix(_) => {
+                return Err(self.deferred(name_span, "a binder over matrix rows", "v1-027"));
+            }
+            _ => return Err(self.error(ErrorCode::Type, name_span, "expected an array")),
+        };
+        self.scopes.push();
+        let level = self.scopes.level();
+        self.scopes.bind_value(binder.text(), element);
+        let parts = (|| -> Result<_, Error> {
+            let mut filter = None;
+            let mut body = None;
+            for child in children {
+                if child.kind() == K::Filter {
+                    let condition = child.first_child().expect("filter condition");
+                    let condition = self.expression(&condition)?;
+                    self.require(&condition, &Schema::Bool)?;
+                    filter = Some(Box::new(condition));
+                } else {
+                    let condition = self.expression(&child)?;
+                    self.require(&condition, &Schema::Bool)?;
+                    body = Some(Box::new(condition));
+                }
+            }
+            Ok((filter, body.expect("comprehension body")))
+        })();
+        self.scopes.pop();
+        let (filter, body) = parts?;
+        Ok(Expression {
+            kind: ExpressionKind::Comprehension {
+                quantifier,
+                name_span,
+                level,
+                source: Box::new(source),
+                filter,
+                body,
+            },
+            schema: Schema::Bool,
             span: span(node),
         })
     }
@@ -285,6 +383,8 @@ fn negative_literal(operand: &SyntaxNode) -> Option<String> {
     let token = tokens(operand).into_iter().next()?;
     (token.kind() == K::Integer).then(|| token.text().to_owned())
 }
+/// The slot and schema of field `name` of a record, projected through
+/// arrays. A field of an optional record is optional.
 fn field_schema(schema: &Schema, name: &str) -> Option<(usize, Schema)> {
     match schema {
         Schema::Record(fields) => fields
@@ -295,6 +395,10 @@ fn field_schema(schema: &Schema, name: &str) -> Option<(usize, Schema)> {
         Schema::Array(element) => {
             let (slot, schema) = field_schema(element, name)?;
             Some((slot, Schema::Array(Box::new(schema))))
+        }
+        Schema::Optional(inner) => {
+            let (slot, schema) = field_schema(inner, name)?;
+            Some((slot, schema.optional()))
         }
         _ => None,
     }

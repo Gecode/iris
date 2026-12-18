@@ -2,9 +2,11 @@
 
 The live Iris 1.0 reader executes prepared operations into columns defined by
 the schema. It reads the opening job shop, DIMACS CNF and PSPLIB, and
-QAPLIB and time windows steps: comments, stop lines, separators, blank
-lines, patterns, every repetition form those steps use, and free, strict
-and wrapped int matrices. Each loop over input, and each matrix row,
+QAPLIB and time windows, and Nonogram and DIMACS colouring steps: comments,
+stop lines, separators, blank lines, patterns, every repetition form those
+steps use, free, strict and wrapped int matrices, and `sections` with
+optional, repeated, defaulted and sparse keyed arms. An optional value is
+read with `optional()`, and an absent field has no member in JSON. Each loop over input, and each matrix row,
 charges the work budget. Record lookup, indexing and projection borrow that storage.
 `Spec::parse` prepares one reusable reader and each `read` returns owned data.
 For a two-dimensional integer projection, `int_rows()` borrows each row
@@ -14,8 +16,9 @@ even with no rows and gives its cells in row order and row by row.
 Canonical JSON writes a matrix as `{"shape":[r,c],"rows":[...]}` and plain
 JSON as its rows. The
 [opening client](../gecode-iris/tests/opening-client/main.rs) reads the same
-durations through a generated Rust view and a projection, and QAPLIB and
-TSP with time windows through generated matrix views.
+durations through a generated Rust view and a projection, QAPLIB and
+TSP with time windows through generated matrix views, and Nonogram and
+DIMACS colouring through generated views with `Option` slots.
 Library resource limits are optional host stops. Catalog, selection and dzn
 remain assigned to later tasks.
 

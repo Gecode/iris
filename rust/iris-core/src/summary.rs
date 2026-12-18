@@ -28,31 +28,43 @@ fn write_record(
     record: &crate::record::RecordData,
     limit: usize,
 ) -> io::Result<()> {
-    use gecode_iris_sema::prepare::Schema;
     let fields = record.root().fields().expect("reader root is a record");
     let count = fields.len();
     for (field, value) in fields.take(limit) {
         write!(out, "  {}: ", short_text(&field.name).escape_debug())?;
-        match &field.schema {
-            Schema::Int => writeln!(out, "int {}", value.as_int().expect("integer schema"))?,
-            Schema::Bool => writeln!(out, "bool {}", value.as_bool().expect("boolean schema"))?,
-            Schema::String => writeln!(
-                out,
-                "string {:?}",
-                short_text(value.as_str().expect("string schema"))
-            )?,
-            Schema::Array(_) => writeln!(out, "array {}", value.len().expect("array schema"))?,
-            Schema::Matrix(_) => {
-                let (rows, columns) = value.as_int_matrix().expect("int matrix schema").shape();
-                writeln!(out, "matrix {rows}x{columns}")?
-            }
-            Schema::Record(_) => writeln!(out, "record")?,
-        }
+        write_field(out, &field.schema, value)?;
     }
     if count > limit {
         writeln!(out, "  … ({} fields omitted)", count - limit)?;
     }
     Ok(())
+}
+
+fn write_field(
+    out: &mut impl Write,
+    schema: &gecode_iris_sema::prepare::Schema,
+    value: crate::record::RecordRef<'_>,
+) -> io::Result<()> {
+    use gecode_iris_sema::prepare::Schema;
+    match schema {
+        Schema::Int => writeln!(out, "int {}", value.as_int().expect("integer schema")),
+        Schema::Bool => writeln!(out, "bool {}", value.as_bool().expect("boolean schema")),
+        Schema::String => writeln!(
+            out,
+            "string {:?}",
+            short_text(value.as_str().expect("string schema"))
+        ),
+        Schema::Array(_) => writeln!(out, "array {}", value.len().expect("array schema")),
+        Schema::Matrix(_) => {
+            let (rows, columns) = value.as_int_matrix().expect("int matrix schema").shape();
+            writeln!(out, "matrix {rows}x{columns}")
+        }
+        Schema::Record(_) => writeln!(out, "record"),
+        Schema::Optional(element) => match value.optional().expect("optional schema") {
+            Some(value) => write_field(out, element, value),
+            None => writeln!(out, "absent"),
+        },
+    }
 }
 
 fn write_shape(out: &mut impl Write, value: &Value, limits: &mut Limits) -> io::Result<()> {

@@ -1,0 +1,131 @@
+//! Copy evaluated values into columns: computed fields and the payloads of
+//! keyed section arms.
+use super::{Evaluated, Execution, Origin, ValueLocation, scalar::Scalar};
+use crate::{Failure, UnsupportedFeature, record::Column};
+use gecode_iris_syntax::TextRange;
+
+/// How a copy keeps the inputs of the values it copies.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Mode {
+    /// A computed field: each value keeps the path and input of the value
+    /// it copies.
+    Alias,
+    /// A value moved out of the temporary columns from `floor` on, which
+    /// are then released: each value takes the input of the value it
+    /// moves, with its new path.
+    Move { floor: usize },
+}
+impl Execution<'_> {
+    /// Append `value` to `target`, whose schema it has. An absent value
+    /// fills only an optional place; elsewhere it fails at `range`.
+    pub(super) fn copy(
+        &mut self,
+        value: &Evaluated,
+        target: usize,
+        mode: Mode,
+        range: TextRange,
+    ) -> Result<(), Failure> {
+        self.charge()?;
+        match &self.columns[target] {
+            Column::Optional { element, .. } => {
+                let element = *element;
+                if !matches!(value, Evaluated::Absent(_)) {
+                    self.copy(value, element, mode, range)?;
+                }
+                let len = self.columns[element].len();
+                let Column::Optional { offsets, .. } = &mut self.columns[target] else {
+                    unreachable!("optional column")
+                };
+                offsets.push(len);
+                self.origins[target].push(Origin::None);
+                return Ok(());
+            }
+            Column::Matrix { .. } => {
+                return Err(Failure::Unsupported(UnsupportedFeature {
+                    feature: "copying a matrix",
+                    task: "v1-027",
+                    range,
+                }));
+            }
+            _ => {}
+        }
+        let value = self.demand(value.clone(), range)?;
+        match &self.columns[target] {
+            Column::Array { element, .. } => {
+                let element = *element;
+                let first = self.columns[element].len();
+                for index in 0..self.array_len(&value) {
+                    let item = self.element_of(&value, index);
+                    self.copy(&item, element, mode, range)?;
+                }
+                let len = self.columns[element].len();
+                let Column::Array { offsets, .. } = &mut self.columns[target] else {
+                    unreachable!("array column")
+                };
+                offsets.push(len);
+                let origin = match &value {
+                    Evaluated::Stored(selected)
+                        if selected.projected_element.is_none()
+                            && selected.nested_fields.is_empty() =>
+                    {
+                        self.copied(self.location(&value), mode)
+                    }
+                    _ => (len > first)
+                        .then(|| self.start(element, first))
+                        .flatten()
+                        .map_or(Origin::None, Origin::Start),
+                };
+                self.origins[target].push(origin);
+            }
+            Column::Record { fields, .. } => {
+                let fields = fields.clone();
+                for (slot, field) in fields.into_iter().enumerate() {
+                    let item = self.field(value.clone(), slot);
+                    self.copy(&item, field, mode, range)?;
+                }
+                let Column::Record { len, .. } = &mut self.columns[target] else {
+                    unreachable!("record column")
+                };
+                *len += 1;
+                let origin = self.copied(self.location(&value), mode);
+                self.origins[target].push(origin);
+            }
+            _ => {
+                let scalar = self.scalar_value(&value);
+                let origin = self.copied(self.location(&value), mode);
+                self.push_scalar(target, scalar, origin);
+            }
+        }
+        Ok(())
+    }
+    /// The scalar `value` holds.
+    fn scalar_value(&self, value: &Evaluated) -> Scalar {
+        match value {
+            Evaluated::Int(value) => Scalar::Int(*value),
+            Evaluated::Bool(value, _) => Scalar::Bool(*value),
+            Evaluated::String(text) => Scalar::String(text.clone()),
+            Evaluated::Stored(selected) => match &self.columns[selected.column] {
+                Column::Int(values) => Scalar::Int(values[selected.row]),
+                Column::String(values) => Scalar::String(values[selected.row].clone()),
+                Column::Bool(values) => Scalar::Bool(values[selected.row]),
+                _ => unreachable!("prepared scalar column"),
+            },
+            _ => unreachable!("prepared scalar value"),
+        }
+    }
+    /// The origin of a copy of the value at `location`.
+    fn copied(&self, location: Option<ValueLocation>, mode: Mode) -> Origin {
+        let Some(location) = location else {
+            return Origin::None;
+        };
+        match mode {
+            Mode::Move { floor } if location.column >= floor => {
+                match &self.origins[location.column][location.row] {
+                    Origin::Value(source) => self.copied(Some(*source), mode),
+                    origin => origin.clone(),
+                }
+            }
+            _ => Origin::Value(location),
+        }
+    }
+}

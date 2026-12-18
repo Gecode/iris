@@ -75,6 +75,25 @@ pub(crate) fn record_views(schema: &Schema) -> String {
                     chain(field, &[".iter()", ".unwrap()", &format!(".map({mapper})")]),
                 )
             }
+            Schema::Optional(element) => {
+                let (ty, body) = value(element, path, None, level, declarations, types);
+                let mapper = if matches!(**element, Schema::Record(_)) {
+                    ty.strip_suffix("<'a>").expect("record type").to_owned()
+                } else if body.contains('\n')
+                    || 8 + 4 * (level + 2) + ".map(|value| )".len() + body.len() > 100
+                {
+                    format!("|value| {{\n{}\n}}", indent(&body))
+                } else {
+                    format!("|value| {body}")
+                };
+                (
+                    format!("Option<{ty}>"),
+                    chain(
+                        field,
+                        &[".optional()", ".unwrap()", &format!(".map({mapper})")],
+                    ),
+                )
+            }
             Schema::Matrix(element) => {
                 assert_eq!(**element, Schema::Int, "a prepared matrix has int cells");
                 (

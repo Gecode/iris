@@ -12,6 +12,7 @@ const STRING: u32 = 2;
 const ARRAY: u32 = 3;
 const MATRIX: u32 = 4;
 const RECORD: u32 = 5;
+const OPTIONAL: u32 = 6;
 
 /// The expected transfer bytes, written with the layout's alignment rules.
 #[derive(Default)]
@@ -111,6 +112,44 @@ fn matrices_carry_cell_offsets_and_shapes() {
         .offsets(1, &[0, 6])
         .u32s(&[2, 3])
         .ints(&[1, 2, 3, 4, 5, 6]);
+    assert_eq!(bytes, expected.0);
+}
+
+const WEIGHTS: &[u8] = b"n 4 2\nn 1 2\nn 2 3\n";
+
+#[test]
+fn optional_values_carry_offsets_that_skip_an_absent_slot() {
+    let handle = SpecHandle::parse(
+        b"sections until eof { weights: \"n\" keyed 1..4 of 1.. }",
+        "reader",
+    )
+    .unwrap();
+    let bytes = handle.read(WEIGHTS, "input", vec![]).unwrap();
+    let expected = Expected::default()
+        .u32s(&[FORMAT_VERSION, RECORD, 1])
+        .name("weights")
+        .u32s(&[ARRAY, OPTIONAL, INT])
+        .offsets(1, &[0, 4])
+        // The third weight is absent, so its row holds no element.
+        .offsets(4, &[0, 1, 2, 2, 3])
+        .ints(&[2, 3, 2]);
+    assert_eq!(bytes, expected.0);
+}
+
+#[test]
+fn a_default_fills_the_slot_that_would_be_absent() {
+    let handle = SpecHandle::parse(
+        b"sections until eof { weights: \"n\" keyed 1..4 of 1.. default 1 }",
+        "reader",
+    )
+    .unwrap();
+    let bytes = handle.read(WEIGHTS, "input", vec![]).unwrap();
+    let expected = Expected::default()
+        .u32s(&[FORMAT_VERSION, RECORD, 1])
+        .name("weights")
+        .u32s(&[ARRAY, INT])
+        .offsets(1, &[0, 4])
+        .ints(&[2, 3, 1, 2]);
     assert_eq!(bytes, expected.0);
 }
 

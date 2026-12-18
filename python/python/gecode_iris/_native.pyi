@@ -53,18 +53,20 @@ class Data:
     ``data["n"]`` returns a field's value and ``data["jobs", 0, "steps"]`` the
     value at a path of field names and indices. Values are copied into Python
     objects on each access: an ``int``, ``bool`` or ``str`` for a scalar, a list
-    for an array, a list of rows, each a list of ``int``, for an int matrix and
-    a ``dict`` in field order for a record. The copies share nothing with the
-    data, so they stay valid whatever is read next.
+    for an array, a list of rows, each a list of ``int``, for an int matrix, a
+    ``dict`` in field order for a record and ``None`` for an absent optional
+    value, which has no key in its record's ``dict``. The copies share nothing
+    with the data, so they stay valid whatever is read next.
     """
 
     def __getitem__(self, key: str | tuple[PathStep, ...], /) -> Value:
         """The value at a field name or a path.
 
         Indices select the rows and cells of a matrix as of its list of rows.
-        Raises ``KeyError`` for an unknown field, ``IndexError`` for an index
-        outside its array or matrix, and ``TypeError`` for a step that does not
-        fit the value, such as an index into a record.
+        Raises ``KeyError`` for an unknown field or a step past an absent
+        value, ``IndexError`` for an index outside its array or matrix, and
+        ``TypeError`` for a step that does not fit the value, such as an index
+        into a record.
         """
 
     def __contains__(self, key: object, /) -> bool:

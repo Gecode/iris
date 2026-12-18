@@ -14,12 +14,12 @@
 //! ```text
 //! data    := FORMAT_VERSION schema column*
 //! schema  := INT | BOOL | STRING
-//!          | ARRAY schema | MATRIX schema
+//!          | ARRAY schema | MATRIX schema | OPTIONAL schema
 //!          | RECORD field-count (name-length name-bytes schema)*
 //! column  := count pad8 i64{count}                              int
 //!          | count u8{count} pad4                               bool, 0 or 1
 //!          | count pad8 u32{count + 1} string-bytes pad4        string
-//!          | count pad8 u32{count + 1}                          array
+//!          | count pad8 u32{count + 1}                          array, optional
 //!          | count pad8 u32{count + 1} u32{2 * count}           int matrix
 //!          |                                                    record
 //! ```
@@ -27,9 +27,11 @@
 //! The `u32{count + 1}` of a string column are cumulative byte offsets into
 //! its UTF-8 bytes. Those of an array column are cumulative offsets into the
 //! rows of its element column, and those of a matrix column into the cells of
-//! its element column, followed by the rows and columns of each matrix. A
-//! record has no values of its own: row `r` of a record is row `r` of each of
-//! its fields.
+//! its element column, followed by the rows and columns of each matrix. An
+//! optional column has the offsets of an array column whose rows hold no
+//! element when absent and one when present, so its element column holds the
+//! present values only. A record has no values of its own: row `r` of a
+//! record is row `r` of each of its fields.
 //!
 //! `typescript/src/transfer.ts` decodes the same layout.
 use gecode_iris_core::{
@@ -38,13 +40,14 @@ use gecode_iris_core::{
 };
 use std::fmt;
 
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 const INT: u32 = 0;
 const BOOL: u32 = 1;
 const STRING: u32 = 2;
 const ARRAY: u32 = 3;
 const MATRIX: u32 = 4;
 const RECORD: u32 = 5;
+const OPTIONAL: u32 = 6;
 
 /// Data that cannot be encoded.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,6 +108,11 @@ enum Values<'a> {
     Array {
         offsets: Vec<usize>,
     },
+    /// Row `r` is present when `offsets[r + 1] > offsets[r]`, and then it is
+    /// row `offsets[r]` of the element column.
+    Optional {
+        offsets: Vec<usize>,
+    },
     Matrix {
         offsets: Vec<usize>,
         shapes: Vec<(usize, usize)>,
@@ -121,6 +129,7 @@ impl Column<'_> {
             Schema::Bool => Values::Bool(Vec::new()),
             Schema::String => Values::String(Vec::new()),
             Schema::Array(_) => Values::Array { offsets: vec![0] },
+            Schema::Optional(_) => Values::Optional { offsets: vec![0] },
             Schema::Matrix(_) => Values::Matrix {
                 offsets: vec![0],
                 shapes: Vec::new(),
@@ -132,7 +141,9 @@ impl Column<'_> {
             end: id + 1,
         });
         match schema {
-            Schema::Array(element) | Schema::Matrix(element) => Self::allocate(element, columns),
+            Schema::Array(element) | Schema::Matrix(element) | Schema::Optional(element) => {
+                Self::allocate(element, columns)
+            }
             Schema::Record(fields) => fields
                 .iter()
                 .for_each(|field| Self::allocate(&field.schema, columns)),
@@ -168,7 +179,7 @@ impl Values<'_> {
                 values.iter().for_each(|value| out.raw(value.as_bytes()));
                 out.align4();
             }
-            Self::Array { offsets } => {
+            Self::Array { offsets } | Self::Optional { offsets } => {
                 out.count(offsets.len() - 1)?;
                 out.offsets(offsets.iter().copied())?;
             }
@@ -212,6 +223,13 @@ fn collect<'a>(
                 collect(element, id + 1, columns)?;
             }
         }
+        Values::Optional { offsets } => {
+            let present = value.optional()?;
+            offsets.push(offsets[offsets.len() - 1] + usize::from(present.is_some()));
+            if let Some(present) = present {
+                collect(present, id + 1, columns)?;
+            }
+        }
         Values::Record => {
             let mut field_id = id + 1;
             for (_, field) in value.fields()? {
@@ -234,6 +252,10 @@ fn write_schema(schema: &Schema, out: &mut Writer) -> Result<(), TransferError> 
         }
         Schema::Matrix(element) => {
             out.u32(MATRIX);
+            write_schema(element, out)?;
+        }
+        Schema::Optional(element) => {
+            out.u32(OPTIONAL);
             write_schema(element, out)?;
         }
         Schema::Record(fields) => {

@@ -193,6 +193,41 @@ def test_projection_ends_at_a_matrix(grids: iris.Data) -> None:
         grids.project("grids", "cells", "x")
 
 
+STATIONS = """stations: [3] {
+  sections until "END" {
+    optional elevation: "E" int
+    optional samples: "S" { row: [] int }
+  }
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def stations() -> iris.Data:
+    spec = iris.Spec.parse(STATIONS, origin="stations.iris")
+    return spec.read(b"E 12\nS 1 2\nEND\nEND\nE 0\nS\nEND\n")
+
+
+def test_optional_values_copy_into_values_or_none(stations: iris.Data) -> None:
+    assert stations["stations", 0, "elevation"] == 12
+    assert stations["stations", 0, "samples", "row"] == [1, 2]
+    assert stations["stations", 1, "elevation"] is None
+    assert stations["stations", 2, "samples"] == {"row": []}
+
+
+def test_an_absent_field_has_no_key_in_its_dict(stations: iris.Data) -> None:
+    assert stations["stations"] == [
+        {"elevation": 12, "samples": {"row": [1, 2]}},
+        {},
+        {"elevation": 0, "samples": {"row": []}},
+    ]
+
+
+def test_a_path_through_an_absent_value_raises_key_error(stations: iris.Data) -> None:
+    with pytest.raises(KeyError, match="absent"):
+        stations["stations", 1, "samples", "row"]
+
+
 # Copying this depth through native recursion crashes a thread with a 64 KiB
 # stack, so the copies must keep their state off the native stack.
 DEEP = 200

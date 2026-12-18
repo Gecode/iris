@@ -1,8 +1,8 @@
 //! Scalar readers: one token or line remainder, converted, bounded and
 //! adjusted.
-use super::{Execution, cursor::Cursor};
+use super::{Execution, Origin, cursor::Cursor};
 use crate::{Failure, record::Column};
-use gecode_iris_sema::prepare::{Reader, ReaderKind as R};
+use gecode_iris_sema::prepare::{Constant, DefaultValue, Reader, ReaderKind as R};
 use gecode_iris_syntax::TextRange;
 use std::ops::Range;
 
@@ -14,10 +14,12 @@ pub(super) struct Limits {
     exclusive: bool,
     adjustment: Option<(i64, TextRange)>,
 }
-/// A converted scalar.
+/// A converted or copied scalar.
+#[derive(Debug, Clone)]
 pub(super) enum Scalar {
     Int(i64),
     String(String),
+    Bool(bool),
 }
 impl<'a> Execution<'a> {
     /// Evaluate the bounds and adjustment of `reader`, an int reader or
@@ -63,6 +65,7 @@ impl<'a> Execution<'a> {
     fn token(&mut self, reader: &Reader) -> Result<Range<usize>, Failure> {
         let expected = match reader.kind {
             R::Int { .. } => "expected an integer",
+            R::OneOf(_) => "expected a listed word",
             _ => "expected a word",
         };
         match self.cursor.next_token()? {
@@ -97,6 +100,18 @@ impl<'a> Execution<'a> {
             R::Int { .. } => {
                 let value = self.parse_int(reader.span, bytes.clone())?;
                 Scalar::Int(self.check_int(limits, value, reader.span, bytes)?)
+            }
+            R::OneOf(ref words) => {
+                let word = text(&self.cursor, bytes.clone());
+                if !words.contains(&word) {
+                    return Err(self.input_error(
+                        "E-INPUT-SYMBOL",
+                        "the word is not in the vocabulary",
+                        reader.span,
+                        bytes,
+                    ));
+                }
+                Scalar::String(word)
             }
             _ => Scalar::String(text(&self.cursor, bytes)),
         })
@@ -152,12 +167,53 @@ impl<'a> Execution<'a> {
     }
     /// Append a converted scalar read from `bytes` to `column`.
     pub(super) fn store(&mut self, column: usize, value: Scalar, bytes: Range<usize>) {
+        self.push_scalar(column, value, Origin::Token(bytes));
+    }
+    /// Append a scalar that came from `origin` to `column`.
+    pub(super) fn push_scalar(&mut self, column: usize, value: Scalar, origin: Origin) {
         match (&mut self.columns[column], value) {
             (Column::Int(values), Scalar::Int(value)) => values.push(value),
             (Column::String(values), Scalar::String(value)) => values.push(value),
+            (Column::Bool(values), Scalar::Bool(value)) => values.push(value),
             _ => unreachable!("prepared scalar column"),
         }
-        self.locations[column].tokens.push(bytes);
+        self.origins[column].push(origin);
+    }
+    /// The default of a section arm whose scalar reader is `reader`,
+    /// checked against the reader's bounds and adjusted like input.
+    pub(super) fn default_scalar(
+        &mut self,
+        reader: &Reader,
+        default: &DefaultValue,
+    ) -> Result<Scalar, Failure> {
+        let value = match &default.value {
+            Constant::String(text) => return Ok(Scalar::String(text.clone())),
+            Constant::Int(value) => *value,
+        };
+        let reader = reader.base();
+        let limits = self.limits(reader)?;
+        let above = |upper: i64| {
+            if limits.exclusive {
+                value >= upper
+            } else {
+                value > upper
+            }
+        };
+        if limits.lower.is_some_and(|lower| value < lower) || limits.upper.is_some_and(above) {
+            return Err(self.evaluation_error(
+                "E-INPUT-BOUNDS",
+                "the default is outside the declared range",
+                default.span,
+            ));
+        }
+        match limits.adjustment {
+            Some((amount, keyword)) => {
+                value.checked_sub(amount).map(Scalar::Int).ok_or_else(|| {
+                    self.evaluation_error("E-EVAL-OVERFLOW", "integer overflow", keyword)
+                })
+            }
+            None => Ok(Scalar::Int(value)),
+        }
     }
 }
 /// The text of input bytes inside a line already checked for UTF-8.

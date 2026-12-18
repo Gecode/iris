@@ -47,7 +47,7 @@ impl Layout<'_> {
         for child in node.children() {
             match child.kind() {
                 K::Block => self.prepare_body(&child, indent),
-                K::Type => self.prepare_reader(&child, indent),
+                K::Type | K::SparseKeyed => self.prepare_reader(&child, indent),
                 K::If | K::Declaration if node.kind() == K::If => {
                     let first = self.atom_range(&child).start;
                     self.prepare_statement(&child, indent);
@@ -232,6 +232,10 @@ impl Layout<'_> {
         if span.is_empty() {
             return;
         }
+        if node.kind() == K::Arm {
+            self.format_arm(node, span, indent);
+            return;
+        }
         let header_end = node
             .children()
             .find(|child| child.kind() == K::Block)
@@ -281,6 +285,35 @@ impl Layout<'_> {
                 K::If | K::Declaration if node.kind() == K::If => {
                     self.format_statement(&child, indent)
                 }
+                _ => {}
+            }
+        }
+    }
+
+    /// An arm keeps its modifier, labels and payload on one line. Only an
+    /// `after` arm may break before its reader, when its first line
+    /// overflows. Blocks in the payload lay out as usual.
+    fn format_arm(&mut self, node: &SyntaxNode, span: Range<usize>, indent: usize) {
+        let after = node
+            .children_with_tokens()
+            .filter_map(|element| element.into_token())
+            .any(|token| token.text() == "after");
+        for child in node.children() {
+            match child.kind() {
+                K::Type => {
+                    if after {
+                        let reader = self.atom_range(&child);
+                        let first_line_end = reader
+                            .clone()
+                            .find(|&i| self.atoms[i].text == "{")
+                            .map_or(reader.end, |open| open + 1);
+                        if self.overflows(span.start..first_line_end) {
+                            self.set_line(reader.start, indent + 2);
+                        }
+                    }
+                    self.format_reader(&child, indent);
+                }
+                K::SparseKeyed => self.format_reader(&child, indent),
                 _ => {}
             }
         }

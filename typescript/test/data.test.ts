@@ -77,7 +77,7 @@ test("records copy into objects in field order", () => {
   assert.deepEqual(copy, TWO_JOBS_OBJECT);
   assert.deepEqual(Object.keys(copy), ["n", "jobs"]);
   const step = data.get(["jobs", 0, "steps", 0]);
-  assert.ok(typeof step === "object" && !Array.isArray(step));
+  assert.ok(typeof step === "object" && step !== null && !Array.isArray(step));
   assert.deepEqual(Object.keys(step), ["machine", "duration"]);
 });
 
@@ -223,6 +223,81 @@ test("toDzn is not supported for records yet", () => {
       return true;
     },
   );
+});
+
+const WEIGHTS = "n 4 2\nn 1 2\nn 2 3\n";
+const sparse = Spec.parse('sections until eof { weights: "n" keyed 1..4 of 1.. }').read(WEIGHTS);
+const defaulted = Spec.parse(
+  'sections until eof { weights: "n" keyed 1..4 of 1.. default 1 }',
+).read(WEIGHTS);
+
+test("an absent slot is null and a default fills it", () => {
+  assert.deepEqual(sparse.get(["weights"]), [2, 3, null, 2]);
+  assert.equal(sparse.get(["weights", 2]), null);
+  assert.equal(sparse.get(["weights", -1], { bigint: true }), 2n);
+  assert.deepEqual(sparse.toObject(), { weights: [2, 3, null, 2] });
+  assert.deepEqual(sparse.project(["weights"], { bigint: true }), [2n, 3n, null, 2n]);
+  assert.equal(
+    sparse.toJSON(),
+    '{"iris":"1.0","schema":{"record":[["weights",{"array":{"optional":"int"}}]]},' +
+      '"data":{"weights":[2,3,null,2]}}\n',
+  );
+  assert.deepEqual(defaulted.get(["weights"]), [2, 3, 1, 2]);
+  assert.equal(
+    defaulted.toJSON(),
+    '{"iris":"1.0","schema":{"record":[["weights",{"array":"int"}]]},' +
+      '"data":{"weights":[2,3,1,2]}}\n',
+  );
+});
+
+const STATIONS = `stations: [3] {
+  sections until "END" {
+    optional elevation: "E" int
+    optional samples: "S" { row: [] int }
+  }
+}
+`;
+const stations = Spec.parse(STATIONS).read("E 12\nS 1 2\nEND\nEND\nE 0\nS\nEND\n");
+
+test("an absent field has no property and a path to it gives null", () => {
+  const present = { elevation: 12, samples: { row: [1, 2] } };
+  assert.deepEqual(stations.get(["stations"]), [
+    present,
+    {},
+    { elevation: 0, samples: { row: [] } },
+  ]);
+  assert.deepEqual(stations.get(["stations", 0]), present);
+  assert.deepEqual(stations.get(["stations", 0, "samples", "row"]), [1, 2]);
+  assert.equal(stations.get(["stations", 1, "elevation"]), null);
+  assert.deepEqual(stations.project(["stations", "elevation"]), [12, null, 0]);
+  assert.deepEqual(JSON.parse(stations.toJSON()).data, stations.toObject());
+});
+
+test("a path past an absent value throws RangeError", () => {
+  assert.throws(() => stations.get(["stations", 1, "samples", "row"]), {
+    name: "RangeError",
+    message: "stations[1].samples: the value is absent",
+  });
+  assert.throws(() => sparse.get(["weights", 2, 0]), {
+    name: "RangeError",
+    message: "weights[2]: the value is absent",
+  });
+  assert.throws(() => stations.project(["stations", "samples", "row"]), RangeError);
+});
+
+test("an optional field needs a handle that allows it to be absent", () => {
+  const optional = Spec.parse('sections until eof { optional e: "E" int }');
+  const maybe = { name: "e", valueType: "int", depth: 0, presence: "maybe" } as const;
+  assert.equal(optional.read("E 4\n").get(maybe), 4);
+  assert.equal(optional.read("").get(maybe), undefined);
+  assert.throws(() => optional.read("").get({ ...maybe, presence: "required" }), {
+    name: "TypeError",
+    message:
+      "field 'e' does not match its handle: the handle requires the field, but the field is optional",
+  });
+  const elements = { name: "weights", depth: 1, presence: "required" } as const;
+  assert.deepEqual(sparse.get({ ...elements, valueType: "dyn" }), [2, 3, null, 2]);
+  assert.throws(() => sparse.get({ ...elements, valueType: "int" }), TypeError);
 });
 
 // The parser bounds how deep a schema can nest, and the copies recurse once per

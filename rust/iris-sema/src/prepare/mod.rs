@@ -5,9 +5,11 @@
 //! repetition looks for its next element. Execution then follows the plan
 //! without consulting the source tree.
 mod expressions;
+mod facts;
 mod patterns;
 mod readers;
 mod scope;
+mod sections;
 mod settings;
 mod statements;
 
@@ -26,6 +28,24 @@ pub enum Schema {
     /// Rows of equal length that keep both dimensions, even with no rows.
     Matrix(Box<Schema>),
     Record(Vec<Field>),
+    /// A value that may be absent, such as an optional section arm.
+    Optional(Box<Schema>),
+}
+impl Schema {
+    /// This schema, or the schema it makes optional.
+    pub fn required(&self) -> &Schema {
+        match self {
+            Self::Optional(inner) => inner,
+            _ => self,
+        }
+    }
+    /// This schema made optional, unless it already is.
+    pub fn optional(self) -> Schema {
+        match self {
+            Self::Optional(_) => self,
+            _ => Self::Optional(Box::new(self)),
+        }
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Field {
@@ -35,7 +55,11 @@ pub struct Field {
 #[derive(Debug, Clone)]
 pub struct Prepared {
     pub body: Block,
+    /// The schema of a successful read: the declared schema with the fields
+    /// that successful checks guarantee made required.
     pub schema: Schema,
+    /// The declared schema, in which execution stores the values it reads.
+    pub storage: Schema,
     pub settings: Settings,
 }
 /// The cursor settings of a reader spec.
@@ -55,9 +79,13 @@ pub struct Settings {
 #[derive(Debug, Clone)]
 pub struct Block {
     pub statements: Vec<Statement>,
-    /// The fields of the record this block reads. An inline block writes the
-    /// enclosing record's fields instead and has none of its own.
+    /// The fields of the record this block reads, as declared. An inline
+    /// block writes the enclosing record's fields instead and has none of its
+    /// own.
     pub fields: Vec<Field>,
+    /// The same fields as a successful read delivers them: optional fields
+    /// that the block's checks guarantee are required.
+    pub public: Vec<Field>,
 }
 /// Where a read stores its value: a field of the record being written.
 #[derive(Debug, Clone)]
@@ -100,6 +128,99 @@ pub enum Statement {
     /// enclosing record. Afterwards the values in the reader's `exports`
     /// slots are bound in the enclosing scope, in order.
     Inline { reader: Reader, exports: Vec<usize> },
+    /// Read headed sections in any order, writing one field per bound arm
+    /// and then the terminator's captures.
+    Sections(Box<Sections>),
+}
+/// `sections until TERMINATOR [skip other] { ARMS }`.
+#[derive(Debug, Clone)]
+pub struct Sections {
+    /// The `sections` keyword, which locates an unknown line.
+    pub keyword: TextRange,
+    pub terminator: Terminator,
+    /// Whether a line that matches no label is skipped.
+    pub skip_other: bool,
+    pub arms: Vec<Arm>,
+    /// The scope slot of the first bound arm. The bound arms take
+    /// consecutive slots in order, and the terminator's captures follow.
+    pub slot: usize,
+}
+#[derive(Debug, Clone)]
+pub enum Terminator {
+    /// `until eof`: the logical end closes the sections.
+    Eof { keyword: TextRange },
+    /// `until "PATTERN"`: a whole line closes the sections. It commits on
+    /// its leading literal word, or on a leading int token when it starts
+    /// with an int capture.
+    Line {
+        keyword: TextRange,
+        pattern: Pattern,
+        commit: Commit,
+    },
+}
+/// How a line commits to a section terminator.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Commit {
+    /// The first token equals this word.
+    Word(String),
+    /// The first token is a signed decimal integer.
+    Integer,
+}
+/// One arm of `sections`.
+#[derive(Debug, Clone)]
+pub struct Arm {
+    /// The field the arm writes, or `None` for `_`.
+    pub target: Option<Target>,
+    /// The aliases that start its header line.
+    pub labels: Vec<Label>,
+    /// Whether the header is a whole line before the body, as in
+    /// `after "Points"`, rather than the start of the line it reads.
+    pub after: bool,
+    pub occurrence: Occurrence,
+    /// The earlier arms the reader uses, by index, in declaration order.
+    /// Each must have occurred or been settled at this arm's header.
+    pub prerequisites: Vec<usize>,
+    /// The body, or the payload of a sparse keyed arm.
+    pub reader: Reader,
+    /// The declared schema of the arm's field.
+    pub schema: Schema,
+}
+#[derive(Debug, Clone)]
+pub struct Label {
+    /// The decoded label with runs of spaces and tabs as one space and
+    /// none at its ends or beside a colon: a header matches it with the
+    /// padding of a pattern.
+    pub text: String,
+    /// The quoted label.
+    pub span: TextRange,
+}
+/// How often an arm occurs and what it yields.
+#[derive(Debug, Clone)]
+pub enum Occurrence {
+    /// Exactly once.
+    Required,
+    /// At most once; the field is absent otherwise.
+    Optional,
+    /// Any number of times, in input order, as an array.
+    Many,
+    /// At most once; the scalar default when absent. A default settles at
+    /// the first header that depends on the arm, or at the close.
+    Default(DefaultValue),
+    /// `keyed LOWER..UPPER of PAYLOAD`: once per key, placed at the key
+    /// minus the lower bound. Unfilled slots are absent or take the
+    /// default.
+    Keyed {
+        keyword: TextRange,
+        lower: Expression,
+        upper: Expression,
+        default: Option<DefaultValue>,
+    },
+}
+/// `default VALUE`, checked against the arm's scalar reader when used.
+#[derive(Debug, Clone)]
+pub struct DefaultValue {
+    pub value: Constant,
+    pub span: TextRange,
 }
 #[derive(Debug, Clone)]
 pub struct Reader {
@@ -125,6 +246,8 @@ pub enum ReaderKind {
         adjustment: Option<Adjustment>,
     },
     Word,
+    /// `one of "a" | "b"`: a token equal to one of the listed words.
+    OneOf(Vec<String>),
     /// The rest of a bounded line, without its outer padding.
     Rest,
     /// The rest of a bounded line, exactly.
@@ -187,10 +310,12 @@ pub enum Count {
     /// Elements until a blank line, or also the logical end.
     UntilBlank { or_eof: bool, keyword: TextRange },
     /// Elements until a token converts to the sentinel.
-    Sentinel { value: Sentinel, keyword: TextRange },
+    Sentinel { value: Constant, keyword: TextRange },
 }
+/// An int or string literal of the reader spec, such as a sentinel or a
+/// default.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Sentinel {
+pub enum Constant {
     Int(i64),
     String(String),
 }
@@ -263,6 +388,43 @@ pub enum ExpressionKind {
         name_span: TextRange,
         argument: Box<Expression>,
     },
+    /// `present(path)`: whether the value at a path exists.
+    Present {
+        name_span: TextRange,
+        argument: Box<Expression>,
+    },
+    /// `flatten(xs)`: drop absent elements, or concatenate array elements,
+    /// as the declared element schema of `xs` decides.
+    Flatten {
+        name_span: TextRange,
+        argument: Box<Expression>,
+        layer: Layer,
+    },
+    /// `all(x in xs [where filter]: body)` or the same with `any`. The
+    /// binder is slot 0 of scope `level`.
+    Comprehension {
+        quantifier: Quantifier,
+        name_span: TextRange,
+        level: usize,
+        source: Box<Expression>,
+        filter: Option<Box<Expression>>,
+        body: Box<Expression>,
+    },
+}
+/// The layer `flatten` removes from each element.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layer {
+    /// Optional elements: keep the present ones.
+    Optional,
+    /// Array elements: concatenate them.
+    Array,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Quantifier {
+    /// True unless an element fails the body, stopping there.
+    All,
+    /// False unless an element passes the body, stopping there.
+    Any,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnaryOperator {
@@ -326,7 +488,8 @@ pub fn prepare(parsed: &Parse) -> Result<Prepared, Error> {
     let mut resolver = Resolver::new(parsed);
     let (settings, body) = resolver.root(&parsed.syntax())?;
     Ok(Prepared {
-        schema: Schema::Record(body.fields.clone()),
+        schema: Schema::Record(body.public.clone()),
+        storage: Schema::Record(body.fields.clone()),
         body,
         settings,
     })
@@ -345,6 +508,9 @@ struct Resolver<'a> {
     source: String,
     settings: Settings,
     scopes: scope::Scopes,
+    /// The number of records whose fields have been resolved so far, which
+    /// identifies the record a field belongs to.
+    records: usize,
 }
 impl<'a> Resolver<'a> {
     fn new(parsed: &'a Parse) -> Self {
@@ -353,6 +519,7 @@ impl<'a> Resolver<'a> {
             source: parsed.syntax().to_string(),
             settings: Settings::default(),
             scopes: scope::Scopes::default(),
+            records: 0,
         }
     }
     fn error(&self, code: ErrorCode, span: TextRange, message: &str) -> Error {
@@ -375,6 +542,14 @@ impl<'a> Resolver<'a> {
             ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Syntax),
             span,
             &format!("{construct} is not implemented yet"),
+        )
+    }
+    /// A construct that the named later task implements.
+    fn deferred(&self, span: TextRange, construct: &str, task: &str) -> Error {
+        self.error(
+            ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Syntax),
+            span,
+            &format!("{construct} is not implemented yet ({task})"),
         )
     }
 }

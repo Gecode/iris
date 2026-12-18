@@ -212,6 +212,14 @@ impl Parser<'_> {
         self.checkpoint(Check::BindingName, binding);
         self.require("in")?;
         self.expression()?;
+        if self.at("where") {
+            self.trivia();
+            self.start(K::Filter);
+            self.bump();
+            let filter = self.expression();
+            self.finish();
+            filter?;
+        }
         self.require(":")?;
         self.expression()?;
         self.require(")")?;
@@ -220,13 +228,9 @@ impl Parser<'_> {
     }
     fn arguments(&mut self, name: &str, callee: &crate::lexer::Token) -> PResult {
         let mut arguments = 0;
-        let mut first_is_name = false;
         if !self.at(")") {
             loop {
-                let form = self.expression()?;
-                if arguments == 0 {
-                    first_is_name = form == ExpressionForm::Name;
-                }
+                self.expression()?;
                 arguments += 1;
                 if !self.eat(",") {
                     break;
@@ -235,8 +239,7 @@ impl Parser<'_> {
         }
         self.require(")")?;
         let valid = match name {
-            "defined" => arguments == 1 && first_is_name,
-            "count" | "size" => arguments == 1,
+            "present" | "flatten" | "count" | "size" => arguments == 1,
             "min" | "max" | "sum" | "distinct" => arguments >= 1,
             _ => false,
         };
@@ -247,7 +250,8 @@ impl Parser<'_> {
                 C::Function,
                 match name {
                     "all" | "any" => format!("'{name}' needs the form {name}(x in a: e)"),
-                    "defined" | "count" | "size" | "min" | "max" | "sum" | "distinct" => {
+                    "present" | "flatten" | "count" | "size" | "min" | "max" | "sum"
+                    | "distinct" => {
                         format!("wrong arguments for function '{name}'")
                     }
                     _ => unknown_function(name),
@@ -260,8 +264,8 @@ impl Parser<'_> {
 }
 
 /// The functions a call can name.
-const FUNCTIONS: [&str; 9] = [
-    "all", "any", "count", "defined", "distinct", "max", "min", "size", "sum",
+const FUNCTIONS: [&str; 10] = [
+    "all", "any", "count", "distinct", "flatten", "max", "min", "present", "size", "sum",
 ];
 fn unknown_function(name: &str) -> String {
     let message = format!("unknown function '{}'", shown_text(name));

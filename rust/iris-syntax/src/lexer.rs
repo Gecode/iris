@@ -100,7 +100,7 @@ pub(crate) fn lex(source: &str, origin: Arc<str>) -> Lexed {
                 } else {
                     let ch = rest.chars().next().expect("offset precedes EOF");
                     offset += ch.len_utf8();
-                    if "{}[]()=<>+-*/%^!,.:".contains(ch) {
+                    if "{}[]()=<>+-*/%^!,.:|".contains(ch) {
                         K::Punct
                     } else {
                         error = Some(DiagnosticCode::Character);

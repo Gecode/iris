@@ -86,7 +86,7 @@ impl Resolver<'_> {
         let reader = self.reader(&type_node, super::LineContext::Bounded)?;
         if !matches!(
             reader.base().kind,
-            ReaderKind::Int { .. } | ReaderKind::Word | ReaderKind::Rest
+            ReaderKind::Int { .. } | ReaderKind::Word | ReaderKind::OneOf(_) | ReaderKind::Rest
         ) {
             return Err(self.error(
                 ErrorCode::Type,
@@ -96,7 +96,7 @@ impl Resolver<'_> {
         }
         let target = (!discarded).then(|| Target {
             name: name.text().into(),
-            field: self.declare_field(name.text(), &reader.schema, target),
+            field: self.declare_field(name.text(), &reader.schema, reader.schema.clone(), target),
         });
         Ok(PatternItem::Capture {
             reader: Box::new(reader),

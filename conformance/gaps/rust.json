@@ -147,11 +147,6 @@
       "task": "v1-027",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--element-presence-required": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--empty-bigint-sum": {
       "reason": "Ordered choices and exact big integers need step 5.",
       "task": "v1-025",
@@ -187,25 +182,10 @@
       "task": "v1-026",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/cases--filtered-presence-stays-optional": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--first-rejection-guard": {
       "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
       "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--flatten-int": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--flatten-original-token": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--float-negative-zero-dzn": {
       "reason": "Libraries, parameters and dzn export need step 7.",
@@ -217,11 +197,6 @@
       "task": "v1-024",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--format-col-outside": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--format-cvrplib-depot": {
       "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
       "task": "v1-024",
@@ -230,11 +205,6 @@
     "conformance/cases/1.0/spec-examples/cases--format-jobshop-duplicate": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--format-nonogram-wide": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--format-sudoku-box": {
@@ -260,11 +230,6 @@
     "conformance/cases/1.0/spec-examples/cases--identical-choice-spellings": {
       "reason": "Ordered choices and exact big integers need step 5.",
       "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--incomplete-header-check": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--incomplete-instance-count": {
@@ -367,11 +332,6 @@
       "task": "v1-025",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--malformed-known-section": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--matrix-before-dimension": {
       "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
       "task": "v1-024",
@@ -417,11 +377,6 @@
       "task": "v1-027",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/cases--optional-rows": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--packed-matrix": {
       "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
       "task": "v1-024",
@@ -445,26 +400,6 @@
     "conformance/cases/1.0/spec-examples/cases--round-overflow": {
       "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
       "task": "v1-024",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--section-duplicate": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--section-empty": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--section-missing": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--section-order": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--selected-before-rejection": {
@@ -491,36 +426,6 @@
       "reason": "Libraries, parameters and dzn export need step 7.",
       "task": "v1-027",
       "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--single-index-keeps-optional": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--sparse-absent-demand": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--sparse-default-total": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--sparse-flatten": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--sparse-key-duplicate": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--sparse-key-outside": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--supplied-negative-count": {
       "reason": "Libraries, parameters and dzn export need step 7.",
@@ -552,16 +457,6 @@
       "task": "v1-025",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--unfiltered-presence-empty": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--unfiltered-presence-populated": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--unguarded-empty-min": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
@@ -575,11 +470,6 @@
     "conformance/cases/1.0/spec-examples/cases--vocabulary-index": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--vocabulary-text": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--wcnf-hard-marker": {
@@ -621,11 +511,6 @@
       "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
       "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/errors--error-eval-absent": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/errors--error-eval-layout": {
       "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
@@ -682,21 +567,6 @@
       "task": "v1-024",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/errors--error-structure-missing": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/errors--error-structure-order": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/errors--error-structure-repeated": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/errors--error-structure-unknown": {
       "reason": "Ordered choices and exact big integers need step 5.",
       "task": "v1-025",
@@ -707,11 +577,6 @@
       "task": "v1-026",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/formats--format-col": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/formats--format-cvrplib": {
       "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
       "task": "v1-024",
@@ -720,11 +585,6 @@
     "conformance/cases/1.0/spec-examples/formats--format-jobshop": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/formats--format-nonogram": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/formats--format-sudoku": {
@@ -772,11 +632,6 @@
       "task": "v1-025",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/reading--section-points": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/reading--token-patterns": {
       "reason": "Ordered choices and exact big integers need step 5.",
       "task": "v1-025",
@@ -785,11 +640,6 @@
     "conformance/cases/1.0/spec-examples/reading--unicode-picture": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/values--complete-header": {
-      "reason": "Sections, keyed data and presence checks need step 3.",
-      "task": "v1-023",
       "kind": "language"
     }
   }

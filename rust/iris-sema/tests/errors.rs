@@ -81,3 +81,123 @@ fn matrices_check_their_cells_and_row_boundary() {
         Some("E-SOURCE-CONTEXT")
     );
 }
+
+fn first_message(source: &str) -> Option<String> {
+    let parsed = parse(source.as_bytes(), "reader", LanguageVersion::SUPPORTED).unwrap();
+    gecode_iris_sema::analyze(&parsed)
+        .first_error()
+        .map(|error| error.message.clone())
+}
+
+#[test]
+fn section_labels_must_not_overlap_each_other_or_the_terminator() {
+    let arms = |arms: &str| format!("sections until \"END\" {{ {arms} }}");
+    assert_eq!(
+        first_code(&arms("a: \"rows\" int, b: \"rows 5\" int")),
+        Some("E-SOURCE-DUPLICATE")
+    );
+    assert_eq!(
+        first_code(&arms("a: \"x:\" int, b: \"x : y\" int")),
+        Some("E-SOURCE-DUPLICATE")
+    );
+    assert_eq!(first_code(&arms("a: \"row\" int, b: \"rows\" int")), None);
+    // An `after` label may equal an inline label: it wins on a bare line.
+    assert_eq!(
+        first_code(&arms("a: \"rows\" int, b: after \"rows\" int")),
+        None
+    );
+    assert_eq!(
+        first_code(&arms("a: \"rows\" int, b: after \"rows 5\" int")),
+        Some("E-SOURCE-DUPLICATE")
+    );
+    assert_eq!(
+        first_code(&arms("a: \"END\" int")),
+        Some("E-SOURCE-DUPLICATE")
+    );
+    assert_eq!(
+        first_code("sections until \"{n:int} done\" { a: \"-3\" int }"),
+        Some("E-SOURCE-DUPLICATE")
+    );
+    assert_eq!(
+        first_code("sections until \"{n:word}\" { a: \"x\" int }"),
+        Some("E-SOURCE-PATTERN")
+    );
+}
+
+#[test]
+fn section_arms_check_modifiers_defaults_and_prerequisites() {
+    let arms = |arms: &str| format!("sections until eof {{ {arms} }}");
+    assert_eq!(
+        first_code(&arms("n: \"n\" int default 1, xs: after \"x\" [n] int")),
+        None
+    );
+    assert_eq!(
+        first_code(&arms("optional n: \"n\" int, xs: after \"x\" [n] int")),
+        Some("E-SOURCE-CONTEXT")
+    );
+    assert_eq!(
+        first_code(&arms(
+            "many n: \"n\" int, xs: \"x\" keyed 1..size(n) of int"
+        )),
+        Some("E-SOURCE-CONTEXT")
+    );
+    assert_eq!(
+        first_code(&arms("optional n: \"n\" int default 1")),
+        Some("E-SOURCE-CONTEXT")
+    );
+    assert_eq!(
+        first_code(&arms("many w: \"w\" keyed 1..3 of int")),
+        Some("E-SOURCE-CONTEXT")
+    );
+    assert_eq!(
+        first_code(&arms("n: \"n\" word default 1")),
+        Some("E-SOURCE-TYPE")
+    );
+    assert_eq!(
+        first_code(&arms("n: \"n\" one of \"a\" | \"b\" default \"c\"")),
+        Some("E-SOURCE-TYPE")
+    );
+    assert_eq!(
+        first_code(&arms("w: \"w\" keyed 1..\"3\" of int")),
+        Some("E-SOURCE-TYPE")
+    );
+}
+
+#[test]
+fn optional_values_need_a_present_test_or_flatten() {
+    let stations = "stations: [2] { sections until \"END\" { optional e: \"E\" int } }\n";
+    assert_eq!(
+        first_code(&format!("{stations}x = flatten(stations.e)")),
+        None
+    );
+    assert_eq!(
+        first_code(&format!("{stations}x = flatten(stations)")),
+        Some("E-SOURCE-TYPE")
+    );
+    assert_eq!(
+        first_code(&format!(
+            "{stations}check any(s in stations: present(s.e)) \"none\""
+        )),
+        None
+    );
+    assert_eq!(first_code("x: int\ncheck present(x) \"x\""), None);
+}
+
+#[test]
+fn later_forms_are_rejected_with_their_owning_task() {
+    for (source, task) in [
+        (
+            "sections until eof { required when 1 > 0 x: \"x\" int }",
+            "v1-024",
+        ),
+        ("x: one of \"a\" | \"b\" as indices from 0", "v1-026"),
+        ("xs: [2] int\nx = sum(v in xs: v)", "v1-025"),
+        ("m: matrix[1, 1] int\nx = flatten(m)", "v1-027"),
+    ] {
+        let message = first_message(source).unwrap_or_default();
+        assert!(
+            message.contains(&format!("not implemented yet ({task})")),
+            "{source}: {message}"
+        );
+    }
+}

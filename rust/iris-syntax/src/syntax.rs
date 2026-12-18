@@ -30,6 +30,7 @@ syntax_kinds! {
     Capture, CurrentValue, Ellipsis, Quote, PatternToken,
     Literal, Name, HostConstant, Parenthesized, Unary, Binary, Power,
     Call, Comprehension, IndexExpression, Field, Until, Adjustment, Matrix,
+    Labels, Default, SparseKeyed, Vocabulary, Filter,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

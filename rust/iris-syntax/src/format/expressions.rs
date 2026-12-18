@@ -138,9 +138,13 @@ impl Layout<'_> {
 
     fn wrap_comprehension(&mut self, node: &SyntaxNode, indent: usize, pending: &mut Vec<Step>) {
         let span = self.atom_range(node);
-        let expressions: Vec<_> = node.children().collect();
-        let domain = &expressions[0];
-        let body = &expressions[1];
+        let children: Vec<_> = node.children().collect();
+        let domain = &children[0];
+        let body = children.last().expect("clean comprehension has a body");
+        let filter = children
+            .iter()
+            .find(|child| child.kind() == K::Filter)
+            .and_then(SyntaxNode::first_child);
         let body_span = self.atom_range(body);
         let sig = self.significant(span.clone());
         self.set_line(body_span.start, indent + 2);
@@ -149,6 +153,9 @@ impl Layout<'_> {
         pending.push(Step::Format(body.clone(), indent + 2));
         if self.overflows(span.start..head_end) {
             self.set_line(sig[2], indent + 2);
+            if let Some(filter) = filter {
+                pending.push(Step::Format(filter, indent + 2));
+            }
             pending.push(Step::Format(domain.clone(), indent + 2));
         }
     }

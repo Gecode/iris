@@ -1,10 +1,12 @@
 //! Execute prepared readers into schema-backed columns.
+mod copy;
 mod cursor;
 mod evaluate;
 mod matrix;
 mod pattern;
 mod repeat;
 mod scalar;
+mod sections;
 
 use crate::{
     Error, ErrorCode, Failure, Location, ReadOptions, UnsupportedFeature,
@@ -14,22 +16,28 @@ use crate::{
 use cursor::Cursor;
 use gecode_iris_sema::prepare::{Expression, Prepared, Reader, ReaderKind as R, Schema, Statement};
 use gecode_iris_syntax::TextRange;
-use std::{collections::HashSet, ops::Range};
+use std::{collections::HashSet, ops::Range, rc::Rc};
 
-/// The column and row of a stored value, which locate its token when the
-/// value was read directly.
-#[derive(Debug, Clone, Copy)]
+/// The column and row of a stored value, which give its path and, through
+/// its origin, its input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ValueLocation {
     column: usize,
     row: usize,
 }
-
-// Each column is either read directly or computed. A read needs only the
-// span at its row. A computed value can point back to a different column.
-#[derive(Default, Clone)]
-struct ColumnLocations {
-    tokens: Vec<Range<usize>>,
-    computed: Vec<Option<ValueLocation>>,
+/// Where a stored value came from. Every column has one origin per row.
+#[derive(Debug, Clone)]
+enum Origin {
+    /// A scalar read from these input bytes.
+    Token(Range<usize>),
+    /// A record, array or matrix that starts at this input offset: its
+    /// first element's input, or the cursor on entry when it has none.
+    Start(usize),
+    /// A copy of the value at this location, whose path and input it keeps.
+    Value(ValueLocation),
+    /// No input of its own, as for a computed total, a settled default or
+    /// an optional value.
+    None,
 }
 #[derive(Debug, Clone)]
 struct Selection {
@@ -52,23 +60,32 @@ impl Selection {
 }
 #[derive(Debug, Clone)]
 enum Evaluated {
+    /// A present stored value, or a projection through an array.
     Stored(Selection),
     Int(i64),
+    /// A boolean and the witness that locates it when it fails a check.
     Bool(bool, Option<ValueLocation>),
     String(String),
+    /// A missing optional value, at the location of its optional column.
+    Absent(ValueLocation),
+    /// An array computed by `flatten`, whose elements keep their own
+    /// paths and inputs.
+    Gathered(Rc<[Evaluated]>),
 }
 enum PathPart<'a> {
     Field(&'a str),
     Index(usize),
-    // A discarded reader starts a temporary column tree without naming a field.
-    Discard(&'a Reader, usize),
+    /// A reader that writes a temporary column tree, which a discarded read
+    /// drops and a keyed arm copies into place. Its values have the path
+    /// before this part.
+    Temporary(&'a Reader, usize),
 }
 impl PathPart<'_> {
     fn element(&self) -> Option<PathElement> {
         match self {
             Self::Field(name) => Some(PathElement::Field((*name).into())),
             Self::Index(index) => Some(PathElement::Index(*index)),
-            Self::Discard(..) => None,
+            Self::Temporary(..) => None,
         }
     }
 }
@@ -78,12 +95,15 @@ struct Execution<'a> {
     origin: &'a str,
     cursor: Cursor<'a>,
     columns: Vec<Column>,
-    locations: Vec<ColumnLocations>,
+    origins: Vec<Vec<Origin>>,
     /// The start of each scope level's values in `bindings`.
     frames: Vec<usize>,
     bindings: Vec<Evaluated>,
     seen: HashSet<i64>,
     path: Vec<PathPart<'a>>,
+    /// The scope levels of the expression binders being evaluated,
+    /// innermost last.
+    binders: Vec<usize>,
 }
 
 pub(crate) fn read(
@@ -95,19 +115,20 @@ pub(crate) fn read(
     options: &ReadOptions,
 ) -> Result<RecordData, Failure> {
     let mut columns = Vec::new();
-    Column::allocate(&prepared.schema, &mut columns);
-    let locations = vec![ColumnLocations::default(); columns.len()];
+    Column::allocate(&prepared.storage, &mut columns);
+    let origins = vec![Vec::new(); columns.len()];
     let mut execution = Execution {
-        schema: &prepared.schema,
+        schema: &prepared.storage,
         source,
         origin,
         cursor: Cursor::new(bytes, input_origin, &prepared.settings, options),
         columns,
-        locations,
+        origins,
         frames: Vec::new(),
         bindings: Vec::new(),
         seen: HashSet::new(),
         path: Vec::new(),
+        binders: Vec::new(),
     };
     execution.record(&prepared.body.statements, 0)?;
     if let Some(token) = execution.cursor.next_token()? {
@@ -120,9 +141,11 @@ pub(crate) fn read(
         ));
     }
     execution.cursor.validate_rest()?;
+    let mut columns = execution.columns;
+    Column::relink(&mut columns, &prepared.storage, &prepared.schema, 0);
     Ok(RecordData {
         schema: prepared.schema.clone(),
-        columns: execution.columns,
+        columns,
     })
 }
 impl<'a> Execution<'a> {
@@ -170,9 +193,7 @@ impl<'a> Execution<'a> {
                 column: Some(prefix.rsplit('\n').next().unwrap_or("").len() + 1),
             });
         }
-        let input = location
-            .and_then(|l| self.locations[l.column].tokens.get(l.row).cloned())
-            .or(input);
+        let input = location.and_then(|l| self.input(*l)).or(input);
         if let Some(bytes) = input {
             self.cursor.locate(&mut error, bytes);
         }
@@ -204,7 +225,8 @@ impl<'a> Execution<'a> {
                     }
                 }
                 (Schema::Array(schema), Column::Array { element, .. })
-                | (Schema::Matrix(schema), Column::Matrix { element, .. }) => {
+                | (Schema::Matrix(schema), Column::Matrix { element, .. })
+                | (Schema::Optional(schema), Column::Optional { element, .. }) => {
                     parents.push((column, None));
                     if ancestors(schema, columns, *element, target, parents) {
                         return true;
@@ -218,7 +240,7 @@ impl<'a> Execution<'a> {
         let mut parents = Vec::new();
         let (mut schema, mut root, mut prefix) = (self.schema, 0, 0);
         for (i, part) in self.path.iter().enumerate().rev() {
-            if let PathPart::Discard(reader, column) = part
+            if let PathPart::Temporary(reader, column) = part
                 && *column <= location.column
             {
                 (schema, root, prefix) = (&reader.schema, *column, i);
@@ -250,7 +272,11 @@ impl<'a> Execution<'a> {
                         path.push(PathElement::Index(cell / columns));
                         row = parent;
                     }
-                    _ => unreachable!("array or matrix ancestor"),
+                    // A present value has the path of its optional place.
+                    Column::Optional { offsets, .. } => {
+                        row = offsets.partition_point(|offset| *offset <= row) - 1;
+                    }
+                    _ => unreachable!("array, matrix or optional ancestor"),
                 }
             }
         }
@@ -292,12 +318,61 @@ impl<'a> Execution<'a> {
     /// Read one record into the record `column` in a new scope level.
     fn record(&mut self, statements: &'a [Statement], column: usize) -> Result<Selection, Failure> {
         let row = self.columns[column].len();
+        let entry = self.cursor.offset;
         self.frame(|this| this.statements(statements, column))?;
+        self.finish_record(column, entry);
+        Ok(Selection::new(column, row))
+    }
+    /// Count the record whose fields were just written to `column`.
+    fn finish_record(&mut self, column: usize, entry: usize) {
         let Column::Record { len, .. } = &mut self.columns[column] else {
             unreachable!("record column")
         };
         *len += 1;
-        Ok(Selection::new(column, row))
+        self.finish_collection(column, entry);
+    }
+    /// Record where the row just finished in the collection `column` starts:
+    /// at its first element's input, or at `entry` when it has none.
+    fn finish_collection(&mut self, column: usize, entry: usize) {
+        let row = self.origins[column].len();
+        let first = match &self.columns[column] {
+            Column::Array { offsets, element }
+            | Column::Matrix {
+                offsets, element, ..
+            } => (offsets[row + 1] > offsets[row])
+                .then(|| self.start(*element, offsets[row]))
+                .flatten(),
+            Column::Record { fields, .. } => {
+                fields.iter().find_map(|field| self.start(*field, row))
+            }
+            _ => unreachable!("collection column"),
+        };
+        self.origins[column].push(Origin::Start(first.unwrap_or(entry)));
+    }
+    /// Where the input of the value at `row` of `column` starts.
+    fn start(&self, column: usize, row: usize) -> Option<usize> {
+        match self.origins[column].get(row)? {
+            Origin::Token(bytes) => Some(bytes.start),
+            Origin::Start(at) => Some(*at),
+            Origin::Value(location) => self.start(location.column, location.row),
+            // A present optional value starts where its element does.
+            Origin::None => match &self.columns[column] {
+                Column::Optional { offsets, element } if offsets[row + 1] > offsets[row] => {
+                    self.start(*element, offsets[row])
+                }
+                _ => None,
+            },
+        }
+    }
+    /// The input that locates the value at `location`: its token, or a
+    /// zero-width start for a collection.
+    fn input(&self, location: ValueLocation) -> Option<Range<usize>> {
+        match self.origins[location.column].get(location.row)? {
+            Origin::Token(bytes) => Some(bytes.clone()),
+            Origin::Start(at) => Some(*at..*at),
+            Origin::Value(source) => self.input(*source),
+            Origin::None => None,
+        }
     }
     /// Run statements writing the fields of the record `column`.
     fn statements(&mut self, statements: &'a [Statement], column: usize) -> Result<(), Failure> {
@@ -337,10 +412,7 @@ impl<'a> Execution<'a> {
                     message,
                     span,
                 } => {
-                    let value = self.evaluate(expression)?;
-                    let Evaluated::Bool(passed, witness) = value else {
-                        unreachable!("prepared check condition")
-                    };
+                    let (passed, witness) = self.condition(expression)?;
                     if !passed {
                         let location = match at {
                             Some(path) => self.explicit_location(path)?,
@@ -369,21 +441,30 @@ impl<'a> Execution<'a> {
                     let values = self.inline(reader, column, exports)?;
                     self.bindings.extend(values);
                 }
+                Statement::Sections(sections) => self.sections(sections, column)?,
             }
         }
         Ok(())
     }
     /// Read into a temporary column tree, keeping only failures.
     fn discard(&mut self, reader: &'a Reader) -> Result<(), Failure> {
-        let temporary = Column::allocate(&reader.schema, &mut self.columns);
-        self.locations
-            .resize_with(self.columns.len(), ColumnLocations::default);
-        self.path.push(PathPart::Discard(reader, temporary));
+        let temporary = self.temporary(&reader.schema);
+        self.path.push(PathPart::Temporary(reader, temporary));
         self.reader(reader, temporary)?;
         self.path.pop();
-        self.columns.truncate(temporary);
-        self.locations.truncate(temporary);
+        self.release(temporary);
         Ok(())
+    }
+    /// Allocate a temporary column tree for `schema` after every column.
+    fn temporary(&mut self, schema: &Schema) -> usize {
+        let temporary = Column::allocate(schema, &mut self.columns);
+        self.origins.resize_with(self.columns.len(), Vec::new);
+        temporary
+    }
+    /// Drop the temporary column tree at `temporary` and every column after.
+    fn release(&mut self, temporary: usize) {
+        self.columns.truncate(temporary);
+        self.origins.truncate(temporary);
     }
     /// Read a bare `line { ... }` or line pattern into the fields of the
     /// record `column` and return the values to bind in its scope.
@@ -425,58 +506,30 @@ impl<'a> Execution<'a> {
             _ => None,
         }))
     }
+    /// Store the value of a computed field in `target`. A copied value
+    /// keeps the path and input of the value it copies.
     fn store_computed(
         &mut self,
         target: usize,
         value: &Evaluated,
         range: TextRange,
     ) -> Result<(), Failure> {
-        let location = self.location(value);
-        match value {
-            Evaluated::Int(n) => {
-                let Column::Int(values) = &mut self.columns[target] else {
-                    unreachable!("prepared integer field")
-                };
-                values.push(*n);
-            }
-            Evaluated::Bool(b, _) => {
-                let Column::Bool(values) = &mut self.columns[target] else {
-                    unreachable!("prepared boolean field")
-                };
-                values.push(*b);
-            }
-            Evaluated::String(text) => {
-                let Column::String(values) = &mut self.columns[target] else {
-                    unreachable!("prepared string field")
-                };
-                values.push(text.clone());
-            }
-            Evaluated::Stored(selected) => {
-                // A binding can only name a field declared before this one.
-                let (prior, output) = self.columns.split_at_mut(target);
-                let row = selected.row;
-                match (&prior[selected.column], &mut output[0]) {
-                    (Column::Int(src), Column::Int(dst)) => dst.push(src[row]),
-                    (Column::String(src), Column::String(dst)) => dst.push(src[row].clone()),
-                    (Column::Array { .. } | Column::Matrix { .. } | Column::Record { .. }, _) => {
-                        return Err(Failure::Unsupported(UnsupportedFeature {
-                            feature: "computing an array, matrix or record field",
-                            task: "v1-027",
-                            range,
-                        }));
-                    }
-                    _ => unreachable!("prepared field matches the expression schema"),
-                }
-            }
+        if matches!(self.columns[target], Column::Matrix { .. }) {
+            return Err(Failure::Unsupported(UnsupportedFeature {
+                feature: "computing a matrix field",
+                task: "v1-027",
+                range,
+            }));
         }
-        self.locations[target].computed.push(location);
-        Ok(())
+        self.copy(value, target, copy::Mode::Alias, range)
     }
     fn reader(&mut self, reader: &'a Reader, column: usize) -> Result<Selection, Failure> {
         self.charge()?;
         let row = self.columns[column].len();
         match &reader.kind {
-            R::Int { .. } | R::Word | R::Rest | R::Raw => self.scalar(reader, column)?,
+            R::Int { .. } | R::Word | R::OneOf(_) | R::Rest | R::Raw => {
+                self.scalar(reader, column)?;
+            }
             R::Repeat {
                 count,
                 index,
@@ -496,11 +549,9 @@ impl<'a> Execution<'a> {
                 return Ok(selected);
             }
             R::Pattern { keyword, pattern } => {
+                let entry = self.cursor.offset;
                 self.frame(|this| this.pattern(*keyword, pattern, column))?;
-                let Column::Record { len, .. } = &mut self.columns[column] else {
-                    unreachable!("pattern record column")
-                };
-                *len += 1;
+                self.finish_record(column, entry);
             }
             R::Named(inner) => return self.reader(inner, column),
         }

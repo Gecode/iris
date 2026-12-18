@@ -1,5 +1,6 @@
 mod expressions;
 mod patterns;
+mod sections;
 mod tree;
 mod types;
 mod work;
@@ -555,14 +556,15 @@ impl Parser<'_> {
         if self.eat(",") || self.eof() || self.at("}") {
             return;
         }
-        let from = self.stream.pos;
-        let to = self.position();
-        if !self.stream.tokens[from..to]
-            .iter()
-            .any(|token| self.stream.text[token.range.clone()].contains('\n'))
-        {
+        if !self.newline_before() {
             self.diagnostic(C::Syntax, "expected a newline or comma between statements");
         }
+    }
+    /// Whether the trivia before the current token contains a line break.
+    fn newline_before(&self) -> bool {
+        self.stream.tokens[self.stream.pos..self.position()]
+            .iter()
+            .any(|token| self.stream.text[token.range.clone()].contains('\n'))
     }
     fn expression_option(&mut self, keyword: &str, kind: K) -> PResult {
         if self.option(keyword) {
@@ -692,43 +694,6 @@ impl Parser<'_> {
             }
         }
         Ok(())
-    }
-    fn sections(&mut self) -> PResult {
-        while self.at("until") || self.at("skip") {
-            if self.eat("until") {
-                self.terminators()?;
-            } else {
-                self.bump();
-                self.require("other")?;
-            }
-        }
-        self.require("{")?;
-        while !self.eof() && !self.at("}") {
-            self.trivia();
-            self.start(K::Arm);
-            let result: PResult = self.owning(|parser| {
-                parser.pattern()?;
-                parser.eat("optional");
-                parser.eat("last");
-                if parser.at("{") {
-                    parser.block(false)?;
-                }
-                Ok(())
-            });
-            if result.is_err() {
-                self.start(K::Error);
-                while !self.eof() && !self.at("}") && self.kind() != Some(K::String) {
-                    self.bump();
-                }
-                self.finish();
-            }
-            self.finish();
-        }
-        if self.eof() {
-            self.fail(C::Syntax, "missing '}'")
-        } else {
-            self.require("}")
-        }
     }
     fn statement_ahead(&self) -> bool {
         self.declaration_ahead()

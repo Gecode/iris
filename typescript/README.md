@@ -181,17 +181,21 @@ policy.
   and indices, such as `["jobs", 0, "steps", 1]`; a negative index counts from
   the end. `data.get(path)` returns the value that `path` selects, and
   `data.get([])` the whole record. An index also selects a row of an int
-  matrix, and a second index a cell. `data.has(name)` tests for a field of
-  the root record.
+  matrix, and a second index a cell. A path that ends at an absent optional
+  value gives `null`, and a step past one throws `RangeError`.
+  `data.has(name)` tests for a field of the root record.
 - `data.project(names)` follows field names through every array on the way
   and keeps one JavaScript array per Iris array, so
   `data.project(["jobs", "steps", "duration"])` gives `[[4, 3], []]` with the
-  empty job in place. The names are checked against the schema, so a wrong
-  name fails even beneath an empty array.
+  empty job in place, and `null` for each absent optional value at the end.
+  The names are checked against the schema, so a wrong name, or one past an
+  optional value, fails even beneath an empty array.
 - `data.toObject()` returns the root record. Values copy into `number`,
   `boolean`, `string`, arrays, and objects whose own properties are the
   fields in declaration order, a field named `__proto__` included. An int
-  matrix copies into an array of rows. With the option `{ bigint: true }`,
+  matrix copies into an array of rows. An absent optional value copies into
+  `null`, and an absent field has no property, as in the canonical JSON
+  document. With the option `{ bigint: true }`,
   `get`, `project` and `toObject` return integers as `bigint`.
 - `data.toJSON()` returns the canonical JSON document of the Specification's
   data chapter, ending in a newline: the schema and the data, with matrices
@@ -359,7 +363,9 @@ matrix.source; // the reader spec as Iris text
 - `data.get(handle)` returns the entry's data with the handle's type, such
   as `number[][]`, or `undefined` for an absent `"maybe"` entry; add
   `{ bigint: true }` for `bigint` integers. A handle whose value type or depth
-  differs from the entry's throws `TypeError`. `spec(format?, body)` returns
+  differs from the entry's throws `TypeError`, and so does a `"required"`
+  handle of an optional field or a handle other than `"dyn"` of an array with
+  absent elements. `spec(format?, body)` returns
   `{ spec, handles, source, read, catalog }`, and its `read` maps the handles
   that `body` returned to their data. Any object with the shape of the
   `Handle` interface (`name`, `valueType`, `depth`, `presence`) works as a

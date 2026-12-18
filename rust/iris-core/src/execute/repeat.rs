@@ -3,7 +3,7 @@
 //! count reserves storage.
 use super::{Evaluated, Execution, PathPart, scalar::Scalar};
 use crate::{Failure, record::Column};
-use gecode_iris_sema::prepare::{Count, InputStart, Reader, ReaderKind as R, Sentinel};
+use gecode_iris_sema::prepare::{Constant, Count, InputStart, Reader, ReaderKind as R};
 use gecode_iris_syntax::TextRange;
 
 impl<'a> Execution<'a> {
@@ -18,6 +18,7 @@ impl<'a> Execution<'a> {
         let Column::Array { element: child, .. } = self.columns[column] else {
             unreachable!("array column")
         };
+        let entry = self.cursor.offset;
         match count {
             Count::Evaluated(expression) => {
                 let count = self.eval_int(expression)?;
@@ -68,6 +69,7 @@ impl<'a> Execution<'a> {
             unreachable!("array column")
         };
         offsets.push(end);
+        self.finish_collection(column, entry);
         Ok(())
     }
     /// Read element `at` into `column`, binding the index when `index`.
@@ -130,7 +132,7 @@ impl<'a> Execution<'a> {
     fn sentinel(
         &mut self,
         at: usize,
-        sentinel: &Sentinel,
+        sentinel: &Constant,
         keyword: TextRange,
         element: &'a Reader,
         column: usize,
@@ -147,7 +149,7 @@ impl<'a> Execution<'a> {
         self.path.push(PathPart::Index(at));
         let limits = self.limits(reader)?;
         let ended = match (&reader.kind, sentinel) {
-            (R::Int { .. }, Sentinel::Int(sentinel)) => {
+            (R::Int { .. }, Constant::Int(sentinel)) => {
                 let value = self.parse_int(reader.span, bytes.clone())?;
                 if value == *sentinel {
                     true
@@ -157,7 +159,7 @@ impl<'a> Execution<'a> {
                     false
                 }
             }
-            (R::Word, Sentinel::String(sentinel)) => {
+            (R::Word, Constant::String(sentinel)) => {
                 let text = super::scalar::text(&self.cursor, bytes.clone());
                 if text == *sentinel {
                     true
