@@ -10,10 +10,10 @@ describes the package; milestone M4a builds it.
 import gecode_iris as iris
 
 spec = iris.Spec.load("jobshop.iris")
-data = spec.read("jobshop1.txt", params={"instance": "la01"})
-data["n_jobs"]  # int
-data.ints("machine", 3)  # list[int]
-data.array("duration")  # numpy.ndarray if numpy is installed and rectangular
+data = spec.read("jobshop1.txt")
+data["n"]  # int
+data["jobs", 0, "steps"]  # list of dicts, one per step
+data.project("jobs", "steps", "duration")  # list[list[int]], one row per job
 print(data.to_json())
 ```
 
@@ -41,58 +41,55 @@ commands; its build checks that they still appear here.
 
 ## API
 
-`LANGUAGE_VERSION: str`, exported by `gecode_iris`, reports `"0.1"` from the
-Rust reader. The package reads this one language. Parsing and builder APIs
-keep their existing signatures. Under
-[ADR 0019](../docs/adr/0019-reading-0-1-after-1-0.md), this preparation adds
-no 1.0 reading or host version selection. The conformance driver checks
-`--version` against this report before opening the reader spec. Other versions
-are usage errors with exit 2 and empty standard output.
+`LANGUAGE_VERSION: str`, exported by `gecode_iris`, reports `"1.0"` from the
+Rust reader. The package reads this one language. The conformance driver
+answers any other `--version` with the `E-CALL-VERSION` error document and
+exit 1, as the Rust driver does. Instance catalogs and dzn output of records
+wait for the Rust reader; until then they raise `NotImplementedError`. The
+spec builder in `gecode_iris.build` and the files that
+[`python-tests.json`](../conformance/gaps/python-tests.json) lists still use
+the 0.1 data API and wait for their tasks there.
 
 - `Spec.parse(text, origin="<string>")` parses a reader spec. A `str` is
-  encoded as UTF-8; `bytes` are used as given, so invalid UTF-8 raises
-  `E-SPEC-UTF8`. `Spec.load(path)` reads a file and uses the path as the
+  encoded as UTF-8; `bytes` are used as given, so invalid UTF-8 is a
+  language error. `Spec.load(path)` reads a file and uses the path as the
   origin.
-- `spec.read(source, params=None, *, origin=None)` reads one instance, and
-  `spec.catalog(...)` lists a file's instances with the same arguments.
+- `spec.read(source, params=None, *, origin=None)` reads one input.
   `source` is either input bytes, whose origin defaults to `"<input>"`, or a
   path as `str` or `os.PathLike`. A `str` is always a path, never input text.
-  `origin` applies only to bytes.
-- `params` maps parameter names to string values, as the Specification
-  defines them (§9.1). Keys and values must be `str`; anything else raises
-  `TypeError`, with no conversion through `str()`. Use `{"instance": "2"}` or
-  `{"instance": "la01"}` to select an instance.
-- `Data.to_json()` returns the canonical JSON document, ending in a newline,
-  and `Data.to_dzn()` returns the dzn text of the Specification's appendix B.
-- `data.entries` is a tuple of `Entry` named tuples, `(name, value_type,
-  depth)`, in the order the names were defined. `value_type` is `"int"`,
-  `"float"` or `"string"`.
-- `data["name"]` returns an entry's value, copied into Python objects: an
-  `int`, `float` or `str` at depth 0, and nested lists at greater depths. The
-  type `Value` describes these. `"name" in data` tests for an entry, and
-  `data.to_dict()` returns every entry as a `dict` in entry order. A handle
-  from `gecode_iris.build` works wherever a name does, as described below.
-- `data.ints(name, *path)` returns the integer row that `path` selects, as
-  `list[int]`. A negative index counts from the end of its row, as in a list.
-  The selection must have depth 1 and value type `int`.
-- `data.array(name, *path)` returns the array that `path` selects. When numpy
-  can be imported and the array is rectangular, the result is a writable
-  `numpy.ndarray` of `int64`, `float64` or `str_` elements, with one dimension
-  per level; otherwise it is the same nested lists as `data[name]`. numpy is
-  not a dependency of the package, and `array` imports it on each call. An
-  empty array has size 0 in every dimension, since an empty row does not
-  record the widths of its missing children.
-- Access errors are built-in exceptions: `KeyError` for an unknown entry,
-  `IndexError` for an index outside its row, and `TypeError` for a path
-  through a scalar, `array` on a scalar, or `ints` on a selection that is not
-  an integer row.
+  `origin` applies only to bytes. `params` maps parameter names to string
+  values; keys and values must be `str`, and anything else raises
+  `TypeError`, with no conversion through `str()`.
+- The result is a `Data`, the record of the spec's fields. `data["n"]`
+  returns a field's value and `data["jobs", 0, "steps"]` the value at a path
+  of field names and indices; a negative index counts from the end of its
+  array. Indices select the rows and cells of a matrix as of its list of
+  rows. `"n" in data` tests for a field, and `data.to_dict()` returns the
+  whole record.
+- `data.project("jobs", "steps", "duration")` follows field names through
+  the record and returns one list for each array on the way, so a job with
+  no steps gives an empty list. The names are checked against the spec's
+  shape, beneath empty arrays too, and `data.project()` is the whole record.
+- Values are copies: an `int`, `bool` or `str` for a scalar, a `list` for an
+  array, a `list` of rows, each a `list` of `int`, for an int matrix and a
+  `dict` in field order for a record. The type `Value`
+  describes them, and `PathStep` a step of a path. A copy shares nothing
+  with the data or the spec, so it stays valid whatever is read next.
+  Copying is iterative, so deep nesting does not exhaust the stack.
+- Access errors are built-in exceptions that name the path reached:
+  `KeyError` for an unknown field, `IndexError` for an index outside its
+  array or matrix, and `TypeError` for a step that does not fit the value, such as an
+  index into a record or a field of an integer.
+- `data.to_json()` returns the canonical JSON document, ending in a newline.
 - A language error raises `gecode_iris.Error`, with the attributes `code`,
-  `message`, `line`, `column`, `path` (the record path as a tuple) and
-  `origin`. The location is the input location when there is one, and
-  otherwise the reader spec location; any part may be `None`.
-  `input_location` and `spec_location` hold each location separately as a
-  `Location(origin, line, column)` or `None`, and `context` says what was
-  being read, or is `None`. `str(error)` is
+  `message`, `line`, `column`, `path` and `origin`. `path` is the record
+  path as a tuple of field names and indices, such as
+  `("jobs", 0, "steps", 1, "machine")`, or `None`. The location is the input
+  location when there is one, and otherwise the reader spec location; any
+  part may be `None`. `input_location` and `spec_location` hold each
+  location separately as a `Location(origin, line, column)` or `None`, and
+  `input_span` and `spec_span` the byte offsets of each as a `range` or
+  `None`. `context` says what was being read, or is `None`. `str(error)` is
   the full diagnostic and `error.to_json()` the canonical error document.
   `call_site` is a `CallSite(filename, line, function)` for a spec built
   with `gecode_iris.build`, naming the code that added the failing statement,
@@ -107,6 +104,11 @@ The Rust `Spec` must stay on one thread, so the Python `Spec` keeps the spec
 source and parses it again for each read, which takes microseconds.
 
 ## Spec builders
+
+The builder still writes Iris 0.1 and is not tested against the 1.0 reader;
+its 1.0 port is task v1-052 in
+[`python-tests.json`](../conformance/gaps/python-tests.json). This section
+describes the saved 0.1 builder.
 
 `gecode_iris.build`, imported as `ib` by convention, writes a reader spec
 from Python code. It follows the [builder design brief](../docs/builders.md)
@@ -283,10 +285,14 @@ uv run --no-sync ty check
 The package ships `py.typed` and the stub `python/gecode_iris/_native.pyi`
 for the compiled module, so type checkers see `Spec` and `Data` with their
 full signatures. `tests/test_package.py` fails when the stub and the module
-declare different names. The stub names numpy's array type for
-`Data.array`; numpy is optional, so `[tool.ty.analysis]` lets ty pass
-without it, and treats that type as unknown. ty skips
-`tests/typecheck/data_misuse.py`, whose errors are intended.
+declare different names. The builder's stub names numpy's array type;
+numpy is optional, so `[tool.ty.analysis]` lets ty pass without it, and
+treats that type as unknown. ty skips `tests/typecheck/data_misuse.py`,
+whose errors are intended, and the files that
+[`python-tests.json`](../conformance/gaps/python-tests.json) lists, which
+`tests/conftest.py` and `tests/test_examples.py` skip too.
+`tests/test_inventory.py` checks that every listed file exists, names its
+task and has a live replacement.
 
 Run the test suite without numpy and with it. `--with` adds numpy for one
 run without installing it into `.venv`; the tests that need numpy are
@@ -300,20 +306,19 @@ uv run --no-sync --with numpy pytest
 pyright and mypy check the stubs through two files in `tests/typecheck/`.
 Both checkers must accept `data_usage.py`, which uses the documented API,
 and report an error on each line of `data_misuse.py` that ends in an
-`# error:` comment. numpy makes the `Data.array` types precise; without it,
-pyright's strict mode reports them as unknown:
+`# error:` comment:
 
 ```sh
-uv run --no-sync --with numpy mypy tests/typecheck/data_usage.py
-uv run --no-sync --with numpy pyright tests/typecheck/data_usage.py
-uv run --no-sync --with numpy mypy tests/typecheck/data_misuse.py
-uv run --no-sync --with numpy pyright tests/typecheck/data_misuse.py
+uv run --no-sync mypy tests/typecheck/data_usage.py
+uv run --no-sync pyright tests/typecheck/data_usage.py
+uv run --no-sync mypy tests/typecheck/data_misuse.py
+uv run --no-sync pyright tests/typecheck/data_misuse.py
 ```
 
 The last two commands exit with status 1. Each reports errors on every
 marked line and on no other line.
 
-The builder's handle types have the same pair of files, `build_usage.py`,
+The saved 0.1 builder's handle types have the same pair of files, `build_usage.py`,
 whose `assert_type` calls pin the type of each value type, depth and
 presence, and `build_misuse.py`. `build_tstrings.py` uses t-strings, so the
 checkers read it as Python 3.14:
@@ -338,7 +343,7 @@ cargo fmt --manifest-path python/Cargo.toml --all -- --check
 cargo clippy --manifest-path python/Cargo.toml --all-targets --locked -- -D warnings
 ```
 
-The crate has no Rust tests; pytest and the conformance suite cover it.
+The crate has no Rust tests; pytest, including its conformance test, covers it.
 
 To test the abi3 wheel on the oldest supported Python, build it and install
 it into a fresh environment in `python/`. uv downloads a managed Python 3.10
@@ -371,8 +376,8 @@ a file in `examples/` does not appear in the guide or a `.sh` recording
 differs from the Rust CLI. After changing an example, run it from the
 repository root and update its `.out` file.
 
-The `build_*.py` examples are the format builders, one per directory in
-`formats/`. `tests/test_format_builders.py` (part of pytest) runs the installed
+The `build_*.py` examples are the 0.1 format builders, one per directory in
+`formats/`; they and `tests/test_format_builders.py` wait for task v1-062. `tests/test_format_builders.py` (part of pytest) runs the installed
 `iris conformance` on each format directory with
 `tests/format_builder_driver.py`, a conformance driver that answers with the
 spec the format's builder builds in place of the case's own. The runner judges
@@ -421,17 +426,20 @@ render it from the development environment, run
 
 `tests/conformance_driver.py` is the conformance driver. It speaks the
 [driver protocol](../conformance/README.md#four-driver-commands) through the
-public API only. Run the suite from the repository root, with `PY` set to the
-interpreter of an environment where the package is installed. `-I` keeps the
-source tree off `sys.path`, so the installed package is what runs:
+public API only. Run the 1.0 cases from the repository root, with `PY` set to
+the interpreter of an environment where the package is installed. `-I` keeps
+the source tree off `sys.path`, so the installed package is what runs:
 
 ```sh
 PY="$PWD/python/.venv/bin/python"
-(cd rust && cargo run --locked -p gecode-iris-conformance -- run --driver "\"$PY\" -I \"$PWD/../python/tests/conformance_driver.py\"" ../conformance/cases/0.1)
-(cd rust && cargo run --locked -p gecode-iris-conformance -- run --driver "\"$PY\" -I \"$PWD/../python/tests/conformance_driver.py\"" ../formats)
+(cd rust && cargo run --locked -p gecode-iris-conformance -- run --version 1.0 --driver "\"$PY\" -I \"$PWD/../python/tests/conformance_driver.py\"" ../conformance/cases/1.0)
 ```
 
-Every case passes with no `--driver-id` and no exemptions.
+The binding adds no reader behavior, so it fails exactly the unfinished
+cases that [`rust.json`](../conformance/gaps/rust.json) lists, and
+`tests/test_conformance.py` (part of pytest) requires that through the
+installed `iris conformance`. This development accounting is not a
+conformance pass.
 
 ## Source distribution
 
@@ -457,8 +465,9 @@ itself. It publishes nothing. For a `python-vVERSION` tag,
 what it built; see [RELEASING.md](../RELEASING.md#python).
 
 - `lint` installs the `test`, `lint` and `docs` groups and runs the
-  formatter, linter and type checks above, the pyright and mypy stub checks,
-  and `cargo fmt` and `clippy` for the crate. For `data_misuse.py` it
+  formatter, linter and type checks above, the pyright and mypy checks of
+  `data_usage.py` and `data_misuse.py`, and `cargo fmt` and `clippy` for the
+  crate. For `data_misuse.py` it
   compares the lines each checker reports with the lines marked `# error:`.
 - `wheel` builds one abi3 wheel per platform with `PyO3/maturin-action` and
   maturin 1.16.0, using
@@ -467,10 +476,11 @@ what it built; see [RELEASING.md](../RELEASING.md#python).
 - `sdist` builds the source distribution, then builds a wheel from it outside
   the checkout and imports it.
 - `test` installs each wheel into a new uv environment, on Python 3.10 and
-  3.15, and runs pytest without and with numpy, and the `iris` script. The
-  musllinux wheels run in an Alpine container. On Linux x86_64, macOS arm64
-  and Windows, Python 3.15 also runs the conformance suite through the
-  installed `iris conformance`, against `conformance/cases/0.1` and `formats`.
+  3.15, and runs pytest without and with numpy, which includes the 1.0
+  conformance accounting, and the `iris` script. The musllinux wheels run in
+  an Alpine container.
 
 The [site workflow](../.github/workflows/site.yml) also runs on changes to
-`python/`, since its build renders the API reference from the package.
+`python/`, since its build renders the API reference from the package. Until
+the site moves to 1.0 it selects the saved 0.1 `python/` directory, as it
+does `rust/`.

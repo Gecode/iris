@@ -47,7 +47,8 @@ class Error(Exception):
     responsible, and ``context`` what was being read. ``line``, ``column``
     and ``origin`` give the input location when there is one, and otherwise
     the reader spec location. Each of these is ``None`` when unknown.
-    ``path`` is the record path of a failed check over records.
+    ``path`` is the path of the value the error is about, and
+    ``input_span`` and ``spec_span`` are the byte ranges the error selects.
 
     Host failures, such as a missing file, raise built-in exceptions
     instead and have no error code.
@@ -64,8 +65,9 @@ class Error(Exception):
     """The line of the location, counting from 1."""
     column: int | None
     """The byte column of the location, counting from 1."""
-    path: tuple[int, ...] | None
-    """The record path of a failed check over records."""
+    path: tuple[str | int, ...] | None
+    """The path of the value the error is about, as field names and indices,
+    such as ``("jobs", 0, "steps", 1, "machine")``."""
     origin: str | None
     """The input or reader spec origin of the location, such as its path."""
     input_location: Location | None
@@ -73,7 +75,12 @@ class Error(Exception):
     spec_location: Location | None
     """The reader spec location responsible for the error."""
     context: str | None
-    """What was being read, such as ``repeat [2 of 2] > a``."""
+    """What was being read, when the reader reports it."""
+    input_span: range | None
+    """The input bytes the error selects, for an error found while reading an
+    input; empty where something is missing."""
+    spec_span: range | None
+    """The reader spec bytes responsible for the error."""
     call_site: CallSite | None
     """Where the statement the error belongs to was called, for a spec built
     with ``gecode_iris.build``; ``None`` for a spec parsed from text."""
@@ -85,13 +92,15 @@ class Error(Exception):
         message: str,
         line: int | None,
         column: int | None,
-        path: tuple[int, ...] | None,
+        path: tuple[str | int, ...] | None,
         origin: str | None,
         document: str,
         call_site: CallSite | None = None,
         input_location: Location | None = None,
         spec_location: Location | None = None,
         context: str | None = None,
+        input_span: range | None = None,
+        spec_span: range | None = None,
     ) -> None:
         super().__init__(text)
         self.code = code
@@ -104,6 +113,8 @@ class Error(Exception):
         self.input_location = input_location
         self.spec_location = spec_location
         self.context = context
+        self.input_span = input_span
+        self.spec_span = spec_span
         self._document = document
 
     def to_json(self) -> str:
@@ -114,4 +125,5 @@ class Error(Exception):
         text = self.args[0]
         fields = (self.code, self.message, self.line, self.column, self.path, self.origin)
         locations = (self.input_location, self.spec_location, self.context)
-        return type(self), (text, *fields, self._document, self.call_site, *locations)
+        spans = (self.input_span, self.spec_span)
+        return type(self), (text, *fields, self._document, self.call_site, *locations, *spans)

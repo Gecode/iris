@@ -105,6 +105,10 @@ impl RecordData {
     }
 }
 impl<'a> RecordRef<'a> {
+    /// The declared shape of this value, which decides its valid accessors.
+    pub fn schema(self) -> &'a Schema {
+        self.schema
+    }
     /// Borrow each field and its value in declaration order.
     pub fn fields(self) -> Result<impl ExactSizeIterator<Item = (&'a Field, Self)>, AccessError> {
         let (Schema::Record(schema), Column::Record { fields, .. }) =

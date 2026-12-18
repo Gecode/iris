@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- The package reads Iris 1.0, and `LANGUAGE_VERSION` is `"1.0"`. `Data` is
+  the record of a read: `data["jobs", 0, "steps"]` selects a value by a path
+  of field names and indices, `data.project(...)` collects a field across
+  arrays, records copy into `dict`s in field order, int matrices into lists
+  of rows, whose rows and cells a path's indices also select, and booleans
+  into `bool`. `Data.entries`, `Data.ints`, `Data.array`, the `Entry` type and
+  float values are gone. `Error.path` holds field names and indices, and the
+  new `Error.input_span` and `Error.spec_span` give byte ranges.
+  `Spec.catalog` and `Data.to_dzn` raise `NotImplementedError` until the
+  Rust reader supports them, and the spec builder still writes Iris 0.1.
+
 - The views that `iris gen --lang python` prints give a required handle to an
   entry that an `if` defines on every path through it, such as `x` after
   `if !defined(x) {let x = 0}`, where the handle used to allow `None`.

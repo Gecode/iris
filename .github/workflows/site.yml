@@ -86,6 +86,12 @@ jobs:
           # npm run check:releases compares the guides with the release tags.
           fetch-depth: 0
       - uses: ./.github/actions/rust-0.1
+      # The Python binding reads Iris 1.0 and no longer builds against the
+      # Iris 0.1 crates; the Python guide and API reference stay on 0.1
+      # until the site moves to 1.0.
+      - name: Select the Python sources for Iris 0.1
+        working-directory: ${{ github.workspace }}
+        run: git restore --source=e32d9f308c9593116505843ef1f3cb432250cd56 --staged --worktree -- python
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'

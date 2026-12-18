@@ -84,8 +84,9 @@ def apply_stub(package: pdoc.doc.Module) -> None:
 
     These classes come from the compiled module, whose own signatures have no
     types. pdoc reads only the stub of the module it documents, and the classes
-    are documented in the package, so apply the stub here. ``Value`` becomes a
-    named alias, so that signatures name it instead of expanding it.
+    are documented in the package, so apply the stub here. ``Value`` and
+    ``PathStep`` become named aliases, so that signatures name them instead of
+    expanding them.
     """
     path = pdoc.doc_pyi.find_stub_file(STUB)
     if path is None:
@@ -94,6 +95,7 @@ def apply_stub(package: pdoc.doc.Module) -> None:
     with mock.patch.dict(sys.modules, stand_ins):
         stub = pdoc.doc_pyi._import_stub_file(STUB, path)
     stub.__dict__["Value"] = named("gecode_iris", "Value")
+    stub.__dict__["PathStep"] = named("gecode_iris", "PathStep")
     # With the stub in sys.modules, pdoc does not import it a second time.
     with mock.patch.dict(sys.modules, {**stand_ins, STUB: stub}):
         stub_documentation = pdoc.doc.Module(stub)
@@ -116,7 +118,7 @@ def class_source(module: ModuleType, name: str) -> str:
 
 @contextmanager
 def defining_sources() -> Generator[None]:
-    """Let pdoc read ``Entry``, ``Error``, ``CallSite`` and ``Location`` from
+    """Let pdoc read ``Error``, ``CallSite`` and ``Location`` from
     their modules.
 
     The package sets their ``__module__`` to ``gecode_iris``, so
@@ -124,7 +126,6 @@ def defining_sources() -> Generator[None]:
     pdoc would miss the docstrings below their attributes.
     """
     sources: dict[object, str] = {
-        gecode_iris.Entry: class_source(gecode_iris._data, "Entry"),
         gecode_iris.Error: class_source(gecode_iris._error, "Error"),
         gecode_iris.CallSite: class_source(gecode_iris._error, "CallSite"),
         gecode_iris.Location: class_source(gecode_iris._error, "Location"),
@@ -389,9 +390,6 @@ def render() -> dict[str, object]:
 def main() -> None:
     if len(sys.argv) != 2:
         raise SystemExit("usage: reference.py OUTPUT.json")
-    # pdoc evaluates Entry's annotations in the package, which does not import
-    # Literal, and then shows them as written, which is what the reference wants.
-    warnings.filterwarnings("ignore", r"Error parsing type annotation .*Literal\[", UserWarning)
     # The builder's expressions are unhashable in the stub, where pdoc expects
     # the method of the implementation; neither is part of the reference.
     warnings.filterwarnings("ignore", r"Error processing type stub for .*\.__hash__:", UserWarning)

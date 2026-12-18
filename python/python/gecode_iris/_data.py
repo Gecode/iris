@@ -2,23 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Literal, NamedTuple, TypeAlias
+from typing import TypeAlias
 
-Value: TypeAlias = int | float | str | list["Value"]
-"""An entry value: ``int``, ``float`` or ``str`` at depth 0, and a list of
-values one level shallower at each greater depth."""
+Value: TypeAlias = int | bool | str | list["Value"] | dict[str, "Value"]
+"""A copied value: an ``int``, ``bool`` or ``str`` for a scalar, a list for an
+array, a list of rows, each a list of ``int``, for an int matrix and a ``dict``
+from field name to value, in field order, for a record."""
 
-
-class Entry(NamedTuple):
-    """The name, value type and depth of one entry in ``Data``."""
-
-    name: str
-    """The entry name."""
-    value_type: Literal["int", "float", "string"]
-    """The type of the entry's scalars."""
-    depth: int
-    """The number of array levels: 0 for a scalar, 1 for a row, and so on."""
-
-
-# The package exports this class, so pickles name it there.
-Entry.__module__ = "gecode_iris"
+PathStep: TypeAlias = str | int
+"""One step of a path: a field name, or an index that counts from the end when
+negative, as for a list."""

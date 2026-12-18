@@ -1,1 +1,1 @@
-iris read formats/dimacs-cnf/dimacs-cnf.iris formats/dimacs-cnf/cases/three-variables/input.txt
+iris read conformance/cases/1.0/spec-examples/README--opening-jobshop/spec.iris conformance/cases/1.0/spec-examples/README--opening-jobshop/input.bin

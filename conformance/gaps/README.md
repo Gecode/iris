@@ -1,8 +1,9 @@
 # Development checks
 
 The live Rust implementation reads Iris 1.0. Package versions are separate
-from the language version. Native C++ and Java still read 0.1. The Python and
-TypeScript bindings need their assigned record API and transport ports.
+from the language version. Native C++ and Java still read 0.1. The Python
+binding reads 1.0 records through the Rust reader. The TypeScript binding
+needs its assigned record API and transport ports.
 
 `rust.json` names every unfinished 1.0 case by its exact repository path.
 Each entry gives a reason and the task that owns the missing behavior.
@@ -21,6 +22,12 @@ The active target lists in the Cargo manifests make this transition explicit.
 Compile-time builder misuse checks remain active. Their positive fixtures
 check types without executing the unavailable builder.
 
+`python-tests.json` does the same for the Python package. Its tests skip the
+listed files, which still use the 0.1 data API, and
+`python/tests/test_conformance.py` requires the Python driver to fail exactly
+the cases in `rust.json`. Cases the Rust driver refuses as transport gaps
+must also be transport gaps for Python.
+
 The historical workflow checks out
 `e32d9f308c9593116505843ef1f3cb432250cd56` into its own Git repository and
 runs its exact saved Rust tests, including corpus discovery, builder and
@@ -33,7 +40,8 @@ Jobs for components that still consume 0.1 keep their current sources and
 tests. After checkout, the [Rust 0.1 action](../../.github/actions/rust-0.1/action.yml)
 selects only the saved `rust/` directory in that job. Remove the action from
 each job when the component switches to 1.0. This includes the site's
-playground and the JetBrains format test.
+playground and the JetBrains format test. The site job also selects the saved
+`python/` directory, since its Python guide and API reference still teach 0.1.
 
 Historical differential runs use the saved Rust driver with other 0.1
 drivers. Live native differential coverage waits for another 1.0 driver.

@@ -1,4 +1,3 @@
-formats/dimacs-cnf/cases/three-variables/input.txt [dimacs-cnf]
-  vars: int 3
-  clauses: int 3
-  clause: int array 3 x 1..3
+conformance/cases/1.0/spec-examples/README--opening-jobshop/input.bin
+  n: int 2
+  jobs: array 2

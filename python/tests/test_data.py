@@ -1,248 +1,207 @@
-"""Data access: entries, item access, ints, array and to_dict."""
+"""Data access: paths, projections, copies and retained values."""
 
 from __future__ import annotations
 
 import pickle
-import sys
 import threading
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import Any
 
 import pytest
 
 import gecode_iris as iris
-from gecode_iris import _native
 
-# Every value type at depths 0 to 3; `r` is ragged.
-SPEC = """
-i0:int  f0:float  s0:word
-i1[2]:int  f1[2]:float  s1[2]:word
-i2[2][3]:int  f2[2][2]:float  s2[2][2]:word
-repeat 2 { i3[2][2]:int  f3[1][2]:float  s3[2][1]:word }
-repeat 2 { k:int  r[k]:int }
-"""
-INPUT = b"""
-7 2.5 hello
-1 2  0.5 1.5  a b
-1 2 3 4 5 6  1 2 3 4  w x y z
-1 2 3 4  0.25 0.75  p q
-5 6 7 8  1.25 1.75  s t
-1 9  2 10 11
-"""
-VALUES: dict[str, Any] = {
-    "i0": 7,
-    "f0": 2.5,
-    "s0": "hello",
-    "i1": [1, 2],
-    "f1": [0.5, 1.5],
-    "s1": ["a", "b"],
-    "i2": [[1, 2, 3], [4, 5, 6]],
-    "f2": [[1.0, 2.0], [3.0, 4.0]],
-    "s2": [["w", "x"], ["y", "z"]],
-    "i3": [[[1, 2], [3, 4]], [[5, 6], [7, 8]]],
-    "f3": [[[0.25, 0.75]], [[1.25, 1.75]]],
-    "s3": [[["p"], ["q"]], [["s"], ["t"]]],
-    "k": [1, 2],
-    "r": [[9], [10, 11]],
+JOBSHOP = """n: 1..
+jobs: [n] line {
+  m: 0..
+  steps: [m] {
+    machine: 0..<m
+    duration: 0..
+  }
+  check distinct(steps.machine) "machine used twice"
 }
-VALUE_TYPES: list[tuple[str, Literal["int", "float", "string"]]] = [
-    ("i", "int"),
-    ("f", "float"),
-    ("s", "string"),
-]
-RECTANGULAR = ["i1", "f1", "s1", "i2", "f2", "s2", "i3", "f3", "s3", "k"]
+"""
+TWO_JOBS = b"2\n2 0 4 1 3\n0\n"
+FIRST_STEPS = [{"machine": 0, "duration": 4}, {"machine": 1, "duration": 3}]
+JOBS = [{"m": 2, "steps": FIRST_STEPS}, {"m": 0, "steps": []}]
+TWO_JOBS_DICT = {"n": 2, "jobs": JOBS}
 
 
 @pytest.fixture(scope="module")
-def data() -> iris.Data:
-    return iris.Spec.parse(SPEC).read(INPUT)
+def spec() -> iris.Spec:
+    return iris.Spec.parse(JOBSHOP, origin="jobshop.iris")
 
 
-@pytest.fixture
-def without_numpy(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Makes `import numpy` fail, whether or not numpy is installed."""
-    monkeypatch.setitem(sys.modules, "numpy", None)
+@pytest.fixture(scope="module")
+def data(spec: iris.Spec) -> iris.Data:
+    return spec.read(TWO_JOBS)
 
 
-def test_entries_name_value_type_and_depth_in_order(data: iris.Data) -> None:
-    expected = [
-        iris.Entry(f"{prefix}{depth}", value_type, depth)
-        for depth in range(4)
-        for prefix, value_type in VALUE_TYPES
-    ]
-    expected += [iris.Entry("k", "int", 1), iris.Entry("r", "int", 2)]
-    assert list(data.entries) == expected
+def test_a_field_name_selects_a_field_of_the_record(data: iris.Data) -> None:
+    assert data["n"] == 2
+    assert data["jobs"] == JOBS
 
 
-def test_entry_is_a_named_tuple() -> None:
-    entry = iris.Entry("row", "int", 1)
-    name, value_type, depth = entry
-    assert (entry.name, entry.value_type, entry.depth) == (name, value_type, depth)
-    assert repr(entry) == "Entry(name='row', value_type='int', depth=1)"
-    assert pickle.loads(pickle.dumps(entry)) == entry
+def test_a_path_selects_a_nested_value(data: iris.Data) -> None:
+    assert data["jobs", 0, "steps", 1, "duration"] == 3
+    assert data["jobs", 0, "steps", 1] == {"machine": 1, "duration": 3}
+    assert data["jobs", 1, "steps"] == []
+    assert data[("n",)] == 2
+    assert data[()] == TWO_JOBS_DICT
 
 
-@pytest.mark.parametrize("name", list(VALUES))
-def test_item_access_returns_scalars_and_nested_lists(data: iris.Data, name: str) -> None:
-    value = data[name]
-    assert value == VALUES[name]
-    assert type(value) is type(VALUES[name])
+def test_negative_indices_count_from_the_end(data: iris.Data) -> None:
+    assert data["jobs", -1] == {"m": 0, "steps": []}
+    assert data["jobs", -2, "steps", -1, "machine"] == 1
 
 
-def test_float_entries_hold_floats_for_integer_input(data: iris.Data) -> None:
-    rows: Any = data["f2"]
-    assert [type(x) for row in rows for x in row] == [float] * 4
+def test_projection_keeps_one_list_per_array_and_the_empty_job(data: iris.Data) -> None:
+    assert data.project("jobs", "steps", "duration") == [[4, 3], []]
+    assert data.project("jobs", "m") == [2, 0]
+    assert data.project("jobs", "steps") == [FIRST_STEPS, []]
+    assert data.project("jobs") == JOBS
+    assert data.project("n") == 2
+    assert data.project() == TWO_JOBS_DICT
 
 
-def test_item_access_raises_key_error_for_unknown_name(data: iris.Data) -> None:
-    with pytest.raises(KeyError, match="missing"):
-        data["missing"]
+def test_projection_checks_its_path_beneath_empty_arrays(spec: iris.Spec) -> None:
+    empty = spec.read(b"1\n0\n")
+    assert empty.project("jobs", "steps", "machine") == [[]]
+    with pytest.raises(KeyError, match="machines"):
+        empty.project("jobs", "steps", "machines")
 
 
-def test_contains_tests_entry_names(data: iris.Data) -> None:
-    assert "i0" in data
-    assert "missing" not in data
+def test_records_copy_into_dicts_in_field_order(data: iris.Data) -> None:
+    copy = data.to_dict()
+    assert copy == TWO_JOBS_DICT
+    assert list(copy) == ["n", "jobs"]
+    step = data["jobs", 0, "steps", 0]
+    assert isinstance(step, dict)
+    assert list(step) == ["machine", "duration"]
+
+
+def test_scalars_copy_into_int_bool_and_str() -> None:
+    data = iris.Spec.parse("x: int\npositive = x > 0\nname: word").read(b"-5 hello")
+    assert data.to_dict() == {"x": -5, "positive": False, "name": "hello"}
+    assert type(data["positive"]) is bool
+
+
+def test_a_copy_is_independent_of_the_data(data: iris.Data) -> None:
+    copy = data["jobs"]
+    assert isinstance(copy, list)
+    copy.clear()
+    assert data.project("jobs", "m") == [2, 0]
+
+
+def test_a_second_read_leaves_retained_values_intact(spec: iris.Spec) -> None:
+    first = spec.read(TWO_JOBS)
+    durations = first.project("jobs", "steps", "duration")
+    step = first["jobs", 0, "steps", 1]
+    second = spec.read(b"3\n1 0 7\n0\n1 0 9\n")
+    assert second.project("jobs", "steps", "duration") == [[7], [], [9]]
+    assert durations == [[4, 3], []]
+    assert step == {"machine": 1, "duration": 3}
+    assert first.to_dict() == TWO_JOBS_DICT
+    assert first.project("jobs", "steps", "duration") == [[4, 3], []]
+
+
+def test_contains_tests_field_names(data: iris.Data) -> None:
+    assert "jobs" in data
+    assert "steps" not in data
     assert 0 not in data
 
 
-def test_to_dict_has_every_entry_in_order(data: iris.Data) -> None:
-    result = data.to_dict()
-    assert result == VALUES
-    assert list(result) == list(VALUES)
-
-
-def test_ints_returns_a_whole_row(data: iris.Data) -> None:
-    assert data.ints("i1") == [1, 2]
-    assert data.ints("k") == [1, 2]
-
-
-def test_ints_follows_a_path(data: iris.Data) -> None:
-    assert data.ints("i2", 1) == [4, 5, 6]
-    assert data.ints("i3", 1, 0) == [5, 6]
-    assert data.ints("r", 1) == [10, 11]
-
-
-def test_ints_counts_negative_indices_from_the_end(data: iris.Data) -> None:
-    assert data.ints("i2", -1) == [4, 5, 6]
-    assert data.ints("i3", -2, -1) == [3, 4]
+@pytest.mark.parametrize(
+    ("key", "error", "message"),
+    [
+        pytest.param("machines", KeyError, "machines", id="unknown field"),
+        pytest.param(("jobs", 0, "x"), KeyError, "x", id="unknown nested field"),
+        pytest.param(("jobs", 2), IndexError, r"jobs\[2\]: path index out of bounds", id="index"),
+        pytest.param(("jobs", -3), IndexError, r"jobs\[-3\]", id="negative index"),
+        pytest.param(("n", 0), TypeError, r"n\[0\]: expected an array", id="index a scalar"),
+        pytest.param(("jobs", "m"), TypeError, "jobs.m: expected a record", id="field of an array"),
+        pytest.param(0, TypeError, "field names or tuples", id="bare index"),
+        pytest.param(["jobs"], TypeError, "not list", id="list path"),
+        pytest.param(("jobs", 0.5), TypeError, "float", id="float step"),
+    ],
+)
+def test_access_errors_are_built_in_exceptions(
+    data: iris.Data, key: Any, error: type[Exception], message: str
+) -> None:
+    with pytest.raises(error, match=message):
+        data[key]
 
 
 @pytest.mark.parametrize(
-    ("name", "path", "error", "message"),
+    "names",
     [
-        ("missing", (), KeyError, "missing"),
-        ("i2", (2,), IndexError, r"entry 'i2' at path \[2\]: path index out of bounds"),
-        ("i2", (-3,), IndexError, r"entry 'i2' at path \[-3\]: path index out of bounds"),
-        ("i0", (0,), TypeError, r"entry 'i0' at path \[0\]: expected an array"),
-        ("i0", (), TypeError, "entry 'i0': expected an array"),
-        (
-            "i2",
-            (),
-            TypeError,
-            "entry 'i2': expected a row of integers, but the selection has depth 2",
-        ),
-        ("f1", (), TypeError, "entry 'f1': expected integer leaves"),
-        ("s2", (0,), TypeError, r"entry 's2' at path \[0\]: expected integer leaves"),
+        pytest.param(("jobs", "durations"), id="unknown field"),
+        pytest.param(("n", "m"), id="field of a scalar"),
     ],
 )
-def test_ints_rejects_bad_names_paths_and_types(
-    data: iris.Data, name: str, path: tuple[int, ...], error: type[Exception], message: str
+def test_projection_raises_key_error_for_a_name_off_the_schema(
+    data: iris.Data, names: tuple[str, ...]
 ) -> None:
-    with pytest.raises(error, match=message):
-        data.ints(name, *path)
+    with pytest.raises(KeyError, match=names[-1]):
+        data.project(*names)
 
 
-@pytest.mark.parametrize("name", RECTANGULAR + ["r"])
-def test_array_without_numpy_returns_nested_lists(
-    data: iris.Data, without_numpy: None, name: str
-) -> None:
-    assert data.array(name) == VALUES[name]
-
-
-def test_array_without_numpy_follows_a_path(data: iris.Data, without_numpy: None) -> None:
-    assert data.array("i3", 1) == [[5, 6], [7, 8]]
-    assert data.array("s3", -1, 0) == ["s"]
-
-
-@pytest.mark.parametrize(
-    ("name", "path", "error", "message"),
-    [
-        ("missing", (), KeyError, "missing"),
-        ("i0", (), TypeError, "entry 'i0': expected an array"),
-        ("i1", (0,), TypeError, r"entry 'i1' at path \[0\]: expected an array"),
-        ("i2", (0, 5), IndexError, r"entry 'i2' at path \[0, 5\]: path index out of bounds"),
-    ],
-)
-def test_array_rejects_bad_names_and_paths(
-    data: iris.Data, name: str, path: tuple[int, ...], error: type[Exception], message: str
-) -> None:
-    with pytest.raises(error, match=message):
-        data.array(name, *path)
-
-
-@pytest.mark.parametrize("name", RECTANGULAR)
-def test_array_with_numpy_returns_a_rectangular_ndarray(data: iris.Data, name: str) -> None:
-    numpy = pytest.importorskip("numpy")
-    array = data.array(name)
-    assert isinstance(array, numpy.ndarray)
-    assert array.tolist() == VALUES[name]
-    expected_kind = {"i": "i", "f": "f", "s": "U", "k": "i"}[name[0]]
-    assert array.dtype.kind == expected_kind
-    assert array.ndim == next(e.depth for e in data.entries if e.name == name)
-
-
-def test_array_with_numpy_owns_writable_memory(data: iris.Data) -> None:
-    numpy = pytest.importorskip("numpy")
-    array = data.array("i2")
-    assert isinstance(array, numpy.ndarray)
-    assert array.dtype == numpy.int64
-    array[0, 0] = 100
-    assert data.ints("i2", 0)[0] == 1
-
-
-def test_array_with_numpy_follows_a_path(data: iris.Data) -> None:
-    numpy = pytest.importorskip("numpy")
-    array = data.array("f3", 1)
-    assert isinstance(array, numpy.ndarray)
-    assert array.shape == (1, 2)
-    assert array.tolist() == [[1.25, 1.75]]
-
-
-def test_array_with_numpy_returns_lists_for_ragged_arrays(data: iris.Data) -> None:
-    pytest.importorskip("numpy")
-    assert data.array("r") == [[9], [10, 11]]
-
-
-def test_array_with_numpy_returns_lists_when_the_first_row_is_empty() -> None:
-    pytest.importorskip("numpy")
-    data = iris.Spec.parse("repeat 2 { k:int  r[k]:float }").read(b"0 1 2.5")
-    assert data.array("r") == [[], [2.5]]
-
-
-def test_array_with_numpy_gives_empty_arrays_a_zero_shape() -> None:
-    numpy = pytest.importorskip("numpy")
-    data = iris.Spec.parse("n:int  w[n][3]:int  s[n]:word").read(b"0")
-    for name, ndim in [("w", 2), ("s", 1)]:
-        array = data.array(name)
-        assert isinstance(array, numpy.ndarray)
-        assert array.shape == (0,) * ndim
-
-
-# The language bounds neither the number of array dimensions (Specification
-# §5.12) nor their cost when none is zero (§10.2), so the reader accepts an
-# array of any depth. This one is ten times deeper than the array that once
-# crashed a thread with a 64 KiB stack.
-DEEP = 10_000
-DEEP_SPEC = f"""
-x{"[1]" * DEEP}:int
-repeat 2 {{ k:int  ragged[k]{"[1]" * DEEP}:int }}
+GRIDS = """n: 1..
+grids: [n] {
+  cells: matrix[2, 3] int
+}
 """
+
+
+@pytest.fixture(scope="module")
+def grids() -> iris.Data:
+    return iris.Spec.parse(GRIDS).read(b"1\n1 2 3\n4 5 6\n")
+
+
+def test_int_matrices_copy_into_lists_of_rows(grids: iris.Data) -> None:
+    rows = [[1, 2, 3], [4, 5, 6]]
+    assert grids["grids", 0, "cells"] == rows
+    assert grids.to_dict() == {"n": 1, "grids": [{"cells": rows}]}
+    assert grids.project("grids", "cells") == [rows]
+
+
+def test_indices_select_rows_and_cells_of_a_matrix(grids: iris.Data) -> None:
+    assert grids["grids", 0, "cells", 1] == [4, 5, 6]
+    assert grids["grids", 0, "cells", -1, 0] == 4
+    assert grids["grids", 0, "cells", 0, -1] == 3
+
+
+@pytest.mark.parametrize(
+    ("steps", "error", "message"),
+    [
+        pytest.param((2,), IndexError, r"cells\[2\]", id="row outside"),
+        pytest.param((0, 3), IndexError, r"cells\[0\]\[3\]", id="cell outside"),
+        pytest.param(("x",), TypeError, "cells.x: expected a record", id="field of a matrix"),
+        pytest.param((0, "x"), TypeError, r"\[0\].x: expected a record", id="field of a row"),
+        pytest.param((0, 0, 0), TypeError, r"\[0\]: expected an array", id="index a cell"),
+    ],
+)
+def test_matrix_access_errors_are_built_in_exceptions(
+    grids: iris.Data, steps: tuple[iris.PathStep, ...], error: type[Exception], message: str
+) -> None:
+    with pytest.raises(error, match=message):
+        grids[("grids", 0, "cells", *steps)]
+
+
+def test_projection_ends_at_a_matrix(grids: iris.Data) -> None:
+    with pytest.raises(KeyError, match="x"):
+        grids.project("grids", "cells", "x")
+
+
+# Copying this depth through native recursion crashes a thread with a 64 KiB
+# stack, so the copies must keep their state off the native stack.
+DEEP = 200
 SMALL_STACK = 64 * 1024
 
 
 @pytest.fixture(scope="module")
 def deep_data() -> iris.Data:
-    return iris.Spec.parse(DEEP_SPEC).read(b"7  1 8  2 9 10")
+    return iris.Spec.parse(f"x: {'[1] ' * DEEP}int").read(b"7")
 
 
 def on_small_stack(convert: Callable[[], object]) -> object:
@@ -281,69 +240,25 @@ def innermost(value: object, depth: int) -> object:
     [
         lambda data: data["x"],
         lambda data: data.to_dict()["x"],
-        lambda data: data.array("x"),
+        lambda data: data.project("x"),
     ],
-    ids=["item", "to_dict", "array"],
+    ids=["item", "to_dict", "project"],
 )
 def test_deep_arrays_convert_on_a_small_stack(
-    deep_data: iris.Data, without_numpy: None, convert: Callable[[iris.Data], object]
+    deep_data: iris.Data, convert: Callable[[iris.Data], object]
 ) -> None:
-    value = on_small_stack(lambda: convert(deep_data))
-    assert innermost(value, DEEP) == 7
+    assert innermost(on_small_stack(lambda: convert(deep_data)), DEEP) == 7
 
 
-def test_deep_ragged_arrays_convert_on_a_small_stack(deep_data: iris.Data) -> None:
-    value = on_small_stack(lambda: deep_data["ragged"])
-    assert isinstance(value, list)
-    assert [innermost(row, DEEP) for row in value[0]] == [8]
-    assert [innermost(row, DEEP) for row in value[1]] == [9, 10]
-
-
-def test_deep_ragged_arrays_with_numpy_convert_on_a_small_stack(deep_data: iris.Data) -> None:
-    pytest.importorskip("numpy")
-    value = on_small_stack(lambda: deep_data.array("ragged"))
-    assert isinstance(value, list)
-    assert [innermost(row, DEEP) for row in value[1]] == [9, 10]
-
-
-def test_deep_rectangular_arrays_with_numpy_raise_on_a_small_stack(deep_data: iris.Data) -> None:
-    pytest.importorskip("numpy")
-    # numpy has fewer dimensions than this array, and says so.
-    assert isinstance(on_small_stack(lambda: deep_data.array("x")), ValueError)
-
-
-def test_catalog_data_supports_the_same_access() -> None:
-    spec = iris.Spec.parse('instances { line "instance {name:word}"  value: int }')
-    catalog = spec.catalog(b"instance first\n1\ninstance second\n2\n")
-    assert [entry.name for entry in catalog.entries] == list(catalog.to_dict())
-
-
-def test_repr_lists_entry_names() -> None:
-    data = iris.Spec.parse("n:int row[n]:int").read(b"2 1 2")
-    assert repr(data) == "<gecode_iris.Data: n, row>"
-
-
-def test_to_dzn_quotes_a_name_that_is_not_an_identifier() -> None:
-    data = _native._data_with_names(["a b", "x", "var"])
-    assert data.to_dzn() == "'a b' = 1;\nx = 1;\n'var' = 1;\n"
-
-
-@pytest.mark.parametrize(
-    ("name", "shown"),
-    [
-        ("", '""'),
-        ("a'b", '"a\'b"'),
-        ("a\nb", '"a\\nb"'),
-        ("a\rb", '"a\\x0db"'),
-        ("a\0b", '"a\\x00b"'),
-    ],
-)
-def test_to_dzn_rejects_a_name_dzn_cannot_quote(name: str, shown: str) -> None:
-    data = _native._data_with_names(["first", name])
-    message = (
-        f"entry name {shown} has no dzn form: a quoted name must be nonempty and contain no "
-        "apostrophe, line feed, carriage return, or NUL"
-    )
-    with pytest.raises(RuntimeError) as raised:
+def test_to_dzn_is_not_implemented_for_records(data: iris.Data) -> None:
+    with pytest.raises(NotImplementedError, match="v1-027"):
         data.to_dzn()
-    assert str(raised.value) == message
+
+
+def test_repr_lists_field_names(data: iris.Data) -> None:
+    assert repr(data) == "<gecode_iris.Data: n, jobs>"
+
+
+def test_data_does_not_pickle(data: iris.Data) -> None:
+    with pytest.raises(TypeError):
+        pickle.dumps(data)

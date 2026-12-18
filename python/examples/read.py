@@ -1,8 +1,21 @@
 import gecode_iris as iris
 
-spec = iris.Spec.parse("n:int row[n]:int", origin="example.iris")
-data = spec.read(b"3 10 20 30", origin="input.txt")
+spec = iris.Spec.parse(
+    """n: 1..
+jobs: [n] line {
+  m: 0..
+  steps: [m] {
+    machine: 0..<m
+    duration: 0..
+  }
+  check distinct(steps.machine) "machine used twice"
+}
+""",
+    origin="jobshop.iris",
+)
+data = spec.read(b"2\n2 0 4 1 3\n0\n", origin="jobs.txt")
 
 print(data["n"])
-print(data.ints("row"))
-print(data["row"])
+print(data["jobs", 0, "steps", 1, "duration"])
+print(data["jobs", -1])
+print(data.project("jobs", "steps", "duration"))

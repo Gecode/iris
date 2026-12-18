@@ -3,11 +3,14 @@
 The site renders each file in ``python/examples`` with its recorded output, so
 these tests keep the guide true. A ``.py`` example runs in this interpreter, and
 a ``.sh`` example is one ``iris`` command line, run with the console script.
-Both run from the repository root, since they read files under ``formats/``.
+Both run from the repository root, since they read files under
+``conformance/``. An example that conformance/gaps/python-tests.json archives
+still uses the Iris 0.1 API and is skipped with its owning task.
 """
 
 from __future__ import annotations
 
+import json
 import shlex
 import shutil
 import subprocess
@@ -20,6 +23,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / "python/examples"
 NEEDS_NUMPY = "# Needs numpy.\n"
+ARCHIVED = json.loads((ROOT / "conformance/gaps/python-tests.json").read_text(encoding="utf-8"))[
+    "families"
+]
 
 
 def examples(suffix: str) -> list[Path]:
@@ -28,6 +34,12 @@ def examples(suffix: str) -> list[Path]:
 
 def expected_output(example: Path) -> str:
     return example.with_suffix(".out").read_text(encoding="utf-8")
+
+
+def skip_if_archived(example: Path) -> None:
+    family = ARCHIVED.get(example.relative_to(ROOT).as_posix())
+    if family is not None:
+        pytest.skip(f"{family['task']}: {family['reason']}")
 
 
 def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
@@ -44,6 +56,7 @@ def test_every_example_has_a_recorded_output() -> None:
 
 @pytest.mark.parametrize("example", examples(".py"), ids=lambda path: path.name)
 def test_python_example(example: Path) -> None:
+    skip_if_archived(example)
     if example.read_text(encoding="utf-8").startswith(NEEDS_NUMPY):
         pytest.importorskip("numpy")
     result = run([sys.executable, "-I", str(example)])
@@ -53,6 +66,7 @@ def test_python_example(example: Path) -> None:
 
 @pytest.mark.parametrize("example", examples(".sh"), ids=lambda path: path.name)
 def test_command_example(example: Path) -> None:
+    skip_if_archived(example)
     program, *args = shlex.split(example.read_text(encoding="utf-8"))
     assert program == "iris"
     script = shutil.which("iris", path=sysconfig.get_path("scripts"))

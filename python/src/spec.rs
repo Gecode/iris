@@ -151,14 +151,15 @@ impl PySpec {
             .map(params_from_mapping)
             .transpose()?
             .unwrap_or_default();
-        py.detach(|| {
-            let spec = Spec::parse(&self.source, &self.origin)?;
-            operation.apply(&spec, &source, &params)
-        })
-        .map(PyData::from)
-        .map_err(|failure| {
-            error::failure_to_err(py, failure, source.path(), self.call_sites.as_ref())
-        })
+        let data = py
+            .detach(|| {
+                let spec = Spec::parse(&self.source, &self.origin)?;
+                operation.apply(&spec, &source, &params)
+            })
+            .map_err(|failure| {
+                error::failure_to_err(py, failure, source.path(), self.call_sites.as_ref())
+            })?;
+        PyData::new(data)
     }
 }
 

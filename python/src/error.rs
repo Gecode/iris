@@ -1,14 +1,15 @@
 //! Maps reader failures to Python exceptions. Only language errors become
 //! `gecode_iris.Error`; host failures use Python's built-in exceptions and
 //! carry no error code.
-use gecode_iris::{Error, Failure, HostError, Location};
+use gecode_iris::{Error, Failure, HostError, Location, PathElement};
 use pyo3::{
+    IntoPyObjectExt,
     exceptions::{PyNotImplementedError, PyOSError, PyRuntimeError, PyValueError},
     prelude::*,
     sync::PyOnceLock,
-    types::{PyDict, PyTuple, PyType},
+    types::{PyDict, PyRange, PyTuple, PyType},
 };
-use std::{io, path::Path};
+use std::{io, ops::Range, path::Path};
 
 /// The line a built spec's error adds after its location and context.
 const CALL_SITE: &str = "\ncall site: ";
@@ -86,11 +87,16 @@ fn language_error(
     fields.set_item("message", error.message())?;
     fields.set_item("line", location.and_then(|l| l.line))?;
     fields.set_item("column", location.and_then(|l| l.column))?;
-    let path = error
-        .record_path()
-        .map(|path| PyTuple::new(py, path))
-        .transpose()?;
-    fields.set_item("path", path)?;
+    fields.set_item(
+        "path",
+        error.path().map(|path| record_path(py, path)).transpose()?,
+    )?;
+    let input_span = error.input_span().map(|span| span.bytes.clone());
+    fields.set_item("input_span", byte_range(py, input_span)?)?;
+    let spec_span = error
+        .spec_span()
+        .map(|span| usize::from(span.start())..usize::from(span.end()));
+    fields.set_item("spec_span", byte_range(py, spec_span)?)?;
     fields.set_item("origin", location.and_then(|l| l.origin.as_deref()))?;
     fields.set_item(
         "input_location",
@@ -110,6 +116,31 @@ fn language_error(
     }
     let instance = error_type.call((text,), Some(&fields))?;
     Ok(PyErr::from_value(instance))
+}
+
+/// The path of the value an error is about, as a tuple of field names and
+/// indices, such as `("jobs", 0, "steps", 1, "machine")`.
+fn record_path<'py>(py: Python<'py>, path: &[PathElement]) -> PyResult<Bound<'py, PyTuple>> {
+    let steps = path.iter().map(|step| match step {
+        PathElement::Field(name) => name.into_bound_py_any(py),
+        PathElement::Index(index) => index.into_bound_py_any(py),
+    });
+    PyTuple::new(py, steps.collect::<PyResult<Vec<_>>>()?)
+}
+
+/// A `range` of byte offsets, or `None`.
+fn byte_range(py: Python<'_>, bytes: Option<Range<usize>>) -> PyResult<Option<Bound<'_, PyRange>>> {
+    let Some(bytes) = bytes else {
+        return Ok(None);
+    };
+    let offset = |offset: usize| {
+        isize::try_from(offset).map_err(|_| PyRuntimeError::new_err("byte offset exceeds isize"))
+    };
+    Ok(Some(PyRange::new(
+        py,
+        offset(bytes.start)?,
+        offset(bytes.end)?,
+    )?))
 }
 
 /// A `gecode_iris.Location` for `location`, or `None`.

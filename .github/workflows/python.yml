@@ -8,10 +8,9 @@ on:
       - '**'
     paths: &paths
       - 'python/**'
-      # The wheels compile gecode-iris and gecode-iris-cli, the conformance
-      # job runs the runner, and the builder round trip is a Rust test of
-      # gecode-iris, so every crate those depend on counts. None of them
-      # builds iris-js, iris-wasm, iris-driver or the fuzz crate.
+      # The wheels compile gecode-iris and gecode-iris-cli, whose runner the
+      # conformance test drives, so every crate those depend on counts.
+      # None of them builds iris-js, iris-wasm, iris-driver or the fuzz crate.
       - 'rust/**'
       - '!rust/iris-js/**'
       - '!rust/iris-wasm/**'
@@ -19,8 +18,7 @@ on:
       - '!rust/fuzz/**'
       - 'rust-toolchain.toml'
       - '.github/actions/rust-toolchain/**'
-      - '.github/actions/rust-0.1/**'
-      # The conformance runs, format builders and round trip read every case.
+      # The conformance test reads every case and the Rust gap accounting.
       - 'conformance/**'
       - 'formats/**'
       - '.github/workflows/python.yml'
@@ -49,7 +47,6 @@ jobs:
         working-directory: python
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/rust-0.1
       - uses: ./.github/actions/rust-toolchain
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       # ty resolves pytest and pdoc from .venv, and pyright and mypy need the package.
@@ -64,28 +61,24 @@ jobs:
         run: uv run --no-sync ruff check
       - name: Type-check Python
         run: uv run --no-sync ty check
-      - name: Type-check the t-string files as Python 3.14
-        run: uv run --no-sync ty check --python-version 3.14 tests/test_build_tstrings.py tests/typecheck/build_tstrings.py
+      # The spec builder's type files wait for its 1.0 port; see
+      # conformance/gaps/python-tests.json.
       - name: Check stubs accept the documented API
         run: |
-          for file in tests/typecheck/data_usage.py tests/typecheck/build_usage.py; do
-            uv run --no-sync --with numpy mypy "$file"
-            uv run --no-sync --with numpy pyright "$file"
-          done
-          uv run --no-sync --with numpy mypy --python-version 3.14 tests/typecheck/build_tstrings.py
-          uv run --no-sync --with numpy pyright --pythonversion 3.14 tests/typecheck/build_tstrings.py
+          uv run --no-sync mypy tests/typecheck/data_usage.py
+          uv run --no-sync pyright tests/typecheck/data_usage.py
       - name: Check stubs reject misuse on each marked line
         run: |
-          for name in data_misuse build_misuse; do
+          for name in data_misuse; do
             file=tests/typecheck/$name.py
             expected=$(grep -n '# error:' "$file" | cut -d: -f1)
             status=0
-            mypy=$(uv run --no-sync --with numpy mypy "$file") || status=$?
+            mypy=$(uv run --no-sync mypy "$file") || status=$?
             test "$status" -eq 1
             actual=$(sed -n "s|^tests/typecheck/$name\\.py:\\([0-9]*\\): error:.*|\\1|p" <<< "$mypy" | sort -nu)
             diff <(echo "$expected") <(echo "$actual") || { echo "$mypy"; exit 1; }
             status=0
-            pyright=$(uv run --no-sync --with numpy pyright "$file") || status=$?
+            pyright=$(uv run --no-sync pyright "$file") || status=$?
             test "$status" -eq 1
             actual=$(sed -n "s|^ *.*/$name\\.py:\\([0-9]*\\):[0-9]* - error:.*|\\1|p" <<< "$pyright" | sort -nu)
             diff <(echo "$expected") <(echo "$actual") || { echo "$pyright"; exit 1; }
@@ -133,7 +126,6 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/rust-0.1
       - name: Build wheel
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
@@ -162,7 +154,6 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/rust-0.1
       - uses: ./.github/actions/rust-toolchain
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: Build sdist
@@ -227,7 +218,6 @@ jobs:
         include:
           - wheel: manylinux-x86_64
             runner: ubuntu-latest
-            conformance: true
           - wheel: manylinux-aarch64
             runner: ubuntu-24.04-arm
           - wheel: musllinux-x86_64
@@ -238,12 +228,10 @@ jobs:
             alpine: true
           - wheel: macos-arm64
             runner: macos-15
-            conformance: true
           - wheel: macos-x86_64
             runner: macos-15-intel
           - wheel: windows-x86_64
             runner: windows-latest
-            conformance: true
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -254,7 +242,6 @@ jobs:
         if: runner.os == 'Windows'
         run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/rust-0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: wheel-${{ matrix.wheel }}
@@ -288,14 +275,7 @@ jobs:
         if: ${{ !matrix.alpine }}
         run: |
           "$CLI" --version
-          "$CLI" check formats/dimacs-cnf/dimacs-cnf.iris
-      - name: Run conformance cases
-        if: ${{ matrix.conformance && matrix.python == '3.15' }}
-        run: |
-          driver="\"$PY\" -I \"$GITHUB_WORKSPACE/python/tests/conformance_driver.py\""
-          "$CLI" conformance "$driver" conformance/cases/0.1 formats --counts-json conformance/results/python.json
-          # The site's conformance page shows these counts.
-          git diff --exit-code -- conformance/results/python.json
+          "$CLI" check conformance/cases/1.0/spec-examples/README--opening-jobshop/spec.iris
       # JavaScript actions do not run in Alpine containers, so start one directly.
       - name: Test wheel in Alpine
         if: ${{ matrix.alpine }}
@@ -308,38 +288,5 @@ jobs:
               uv pip install --python /tmp/env/bin/python numpy
               /tmp/env/bin/python -m pytest -p no:cacheprovider
               /tmp/env/bin/iris --version
-              /tmp/env/bin/iris check ../formats/dimacs-cnf/dimacs-cnf.iris
+              /tmp/env/bin/iris check ../conformance/cases/1.0/spec-examples/README--opening-jobshop/spec.iris
             '
-
-  # Every accepted corpus spec through the generated Python builder, which must
-  # pass ruff and ty unchanged; the round trip prints its counts.
-  builder-round-trip:
-    name: Builder round trip (Python ${{ matrix.python }})
-    needs: wheel
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ['3.10', '3.15']
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/rust-0.1
-      - uses: ./.github/actions/rust-toolchain
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: wheel-manylinux-x86_64
-          path: dist
-      - name: Install wheel with ruff and ty
-        working-directory: python
-        run: |
-          uv venv --python "${{ matrix.python }}" "$RUNNER_TEMP/iris-env"
-          uv pip install --python "$RUNNER_TEMP/iris-env/bin/python" ../dist/*.whl --group lint
-      - name: Round-trip the corpus through the Python builder
-        working-directory: rust
-        run: |
-          IRIS_PYTHON="$RUNNER_TEMP/iris-env/bin/python" \
-            cargo test --locked -p gecode-iris --test python_round_trip -- --ignored --nocapture

@@ -4,92 +4,86 @@ from __future__ import annotations
 
 import json
 import pickle
+from pathlib import Path
 
 import pytest
 
 import gecode_iris as iris
 
-CHECK_SPEC = """n: int
-m: int
-repeat n as jobs {
-  repeat m as steps { x: int }
-}
-check x > 0 "positive"
-"""
-CHECK_INPUT = b"2 3\n1 2 3\n4 5 0\n"
+CASES = Path(__file__).resolve().parents[2] / "conformance/cases/1.0"
+JOBSHOP = (CASES / "spec-examples/README--opening-jobshop/spec.iris").read_text(encoding="utf-8")
+DUPLICATE_MACHINE = b"1\n2 0 4 0 3\n"
+MISSING_DURATION = b"2\n1 0\n0\n"
 
 
 def parse_error() -> iris.Error:
     with pytest.raises(iris.Error) as raised:
-        iris.Spec.parse("n: int\nx: integer y: int\n", origin="types.iris")
+        iris.Spec.parse("n: int\nx: integer\n", origin="types.iris")
     return raised.value
 
 
-def check_failure() -> iris.Error:
-    spec = iris.Spec.parse(CHECK_SPEC, origin="jobs.iris")
+def read_error(source: bytes) -> iris.Error:
+    spec = iris.Spec.parse(JOBSHOP, origin="jobshop.iris")
     with pytest.raises(iris.Error) as raised:
-        spec.read(CHECK_INPUT, origin="jobs.txt")
+        spec.read(source, origin="jobs.txt")
     return raised.value
 
 
 def test_parse_error_attributes() -> None:
     error = parse_error()
-    assert error.code == "E-SPEC-UNKNOWN-TYPE"
-    assert error.message == "unknown type 'integer'"
-    # Reader spec errors locate a line; many, like this one, have no column.
-    assert (error.origin, error.line, error.column) == ("types.iris", 2, None)
-    assert error.path is None
-    assert str(error).startswith("types.iris:2: unknown type 'integer'")
+    assert error.code == "E-SOURCE-NAME"
+    assert error.message == "unknown reader"
+    assert (error.origin, error.line, error.column) == ("types.iris", 2, 4)
+    assert error.spec_span == range(10, 17)
+    assert (error.path, error.input_span) == (None, None)
+    assert str(error).startswith("types.iris:2:4: unknown reader")
 
 
-def test_check_failure_attributes() -> None:
-    error = check_failure()
+def test_a_failed_check_selects_the_second_machine_token() -> None:
+    error = read_error(DUPLICATE_MACHINE)
     assert error.code == "E-CHECK-FAILED"
-    assert error.message == "check failed for record 3 of 'steps' in record 2 of 'jobs': positive"
-    assert (error.origin, error.line, error.column) == ("jobs.txt", 3, 5)
-    assert error.path == (1, 2)
-    assert str(error).startswith(f"jobs.txt:3:5: {error.message}")
+    assert error.message == "machine used twice"
+    assert error.path == ("jobs", 0, "steps", 1, "machine")
+    assert error.input_span == range(8, 9)
+    assert error.input_location == iris.Location("jobs.txt", 2, 7)
+    assert error.spec_location == iris.Location("jobshop.iris", 8, 3)
+    assert error.spec_span == range(91, 96)
+    assert (error.origin, error.line, error.column) == ("jobs.txt", 2, 7)
+    assert str(error).startswith("jobs.txt:2:7: machine used twice\n")
 
 
-def test_a_read_error_has_input_and_spec_locations_and_context() -> None:
-    spec = iris.Spec.parse("repeat 2 as rows {\n a[2]: int\n}\n", origin="rows.iris")
-    with pytest.raises(iris.Error) as raised:
-        spec.read(b"1 2\n3 oops\n", origin="rows.txt")
-    error = raised.value
-    assert error.input_location == iris.Location("rows.txt", 2, 3)
-    assert error.spec_location == iris.Location("rows.iris", 2, None)
-    assert error.context == "repeat [2 of 2] > a"
-    assert (error.origin, error.line, error.column) == ("rows.txt", 2, 3)
+def test_a_missing_duration_selects_the_end_of_its_line() -> None:
+    error = read_error(MISSING_DURATION)
+    assert error.code == "E-INPUT-MISSING"
+    assert error.path == ("jobs", 0, "steps", 0, "duration")
+    assert error.input_span == range(5, 5)
+    assert error.input_location == iris.Location("jobs.txt", 2, 4)
 
 
 def test_a_spec_error_has_only_a_spec_location() -> None:
     error = parse_error()
     assert error.input_location is None
-    assert error.spec_location == iris.Location("types.iris", 2, None)
+    assert error.spec_location == iris.Location("types.iris", 2, 4)
     assert error.context is None
 
 
 def test_locations_name_their_fields() -> None:
-    location = check_failure().spec_location
+    location = read_error(DUPLICATE_MACHINE).spec_location
     assert location is not None
-    assert (location.origin, location.line, location.column) == ("jobs.iris", 6, None)
+    assert (location.origin, location.line, location.column) == ("jobshop.iris", 8, 3)
     assert iris.Location.__module__ == "gecode_iris"
 
 
 def test_to_json_is_the_canonical_error_document() -> None:
-    document = json.loads(check_failure().to_json())
-    assert document == {
-        "code": "E-CHECK-FAILED",
-        "message": "check failed for record 3 of 'steps' in record 2 of 'jobs': positive",
-        "input_location": {"origin": "jobs.txt", "line": 3, "column": 5},
-        "spec_location": {"origin": "jobs.iris", "line": 6, "column": None},
-        "context": None,
-        "record_path": [1, 2],
-    }
+    document = json.loads(read_error(DUPLICATE_MACHINE).to_json())
+    expected = json.loads(
+        (CASES / "read/opening-jobshop-duplicate/error.json").read_text(encoding="utf-8")
+    )
+    assert document == expected | {"message": "machine used twice"}
 
 
 def test_errors_survive_pickling() -> None:
-    error = check_failure()
+    error = read_error(DUPLICATE_MACHINE)
     copy = pickle.loads(pickle.dumps(error))
     assert type(copy) is iris.Error
     assert str(copy) == str(error)
@@ -103,6 +97,8 @@ def test_errors_survive_pickling() -> None:
         "input_location",
         "spec_location",
         "context",
+        "input_span",
+        "spec_span",
     )
     assert [getattr(copy, name) for name in fields] == [getattr(error, name) for name in fields]
     assert copy.to_json() == error.to_json()

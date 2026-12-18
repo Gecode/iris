@@ -19,6 +19,25 @@ import gecode_iris as iris
 
 SUPPORTED_VERSION = iris.LANGUAGE_VERSION
 PARSE_SUCCESS = f'{{"iris":"{SUPPORTED_VERSION}","parsed":true}}\n'
+# A request for another language version is a caller error, answered before
+# any source is opened, as rust/iris-driver answers it.
+VERSION_REFUSAL = (
+    json.dumps(
+        {
+            "iris": SUPPORTED_VERSION,
+            "code": "E-CALL-VERSION",
+            "class": "caller",
+            "message": "unsupported language version",
+            "spec_span": None,
+            "input_span": None,
+            "path": None,
+            "instance": None,
+            "context": [],
+        },
+        separators=(",", ":"),
+    )
+    + "\n"
+)
 INPUT_OPERATIONS = ("read", "catalog", "dzn")
 
 EXIT_SUCCESS = 0
@@ -39,6 +58,8 @@ class Request:
     input: str | None
     params: dict[str, str]
     dzn: bool
+    # The language version the caller asks for.
+    version: str
 
 
 def main(args: list[str], load: Callable[[str], iris.Spec] = iris.Spec.load) -> int:
@@ -49,6 +70,9 @@ def main(args: list[str], load: Callable[[str], iris.Spec] = iris.Spec.load) -> 
     except Misuse as error:
         return report(EXIT_MISUSE, str(error))
     try:
+        if request.version != SUPPORTED_VERSION:
+            write(VERSION_REFUSAL)
+            return EXIT_LANGUAGE_ERROR
         status, document = outcome(request, load)
         write(document)
     except NotImplementedError as error:
@@ -90,9 +114,6 @@ def parse_request(args: list[str]) -> Request:
     allowed = {"--params", "--version"} | ({"--format"} if operation == "catalog" else set())
     options = parse_options(rest[arity:], allowed)
 
-    version = options.get("--version", SUPPORTED_VERSION)
-    if version != SUPPORTED_VERSION:
-        raise Misuse(f"unsupported language version {version}; supported: {SUPPORTED_VERSION}")
     params = parse_params(options.get("--params", "{}"))
     if operation == "parse" and params:
         raise Misuse("parse does not accept caller parameters")
@@ -105,6 +126,7 @@ def parse_request(args: list[str]) -> Request:
         input=paths[1] if arity == 2 else None,
         params=params,
         dzn=operation == "dzn" or output == "dzn",
+        version=options.get("--version", SUPPORTED_VERSION),
     )
 
 

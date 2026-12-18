@@ -1,15 +1,10 @@
 from collections.abc import Mapping, Sequence
 from os import PathLike
-from typing import Any, TypeVar, final, overload
+from typing import Any, final
 
-from numpy.typing import NDArray
-
-from gecode_iris._data import Entry, Value
-from gecode_iris.build import Field
+from gecode_iris._data import PathStep, Value
 
 LANGUAGE_VERSION: str
-
-_T = TypeVar("_T")
 
 @final
 class Spec:
@@ -46,47 +41,45 @@ class Spec:
         *,
         origin: str | None = None,
     ) -> Data:
-        """List the instances in the input, with the same arguments as ``read``."""
+        """List the instances in the input, with the same arguments as ``read``.
+
+        Raises ``NotImplementedError`` until the reader lists instances.
+        """
 
 @final
 class Data:
-    """The data from one read or catalog.
+    """The data from one read: a record of the reader spec's fields.
 
-    ``data[name]`` returns an entry's value and ``name in data`` tests for an
-    entry. Values are copied into Python objects on each access: an ``int``,
-    ``float`` or ``str`` at depth 0, and nested lists at greater depths.
-
-    A handle from ``gecode_iris.build`` can stand for the name, and then
-    ``data[handle]`` has the handle's type: ``None`` when an optional entry is
-    absent. A handle whose entry has another value type or depth, because a
-    later statement redefined its name or the handle belongs to another reader
-    spec, raises ``TypeError``.
+    ``data["n"]`` returns a field's value and ``data["jobs", 0, "steps"]`` the
+    value at a path of field names and indices. Values are copied into Python
+    objects on each access: an ``int``, ``bool`` or ``str`` for a scalar, a list
+    for an array, a list of rows, each a list of ``int``, for an int matrix and
+    a ``dict`` in field order for a record. The copies share nothing with the
+    data, so they stay valid whatever is read next.
     """
 
-    @property
-    def entries(self) -> tuple[Entry, ...]:
-        """The entries in the order their names were defined."""
+    def __getitem__(self, key: str | tuple[PathStep, ...], /) -> Value:
+        """The value at a field name or a path.
 
-    @overload
-    def __getitem__(self, key: str, /) -> Value: ...
-    @overload
-    def __getitem__(self, key: Field[_T], /) -> _T: ...
-    def __getitem__(self, key: str | Field[Any], /) -> Any:
-        """The whole value of an entry; raises ``KeyError`` for an unknown name."""
+        Indices select the rows and cells of a matrix as of its list of rows.
+        Raises ``KeyError`` for an unknown field, ``IndexError`` for an index
+        outside its array or matrix, and ``TypeError`` for a step that does not
+        fit the value, such as an index into a record.
+        """
 
-    def __contains__(self, key: object, /) -> bool: ...
-    def ints(self, key: str | Field[Any], /, *path: int) -> list[int]:
-        """The integer row of an entry at a path."""
+    def __contains__(self, key: object, /) -> bool:
+        """Whether the record has a field with this name."""
 
-    def array(self, key: str | Field[Any], /, *path: int) -> NDArray[Any] | list[Value]:
-        """An array of an entry, or of its row at a path.
+    def project(self, *names: str) -> Value:
+        """The values that a path of field names reaches, with one list for each
+        array on the way.
 
-        The result is a ``numpy.ndarray`` when numpy is importable and the
-        array is rectangular, and nested lists otherwise.
+        ``data.project("jobs", "steps", "duration")`` is the durations of each
+        job's steps, an empty list for a job without steps.
         """
 
     def to_dict(self) -> dict[str, Value]:
-        """All entries as a ``dict`` from name to value, in entry order."""
+        """The record as a ``dict`` from field name to value, in field order."""
 
     def to_json(self) -> str:
         """The canonical JSON document, ending in a newline."""
@@ -94,14 +87,8 @@ class Data:
     def to_dzn(self) -> str:
         """The MiniZinc data text defined in the Specification's appendix B.
 
-        Read data has only Iris names, which appendix B.2 spells. The renderer
-        quotes any other name that MiniZinc can quote (nonempty, without an
-        apostrophe, line feed, carriage return, or NUL) and raises
-        ``RuntimeError`` for the rest.
+        Raises ``NotImplementedError`` until the reader exports records.
         """
 
 def run_cli(argv: Sequence[str]) -> int:
     """Run the ``iris`` command line on ``argv``, program name first; return its exit status."""
-
-def _data_with_names(names: Sequence[str]) -> Data:
-    """Data with the integer scalar entry ``1`` for each name, for tests of names that no read gives. Not part of the API."""

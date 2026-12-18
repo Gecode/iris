@@ -1,11 +1,12 @@
 import gecode_iris as iris
 
-spec = iris.Spec.load("formats/dimacs-cnf/dimacs-cnf.iris")
-data = spec.read("formats/dimacs-cnf/cases/three-variables/input.txt")
+spec = iris.Spec.load("conformance/cases/1.0/spec-examples/README--opening-jobshop/spec.iris")
+first = spec.read("conformance/cases/1.0/spec-examples/README--opening-jobshop/input.bin")
+durations = first.project("jobs", "steps", "duration")
 
-for entry in data.entries:
-    print(entry)
-print("clause" in data, "model" in data)
-print(data["clause"])
-print(data.ints("clause", -1))
-print(data.to_dict())
+# Values are copies, so a later read leaves them and the first data intact.
+second = spec.read(b"1\n1 0 9\n")
+print(second.to_dict())
+print(durations, first["jobs", 0, "steps", -1])
+print("jobs" in first, "machines" in first)
+print(first.to_json(), end="")
