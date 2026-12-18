@@ -10,7 +10,7 @@ Generate code from a reader spec
 .SH OPTIONS
 .TP
 \fB\-\-lang\fR \fI<LANG>\fR
-The language of the handles
+The language of the generated views
 .br
 
 .br
@@ -18,16 +18,6 @@ The language of the handles
 .RS 14
 .IP \(bu 2
 rust
-.IP \(bu 2
-python
-.IP \(bu 2
-cpp
-.IP \(bu 2
-java
-.IP \(bu 2
-kotlin
-.IP \(bu 2
-typescript
 .RE
 .TP
 \fB\-\-stdin\-filepath\fR \fI<PATH>\fR
@@ -37,8 +27,8 @@ Name standard input PATH in diagnostics and output; requires the operand \-
 Print help
 .TP
 <\fISPEC\fR>
-Print a module of typed handles for this reader spec; \- reads standard input
+Generate typed record views for this reader spec. Use \- for standard input
 .SH SUBCOMMANDS
 .TP
 iris\-gen\-builder(1)
-Print a program that builds the reader spec with the spec builder
+Generate a builder program (unavailable in this 1.0 draft)

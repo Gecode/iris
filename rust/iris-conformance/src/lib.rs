@@ -19,7 +19,7 @@ use case::{Case, KnownFailureOutcome};
 use counts::CountedCase;
 pub use counts::Counts;
 use driver::{DriverCommand, DriverOutput};
-pub use report::{CaseResult, CaseStatus, RunReport};
+pub use report::{CaseResult, CaseStatus, DriverFailureKind, RunReport};
 
 #[derive(Debug)]
 pub struct RunOptions {
@@ -125,6 +125,7 @@ fn run_case(command: &DriverCommand, case: &Case, options: &RunOptions) -> CaseR
         .as_ref()
         .and_then(|id| case.known_failures.iter().find(|known| &known.driver == id));
     let result = command.invoke(case, &options.version, options.timeout);
+    let mut driver_failure = None;
     let (status, details) = match (result, known) {
         (Ok(output), Some(known))
             if matches!(known.expected, KnownFailureOutcome::Unrepresentable)
@@ -148,32 +149,44 @@ fn run_case(command: &DriverCommand, case: &Case, options: &RunOptions) -> CaseR
                 }
                 (status, details)
             }
-            Err(error) => (
+            Err(error) => {
+                driver_failure = Some(match output.status.code() {
+                    Some(0 | 1) => DriverFailureKind::Protocol,
+                    Some(2) => DriverFailureKind::Misuse,
+                    Some(3) => DriverFailureKind::Host,
+                    _ => DriverFailureKind::Exit,
+                });
+                (
+                    CaseStatus::Fail,
+                    vec![format!(
+                        "{}: {error}; {}; stdout: {}; stderr: {}",
+                        case.operation.as_str(),
+                        output.status,
+                        report::excerpt(&output.stdout),
+                        report::excerpt(&output.stderr)
+                    )],
+                )
+            }
+        },
+        (Err(error), _) => {
+            driver_failure = Some(DriverFailureKind::Invocation);
+            (
                 CaseStatus::Fail,
                 vec![format!(
-                    "{}: {error}; {}; stdout: {}; stderr: {}",
+                    "{}: {}; stdout: {}; stderr: {}",
                     case.operation.as_str(),
-                    output.status,
-                    report::excerpt(&output.stdout),
-                    report::excerpt(&output.stderr)
+                    error.message,
+                    report::excerpt(&error.stdout),
+                    report::excerpt(&error.stderr)
                 )],
-            ),
-        },
-        (Err(error), _) => (
-            CaseStatus::Fail,
-            vec![format!(
-                "{}: {}; stdout: {}; stderr: {}",
-                case.operation.as_str(),
-                error.message,
-                report::excerpt(&error.stdout),
-                report::excerpt(&error.stderr)
-            )],
-        ),
+            )
+        }
     };
     CaseResult {
         path: case.display_path.clone(),
         status,
         details,
+        driver_failure,
     }
 }
 

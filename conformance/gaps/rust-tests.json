@@ -1,0 +1,327 @@
+{
+  "revision": "e32d9f308c9593116505843ef1f3cb432250cd56",
+  "families": {
+    "rust/gecode-iris/tests/build_corpus.rs": {
+      "task": "v1-044",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "opening_consumer"
+    },
+    "rust/gecode-iris/tests/builder_round_trip_typescript.rs": {
+      "task": "v1-055",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "opening_consumer"
+    },
+    "rust/gecode-iris/tests/python_round_trip.rs": {
+      "task": "v1-052",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "opening_consumer"
+    },
+    "rust/gecode-iris/tests/view_soundness.rs": {
+      "task": "v1-044",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "opening_consumer"
+    },
+    "rust/gecode-iris/tests/build_jobshop.rs": {
+      "task": "v1-044",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "opening_consumer"
+    },
+    "rust/gecode-iris/tests/builder_round_trip_kotlin.rs": {
+      "task": "v1-049",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "opening_consumer"
+    },
+    "rust/gecode-iris/tests/builder_round_trip.rs": {
+      "task": "v1-044",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "opening_consumer"
+    },
+    "rust/gecode-iris/tests/macro_corpus.rs": {
+      "task": "v1-044",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "opening_consumer"
+    },
+    "rust/gecode-iris/tests/view_formats.rs": {
+      "task": "v1-044",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "opening_consumer"
+    },
+    "rust/gecode-iris/tests/builder_round_trip_cpp.rs": {
+      "task": "v1-045",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "opening_consumer"
+    },
+    "rust/gecode-iris/tests/macro_errors.rs": {
+      "task": "v1-044",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "opening_consumer"
+    },
+    "rust/gecode-iris/tests/builder_round_trip_java.rs": {
+      "task": "v1-046",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "opening_consumer"
+    },
+    "rust/gecode-iris/tests/python_views.rs": {
+      "task": "v1-052",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "opening_consumer"
+    },
+    "rust/gecode-iris/tests/macro_handles.rs": {
+      "task": "v1-044",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "opening_consumer"
+    },
+    "rust/gecode-iris/tests/typescript_views.rs": {
+      "task": "v1-055",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "opening_consumer"
+    },
+    "rust/gecode-iris/tests/cpp_views.rs": {
+      "task": "v1-045",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "opening_consumer"
+    },
+    "rust/gecode-iris/tests/format_builders.rs": {
+      "task": "v1-058",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "opening_consumer"
+    },
+    "rust/iris-gen/tests/python_view.rs": {
+      "task": "v1-052",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "record_views"
+    },
+    "rust/iris-gen/tests/kotlin_view.rs": {
+      "task": "v1-049",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "record_views"
+    },
+    "rust/iris-gen/tests/typescript_backend.rs": {
+      "task": "v1-055",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "record_views"
+    },
+    "rust/iris-gen/tests/cpp_view.rs": {
+      "task": "v1-045",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "record_views"
+    },
+    "rust/iris-gen/tests/rust_backend.rs": {
+      "task": "v1-044",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "record_views"
+    },
+    "rust/iris-gen/tests/typescript_view.rs": {
+      "task": "v1-055",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "record_views"
+    },
+    "rust/iris-gen/tests/python_backend.rs": {
+      "task": "v1-052",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "record_views"
+    },
+    "rust/iris-gen/tests/java_view.rs": {
+      "task": "v1-046",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "record_views"
+    },
+    "rust/iris-gen/tests/cpp_backend.rs": {
+      "task": "v1-045",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "record_views"
+    },
+    "rust/iris-gen/tests/kotlin_backend.rs": {
+      "task": "v1-049",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "record_views"
+    },
+    "rust/iris-gen/tests/rust_layout.rs": {
+      "task": "v1-044",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "record_views"
+    },
+    "rust/iris-gen/tests/java_backend.rs": {
+      "task": "v1-046",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "record_views"
+    },
+    "rust/iris-gen/tests/lower.rs": {
+      "task": "v1-044",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "record_views"
+    },
+    "rust/iris-gen/tests/rust_view.rs": {
+      "task": "v1-044",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "record_views"
+    },
+    "rust/iris-build/tests/reading.rs": {
+      "task": "v1-044",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "printing"
+    },
+    "rust/iris-build/tests/call_sites.rs": {
+      "task": "v1-044",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "printing"
+    },
+    "rust/iris-lsp/tests/assist.rs": {
+      "task": "v1-066",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "formatting"
+    },
+    "rust/iris-lsp/tests/diagnostics.rs": {
+      "task": "v1-066",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "formatting"
+    },
+    "rust/iris-lsp/tests/deep_structure.rs": {
+      "task": "v1-066",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "formatting"
+    },
+    "rust/iris-lsp/tests/navigation.rs": {
+      "task": "v1-066",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "formatting"
+    },
+    "rust/iris-lsp/tests/structure.rs": {
+      "task": "v1-066",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "formatting"
+    },
+    "rust/iris-driver/tests/scalar_differential.rs": {
+      "task": "v1-057",
+      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "replacement": "cli"
+    },
+    "rust/iris-build/tests/printing.rs": {
+      "task": "v1-044",
+      "reason": "This family requires the saved 0.1 builder or view API. The historical workflow runs its exact sources.",
+      "replacement": "availability"
+    }
+  },
+  "deferred_checks": {
+    "rust/iris-build/tests/checks.rs#a_conditional_and_a_later_definition_are_not_optional": {
+      "task": "v1-044",
+      "reason": "This check requires the archived builder to execute a 0.1 reader. Its exact source remains tested at the saved revision."
+    },
+    "rust/iris-build/tests/checks.rs#a_bound_after_an_open_range_is_fine_before_other_statements": {
+      "task": "v1-044",
+      "reason": "This check requires the archived builder to execute a 0.1 reader. Its exact source remains tested at the saved revision."
+    },
+    "rust/iris-build/tests/checks.rs#a_handle_that_is_not_a_capture_is_not_guessed": {
+      "task": "v1-044",
+      "reason": "This check requires the archived builder to execute a 0.1 reader. Its exact source remains tested at the saved revision."
+    },
+    "rust/iris-build/tests/checks.rs#a_later_definition_of_another_type_is_a_redefinition": {
+      "task": "v1-044",
+      "reason": "This check requires the archived builder to execute a 0.1 reader. Its exact source remains tested at the saved revision."
+    },
+    "rust/iris-build/tests/checks.rs#a_forward_handle_must_be_bound_as_declared": {
+      "task": "v1-044",
+      "reason": "This check requires the archived builder to execute a 0.1 reader. Its exact source remains tested at the saved revision."
+    },
+    "rust/iris-build/tests/checks.rs#a_num_forward_handle_takes_an_int_or_a_float": {
+      "task": "v1-044",
+      "reason": "This check requires the archived builder to execute a 0.1 reader. Its exact source remains tested at the saved revision."
+    },
+    "rust/iris-build/tests/checks.rs#a_known_shape_binds_a_static_forward_handle": {
+      "task": "v1-044",
+      "reason": "This check requires the archived builder to execute a 0.1 reader. Its exact source remains tested at the saved revision."
+    },
+    "rust/iris-build/tests/checks.rs#a_pattern_binds_a_forward_handle": {
+      "task": "v1-044",
+      "reason": "This check requires the archived builder to execute a 0.1 reader. Its exact source remains tested at the saved revision."
+    },
+    "rust/iris-build/tests/checks.rs#a_named_type_handle_belongs_to_its_declaration": {
+      "task": "v1-044",
+      "reason": "This check requires the archived builder to execute a 0.1 reader. Its exact source remains tested at the saved revision."
+    },
+    "rust/iris-build/tests/checks.rs#a_redefinition_needs_a_binding_that_always_precedes_it": {
+      "task": "v1-044",
+      "reason": "This check requires the archived builder to execute a 0.1 reader. Its exact source remains tested at the saved revision."
+    },
+    "rust/iris-build/tests/checks.rs#a_store_defines_a_forward_handle": {
+      "task": "v1-044",
+      "reason": "This check requires the archived builder to execute a 0.1 reader. Its exact source remains tested at the saved revision."
+    },
+    "rust/iris-build/tests/checks.rs#a_store_does_not_precede_the_body_of_its_repeat": {
+      "task": "v1-044",
+      "reason": "This check requires the archived builder to execute a 0.1 reader. Its exact source remains tested at the saved revision."
+    },
+    "rust/iris-build/tests/checks.rs#a_store_of_underscore_in_a_repeat_leaves_no_entry": {
+      "task": "v1-044",
+      "reason": "This check requires the archived builder to execute a 0.1 reader. Its exact source remains tested at the saved revision."
+    },
+    "rust/iris-build/tests/checks.rs#a_store_of_underscore_reads_as_an_entry_at_the_top_level": {
+      "task": "v1-044",
+      "reason": "This check requires the archived builder to execute a 0.1 reader. Its exact source remains tested at the saved revision."
+    },
+    "rust/iris-build/tests/checks.rs#defining_a_name_twice_needs_the_handle": {
+      "task": "v1-044",
+      "reason": "This check requires the archived builder to execute a 0.1 reader. Its exact source remains tested at the saved revision."
+    },
+    "rust/iris-build/tests/checks.rs#the_language_decides_the_rest": {
+      "task": "v1-044",
+      "reason": "This check requires the archived builder to execute a 0.1 reader. Its exact source remains tested at the saved revision."
+    },
+    "rust/iris-build/tests/checks.rs#the_presence_of_a_capture_follows_its_arm": {
+      "task": "v1-044",
+      "reason": "This check requires the archived builder to execute a 0.1 reader. Its exact source remains tested at the saved revision."
+    },
+    "rust/iris-build/tests/checks.rs#underscore_names_records": {
+      "task": "v1-044",
+      "reason": "This check requires the archived builder to execute a 0.1 reader. Its exact source remains tested at the saved revision."
+    },
+    "rust/iris-lsp/src/assist.rs#sample_hint_tests": {
+      "task": "v1-066",
+      "reason": "Declaration hint merging belongs to the new editor model. The saved source retains its exact test. Live sample hover, field counts and sample hints are checked in tests/sample.rs."
+    },
+    "rust/iris-sema/src/model.rs and its 0.1 checker modules": {
+      "task": "v1-027",
+      "reason": "The saved source retains the old conservative model and checker tests. Live lexical preparation, resolved slots and ordered schemas replace that model. Complete preparation belongs to step 7."
+    }
+  },
+  "active": {
+    "gecode-iris": [
+      "tests/build_types.rs",
+      "tests/opening_consumer.rs"
+    ],
+    "iris-build": [
+      "tests/availability.rs",
+      "tests/checks.rs",
+      "tests/determinism.rs"
+    ],
+    "iris-gen": [
+      "tests/record_views.rs"
+    ],
+    "iris-driver": [
+      "tests/cli.rs",
+      "tests/conformance_command.rs",
+      "tests/development_gaps.rs",
+      "tests/format_conformance.rs",
+      "tests/parse_conformance.rs",
+      "tests/read_conformance.rs",
+      "tests/test_inventory.rs"
+    ],
+    "iris-lsp": [
+      "tests/formatting.rs",
+      "tests/sample.rs"
+    ]
+  },
+  "replacements": {
+    "rust/iris-syntax/tests/parser.rs": "Reader constructs, separators, recovery and lossless raw spans",
+    "rust/iris-syntax/tests/format.rs": "Nested reader formatting and syntax preservation at widths 40, 80 and 100",
+    "rust/iris-syntax/tests/format_range.rs": "Selected nested field formatting preserves surrounding source",
+    "rust/iris-sema/tests/model.rs": "Ordered schema and lexical preparation independent of array contents",
+    "rust/iris-sema/tests/errors.rs": "Source types, names, duplicates and bounded-line context",
+    "rust/iris-core/tests/error_rendering.rs": "Bounded diagnostics and exact token coordinates",
+    "rust/iris-driver/tests/cli.rs": "Requested-version refusal and explicit unavailable transport",
+    "rust/iris-cli/tests/differential_generator.rs": "400 generated supported readers prepare and read",
+    "rust/iris-wasm/tests/api.rs": "Actual language reporting, live preparation and explicit pending output",
+    "rust/iris-js/tests/api.rs": "Live preparation and explicit pending binary record transport",
+    "rust/iris-lsp/tests/sample.rs": "Live preparation diagnostics, record sample previews, field-count hints, host resource stops and explicit pending source navigation"
+  }
+}

@@ -16,7 +16,7 @@ fn iris(args: &[&str]) -> Output {
         .unwrap()
 }
 
-const SPEC: &str = "formats/dimacs-cnf/dimacs-cnf.iris";
+const SPEC: &str = "conformance/cases/1.0/spec-examples/README--opening-jobshop/spec.iris";
 const INPUT: &str = "formats/dimacs-cnf/cases/literal-out-of-range/input.txt";
 const MISSING: &str = "formats/no-such-file.txt";
 const DIRECTORY: &str = "formats";

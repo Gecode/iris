@@ -2,7 +2,7 @@
 use gecode_iris::build::{Number, Numbers, SpecBuilder, float, int, lit, num, word};
 use gecode_iris::{Params, ValueRef};
 
-fn main() {
+fn check_types() {
     let mut b = SpecBuilder::unnamed();
     let i = b.read("i", int());
     let f = b.read("f", float());
@@ -36,3 +36,5 @@ fn main() {
     assert_eq!(nums.len(), 2);
     assert_eq!(dynamic.as_int().unwrap(), 1);
 }
+
+fn main() { let _ = check_types as fn(); }

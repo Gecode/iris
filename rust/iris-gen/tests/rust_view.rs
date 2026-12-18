@@ -6,12 +6,12 @@ use gecode_iris_syntax::{LanguageVersion, parse};
 use std::{fs, path::Path, process::Command};
 
 fn analysis(source: &str) -> Analysis {
-    let parsed = parse(source.as_bytes(), "test.iris", LanguageVersion::V0_1).unwrap();
+    let parsed = parse(source.as_bytes(), "test.iris", LanguageVersion::V1_0).unwrap();
     analyze(&parsed)
 }
 
 fn code(source: &str) -> String {
-    let parsed = parse(source.as_bytes(), "test.iris", LanguageVersion::V0_1).unwrap();
+    let parsed = parse(source.as_bytes(), "test.iris", LanguageVersion::V1_0).unwrap();
     view_code(&parsed, &analyze(&parsed), Language::Rust).expect("the spec is accepted")
 }
 
@@ -89,7 +89,7 @@ fn an_open_shape_gives_a_dynamic_handle() {
 fn an_invalid_spec_reports_the_first_error() {
     let error = view(&analysis("let x=nothing(1)")).unwrap_err();
     assert!(error.message.contains("nothing"), "{error}");
-    let parsed = parse(b"let x=nothing(1)", "test.iris", LanguageVersion::V0_1).unwrap();
+    let parsed = parse(b"let x=nothing(1)", "test.iris", LanguageVersion::V1_0).unwrap();
     assert!(view_code(&parsed, &analyze(&parsed), Language::Rust).is_err());
 }
 

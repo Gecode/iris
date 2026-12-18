@@ -107,6 +107,7 @@ pub(crate) fn parse(
     parser.start(K::Root);
     while !parser.eof() {
         parser.statement(true, false);
+        parser.separator();
     }
     parser.trivia();
     parser.finish();
@@ -267,7 +268,14 @@ impl Parser<'_> {
             location: SourceLocation {
                 origin: self.origin.clone(),
                 line,
-                column: None,
+                column: Some(
+                    self.source[..range.start]
+                        .rsplit('\n')
+                        .next()
+                        .unwrap_or("")
+                        .len()
+                        + 1,
+                ),
             },
             phase: DiagnosticPhase::Parsing,
         });
@@ -345,7 +353,7 @@ impl Parser<'_> {
             }
             pos = self.stream.significant(pos);
         }
-        self.token_at(pos, ":")
+        self.token_at(pos, ":") || self.token_at(pos, "=")
     }
     fn token_at(&self, pos: usize, text: &str) -> bool {
         self.stream.tokens.get(pos).is_some_and(|token| {
@@ -367,20 +375,18 @@ impl Parser<'_> {
         } else {
             match self.text() {
                 "format" if top => K::Format,
-                "comment" | "stop" | "tokens" | "separators" | "ignore" => K::Setting,
+                "comment" | "stop" | "separators" | "ignore" => K::Setting,
                 "expect" => K::Expect,
                 "param" => K::Param,
-                "list" => K::List,
+
                 "type" => K::TypeDefinition,
                 "line" => K::Line,
-                "find" => K::Find,
+
                 "skip" => K::Skip,
-                "index" => K::Index,
-                "repeat" => K::Repeat,
-                "each" => K::Each,
+
                 "instances" => K::Instances,
                 "sections" => K::Sections,
-                "if" => K::If,
+
                 "let" => K::Let,
                 "check" => K::Check,
                 _ => K::Error,
@@ -467,10 +473,7 @@ impl Parser<'_> {
             }
             K::Check => {
                 self.expression()?;
-                if self.kind() == Some(K::String) {
-                    self.bump();
-                }
-                Ok(())
+                self.require_kind(K::String)
             }
             K::TypeDefinition => {
                 let target = self.raw_position();
@@ -531,19 +534,25 @@ impl Parser<'_> {
     }
     fn declaration(&mut self) -> PResult {
         self.name(true)?;
-        while self.at("[") {
-            self.start(K::Dimension);
-            self.bump();
-            let result = self.expression().and_then(|_| self.require("]"));
-            self.finish();
-            result?;
+        if self.eat("=") {
+            self.expression().map(|_| ())
+        } else {
+            self.require(":")?;
+            self.read_type()
         }
-        self.require(":")?;
-        let target = self.raw_position();
-        self.read_type()?;
-        self.checkpoint(Check::ReadForm, target);
-        self.expression_option("layout", K::Layout)?;
-        self.expression_option("offset", K::Offset)
+    }
+    fn separator(&mut self) {
+        if self.eat(",") || self.eof() || self.at("}") {
+            return;
+        }
+        let from = self.stream.pos;
+        let to = self.position();
+        if !self.stream.tokens[from..to]
+            .iter()
+            .any(|token| self.stream.text[token.range.clone()].contains('\n'))
+        {
+            self.diagnostic(C::Syntax, "expected a newline or comma between statements");
+        }
     }
     fn expression_option(&mut self, keyword: &str, kind: K) -> PResult {
         if self.option(keyword) {
@@ -632,6 +641,7 @@ impl Parser<'_> {
             let mut first = repeat;
             while !self.eof() && !self.at("}") {
                 self.statement(false, first);
+                self.separator();
                 first = false;
             }
             let result = if self.eof() {

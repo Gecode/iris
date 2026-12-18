@@ -41,14 +41,14 @@ pub fn protected(node: &SyntaxNode) -> Vec<String> {
 #[allow(dead_code)]
 pub fn checked(source: &str, width: usize) -> String {
     let options = FormatOptions { line_width: width };
-    let before = parse(source.as_bytes(), "before", LanguageVersion::V0_1).unwrap();
+    let before = parse(source.as_bytes(), "before", LanguageVersion::V1_0).unwrap();
     assert!(
         before.diagnostics().is_empty(),
         "{source:?}: {:?}",
         before.diagnostics()
     );
-    let output = format(source.as_bytes(), "before", LanguageVersion::V0_1, options).unwrap();
-    let after = parse(output.as_bytes(), "after", LanguageVersion::V0_1).unwrap();
+    let output = format(source.as_bytes(), "before", LanguageVersion::V1_0, options).unwrap();
+    let after = parse(output.as_bytes(), "after", LanguageVersion::V1_0).unwrap();
     assert!(
         after.diagnostics().is_empty(),
         "{source:?} -> {output:?}: {:?}",
@@ -61,7 +61,7 @@ pub fn checked(source: &str, width: usize) -> String {
     );
     assert_eq!(protected(&before.syntax()), protected(&after.syntax()));
     assert_eq!(
-        format(output.as_bytes(), "after", LanguageVersion::V0_1, options).unwrap(),
+        format(output.as_bytes(), "after", LanguageVersion::V1_0, options).unwrap(),
         output,
         "idempotence at {width}: {source:?}"
     );

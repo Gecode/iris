@@ -53,7 +53,7 @@ fn formats_files_and_nested_directory_operands() {
         "nested/deeper/.iris",
         "explicit.txt",
     ] {
-        fs::write(path.join(name), "repeat 2 {x:int}").unwrap();
+        fs::write(path.join(name), "rows:[2]{x:int}").unwrap();
     }
     for name in ["nested/other.txt", "nested/c.iris.bak", "nested/upper.Iris"] {
         fs::write(path.join(name), "keep me").unwrap();
@@ -71,7 +71,7 @@ fn formats_files_and_nested_directory_operands() {
     ] {
         assert_eq!(
             fs::read_to_string(path.join(name)).unwrap(),
-            "repeat 2 {\n  x: int\n}\n"
+            "rows: [2] {\n  x: int\n}\n"
         );
     }
     assert_eq!(fs::read(path.join("nested/other.txt")).unwrap(), b"keep me");

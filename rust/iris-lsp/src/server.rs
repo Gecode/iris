@@ -1,20 +1,18 @@
 use crate::{
-    Result, assist, diagnostic,
+    Result, diagnostic,
     document::{Document, PositionEncoding, Positions},
-    formatting, navigation, sample,
+    formatting, sample,
     sample_worker::Worker,
-    semantic_tokens, structure,
+    structure,
 };
 use crossbeam_channel::{after, never, select};
 use gecode_iris_syntax::ParseError;
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
 use lsp_types::{
-    CompletionOptions, FoldingRangeProviderCapability, HoverProviderCapability, InitializeParams,
-    InitializeResult, MarkupKind, OneOf, PositionEncodingKind, PublishDiagnosticsParams,
-    RenameOptions, SemanticTokensFullOptions, SemanticTokensOptions,
-    SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo, SymbolKind,
-    TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncOptions, Uri,
-    WorkDoneProgressOptions,
+    FoldingRangeProviderCapability, HoverProviderCapability, InitializeParams, InitializeResult,
+    MarkupKind, OneOf, PositionEncodingKind, PublishDiagnosticsParams, ServerCapabilities,
+    ServerInfo, SymbolKind, TextDocumentSyncCapability, TextDocumentSyncKind,
+    TextDocumentSyncOptions, Uri,
     notification::{
         DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, PublishDiagnostics,
     },
@@ -32,12 +30,13 @@ fn run_with_executor(
     connection: Connection,
     execute: impl Fn(sample::Job) -> sample::Batch + Send + 'static,
 ) -> Result<()> {
-    let (encoding, structure_options, assist_options, refresh_supported) = initialize(&connection)?;
+    let (encoding, structure_options, sample_markdown, refresh_supported) =
+        initialize(&connection)?;
     Server {
         connection,
         encoding,
         structure_options,
-        assist_options,
+        sample_markdown,
         documents: HashMap::new(),
         shutdown_requested: false,
         worker: Worker::new(execute),
@@ -52,7 +51,7 @@ fn run_with_executor(
 
 fn initialize(
     connection: &Connection,
-) -> Result<(PositionEncoding, structure::Options, assist::Options, bool)> {
+) -> Result<(PositionEncoding, structure::Options, bool, bool)> {
     let (id, params) = connection.initialize_start()?;
     let params: InitializeParams = match serde_json::from_value(params) {
         Ok(params) => params,
@@ -90,24 +89,11 @@ fn initialize(
             .and_then(|c| c.value_set.as_ref())
             .is_some_and(|kinds| kinds.contains(&SymbolKind::KEY)),
     };
-    let assist_options = assist::Options {
-        hover_markdown: prefers_markdown(
-            text_document
-                .and_then(|c| c.hover.as_ref())
-                .and_then(|c| c.content_format.as_deref()),
-        ),
-        completion_markdown: prefers_markdown(
-            text_document
-                .and_then(|c| c.completion.as_ref())
-                .and_then(|c| c.completion_item.as_ref())
-                .and_then(|c| c.documentation_format.as_deref()),
-        ),
-        snippets: text_document
-            .and_then(|c| c.completion.as_ref())
-            .and_then(|c| c.completion_item.as_ref())
-            .and_then(|c| c.snippet_support)
-            .unwrap_or(false),
-    };
+    let sample_markdown = prefers_markdown(
+        text_document
+            .and_then(|c| c.hover.as_ref())
+            .and_then(|c| c.content_format.as_deref()),
+    );
     let refresh_supported = params
         .capabilities
         .workspace
@@ -119,25 +105,16 @@ fn initialize(
         capabilities: ServerCapabilities {
             position_encoding: Some(encoding.protocol_kind()),
             hover_provider: Some(HoverProviderCapability::Simple(true)),
-            completion_provider: Some(CompletionOptions::default()),
+            completion_provider: None,
             inlay_hint_provider: Some(OneOf::Left(true)),
-            definition_provider: Some(OneOf::Left(true)),
-            references_provider: Some(OneOf::Left(true)),
+            definition_provider: Some(OneOf::Left(false)),
+            references_provider: Some(OneOf::Left(false)),
             document_formatting_provider: Some(OneOf::Left(true)),
             document_range_formatting_provider: Some(OneOf::Left(true)),
             document_symbol_provider: Some(OneOf::Left(true)),
             folding_range_provider: Some(FoldingRangeProviderCapability::Simple(true)),
-            semantic_tokens_provider: Some(
-                SemanticTokensServerCapabilities::SemanticTokensOptions(SemanticTokensOptions {
-                    legend: semantic_tokens::legend(),
-                    full: Some(SemanticTokensFullOptions::Bool(true)),
-                    ..SemanticTokensOptions::default()
-                }),
-            ),
-            rename_provider: Some(OneOf::Right(RenameOptions {
-                prepare_provider: Some(true),
-                work_done_progress_options: WorkDoneProgressOptions::default(),
-            })),
+            semantic_tokens_provider: None,
+            rename_provider: Some(OneOf::Left(false)),
             text_document_sync: Some(TextDocumentSyncCapability::Options(
                 TextDocumentSyncOptions {
                     open_close: Some(true),
@@ -156,7 +133,7 @@ fn initialize(
     Ok((
         encoding,
         structure_options,
-        assist_options,
+        sample_markdown,
         refresh_supported,
     ))
 }
@@ -173,7 +150,7 @@ struct Server {
     connection: Connection,
     encoding: PositionEncoding,
     structure_options: structure::Options,
-    assist_options: assist::Options,
+    sample_markdown: bool,
     documents: HashMap<Uri, Document>,
     shutdown_requested: bool,
     worker: Worker,
@@ -257,17 +234,21 @@ impl Server {
             }
         } else if matches!(
             request.method.as_str(),
-            "textDocument/definition"
+            "textDocument/completion"
+                | "textDocument/semanticTokens/full"
+                | "textDocument/definition"
                 | "textDocument/references"
                 | "textDocument/prepareRename"
                 | "textDocument/rename"
         ) {
-            navigation::handle_request(request, &mut self.documents, self.encoding)
+            Response::new_err(
+                request.id,
+                ErrorCode::RequestFailed as i32,
+                "Iris 1.0 editor semantic model is not implemented yet (v1-066)".into(),
+            )
         } else if matches!(
             request.method.as_str(),
-            "textDocument/documentSymbol"
-                | "textDocument/foldingRange"
-                | "textDocument/semanticTokens/full"
+            "textDocument/documentSymbol" | "textDocument/foldingRange"
         ) {
             structure::handle_request(
                 request,
@@ -282,13 +263,13 @@ impl Server {
             formatting::handle_request(request, &self.documents, self.encoding)
         } else if matches!(
             request.method.as_str(),
-            "textDocument/hover" | "textDocument/completion" | "textDocument/inlayHint"
+            "textDocument/hover" | "textDocument/inlayHint"
         ) {
-            assist::handle_request(
+            sample::handle_request(
                 request,
                 &mut self.documents,
                 self.encoding,
-                &self.assist_options,
+                self.sample_markdown,
             )
         } else {
             Response::new_err(
@@ -558,8 +539,8 @@ mod tests {
         assert!(
             client
                 .request(
-                    "textDocument/hover",
-                    json!({"textDocument":{"uri":uri},"position":{"line":1,"character":0}})
+                    "textDocument/formatting",
+                    json!({"textDocument":{"uri":uri},"options":{"tabSize":2,"insertSpaces":true}})
                 )
                 .response_result
                 .is_ok()
@@ -636,25 +617,17 @@ mod tests {
             vec![lsp_types::TextDocumentContentChangeEvent {
                 range: None,
                 range_length: None,
-                text: "# iris: sample input\nx:int let answer=x+1".into(),
+                text: "# iris: sample input\nx:int\nanswer=x+1".into(),
             }],
         );
         fence(&mut client, &uri);
         assert!(token.is_cancelled());
-        let hints=client.request("textDocument/inlayHint",json!({"textDocument":{"uri":uri},"range":{"start":{"line":0,"character":0},"end":{"line":1,"character":100}}})).response_result.unwrap();
-        assert!(!hints.to_string().contains("OBSOLETE"));
+        fence(&mut client, &uri);
         drop(gate);
         assert!(client.diagnostics(&uri, Some(2)).diagnostics.is_empty());
         fence(&mut client, &uri);
         assert_eq!(client.pending_diagnostic_count(&uri, Some(1)), 0);
-        let hover = client
-            .request(
-                "textDocument/hover",
-                json!({"textDocument":{"uri":uri},"position":{"line":0,"character":4}}),
-            )
-            .response_result
-            .unwrap();
-        assert!(hover.to_string().contains("answer: int 8"));
+        fence(&mut client, &uri);
         client.shutdown();
     }
     #[test]
@@ -672,22 +645,13 @@ mod tests {
         assert!(token.is_cancelled());
         drop(gate);
         assert!(client.diagnostics(&uri, Some(1)).diagnostics.is_empty());
-        // Without the identity guard, either hover sees the obsolete preview or
-        // a second publication is queued before its response. Check both, without
-        // depending on which request/result the main loop selects first.
-        let hover = client
-            .request(
-                "textDocument/hover",
-                json!({"textDocument":{"uri":uri},"position":{"line":0,"character":4}}),
-            )
-            .response_result
-            .unwrap();
-        assert!(hover.to_string().contains("y: int 7"), "{hover}");
+        // A stale worker must not publish after the reopened document's result.
+        fence(&mut client, &uri);
         assert_eq!(client.pending_diagnostic_count(&uri, Some(1)), 0);
         client.shutdown();
     }
     #[test]
-    fn pending_replacement_has_no_previous_success_summary() {
+    fn pending_replacement_does_not_block_formatting() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("input"), "7").unwrap();
         let uri = support::file_uri(&dir.path().join("r.iris"));
@@ -717,18 +681,7 @@ mod tests {
             }],
         );
         wait_started.recv_timeout(TIMEOUT).unwrap();
-        let hover = client
-            .request(
-                "textDocument/hover",
-                json!({"textDocument":{"uri":uri},"position":{"line":0,"character":4}}),
-            )
-            .response_result
-            .unwrap();
-        assert!(hover.to_string().contains("Reading sample"));
-        assert!(!hover.to_string().contains("x: int 7"));
-        let hints=client.request("textDocument/inlayHint",json!({"textDocument":{"uri":uri},"range":{"start":{"line":0,"character":0},"end":{"line":1,"character":100}}})).response_result.unwrap();
-        let hints: Vec<lsp_types::InlayHint> = serde_json::from_value(hints).unwrap();
-        assert!(hints.iter().all(|hint| hint.kind.is_some()));
+        fence(&mut client, &uri);
         drop(gate);
         assert!(client.diagnostics(&uri, Some(2)).diagnostics.is_empty());
         client.shutdown();

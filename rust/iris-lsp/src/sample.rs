@@ -1,18 +1,80 @@
 //! Directive parsing and one immutable buffer's sample reads. No syntax nodes cross threads.
 use crate::{
-    document::{Document, Positions},
+    document::{Document, PositionEncoding, Positions},
     formatting,
+    structure::{analyzed_document, respond, response_error},
 };
 use gecode_iris_core::{CancellationToken, Failure, HostError, Params, ReadOptions, Spec, summary};
 use gecode_iris_syntax::{SyntaxKind, SyntaxNode, TextRange, TextSize};
+use lsp_server::{ErrorCode, Request, Response, ResponseError};
 use lsp_types::{
     Diagnostic, DiagnosticSeverity, Hover, HoverContents, InlayHint, InlayHintLabel,
-    InlayHintTooltip, MarkupContent, MarkupKind, NumberOrString, Uri,
+    InlayHintTooltip, MarkupContent, MarkupKind, NumberOrString, Position, Uri,
+    request::{HoverRequest, InlayHintRequest, Request as LspRequest},
 };
 use std::{
+    collections::HashMap,
     io::Read,
     path::{Path, PathBuf},
 };
+
+#[allow(clippy::mutable_key_type)] // Uri's cache does not change its identity.
+pub(crate) fn handle_request(
+    request: Request,
+    documents: &mut HashMap<Uri, Document>,
+    encoding: PositionEncoding,
+    markdown: bool,
+) -> Response {
+    match request.method.as_str() {
+        HoverRequest::METHOD => respond::<HoverRequest>(request, |params| {
+            let params = params.text_document_position_params;
+            let document = analyzed_document(documents, &params.text_document.uri)?;
+            let offset = offset(document, params.position, encoding)?;
+            let positions = Positions::new(&document.source, &document.lines, encoding);
+            document
+                .samples
+                .hover(offset, &positions, markdown)
+                .map(Some)
+                .ok_or_else(|| {
+                    response_error(
+                        ErrorCode::RequestFailed,
+                        "Iris 1.0 source hover is not implemented yet (v1-066)",
+                    )
+                })
+        }),
+        InlayHintRequest::METHOD => respond::<InlayHintRequest>(request, |params| {
+            let document = analyzed_document(documents, &params.text_document.uri)?;
+            if params.range.start > params.range.end {
+                return Err(response_error(
+                    ErrorCode::InvalidParams,
+                    "reversed hint range",
+                ));
+            }
+            let start = offset(document, params.range.start, encoding)?;
+            let end = offset(document, params.range.end, encoding)?;
+            let positions = Positions::new(&document.source, &document.lines, encoding);
+            Ok(Some(document.samples.hints(
+                TextRange::new(start, end),
+                &positions,
+                markdown,
+            )))
+        }),
+        _ => unreachable!("the server dispatches only sample requests here"),
+    }
+}
+
+fn offset(
+    document: &Document,
+    position: Position,
+    encoding: PositionEncoding,
+) -> Result<TextSize, ResponseError> {
+    let offset = document
+        .lines
+        .byte_offset(&document.source, position, encoding)
+        .map_err(|error| response_error(ErrorCode::InvalidParams, error))?;
+    TextSize::try_from(offset)
+        .map_err(|error| response_error(ErrorCode::InvalidParams, error.to_string()))
+}
 
 #[derive(Clone)]
 pub(crate) struct Directive {
@@ -411,6 +473,7 @@ fn read_job(job: &Job) -> Option<Vec<ReadOutput>> {
             &path.to_string_lossy(),
             &directive.params,
             &ReadOptions {
+                max_work: Some(10_000_000),
                 cancellation: Some(token.clone()),
             },
         ) {
@@ -420,12 +483,14 @@ fn read_job(job: &Job) -> Option<Vec<ReadOutput>> {
                 }
                 let preview =
                     summary::preview(&directive.label, spec.format_name().as_deref(), &data);
-                let hint = summary::short_text(&format!(
-                    "{}: {} entries",
-                    directive.label,
-                    data.entries().len()
-                ))
-                .replace(['\r', '\n', '\t'], " ");
+                let gecode_iris_core::record::Schema::Record(fields) =
+                    data.record().expect("reader data").schema()
+                else {
+                    unreachable!("reader root has a record schema")
+                };
+                let hint =
+                    summary::short_text(&format!("{}: {} fields", directive.label, fields.len()))
+                        .replace(['\r', '\n', '\t'], " ");
                 ReadOutput::Success { preview, hint }
             }
             Err(Failure::Host(HostError::Cancelled)) => return None,
@@ -510,7 +575,7 @@ mod tests {
             let parsed = gecode_iris_syntax::parse(
                 source.as_bytes(),
                 "spec",
-                gecode_iris_syntax::LanguageVersion::V0_1,
+                gecode_iris_syntax::LanguageVersion::V1_0,
             )
             .unwrap();
             let positions =

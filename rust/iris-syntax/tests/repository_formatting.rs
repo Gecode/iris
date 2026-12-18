@@ -15,8 +15,6 @@ fn repository_formatting() {
             "-z",
             "--",
             "*.iris",
-            // Draft 1.0 has its own grammar; these checks exercise the 0.1 tools.
-            ":(exclude)conformance/cases/1.0/**",
         ])
         .output()
         .unwrap();
@@ -42,7 +40,7 @@ fn repository_formatting() {
             invalid_utf8 += 1;
             continue;
         };
-        let parsed = parse(&source, &path.to_string_lossy(), LanguageVersion::V0_1).unwrap();
+        let parsed = parse(&source, &path.to_string_lossy(), LanguageVersion::V1_0).unwrap();
         if !parsed.diagnostics().is_empty() {
             syntax_errors += 1;
             continue;

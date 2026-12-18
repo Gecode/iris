@@ -1,170 +1,67 @@
-use crate::{
-    Data, Error,
-    value::{LeafStorage, ValueRef},
-};
-use serde::Serialize;
-use std::{io::Write, ops::Range};
-
+use crate::{Data, Error};
+use std::io::Write;
 impl Data {
     pub fn to_json(&self) -> Result<Vec<u8>, serde_json::Error> {
         let mut out = Vec::new();
         self.write_json(&mut out)?;
         Ok(out)
     }
-
-    /// Write canonical JSON, including its final newline, without buffering it.
+    /// Write the canonical schema and data document, followed by a newline.
     pub fn write_json(&self, out: &mut impl Write) -> Result<(), serde_json::Error> {
-        write!(
-            out,
-            "{{\"iris\":\"{}\",\"entries\":[",
-            crate::LanguageVersion::SUPPORTED.as_str()
-        )
-        .map_err(serde_json::Error::io)?;
-        for (index, entry) in self.entries.iter().enumerate() {
-            if index > 0 {
-                out.write_all(b",").map_err(serde_json::Error::io)?;
-            }
-            out.write_all(b"{\"name\":")
-                .map_err(serde_json::Error::io)?;
-            serde_json::to_writer(&mut *out, &entry.name)?;
-            out.write_all(b",\"type\":")
-                .map_err(serde_json::Error::io)?;
-            serde_json::to_writer(&mut *out, entry.value.value_type())?;
-            out.write_all(b",\"depth\":")
-                .map_err(serde_json::Error::io)?;
-            serde_json::to_writer(&mut *out, &entry.value.depth())?;
-            out.write_all(b",\"value\":")
-                .map_err(serde_json::Error::io)?;
-            write_value(out, entry.value.root())?;
-            out.write_all(b"}").map_err(serde_json::Error::io)?;
-        }
-        out.write_all(b"]}\n").map_err(serde_json::Error::io)?;
-        Ok(())
+        let record = self.record().ok_or_else(|| {
+            serde_json::Error::io(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "flat column JSON is unavailable for Iris 1.0 (v1-053)",
+            ))
+        })?;
+        serde_json::to_writer(&mut *out, &record.canonical())?;
+        out.write_all(b"\n").map_err(serde_json::Error::io)
     }
-}
-/// Writes `root` with an explicit stack: §5.12 allows any number of
-/// dimensions, so recursion could exhaust the call stack.
-fn write_value(out: &mut impl Write, root: ValueRef<'_>) -> Result<(), serde_json::Error> {
-    // For each open array: the level of its rows, the rows still to write, and
-    // whether a row has been written.
-    let mut open: Vec<(usize, Range<usize>, bool)> = Vec::new();
-    let mut next = Some(root);
-    loop {
-        if let Some(selected) = next.take() {
-            if selected.depth() > 0 {
-                out.write_all(b"[").map_err(serde_json::Error::io)?;
-                let rows = selected.children().expect("array selection");
-                open.push((selected.level + 1, rows, false));
-            } else {
-                write_leaf(out, selected)?;
-            }
-        }
-        let Some((level, rows, started)) = open.last_mut() else {
-            return Ok(());
-        };
-        match rows.next() {
-            Some(row) => {
-                if std::mem::replace(started, true) {
-                    out.write_all(b",").map_err(serde_json::Error::io)?;
-                }
-                next = Some(ValueRef {
-                    value: root.value,
-                    level: *level,
-                    row,
-                });
-            }
-            None => {
-                out.write_all(b"]").map_err(serde_json::Error::io)?;
-                open.pop();
-            }
-        }
-    }
-}
-fn write_leaf(out: &mut impl Write, selected: ValueRef<'_>) -> Result<(), serde_json::Error> {
-    match &selected.value.leaves {
-        LeafStorage::Int(values) => out
-            .write_all(values[selected.row].to_string().as_bytes())
-            .map_err(serde_json::Error::io)?,
-        LeafStorage::Float(values) => out
-            .write_all(canonical_float(values[selected.row]).as_bytes())
-            .map_err(serde_json::Error::io)?,
-        LeafStorage::String(values) => serde_json::to_writer(out, &values[selected.row])?,
-    }
-    Ok(())
 }
 impl Error {
     pub fn to_json(&self) -> Result<Vec<u8>, serde_json::Error> {
-        #[derive(Serialize)]
-        struct Document<'a> {
-            code: &'static str,
-            message: &'a str,
-            input_location: &'a Option<crate::Location>,
-            spec_location: &'a Option<crate::Location>,
-            context: &'a Option<String>,
-            record_path: &'a Option<Vec<usize>>,
-        }
-        serde_json::to_vec(&Document {
-            code: self.code.as_str(),
-            message: &self.details.message,
-            input_location: &self.details.input_location,
-            spec_location: &self.details.spec_location,
-            context: &self.details.context,
-            record_path: &self.details.record_path,
-        })
-    }
-}
-/// Ryū supplies shortest round-tripping digits; §3.5 chooses their notation.
-fn canonical_float(value: f64) -> String {
-    if value == 0.0 {
-        return if value.is_sign_negative() {
-            "-0.0"
+        let code = self.code.as_str();
+        let class = if code.starts_with("E-SOURCE-") || code == "E-SPEC-UTF8" {
+            "source"
+        } else if code.starts_with("E-INPUT-") || code == "E-TRAILING-INPUT" {
+            "input"
+        } else if code.starts_with("E-CHECK-") {
+            "check"
+        } else if code.starts_with("E-CALL-") {
+            "caller"
         } else {
-            "0"
-        }
-        .into();
-    }
-    let mut buffer = ryu::Buffer::new();
-    let shortest = buffer.format_finite(value.abs());
-    let (mantissa, exponent) = shortest.split_once('e').map_or((shortest, 0), |(m, e)| {
-        (m, e.parse::<i32>().expect("Ryū exponent"))
-    });
-    let point = mantissa.find('.').unwrap_or(mantissa.len()) as i32;
-    let mut digits: String = mantissa.chars().filter(|&c| c != '.').collect();
-    let leading = digits.bytes().take_while(|&b| b == b'0').count();
-    digits.drain(..leading);
-    while digits.ends_with('0') {
-        digits.pop();
-    }
-    let decimal_point = point + exponent - leading as i32;
-    let fixed = if decimal_point <= 0 {
-        format!("0.{}{}", "0".repeat((-decimal_point) as usize), digits)
-    } else if decimal_point as usize >= digits.len() {
-        format!(
-            "{}{}",
-            digits,
-            "0".repeat(decimal_point as usize - digits.len())
-        )
-    } else {
-        format!(
-            "{}.{}",
-            &digits[..decimal_point as usize],
-            &digits[decimal_point as usize..]
-        )
-    };
-    let significand = if digits.len() == 1 {
-        digits
-    } else {
-        format!("{}.{}", &digits[..1], &digits[1..])
-    };
-    let scientific = format!("{significand}e{}", decimal_point - 1);
-    let spelling = if fixed.len() <= scientific.len() {
-        fixed
-    } else {
-        scientific
-    };
-    if value.is_sign_negative() {
-        format!("-{spelling}")
-    } else {
-        spelling
+            "evaluation"
+        };
+        let spec_location = self.details.spec_location.as_ref();
+        let spec_span = self.details.spec_span.map(|range| {
+            serde_json::json!({
+                "origin": null,
+                "start": usize::from(range.start()),
+                "end": usize::from(range.end()),
+                "line": spec_location.and_then(|l| l.line),
+                "column": spec_location.and_then(|l| l.column),
+            })
+        });
+        let input_location = self.details.input_location.as_ref();
+        let input_span = self.details.input_span.as_ref().map(|span| {
+            serde_json::json!({
+                "origin": null,
+                "start": span.bytes.start,
+                "end": span.bytes.end,
+                "line": input_location.and_then(|l| l.line),
+                "column": input_location.and_then(|l| l.column),
+            })
+        });
+        serde_json::to_vec(&serde_json::json!({
+            "iris": "1.0",
+            "code": code,
+            "class": class,
+            "message": self.details.message,
+            "spec_span": spec_span,
+            "input_span": input_span,
+            "path": self.details.path,
+            "instance": null,
+            "context": [],
+        }))
     }
 }

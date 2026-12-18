@@ -5,24 +5,18 @@ use std::fmt;
 pub enum ErrorCode {
     Syntax(DiagnosticCode),
     NameConflict,
-    UnknownType,
+    Name,
+    Context,
     Type,
-    RecordScope,
-    Field,
-    RecordValue,
-    CheckScope,
 }
 impl ErrorCode {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Syntax(code) => code.as_str(),
-            Self::NameConflict => "E-SPEC-NAME-CONFLICT",
-            Self::UnknownType => "E-SPEC-UNKNOWN-TYPE",
-            Self::Type => "E-SPEC-TYPE",
-            Self::RecordScope => "E-SPEC-RECORD-SCOPE",
-            Self::Field => "E-SPEC-FIELD",
-            Self::RecordValue => "E-SPEC-RECORD-VALUE",
-            Self::CheckScope => "E-SPEC-CHECK-SCOPE",
+            Self::NameConflict => "E-SOURCE-DUPLICATE",
+            Self::Name => "E-SOURCE-NAME",
+            Self::Context => "E-SOURCE-CONTEXT",
+            Self::Type => "E-SOURCE-TYPE",
         }
     }
 }

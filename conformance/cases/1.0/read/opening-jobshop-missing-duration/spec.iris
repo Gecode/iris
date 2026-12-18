@@ -1,0 +1,9 @@
+n: 1..
+jobs: [n] line {
+  m: 0..
+  steps: [m] {
+    machine: 0..<m
+    duration: 0..
+  }
+  check distinct(steps.machine) "machine used twice"
+}

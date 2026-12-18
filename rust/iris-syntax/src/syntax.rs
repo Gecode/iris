@@ -24,7 +24,7 @@ macro_rules! syntax_kinds {
 syntax_kinds! {
     Whitespace, Comment, Ident, Integer, Float, String, Punct, Invalid,
     Root, Error, Format, Setting, Declaration, Dimension, Type, BaseType,
-    TypeName, Range, Alphabet, AlphabetOption, Layout, Offset, List, TypeDefinition,
+    TypeName, ArrayReader, LineReader, Range, Alphabet, AlphabetOption, Layout, Offset, List, TypeDefinition,
     Expect, Param, Line, Find, Skip, Index, Repeat, Each, Instances, Sections, Arm,
     If, Let, Check, Block, Terminators, Pattern, PatternText, PatternBlank,
     Capture, CurrentValue, Ellipsis, Quote, PatternToken,

@@ -1,5 +1,14 @@
 # iris-wasm
 
+The live WebAssembly boundary uses Iris 1.0 preparation, diagnostics and
+formatting. Record result transport is unavailable until v1-053.
+
+See [development checks](../../conformance/gaps/README.md) for active checks,
+unfinished cases and the saved 0.1 test run. The API descriptions and examples
+below describe revision `e32d9f308c9593116505843ef1f3cb432250cd56`.
+
+## Archived 0.1 API
+
 The in-memory browser boundary for the playground, delivered in milestone M5
 ([PLAN.md §8.10](../../PLAN.md#810-documentation-site-site)). The unpublished
 crate exposes `read`, `check`, and `format` as string-to-string functions, both

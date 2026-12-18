@@ -26,9 +26,9 @@ struct Arguments {
 }
 #[derive(Subcommand)]
 enum Command {
-    /// Read input and print a summary, canonical JSON, or MiniZinc data.
+    /// Read input and print a summary or plain record JSON.
     Read(read::Arguments),
-    /// List instances, names, and rejection summaries.
+    /// List instances and rejections (unavailable in this 1.0 draft).
     List(list::Arguments),
     /// Check a reader spec without reading input.
     Check(check::Arguments),

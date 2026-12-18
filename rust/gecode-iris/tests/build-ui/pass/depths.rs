@@ -2,7 +2,7 @@
 use gecode_iris::build::{Array, D1, D2, Int, SpecBuilder, int};
 use gecode_iris::Params;
 
-fn main() {
+fn check_types() {
     let mut b = SpecBuilder::unnamed();
     let matrix = b.read("matrix", int().dim(2).dim(2));
     let cube = b.repeat(1, |r| r.read("cube", int().dim(2).dim(1)));
@@ -21,3 +21,5 @@ fn main() {
     assert_eq!(rows.rows().count(), 2);
     assert!(rows.get(2).is_none());
 }
+
+fn main() { let _ = check_types as fn(); }

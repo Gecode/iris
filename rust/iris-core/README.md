@@ -1,5 +1,21 @@
 # gecode-iris-core
 
+The live Iris 1.0 reader executes prepared operations into columns defined by
+the schema. Record lookup, indexing and projection borrow that storage.
+`Spec::parse` prepares one reusable reader and each `read` returns owned data.
+For a two-dimensional integer projection, `int_rows()` borrows each row
+as an `&[i64]`. It preserves empty rows without copying the values. The
+[opening client](../gecode-iris/tests/opening-client/main.rs) reads the same
+durations through a generated Rust view and a projection.
+Library resource limits are optional host stops. Catalog, selection and dzn
+remain assigned to later tasks.
+
+See [development checks](../../conformance/gaps/README.md) for active checks,
+unfinished cases and the saved 0.1 test run. The API descriptions and examples
+below describe revision `e32d9f308c9593116505843ef1f3cb432250cd56`.
+
+## Archived 0.1 API
+
 Input reading, expression evaluation, column data, canonical JSON, and dzn
 output for Iris 0.1. This is the runtime layer in [PLAN.md
 §4.2](../../PLAN.md#42-the-rust-reference-implementation-is-layered), part of

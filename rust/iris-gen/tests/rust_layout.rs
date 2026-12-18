@@ -32,7 +32,7 @@ const NON_ASCII_TEXT: &[&str] = &["å", "漢", "e\u{301}"];
 const NON_ASCII_LENGTHS: &[usize] = &[1, 7, 8, 13, 14, 15];
 
 fn builder(source: &str) -> String {
-    let parsed = parse(source.as_bytes(), "sweep.iris", LanguageVersion::V0_1)
+    let parsed = parse(source.as_bytes(), "sweep.iris", LanguageVersion::V1_0)
         .unwrap_or_else(|error| panic!("{error}\n{source}"));
     let analysis = analyze(&parsed);
     builder_code(&parsed, &analysis, Language::Rust)

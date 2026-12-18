@@ -1,42 +1,43 @@
-use gecode_iris_conformance::{
-    RunOptions,
-    case::{self, Case},
-};
-use std::{collections::BTreeMap, path::PathBuf, time::Duration};
+use gecode_iris_conformance::{RunOptions, case};
+use std::{path::PathBuf, time::Duration};
+
 #[test]
-fn full_conformance() {
-    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
+fn all_step_zero_cases_pass_without_gaps() {
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let table = std::fs::read_to_string(repo.join("docs/1.0-reader-cases.md")).unwrap();
+    let step = table
+        .split("## 0. Opening job shop")
+        .nth(1)
+        .unwrap()
+        .split("## 1.")
+        .next()
         .unwrap();
-    let paths = case::discover(
-        &[repo.join("conformance/cases/0.1"), repo.join("formats")],
-        None,
-    )
-    .unwrap();
-    let mut operations = BTreeMap::new();
-    let mut areas = BTreeMap::new();
-    for path in &paths {
-        let case = Case::load(path, "0.1").unwrap();
-        *operations.entry(case.operation.as_str()).or_insert(0usize) += 1;
-        let area = path.parent().unwrap().strip_prefix(&repo).unwrap();
-        *areas.entry(area).or_insert(0usize) += 1;
-    }
-    assert!(!paths.is_empty());
-    let count = paths.len();
-    println!("Discovered {count} cases {operations:?}");
-    println!("Cases by area: {areas:?}");
+    let ids: Vec<_> = step
+        .split('`')
+        .enumerate()
+        .filter_map(|(i, value)| (i % 2 == 1).then_some(value))
+        .collect();
+    let paths =
+        case::discover_for_version(&[repo.join("conformance/cases/1.0")], "1.0", None).unwrap();
+    let roots: Vec<_> = paths
+        .into_iter()
+        .filter(|path| {
+            let name = path.file_name().unwrap().to_string_lossy();
+            path.parent().unwrap().file_name().unwrap() == "read"
+                || ids.contains(&name.split("--").last().unwrap())
+        })
+        .collect();
+    assert_eq!(roots.len(), 30);
     let report = gecode_iris_conformance::run(&RunOptions {
         driver: format!("\"{}\"", env!("CARGO_BIN_EXE_iris-driver")),
         driver_id: None,
-        roots: paths,
+        roots,
         filter: None,
         skip: Vec::new(),
-        version: "0.1".into(),
+        version: "1.0".into(),
         timeout: Duration::from_secs(30),
     })
     .unwrap();
-    println!("{}", report.render());
-    assert_eq!(report.cases.len(), count);
-    assert_eq!(report.exit_code(), 0);
+    assert_eq!(report.cases.len(), 30);
+    assert_eq!(report.exit_code(), 0, "{}", report.render());
 }

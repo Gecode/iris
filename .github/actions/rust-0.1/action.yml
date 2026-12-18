@@ -1,0 +1,16 @@
+name: Use the Iris 0.1 Rust workspace
+description: Test the current component with matching Rust tools until its 1.0 port lands.
+runs:
+  using: composite
+  steps:
+    - name: Select the Rust sources for Iris 0.1
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: |
+        revision=e32d9f308c9593116505843ef1f3cb432250cd56
+        if ! git cat-file -e "$revision^{commit}" 2>/dev/null; then
+          git fetch --no-tags --depth=1 origin "$revision"
+        fi
+        # Keep the component and its tests at HEAD. Cargo uses sibling paths
+        # into rust/ and corpus checks use the runner's Git index.
+        git restore --source="$revision" --staged --worktree -- rust

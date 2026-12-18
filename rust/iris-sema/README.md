@@ -1,5 +1,16 @@
 # gecode-iris-sema
 
+The live Iris 1.0 preparation pass resolves lexical names and field slots before
+reading input. It owns the ordered result schema and checks supported reader and
+expression types. The earlier conservative semantic model is unavailable to live
+consumers until its assigned port.
+
+See [development checks](../../conformance/gaps/README.md) for active checks,
+unfinished cases and the saved 0.1 test run. The API descriptions and examples
+below describe revision `e32d9f308c9593116505843ef1f3cb432250cd56`.
+
+## Archived 0.1 API
+
 Parse-time validity, name resolution, and conservative value facts for Iris 0.1.
 This is the semantic layer in [PLAN.md §4.2](../../PLAN.md#42-the-rust-reference-implementation-is-layered),
 part of milestone M3 ([§8.1](../../PLAN.md#81-rust-rust)). It depends only on

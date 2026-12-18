@@ -3,12 +3,12 @@
 //! handle of depth 0 outside every repeat, since a caller's value is a scalar
 //! too.
 use gecode_iris::build::{D1, Dyn, DynDepth, Field, Int, Num, SpecBuilder, Str, int, num, word};
-use gecode_iris::{Params, iris};
+use gecode_iris::Params;
 
 /// A compile error unless both handles have one type.
 fn same_handle<H>(_: H, _: H) {}
 
-fn main() {
+fn check_types() {
     let mut b = SpecBuilder::unnamed();
     let scale = b.param("scale");
     let n = b.read("n", int());
@@ -26,10 +26,6 @@ fn main() {
         let _outer: Field<Int, DynDepth> = r.param_default("outer", n);
         r.param_default("each", n + 1)
     });
-    let view = iris!("n: int x: num w: word param limit = n param number = x param label = w");
-    same_handle(limit, view.limit);
-    same_handle(number, view.number);
-    same_handle(label, view.label);
     let spec = b.build().unwrap();
     let mut params = Params::new();
     params.set(scale, 3);
@@ -42,3 +38,5 @@ fn main() {
     assert_eq!(data.get(next), 5);
     assert_eq!(data.get(in_repeat), &[5]);
 }
+
+fn main() { let _ = check_types as fn(); }

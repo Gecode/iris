@@ -38,7 +38,7 @@ pub(crate) struct Document {
 }
 
 struct AnalysisSnapshot {
-    // Keep the lossless tree with its semantic model for later LSP features.
+    // Keep the lossless tree beside the prepared reader and source diagnostics.
     parsed: Parse,
     analysis: Analysis,
 }
@@ -101,10 +101,6 @@ impl Document {
             .as_ref()
             .expect("analysis was just cached")
             .analysis)
-    }
-
-    pub(crate) fn cached_analysis(&self) -> Option<&Analysis> {
-        self.snapshot.as_ref().map(|snapshot| &snapshot.analysis)
     }
 
     pub(crate) fn cached_syntax(&self) -> Option<SyntaxNode> {
@@ -180,6 +176,7 @@ impl LineIndex {
         Self { lines }
     }
 
+    #[cfg(test)]
     pub(crate) fn position(
         &self,
         source: &str,

@@ -22,16 +22,16 @@ impl DiagnosticCode {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Utf8 => "E-SPEC-UTF8",
-            Self::String => "E-SPEC-STRING",
-            Self::Number => "E-SPEC-NUMBER",
-            Self::Character => "E-SPEC-CHARACTER",
-            Self::Pattern => "E-SPEC-PATTERN",
-            Self::Syntax => "E-SPEC-SYNTAX",
-            Self::Placement => "E-SPEC-PLACEMENT",
-            Self::Name => "E-SPEC-NAME",
-            Self::Nesting => "E-SPEC-NESTING",
-            Self::Function => "E-SPEC-FUNCTION",
-            Self::Constant => "E-SPEC-CONSTANT",
+            Self::String => "E-SOURCE-STRING",
+            Self::Number => "E-SOURCE-NUMBER",
+            Self::Character => "E-SOURCE-CHARACTER",
+            Self::Pattern => "E-SOURCE-PATTERN",
+            Self::Syntax => "E-SOURCE-SYNTAX",
+            Self::Placement => "E-SOURCE-CONTEXT",
+            Self::Name => "E-SOURCE-NAME",
+            Self::Nesting => "E-SOURCE-CONTEXT",
+            Self::Function => "E-SOURCE-NAME",
+            Self::Constant => "E-SOURCE-LIBRARY",
         }
     }
 }

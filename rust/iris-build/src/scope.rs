@@ -26,9 +26,6 @@ use crate::types::{IntoDeclared, ListReading, NamedType};
 
 type Shared = Rc<RefCell<State>>;
 
-/// The origin reported for the text a builder emits.
-const ORIGIN: &str = "builder.iris";
-
 /// What reading `R` into `T` gives in a scope at depth `D` with presence `O`.
 type ReadOut<T, R, D, O> = <T as Target>::Out<
     <R as IntoDeclared>::Value,
@@ -887,14 +884,16 @@ impl SpecBuilder {
         Ok(print(&state)?)
     }
 
-    /// Print the text and parse it with [`Spec::parse`]. The spec is an
-    /// ordinary one, and [`Spec::source`] gives the text. It also holds the
-    /// call site of each statement, so that a failure while reading names one.
+    /// Run the builder checks, then report that the 1.0 builder is unavailable.
+    /// The builder port belongs to v1-044.
     pub fn build(self) -> Result<Spec, BuildError> {
         let Printed { text, sites } = self.printed()?;
-        match Spec::parse(text.as_bytes(), ORIGIN) {
-            Ok(spec) => Ok(spec.with_call_sites(sites)),
-            Err(failure) => Err(BuildError::from_failure(failure, text, &sites)),
-        }
+        let failure =
+            gecode_iris_core::Failure::Unsupported(gecode_iris_core::UnsupportedFeature {
+                feature: "spec builder",
+                task: "v1-044",
+                range: gecode_iris_syntax::TextRange::empty(0.into()),
+            });
+        Err(BuildError::from_failure(failure, text, &sites))
     }
 }

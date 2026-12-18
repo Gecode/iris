@@ -5,7 +5,7 @@ use gecode_iris_sema::analyze;
 use gecode_iris_syntax::{LanguageVersion, parse};
 
 fn code(source: &str) -> String {
-    let parsed = parse(source.as_bytes(), "test.iris", LanguageVersion::V0_1).unwrap();
+    let parsed = parse(source.as_bytes(), "test.iris", LanguageVersion::V1_0).unwrap();
     let analysis = analyze(&parsed);
     builder_code(&parsed, &analysis, Language::Kotlin).expect("the spec is accepted")
 }
@@ -782,7 +782,7 @@ fn kotlin_has_builders_and_a_view_printer() {
     assert!(Language::Kotlin.has_view());
     assert_eq!(Language::Kotlin.name(), "kotlin");
     assert_eq!("kotlin".parse::<Language>(), Ok(Language::Kotlin));
-    let parsed = parse(b"x: int\n", "test.iris", LanguageVersion::V0_1).unwrap();
+    let parsed = parse(b"x: int\n", "test.iris", LanguageVersion::V1_0).unwrap();
     let analysis = analyze(&parsed);
     assert!(view_code(&parsed, &analysis, Language::Kotlin).is_ok());
 }

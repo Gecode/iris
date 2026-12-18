@@ -1,34 +1,9 @@
-//! Generate a spec builder program from a reader spec.
-//!
-//! [`lower`] turns a checked spec into a language-independent [`Program`], and
-//! a [`Backend`] renders that as source in one implementation language. A new
-//! language adds a [`Language`] variant, a backend module and one match arm in
-//! [`builder_code`].
-//!
-//! [`view`](view::view) turns a checked spec into a language-independent
-//! [`View`](view::View) of typed handles, and [`view_code`] prints it for a
-//! language whose [`Language::has_view`] is true, which every language is.
-//! [`rust_view`] gives the Rust declarations that `view_code` prints as data, for the `iris!` macro.
-mod cpp;
-mod java;
-mod kotlin;
-mod lower;
-pub mod program;
-mod python;
+//! Generate borrowed Rust views from a prepared Iris reader schema.
 mod rust;
-mod typescript;
 pub mod view;
-
-use std::fmt;
-use std::str::FromStr;
-
 use gecode_iris_sema::Analysis;
 use gecode_iris_syntax::Parse;
-
-pub use lower::lower;
-use program::Program;
-pub use rust::view::{RustHandle, RustView};
-
+use std::{fmt, str::FromStr};
 /// An implementation language with a builder backend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -64,17 +39,9 @@ impl Language {
         }
     }
 
-    /// Whether [`view_code`] has a printer for the language. Every language
-    /// has one; a new language says whether it does here.
+    /// Whether the live language has a view printer for this host.
     pub fn has_view(self) -> bool {
-        match self {
-            Self::Rust
-            | Self::Python
-            | Self::Cpp
-            | Self::Java
-            | Self::Kotlin
-            | Self::TypeScript => true,
-        }
+        self == Self::Rust
     }
 }
 
@@ -102,28 +69,6 @@ impl FromStr for Language {
     }
 }
 
-/// Renders a [`Program`] as source in one language.
-pub trait Backend {
-    fn render(&self, program: &Program) -> String;
-}
-
-/// The builder program of a spec, or the first error that `iris check` reports.
-pub fn builder_code(
-    parsed: &Parse,
-    analysis: &Analysis,
-    language: Language,
-) -> Result<String, gecode_iris_sema::Error> {
-    let program = lower(parsed, analysis)?;
-    Ok(match language {
-        Language::Rust => rust::RustBackend.render(&program),
-        Language::Python => python::PythonBackend.render(&program),
-        Language::Cpp => cpp::CppBackend.render(&program),
-        Language::Java => java::JavaBackend.render(&program),
-        Language::Kotlin => kotlin::KotlinBackend.render(&program),
-        Language::TypeScript => typescript::TypeScriptBackend.render(&program),
-    })
-}
-
 /// Why [`view_code`] printed nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -132,12 +77,16 @@ pub enum ViewError {
     Spec(gecode_iris_sema::Error),
     /// The language has no view printer; see [`Language::has_view`].
     NoPrinter(Language),
+    Unsupported(&'static str),
 }
 
 impl fmt::Display for ViewError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Spec(error) => write!(formatter, "{error}"),
+            Self::Unsupported(feature) => {
+                write!(formatter, "{feature} is not implemented yet (v1-044)")
+            }
             Self::NoPrinter(language) => {
                 write!(formatter, "{} has no view generator yet", language.name())
             }
@@ -153,36 +102,15 @@ impl From<gecode_iris_sema::Error> for ViewError {
     }
 }
 
-/// A module of the spec's typed handles. A spec that `iris check` rejects gives
-/// its first error, and a language without a printer gives
-/// [`ViewError::NoPrinter`].
-///
-/// A Rust or Python module takes its name from the file it is saved in. A C++
-/// header puts its handles in a namespace named after the spec's file, the
-/// origin of `parsed`: `formats/jobshop/jobshop.iris` gives `jobshop`. A Java
-/// class and a Kotlin object take the same name in upper camel case,
-/// `Jobshop`, and have no package. A TypeScript module exports its handles
-/// and takes its name from the file it is saved in.
-pub fn view_code(
-    parsed: &Parse,
-    analysis: &Analysis,
-    language: Language,
-) -> Result<String, ViewError> {
-    match language {
-        Language::Rust => Ok(rust::view::render(&rust_view(analysis)?)),
-        Language::Python => Ok(python::view::render(&view::view(analysis)?)),
-        Language::Cpp => Ok(cpp::view::render(&view::view(analysis)?, parsed.origin())),
-        Language::Java => Ok(java::view::render(&view::view(analysis)?, parsed.origin())),
-        Language::Kotlin => Ok(kotlin::view::render(
-            &view::view(analysis)?,
-            parsed.origin(),
-        )),
-        Language::TypeScript => Ok(typescript::view::render(&view::view(analysis)?)),
-    }
+pub fn builder_code(_: &Parse, analysis: &Analysis, _: Language) -> Result<String, ViewError> {
+    view::view(analysis)?;
+    Err(ViewError::Unsupported("builder generation"))
 }
 
-/// The handles that [`view_code`] prints for Rust, as data, or the first error
-/// that `iris check` reports.
-pub fn rust_view(analysis: &Analysis) -> Result<RustView, gecode_iris_sema::Error> {
-    Ok(RustView::new(&view::view(analysis)?))
+pub fn view_code(_: &Parse, analysis: &Analysis, language: Language) -> Result<String, ViewError> {
+    let view = view::view(analysis)?;
+    if language != Language::Rust {
+        return Err(ViewError::NoPrinter(language));
+    }
+    Ok(rust::view::record_views(view.schema))
 }

@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "gecode-iris-gen"
 version.workspace = true
 edition.workspace = true
@@ -18,3 +19,7 @@ workspace = true
 [dependencies]
 gecode-iris-sema = { version = "0.1.0", path = "../iris-sema" }
 gecode-iris-syntax = { version = "0.1.0", path = "../iris-syntax" }
+
+[[test]]
+name = "record_views"
+path = "tests/record_views.rs"

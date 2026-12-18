@@ -6,7 +6,7 @@ use gecode_iris_sema::analyze;
 use gecode_iris_syntax::{LanguageVersion, parse};
 
 fn code(source: &str) -> String {
-    let parsed = parse(source.as_bytes(), "test.iris", LanguageVersion::V0_1).unwrap();
+    let parsed = parse(source.as_bytes(), "test.iris", LanguageVersion::V1_0).unwrap();
     let analysis = analyze(&parsed);
     builder_code(&parsed, &analysis, Language::TypeScript).expect("the spec is accepted")
 }
@@ -780,7 +780,7 @@ fn typescript_has_builders_and_a_view_printer() {
     assert!(Language::TypeScript.has_view());
     assert_eq!(Language::TypeScript.name(), "typescript");
     assert_eq!("typescript".parse::<Language>(), Ok(Language::TypeScript));
-    let parsed = parse(b"x: int\n", "test.iris", LanguageVersion::V0_1).unwrap();
+    let parsed = parse(b"x: int\n", "test.iris", LanguageVersion::V1_0).unwrap();
     let analysis = analyze(&parsed);
     assert!(view_code(&parsed, &analysis, Language::TypeScript).is_ok());
 }

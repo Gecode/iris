@@ -58,14 +58,20 @@ fn list(arguments: &Arguments) -> Result<(), Failure> {
     Ok(())
 }
 fn write_catalog(out: &mut impl Write, path: &str, catalog: &Data) -> io::Result<()> {
+    let entries = catalog.flat_entries().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::Unsupported,
+            "record catalog listing is unavailable",
+        )
+    })?;
     let count = catalog.int("instances").expect("catalog count");
     writeln!(
         out,
         "{path}: {count} instance{}",
         if count == 1 { "" } else { "s" }
     )?;
-    let names = catalog.entries().iter().any(|e| e.name() == "name");
-    let failed = catalog.entries().iter().any(|e| e.name() == "failed");
+    let names = entries.iter().any(|e| e.name() == "name");
+    let failed = entries.iter().any(|e| e.name() == "failed");
     if !names && !failed {
         return Ok(());
     }

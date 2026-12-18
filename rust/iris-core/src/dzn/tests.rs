@@ -3,6 +3,7 @@ use crate::{Entry, value::ArrayLevel};
 
 fn data(value: Value) -> Data {
     Data {
+        record: None,
         entries: vec![Entry {
             name: "x".into(),
             value,
@@ -67,6 +68,7 @@ fn dzn_work_scales_linearly() {
     ] {
         let sample = |n| match family {
             "entries" => Data {
+                record: None,
                 entries: (0..n)
                     .map(|i| Entry {
                         name: format!("x{i}"),

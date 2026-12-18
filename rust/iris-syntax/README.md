@@ -1,5 +1,15 @@
 # gecode-iris-syntax
 
+The live parser and formatter use Iris 1.0. The parser preserves every source
+byte, including broken syntax. Counted readers, bounded lines, records, ranges
+and checks support the opening reader. Complete formatting belongs to v1-064.
+
+See [development checks](../../conformance/gaps/README.md) for active checks,
+unfinished cases and the saved 0.1 test run. The API descriptions and examples
+below describe revision `e32d9f308c9593116505843ef1f3cb432250cd56`.
+
+## Archived 0.1 API
+
 `gecode-iris-syntax` validates reader-spec bytes, parses Iris 0.1 into a lossless
 rowan concrete syntax tree, and formats reader specs. Broken syntax yields a tree and
 diagnostics so reading tools, the language server, and the formatter can share

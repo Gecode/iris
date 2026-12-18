@@ -286,7 +286,7 @@ mod tests {
         let mut gaps = 0;
         for source in &sources {
             let expected = tokens(source);
-            let parsed = parse(source.as_bytes(), "boundary test", LanguageVersion::V0_1).unwrap();
+            let parsed = parse(source.as_bytes(), "boundary test", LanguageVersion::V1_0).unwrap();
             let mut layout = Layout::new(source, &parsed.syntax(), 100);
             assert_eq!(
                 tokens(&layout.render_document()),

@@ -1,0 +1,1191 @@
+{
+  "driver": "rust",
+  "language": "1.0",
+  "cases": {
+    "conformance/cases/1.0/spec-examples/README--computed-total": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/README--container-lines": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--absent-key-index": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--adjusted-sentinel": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-022",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--all-first-rejection": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--all-shared-fields": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--ambiguous-no-selector": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--ambiguous-string-key": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--bigint-count": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--bigint-dzn": {
+      "reason": "Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--bigint-empty-sentinel": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--bigint-plus": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--bigint-product": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--bigint-sentinel": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--bigint-sentinel-bound": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--bigint-sentinel-malformed": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--bigint-sentinel-missing": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--bigint-sign-arithmetic": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--bigint-suffix-input": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--bigint-zero": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--bigint-zero-variants": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--blank-groups": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--blank-row": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--catalog-rejections": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--choice-is-not-capture": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--colour-text": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--comparison-anonymous-count": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--comparison-computed-field": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--comparison-eof-count": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--comparison-local-value": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--conditional-missing": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--conditional-record": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--conditional-schema": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--count-does-not-bind": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--counted-instances-trailing": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--counts-empty": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--counts-negative": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--counts-short": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--decimal-overflow": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--decimal-precision": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--decimal-rounding": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--default-division": {
+      "reason": "Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--element-presence-required": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--empty-bigint-sum": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--empty-choice-fallback": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--empty-computed-string": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--empty-middle-offsets": {
+      "reason": "Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--empty-string-sum": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--empty-variant": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--fatal-after-rejection-catalog": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--fatal-after-rejection-read": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--fatal-after-rejection-read-all": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--filtered-presence-stays-optional": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--first-rejection-guard": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--flatten-int": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--flatten-original-token": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--float-negative-zero-dzn": {
+      "reason": "Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--float-ordered-sum": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--format-col-outside": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--format-cvrplib-depot": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--format-jobshop-duplicate": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--format-nonogram-wide": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--format-psplib-short": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--format-qaplib-short": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-022",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--format-sudoku-box": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--format-tsplib-missing": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--format-tsptw-window": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-022",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--groups-eof-last": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--groups-required-final-blank": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--groups-required-last": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--guarded-instance": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--identical-bounded-spellings": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--identical-choice-spellings": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--ignore-delimiter-blank": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--ignore-delimiter-blank-or-eof": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--ignore-empty-row": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--incomplete-header-check": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--incomplete-instance-count": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--interval-reversed": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--intro-sentinel": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--intro-wire": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--keyed-duplicate-first": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--keyed-order": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--keyed-original-line": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--label-bound": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--label-overflow": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--label-word": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--late-setting": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--lazy-default": {
+      "reason": "Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--library-all-scalars": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--library-duplicate-constant": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--library-duplicate-namespace": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--library-input-bound": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--library-mixed-library-bound": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--library-nonfinite-library": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--library-nonliteral-library": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--library-reserved-namespace": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--library-unknown-member": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--literal-first": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--literal-last": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--malformed-known-section": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--matrix-before-dimension": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--matrix-extra": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-022",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--matrix-free": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-022",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--matrix-short": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-022",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--matrix-strict": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-022",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--matrix-wrapped": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-022",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--matrix-zero-columns": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-022",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--matrix-zero-rows": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-022",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--minimum-literal": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--minimum-remainder": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--mixed-bigint-add": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--mixed-bigint-bound": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--mixed-range": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--move-bound-commits": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--move-unknown": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--named-choice-line-context": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--named-count-is-not-value": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--named-header-block": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--named-header-pattern": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--named-line": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--named-path": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--nested-named-line": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--nested-variant": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--opening-offsets": {
+      "reason": "Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--optional-rows": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--original-bom-crlf": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--out-of-range-string-escape": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--packed-matrix": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--portable-library": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--positive-round": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--progress-row": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--raw-ignore-blanks": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--recursive-reader": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--rejected-tail-conversion": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--repeated-setting": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--reserved-discard": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--round-overflow": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--row-token-location": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--rows-crlf": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--rows-empty": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--rows-final-lf": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--rows-one-blank": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--section-duplicate": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--section-empty": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--section-missing": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--section-order": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--selected-before-rejection": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--sentinel-bound": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--sentinel-bounded": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--sentinel-empty": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--sentinel-required": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--sentinel-trailing": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--settings-prefix": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--settled-late-comment": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--settled-late-default": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--settled-packing": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--simple-choice-dzn": {
+      "reason": "Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--single-index-keeps-optional": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--skip-blanks": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--sparse-absent-demand": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--sparse-default-total": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--sparse-flatten": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--sparse-key-duplicate": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--sparse-key-outside": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--supplied-negative-count": {
+      "reason": "Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--surrogate-string-escape": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--taillard-catalog-spans": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--taillard-selected-rejection": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--typed-key-b": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/cases--unbound-unselected-arm": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--unfiltered-optional-weight": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--unfiltered-presence-empty": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--unfiltered-presence-populated": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--unguarded-empty-min": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--unguarded-local-after-rejection": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--unicode-scalar-escape": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--vocabulary-index": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--vocabulary-text": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--wcnf-hard-marker": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--wcnf-optional-weights": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--wcnf-prefix-commit": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--wcnf-soft-fallback": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--wire-counts": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/cases--zero-instances-all": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-call-parameter": {
+      "reason": "Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-call-selection": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-call-selector": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-eval-absent": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-eval-empty": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-eval-layout": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-eval-nonfinite": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-eval-overflow": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-export-name": {
+      "reason": "Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-export-schema": {
+      "reason": "Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-input-literal": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-input-overflow": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-input-sentinel": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-input-symbol": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-input-utf8": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-library-constant": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-library-syntax": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-no-progress": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-source-library": {
+      "reason": "Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-source-pattern": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-source-string": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-source-type": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-structure-key": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-structure-missing": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-structure-order": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-structure-repeated": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-structure-terminator": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-structure-unknown": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/formats--format-binpack": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/formats--format-cnf": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/formats--format-col": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/formats--format-cvrplib": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/formats--format-jobshop": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/formats--format-nonogram": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/formats--format-psplib": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/formats--format-qaplib": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-022",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/formats--format-sudoku": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/formats--format-taillard": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/formats--format-tsplib": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-024",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/formats--format-tsptw": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-022",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/formats--format-wcnf": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/operations--instance-read": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/operations--library-limit": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-027",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/reading--bounded-choice": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/reading--colour-indices": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/reading--header-block": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/reading--header-pattern": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-021",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/reading--ordered-label": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/reading--section-points": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/reading--token-patterns": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-025",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/reading--unicode-picture": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-026",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/spec-examples/values--complete-header": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-023",
+      "kind": "language"
+    }
+  }
+}

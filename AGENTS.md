@@ -80,6 +80,19 @@ The conformance suite in `conformance/` is the contract between them.
 - Keep history linear. Update a branch by rebasing it onto its base, never by
   merging.
 
+## Rust language transition
+
+The live Rust workspace reads Iris 1.0 only. Run its workspace checks and
+`cargo test --locked -p iris-driver --test read_conformance --test development_gaps`
+in `rust/`. The first test requires the 30 opening-reader cases. The second
+executes all draft cases and validates the exact development gaps.
+See [the transition checks](conformance/gaps/README.md) for historical test
+families and their later task owners. Run the frozen suite, format library,
+old builder and view consumers, scalar differential and archive checks with
+the saved revision named there. Do not send those specs to the live reader.
+The remaining component commands below describe the complete tools and apply
+as their 1.0 ports land. Current tests explicitly cover the supported forms.
+
 ## Building and testing
 
 Each component's area adds its build and test commands here when it creates

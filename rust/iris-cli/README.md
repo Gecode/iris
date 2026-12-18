@@ -1,5 +1,16 @@
 # gecode-iris-cli
 
+The live CLI reports Iris 1.0. Checking, reading, diagnostics, formatting and
+Rust view generation share the new preparation path. `read --json` writes plain
+record data. Reads have a finite host work limit. Unavailable commands and
+output forms fail explicitly.
+
+See [development checks](../../conformance/gaps/README.md) for active checks,
+unfinished cases and the saved 0.1 test run. The API descriptions and examples
+below describe revision `e32d9f308c9593116505843ef1f3cb432250cd56`.
+
+## Archived 0.1 API
+
 The `iris` command, part of milestone M3 in
 [PLAN.md §8.1](../../PLAN.md#81-rust-rust) and the [§4.2
 layers](../../PLAN.md#42-the-rust-reference-implementation-is-layered). The

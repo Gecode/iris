@@ -12,11 +12,21 @@ pub enum CaseStatus {
     UnexpectedPass,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DriverFailureKind {
+    Invocation,
+    Misuse,
+    Host,
+    Exit,
+    Protocol,
+}
+
 #[derive(Debug)]
 pub struct CaseResult {
     pub path: String,
     pub status: CaseStatus,
     pub details: Vec<String>,
+    pub driver_failure: Option<DriverFailureKind>,
 }
 
 #[derive(Debug, Default)]

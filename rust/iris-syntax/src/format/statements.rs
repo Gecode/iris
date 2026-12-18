@@ -47,6 +47,7 @@ impl Layout<'_> {
         for child in node.children() {
             match child.kind() {
                 K::Block => self.prepare_body(&child, indent),
+                K::Type => self.prepare_reader(&child, indent),
                 K::If | K::Declaration if node.kind() == K::If => {
                     let first = self.atom_range(&child).start;
                     self.prepare_statement(&child, indent);
@@ -62,6 +63,26 @@ impl Layout<'_> {
         }
     }
 
+    fn prepare_reader(&mut self, node: &SyntaxNode, indent: usize) {
+        for child in node.children() {
+            if child.kind() == K::Block {
+                self.prepare_body(&child, indent);
+            } else {
+                self.prepare_reader(&child, indent);
+            }
+        }
+    }
+    fn format_reader(&mut self, node: &SyntaxNode, indent: usize) {
+        for child in node.children() {
+            if child.kind() == K::Block {
+                for statement in child.children() {
+                    self.format_statement(&statement, indent + 2);
+                }
+            } else {
+                self.format_reader(&child, indent);
+            }
+        }
+    }
     fn prepare_body(&mut self, node: &SyntaxNode, indent: usize) {
         let span = self.atom_range(node);
         let sig = self.significant(span.clone());
@@ -250,6 +271,7 @@ impl Layout<'_> {
         self.move_atomic_argument(node, header.clone(), &sig, indent);
         for child in node.children() {
             match child.kind() {
+                K::Type => self.format_reader(&child, indent),
                 K::Block => {
                     for statement in child.children() {
                         self.format_statement(&statement, indent + 2);

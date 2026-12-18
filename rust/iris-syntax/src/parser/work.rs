@@ -19,16 +19,16 @@ mod tests {
     fn work(family: &str, n: usize) -> usize {
         let mut source = String::new();
         if family == "block" {
-            source.push_str("repeat 1 {\n");
+            source.push_str("rows: [1] {\n");
         }
         if family == "shadowing" {
             source.push_str("type t=int\n");
         }
         for i in 0..n {
             match family {
-                "siblings" => writeln!(source, "repeat 1 {{type t_{i}=int a_{i}:t_{i}}}"),
-                "shadowing" => writeln!(source, "repeat 1 {{type t=word a_{i}:t}} b_{i}:t"),
-                _ => writeln!(source, "type t_{i}=int a_{i}:t_{i}"),
+                "siblings" => writeln!(source, "rows_{i}: [1] {{type t_{i}=int\na_{i}:t_{i}}}"),
+                "shadowing" => writeln!(source, "rows_{i}: [1] {{type t=word\na_{i}:t}}\nb_{i}:t"),
+                _ => writeln!(source, "type t_{i}=int\na_{i}:t_{i}"),
             }
             .unwrap();
         }
@@ -36,7 +36,7 @@ mod tests {
             source.push_str("}\n");
         }
         OPERATIONS.with(|operations| operations.set(0));
-        let parsed = crate::parse(source.as_bytes(), "scaling", LanguageVersion::V0_1).unwrap();
+        let parsed = crate::parse(source.as_bytes(), "scaling", LanguageVersion::V1_0).unwrap();
         assert!(
             parsed.diagnostics().is_empty(),
             "{:?}",

@@ -102,10 +102,17 @@ pub(crate) fn sample_failure(
         message.push_str("\nwhile reading: ");
         message.push_str(&crate::sample::bounded(context, 800));
     }
-    if let Some(path) = error.record_path() {
-        message.push_str("\nrecord path:");
-        for index in path.iter().take(32) {
-            message.push_str(&format!(" [{index}]"));
+    if let Some(path) = error.path() {
+        message.push_str("\nrecord path ");
+        for part in path.iter().take(32) {
+            match part {
+                gecode_iris_core::PathElement::Field(name) => {
+                    message.push_str(&format!(".{}", crate::sample::bounded(name, 100)));
+                }
+                gecode_iris_core::PathElement::Index(index) => {
+                    message.push_str(&format!("[{index}]"));
+                }
+            }
         }
         if path.len() > 32 {
             message.push_str(" …");
@@ -129,14 +136,14 @@ mod tests {
     #[test]
     fn documentation_links_use_stable_error_code_anchors() {
         for (code, anchor) in [
-            ("E-SPEC-UTF8", "e-spec-utf8"),
-            ("E-SPEC-SYNTAX", "e-spec-syntax"),
+            ("E-SOURCE-UTF8", "e-source-utf8"),
+            ("E-SOURCE-SYNTAX", "e-source-syntax"),
             ("E-CHECK-FAILED", "e-check-failed"),
-            ("E-UTF8", "e-utf8"),
+            ("E-INPUT-UTF8", "e-input-utf8"),
         ] {
             assert_eq!(
                 code_description(code).href.as_str(),
-                format!("https://iris.gecode.dev/specification/0.1/errors/#{anchor}")
+                format!("https://iris.gecode.dev/specification/1.0/errors/#{anchor}")
             );
         }
     }

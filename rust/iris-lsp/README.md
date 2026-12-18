@@ -1,5 +1,15 @@
 # gecode-iris-lsp
 
+The live editor uses Iris 1.0 source diagnostics, formatting and bounded sample
+reads. Sample hover and field-count hints remain live. Source navigation is
+unavailable until v1-066 and is not advertised as a server capability.
+
+See [development checks](../../conformance/gaps/README.md) for active checks,
+unfinished cases and the saved 0.1 test run. The API descriptions and examples
+below describe revision `e32d9f308c9593116505843ef1f3cb432250cd56`.
+
+## Archived 0.1 API
+
 The Iris 0.1 language server, part of milestone M4b in
 [PLAN.md §8.7](../../PLAN.md#87-language-server-rustiris-lsp).
 The library serves an LSP connection; the existing `iris` binary starts it

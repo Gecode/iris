@@ -1,5 +1,14 @@
 # rust
 
+Development now targets Iris 1.0. Start with the
+[implementation sequence](../docs/1.0-implementation.md) and
+[development checks](../conformance/gaps/README.md). The live reader supports
+the opening job shop through preparation, reading, borrowed record access,
+Rust view generation and the CLI. Later operations report that they are
+unavailable. The descriptions of the complete 0.1 tools below remain useful
+for the saved historical revision while their ports are in progress.
+
+
 The Cargo workspace contains the standalone `gecode-iris-conformance` runner
 (milestone M2), and four implementation crates for Iris 0.1 (milestone M3):
 [gecode-iris-syntax](iris-syntax/README.md) owns source validation, the lossless

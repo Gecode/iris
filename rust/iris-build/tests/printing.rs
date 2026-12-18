@@ -17,7 +17,7 @@ fn assert_formatted(text: &str) {
     let formatted = format(
         text.as_bytes(),
         "builder.iris",
-        LanguageVersion::V0_1,
+        LanguageVersion::V1_0,
         options,
     )
     .unwrap_or_else(|error| panic!("{error:?}\n{text}"));

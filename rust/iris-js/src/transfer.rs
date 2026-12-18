@@ -30,6 +30,7 @@ const STRING: u32 = 2;
 /// Data that cannot be encoded, or bytes that do not decode to valid data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TransferError {
+    RecordSchema,
     /// A count, offset or length does not fit in 32 bits.
     TooLarge,
     /// The bytes end before the layout does.
@@ -45,6 +46,7 @@ pub enum TransferError {
 impl fmt::Display for TransferError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::RecordSchema => f.write_str("record transfer is not implemented yet (v1-053)"),
             Self::TooLarge => f.write_str("data exceeds the 32-bit transfer limits"),
             Self::Truncated => f.write_str("transfer buffer is truncated"),
             Self::TrailingBytes => f.write_str("transfer buffer has trailing bytes"),
@@ -63,10 +65,11 @@ impl From<ColumnError> for TransferError {
 }
 
 pub fn encode(data: &Data) -> Result<Vec<u8>, TransferError> {
+    let entries = data.flat_entries().ok_or(TransferError::RecordSchema)?;
     let mut out = Writer::default();
     out.u32(FORMAT_VERSION);
-    out.count(data.entries().len())?;
-    for entry in data.entries() {
+    out.count(entries.len())?;
+    for entry in entries {
         out.bytes(entry.name().as_bytes())?;
         let value = entry.value();
         let tag = match value.leaves() {

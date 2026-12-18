@@ -2,7 +2,7 @@
 use gecode_iris::build::{SpecBuilder, int, word};
 use gecode_iris::Params;
 
-fn main() {
+fn check_types() {
     let mut b = SpecBuilder::unnamed();
     let n = b.read("n", int());
     let (scalar, row) = b.if_(n, |t| (t.read("scalar", word()), t.read("row", int().dim(2)))).finish();
@@ -16,3 +16,5 @@ fn main() {
     assert_eq!(ints, Some(&[2, 3][..]));
     assert_eq!(absent, None);
 }
+
+fn main() { let _ = check_types as fn(); }

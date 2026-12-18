@@ -1,5 +1,15 @@
 # gecode-iris-gen
 
+The live generator prints Rust record views from the Iris 1.0 prepared schema.
+The generated accessors borrow the result data. Builder generation and the other
+language printers report that they are unavailable until their assigned ports.
+
+See [development checks](../../conformance/gaps/README.md) for active checks,
+unfinished cases and the saved 0.1 test run. The API descriptions and examples
+below describe revision `e32d9f308c9593116505843ef1f3cb432250cd56`.
+
+## Archived 0.1 API
+
 Generates spec builder programs and typed views from reader specs, as described
 in [docs/builders.md](../../docs/builders.md). It belongs to the builder work of
 [PLAN.md §8.15](../../PLAN.md#815-spec-builders). It depends only on `gecode-iris-syntax`

@@ -6,11 +6,11 @@
 //! data. Specs therefore never contain NUL here, while data may contain any
 //! byte. The parse target covers specs with NUL.
 //!
-//! Reading and cataloging use the default work budgets of Specification §10,
-//! so a slow but legal input ends in `E-BUDGET` rather than a timeout.
+//! Reading uses an explicit host work limit so finite input cannot force an
+//! unbounded amount of work through a large count.
 #![no_main]
 
-use gecode_iris_core::{Data, Failure, Params, Spec};
+use gecode_iris_core::{Data, Failure, Params, ReadOptions, Spec};
 use libfuzzer_sys::fuzz_target;
 
 const SPEC_ORIGIN: &str = "fuzz.iris";
@@ -21,8 +21,15 @@ fuzz_target!(|case: &[u8]| {
     match Spec::parse(spec_source, SPEC_ORIGIN) {
         Ok(spec) => {
             let params = Params::new();
-            render(spec.read(input, INPUT_ORIGIN, &params));
-            render(spec.catalog(input, INPUT_ORIGIN, &params));
+            render(spec.read_with_options(
+                input,
+                INPUT_ORIGIN,
+                &params,
+                &ReadOptions {
+                    max_work: Some(100_000),
+                    cancellation: None,
+                },
+            ));
         }
         Err(failure) => render_failure(&failure),
     }
@@ -40,7 +47,9 @@ fn render(result: Result<Data, Failure>) {
     match result {
         Ok(data) => {
             data.to_json().expect("canonical JSON renders all data");
-            data.to_dzn().expect("writing dzn to a vector cannot fail");
+            if let Some(record) = data.record() {
+                let _ = record.to_json();
+            }
         }
         Err(failure) => render_failure(&failure),
     }

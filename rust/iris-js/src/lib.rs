@@ -127,7 +127,11 @@ fn to_params(flattened: Vec<String>) -> Result<Params, String> {
 }
 
 fn encode(data: Data) -> Result<Vec<u8>, String> {
-    transfer::encode(&data).map_err(|error| host("size", &error.to_string()))
+    transfer::encode(&data).map_err(|error| match error {
+        transfer::TransferError::RecordSchema => host("unsupported", &error.to_string()),
+        transfer::TransferError::TooLarge => host("size", &error.to_string()),
+        other => internal(other),
+    })
 }
 
 fn decode(bytes: &[u8]) -> Result<Data, String> {

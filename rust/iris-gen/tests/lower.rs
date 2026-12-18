@@ -5,7 +5,7 @@ use gecode_iris_sema::analyze;
 use gecode_iris_syntax::{LanguageVersion, parse};
 
 fn program(source: &str) -> Program {
-    let parsed = parse(source.as_bytes(), "test.iris", LanguageVersion::V0_1).unwrap();
+    let parsed = parse(source.as_bytes(), "test.iris", LanguageVersion::V1_0).unwrap();
     let analysis = analyze(&parsed);
     lower(&parsed, &analysis).expect("the spec is accepted")
 }
@@ -24,7 +24,7 @@ fn opener_names(program: &Program) -> Vec<&'static str> {
 
 #[test]
 fn a_rejected_spec_gives_the_first_error_of_the_check() {
-    let parsed = parse(b"let x = nothing(1)\n", "test.iris", LanguageVersion::V0_1).unwrap();
+    let parsed = parse(b"let x = nothing(1)\n", "test.iris", LanguageVersion::V1_0).unwrap();
     let analysis = analyze(&parsed);
     let error = lower(&parsed, &analysis).expect_err("the function does not exist");
     assert_eq!(Some(&error), analysis.first_error());

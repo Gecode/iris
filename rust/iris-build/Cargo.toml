@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "gecode-iris-build"
 version.workspace = true
 edition.workspace = true
@@ -19,5 +20,16 @@ workspace = true
 gecode-iris-core = { version = "0.1.0", path = "../iris-core" }
 gecode-iris-macros = { version = "0.1.0", path = "../iris-macros" }
 
-[dev-dependencies]
 gecode-iris-syntax = { version = "0.1.0", path = "../iris-syntax" }
+
+[[test]]
+name = "availability"
+path = "tests/availability.rs"
+
+[[test]]
+name = "checks"
+path = "tests/checks.rs"
+
+[[test]]
+name = "determinism"
+path = "tests/determinism.rs"

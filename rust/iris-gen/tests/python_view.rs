@@ -5,7 +5,7 @@ use gecode_iris_sema::analyze;
 use gecode_iris_syntax::{LanguageVersion, parse};
 
 fn code(source: &str) -> String {
-    let parsed = parse(source.as_bytes(), "test.iris", LanguageVersion::V0_1).unwrap();
+    let parsed = parse(source.as_bytes(), "test.iris", LanguageVersion::V1_0).unwrap();
     view_code(&parsed, &analyze(&parsed), Language::Python).expect("the spec is accepted")
 }
 

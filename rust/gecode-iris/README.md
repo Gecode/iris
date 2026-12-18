@@ -1,5 +1,16 @@
 # gecode-iris
 
+The live Rust API reads Iris 1.0 through `Spec::parse` and `Spec::read`. Results
+provide borrowed record and projection access, and generated Rust views use the
+same schema and storage. Compile-time builder type checks remain active while
+builder execution and macro handles await v1-044.
+
+See [development checks](../../conformance/gaps/README.md) for active checks,
+unfinished cases and the saved 0.1 test run. The API descriptions and examples
+below describe revision `e32d9f308c9593116505843ef1f3cb432250cd56`.
+
+## Archived 0.1 API
+
 The umbrella crate for the Iris reader API, part of milestone M3 in
 [PLAN.md §8.1](../../PLAN.md#81-rust-rust), above the runtime layer in
 [§4.2](../../PLAN.md#42-the-rust-reference-implementation-is-layered).

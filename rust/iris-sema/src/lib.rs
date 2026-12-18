@@ -1,24 +1,15 @@
-//! Parse-time validity and conservative semantic facts for Iris reader specs.
-mod check;
+//! Resolve supported Iris readers and their ordered result schemas before input.
 mod diagnostic;
-mod environment;
-mod infer;
-mod model;
-mod output;
+pub mod prepare;
 mod render;
-mod resolve;
 pub use render::{render_error, render_excerpt, render_format_error};
-mod syntax;
-mod targets;
-mod work;
 
 pub use diagnostic::{Error, ErrorCode};
-use gecode_iris_syntax::{DiagnosticPhase, Parse};
-pub use model::*;
+use gecode_iris_syntax::Parse;
 
 #[derive(Debug)]
 pub struct Analysis {
-    pub model: SemanticModel,
+    pub prepared: Option<prepare::Prepared>,
     pub diagnostics: Vec<Error>,
 }
 impl Analysis {
@@ -30,25 +21,16 @@ impl Analysis {
     }
 }
 
-/// Apply Specification §11.2 without executing expressions or reading input.
-/// IDs and cloned CST handles belong to this analysis snapshot, which shares
-/// the tree of `parsed` and can outlive it.
+/// Prepare the resolved reader and schema without executing expressions or reading input.
 pub fn analyze(parsed: &Parse) -> Analysis {
-    let mut model = syntax::collect(&parsed.syntax());
-    let index = syntax::SyntaxIndex::new(&model);
-    let error = parsed
-        .diagnostics()
-        .iter()
-        .find(|d| d.phase == DiagnosticPhase::Lexing)
-        .map(Error::from)
-        .or_else(|| check::check(parsed, &mut model, &index).err())
-        .or_else(|| resolve::resolve(parsed, &mut model, &index).err());
-    if error.is_none() {
-        infer::infer(&mut model, &index);
-        output::collect(&mut model, &index);
-    }
-    Analysis {
-        model,
-        diagnostics: error.into_iter().collect(),
+    match prepare::prepare(parsed) {
+        Ok(prepared) => Analysis {
+            prepared: Some(prepared),
+            diagnostics: Vec::new(),
+        },
+        Err(error) => Analysis {
+            prepared: None,
+            diagnostics: vec![error],
+        },
     }
 }

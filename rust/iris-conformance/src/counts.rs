@@ -26,7 +26,7 @@ pub struct Counts {
     pub driver_id: Option<String>,
     /// The directory name of each case root, in the order given.
     pub roots: Vec<String>,
-    /// `fnv1a64:` and 16 hexadecimal digits; see [`case_digest`].
+    /// `fnv1a64:` and 16 hexadecimal digits; see `case_digest`.
     pub case_digest: String,
     pub total: Tally,
     pub operations: Operations,

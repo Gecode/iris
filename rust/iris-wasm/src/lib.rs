@@ -1,17 +1,14 @@
 //! String-only browser boundary. Canonical documents and all scalar values stay exact.
 mod presentation;
-mod preview;
 
 use gecode_iris_core::{Failure, Params, Spec};
 use gecode_iris_syntax::{FormatOptions, LanguageVersion};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::io::{self, Write};
 
 const SOURCE_LIMIT: usize = 1 << 20;
 const PARAMETER_LIMIT: usize = 64 << 10;
 const ORIGIN_LIMIT: usize = 256;
-const OUTPUT_LIMIT: usize = 1 << 20;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -66,31 +63,23 @@ pub fn read(request_json: &str) -> String {
         for parameter in request.params {
             params.set(parameter.name, parameter.value);
         }
-        let spec = Spec::parse_version(
-            request.spec.as_bytes(),
-            &request.spec_origin,
-            LanguageVersion::SUPPORTED,
-        )
-        .map_err(|failure| language_failure(failure, &request.spec))?;
-        let data = spec
-            .read(request.input.as_bytes(), &request.input_origin, &params)
+        let spec = Spec::parse(request.spec.as_bytes(), &request.spec_origin)
             .map_err(|failure| language_failure(failure, &request.spec))?;
-        let mut json = CappedWriter::default();
-        data.write_json(&mut json).map_err(output_failure)?;
-        let mut dzn = CappedWriter::default();
-        data.write_dzn(&mut dzn).map_err(output_failure)?;
-        let mut summary = CappedWriter::default();
-        let format_name = spec.format_name().filter(|name| !name.is_empty());
-        gecode_iris_core::summary::write_summary(
-            &mut summary,
-            &request.input_origin,
-            format_name.as_deref(),
-            &data,
-        )
-        .map_err(output_failure)?;
-        Ok(
-            json!({"kind":"success", "json":json.text(), "dzn":dzn.text(), "summary":summary.text(), "table":preview::table(&data)}),
-        )
+        let _data = spec
+            .read_with_options(
+                request.input.as_bytes(),
+                &request.input_origin,
+                &params,
+                &gecode_iris_core::ReadOptions {
+                    max_work: Some(10_000_000),
+                    cancellation: None,
+                },
+            )
+            .map_err(|failure| language_failure(failure, &request.spec))?;
+        Err(host(
+            "unsupported",
+            "Iris 1.0 playground record output is not implemented yet (v1-053)",
+        ))
     })
 }
 
@@ -189,12 +178,6 @@ fn cli_diagnostic(text: &str, code: &str) -> String {
         None => format!("{text} [{code}]\n"),
     }
 }
-fn output_failure(_: impl std::fmt::Display) -> Value {
-    host(
-        "resource",
-        "Output exceeds the playground limit of 1 MiB per representation.",
-    )
-}
 /// The failure of reading with the reader spec `spec`, whose diagnostic shows
 /// the same spec and input excerpts as `iris read`.
 fn language_failure(error: Failure, spec: &str) -> Value {
@@ -204,25 +187,5 @@ fn language_failure(error: Failure, spec: &str) -> Value {
         }
         Failure::Unsupported(error) => json!({"kind":"unsupported", "message":error.to_string()}),
         other => host("resource", &other.to_string()),
-    }
-}
-
-#[derive(Default)]
-struct CappedWriter(Vec<u8>);
-impl CappedWriter {
-    fn text(self) -> String {
-        String::from_utf8(self.0).expect("renderers emit UTF-8")
-    }
-}
-impl Write for CappedWriter {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if bytes.len() > OUTPUT_LIMIT - self.0.len() {
-            return Err(io::Error::other("output limit"));
-        }
-        self.0.extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
     }
 }

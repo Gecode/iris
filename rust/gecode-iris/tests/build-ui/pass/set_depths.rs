@@ -2,7 +2,7 @@
 use gecode_iris::build::{DynField, Field, Int, SpecBuilder, D1, int, lit};
 use gecode_iris::Params;
 
-fn main() {
+fn check_types() {
     let mut b = SpecBuilder::unnamed();
     let row = b.read("row", int().dim(2));
     let other = b.read("other", int().dim(2));
@@ -19,3 +19,5 @@ fn main() {
     assert_eq!(data.get(x), &[3]);
     assert_eq!(data.get(open).unwrap().as_int().unwrap(), 2);
 }
+
+fn main() { let _ = check_types as fn(); }

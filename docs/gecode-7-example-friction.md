@@ -371,7 +371,8 @@ no more of the data.
 ### F7: An entry with a default still may be undefined
 
 - **Status:** addressed by task gecode7-020. Presence inference in
-  `gecode-iris-sema` ([output.rs](../rust/iris-sema/src/output.rs)) and
+  `gecode-iris-sema` (`rust/iris-sema/src/output.rs` at the
+  [saved 0.1 revision](1.0-implementation.md#1-confirm-the-basis-for-implementation-m8)) and
   Java's `OutputEntries` treats a name that an `if` defines on every path
   through it as always defined: a branch counts as defining `x` when its
   condition proves `defined(x)` through `!`, `&&`, `||` and parentheses, or

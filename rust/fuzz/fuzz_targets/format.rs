@@ -10,20 +10,20 @@ use libfuzzer_sys::fuzz_target;
 fuzz_target!(|source: &[u8]| {
     for width in [40, 80, 100] {
         let options = FormatOptions { line_width: width };
-        let output = match format(source, "fuzz.iris", LanguageVersion::V0_1, options) {
+        let output = match format(source, "fuzz.iris", LanguageVersion::V1_0, options) {
             Ok(output) => output,
             Err(FormatError::Source(_) | FormatError::Syntax(_)) => return,
             Err(error) => panic!("unexpected formatter error: {error}"),
         };
-        let before = parse(source, "fuzz.iris", LanguageVersion::V0_1).unwrap();
-        let after = parse(output.as_bytes(), "fuzz.iris", LanguageVersion::V0_1).unwrap();
+        let before = parse(source, "fuzz.iris", LanguageVersion::V1_0).unwrap();
+        let after = parse(output.as_bytes(), "fuzz.iris", LanguageVersion::V1_0).unwrap();
         assert!(after.diagnostics().is_empty(), "{output:?}");
         assert_eq!(tree(&before.syntax()), tree(&after.syntax()));
         assert_eq!(
             format(
                 output.as_bytes(),
                 "fuzz.iris",
-                LanguageVersion::V0_1,
+                LanguageVersion::V1_0,
                 options
             )
             .unwrap(),

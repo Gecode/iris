@@ -1,16 +1,10 @@
-use crate::{
-    document::{Document, PositionEncoding, Positions},
-    semantic_tokens,
-};
+use crate::document::{Document, PositionEncoding, Positions};
 use gecode_iris_syntax::{SyntaxKind as K, SyntaxNode, TextRange};
 use lsp_server::{ErrorCode, Request, Response, ResponseError};
 use lsp_types::{
     DocumentSymbol, DocumentSymbolResponse, FoldingRange, FoldingRangeKind, Location,
     SymbolInformation, SymbolKind, Uri,
-    request::{
-        DocumentSymbolRequest, FoldingRangeRequest, Request as LspRequest,
-        SemanticTokensFullRequest,
-    },
+    request::{DocumentSymbolRequest, FoldingRangeRequest, Request as LspRequest},
 };
 use std::collections::HashMap;
 
@@ -63,20 +57,6 @@ pub(crate) fn handle_request(
                 options.line_folding_only,
             )))
         }),
-        SemanticTokensFullRequest::METHOD => {
-            respond::<SemanticTokensFullRequest>(request, |params| {
-                let document = analyzed_document(documents, &params.text_document.uri)?;
-                let root = document.cached_syntax().expect("analysis retains the tree");
-                let model = &document
-                    .cached_analysis()
-                    .expect("analysis was just cached")
-                    .model;
-                let positions = Positions::new(&document.source, &document.lines, encoding);
-                Ok(Some(
-                    semantic_tokens::tokens(&root, model, &positions).into(),
-                ))
-            })
-        }
         _ => unreachable!("the server dispatches only structure requests here"),
     }
 }

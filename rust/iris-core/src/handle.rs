@@ -425,6 +425,9 @@ impl Data {
 
     /// The entry that `handle` names, or why the data does not match it.
     pub fn try_get<H: Handle>(&self, handle: H) -> Result<H::View<'_>, AccessError> {
+        if self.record().is_some() {
+            return Err(AccessError::Unsupported("flat handles"));
+        }
         handle.view(self)
     }
 }

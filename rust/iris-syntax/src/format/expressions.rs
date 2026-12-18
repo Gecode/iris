@@ -84,14 +84,9 @@ impl Layout<'_> {
                 push_in_order(pending, operands, indent + 2);
             }
             K::Range => {
-                let bounds: Vec<_> = node
-                    .children()
-                    .filter(|n| is_expression(n.kind()))
-                    .collect();
-                if bounds.len() == 2 {
-                    self.set_line(self.atom_range(&bounds[1]).start, indent + 2);
-                }
-                push_in_order(pending, bounds, indent + 2);
+                // A newline after the range operator ends the reader.
+                // Keep both bounds attached and wrap inside their expressions.
+                push_in_order(pending, node.children(), indent);
             }
             K::Call => self.wrap_call(node, indent, pending),
             K::Comprehension => self.wrap_comprehension(node, indent, pending),
@@ -293,14 +288,14 @@ mod tests {
         for levels in [16, 32, 64] {
             let index = "x[".repeat(levels) + "0" + &"]".repeat(levels);
             for width in [40, 80, 100] {
-                for statement in [format!("let y = {index}"), format!("y[{index}]: int")] {
+                for statement in [format!("let y = {index}"), format!("y: [{index}] int")] {
                     let source = format!(
-                        "n: int\nx[1]: int\n{}{statement}\n{}",
-                        "if n == 1 {\n".repeat(BLOCKS),
+                        "n: int\nx: [1] int\n{}{statement}\n{}",
+                        "rows: [1] {\n".repeat(BLOCKS),
                         "}\n".repeat(BLOCKS)
                     );
                     let parsed =
-                        parse(source.as_bytes(), "nesting test", LanguageVersion::V0_1).unwrap();
+                        parse(source.as_bytes(), "nesting test", LanguageVersion::V1_0).unwrap();
                     assert!(parsed.diagnostics().is_empty(), "{statement}");
                     let root = parsed.syntax();
                     let mut layout = Layout::new(&source, &root, width);
@@ -318,7 +313,7 @@ mod tests {
                     let again = crate::format(
                         output.as_bytes(),
                         "nesting test",
-                        LanguageVersion::V0_1,
+                        LanguageVersion::V1_0,
                         options,
                     )
                     .unwrap();

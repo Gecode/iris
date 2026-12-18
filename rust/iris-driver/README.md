@@ -1,5 +1,16 @@
 # iris-driver
 
+The live Rust driver reports Iris 1.0 and uses its schema, data and error
+documents. All 30 opening-reader acceptance cases must pass. The development
+check also executes every other draft case and accounts for each unfinished
+result separately.
+
+See [development checks](../../conformance/gaps/README.md) for active checks,
+unfinished cases and the saved 0.1 test run. The API descriptions and examples
+below describe revision `e32d9f308c9593116505843ef1f3cb432250cd56`.
+
+## Archived 0.1 API
+
 The conformance driver of the Rust reference implementation. It implements the
 [driver contract](../../conformance/README.md) with `parse`, `read`, `catalog`
 and `dzn`, and the tests in this crate run the whole suite through it. It is a

@@ -1,4 +1,4 @@
-//! Lossless syntax analysis and whitespace-only formatting for Iris 0.1.
+//! Lossless syntax analysis and whitespace-only formatting for Iris 1.0.
 //!
 //! Syntax acceptance does not include name resolution or type checking.
 mod checks;
@@ -27,16 +27,16 @@ pub use tree::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LanguageVersion {
-    V0_1,
+    V1_0,
 }
 
 impl LanguageVersion {
     /// The one language version this package reads.
-    pub const SUPPORTED: Self = Self::V0_1;
+    pub const SUPPORTED: Self = Self::V1_0;
 
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::V0_1 => "0.1",
+            Self::V1_0 => "1.0",
         }
     }
 }

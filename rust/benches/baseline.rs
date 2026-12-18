@@ -1,5 +1,5 @@
 //! Phase measurements for the 0.1 reader; driven by baseline.py.
-use gecode_iris_core::{Data, Failure, Leaves, Params, Spec};
+use gecode_iris_core::{Data, Entry, Failure, Leaves, Params, Spec};
 use serde_json::json;
 use std::{env, fs, hint::black_box, time::Instant};
 
@@ -61,10 +61,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "traverse" | "duration" | "render" => {
             let data = read()?;
             match phase {
-                "traverse" => measure(phase, samples, || checksum(black_box(&data))),
+                "traverse" => {
+                    let entries = data
+                        .flat_entries()
+                        .ok_or("baseline requires the 0.1 reader")?;
+                    measure(phase, samples, || checksum(black_box(entries)));
+                }
                 "duration" => {
                     let durations = data
-                        .entries()
+                        .flat_entries()
+                        .ok_or("baseline requires the 0.1 reader")?
                         .iter()
                         .find(|e| e.name() == "duration")
                         .unwrap();
@@ -89,13 +95,16 @@ fn validate(
     let expected: serde_json::Value = serde_json::from_slice(&fs::read(expected_path)?)?;
     match result {
         Ok(data) => {
+            let entries = data
+                .flat_entries()
+                .ok_or("baseline requires the 0.1 reader")?;
             let encoded = data.to_json()?;
             let actual: serde_json::Value = serde_json::from_slice(&encoded)?;
             assert_eq!(actual, expected);
             println!(
                 "{}",
-                json!({"validated": true, "checksum": checksum(&data),
-                    "leaf_and_offset_bytes": payload_bytes(&data),
+                json!({"validated": true, "checksum": checksum(entries),
+                    "leaf_and_offset_bytes": payload_bytes(entries),
                     "json_bytes": encoded.len()})
             );
         }
@@ -111,8 +120,8 @@ fn validate(
 }
 
 // Borrow columns through the public API; visit every leaf, including names.
-fn checksum(data: &Data) -> i64 {
-    data.entries()
+fn checksum(entries: &[Entry]) -> i64 {
+    entries
         .iter()
         .map(|entry| match entry.value().leaves() {
             Leaves::Int(values) => values.iter().sum::<i64>(),
@@ -127,8 +136,8 @@ fn checksum(data: &Data) -> i64 {
 }
 
 // Used lengths only: exclude spare capacity, Vec/String headers and names.
-fn payload_bytes(data: &Data) -> usize {
-    data.entries()
+fn payload_bytes(entries: &[Entry]) -> usize {
+    entries
         .iter()
         .map(|entry| {
             let value = entry.value();

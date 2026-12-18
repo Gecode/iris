@@ -6,7 +6,7 @@ use gecode_iris_sema::analyze;
 use gecode_iris_syntax::{LanguageVersion, parse};
 
 fn code_of(source: &str, origin: &str) -> String {
-    let parsed = parse(source.as_bytes(), origin, LanguageVersion::V0_1).unwrap();
+    let parsed = parse(source.as_bytes(), origin, LanguageVersion::V1_0).unwrap();
     view_code(&parsed, &analyze(&parsed), Language::Cpp).expect("the spec is accepted")
 }
 

@@ -476,7 +476,7 @@ pub fn discover(roots: &[PathBuf], filter: Option<&str>) -> Result<Vec<PathBuf>,
 }
 
 /// Validate the entire selection before filtering or invoking any driver.
-pub(crate) fn discover_for_version(
+pub fn discover_for_version(
     roots: &[PathBuf],
     language: &str,
     filter: Option<&str>,

@@ -13,23 +13,32 @@ impl Parser<'_> {
         result
     }
     fn type_contents(&mut self) -> PResult {
-        if self.kind() == Some(K::Ident) {
-            if matches!(self.text(), "int" | "float" | "num" | "word" | "rest") {
-                self.start(K::BaseType);
-                self.bump();
-                self.finish();
-                return Ok(());
-            }
-            if self.at("alphabet") {
-                return self.alphabet();
-            }
-            super::work::record();
-            if self.type_name_counts.contains_key(self.text()) {
-                self.start(K::TypeName);
-                self.bump();
-                self.finish();
-                return Ok(());
-            }
+        if self.at("[") {
+            self.start(K::ArrayReader);
+            self.bump();
+            let result = (|| {
+                self.expression()?;
+                self.require("]")?;
+                self.read_type()
+            })();
+            self.finish();
+            return result;
+        }
+        if self.at("line") {
+            self.start(K::LineReader);
+            self.bump();
+            let result = self.read_type();
+            self.finish();
+            return result;
+        }
+        if self.at("{") {
+            return self.block(false);
+        }
+        if matches!(self.text(), "int" | "float" | "word" | "rest") {
+            self.start(K::BaseType);
+            self.bump();
+            self.finish();
+            return Ok(());
         }
         let checkpoint = self.builder.checkpoint();
         let lower = if self.at("..") || self.at("..<") {
@@ -38,31 +47,21 @@ impl Parser<'_> {
             Some(self.expression()?)
         };
         if !self.at("..") && !self.at("..<") {
-            // Unknown bare names, including parenthesized names, belong to sema.
             if lower == Some(ExpressionForm::Name) {
                 self.builder.start_node_at(checkpoint, K::TypeName.into());
                 self.finish();
                 return Ok(());
             }
-            return self.fail(
-                C::Syntax,
-                "expected '..' or '..<' after the lower bound of a range",
-            );
+            return self.fail(C::Syntax, "expected a numeric range");
         }
         self.builder.start_node_at(checkpoint, K::Range.into());
         let exclusive = self.at("..<");
+        let line = self.line();
         self.bump();
-        let result = if self.upper_bound_ahead() {
+        let result = if self.line() == line && self.upper_bound_ahead() {
             self.expression().map(|_| ())
         } else if exclusive || lower.is_none() {
-            self.fail(
-                C::Syntax,
-                if exclusive {
-                    "'..<' needs an upper bound"
-                } else {
-                    "a range needs a lower or an upper bound"
-                },
-            )
+            self.fail(C::Syntax, "expected an upper bound")
         } else {
             Ok(())
         };
@@ -98,42 +97,14 @@ impl Parser<'_> {
                             | "check"
                             | "type"
                             | "layout"
-                            | "offset"
+                            | "subtract"
+                            | "strict"
+                            | "wrapped"
+                            | "default"
                             | "until"
                     )
             }
             _ => false,
         }
-    }
-    fn alphabet(&mut self) -> PResult {
-        self.start(K::Alphabet);
-        self.bump();
-        let result = (|| {
-            self.string("an alphabet")?;
-            while ["blank", "strip", "base"]
-                .iter()
-                .any(|word| self.option(word))
-            {
-                self.start(K::AlphabetOption);
-                let base = self.at("base");
-                let description = if self.at("blank") {
-                    "blank symbols"
-                } else {
-                    "symbols to strip"
-                };
-                self.bump();
-                let result = if base {
-                    self.eat("-");
-                    self.require_kind(K::Integer)
-                } else {
-                    self.string(description)
-                };
-                self.finish();
-                result?;
-            }
-            Ok(())
-        })();
-        self.finish();
-        result
     }
 }

@@ -19,6 +19,7 @@ on:
       - 'rust/**'
       - 'rust-toolchain.toml'
       - '.github/actions/rust-toolchain/**'
+      - '.github/actions/rust-0.1/**'
       # The Python API reference builds the package with maturin and pdoc.
       - 'python/**'
       # The TypeScript, C++ and Java guides show these examples and READMEs.
@@ -84,6 +85,7 @@ jobs:
         with:
           # npm run check:releases compares the guides with the release tags.
           fetch-depth: 0
+      - uses: ./.github/actions/rust-0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'

@@ -1,5 +1,14 @@
 # gecode-iris-macros
 
+The Iris 1.0 port retains source validation and builder pattern checks. Macro
+handle generation is unavailable until v1-044.
+
+See [development checks](../../conformance/gaps/README.md) for active checks,
+unfinished cases and the saved 0.1 test run. The API descriptions and examples
+below describe revision `e32d9f308c9593116505843ef1f3cb432250cd56`.
+
+## Archived 0.1 API
+
 The procedural macro behind `gecode_iris::iris!`, described in
 [PLAN.md §8.1](../../PLAN.md#81-rust-rust). It is work after Iris 0.1 with no
 milestone of its own. This is an implementation crate: use the macro through

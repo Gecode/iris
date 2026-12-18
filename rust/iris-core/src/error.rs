@@ -1,5 +1,4 @@
 use crate::call_site::CallSite;
-use crate::input::{Input, Position};
 use gecode_iris_syntax::{Excerpt, TextRange, TextSize, shown_text};
 use serde::Serialize;
 use std::fmt::{self, Write as _};
@@ -8,107 +7,23 @@ use std::ops::Range;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorCode {
     Spec(gecode_iris_sema::ErrorCode),
+    Registered(&'static str),
     ParamUnknown,
-    ParamMissing,
-    ParamType,
-    InstanceEmpty,
-    InstanceNotFound,
-    InstanceNumber,
-    InstanceSelection,
-    Utf8,
-    ExpectedValue,
-    RangeBounds,
-    TypeUndefined,
-    NameUndefined,
-    CheckFailed,
-    CheckRecords,
-    FieldUndefined,
-    IntegerType,
-    ComparisonType,
-    DivisionZero,
-    Exponent,
-    IntegerOverflow,
-    FunctionType,
-    FunctionEmpty,
-    TrailingInput,
-    Count,
-    SizeLimit,
-    Budget,
-    Layout,
-    ListTerminator,
-    OffsetType,
-    Symbol,
-    ExpectedToken,
-    IndexScalar,
-    IndexType,
-    IndexRange,
-    ValueTypeMix,
-    RepeatTerminator,
-    NoProgress,
-    RepeatMissing,
-    RepeatDepth,
-    IndexContext,
-    IndexMismatch,
-    LineMatch,
-    FindMatch,
-    SkipEof,
-    PatternReference,
-    SectionsRepeated,
-    SectionsUnexpected,
 }
 impl ErrorCode {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Spec(code) => code.as_str(),
-            Self::CheckFailed => "E-CHECK-FAILED",
-            Self::CheckRecords => "E-CHECK-RECORDS",
-            Self::FieldUndefined => "E-FIELD-UNDEFINED",
-            Self::LineMatch => "E-LINE-MATCH",
-            Self::FindMatch => "E-FIND-MATCH",
-            Self::SkipEof => "E-SKIP-EOF",
-            Self::PatternReference => "E-PATTERN-REFERENCE",
-            Self::SectionsRepeated => "E-SECTIONS-REPEATED",
-            Self::SectionsUnexpected => "E-SECTIONS-UNEXPECTED",
-            Self::ParamMissing => "E-PARAM-MISSING",
-            Self::ParamType => "E-PARAM-TYPE",
-            Self::InstanceEmpty => "E-INSTANCE-EMPTY",
-            Self::InstanceNotFound => "E-INSTANCE-NOT-FOUND",
-            Self::InstanceNumber => "E-INSTANCE-NUMBER",
-            Self::InstanceSelection => "E-INSTANCE-SELECTION",
-            Self::ParamUnknown => "E-PARAM-UNKNOWN",
-            Self::Utf8 => "E-UTF8",
-            Self::ExpectedValue => "E-EXPECTED-VALUE",
-            Self::RangeBounds => "E-RANGE-BOUNDS",
-            Self::TypeUndefined => "E-TYPE-UNDEFINED",
-            Self::NameUndefined => "E-NAME-UNDEFINED",
-            Self::IntegerType => "E-INTEGER-TYPE",
-            Self::ComparisonType => "E-COMPARISON-TYPE",
-            Self::DivisionZero => "E-DIVISION-ZERO",
-            Self::Exponent => "E-EXPONENT",
-            Self::IntegerOverflow => "E-INTEGER-OVERFLOW",
-            Self::FunctionType => "E-FUNCTION-TYPE",
-            Self::FunctionEmpty => "E-FUNCTION-EMPTY",
-            Self::Count => "E-COUNT",
-            Self::SizeLimit => "E-SIZE-LIMIT",
-            Self::Budget => "E-BUDGET",
-            Self::Layout => "E-LAYOUT",
-            Self::ListTerminator => "E-LIST-TERMINATOR",
-            Self::OffsetType => "E-OFFSET-TYPE",
-            Self::Symbol => "E-SYMBOL",
-            Self::ExpectedToken => "E-EXPECTED-TOKEN",
-            Self::IndexScalar => "E-INDEX-SCALAR",
-            Self::IndexType => "E-INDEX-TYPE",
-            Self::IndexRange => "E-INDEX-RANGE",
-            Self::RepeatTerminator => "E-REPEAT-TERMINATOR",
-            Self::NoProgress => "E-NO-PROGRESS",
-            Self::RepeatMissing => "E-REPEAT-MISSING",
-            Self::RepeatDepth => "E-REPEAT-DEPTH",
-            Self::IndexContext => "E-INDEX-CONTEXT",
-            Self::IndexMismatch => "E-INDEX-MISMATCH",
-            Self::ValueTypeMix => "E-VALUE-TYPE-MIX",
-            Self::TrailingInput => "E-TRAILING-INPUT",
+            Self::Registered(code) => code,
+            Self::ParamUnknown => "E-CALL-PARAMETER",
         }
     }
+}
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(untagged)]
+pub enum PathElement {
+    Field(String),
+    Index(usize),
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct Location {
@@ -127,12 +42,12 @@ pub struct Error {
 }
 #[derive(Debug, Clone)]
 pub(crate) struct Details {
+    pub path: Option<Vec<PathElement>>,
     pub message: String,
     pub earlier_rejection: Option<String>,
     pub input_location: Option<Location>,
     pub spec_location: Option<Location>,
     pub context: Option<String>,
-    pub record_path: Option<Vec<usize>>,
     pub input_span: Option<InputSpan>,
     pub spec_span: Option<TextRange>,
     /// The reader-spec text a read-time error is about, when narrower than the
@@ -145,16 +60,16 @@ pub(crate) struct Details {
     pub call_site: Option<CallSite>,
 }
 impl Error {
-    fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+    pub(crate) fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self {
             code,
             details: Box::new(Details {
+                path: None,
                 message: message.into(),
                 earlier_rejection: None,
                 input_location: None,
                 spec_location: None,
                 context: None,
-                record_path: None,
                 input_span: None,
                 spec_span: None,
                 spec_focus: None,
@@ -187,39 +102,6 @@ impl Error {
         });
         result
     }
-    pub(crate) fn input(
-        code: ErrorCode,
-        message: impl Into<String>,
-        input: &Input<'_>,
-        position: Position,
-        statement: Option<(&str, usize, TextRange)>,
-        context: Option<&str>,
-    ) -> Self {
-        let mut result = Self::new(code, message);
-        result.details.input_location = Some(Location {
-            origin: Some(input.origin.into()),
-            line: Some(position.line),
-            column: Some(position.column),
-        });
-        result.details.input_span = Some(InputSpan {
-            bytes: position.offset..position.offset,
-        });
-        let line_start = position.offset - (position.column - 1);
-        result.details.excerpt = Some(Excerpt::new(
-            &input.bytes[line_start..],
-            position.column - 1,
-        ));
-        if let Some((origin, line, range)) = statement {
-            result.details.spec_location = Some(Location {
-                origin: Some(origin.into()),
-                line: Some(line),
-                column: None,
-            });
-            result.details.spec_span = Some(range);
-        }
-        result.details.context = context.map(str::to_owned);
-        result
-    }
     pub fn message(&self) -> &str {
         &self.details.message
     }
@@ -248,8 +130,9 @@ impl Error {
     pub fn context(&self) -> Option<&str> {
         self.details.context.as_deref()
     }
-    pub fn record_path(&self) -> Option<&[usize]> {
-        self.details.record_path.as_deref()
+    /// The fields and array indices locating this failure in the result.
+    pub fn path(&self) -> Option<&[PathElement]> {
+        self.details.path.as_deref()
     }
     pub fn spec_span(&self) -> Option<TextRange> {
         self.details.spec_span
@@ -285,11 +168,6 @@ impl Error {
     /// The host code that wrote the statement, for a spec from a builder.
     pub fn call_site(&self) -> Option<CallSite> {
         self.details.call_site
-    }
-    pub(crate) fn set_input_end(&mut self, end: usize) {
-        if let Some(span) = &mut self.details.input_span {
-            span.bytes.end = end;
-        }
     }
 }
 impl fmt::Display for Error {

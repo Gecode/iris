@@ -1,5 +1,15 @@
 # iris-js
 
+The live WebAssembly boundary reports Iris 1.0 and validates readers through the
+new preparation path. Record result transport is unavailable until v1-053. The
+TypeScript package tests still use the saved 0.1 implementation.
+
+See [development checks](../../conformance/gaps/README.md) for active checks,
+unfinished cases and the saved 0.1 test run. The API descriptions and examples
+below describe revision `e32d9f308c9593116505843ef1f3cb432250cd56`.
+
+## Archived 0.1 API
+
 The WebAssembly boundary of the npm package `gecode-iris`, delivered in
 milestone M4f ([PLAN.md §8.16](../../PLAN.md#816-typescript-typescript)).
 The unpublished crate is built for `wasm32-unknown-unknown` by

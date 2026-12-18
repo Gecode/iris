@@ -96,13 +96,13 @@ fn formats_latest_buffer_and_returns_no_edits_when_unchanged() {
     assert!(caps.get("documentOnTypeFormattingProvider").is_none());
     let uri = "untitled:formatting".parse().unwrap();
     client.open(&uri, 1, "old:int");
-    let source = "repeat 2 {line \"é😀\" x:int}";
+    let source = "rows:[2]{line \"é😀\"\nx:int}";
     replace(&client, &uri, 2, source);
     let edits = document_edits(&mut client, &uri);
     assert_eq!(edits.len(), 1);
     assert_eq!(edits[0].range.start, Position::new(0, 0));
     let output = apply(source, &edits, false);
-    assert_eq!(output, "repeat 2 {\n  line \"é😀\"\n  x: int\n}\n");
+    assert_eq!(output, "rows: [2] {\n  line \"é😀\"\n  x: int\n}\n");
     replace(&client, &uri, 3, &output);
     assert!(document_edits(&mut client, &uri).is_empty());
     assert!(
@@ -234,9 +234,9 @@ fn edits_preserve_formatter_output_with_physical_lines_and_both_encodings() {
         } else {
             json!({})
         });
-        for (index, newline) in ["\r\n", "\r"].into_iter().enumerate() {
+        for (index, newline) in ["\r\n", "\n"].into_iter().enumerate() {
             let uri = format!("untitled:line-endings-{index}").parse().unwrap();
-            let source = format!("format demo{newline}x:int # é😀");
+            let source = format!("format \"demo\"{newline}x:int # é😀");
             client.open(&uri, 1, &source);
             let edits = document_edits(&mut client, &uri);
             assert_eq!(edits.len(), 1);
@@ -247,13 +247,13 @@ fn edits_preserve_formatter_output_with_physical_lines_and_both_encodings() {
             let expected = gecode_iris_syntax::format(
                 source.as_bytes(),
                 "test",
-                LanguageVersion::V0_1,
+                LanguageVersion::V1_0,
                 FormatOptions::default(),
             )
             .unwrap();
             assert_eq!(apply(&source, &edits, utf8), expected);
 
-            let source = format!("comment \"é😀\" good:int{newline}last:int{newline}let bad=+");
+            let source = format!("comment \"é😀\",good:int{newline}last:int{newline}let bad=+");
             replace(&client, &uri, 2, &source);
             let start = if utf8 { 17 } else { 14 };
             let edits = range_edits(
@@ -265,7 +265,7 @@ fn edits_preserve_formatter_output_with_physical_lines_and_both_encodings() {
             let formatted = gecode_iris_syntax::format_range(
                 source.as_bytes(),
                 "test",
-                LanguageVersion::V0_1,
+                LanguageVersion::V1_0,
                 TextRange::new(
                     TextSize::new(start as u32),
                     TextSize::new((start + 4) as u32),
@@ -276,7 +276,7 @@ fn edits_preserve_formatter_output_with_physical_lines_and_both_encodings() {
             assert_eq!(edits.len(), 1);
             assert_eq!(
                 edits[0].range.start,
-                Position::new(0, if utf8 { 16 } else { 13 })
+                Position::new(0, if utf8 { 17 } else { 14 })
             );
             let extent = std::ops::Range::<usize>::from(formatted.range);
             assert_eq!(
@@ -318,7 +318,7 @@ fn range_edits_never_split_a_crlf_pair() {
         let formatted = gecode_iris_syntax::format_range(
             source.as_bytes(),
             "test",
-            LanguageVersion::V0_1,
+            LanguageVersion::V1_0,
             TextRange::empty(TextSize::new(8)),
             FormatOptions::default(),
         )

@@ -24,15 +24,17 @@ pub struct Arguments {
     /// Print names, types, scalar values, and array shapes (the default).
     #[arg(long)]
     summary: bool,
-    /// Print canonical JSON.
+    /// Print plain record JSON.
     #[arg(long)]
     json: bool,
-    /// Print MiniZinc data using the Specification's exact dzn spelling.
+    /// Print MiniZinc data (unavailable in this 1.0 draft).
     #[arg(long)]
     dzn: bool,
     #[command(flatten)]
     errors: ErrorOutput,
 }
+/// The work budget of one read, which bounds the time a hostile input can take.
+const MAX_WORK: u64 = 10_000_000;
 pub fn run(arguments: Arguments) -> u8 {
     let operands = std::iter::once(&arguments.spec).chain(&arguments.input);
     if let Err(status) = arguments
@@ -105,12 +107,22 @@ fn read(arguments: &Arguments) -> Result<Vec<u8>, Failure> {
     let mut document = vec![];
     for input in &arguments.input {
         let data = with_input(&source, input, stdin, |bytes, origin| {
-            spec.read(bytes, origin, &params)
+            spec.read_with_options(
+                bytes,
+                origin,
+                &params,
+                &gecode_iris_core::ReadOptions {
+                    max_work: Some(MAX_WORK),
+                    cancellation: None,
+                },
+            )
         })?;
         if arguments.dzn {
             data.write_dzn(&mut document)?;
         } else if arguments.json {
-            document.extend(data.to_json()?);
+            let record = data.record().expect("prepared reader returns record data");
+            serde_json::to_writer(&mut document, &record.to_json())?;
+            document.push(b'\n');
         } else {
             gecode_iris_core::summary::write_summary(
                 &mut document,

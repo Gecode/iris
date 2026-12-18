@@ -6,7 +6,7 @@ use gecode_iris_syntax::{LanguageVersion, ParseError, parse};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|source: &[u8]| {
-    match parse(source, "fuzz.iris", LanguageVersion::V0_1) {
+    match parse(source, "fuzz.iris", LanguageVersion::V1_0) {
         Ok(parsed) => assert_eq!(
             parsed.syntax().to_string().as_bytes(),
             source,

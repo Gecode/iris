@@ -99,7 +99,7 @@ pub(crate) fn lex(source: &str, origin: Arc<str>) -> Lexed {
                 } else {
                     let ch = rest.chars().next().expect("offset precedes EOF");
                     offset += ch.len_utf8();
-                    if "{}[]()=<>+-*/%^!,.:\0".contains(ch) {
+                    if "{}[]()=<>+-*/%^!,.:".contains(ch) {
                         K::Punct
                     } else {
                         error = Some(DiagnosticCode::Character);
@@ -125,7 +125,7 @@ pub(crate) fn lex(source: &str, origin: Arc<str>) -> Lexed {
                 location: SourceLocation {
                     origin: origin.clone(),
                     line,
-                    column: None,
+                    column: Some(source[..start].rsplit('\n').next().unwrap_or("").len() + 1),
                 },
                 phase: DiagnosticPhase::Lexing,
             });
@@ -223,7 +223,7 @@ fn scan_number(bytes: &[u8], start: usize) -> usize {
 
 fn number_kind(text: &str) -> Option<K> {
     if text.bytes().all(|byte| byte.is_ascii_digit()) {
-        return text.parse::<i64>().ok().map(|_| K::Integer);
+        return Some(K::Integer);
     }
     let bytes = text.as_bytes();
     let mut pos = 0;

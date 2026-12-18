@@ -22,11 +22,10 @@ use std::{
 pub(super) struct Arguments {
     #[command(subcommand)]
     command: Option<Command>,
-    /// The language of the handles.
+    /// The language of the generated views.
     #[arg(long, required = true, value_parser = ViewLanguageParser)]
     lang: Option<Language>,
-    /// Print a module of typed handles for this reader spec; - reads standard
-    /// input.
+    /// Generate typed record views for this reader spec. Use - for standard input.
     #[arg(required = true)]
     spec: Option<PathBuf>,
     #[command(flatten)]
@@ -35,7 +34,7 @@ pub(super) struct Arguments {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Print a program that builds the reader spec with the spec builder.
+    /// Generate a builder program (unavailable in this 1.0 draft).
     Builder {
         /// The language of the program.
         #[arg(long, value_parser = language_parser())]
@@ -73,12 +72,7 @@ impl TypedValueParser for ViewLanguageParser {
         match name.parse::<Language>() {
             Ok(language) if language.has_view() => Ok(language),
             Ok(language) => {
-                let message = format!(
-                    "{} has no view generator yet; `iris gen builder --lang {} SPEC` \
-                     prints a builder program\n",
-                    language.name(),
-                    language.name()
-                );
+                let message = format!("{} views are not implemented yet", language.name());
                 Err(Error::raw(ErrorKind::InvalidValue, message).with_cmd(command))
             }
             Err(_) => {
@@ -116,7 +110,7 @@ pub(super) fn run(arguments: Arguments) -> u8 {
     match (arguments.command, arguments.lang, arguments.spec) {
         (Some(Command::Builder { lang, spec, stdin }), _, _) => {
             print_code(&spec, &stdin, |checked| {
-                builder_code(&checked.parsed, &checked.analysis, lang).map_err(ViewError::Spec)
+                builder_code(&checked.parsed, &checked.analysis, lang)
             })
         }
         (None, Some(lang), Some(spec)) => print_code(&spec, &arguments.stdin, |checked| {

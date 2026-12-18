@@ -34,8 +34,8 @@ _arguments "${_arguments_options[@]}" : \
 '--stdin-filepath=[Name standard input PATH in diagnostics and output; requires the operand -]:PATH:_files' \
 '--error-format=[Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error]:FORMAT:(human json)' \
 '--summary[Print names, types, scalar values, and array shapes (the default)]' \
-'--json[Print canonical JSON]' \
-'--dzn[Print MiniZinc data using the Specification'\''s exact dzn spelling]' \
+'--json[Print plain record JSON]' \
+'--dzn[Print MiniZinc data (unavailable in this 1.0 draft)]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':spec -- The reader spec; - reads standard input:_files' \
@@ -75,11 +75,11 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (gen)
 _arguments "${_arguments_options[@]}" : \
-'--lang=[The language of the handles]:LANG:(rust python cpp java kotlin typescript)' \
+'--lang=[The language of the generated views]:LANG:(rust)' \
 '--stdin-filepath=[Name standard input PATH in diagnostics and output; requires the operand -]:PATH:_files' \
 '-h[Print help]' \
 '--help[Print help]' \
-':spec -- Print a module of typed handles for this reader spec; - reads standard input:_files' \
+':spec -- Generate typed record views for this reader spec. Use - for standard input:_files' \
 ":: :_iris__subcmd__gen_commands" \
 "*::: :->gen" \
 && ret=0
@@ -241,8 +241,8 @@ esac
 (( $+functions[_iris_commands] )) ||
 _iris_commands() {
     local commands; commands=(
-'read:Read input and print a summary, canonical JSON, or MiniZinc data' \
-'list:List instances, names, and rejection summaries' \
+'read:Read input and print a summary or plain record JSON' \
+'list:List instances and rejections (unavailable in this 1.0 draft)' \
 'check:Check a reader spec without reading input' \
 'fmt:Format reader specs in place, or preview changes' \
 'gen:Generate code from a reader spec' \
@@ -277,7 +277,7 @@ _iris__subcmd__fmt_commands() {
 (( $+functions[_iris__subcmd__gen_commands] )) ||
 _iris__subcmd__gen_commands() {
     local commands; commands=(
-'builder:Print a program that builds the reader spec with the spec builder' \
+'builder:Generate a builder program (unavailable in this 1.0 draft)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'iris gen commands' commands "$@"
@@ -290,7 +290,7 @@ _iris__subcmd__gen__subcmd__builder_commands() {
 (( $+functions[_iris__subcmd__gen__subcmd__help_commands] )) ||
 _iris__subcmd__gen__subcmd__help_commands() {
     local commands; commands=(
-'builder:Print a program that builds the reader spec with the spec builder' \
+'builder:Generate a builder program (unavailable in this 1.0 draft)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'iris gen help commands' commands "$@"
@@ -308,8 +308,8 @@ _iris__subcmd__gen__subcmd__help__subcmd__help_commands() {
 (( $+functions[_iris__subcmd__help_commands] )) ||
 _iris__subcmd__help_commands() {
     local commands; commands=(
-'read:Read input and print a summary, canonical JSON, or MiniZinc data' \
-'list:List instances, names, and rejection summaries' \
+'read:Read input and print a summary or plain record JSON' \
+'list:List instances and rejections (unavailable in this 1.0 draft)' \
 'check:Check a reader spec without reading input' \
 'fmt:Format reader specs in place, or preview changes' \
 'gen:Generate code from a reader spec' \
@@ -344,7 +344,7 @@ _iris__subcmd__help__subcmd__fmt_commands() {
 (( $+functions[_iris__subcmd__help__subcmd__gen_commands] )) ||
 _iris__subcmd__help__subcmd__gen_commands() {
     local commands; commands=(
-'builder:Print a program that builds the reader spec with the spec builder' \
+'builder:Generate a builder program (unavailable in this 1.0 draft)' \
     )
     _describe -t commands 'iris help gen commands' commands "$@"
 }

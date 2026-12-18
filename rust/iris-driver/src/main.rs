@@ -1,5 +1,5 @@
 use gecode_iris_cli::{CheckFailure, check_spec, protocol};
-use gecode_iris_core::{Failure, LanguageVersion, Params, Spec};
+use gecode_iris_core::{Failure, HostError, LanguageVersion, Params, ReadOptions, Spec};
 use std::{
     ffi::OsString,
     io::{self, Write},
@@ -14,6 +14,7 @@ enum Operation {
     Dzn { input: PathBuf },
 }
 struct Request {
+    unsupported_version: bool,
     operation: Operation,
     spec: PathBuf,
     params: Params,
@@ -42,6 +43,7 @@ fn parse_request() -> Result<Request, String> {
         Operation::Parse
     };
     let mut version_seen = false;
+    let mut unsupported_version = false;
     let mut params_seen = false;
     let mut format_seen = false;
     let mut params = Params::new();
@@ -71,9 +73,7 @@ fn parse_request() -> Result<Request, String> {
                 };
             }
             "--version" => {
-                value
-                    .parse::<LanguageVersion>()
-                    .map_err(|error| error.to_string())?;
+                unsupported_version = value.parse::<LanguageVersion>().is_err();
             }
             "--params" => {
                 if matches!(operation, Operation::Parse) {
@@ -88,6 +88,7 @@ fn parse_request() -> Result<Request, String> {
         }
     }
     Ok(Request {
+        unsupported_version,
         operation,
         spec,
         params,
@@ -104,6 +105,9 @@ fn required_path(
         .ok_or_else(|| format!("operation requires {description}"))
 }
 fn read_document(request: &Request, bytes: &[u8]) -> Result<(u8, Vec<u8>), (u8, String)> {
+    if matches!(request.operation, Operation::Dzn { .. }) || request.dzn {
+        return Err((2, "dzn export is not implemented yet (v1-027)".into()));
+    }
     let input = match &request.operation {
         Operation::Read { input } | Operation::Catalog { input } | Operation::Dzn { input } => {
             input
@@ -113,17 +117,24 @@ fn read_document(request: &Request, bytes: &[u8]) -> Result<(u8, Vec<u8>), (u8, 
     match Spec::parse(bytes, &request.spec.to_string_lossy()).and_then(|spec| {
         match request.operation {
             Operation::Catalog { .. } => spec.catalog_path(input, &request.params),
-            _ => spec.read_path(input, &request.params),
+            _ => {
+                let bytes = std::fs::read(input).map_err(|error| HostError::File {
+                    path: input.clone(),
+                    error,
+                })?;
+                spec.read_with_options(
+                    &bytes,
+                    &input.to_string_lossy(),
+                    &request.params,
+                    &ReadOptions {
+                        max_work: Some(10_000_000),
+                        cancellation: None,
+                    },
+                )
+            }
         }
     }) {
-        Ok(data) => {
-            let document = if request.dzn {
-                data.to_dzn().map_err(|e| (3, e.to_string()))?
-            } else {
-                data.to_json().map_err(|e| (3, e.to_string()))?
-            };
-            Ok((0, document))
-        }
+        Ok(data) => Ok((0, data.to_json().map_err(|e| (3, e.to_string()))?)),
         Err(Failure::Language(error)) => Ok((1, error.to_json().map_err(|e| (3, e.to_string()))?)),
         Err(Failure::Host(error)) => Err((3, error.to_string())),
         Err(Failure::Unsupported(error)) => Err((2, error.to_string())),
@@ -132,6 +143,10 @@ fn read_document(request: &Request, bytes: &[u8]) -> Result<(u8, Vec<u8>), (u8, 
 }
 fn run() -> Result<u8, (u8, String)> {
     let request = parse_request().map_err(|e| (2, e))?;
+    if request.unsupported_version {
+        io::stdout().lock().write_all(b"{\"iris\":\"1.0\",\"code\":\"E-CALL-VERSION\",\"class\":\"caller\",\"message\":\"unsupported language version\",\"spec_span\":null,\"input_span\":null,\"path\":null,\"instance\":null,\"context\":[]}\n").map_err(|e| (3, e.to_string()))?;
+        return Ok(1);
+    }
     let bytes = std::fs::read(&request.spec)
         .map_err(|e| (3, format!("{}: {e}", request.spec.display())))?;
     let (status, document) = match request.operation {

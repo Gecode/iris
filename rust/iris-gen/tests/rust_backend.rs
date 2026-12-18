@@ -6,7 +6,7 @@ use gecode_iris_syntax::{LanguageVersion, parse};
 mod equal_operands;
 
 fn code(source: &str) -> String {
-    let parsed = parse(source.as_bytes(), "test.iris", LanguageVersion::V0_1).unwrap();
+    let parsed = parse(source.as_bytes(), "test.iris", LanguageVersion::V1_0).unwrap();
     let analysis = analyze(&parsed);
     builder_code(&parsed, &analysis, Language::Rust).expect("the spec is accepted")
 }

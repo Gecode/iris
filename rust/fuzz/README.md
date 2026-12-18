@@ -26,15 +26,13 @@ cargo install cargo-fuzz --locked
 - `read` splits its input at the first NUL byte: the bytes before it are the
   reader spec and the bytes after it are the data input. An input without NUL
   is a spec with empty data, so specs here never contain NUL; `parse` covers
-  those. It parses the spec, reads and catalogs the input with no parameters,
-  and renders every result as canonical JSON, dzn, or error JSON.
+  those. It prepares the reader, reads the input with no parameters and
+  renders successful results as plain and canonical JSON. It also checks
+  structured error JSON and human diagnostics.
 
-Reading uses the work budgets of
-[Specification §10](../../spec/0.1/10-work-budgets.md), so every execution
-ends after at most 2^20 idle iterations. Such budget-bound inputs are slow but
-legal: an idle loop to the limit takes about a second in a release build and
-several seconds under fuzzing instrumentation. The 60-second timeout separates
-them from real hangs.
+The read target sets a host work limit of 100,000 units. This bounds
+repetitions with large counts even when each row consumes no input.
+An exhausted limit stops the read without producing a language error.
 
 ## Running
 
@@ -73,13 +71,12 @@ inputs.
 ## Corpora
 
 `seed-corpus.py` generates the seeds from the reader specs and inputs in
-`conformance/cases/0.1` and `formats/` instead of committing them. The cases
+`conformance/cases/1.0` instead of committing them. The cases
 stay the single source, new cases join the corpora automatically, and the
 repository does not carry hundreds of copies that libFuzzer would rename and
 grow on every run. The parser and formatter use the same reader spec seeds.
-The read corpus leaves out cases for Specification
-chapter 10, which take each budget to its limit by design and would spend most
-of a short run on a handful of slow seeds. `corpus/`, `artifacts/` and
+The read corpus omits specs containing its NUL delimiter.
+`corpus/`, `artifacts/` and
 `coverage/` are ignored.
 
 Fix each finding in the crate that owns the behavior, and add its input there

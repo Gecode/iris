@@ -12,10 +12,41 @@ pub fn write_summary(
         write!(out, " [{name}]")?;
     }
     writeln!(out)?;
-    for entry in data.entries() {
+    if let Some(record) = data.record() {
+        return write_record(out, record, usize::MAX);
+    }
+    for entry in &data.entries {
         write!(out, "  {}: ", entry.name())?;
         write_shape(out, entry.value(), &mut Limits::unlimited())?;
         writeln!(out)?;
+    }
+    Ok(())
+}
+
+fn write_record(
+    out: &mut impl Write,
+    record: &crate::record::RecordData,
+    limit: usize,
+) -> io::Result<()> {
+    use gecode_iris_sema::prepare::Schema;
+    let fields = record.root().fields().expect("reader root is a record");
+    let count = fields.len();
+    for (field, value) in fields.take(limit) {
+        write!(out, "  {}: ", short_text(&field.name).escape_debug())?;
+        match &field.schema {
+            Schema::Int => writeln!(out, "int {}", value.as_int().expect("integer schema"))?,
+            Schema::Bool => writeln!(out, "bool {}", value.as_bool().expect("boolean schema"))?,
+            Schema::String => writeln!(
+                out,
+                "string {:?}",
+                short_text(value.as_str().expect("string schema"))
+            )?,
+            Schema::Array(_) => writeln!(out, "array {}", value.len().expect("array schema"))?,
+            Schema::Record(_) => writeln!(out, "record")?,
+        }
+    }
+    if count > limit {
+        writeln!(out, "  … ({} fields omitted)", count - limit)?;
     }
     Ok(())
 }
@@ -142,6 +173,10 @@ fn preview_counted(label: &str, format: Option<&str>, data: &Data, _work: &mut u
         write!(out, " [{}]", short_text(format).escape_debug()).expect("Vec write");
     }
     writeln!(out).expect("Vec write");
+    if let Some(record) = data.record() {
+        write_record(&mut out, record, PREVIEW_ENTRIES).expect("Vec write");
+        return finish_preview(out);
+    }
     let mut limits = Limits {
         rows: PREVIEW_ROWS,
         dimensions: PREVIEW_DIMENSIONS,
@@ -149,7 +184,7 @@ fn preview_counted(label: &str, format: Option<&str>, data: &Data, _work: &mut u
         #[cfg(test)]
         work: 0,
     };
-    for entry in data.entries().iter().take(PREVIEW_ENTRIES) {
+    for entry in data.entries.iter().take(PREVIEW_ENTRIES) {
         limits.visit();
         write!(out, "  {}: ", short_text(entry.name()).escape_debug()).expect("Vec write");
         write_shape(&mut out, entry.value(), &mut limits).expect("Vec write");
@@ -158,11 +193,11 @@ fn preview_counted(label: &str, format: Option<&str>, data: &Data, _work: &mut u
             break;
         }
     }
-    if data.entries().len() > PREVIEW_ENTRIES {
+    if data.entries.len() > PREVIEW_ENTRIES {
         writeln!(
             out,
             "  … ({} entries omitted)",
-            data.entries().len() - PREVIEW_ENTRIES
+            data.entries.len() - PREVIEW_ENTRIES
         )
         .expect("Vec write");
     }
@@ -170,6 +205,10 @@ fn preview_counted(label: &str, format: Option<&str>, data: &Data, _work: &mut u
     {
         _work.clone_from(&limits.work);
     }
+    finish_preview(out)
+}
+
+fn finish_preview(out: Vec<u8>) -> String {
     let mut text = String::from_utf8(out).expect("summary is UTF-8");
     if text.len() > PREVIEW_BYTES {
         let mut end = PREVIEW_BYTES - "\n… (preview truncated)".len();
@@ -192,6 +231,7 @@ mod tests {
     #[test]
     fn preview_bounds_output_shape_work_and_unicode_scalars() {
         let make = |n: usize| Data {
+            record: None,
             entries: (0..n)
                 .map(|i| Entry {
                     name: format!("x{i}"),
@@ -220,6 +260,7 @@ mod tests {
         assert!(text.contains("x1: int array 700 x ... (shape truncated)"));
         assert!(larger.contains("448 entries omitted"));
         let data = Data {
+            record: None,
             entries: (0..100)
                 .map(|_| Entry {
                     name: "é".repeat(10000),
@@ -237,6 +278,7 @@ mod tests {
             PREVIEW_SCALARS
         );
         let deep = Data {
+            record: None,
             entries: vec![Entry {
                 name: "deep".into(),
                 value: Value {

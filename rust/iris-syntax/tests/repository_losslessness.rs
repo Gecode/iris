@@ -14,8 +14,6 @@ fn repository_losslessness() {
             "-z",
             "--",
             "*.iris",
-            // Draft 1.0 has its own grammar; these checks exercise the 0.1 tools.
-            ":(exclude)conformance/cases/1.0/**",
         ])
         .output()
         .unwrap();
@@ -44,7 +42,7 @@ fn repository_losslessness() {
             invalid += 1;
             continue;
         }
-        let result = parse(&bytes, &path.to_string_lossy(), LanguageVersion::V0_1).unwrap();
+        let result = parse(&bytes, &path.to_string_lossy(), LanguageVersion::V1_0).unwrap();
         checked += 1;
         if result.syntax().text().to_string().as_bytes() != bytes {
             failures.push(path.to_owned());

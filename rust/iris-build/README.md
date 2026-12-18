@@ -1,5 +1,14 @@
 # gecode-iris-build
 
+Builder execution is unavailable during the Iris 1.0 port and reports its owning
+task v1-044. Construction checks and compile-time misuse checks remain active.
+
+See [development checks](../../conformance/gaps/README.md) for active checks,
+unfinished cases and the saved 0.1 test run. The API descriptions and examples
+below describe revision `e32d9f308c9593116505843ef1f3cb432250cd56`.
+
+## Archived 0.1 API
+
 The Rust spec builder, described in
 [PLAN.md §8.15](../../PLAN.md#815-spec-builders) and designed in
 [docs/builders.md](../../docs/builders.md). Use it through

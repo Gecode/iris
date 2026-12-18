@@ -24,6 +24,12 @@ impl Data {
     /// NUL. Any other name fails with [`io::ErrorKind::InvalidInput`] before
     /// anything is written.
     pub fn write_dzn(&self, out: &mut impl Write) -> io::Result<()> {
+        if self.record.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "record dzn export is not implemented yet (v1-027)",
+            ));
+        }
         if let Some(entry) = self.entries.iter().find(|entry| !is_quotable(&entry.name)) {
             return Err(unquotable_name(&entry.name));
         }
