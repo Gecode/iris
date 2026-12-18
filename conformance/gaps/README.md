@@ -1,9 +1,9 @@
 # Development checks
 
 The live Rust implementation reads Iris 1.0. Package versions are separate
-from the language version. Native C++ and Java still read 0.1. The Python
-binding reads 1.0 records through the Rust reader. The TypeScript binding
-needs its assigned record API and transport ports.
+from the language version. Native Java reads 1.0, and native C++ still
+reads 0.1. The Python binding reads 1.0 records through the Rust reader.
+The TypeScript binding needs its assigned record API and transport ports.
 
 `rust.json` names every unfinished 1.0 case by its exact repository path.
 Each entry gives a reason and the task that owns the missing behavior.
@@ -28,6 +28,19 @@ listed files, which still use the 0.1 data API, and
 the cases in `rust.json`. Cases the Rust driver refuses as transport gaps
 must also be transport gaps for Python.
 
+`java.json` names the unfinished cases of the Java driver in the same way.
+`./gradlew conformance` in `java/` executes every draft case through the Rust
+runner. The 28 opening cases of `docs/1.0-reader-cases.md` and the 2 in
+`read/` must pass without an entry. The driver refuses a later form with exit
+status 2 and names the task in its standard error. Each entry's task is that
+named task, so it follows the first feature the case needs rather than its
+row in the reader-case table. A case whose request the driver does not accept
+yet, such as a selector, parameters, `read_all`, `catalog` or `dzn`, is a
+transport gap. `java-tests.json` lists the suspended Gradle modules, test
+files and test methods, with the task that ports each and its live
+replacement. `TestInventoryTest` checks that every module in `java/` is built
+or listed, and that every listed path is gone.
+
 The historical workflow checks out
 `e32d9f308c9593116505843ef1f3cb432250cd56` into its own Git repository and
 runs its exact saved Rust tests, including corpus discovery, builder and
@@ -42,6 +55,13 @@ selects only the saved `rust/` directory in that job. Remove the action from
 each job when the component switches to 1.0. This includes the site's
 playground and the JetBrains format test. The site job also selects the saved
 `python/` directory, since its Python guide and API reference still teach 0.1.
+
+The [Java 0.1 action](../../.github/actions/java-0.1/action.yml)
+selects the saved `java/` directory in the same way for the site's Java guide
+and API references and the scheduled Rust and Java differential. The Java
+workflow's historical and builder round-trip jobs check out the saved
+revision and run its Gradle build, its conformance counts and its Java and
+Kotlin round trips.
 
 Historical differential runs use the saved Rust driver with other 0.1
 drivers. Live native differential coverage waits for another 1.0 driver.

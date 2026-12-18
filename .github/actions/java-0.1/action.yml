@@ -1,0 +1,17 @@
+name: Use the Iris 0.1 Java build
+description: Build and test the Iris 0.1 Java modules with matching sources until their 1.0 ports land.
+runs:
+  using: composite
+  steps:
+    - name: Select the Java sources for Iris 0.1
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: |
+        revision=e32d9f308c9593116505843ef1f3cb432250cd56
+        if ! git cat-file -e "$revision^{commit}" 2>/dev/null; then
+          git fetch --no-tags --depth=1 origin "$revision"
+        fi
+        # Gradle runs the saved Rust tools through Cargo, so pair this action
+        # with rust-0.1. conformance/gaps/java-tests.json names the suspended
+        # modules and tests and the task that ports each.
+        git restore --source="$revision" --staged --worktree -- java

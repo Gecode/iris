@@ -4,14 +4,8 @@ dependencyResolutionManagement { repositories { mavenCentral() } }
 
 rootProject.name = "iris-java"
 
-include(
-    "iris",
-    "iris-driver",
-    "iris-examples",
-    "iris-jmh",
-    "iris-kotlin",
-    "iris-kotlin-round-trip",
-    "iris-processor",
-    "iris-round-trip",
-    "iris-views",
-)
+// The live build reads Iris 1.0. The modules that still use the 0.1 API (iris-examples, iris-jmh,
+// iris-kotlin, iris-kotlin-round-trip, iris-processor, iris-round-trip and iris-views) stay in the
+// tree, run at the saved revision of conformance/gaps/java-tests.json, and return with the tasks
+// that it names.
+include("iris", "iris-consumer", "iris-driver")

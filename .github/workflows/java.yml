@@ -8,14 +8,14 @@ on:
       - '**'
     paths: &paths
       - 'java/**'
-      # ./gradlew conformance and the format builder tests run every case in
-      # conformance/cases and formats.
+      # ./gradlew conformance runs every draft case and checks the gap files
+      # against the reader-case table and the error registry.
       - 'conformance/**'
-      - 'formats/**'
-      # Gradle runs the conformance runner and the iris CLI through Cargo,
-      # and the builder round trips are Rust tests of gecode-iris, so every
-      # crate those depend on counts. None of them builds iris-js, iris-wasm,
-      # iris-driver or the fuzz crate.
+      - 'docs/1.0-reader-cases.md'
+      - 'spec/1.0/errors.md'
+      # Gradle runs the conformance runner through Cargo, so every crate it
+      # depends on counts. It builds none of iris-js, iris-wasm, iris-driver
+      # or the fuzz crate. The historical jobs check out the saved revision.
       - 'rust/**'
       - '!rust/iris-js/**'
       - '!rust/iris-wasm/**'
@@ -23,9 +23,6 @@ on:
       - '!rust/fuzz/**'
       - 'rust-toolchain.toml'
       - '.github/actions/rust-toolchain/**'
-      - '.github/actions/rust-0.1/**'
-      # The guide examples' tests compare with the code on the Java guide.
-      - 'site/src/content/docs/using/java.mdx'
       - '.github/workflows/java.yml'
   pull_request:
     paths: *paths
@@ -41,9 +38,12 @@ concurrency:
   group: java-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
-# ./gradlew build runs the style checks, every test, the whole conformance
-# suite through the Rust runner, and the API reference, so each job needs Rust.
-# It compiles and tests iris-jmh but runs no benchmarks.
+# ./gradlew build runs the style checks, every test, the development
+# accounting of the draft cases through the Rust runner, and the API
+# reference, so each job needs Rust. The live build covers iris, iris-driver
+# and iris-consumer, which read Iris 1.0; conformance/gaps/java-tests.json
+# names the modules and tests that wait for their 1.0 ports. The historical
+# jobs run the saved Iris 0.1 build of every module.
 jobs:
   build:
     name: Build (${{ matrix.os }})
@@ -64,7 +64,6 @@ jobs:
         working-directory: .
         run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/rust-0.1
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
@@ -87,11 +86,52 @@ jobs:
             java-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
       - name: Build and test
         run: ./gradlew build
-      # ./gradlew build runs the cases in parallel batches. One more run of
-      # every case writes the counts that the site's conformance page shows,
-      # and fails when the checked-in file differs.
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: java-test-reports-${{ matrix.os }}
+          path: java/*/build/reports/tests/
+
+  # The saved Iris 0.1 build of every module: the format library, the guide
+  # examples, Kotlin, the annotation processor, the views and the benchmarks.
+  # One more run of every 0.1 case writes the counts that the site's
+  # conformance page shows, and fails when the checked-in file differs.
+  historical:
+    name: Historical build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: java
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: e32d9f308c9593116505843ef1f3cb432250cd56
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '27'
+          cache: gradle
+          cache-dependency-path: |
+            java/**/*.gradle.kts
+            java/gradle/libs.versions.toml
+            java/gradle/wrapper/gradle-wrapper.properties
+      - uses: ./.github/actions/rust-toolchain
+      - name: Cache Cargo artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: java-historical-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          restore-keys: |
+            java-historical-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+      - name: Build and test
+        run: ./gradlew build
       - name: Check conformance counts
-        if: runner.os == 'Linux'
         working-directory: rust
         run: |
           cargo run --locked -p gecode-iris-conformance -- run --driver "\"$PWD/../java/iris-driver/build/install/iris-driver/bin/iris-driver\"" --counts-json ../conformance/results/java.json ../conformance/cases/0.1 ../formats
@@ -100,14 +140,15 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: java-test-reports-${{ matrix.os }}
+          name: java-historical-test-reports
           path: java/*/build/reports/tests/
 
-  # Generates a Java builder program for every accepted corpus spec, checks it
-  # with google-java-format through Spotless, compiles every program in one
-  # javac run with Error Prone and the warnings as errors, runs them, and
-  # compares the spec each prints with the original. The Kotlin round trip
-  # does the same with ktfmt and one kotlinc run.
+  # Generates a Java builder program for every accepted 0.1 corpus spec at
+  # the saved revision, checks it with google-java-format through Spotless,
+  # compiles every program in one javac run with Error Prone and the warnings
+  # as errors, runs them, and compares the spec each prints with the
+  # original. The Kotlin round trip does the same with ktfmt and one kotlinc
+  # run. Builders write Iris 1.0 from task v1-046 on.
   builder-round-trip:
     name: Builder round trip
     runs-on: ubuntu-24.04
@@ -118,7 +159,8 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/rust-0.1
+        with:
+          ref: e32d9f308c9593116505843ef1f3cb432250cd56
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin

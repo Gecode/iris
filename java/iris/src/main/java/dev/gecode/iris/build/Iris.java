@@ -72,7 +72,9 @@ public final class Iris {
    *
    * @param body the statements
    * @return the spec
-   * @throws BuildException if a check fails, or the language rejects the text
+   * @throws BuildException if a check fails
+   * @throws UnsupportedOperationException after the checks pass, until spec builders write Iris 1.0
+   *     (task v1-046)
    */
   public static Spec spec(Runnable body) {
     return run(null, body, Site.caller()).build();
@@ -84,7 +86,9 @@ public final class Iris {
    * @param format the format name
    * @param body the statements
    * @return the spec
-   * @throws BuildException if a check fails, or the language rejects the text
+   * @throws BuildException if a check fails
+   * @throws UnsupportedOperationException after the checks pass, until spec builders write Iris 1.0
+   *     (task v1-046)
    */
   public static Spec spec(String format, Runnable body) {
     return run(format, body, Site.caller()).build();

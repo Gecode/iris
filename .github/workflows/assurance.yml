@@ -309,7 +309,9 @@ jobs:
           path: ${{ runner.temp }}/differential/
 
   # The Java driver starts a JVM for every request, so five minutes compare
-  # about as many cases as the C++ job compares in one.
+  # about as many cases as the C++ job compares in one. The live Java driver
+  # reads Iris 1.0, so this compares the saved 0.1 drivers until another
+  # 1.0 driver can join the Rust one.
   java-differential:
     name: Differential (Rust and Java)
     if: github.repository == 'Gecode/iris'
@@ -322,6 +324,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/rust-0.1
+      - uses: ./.github/actions/java-0.1
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin

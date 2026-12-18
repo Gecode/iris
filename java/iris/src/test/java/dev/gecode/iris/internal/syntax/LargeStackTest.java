@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.gecode.iris.Spec;
+import dev.gecode.iris.internal.prepare.Prepared;
+import dev.gecode.iris.internal.prepare.Preparer;
+import dev.gecode.iris.internal.read.Executor;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -31,13 +34,18 @@ import org.junit.jupiter.api.Test;
 class LargeStackTest {
   private static final Duration PATIENCE = Duration.ofMinutes(2);
 
-  private static final byte[] SMALL_SPEC =
-      "n: int\nrepeat n as rows {\n  x: int\n}\nlet total = sum(r in rows: r.x)\n"
-          .getBytes(StandardCharsets.US_ASCII);
+  private static final Text SMALL_SPEC =
+      new Text(
+          "n: int\nrows: [n] {\n  x: int\n}\ncheck distinct(rows.x) \"repeated\"\n"
+              .getBytes(StandardCharsets.US_ASCII),
+          null);
+
+  private static final Text SMALL_INPUT =
+      new Text("2\n1\n2\n".getBytes(StandardCharsets.US_ASCII), null);
 
   @Test
   void concurrentParsesUseAtMostTheBoundInThreads() throws Exception {
-    String deep = "if 1 {\n".repeat(200) + "x:int\n" + "}\n".repeat(200);
+    String deep = "a: {\n".repeat(200) + "x: int\n" + "}\n".repeat(200);
     int callerCount = 2 * LargeStack.THREAD_LIMIT + 2;
     var start = new CountDownLatch(1);
     var mostThreads = new AtomicInteger();
@@ -78,8 +86,8 @@ class LargeStackTest {
 
   @Test
   void anInterruptedCallerStopsItsReadAndStaysInterrupted() throws Exception {
-    // Each check visits every value, so that the read runs long after it is seen to start.
-    Spec spec = Spec.parse("n: int\nxs[n]: int\n" + "check sum(xs) > 0 \"no work\"\n".repeat(20));
+    // The read checks once per element, so that it runs long after it is seen to start.
+    Spec spec = Spec.parse("n: int\nxs: [n] int\n");
     int count = 12_000_000;
     byte[] input = (count + " 1".repeat(count)).getBytes(StandardCharsets.US_ASCII);
     assertInterruptStopsWork(
@@ -87,23 +95,16 @@ class LargeStackTest {
   }
 
   @Test
-  void anInterruptAfterLexingStopsTheParse() throws Exception {
-    // A check ranges over the records of every name it uses, and resolution looks each name up
-    // among those already used, so resolving the check takes time quadratic in its names.
-    int count = 25_000;
-    var source = new StringBuilder("repeat 1 {\n");
+  void anInterruptAfterLexingStopsThePreparation() throws Exception {
+    int count = 1_000_000;
+    var source = new StringBuilder();
     for (int k = 0; k < count; k++) {
-      source.append("  a").append(k).append(": int\n");
+      source.append("a").append(k).append(": int\n");
     }
-    source.append("}\ncheck distinct(a0");
-    for (int k = 1; k < count; k++) {
-      source.append(", a").append(k);
-    }
-    source.append(") \"no work\"\n");
     String text = source.toString();
     assertInterruptStopsWork(
         () -> Spec.parse(text),
-        name -> name.equals(Parser.class.getName()) || name.equals(Resolver.class.getName()));
+        name -> name.equals(Parser.class.getName()) || name.equals(Preparer.class.getName()));
   }
 
   @Test
@@ -137,21 +138,20 @@ class LargeStackTest {
 
   @Test
   void theParserStopsOnAnInterrupt() {
-    List<Token> tokens = Lexer.lex(SMALL_SPEC, null);
-    assertStopsOnAnInterrupt(() -> Parser.parse(tokens, null));
+    assertStopsOnAnInterrupt(() -> Parser.parse(SMALL_SPEC));
   }
 
   @Test
-  void resolutionStopsOnAnInterrupt() {
-    Ast.Program program = Parser.parse(Lexer.lex(SMALL_SPEC, null), null);
-    assertStopsOnAnInterrupt(() -> Resolver.resolve(program, null));
+  void preparationStopsOnAnInterrupt() {
+    Ast.Program program = Parser.parse(SMALL_SPEC);
+    assertStopsOnAnInterrupt(() -> Preparer.prepare(SMALL_SPEC, program));
   }
 
   @Test
-  void theAnalysisOfOutputEntriesStopsOnAnInterrupt() {
-    Ast.Program program = Parser.parse(Lexer.lex(SMALL_SPEC, null), null);
-    Resolution resolution = Resolver.resolve(program, null);
-    assertStopsOnAnInterrupt(() -> OutputEntries.of(program, resolution));
+  void readingStopsOnAnInterrupt() {
+    Prepared prepared = Preparer.prepare(SMALL_SPEC, Parser.parse(SMALL_SPEC));
+    Executor.run(prepared, SMALL_INPUT);
+    assertStopsOnAnInterrupt(() -> Executor.run(prepared, SMALL_INPUT));
   }
 
   @Test

@@ -2,7 +2,8 @@ package dev.gecode.iris.driver;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-import dev.gecode.iris.Data;
+import dev.gecode.iris.ErrorCode;
+import dev.gecode.iris.IrisError;
 import dev.gecode.iris.IrisException;
 import dev.gecode.iris.Params;
 import dev.gecode.iris.Spec;
@@ -17,7 +18,14 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Answers one request of the driver protocol in {@code conformance/README.md}.
+ * Answers one request of the driver protocol in {@code conformance/README.md}, with the additions
+ * of its draft 1.0 transport.
+ *
+ * <p>A request for another language version answers with the caller error {@code E-CALL-VERSION}
+ * before any file is read. A request form that a later task of the Java reader implements, such as
+ * {@code read_all}, {@code catalog}, {@code dzn}, a selector, a library or parameters, is refused
+ * as misuse with a diagnostic naming that task, and so is a reader spec that uses a form the reader
+ * cannot prepare yet.
  *
  * <p>A driver that answers with a spec of its own, such as one that a builder builds, passes a
  * {@link SpecLoader} in place of the one that parses the request's spec file.
@@ -26,6 +34,12 @@ public final class Driver {
   private static final int LANGUAGE_ERROR = 1;
   private static final int MISUSE = 2;
   private static final int HOST_FAILURE = 3;
+
+  /** The task that implements whole-file operations and selectors. */
+  private static final String WHOLE_FILES = "v1-042";
+
+  /** The task that implements libraries, parameters and dzn export. */
+  private static final String LIBRARIES = "v1-043";
 
   private Driver() {}
 
@@ -42,8 +56,8 @@ public final class Driver {
   /**
    * Runs the request {@code args} with the spec that {@code loader} gives for the request's spec
    * path, writing a document to {@code out} and diagnostics to {@code err}. An {@link
-   * IrisException} from the loader answers as a language error, and an {@link IOException} as a
-   * host failure.
+   * IrisException} from the loader answers as a language error, an {@link
+   * UnsupportedOperationException} as misuse, and an {@link IOException} as a host failure.
    *
    * @param args the driver command and its arguments
    * @param out where the document goes
@@ -60,6 +74,9 @@ public final class Driver {
     } catch (Misuse e) {
       err.println("iris-driver: " + e.getMessage());
       return MISUSE;
+    } catch (UnsupportedOperationException e) {
+      err.println("iris-driver: unsupported: " + e.getMessage());
+      return MISUSE;
     } catch (IOException | RuntimeException | OutOfMemoryError e) {
       err.println("iris-driver: " + e);
       return HOST_FAILURE;
@@ -70,43 +87,43 @@ public final class Driver {
   private record Response(String document, int status) {}
 
   private static Response respond(Request request, SpecLoader loader) throws IOException {
+    if (!request.version().equals(Spec.languageVersion())) {
+      return new Response(unsupportedVersion(request.version()).toJson(), LANGUAGE_ERROR);
+    }
+    request.refuseLaterForms();
     try {
       Spec spec = loader.load(request.spec());
-      return switch (request.operation()) {
-        case PARSE -> new Response(Json.PARSED, 0);
-        case READ -> new Response(read(spec, request).toJson(), 0);
-        case CATALOG -> {
-          byte[] input = readFile(request.input());
-          Data data = spec.catalog(input, request.input(), request.params());
-          yield new Response(request.format() == Format.DZN ? data.toDzn() : data.toJson(), 0);
-        }
-        case DZN -> new Response(read(spec, request).toDzn(), 0);
-      };
+      if (request.operation() == Operation.PARSE) {
+        return new Response(Json.PARSED, 0);
+      }
+      String input = request.input();
+      return new Response(spec.read(readFile(input), input).toJson(), 0);
     } catch (IrisException e) {
       return new Response(e.error().toJson(), LANGUAGE_ERROR);
     }
+  }
+
+  private static IrisError unsupportedVersion(String version) {
+    return new IrisError(
+        ErrorCode.E_CALL_VERSION,
+        "unsupported language version " + version + "; this reader reads " + Spec.languageVersion(),
+        null,
+        null,
+        null,
+        null,
+        List.of());
   }
 
   private static byte[] readFile(String path) throws IOException {
     return Files.readAllBytes(Path.of(path));
   }
 
-  private static Data read(Spec spec, Request request) throws IOException {
-    byte[] input = readFile(request.input());
-    return spec.read(input, request.input(), request.params());
-  }
-
   /** The operations of the protocol. */
   private enum Operation {
     PARSE,
     READ,
+    READ_ALL,
     CATALOG,
-    DZN
-  }
-
-  /** The documents that a catalog can answer with. */
-  private enum Format {
-    JSON,
     DZN
   }
 
@@ -120,21 +137,27 @@ public final class Driver {
   }
 
   /**
-   * A valid request.
+   * A well-formed request.
    *
    * @param operation the operation
    * @param spec the path of the reader spec
    * @param input the path of the input, which is empty for a parse
+   * @param version the requested language version
    * @param params the parameters
-   * @param format the document of a catalog
+   * @param selected whether the request selects an instance
+   * @param libraries whether the request supplies libraries
    */
   private record Request(
-      Operation operation, String spec, String input, Params params, Format format) {
+      Operation operation,
+      String spec,
+      String input,
+      String version,
+      Params params,
+      boolean selected,
+      boolean libraries) {
     private static final String USAGE =
-        "usage: iris-driver parse|read|catalog|dzn SPEC [INPUT] "
-            + "[--params JSON] [--version "
-            + Spec.languageVersion()
-            + "] [--format json|dzn]";
+        "usage: iris-driver parse|read|read_all|catalog|dzn SPEC [INPUT] [--params JSON]"
+            + " [--version V] [--selector JSON] [--library FILE]... [--format json|dzn]";
 
     static Request of(String[] args) {
       if (args.length < 2) {
@@ -150,28 +173,51 @@ public final class Driver {
           throw new Misuse("missing path before " + path);
         }
       }
-      List<String> options = List.of(args).subList(positionals, args.length);
-      checkOptions(operation, options);
+      String version = Spec.languageVersion();
+      Params params = Params.of();
+      boolean selected = false;
+      boolean libraries = false;
+      Set<String> seen = new HashSet<>();
+      for (int k = positionals; k < args.length; k += 2) {
+        String option = args[k];
+        if (k + 1 == args.length) {
+          throw new Misuse("missing value for option: " + option);
+        }
+        if (!option.equals("--library") && !seen.add(option)) {
+          throw new Misuse("repeated option: " + option);
+        }
+        String value = args[k + 1];
+        switch (option) {
+          case "--version" -> version = value;
+          case "--params" -> params = params(operation, CommandLine.utf8(args, k + 1));
+          case "--format" -> {
+            if (operation != Operation.CATALOG || !(value.equals("json") || value.equals("dzn"))) {
+              throw new Misuse("--format json|dzn is only valid for catalog");
+            }
+          }
+          case "--selector" -> {
+            if (operation != Operation.READ && operation != Operation.DZN) {
+              throw new Misuse("--selector is only valid for read and dzn");
+            }
+            selected = true;
+          }
+          case "--library" -> libraries = true;
+          default -> throw new Misuse("unknown option or extra argument: " + option);
+        }
+      }
       String input = operation == Operation.PARSE ? "" : args[2];
-      int option = options.indexOf("--params");
-      return new Request(
-          operation,
-          args[1],
-          input,
-          option < 0 ? Params.of() : params(CommandLine.utf8(args, positionals + option + 1)),
-          format(options));
+      return new Request(operation, args[1], input, version, params, selected, libraries);
     }
 
-    private static Format format(List<String> options) {
-      int option = options.indexOf("--format");
-      return option >= 0 && options.get(option + 1).equals("dzn") ? Format.DZN : Format.JSON;
-    }
-
-    private static Params params(String json) {
+    private static Params params(Operation operation, String json) {
       try {
-        return Params.of(Json.params(json));
+        Params params = Params.of(Json.params(json));
+        if (operation == Operation.PARSE && !params.values().isEmpty()) {
+          throw new Misuse("parse requires empty params");
+        }
+        return params;
       } catch (IllegalArgumentException e) {
-        throw new Misuse(e.getMessage());
+        throw new Misuse(String.valueOf(e.getMessage()));
       }
     }
 
@@ -179,57 +225,37 @@ public final class Driver {
       return switch (command) {
         case "parse" -> Operation.PARSE;
         case "read" -> Operation.READ;
+        case "read_all" -> Operation.READ_ALL;
         case "catalog" -> Operation.CATALOG;
         case "dzn" -> Operation.DZN;
         default -> throw new Misuse("unknown command: " + command);
       };
     }
 
-    private static void checkOptions(Operation operation, List<String> options) {
-      Set<String> seen = new HashSet<>();
-      for (int k = 0; k < options.size(); k += 2) {
-        String option = options.get(k);
-        if (!option.equals("--version")
-            && !option.equals("--params")
-            && !option.equals("--format")) {
-          throw new Misuse("unknown option or extra argument: " + option);
-        }
-        if (!seen.add(option)) {
-          throw new Misuse("repeated option: " + option);
-        }
-        if (k + 1 == options.size()) {
-          throw new Misuse("missing value for option: " + option);
-        }
-        checkOption(operation, option, options.get(k + 1));
-      }
-    }
-
-    private static void checkOption(Operation operation, String option, String value) {
-      switch (option) {
-        case "--version" -> {
-          if (!value.equals(Spec.languageVersion())) {
-            throw new Misuse(
-                "unsupported Iris language version: "
-                    + value
-                    + "; supported: "
-                    + Spec.languageVersion());
-          }
-        }
-        case "--format" -> {
-          if (operation != Operation.CATALOG || !(value.equals("json") || value.equals("dzn"))) {
-            throw new Misuse("--format json|dzn is only valid for catalog");
-          }
-        }
+    /** Refuses a request form that a later task of the Java reader implements. */
+    void refuseLaterForms() {
+      switch (operation) {
+        case READ_ALL -> throw later("reading every instance with read_all", WHOLE_FILES);
+        case CATALOG -> throw later("cataloging instances", WHOLE_FILES);
+        case DZN -> throw later("dzn export", LIBRARIES);
         default -> {
-          if (operation == Operation.PARSE && !isEmptyObject(value)) {
-            throw new Misuse("parse requires empty params");
-          }
+          // Parse and read are implemented.
         }
+      }
+      if (selected) {
+        throw later("selecting an instance", WHOLE_FILES);
+      }
+      if (libraries) {
+        throw later("libraries", LIBRARIES);
+      }
+      if (!params.values().isEmpty()) {
+        throw later("parameters", LIBRARIES);
       }
     }
 
-    private static boolean isEmptyObject(String json) {
-      return json.replaceAll("[ \\t\\r\\n]", "").equals("{}");
+    private static UnsupportedOperationException later(String feature, String task) {
+      return new UnsupportedOperationException(
+          feature + " is not implemented in the Java reader yet (task " + task + ")");
     }
   }
 }

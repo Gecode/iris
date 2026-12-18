@@ -50,38 +50,40 @@ class DriverTest {
     return path.replace("\\", "\\\\");
   }
 
+  /** Runs {@code args}, which must be refused as misuse with a diagnostic naming {@code task}. */
+  private static void assertRefused(String task, String... args) {
+    var errors = new ByteArrayOutputStream();
+    assertEquals(new Result(2, ""), run(errors, args));
+    String diagnostic = errors.toString(UTF_8);
+    assertTrue(diagnostic.startsWith("iris-driver: unsupported: "), diagnostic);
+    assertTrue(diagnostic.contains("(task " + task + ")"), diagnostic);
+  }
+
   @Test
   void answersAValidSpec() {
-    assertEquals(new Result(0, "{\"iris\":\"0.1\",\"parsed\":true}\n"), run("parse", valid));
-    assertEquals(run("parse", valid), run("parse", valid, "--params", " { } ", "--version", "0.1"));
+    assertEquals(new Result(0, "{\"iris\":\"1.0\",\"parsed\":true}\n"), run("parse", valid));
+    assertEquals(run("parse", valid), run("parse", valid, "--params", " { } ", "--version", "1.0"));
   }
 
   @Test
   void writesTheCanonicalErrorDocument() {
-    String document =
-        "{\"code\":\"E-SPEC-SYNTAX\",\"message\":\"unknown statement 'n'\",\"input_location\":null,"
-            + "\"spec_location\":{\"origin\":\""
-            + escaped(invalid)
-            + "\",\"line\":3,\"column\":null},\"context\":null,\"record_path\":null}\n";
-    assertEquals(new Result(1, document), run("parse", invalid));
-  }
-
-  @Test
-  void escapesTheErrorDocument() throws IOException {
-    Path spec = directory.resolve("escapes.iris");
-    Files.writeString(spec, "line \"{\\t\\\"å\\\"\"\n");
-    String document = run("parse", spec.toString()).document();
-    assertEquals(true, document.contains("\"message\":\"unterminated capture in pattern"));
-    assertEquals(true, document.contains("\\\"{\\t\\\"å\\\"\\\""));
+    Result result = run("parse", invalid);
+    assertEquals(1, result.status());
+    assertTrue(
+        result.document().startsWith("{\"iris\":\"1.0\",\"code\":\"E-SOURCE-SYNTAX\""),
+        result.document());
+    assertTrue(
+        result.document().contains("\"origin\":\"" + escaped(invalid) + "\""), result.document());
+    assertTrue(result.document().endsWith("\"instance\":null,\"context\":[]}\n"));
   }
 
   @Test
   void writesTheDataDocument() {
     String document =
-        "{\"iris\":\"0.1\",\"entries\":[{\"name\":\"n\",\"type\":\"int\",\"depth\":0,"
-            + "\"value\":5}]}\n";
+        "{\"iris\":\"1.0\",\"schema\":{\"record\":[[\"n\",\"int\"]]},\"data\":{\"n\":5}}\n";
     assertEquals(new Result(0, document), run("read", valid, input));
-    assertEquals(new Result(0, document), run("read", valid, input, "--version", "0.1"));
+    assertEquals(new Result(0, document), run("read", valid, input, "--version", "1.0"));
+    assertEquals(new Result(0, document), run("read", valid, input, "--params", "{}"));
   }
 
   @Test
@@ -89,23 +91,57 @@ class DriverTest {
     String empty = Files.writeString(directory.resolve("empty"), "").toString();
     Result result = run("read", valid, empty);
     assertEquals(1, result.status());
-    assertEquals(true, result.document().startsWith("{\"code\":\"E-"), result.document());
-    assertEquals(true, result.document().contains("\"origin\":\"" + escaped(empty) + "\""));
+    assertTrue(
+        result.document().startsWith("{\"iris\":\"1.0\",\"code\":\"E-INPUT-MISSING\""),
+        result.document());
+    assertTrue(result.document().contains("\"origin\":\"" + escaped(empty) + "\""));
+    assertTrue(result.document().contains("\"path\":[\"n\"]"), result.document());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"parse", "read", "read_all", "catalog", "dzn"})
+  void answersAnotherVersionWithACallerErrorBeforeLoadingFiles(String operation) {
+    for (String version : List.of("0.1", "9.9")) {
+      var args = new ArrayList<>(List.of(operation, directory.resolve("missing.iris").toString()));
+      if (!operation.equals("parse")) {
+        args.add(directory.resolve("missing-input").toString());
+      }
+      args.addAll(List.of("--version", version));
+      Result result = run(args.toArray(String[]::new));
+      assertEquals(1, result.status());
+      assertTrue(
+          result
+              .document()
+              .startsWith("{\"iris\":\"1.0\",\"code\":\"E-CALL-VERSION\",\"class\":\"caller\""),
+          result.document());
+      assertTrue(
+          result
+              .document()
+              .endsWith(
+                  "\"spec_span\":null,\"input_span\":null,\"path\":null,\"instance\":null,"
+                      + "\"context\":[]}\n"),
+          result.document());
+    }
   }
 
   @Test
-  void passesParamsInOrder() throws IOException {
-    Path spec = directory.resolve("params.iris");
-    Files.writeString(spec, "param k = 1\nn: int\nlet s = n + k\n");
-    String path = spec.toString();
-    assertEquals(true, run("read", path, input).document().contains("\"value\":6"));
-    Result given = run("read", path, input, "--params", "{\"k\":\"\\u0037\"}");
-    assertEquals(true, given.document().contains("\"value\":12"), given.document());
-    String unknown = "{\"z\":\"1\",\"a\":\"2\"}";
-    Result rejected = run("read", path, input, "--params", unknown);
-    assertEquals(1, rejected.status());
-    assertEquals(true, rejected.document().contains("E-PARAM-UNKNOWN"));
-    assertEquals(true, rejected.document().contains("'z'"), rejected.document());
+  void refusesRequestFormsOfLaterTasksBeforeLoadingFiles() {
+    String spec = directory.resolve("missing.iris").toString();
+    String data = directory.resolve("missing-input").toString();
+    assertRefused("v1-042", "read_all", spec, data);
+    assertRefused("v1-042", "catalog", spec, data, "--format", "dzn");
+    assertRefused("v1-042", "read", spec, data, "--selector", "{\"index\":0}");
+    assertRefused("v1-043", "dzn", spec, data);
+    assertRefused("v1-043", "read", spec, data, "--library", "a.iris-library");
+    assertRefused("v1-043", "parse", spec, "--library", "a.iris-library");
+    assertRefused("v1-043", "read", spec, data, "--params", "{\"k\":\"1\"}");
+  }
+
+  @Test
+  void refusesASpecThatALaterTaskReads() throws IOException {
+    String discard = Files.writeString(directory.resolve("discard.iris"), "_: int\n").toString();
+    assertRefused("v1-037", "parse", discard);
+    assertRefused("v1-037", "read", discard, input);
   }
 
   @ParameterizedTest
@@ -138,74 +174,13 @@ class DriverTest {
   }
 
   @Test
-  void writesTheCatalogDocument() {
-    String document =
-        "{\"iris\":\"0.1\",\"entries\":[{\"name\":\"instances\",\"type\":\"int\",\"depth\":0,"
-            + "\"value\":1}]}\n";
-    assertEquals(new Result(0, document), run("catalog", valid, input));
-    assertEquals(new Result(0, document), run("catalog", valid, input, "--format", "json"));
-    assertEquals(
-        new Result(0, document),
-        run("catalog", valid, input, "--format", "json", "--version", "0.1"));
-  }
-
-  @Test
-  void writesTheCatalogInDzn() {
-    assertEquals(
-        new Result(0, "instances = 1;\n"), run("catalog", valid, input, "--format", "dzn"));
-    assertEquals(
-        new Result(0, "instances = 1;\n"),
-        run("catalog", valid, input, "--format", "dzn", "--version", "0.1"));
-  }
-
-  @Test
-  void writesDzn() {
-    assertEquals(new Result(0, "n = 5;\n"), run("dzn", valid, input));
-    assertEquals(new Result(0, "n = 5;\n"), run("dzn", valid, input, "--version", "0.1"));
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"catalog", "dzn"})
-  void writesTheErrorDocumentOfAnyOperation(String operation) throws IOException {
-    String word = Files.writeString(directory.resolve("word"), "a\n").toString();
-    Result result = run(operation, valid, word);
-    assertEquals(1, result.status());
-    assertEquals(true, result.document().startsWith("{\"code\":\"E-"), result.document());
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"catalog", "dzn"})
-  void reportsAnUnreadableInputOfAnyOperationAsAHostFailure(String operation) {
-    String missing = directory.resolve("missing").toString();
-    assertEquals(new Result(3, ""), run(operation, valid, missing));
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"read", "catalog", "dzn"})
-  void reportsAnInvalidSpecBeforeAnyOperation(String operation) {
-    assertEquals(1, run(operation, invalid, "input-that-does-not-exist").status());
+  void reportsAnInvalidSpecBeforeReadingTheInput() {
+    assertEquals(1, run("read", invalid, "input-that-does-not-exist").status());
   }
 
   @Test
   void reportsAnUnreadableSpecAsAHostFailure() {
     assertEquals(new Result(3, ""), run("parse", directory.resolve("missing.iris").toString()));
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"parse", "read", "catalog", "dzn"})
-  void rejectsUnsupportedVersionsBeforeLoadingFiles(String operation) {
-    for (String version : List.of("1.0", "9.9")) {
-      var args = new ArrayList<>(List.of(operation, directory.resolve("missing.iris").toString()));
-      if (!operation.equals("parse")) {
-        args.add(directory.resolve("missing-input").toString());
-      }
-      args.addAll(List.of("--version", version));
-      var errors = new ByteArrayOutputStream();
-      assertEquals(new Result(2, ""), run(errors, args.toArray(String[]::new)));
-      String diagnostic = errors.toString(UTF_8);
-      assertTrue(diagnostic.contains("unsupported Iris language version: " + version), diagnostic);
-      assertTrue(diagnostic.contains("supported: 0.1"), diagnostic);
-    }
   }
 
   @Test
@@ -215,16 +190,15 @@ class DriverTest {
     assertEquals(new Result(2, ""), run("check", valid));
     assertEquals(new Result(2, ""), run("parse", "--version"));
     assertEquals(new Result(2, ""), run("read", valid));
-    assertEquals(new Result(2, ""), run("read", valid, "--version", "0.1"));
+    assertEquals(new Result(2, ""), run("read", valid, "--version", "1.0"));
     assertEquals(new Result(2, ""), run("parse", valid, "extra"));
     assertEquals(new Result(2, ""), run("parse", valid, "--unknown", "1"));
     assertEquals(new Result(2, ""), run("parse", valid, "--version"));
-    assertEquals(new Result(2, ""), run("parse", valid, "--version", "0.2"));
-    assertEquals(new Result(2, ""), run("parse", valid, "--version", "0.1", "--version", "0.1"));
-    assertEquals(new Result(2, ""), run("parse", valid, "--params", "{\"a\":1}"));
+    assertEquals(new Result(2, ""), run("parse", valid, "--version", "1.0", "--version", "1.0"));
+    assertEquals(new Result(2, ""), run("parse", valid, "--params", "{\"a\":\"1\"}"));
     assertEquals(new Result(2, ""), run("parse", valid, "--format", "json"));
     assertEquals(new Result(2, ""), run("read", valid, "in", "--format", "json"));
-    assertEquals(new Result(2, ""), run("dzn", valid, "in", "--format", "dzn"));
+    assertEquals(new Result(2, ""), run("parse", valid, "--selector", "{}"));
     assertEquals(new Result(2, ""), run("catalog", valid, "in", "--format", "xml"));
     assertEquals(new Result(2, ""), run("catalog", valid, "in", "--format"));
   }

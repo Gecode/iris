@@ -1,11 +1,10 @@
 package dev.gecode.iris;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -26,6 +25,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -65,15 +65,6 @@ class ApiTest {
       }
     }
     return found;
-  }
-
-  private static IrisException failureOf(String spec, String input, Params params) {
-    Spec parsed = Spec.parse(spec, "spec");
-    return assertThrows(IrisException.class, () -> parsed.read(input, "input", params));
-  }
-
-  private static Value valueOf(String spec, String input) {
-    return Spec.parse(spec).read(input).get("a");
   }
 
   @Test
@@ -137,81 +128,107 @@ class ApiTest {
   }
 
   @Test
-  void valuesAndErrorsAreSealed() {
+  void valuesAndSchemasAreSealed() {
     assertTrue(Value.class.isSealed());
-    assertTrue(IrisError.class.isSealed());
-    assertEquals(4, Value.class.getPermittedSubclasses().length);
-    assertEquals(3, IrisError.class.getPermittedSubclasses().length);
+    assertTrue(Schema.class.isSealed());
+    assertTrue(PathElement.class.isSealed());
+    assertEquals(3, Value.class.getPermittedSubclasses().length);
+    assertEquals(3, Schema.class.getPermittedSubclasses().length);
   }
 
   @Test
-  void anExceptionReportsTheInputLocation() {
-    IrisException failure = failureOf("a: int", "x", Params.of());
-    assertEquals(ErrorCode.EXPECTED_VALUE, failure.code());
-    assertEquals("input", failure.origin());
-    assertEquals(1, failure.line());
-    assertEquals(1, failure.column());
-    assertNull(failure.path());
-    assertInstanceOf(IrisError.ReadError.class, failure.error());
+  void anExceptionNamesItsCodeLocationAndPath() {
+    var failure = assertThrows(IrisException.class, () -> Spec.parse("n: int\n").read("x\n", "in"));
+    assertEquals(ErrorCode.E_INPUT_TOKEN, failure.code());
+    assertEquals(1L, failure.line());
+    assertEquals(1L, failure.column());
+    assertTrue(failure.getMessage().startsWith("E-INPUT-TOKEN: "), failure.getMessage());
+    assertTrue(failure.getMessage().endsWith(" at in:1:1 (n)"), failure.getMessage());
   }
 
   @Test
-  void anExceptionFallsBackOnTheSpecLocation() {
-    var failure = assertThrows(IrisException.class, () -> Spec.parse("a: int\nlet", "spec"));
-    assertEquals(ErrorCode.SPEC_SYNTAX, failure.code());
-    assertEquals("spec", failure.origin());
-    assertEquals(2, failure.line());
-    assertNull(failure.column());
-    assertNull(failure.path());
+  void anExceptionFallsBackOnTheSpecSpan() {
+    var failure = assertThrows(IrisException.class, () -> Spec.parse("n: int\nn: int\n", "s"));
+    assertEquals(new Span("s", 7, 8, 2, 1), failure.span());
+    assertTrue(failure.getMessage().endsWith(" at s:2:1"), failure.getMessage());
   }
 
   @Test
-  void anExceptionReportsOnlyThePartsItHas() {
-    IrisException failure = failureOf("param k = 1", "", Params.of("z", "1"));
-    assertEquals("spec", failure.origin());
-    assertNull(failure.line());
-    assertNull(failure.column());
-    var unnamed = assertThrows(IrisException.class, () -> Spec.parse("let"));
-    assertNull(unnamed.origin());
-    assertEquals(1, unnamed.line());
-  }
-
-  @Test
-  void anExceptionWithoutALocationIsJustItsMessage() {
-    var error = new IrisError.ReadError(ErrorCode.BUDGET, "spent", null, null, null);
+  void anExceptionWithoutASpanIsItsCodeAndMessage() {
+    var error =
+        new IrisError(ErrorCode.E_EVAL_COUNT, "too few", null, null, List.of(), null, List.of());
     var failure = new IrisException(error);
-    assertEquals("spent", failure.getMessage());
-    assertEquals(error, failure.error());
-    assertNull(failure.origin());
+    assertEquals("E-EVAL-COUNT: too few", failure.getMessage());
+    assertSame(error, failure.error());
+    assertNull(failure.span());
     assertNull(failure.line());
     assertNull(failure.column());
-    assertNull(failure.path());
   }
 
   @Test
-  void anExceptionOfAFailedCheckHasThePath() {
-    IrisException failure = failureOf("repeat 2 {\na: int\n}\ncheck a > 0", "1 0", Params.of());
-    assertEquals(List.of(1), failure.path());
-    assertEquals("input", failure.origin());
-    var error = assertInstanceOf(IrisError.CheckError.class, failure.error());
-    assertEquals(List.of(1), error.recordPath());
-    assertEquals(new Location("spec", 4, null), error.specLocation());
-    List<Integer> path = requireNonNull(failure.path());
-    assertThrows(UnsupportedOperationException.class, () -> path.add(0));
+  void anErrorWritesItsCanonicalDocument() {
+    var witness =
+        new IrisError.Witness(
+            List.of(new PathElement.Name("x"), new PathElement.Index(2)),
+            new Span(null, 0, 1, 1, 1));
+    var error =
+        new IrisError(
+            ErrorCode.E_CHECK_FAILED,
+            "say \"no\"\n",
+            new Span("s", 3, 8, 1, 4),
+            null,
+            null,
+            7L,
+            List.of(witness));
+    assertEquals(ErrorClass.CHECK, error.errorClass());
+    assertEquals(
+        "{\"iris\":\"1.0\",\"code\":\"E-CHECK-FAILED\",\"class\":\"check\","
+            + "\"message\":\"say \\\"no\\\"\\n\",\"spec_span\":{\"origin\":\"s\",\"start\":3,"
+            + "\"end\":8,\"line\":1,\"column\":4},\"input_span\":null,\"path\":null,"
+            + "\"instance\":7,\"context\":[{\"path\":[\"x\",2],\"input_span\":{\"origin\":null,"
+            + "\"start\":0,\"end\":1,\"line\":1,\"column\":1}}]}\n",
+        error.toJson());
   }
 
   @Test
-  void aSpecErrorHasOneLocation() {
-    var failure = assertThrows(IrisException.class, () -> Spec.parse("let", "spec"));
-    var error = assertInstanceOf(IrisError.SpecError.class, failure.error());
-    assertEquals(new Location("spec", 1, null), error.location());
-    assertEquals(error.location(), error.specLocation());
-    assertEquals("expected a name, found end of spec", error.message());
+  void anErrorCopiesItsLists() {
+    List<PathElement> path = new ArrayList<>(List.of(new PathElement.Name("x")));
+    var error = new IrisError(ErrorCode.E_INPUT_TOKEN, "m", null, null, path, null, List.of());
+    path.add(new PathElement.Index(0));
+    assertEquals(List.of(new PathElement.Name("x")), error.path());
+    List<PathElement> kept = requireNonNull(error.path());
+    assertThrows(UnsupportedOperationException.class, () -> kept.add(new PathElement.Index(1)));
+  }
+
+  @Test
+  void spansAndIndicesRejectImpossibleCoordinates() {
+    assertThrows(IllegalArgumentException.class, () -> new Span(null, 2, 1, 1, 1));
+    assertThrows(IllegalArgumentException.class, () -> new Span(null, -1, 1, 1, 1));
+    assertThrows(IllegalArgumentException.class, () -> new Span(null, 0, 1, 0, 1));
+    assertThrows(IllegalArgumentException.class, () -> new Span(null, 0, 1, 1, 0));
+    assertThrows(IllegalArgumentException.class, () -> new PathElement.Index(-1));
+  }
+
+  @Test
+  void aPathReadsAsInTheLanguage() {
+    assertEquals(
+        "jobs[0].steps[1].machine",
+        PathElement.text(
+            List.of(
+                new PathElement.Name("jobs"),
+                new PathElement.Index(0),
+                new PathElement.Name("steps"),
+                new PathElement.Index(1),
+                new PathElement.Name("machine"))));
+    assertEquals("", PathElement.text(List.of()));
   }
 
   @Test
   void anExceptionSurvivesSerialization() throws IOException, ClassNotFoundException {
-    IrisException failure = failureOf("repeat 2 {\na: int\n}\ncheck a > 0", "1 0", Params.of());
+    var failure =
+        assertThrows(
+            IrisException.class,
+            () -> Spec.parse(OpeningJobShopTest.READER, "s").read("1\n2 0 4 0 3\n", "in"));
     var bytes = new ByteArrayOutputStream();
     try (var out = new ObjectOutputStream(bytes)) {
       out.writeObject(failure);
@@ -219,116 +236,27 @@ class ApiTest {
     try (var in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
       IrisException copy = assertInstanceOf(IrisException.class, in.readObject());
       assertEquals(failure.error(), copy.error());
+      assertEquals(failure.getMessage(), copy.getMessage());
     }
   }
 
   @Test
-  void everyParseOverloadKeepsItsOrigin() {
-    byte[] bytes = "let".getBytes(UTF_8);
-    assertNull(assertThrows(IrisException.class, () -> Spec.parse(bytes)).origin());
-    assertNull(assertThrows(IrisException.class, () -> Spec.parse("let")).origin());
-    assertEquals("s", assertThrows(IrisException.class, () -> Spec.parse(bytes, "s")).origin());
-    assertEquals("s", assertThrows(IrisException.class, () -> Spec.parse("let", "s")).origin());
+  void schemasWriteTheirCanonicalForm() {
+    var schema =
+        new Schema.RecordSchema(
+            List.of(
+                new Schema.FieldSchema("n", Schema.IntSchema.INSTANCE),
+                new Schema.FieldSchema("xs", new Schema.ArraySchema(Schema.IntSchema.INSTANCE))));
+    assertEquals("{\"record\":[[\"n\",\"int\"],[\"xs\",{\"array\":\"int\"}]]}", schema.toJson());
+    assertEquals(Optional.of(Schema.IntSchema.INSTANCE), schema.field("n"));
+    assertEquals(Optional.empty(), schema.field("m"));
+    assertEquals(schema, Spec.parse("n: int\nxs: [n] int\n").schema());
   }
 
   @Test
-  void aSpecWithoutAFormatHasNoName() {
-    assertNull(Spec.parse("a: int").format());
-  }
-
-  @Test
-  void errorCodesSpellTheirNames() {
-    for (ErrorCode code : ErrorCode.values()) {
-      assertEquals("E-" + code.name().replace('_', '-'), code.code());
-    }
-  }
-
-  @Test
-  void valueTypesHaveTheirCanonicalNames() {
-    assertEquals(
-        List.of("int", "float", "string"),
-        Stream.of(ValueType.values()).map(ValueType::text).toList());
-  }
-
-  @Test
-  void singleValuesAreRecords() {
-    assertEquals(1, new Value.IntValue(1).value());
-    assertEquals(0.5, new Value.FloatValue(0.5).value());
-    assertEquals("x", new Value.StringValue("x").value());
-    assertEquals(ValueType.INT, new Value.IntValue(1).type());
-    assertEquals(ValueType.FLOAT, new Value.FloatValue(0.5).type());
-    assertEquals(ValueType.STRING, new Value.StringValue("x").type());
-    assertEquals(new Value.IntValue(1), new Value.IntValue(1).at());
-  }
-
-  @Test
-  void arraysWithTheSameContentAreEqual() {
-    String ragged = "repeat 3 {\nn: int\na[n]: int\n}";
-    Value first = valueOf(ragged, "2 1 2 0 1 3");
-    Value second = valueOf(ragged, "2 1 2 0 1 3");
-    assertEquals(first, second);
-    assertEquals(first.hashCode(), second.hashCode());
-    assertEquals(first.get(2), second.get(2));
-    assertEquals(first.get(2).hashCode(), second.get(2).hashCode());
-    assertEquals(first.get(1), first.get(1));
-  }
-
-  @Test
-  void aRowEqualsTheSameArrayElsewhere() {
-    Value row = valueOf("a[2][2]: int", "1 2 3 4").get(1);
-    Value whole = valueOf("a[2]: int", "3 4");
-    assertEquals(row, whole);
-    assertEquals(row.hashCode(), whole.hashCode());
-    Value nested = valueOf("a[2][1][2]: float", "0 0 0.5 1.5").get(1);
-    Value alone = valueOf("a[1][2]: float", "0.5 1.5");
-    assertEquals(nested, alone);
-    assertEquals(nested.hashCode(), alone.hashCode());
-  }
-
-  @Test
-  void arraysThatDifferAreNotEqual() {
-    String ragged = "repeat 2 {\nn: int\na[n]: int\n}";
-    assertNotEquals(valueOf(ragged, "1 1 2 2 3"), valueOf(ragged, "2 1 2 1 3"));
-    assertNotEquals(valueOf("a[2]: int", "1 2"), valueOf("a[2]: int", "1 3"));
-    assertNotEquals(valueOf("a[2]: int", "1 2"), valueOf("a[2]: float", "1 2"));
-    assertNotEquals(valueOf("a[0]: int", ""), valueOf("a[0]: float", ""));
-    assertNotEquals(valueOf("a[1][1]: int", "1"), valueOf("a[1]: int", "1"));
-    assertNotEquals(valueOf("a[2]: word", "x y"), valueOf("a[2]: word", "x z"));
-    assertNotEquals(valueOf("a[1]: int", "1"), new Value.IntValue(1));
-  }
-
-  @Test
-  void entriesCompareByContent() {
-    Data first = Spec.parse("a[2]: int").read("1 2");
-    Data second = Spec.parse("a[2]: int").read("1 2");
-    assertEquals(first.entries(), second.entries());
-    assertEquals(first.entries().hashCode(), second.entries().hashCode());
-    assertTrue(first.entries().getFirst().toString().contains("[1,2]"));
-  }
-
-  @Test
-  void entriesPairNamesWithTheirValues() {
-    List<Data.Entry> entries = Spec.parse("a: int\nb[1]: float").read("1 2").entries();
-    assertEquals(List.of("a", "b"), entries.stream().map(Data.Entry::name).toList());
-    assertEquals(new Value.IntValue(1), entries.getFirst().value());
-    assertEquals(valueOf("a[1]: float", "2"), entries.getLast().value());
-  }
-
-  @Test
-  void arraysReportTheTypeOfTheirLeaves() {
-    assertEquals(ValueType.INT, valueOf("a[1]: int", "1").type());
-    assertEquals(ValueType.FLOAT, valueOf("a[1][1]: float", "1").type());
-    assertEquals(ValueType.STRING, valueOf("a[1]: word", "x").type());
-  }
-
-  @Test
-  void comparesValuesOfManyDimensions() {
-    int depth = 50_000;
-    String spec = "a" + "[1]".repeat(depth) + ": int";
-    Value first = valueOf(spec, "7");
-    Value second = valueOf(spec, "7");
-    assertEquals(first, second);
-    assertEquals(first.hashCode(), second.hashCode());
-    assertNotEquals(first, valueOf(spec, "8"));
+  void typedHandlesRefuseUntilTheyReadIrisOneZero() {
+    Data data = Spec.parse("x: int\n").read("1");
+    var refusal = assertThrows(UnsupportedOperationException.class, () -> data.get(Iris.int0("x")));
+    assertTrue(String.valueOf(refusal.getMessage()).contains("v1-046"), refusal.getMessage());
   }
 }

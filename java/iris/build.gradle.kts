@@ -38,12 +38,20 @@ tasks.withType<Test>().configureEach {
   jvmArgumentProviders.add(
       CommandLineArgumentProvider { listOf("-Diris.errorprone=${nullawayCheck.asPath}") }
   )
-  providers.gradleProperty("irisFloatValues").orNull?.let { systemProperty("iris.floatValues", it) }
-  providers.gradleProperty("irisCli").orNull?.let { systemProperty("iris.cli", it) }
   inputs.dir(installedDriver).withPathSensitivity(PathSensitivity.RELATIVE)
-  val sources = listOf("rust/iris-conformance", "rust/iris-gen", "rust/iris-sema")
-  for (path in listOf("conformance/cases/0.1", "formats") + sources) {
+  for (path in listOf("conformance/cases/1.0", "rust/iris-conformance")) {
     inputs.dir(repository.resolve(path)).withPathSensitivity(PathSensitivity.RELATIVE)
+  }
+  val files =
+      listOf(
+          "conformance/gaps/java.json",
+          "conformance/gaps/java-tests.json",
+          "docs/1.0-reader-cases.md",
+          "java/settings.gradle.kts",
+          "spec/1.0/errors.md",
+      )
+  for (path in files) {
+    inputs.file(repository.resolve(path)).withPathSensitivity(PathSensitivity.RELATIVE)
   }
 }
 
@@ -53,7 +61,8 @@ tasks.test { filter { excludeTestsMatching(conformanceTests) } }
 
 val conformance =
     tasks.register<Test>("conformance") {
-      description = "Runs every conformance case through the Java driver."
+      description =
+          "Runs every Iris 1.0 case through the Java driver and checks the development accounting."
       group = LifecycleBasePlugin.VERIFICATION_GROUP
       testClassesDirs = sourceSets.test.get().output.classesDirs
       classpath = sourceSets.test.get().runtimeClasspath

@@ -1,12 +1,12 @@
 package dev.gecode.iris.build;
 
-import dev.gecode.iris.IrisException;
 import dev.gecode.iris.Spec;
-import dev.gecode.iris.internal.access.Access;
 
 /**
- * The statements of a reader spec, from {@link Iris#builder}. {@link #source} prints them, and
- * {@link #build} parses the text into an ordinary {@link Spec}.
+ * The statements of a reader spec, from {@link Iris#builder}. {@link #source} prints them.
+ *
+ * <p>The builder still prints the Iris 0.1 language, which this package no longer reads, so {@link
+ * #build} runs the builder's own checks and then refuses until spec builders write Iris 1.0.
  */
 public final class Builder {
   /** The origin reported for the text a builder emits. */
@@ -30,21 +30,16 @@ public final class Builder {
   /**
    * Prints the text and parses it.
    *
-   * <p>The spec keeps the call site of each statement, so that an error from reading with it names
-   * the line of the caller's code that wrote the statement the error belongs to, in {@link
-   * IrisException#callSite}.
-   *
-   * @return the reader spec
-   * @throws BuildException if a check fails, or the language rejects the text; then {@link
-   *     BuildException#callSite} names the call of the statement that the error belongs to
+   * @return never
+   * @throws BuildException if a check fails
+   * @throws UnsupportedOperationException after the checks pass, until spec builders write Iris 1.0
    */
+  // A seam that task v1-046 fills, so callers must keep compiling.
+  @SuppressWarnings("DoNotCallSuggester")
   public Spec build() {
-    Printer.Printed printed = printed();
-    try {
-      return Access.parse(printed.text(), ORIGIN, printed.sites());
-    } catch (IrisException failure) {
-      throw BuildException.spec(failure, printed.text(), failure.callSite().orElse(null));
-    }
+    printed();
+    throw new UnsupportedOperationException(
+        "spec builders do not write Iris 1.0 yet (task " + Views.TASK + ")");
   }
 
   private Printer.Printed printed() {

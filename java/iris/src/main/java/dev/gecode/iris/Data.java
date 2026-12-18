@@ -1,103 +1,83 @@
 package dev.gecode.iris;
 
-import dev.gecode.iris.internal.read.CanonicalJson;
-import dev.gecode.iris.internal.read.Dzn;
-import dev.gecode.iris.internal.read.Stored;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.SequencedMap;
+import dev.gecode.iris.internal.prepare.Shape;
+import dev.gecode.iris.internal.read.Storage;
 import org.jspecify.annotations.Nullable;
 
-/** The entries that a read or a catalog produced, in definition order (§3.1). */
+/**
+ * The result of one read: a record of the fields the reader spec declares, stored in columns.
+ *
+ * <p>Each read makes its own data, which later reads leave alone. Data is immutable, so threads can
+ * share it, and so are the {@link Value} views it gives.
+ */
 public final class Data {
-  private final SequencedMap<String, Stored> stored;
-  private final List<Entry> entries;
-  private final Map<String, Value> values;
+  private final Storage storage;
+  private final Shape.RecordShape shape;
 
-  Data(SequencedMap<String, Stored> stored) {
-    this.stored = stored;
-    List<Entry> list = new ArrayList<>(stored.size());
-    Map<String, Value> byName = new HashMap<>();
-    stored.forEach((name, value) -> {
-      Value wrapped = Value.ArrayValue.of(value);
-      list.add(new Entry(name, wrapped));
-      byName.put(name, wrapped);
-    });
-    this.entries = Collections.unmodifiableList(list);
-    this.values = byName;
+  Data(Storage storage, Shape.RecordShape shape) {
+    this.storage = storage;
+    this.shape = shape;
+  }
+
+  /** {@return the schema of the result record} */
+  public Schema.RecordSchema schema() {
+    return shape.schema();
+  }
+
+  /** {@return the result record} */
+  public Value.RecordValue root() {
+    return new Value.RecordValue(storage, shape, 0);
   }
 
   /**
-   * An entry.
+   * Reads the value of a typed handle from a spec builder.
    *
-   * @param name the name
-   * @param value the value
-   */
-  public record Entry(String name, Value value) {}
-
-  /** {@return the entries, in definition order} */
-  public List<Entry> entries() {
-    return entries;
-  }
-
-  /**
-   * Finds an entry.
-   *
-   * @param name the name of the entry
-   * @return its value, or null if there is none
-   */
-  public @Nullable Value find(String name) {
-    return values.get(name);
-  }
-
-  /**
-   * Gets an entry.
-   *
-   * @param name the name of the entry
-   * @return its value
-   * @throws IllegalStateException if there is no such entry
-   */
-  public Value get(String name) {
-    Value value = values.get(name);
-    if (value == null) {
-      throw new IllegalStateException("no value named '" + name + "'");
-    }
-    return value;
-  }
-
-  /**
-   * Gets an entry through its handle, as the Java type that the handle promises: {@code long} for
-   * an {@code IntField<Long>}, {@code List<long[]>} for an {@code IntField<List<long[]>>}, and null
-   * for an absent entry of an optional handle.
-   *
-   * @param <V> the type of the entry's value
-   * @param field the handle of the entry
-   * @return its value
-   * @throws IllegalStateException if the entry is missing, or has another type or depth than the
-   *     handle promises
+   * @param <V> the Java type of the value
+   * @param field the handle
+   * @return the value
+   * @throws UnsupportedOperationException until typed handles read Iris 1.0 data
    */
   public <V extends @Nullable Object> V get(Field<V> field) {
     return field.readFrom(this);
   }
 
-  /** {@return the canonical data document (§3.3), with its final newline} */
+  /** {@return the canonical data document, on one line with its final newline} */
   public String toJson() {
-    return CanonicalJson.data(stored);
+    StringBuilder out = new StringBuilder("{\"iris\":\"1.0\",\"schema\":");
+    Json.schema(out, shape.schema());
+    out.append(",\"data\":");
+    writeJson(out, root());
+    return out.append("}\n").toString();
   }
 
-  /**
-   * Returns the dzn document (appendix B), which is empty for data without entries.
-   *
-   * <p>Read data has only Iris names, which appendix B.2 spells. The renderer quotes any other name
-   * that MiniZinc can quote (nonempty, without an apostrophe, line feed, carriage return, or NUL).
-   *
-   * @return the dzn document
-   * @throws IllegalArgumentException if an entry name cannot be quoted
-   */
-  public String toDzn() {
-    return Dzn.data(stored);
+  /** Appends the canonical JSON of {@code value}. */
+  static void writeJson(StringBuilder out, Value value) {
+    switch (value) {
+      case Value.IntValue(long ints) -> out.append(ints);
+      case Value.RecordValue record -> {
+        out.append('{');
+        boolean first = true;
+        for (String name : record.names()) {
+          if (!first) {
+            out.append(',');
+          }
+          first = false;
+          Json.string(out, name);
+          out.append(':');
+          writeJson(out, record.get(name));
+        }
+        out.append('}');
+      }
+      case Value.ArrayValue array -> {
+        out.append('[');
+        for (int k = 0; k < array.size(); k++) {
+          if (k > 0) {
+            out.append(',');
+          }
+          writeJson(out, array.get(k));
+        }
+        out.append(']');
+      }
+    }
   }
 }

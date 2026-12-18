@@ -1,107 +1,108 @@
 package dev.gecode.iris;
 
-import dev.gecode.iris.internal.read.CanonicalJson;
 import java.io.Serializable;
 import java.util.List;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-/** The details of an error, in the terms of the Specification's canonical error document. */
-public sealed interface IrisError extends Serializable {
-  /** {@return the stable code of the error} */
-  ErrorCode code();
-
-  /** {@return the main diagnostic text, without a location} */
-  String message();
-
-  /** {@return the location in the input, or null if the error has none} */
-  @Nullable Location inputLocation();
-
-  /** {@return the location in the reader spec, or null if the error has none} */
-  @Nullable Location specLocation();
-
-  /** {@return the execution context, outermost first, or null if the error has none} */
-  @Nullable String context();
-
-  /** {@return the indices of a failed check's witness, or null for any other error} */
-  @Nullable List<Integer> recordPath();
-
-  /** {@return the canonical error document of this error (§3.7), with its final newline} */
-  default String toJson() {
-    return CanonicalJson.error(this);
+/**
+ * A language error, with the members of the Specification's structured error document.
+ *
+ * <p>The code, its class, the spans, the path, the instance and the context are machine contracts;
+ * the message is for people and may change. {@link #toJson} writes the canonical error document.
+ *
+ * @param code the registered code
+ * @param message the diagnostic text, without a location
+ * @param specSpan the span in the reader spec, or null if none applies
+ * @param inputSpan the span in the input, or null if none applies
+ * @param path the result path the error concerns, or null if none applies; an empty path selects
+ *     the root
+ * @param instance the zero-based instance the error belongs to, or null outside an instance
+ * @param context the witnesses around the selected one, outermost first
+ */
+public record IrisError(
+    ErrorCode code,
+    String message,
+    @Nullable Span specSpan,
+    @Nullable Span inputSpan,
+    @Nullable List<PathElement> path,
+    @Nullable Long instance,
+    List<Witness> context)
+    implements Serializable {
+  /** Copies the lists, so that the error is immutable. */
+  public IrisError {
+    Objects.requireNonNull(code);
+    Objects.requireNonNull(message);
+    path = path == null ? null : List.copyOf(path);
+    context = List.copyOf(context);
   }
 
   /**
-   * An error found while parsing a reader spec.
+   * A witness of a failed check that encloses or selects the reported one.
    *
-   * @param code the stable code of the error
-   * @param message the main diagnostic text
-   * @param location the location in the reader spec
+   * @param path the result path of the witness
+   * @param inputSpan the input span of the witness, or null if it has none
    */
-  record SpecError(ErrorCode code, String message, Location location) implements IrisError {
-    @Override
-    public @Nullable Location inputLocation() {
-      return null;
-    }
-
-    @Override
-    public Location specLocation() {
-      return location;
-    }
-
-    @Override
-    public @Nullable String context() {
-      return null;
-    }
-
-    @Override
-    public @Nullable List<Integer> recordPath() {
-      return null;
+  public record Witness(List<PathElement> path, @Nullable Span inputSpan) implements Serializable {
+    /** Copies the path, so that the witness is immutable. */
+    public Witness {
+      path = List.copyOf(path);
     }
   }
 
-  /**
-   * An error found while reading an input.
-   *
-   * @param code the stable code of the error
-   * @param message the main diagnostic text
-   * @param inputLocation the location in the input, or null if the error has none
-   * @param specLocation the location in the reader spec, or null if the error has none
-   * @param context the execution context, outermost first, or null if the error has none
-   */
-  record ReadError(
-      ErrorCode code,
-      String message,
-      @Nullable Location inputLocation,
-      @Nullable Location specLocation,
-      @Nullable String context)
-      implements IrisError {
-    @Override
-    public @Nullable List<Integer> recordPath() {
-      return null;
+  /** {@return the class of the code} */
+  public ErrorClass errorClass() {
+    return code.errorClass();
+  }
+
+  /** {@return the canonical error document, on one line with its final newline} */
+  public String toJson() {
+    StringBuilder out = new StringBuilder("{\"iris\":\"1.0\",\"code\":\"");
+    out.append(code.text()).append("\",\"class\":\"").append(code.errorClass().text());
+    out.append("\",\"message\":");
+    Json.string(out, message);
+    out.append(",\"spec_span\":");
+    writeSpan(out, specSpan);
+    out.append(",\"input_span\":");
+    writeSpan(out, inputSpan);
+    out.append(",\"path\":");
+    if (path == null) {
+      out.append("null");
+    } else {
+      writePath(out, path);
+    }
+    out.append(",\"instance\":").append(instance);
+    out.append(",\"context\":[");
+    for (int k = 0; k < context.size(); k++) {
+      Witness witness = context.get(k);
+      out.append(k == 0 ? "{\"path\":" : ",{\"path\":");
+      writePath(out, witness.path());
+      out.append(",\"input_span\":");
+      writeSpan(out, witness.inputSpan());
+      out.append('}');
+    }
+    return out.append("]}\n").toString();
+  }
+
+  private static void writeSpan(StringBuilder out, @Nullable Span span) {
+    if (span == null) {
+      out.append("null");
+    } else {
+      span.writeJson(out);
     }
   }
 
-  /**
-   * A check that failed.
-   *
-   * @param code the stable code of the error
-   * @param message the main diagnostic text
-   * @param inputLocation the location in the input
-   * @param specLocation the location in the reader spec
-   * @param context the execution context, outermost first, or null if the error has none
-   * @param recordPath the indices of the witness
-   */
-  record CheckError(
-      ErrorCode code,
-      String message,
-      Location inputLocation,
-      Location specLocation,
-      @Nullable String context,
-      List<Integer> recordPath)
-      implements IrisError {
-    /** Copies the path into an immutable list. */
-    public CheckError {
-      recordPath = List.copyOf(recordPath);
+  private static void writePath(StringBuilder out, List<PathElement> path) {
+    out.append('[');
+    for (int k = 0; k < path.size(); k++) {
+      if (k > 0) {
+        out.append(',');
+      }
+      switch (path.get(k)) {
+        case PathElement.Name(String name) -> Json.string(out, name);
+        case PathElement.Index(long index) -> out.append(index);
+      }
     }
+    out.append(']');
   }
 }

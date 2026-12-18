@@ -1,150 +1,140 @@
 package dev.gecode.iris;
 
+import java.util.Optional;
+
 /**
- * A stable identifier for a kind of error, from the Specification's error registry.
+ * The registered code of a language error, as the Specification's draft registry in {@code
+ * spec/1.0/errors.md} lists it, with the invariant each one reports.
  *
- * <p>Compare codes rather than messages: the wording of a message can change.
+ * <p>A later language version can add codes, so a {@code switch} over them needs a default branch.
  */
 public enum ErrorCode {
-  /** Reader spec is not valid UTF-8. */
-  SPEC_UTF8("E-SPEC-UTF8"),
-  /** Invalid reader-spec string. */
-  SPEC_STRING("E-SPEC-STRING"),
-  /** Invalid or unrepresentable reader-spec numeric literal. */
-  SPEC_NUMBER("E-SPEC-NUMBER"),
-  /** Unrecognized reader-spec character. */
-  SPEC_CHARACTER("E-SPEC-CHARACTER"),
-  /** Malformed pattern or capture, or an invalid capture type. */
-  SPEC_PATTERN("E-SPEC-PATTERN"),
-  /** Required syntactic item absent or unrecognized statement. */
-  SPEC_SYNTAX("E-SPEC-SYNTAX"),
-  /** Statement or setting used in a prohibited position. */
-  SPEC_PLACEMENT("E-SPEC-PLACEMENT"),
-  /** Reserved or discard name used where a real definition or binding is required. */
-  SPEC_NAME("E-SPEC-NAME"),
-  /** Conflicting type, value, record, or comprehension names. */
-  SPEC_NAME_CONFLICT("E-SPEC-NAME-CONFLICT"),
-  /** Reading type name is not known at this point. */
-  SPEC_UNKNOWN_TYPE("E-SPEC-UNKNOWN-TYPE"),
-  /** Reading type incompatible with a declaration, list or option. */
-  SPEC_TYPE("E-SPEC-TYPE"),
-  /** Block or expression nesting limit of the reader spec exceeded. */
-  SPEC_NESTING("E-SPEC-NESTING"),
-  /** Unknown function, or an invalid call form or arity. */
-  SPEC_FUNCTION("E-SPEC-FUNCTION"),
-  /** Unknown Gecode host constant. */
-  SPEC_CONSTANT("E-SPEC-CONSTANT"),
-  /** Reference to a record, list or field outside its permitted repeat scope. */
-  SPEC_RECORD_SCOPE("E-SPEC-RECORD-SCOPE"),
-  /** Invalid field selection or ambiguous field definition. */
-  SPEC_FIELD("E-SPEC-FIELD"),
-  /** Record or list used as a value, an indexed record or a comprehension list where prohibited. */
-  SPEC_RECORD_VALUE("E-SPEC-RECORD-VALUE"),
-  /** Check attempts to range over incompatible or ambiguous repeat definitions. */
-  SPEC_CHECK_SCOPE("E-SPEC-CHECK-SCOPE"),
-  /** A work budget is exhausted. */
-  BUDGET("E-BUDGET"),
-  /** A check condition is false. */
-  CHECK_FAILED("E-CHECK-FAILED"),
-  /** Runtime record collections cannot be aligned for a check. */
-  CHECK_RECORDS("E-CHECK-RECORDS"),
-  /** Comparison operands violate scalar or numeric requirements. */
-  COMPARISON_TYPE("E-COMPARISON-TYPE"),
-  /** A size, count or base expression is not a permitted count. */
-  COUNT("E-COUNT"),
-  /** Integer division or remainder by zero. */
-  DIVISION_ZERO("E-DIVISION-ZERO"),
-  /** Required literal token absent or different. */
-  EXPECTED_TOKEN("E-EXPECTED-TOKEN"),
-  /** Input does not satisfy the reading type or domain, or the line of values is absent. */
-  EXPECTED_VALUE("E-EXPECTED-VALUE"),
-  /** Integer exponent is negative. */
-  EXPONENT("E-EXPONENT"),
-  /** A field is unavailable in the selected runtime record. */
-  FIELD_UNDEFINED("E-FIELD-UNDEFINED"),
-  /** No remaining line matches a find pattern. */
-  FIND_MATCH("E-FIND-MATCH"),
-  /** A {@code min} or {@code max} receives no integer leaves. */
-  FUNCTION_EMPTY("E-FUNCTION-EMPTY"),
-  /** Function or comprehension operand has the wrong type or shape. */
-  FUNCTION_TYPE("E-FUNCTION-TYPE"),
-  /** An {@code index} statement executes outside a repeat. */
-  INDEX_CONTEXT("E-INDEX-CONTEXT"),
-  /** Input row index differs from the expected repeat index. */
-  INDEX_MISMATCH("E-INDEX-MISMATCH"),
-  /** Array or record-list index is outside its bounds. */
-  INDEX_RANGE("E-INDEX-RANGE"),
-  /** Attempt to index a scalar. */
-  INDEX_SCALAR("E-INDEX-SCALAR"),
-  /** Index expression is not an integer scalar. */
-  INDEX_TYPE("E-INDEX-TYPE"),
-  /** Reading requires an instance but none exists. */
-  INSTANCE_EMPTY("E-INSTANCE-EMPTY"),
-  /** Requested instance number or name does not exist. */
-  INSTANCE_NOT_FOUND("E-INSTANCE-NOT-FOUND"),
-  /** Numeric instance selection is below one. */
-  INSTANCE_NUMBER("E-INSTANCE-NUMBER"),
-  /** Multiple instances require an explicit selection. */
-  INSTANCE_SELECTION("E-INSTANCE-SELECTION"),
-  /** Checked integer arithmetic or value adjustment overflows. */
-  INTEGER_OVERFLOW("E-INTEGER-OVERFLOW"),
-  /** Integer arithmetic requires integer scalar operands. */
-  INTEGER_TYPE("E-INTEGER-TYPE"),
-  /** Layout value, name, or matrix shape is invalid. */
-  LAYOUT("E-LAYOUT"),
-  /** No match for a line pattern, either for {@code line} or a required {@code sections} arm. */
-  LINE_MATCH("E-LINE-MATCH"),
-  /** List terminator has an invalid type or shape. */
-  LIST_TERMINATOR("E-LIST-TERMINATOR"),
-  /** Referenced value or record collection is not defined yet. */
-  NAME_UNDEFINED("E-NAME-UNDEFINED"),
-  /** An instance or indefinite repeat body consumes no input. */
-  NO_PROGRESS("E-NO-PROGRESS"),
-  /** Offset expression is not an integer scalar. */
-  OFFSET_TYPE("E-OFFSET-TYPE"),
-  /** Required parameter was not supplied. */
-  PARAM_MISSING("E-PARAM-MISSING"),
-  /** Supplied parameter cannot convert to its default's numeric value type. */
-  PARAM_TYPE("E-PARAM-TYPE"),
-  /** Caller supplied a parameter not declared by the reader spec. */
-  PARAM_UNKNOWN("E-PARAM-UNKNOWN"),
-  /** Current-value pattern reference is neither a string nor an integer scalar. */
-  PATTERN_REFERENCE("E-PATTERN-REFERENCE"),
-  /** Range bound is not an integer scalar. */
-  RANGE_BOUNDS("E-RANGE-BOUNDS"),
-  /** Repeated values have inconsistent depths. */
-  REPEAT_DEPTH("E-REPEAT-DEPTH"),
-  /** Required scalar is absent from some or all nonempty repeat iterations. */
-  REPEAT_MISSING("E-REPEAT-MISSING"),
-  /** Required terminating token is absent before input ends. */
-  REPEAT_TERMINATOR("E-REPEAT-TERMINATOR"),
-  /** A sections arm matches a second line. */
-  SECTIONS_REPEATED("E-SECTIONS-REPEATED"),
-  /** No sections arm matches the current line and skip other is absent. */
-  SECTIONS_UNEXPECTED("E-SECTIONS-UNEXPECTED"),
-  /** Array or matrix cell count exceeds the supported structural bound. */
-  SIZE_LIMIT("E-SIZE-LIMIT"),
-  /** A requested line cannot be skipped at end of input. */
-  SKIP_EOF("E-SKIP-EOF"),
-  /** Alphabet reading encounters end of input or an unrecognized symbol. */
-  SYMBOL("E-SYMBOL"),
-  /** Disallowed input remains after execution finishes. */
-  TRAILING_INPUT("E-TRAILING-INPUT"),
-  /** A parsed named type has not been evaluated on the executed path. */
-  TYPE_UNDEFINED("E-TYPE-UNDEFINED"),
-  /** Repeated or list values mix strings and numbers. */
-  VALUE_TYPE_MIX("E-VALUE-TYPE-MIX"),
-  /** The supplied input or a word or rest value that was read contains invalid UTF-8. */
-  UTF8("E-UTF8");
+  /** Reader-spec bytes are not UTF-8. */
+  E_SPEC_UTF8("E-SPEC-UTF8", ErrorClass.SOURCE),
+  /** A source character is forbidden or unrecognized. */
+  E_SOURCE_CHARACTER("E-SOURCE-CHARACTER", ErrorClass.SOURCE),
+  /** A source string escape or closing quote is invalid. */
+  E_SOURCE_STRING("E-SOURCE-STRING", ErrorClass.SOURCE),
+  /** A syntactically valid source numeric literal is unrepresentable. */
+  E_SOURCE_NUMBER("E-SOURCE-NUMBER", ErrorClass.SOURCE),
+  /** The outer source syntax is invalid. */
+  E_SOURCE_SYNTAX("E-SOURCE-SYNTAX", ErrorClass.SOURCE),
+  /** A decoded pattern or its capture syntax is invalid. */
+  E_SOURCE_PATTERN("E-SOURCE-PATTERN", ErrorClass.SOURCE),
+  /** A reference is unbound or a declaration uses a reserved or discard name. */
+  E_SOURCE_NAME("E-SOURCE-NAME", ErrorClass.SOURCE),
+  /** Two declarations conflict in one scope or a label spelling is ambiguous. */
+  E_SOURCE_DUPLICATE("E-SOURCE-DUPLICATE", ErrorClass.SOURCE),
+  /** An expression, reader, path or branch has an incompatible static type or schema. */
+  E_SOURCE_TYPE("E-SOURCE-TYPE", ErrorClass.SOURCE),
+  /** A well-formed construct occurs in a forbidden context. */
+  E_SOURCE_CONTEXT("E-SOURCE-CONTEXT", ErrorClass.SOURCE),
+  /** A host library namespace or member is missing, duplicated or reserved. */
+  E_SOURCE_LIBRARY("E-SOURCE-LIBRARY", ErrorClass.SOURCE),
+  /** A portable declaration is not library followed by literal constant declarations. */
+  E_LIBRARY_SYNTAX("E-LIBRARY-SYNTAX", ErrorClass.SOURCE),
+  /** A portable constant name conflicts or its literal is unrepresentable. */
+  E_LIBRARY_CONSTANT("E-LIBRARY-CONSTANT", ErrorClass.SOURCE),
+  /** The caller requested a language version the package does not implement. */
+  E_CALL_VERSION("E-CALL-VERSION", ErrorClass.CALLER),
+  /**
+   * An argument is unknown, duplicated, missing, wrongly typed or outside its declared reader
+   * domain.
+   */
+  E_CALL_PARAMETER("E-CALL-PARAMETER", ErrorClass.CALLER),
+  /** The selector has the wrong type or selects a key when no key is declared. */
+  E_CALL_SELECTOR("E-CALL-SELECTOR", ErrorClass.CALLER),
+  /**
+   * The file has no unique requested instance, including absent, missing and ambiguous selections.
+   */
+  E_CALL_SELECTION("E-CALL-SELECTION", ErrorClass.CALLER),
+  /** The input line or stopped tail contains invalid UTF-8. */
+  E_INPUT_UTF8("E-INPUT-UTF8", ErrorClass.INPUT),
+  /** A required token or physical line is absent. */
+  E_INPUT_MISSING("E-INPUT-MISSING", ErrorClass.INPUT),
+  /** A complete input token is not a spelling accepted by its scalar conversion. */
+  E_INPUT_TOKEN("E-INPUT-TOKEN", ErrorClass.INPUT),
+  /** A valid numeric spelling cannot be represented, or an exact decimal would need rounding. */
+  E_INPUT_OVERFLOW("E-INPUT-OVERFLOW", ErrorClass.INPUT),
+  /** A converted input value is outside the declared domain. */
+  E_INPUT_BOUNDS("E-INPUT-BOUNDS", ErrorClass.INPUT),
+  /** A token or Unicode scalar is outside its vocabulary. */
+  E_INPUT_SYMBOL("E-INPUT-SYMBOL", ErrorClass.INPUT),
+  /** A required literal token or whole-line pattern does not match an available item. */
+  E_INPUT_LITERAL("E-INPUT-LITERAL", ErrorClass.INPUT),
+  /** Content remains when a bounded line or partly consumed line must end. */
+  E_INPUT_LINE_EXTRA("E-INPUT-LINE-EXTRA", ErrorClass.INPUT),
+  /** End of the bounded input arrives before a required scalar sentinel. */
+  E_INPUT_SENTINEL("E-INPUT-SENTINEL", ErrorClass.INPUT),
+  /** Disallowed input remains after the reader spec finishes. */
+  E_TRAILING_INPUT("E-TRAILING-INPUT", ErrorClass.INPUT),
+  /** A required section or blank delimiter is missing. */
+  E_STRUCTURE_TERMINATOR("E-STRUCTURE-TERMINATOR", ErrorClass.STRUCTURE),
+  /** An available section header or choice item matches no arm and has no fallback. */
+  E_STRUCTURE_UNKNOWN("E-STRUCTURE-UNKNOWN", ErrorClass.STRUCTURE),
+  /** A required sections arm has not occurred when sections close. */
+  E_STRUCTURE_MISSING("E-STRUCTURE-MISSING", ErrorClass.STRUCTURE),
+  /** A single sections arm occurs twice or after its default has settled. */
+  E_STRUCTURE_REPEATED("E-STRUCTURE-REPEATED", ErrorClass.STRUCTURE),
+  /** A dependent section header precedes its unsettled prerequisite. */
+  E_STRUCTURE_ORDER("E-STRUCTURE-ORDER", ErrorClass.STRUCTURE),
+  /** A dense or sparse input key is duplicate or outside its legal range. */
+  E_STRUCTURE_KEY("E-STRUCTURE-KEY", ErrorClass.STRUCTURE),
+  /** An instance or open repetition completes an iteration without advancing input. */
+  E_NO_PROGRESS("E-NO-PROGRESS", ErrorClass.STRUCTURE),
+  /** A run-time count, matrix dimension or logical length is negative or exceeds signed 64-bit. */
+  E_EVAL_COUNT("E-EVAL-COUNT", ErrorClass.EVALUATION),
+  /** An int subscript is outside the selected array. */
+  E_EVAL_INDEX("E-EVAL-INDEX", ErrorClass.EVALUATION),
+  /** An evaluated operation demands an absent optional value. */
+  E_EVAL_ABSENT("E-EVAL-ABSENT", ErrorClass.EVALUATION),
+  /** An evaluated int or float division, or int remainder, has a zero divisor. */
+  E_EVAL_DIVISION("E-EVAL-DIVISION", ErrorClass.EVALUATION),
+  /** Checked int arithmetic, adjustment or float-to-int conversion is unrepresentable. */
+  E_EVAL_OVERFLOW("E-EVAL-OVERFLOW", ErrorClass.EVALUATION),
+  /** Float arithmetic rounds to a nonfinite result. */
+  E_EVAL_NONFINITE("E-EVAL-NONFINITE", ErrorClass.EVALUATION),
+  /** An evaluated min or max has no elements. */
+  E_EVAL_EMPTY("E-EVAL-EMPTY", ErrorClass.EVALUATION),
+  /** A selected packed matrix layout requires a square matrix but dimensions differ. */
+  E_EVAL_LAYOUT("E-EVAL-LAYOUT", ErrorClass.EVALUATION),
+  /** A well-typed check condition evaluates to false. */
+  E_CHECK_FAILED("E-CHECK-FAILED", ErrorClass.CHECK),
+  /** A result schema is outside the dzn subset. */
+  E_EXPORT_SCHEMA("E-EXPORT-SCHEMA", ErrorClass.EXPORT),
+  /** An exported or generated MiniZinc name is reserved, invalid or collides. */
+  E_EXPORT_NAME("E-EXPORT-NAME", ErrorClass.EXPORT);
 
-  private final String code;
+  private final String text;
+  private final ErrorClass errorClass;
 
-  ErrorCode(String code) {
-    this.code = code;
+  ErrorCode(String text, ErrorClass errorClass) {
+    this.text = text;
+    this.errorClass = errorClass;
   }
 
-  /** {@return the text of this code, such as {@code E-SPEC-SYNTAX}} */
-  public String code() {
-    return code;
+  /** {@return the spelling of the code in error documents, such as {@code "E-INPUT-TOKEN"}} */
+  public String text() {
+    return text;
+  }
+
+  /** {@return the class the registry gives the code} */
+  public ErrorClass errorClass() {
+    return errorClass;
+  }
+
+  /**
+   * Returns the code spelled {@code text}.
+   *
+   * @param text the spelling of a code, such as {@code "E-INPUT-TOKEN"}
+   * @return the code, or empty if the registry has no such code
+   */
+  public static Optional<ErrorCode> of(String text) {
+    for (ErrorCode code : values()) {
+      if (code.text.equals(text)) {
+        return Optional.of(code);
+      }
+    }
+    return Optional.empty();
   }
 }

@@ -114,7 +114,7 @@ public final class BuildException extends RuntimeException {
 
   private static @Nullable String emittedLine(
       @Nullable String text, @Nullable IrisException failure) {
-    Integer line = failure == null ? null : failure.line();
+    Long line = failure == null ? null : failure.line();
     if (text == null || line == null) {
       return null;
     }
@@ -123,7 +123,7 @@ public final class BuildException extends RuntimeException {
     if (line < 1 || line > count) {
       return null;
     }
-    String found = lines[line - 1];
+    String found = lines[(int) (line - 1)];
     return found.endsWith("\r") ? found.substring(0, found.length() - 1) : found;
   }
 
@@ -135,11 +135,11 @@ public final class BuildException extends RuntimeException {
       @Nullable IrisException failure) {
     StringBuilder out = new StringBuilder();
     if (kind == Kind.SPEC && failure != null) {
-      out.append(failure.code().code()).append(": ");
+      out.append(failure.code().text()).append(": ");
     }
     out.append(kind == Kind.SPEC ? reason : CallSites.escapeControls(reason));
     String line = emittedLine(text, failure);
-    Integer number = failure == null ? null : failure.line();
+    Long number = failure == null ? null : failure.line();
     if (line != null && number != null) {
       out.append('\n').append(String.format("%6d", number)).append(" | ");
       out.append(CallSites.escapeControls(line));

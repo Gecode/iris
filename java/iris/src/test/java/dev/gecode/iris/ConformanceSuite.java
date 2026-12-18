@@ -1,6 +1,7 @@
 package dev.gecode.iris;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.Objects.requireNonNull;
 
 import java.io.File;
 import java.io.IOException;
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -23,23 +25,53 @@ import java.util.concurrent.Future;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 
-/** Selects conformance cases and runs them through the Rust runner, with the Java driver. */
+/**
+ * Runs the Iris 1.0 cases through the Rust runner with the Java driver, and accounts for each case
+ * that does not pass yet.
+ *
+ * <p>This is development accounting, not a conformance pass: {@code conformance/gaps/java.json}
+ * names every unfinished case with the task that owns it. The cases of the opening job shop must
+ * pass. Any other failure needs an entry, a listed case must fail, and a refusal of the driver must
+ * name its entry's task. Crashes, timeouts, host failures and malformed output always fail.
+ */
 final class ConformanceSuite {
+  static final String ROOT = "conformance/cases/1.0";
+  static final String GAPS = "conformance/gaps/java.json";
+  static final String READER_CASES = "docs/1.0-reader-cases.md";
+
+  /** The cases of the opening job shop: those of the reader-case table and two in {@code read/}. */
+  static final int REQUIRED_CASES = 30;
+
+  static final Set<String> TASKS =
+      Set.of("v1-037", "v1-038", "v1-039", "v1-040", "v1-041", "v1-042", "v1-043");
+
   private static final int BATCH_SIZE = 25;
   private static final int MAX_PARALLEL_BATCHES = 8;
   private static final String DRIVER_MAIN_CLASS = "dev.gecode.iris.driver.Main";
   // The launcher's options from iris-driver/build.gradle.kts, and a heap for the largest cases.
   private static final List<String> DRIVER_JVM_OPTIONS =
       List.of("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", "-XX:-UsePerfData", "-Xmx1g");
-  private static final List<String> ROOTS = List.of("conformance/cases/0.1", "formats");
-  private static final List<String> OPERATIONS = List.of("parse", "read", "catalog", "dzn");
   private static final Set<String> TOP_LEVEL_KEYS =
-      Set.of("operation", "output", "title", "section", "source", "tags");
+      Set.of(
+          "operation",
+          "title",
+          "section",
+          "source",
+          "tags",
+          "libraries",
+          "selector",
+          "requested_version");
+  private static final Set<String> WHOLE_FILE_OPERATIONS = Set.of("read_all", "catalog", "dzn");
   private static final Pattern BARE_KEY = Pattern.compile("([A-Za-z0-9_-]+)\\s*=.*");
   private static final Pattern OPERATION =
-      Pattern.compile("operation\\s*=\\s*\"(parse|read|catalog|dzn)\"\\s*(#.*)?");
+      Pattern.compile("operation\\s*=\\s*\"(parse|read|read_all|catalog|dzn)\"\\s*(#.*)?");
   private static final Pattern OUTCOME = Pattern.compile("(PASS|FAIL) (.+)");
+  private static final Pattern DRIVER_FAILURE =
+      Pattern.compile("(parse|read|read_all|catalog|dzn): (.*); stdout: .*; stderr: (.*)");
+  private static final Pattern EXAMPLE_ID = Pattern.compile("`([a-z0-9-]+)`");
+  private static final String MISUSE = "driver misuse (exit 2)";
   private static final String VERBATIM_PREFIX = "//?/";
 
   private final Path repository;
@@ -82,50 +114,241 @@ final class ConformanceSuite {
   }
 
   /**
-   * Runs every case of every operation, and throws unless all of them pass. An operation without
-   * cases is an error, as the selection must have gone wrong.
+   * What the runner reported for one case.
+   *
+   * @param passed whether the case passed
+   * @param details the lines that explain a failure
    */
-  void requireAllPass() throws IOException, InterruptedException, ExecutionException {
-    Map<Path, String> operations = new LinkedHashMap<>();
-    for (String root : ROOTS) {
-      for (Path directory : discover(repository.resolve(root))) {
-        operations.put(directory, operation(directory));
-      }
+  record Outcome(boolean passed, List<String> details) {
+    Outcome {
+      details = List.copyOf(details);
     }
-    Map<String, Integer> counts = new TreeMap<>();
-    operations.values().forEach(operation -> counts.merge(operation, 1, Integer::sum));
-    for (String operation : OPERATIONS) {
-      if (!counts.containsKey(operation)) {
-        throw new AssertionError("no " + operation + " cases selected");
-      }
-    }
-    System.out.printf("Selected %s from %s%n", counts, String.join(" and ", ROOTS));
-    List<Path> selected = List.copyOf(operations.keySet());
-    Map<Path, Boolean> passed = run(selected);
-    List<String> failures =
-        selected.stream()
-            .filter(c -> !passed.getOrDefault(c, false))
-            .map(c -> "fails: " + c)
-            .toList();
-    if (!failures.isEmpty()) {
-      throw new AssertionError(String.join("\n", failures));
-    }
-    System.out.printf("Summary: total=%d pass=%d fail=0%n", selected.size(), selected.size());
   }
 
   /**
-   * Returns whether each case passed, from the runner's report on {@code cases}. A report that
+   * An unfinished case of the manifest.
+   *
+   * @param reason what the Java reader lacks
+   * @param task the Java task that adds it
+   * @param kind {@code transport} for a request form the driver refuses, otherwise {@code language}
+   */
+  record Gap(String reason, String task, String kind) {}
+
+  /**
+   * Runs every case and throws unless the accounting holds.
+   *
+   * @return the summary line
+   */
+  String requireAccounted() throws IOException, InterruptedException, ExecutionException {
+    List<Path> cases = discover(repository.resolve(ROOT));
+    Map<String, Gap> gaps = gaps(Files.readString(repository.resolve(GAPS), UTF_8));
+    Set<String> required = required(Files.readString(repository.resolve(READER_CASES), UTF_8));
+    Map<Path, Outcome> reported = run(cases);
+    Map<String, Outcome> outcomes = new TreeMap<>();
+    Map<String, Boolean> transport = new TreeMap<>();
+    for (Path directory : cases) {
+      String path = relative(directory);
+      outcomes.put(path, requireNonNull(reported.get(directory)));
+      transport.put(path, transportForm(directory));
+    }
+    List<String> problems = account(outcomes, transport, gaps, required, REQUIRED_CASES);
+    if (!problems.isEmpty()) {
+      throw new AssertionError(String.join("\n", problems));
+    }
+    long passed = outcomes.values().stream().filter(Outcome::passed).count();
+    return "Development accounting "
+        + outcomes.size()
+        + " executed, "
+        + passed
+        + " passed, "
+        + gaps.size()
+        + " unfinished. This is not a conformance pass.";
+  }
+
+  /** Returns the repository path of {@code directory}, with forward slashes. */
+  private String relative(Path directory) {
+    return repository.relativize(directory).toString().replace(File.separatorChar, '/');
+  }
+
+  /**
+   * Returns the problems of the accounting: a required case that fails, a failure without an entry
+   * or of the wrong kind, a refusal that names another task, a hard driver failure, a listed case
+   * that passes, and an entry for no case.
+   *
+   * @param outcomes the outcome of each case, by repository path
+   * @param transport whether each case asks for a request form that the driver refuses
+   * @param gaps the entries of the manifest
+   * @param required the example IDs of the table's opening step
+   * @param requiredCount the number of cases that must pass
+   */
+  static List<String> account(
+      Map<String, Outcome> outcomes,
+      Map<String, Boolean> transport,
+      Map<String, Gap> gaps,
+      Set<String> required,
+      int requiredCount) {
+    List<String> problems = new ArrayList<>();
+    Set<String> stale = new TreeSet<>(gaps.keySet());
+    stale.removeAll(outcomes.keySet());
+    stale.forEach(path -> problems.add("an entry for no case: " + path));
+    List<String> requiredCases = new ArrayList<>();
+    for (Map.Entry<String, Outcome> entry : outcomes.entrySet()) {
+      String path = entry.getKey();
+      Outcome outcome = entry.getValue();
+      Gap gap = gaps.get(path);
+      boolean isRequired = isRequired(path, required);
+      if (isRequired) {
+        requiredCases.add(path);
+        if (gap != null) {
+          problems.add("an entry for a required case: " + path);
+        }
+      }
+      if (outcome.passed()) {
+        if (gap != null && !isRequired) {
+          problems.add("remove the entry of a passing case: " + path);
+        }
+        continue;
+      }
+      String failure =
+          isRequired
+              ? "a required case fails: " + path + " " + outcome.details()
+              : unaccounted(path, outcome, Boolean.TRUE.equals(transport.get(path)), gap);
+      if (failure != null) {
+        problems.add(failure);
+      }
+    }
+    for (String id : required) {
+      long matches = requiredCases.stream().filter(path -> path.endsWith("--" + id)).count();
+      if (matches != 1) {
+        problems.add("the table's example " + id + " names " + matches + " cases");
+      }
+    }
+    if (requiredCases.size() != requiredCount) {
+      problems.add(
+          "expected " + requiredCount + " required cases, but found " + requiredCases.size());
+    }
+    return problems;
+  }
+
+  /**
+   * Returns what is wrong with the failure of the case at {@code path}, or null if it is listed.
+   */
+  private static @Nullable String unaccounted(
+      String path, Outcome outcome, boolean transport, @Nullable Gap gap) {
+    if (gap == null) {
+      return "a failure without an entry: " + path + " " + outcome.details();
+    }
+    Matcher driverFailure =
+        outcome.details().stream()
+            .map(DRIVER_FAILURE::matcher)
+            .filter(Matcher::matches)
+            .findFirst()
+            .orElse(null);
+    if (driverFailure == null) {
+      return gap.kind().equals("language")
+          ? null
+          : "a language mismatch listed as " + gap.kind() + ": " + path;
+    }
+    if (!driverFailure.group(2).startsWith(MISUSE)) {
+      return "a hard driver failure: " + path + " " + outcome.details();
+    }
+    String kind = transport ? "transport" : "language";
+    if (!gap.kind().equals(kind)) {
+      return "a refusal of kind " + kind + " listed as " + gap.kind() + ": " + path;
+    }
+    if (!driverFailure.group(3).contains("(task " + gap.task() + ")")) {
+      return "a refusal that does not name " + gap.task() + ": " + path + " " + outcome.details();
+    }
+    return null;
+  }
+
+  /** Returns whether {@code path} is a hand-written case in {@code read/} or one of the table's. */
+  private static boolean isRequired(String path, Set<String> required) {
+    int slash = path.lastIndexOf('/');
+    String name = path.substring(slash + 1);
+    return path.substring(0, slash).endsWith("/read")
+        || required.contains(name.substring(name.lastIndexOf("--") + 2));
+  }
+
+  /**
+   * Returns the example IDs of the opening job shop in the reader-case table: those in backquotes
+   * between its heading and the next.
+   */
+  static Set<String> required(String table) {
+    int from = table.indexOf("## 0. Opening job shop");
+    int to = table.indexOf("\n## 1.", from);
+    if (from < 0 || to < 0) {
+      throw new IllegalArgumentException("the reader-case table has no opening step");
+    }
+    Set<String> ids = new TreeSet<>();
+    Matcher id = EXAMPLE_ID.matcher(table.substring(from, to));
+    while (id.find()) {
+      ids.add(id.group(1));
+    }
+    return ids;
+  }
+
+  /**
+   * Returns the entries of the manifest {@code text}, checking its driver, language, tasks and
+   * kinds.
+   */
+  static Map<String, Gap> gaps(String text) {
+    Map<String, @Nullable Object> manifest = JsonText.object(text);
+    if (!"java".equals(manifest.get("driver")) || !"1.0".equals(manifest.get("language"))) {
+      throw new IllegalArgumentException("the manifest is not for the Java driver and 1.0");
+    }
+    if (!(manifest.get("cases") instanceof Map<?, ?> cases) || manifest.size() != 3) {
+      throw new IllegalArgumentException("the manifest needs exactly driver, language and cases");
+    }
+    Map<String, Gap> gaps = new LinkedHashMap<>();
+    cases.forEach((path, value) -> gaps.put((String) path, gap((String) path, value)));
+    return gaps;
+  }
+
+  private static Gap gap(String path, @Nullable Object value) {
+    if (!(value instanceof Map<?, ?> fields)
+        || !Set.of("reason", "task", "kind").equals(fields.keySet())
+        || !(fields.get("reason") instanceof String reason)
+        || !(fields.get("task") instanceof String task)
+        || !(fields.get("kind") instanceof String kind)) {
+      throw new IllegalArgumentException("an entry needs reason, task and kind: " + path);
+    }
+    if (reason.isBlank()
+        || !TASKS.contains(task)
+        || !Set.of("transport", "language").contains(kind)) {
+      throw new IllegalArgumentException("a blank reason, unknown task or unknown kind: " + path);
+    }
+    return new Gap(reason, task, kind);
+  }
+
+  /**
+   * Returns the outcome of each case, from the runner's report on {@code cases}. A report that
    * leaves out a case, or that says something else about one, is an error.
    */
-  static Map<Path, Boolean> outcomes(String report, List<Path> cases) {
-    Map<Path, Boolean> outcomes = new LinkedHashMap<>();
-    report
-        .lines()
-        .map(OUTCOME::matcher)
-        .filter(Matcher::matches)
-        .forEach(line ->
-            outcomes.put(
-                Path.of(withNativeSeparators(line.group(2))), line.group(1).equals("PASS")));
+  static Map<Path, Outcome> outcomes(String report, List<Path> cases) {
+    Map<Path, Outcome> outcomes = new LinkedHashMap<>();
+    Path current = null;
+    boolean passed = false;
+    List<String> details = new ArrayList<>();
+    for (String line : report.lines().toList()) {
+      if (current != null && line.startsWith("  ")) {
+        details.add(line.substring(2));
+        continue;
+      }
+      if (current != null) {
+        outcomes.put(current, new Outcome(passed, details));
+        current = null;
+        details = new ArrayList<>();
+      }
+      Matcher outcome = OUTCOME.matcher(line);
+      if (outcome.matches()) {
+        current = Path.of(withNativeSeparators(outcome.group(2)));
+        passed = outcome.group(1).equals("PASS");
+      }
+    }
+    if (current != null) {
+      outcomes.put(current, new Outcome(passed, details));
+    }
     if (!outcomes.keySet().equals(Set.copyOf(cases))) {
       throw new AssertionError("the runner did not report each case once:\n" + report);
     }
@@ -142,21 +365,21 @@ final class ConformanceSuite {
   }
 
   /** Runs {@code selected} in batches. */
-  private Map<Path, Boolean> run(List<Path> selected)
+  private Map<Path, Outcome> run(List<Path> selected)
       throws InterruptedException, ExecutionException {
-    List<Callable<Map<Path, Boolean>>> batches = new ArrayList<>();
+    List<Callable<Map<Path, Outcome>>> batches = new ArrayList<>();
     for (int start = 0; start < selected.size(); start += BATCH_SIZE) {
       List<Path> batch = selected.subList(start, Math.min(start + BATCH_SIZE, selected.size()));
       batches.add(() -> runBatch(batch));
     }
     int threads = Math.min(Runtime.getRuntime().availableProcessors(), MAX_PARALLEL_BATCHES);
-    Map<Path, Boolean> passed = new LinkedHashMap<>();
+    Map<Path, Outcome> outcomes = new LinkedHashMap<>();
     try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
-      for (Future<Map<Path, Boolean>> batch : pool.invokeAll(batches)) {
-        passed.putAll(batch.get());
+      for (Future<Map<Path, Outcome>> batch : pool.invokeAll(batches)) {
+        outcomes.putAll(batch.get());
       }
     }
-    return passed;
+    return outcomes;
   }
 
   /** Returns the case directories under {@code root}, in order, without following links. */
@@ -167,7 +390,7 @@ final class ConformanceSuite {
         new SimpleFileVisitor<>() {
           @Override
           public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes) {
-            if (isCase(directory)) {
+            if (Files.exists(directory.resolve("case.toml"))) {
               cases.add(directory);
               return FileVisitResult.SKIP_SUBTREE;
             }
@@ -177,25 +400,22 @@ final class ConformanceSuite {
     return cases.stream().sorted().toList();
   }
 
-  private static boolean isCase(Path directory) {
-    return Files.exists(directory.resolve("spec.iris"))
-        || Files.exists(directory.resolve("spec.bin"))
-        || Files.exists(directory.resolve("case.toml"));
-  }
-
-  private static String operation(Path directory) throws IOException {
-    Path metadata = directory.resolve("case.toml");
-    return Files.exists(metadata) ? operation(Files.readString(metadata)) : "read";
+  /** Returns whether the case in {@code directory} asks for a request form the driver refuses. */
+  private static boolean transportForm(Path directory) throws IOException {
+    return Files.exists(directory.resolve("params.json"))
+        || transportForm(Files.readString(directory.resolve("case.toml"), UTF_8));
   }
 
   /**
-   * Returns the operation in the text of a {@code case.toml}, by default {@code read}.
+   * Returns whether the text of a {@code case.toml} asks for a whole-file operation, a selector or
+   * libraries, which the driver refuses before it reads the spec.
    *
    * <p>This reads only the subset of TOML that the cases use before their first table, and rejects
-   * anything else, so that no case can silently leave the selection.
+   * anything else, so that no case can silently change its request.
    */
-  static String operation(String metadata) {
+  static boolean transportForm(String metadata) {
     String operation = null;
+    boolean transport = false;
     for (String text : metadata.split("\n", -1)) {
       String line = text.strip();
       if (line.startsWith("[")) {
@@ -208,18 +428,25 @@ final class ConformanceSuite {
       if (!key.matches() || !TOP_LEVEL_KEYS.contains(key.group(1))) {
         throw new IllegalArgumentException("unexpected metadata line: " + line);
       }
-      if (key.group(1).equals("operation")) {
-        Matcher value = OPERATION.matcher(line);
-        if (operation != null || !value.matches()) {
-          throw new IllegalArgumentException("bad or repeated operation: " + line);
+      switch (key.group(1)) {
+        case "operation" -> {
+          Matcher value = OPERATION.matcher(line);
+          if (operation != null || !value.matches()) {
+            throw new IllegalArgumentException("bad or repeated operation: " + line);
+          }
+          operation = value.group(1);
         }
-        operation = value.group(1);
+        case "selector", "libraries" -> transport = true;
+        default -> {}
       }
     }
-    return operation == null ? "read" : operation;
+    if (operation == null) {
+      throw new IllegalArgumentException("a case without an operation");
+    }
+    return transport || WHOLE_FILE_OPERATIONS.contains(operation);
   }
 
-  private Map<Path, Boolean> runBatch(List<Path> cases) throws IOException, InterruptedException {
+  private Map<Path, Outcome> runBatch(List<Path> cases) throws IOException, InterruptedException {
     List<String> command =
         new ArrayList<>(
             List.of(
@@ -234,7 +461,7 @@ final class ConformanceSuite {
                 "--driver",
                 driver,
                 "--version",
-                "0.1"));
+                "1.0"));
     cases.forEach(directory -> command.add(directory.toString()));
     var builder = new ProcessBuilder(command);
     builder.directory(repository.resolve("rust").toFile());

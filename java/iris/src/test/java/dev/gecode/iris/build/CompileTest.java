@@ -255,7 +255,7 @@ class CompileTest {
           }
 
           int readDynamic(Data data) {
-            return data.get(open).depth();
+            return data.get(open).schema().toJson().length();
           }
         }
         """;

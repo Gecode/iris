@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- `dev.gecode:iris` reads Iris 1.0 only, and `Spec.languageVersion()` returns
+  `"1.0"`. It prepares and reads the opening subset: int scalars and ranges,
+  records, counted arrays, `line` readers, checks with comparisons and
+  `distinct`, and projections. `Spec.schema()`, `Data.schema()` and
+  `Data.root()` expose the result through the sealed `Schema` and `Value`,
+  and `Data.toJson()` writes the canonical document. `IrisException` carries
+  an `IrisError` with the registered `ErrorCode`, its `ErrorClass`, the spec
+  and input `Span`s, the result path, the instance and the context. A later
+  form throws `UnsupportedOperationException` naming its task. The 0.1 data
+  API, `Spec.catalog`, dzn export, budgets and record readers are removed.
+  The spec builder still prints Iris 0.1 and refuses to build, and typed
+  handles refuse, until task v1-046.
+- The driver reads 1.0 `parse` and `read` requests, answers `E-CALL-VERSION`
+  for any other language version, and refuses later forms with exit status 2.
+- `dev.gecode:iris-kotlin` and `dev.gecode:iris-processor` are left out of the
+  build until their 1.0 ports.
+
 ## 0.1.0 (unpublished)
 
 - `Spec.languageVersion()` reports the package's supported language, currently

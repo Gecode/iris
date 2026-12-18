@@ -1,40 +1,8 @@
 package dev.gecode.iris.internal.syntax;
 
-import org.jspecify.annotations.Nullable;
-
-/** Strict UTF-8 validation and the byte positions it reports (§5.1). */
+/** Strict UTF-8 validation, and the line and column of a byte offset. */
 public final class Utf8 {
-  /**
-   * The most bytes of a name, literal or input text that an error message quotes, as in the Rust
-   * implementation's {@code SHOWN_BYTES}.
-   */
-  public static final int SHOWN_BYTES = 100;
-
   private Utf8() {}
-
-  /**
-   * Returns {@code text} as an error message quotes it: whole if its UTF-8 encoding has at most
-   * {@link #SHOWN_BYTES} bytes, and otherwise cut after its first 100 bytes, at a character
-   * boundary, and followed by {@code ...}. The work is bounded whatever the length of {@code text}.
-   * A null {@code text} is shown as string concatenation shows it.
-   */
-  public static String shown(@Nullable String text) {
-    if (text == null) {
-      return "null";
-    }
-    int bytes = 0;
-    int k = 0;
-    while (k < text.length()) {
-      int point = text.codePointAt(k);
-      int width = point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
-      if (bytes + width > SHOWN_BYTES) {
-        return text.substring(0, k) + "...";
-      }
-      bytes += width;
-      k += Character.charCount(point);
-    }
-    return text;
-  }
 
   /**
    * Returns the offset of the first byte of the first ill-formed subsequence of {@code text}, or -1
@@ -64,6 +32,24 @@ public final class Utf8 {
     return -1;
   }
 
+  /**
+   * Returns the length of the maximal ill-formed subpart at {@code offset}, where {@link
+   * #firstInvalid} found one: the lead byte and the continuation bytes that could still have
+   * completed it, and at least one byte.
+   */
+  public static int invalidLength(byte[] text, int offset, int to) {
+    int first = text[offset] & 0xff;
+    if (first < 0xc2 || first > 0xf4) {
+      return 1;
+    }
+    int length = first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4;
+    int end = offset + 1;
+    while (end < to && end < offset + length && continues(text, offset, end)) {
+      end++;
+    }
+    return end - offset;
+  }
+
   /** Returns the line of {@code offset}: one plus the number of LF bytes before it. */
   public static int line(byte[] text, int offset) {
     int line = 1;
@@ -85,11 +71,7 @@ public final class Utf8 {
   }
 
   /** Returns the length of the well-formed sequence at {@code offset}, or 0 if there is none. */
-  static int sequenceLength(byte[] text, int offset) {
-    return sequenceLength(text, offset, text.length);
-  }
-
-  private static int sequenceLength(byte[] text, int offset, int end) {
+  static int sequenceLength(byte[] text, int offset, int end) {
     int first = text[offset] & 0xff;
     if (first < 0x80) {
       return 1;
@@ -101,7 +83,25 @@ public final class Utf8 {
     if (offset + length > end) {
       return 0;
     }
-    // The second byte's range excludes overlong forms, surrogates and values above U+10FFFF.
+    for (int k = offset + 1; k < offset + length; k++) {
+      if (!continues(text, offset, k)) {
+        return 0;
+      }
+    }
+    return length;
+  }
+
+  /**
+   * Returns whether the byte at {@code at} is a continuation byte that the sequence starting at
+   * {@code lead} accepts there. The second byte's range excludes overlong forms, surrogates and
+   * values above U+10FFFF.
+   */
+  private static boolean continues(byte[] text, int lead, int at) {
+    int value = text[at] & 0xff;
+    if (at > lead + 1) {
+      return (value & 0xc0) == 0x80;
+    }
+    int first = text[lead] & 0xff;
     int lowest =
         switch (first) {
           case 0xe0 -> 0xa0;
@@ -114,15 +114,6 @@ public final class Utf8 {
           case 0xf4 -> 0x8f;
           default -> 0xbf;
         };
-    int second = text[offset + 1] & 0xff;
-    if (second < lowest || second > highest) {
-      return 0;
-    }
-    for (int k = 2; k < length; k++) {
-      if ((text[offset + k] & 0xc0) != 0x80) {
-        return 0;
-      }
-    }
-    return length;
+    return value >= lowest && value <= highest;
   }
 }

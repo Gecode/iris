@@ -4,16 +4,10 @@ import static dev.gecode.iris.build.Iris.*;
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.gecode.iris.Data;
-import dev.gecode.iris.ErrorCode;
-import dev.gecode.iris.IrisException;
-import dev.gecode.iris.Spec;
 import dev.gecode.iris.build.BuildException.Kind;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -23,6 +17,9 @@ import org.junit.jupiter.api.function.Executable;
  * The builder checks of "Testing builders" item 4 in {@code docs/builders.md}: scope discipline,
  * provenance, redefinition, unprintable text, capture binding, and the mapping of errors to the
  * caller's line. Each failure names the line of this file that made the statement.
+ *
+ * <p>Builders still print Iris 0.1, which the reader no longer accepts, so a body that passes the
+ * checks is only built until it refuses. Task v1-046 restores the reads and the language's errors.
  */
 class ChecksTest {
   /** {@return the line after the caller's} */
@@ -42,6 +39,12 @@ class ChecksTest {
     assertEquals(at[0], site.getLineNumber(), failure.getMessage());
     assertTrue(failure.getMessage().endsWith("call site: " + site), failure.getMessage());
     return failure;
+  }
+
+  /** Checks that {@code body} passes the builder's checks, after which building refuses. */
+  static void passes(Runnable body) {
+    var refusal = assertThrows(UnsupportedOperationException.class, () -> spec(body));
+    assertTrue(String.valueOf(refusal.getMessage()).contains("v1-046"), refusal.getMessage());
   }
 
   // Scope
@@ -234,7 +237,7 @@ class ChecksTest {
   void aForwardHandleOfAnotherBuilderIsRejected() {
     int[] at = new int[1];
     AtomicReference<@Nullable IntField<Long>> stolen = new AtomicReference<>();
-    spec(() -> {
+    builder(() -> {
       IntField<Long> x = forward("x", Int.class);
       read(x, intType());
       stolen.set(x);
@@ -265,7 +268,7 @@ class ChecksTest {
   void aReturnedHandleBelongsToItsBuilder() {
     int[] at = new int[1];
     AtomicReference<@Nullable DynField> stolen = new AtomicReference<>();
-    spec(() -> stolen.set(read(int0("x"), intType())));
+    builder(() -> stolen.set(read(int0("x"), intType())));
     DynField x = requireNonNull(stolen.get());
     fails(
         Kind.PROVENANCE,
@@ -281,7 +284,7 @@ class ChecksTest {
   void aNamedTypeOfAnotherBuilderIsRejected() {
     int[] at = new int[1];
     AtomicReference<@Nullable IntType> stolen = new AtomicReference<>();
-    spec(() -> stolen.set(defineType("t", atLeast(0))));
+    builder(() -> stolen.set(defineType("t", atLeast(0))));
     IntType t = requireNonNull(stolen.get());
     fails(
         Kind.PROVENANCE,
@@ -296,10 +299,8 @@ class ChecksTest {
   @Test
   void aDeclaredHandleBelongsToNoBuilder() {
     var x = int0("x");
-    Spec first = spec(() -> read(x, intType()));
-    Spec second = spec(() -> read(x, atLeast(0)));
-    assertEquals(1L, first.read("1").get(x));
-    assertEquals(2L, second.read("2").get(x));
+    passes(() -> read(x, intType()));
+    passes(() -> read(x, atLeast(0)));
   }
 
   // Redefinition
@@ -349,12 +350,10 @@ class ChecksTest {
 
   @Test
   void equalDeclarationsAreOneHandle() {
-    Spec spec =
-        spec(() -> {
-          read(int0("x"), intType());
-          check(int0("x").ge(0));
-        });
-    assertEquals(3L, spec.read("3").get(int0("x")));
+    passes(() -> {
+      read(int0("x"), intType());
+      check(int0("x").ge(0));
+    });
   }
 
   @Test
@@ -378,13 +377,11 @@ class ChecksTest {
               at[0] = next();
               declare(int0("x"));
             }));
-    Spec spec =
-        spec(() -> {
-          var x = declare(int0("x"));
-          read(x, intType());
-          read(x, floatType());
-        });
-    assertEquals(2.5, spec.read("1 2.5").get("x").asDouble());
+    passes(() -> {
+      var x = declare(int0("x"));
+      read(x, intType());
+      read(x, floatType());
+    });
     assertThrows(
         IllegalArgumentException.class, () -> spec(() -> declare(forward("y", Int.class))));
   }
@@ -405,12 +402,10 @@ class ChecksTest {
               at[0] = next();
               read(x, floatType());
             }));
-    Spec spec =
-        spec(() -> {
-          read(y, intType());
-          read(y, floatType());
-        });
-    assertEquals(2.5, spec.read("1 2.5").get("y").asDouble());
+    passes(() -> {
+      read(y, intType());
+      read(y, floatType());
+    });
   }
 
   @Test
@@ -562,12 +557,7 @@ class ChecksTest {
               at[0] = next();
               line(capture(x, intType()));
             }));
-    Spec spec = spec(() -> repeat(2, () -> line(capture(x, intType()))));
-    assertEquals(List.of(4L, 5L), toList(spec.read("4\n5\n").get(x)));
-  }
-
-  private static List<Long> toList(long[] values) {
-    return java.util.Arrays.stream(values).boxed().toList();
+    passes(() -> repeat(2, () -> line(capture(x, intType()))));
   }
 
   @Test
@@ -587,14 +577,11 @@ class ChecksTest {
                     })));
     assertTrue(failure.reason().contains(".optional()"), failure.reason());
     var maybe = string0("name").optional();
-    Spec spec =
-        spec(() ->
-            sections(() -> {
-              arm(pattern("name ", maybe), optional());
-              arm("end", last());
-            }));
-    assertNull(spec.read("end\n").get(maybe));
-    assertEquals("a", spec.read("name a\nend\n").get(maybe));
+    passes(() ->
+        sections(() -> {
+          arm(pattern("name ", maybe), optional());
+          arm("end", last());
+        }));
   }
 
   @Test
@@ -649,15 +636,10 @@ class ChecksTest {
               at[0] = next();
               read(end, word());
             }));
-    AtomicReference<@Nullable StringField<String>> kept = new AtomicReference<>();
-    Spec spec =
-        spec(() -> {
-          StringField<String> end = forward("_", Str.class);
-          kept.set(end);
-          repeatUntil(until("end", "stop").store(end), () -> read(int1("x"), intType()));
-        });
-    Data data = spec.read("1 2 stop");
-    assertEquals("stop", data.get(requireNonNull(kept.get())));
+    passes(() -> {
+      StringField<String> end = forward("_", Str.class);
+      repeatUntil(until("end", "stop").store(end), () -> read(int1("x"), intType()));
+    });
   }
 
   @Test
@@ -702,64 +684,10 @@ class ChecksTest {
               at[0] = next();
               set(x, row);
             }));
-    Spec spec =
-        spec(() -> {
-          read(x, intType());
-          set(x, x.plus(1));
-        });
-    assertEquals(3L, spec.read("2").get(x));
-  }
-
-  // Errors of the language
-
-  @Test
-  void aLanguageErrorNamesTheStatementThatEmittedTheLine() {
-    int[] at = new int[1];
-    var outside = int0("outside");
-    var job = recordName();
-    var failure =
-        fails(
-            Kind.SPEC,
-            at,
-            () ->
-                spec(() -> {
-                  read(outside, intType());
-                  repeat(2, job, () -> read(int1("inside"), intType()));
-                  at[0] = next();
-                  let(dynamic("bad"), job.get(outside));
-                }));
-    IrisException language = requireNonNull(failure.failure());
-    assertEquals(ErrorCode.SPEC_RECORD_SCOPE, language.code());
-    assertEquals(6, language.line());
-    assertEquals("let bad = record_1.outside", failure.emittedLine());
-    assertTrue(requireNonNull(failure.text()).endsWith("let bad = record_1.outside\n"));
-    assertTrue(failure.getMessage().startsWith("E-SPEC-RECORD-SCOPE: "), failure.getMessage());
-    assertTrue(
-        failure.getMessage().contains("\n     6 | let bad = record_1.outside\n"),
-        failure.getMessage());
-  }
-
-  @Test
-  void theLanguageDecidesTheRest() {
-    int[] at = new int[1];
-    Spec spec =
-        spec(() -> {
-          DynField x = undefined("x");
-          let(dynamic("y"), x);
-          read(discard(), intType());
-        });
-    assertThrows(IrisException.class, () -> spec.read("1"));
-    var failure =
-        fails(
-            Kind.SPEC,
-            at,
-            () ->
-                spec(() -> {
-                  instances(() -> skipLine());
-                  at[0] = next();
-                  read(int0("after"), intType());
-                }));
-    assertTrue(requireNonNull(failure.text()).contains("after: int"));
+    passes(() -> {
+      read(x, intType());
+      set(x, x.plus(1));
+    });
   }
 
   /** A helper's statements name the helper's own lines, as for any other method. */

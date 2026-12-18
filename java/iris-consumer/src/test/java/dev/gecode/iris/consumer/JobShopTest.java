@@ -1,0 +1,116 @@
+package dev.gecode.iris.consumer;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import dev.gecode.iris.Data;
+import dev.gecode.iris.ErrorClass;
+import dev.gecode.iris.ErrorCode;
+import dev.gecode.iris.IrisError;
+import dev.gecode.iris.IrisException;
+import dev.gecode.iris.PathElement;
+import dev.gecode.iris.Span;
+import dev.gecode.iris.Spec;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import org.junit.jupiter.api.Test;
+
+/** Reads the opening job shop through the public module, as an application would. */
+class JobShopTest {
+  private static final String INSTANCE = "2\n2 0 4 1 3\n0\n";
+
+  private static JobShop.Job job(long... machineDuration) {
+    List<JobShop.Step> steps = new ArrayList<>();
+    for (int k = 0; k < machineDuration.length; k += 2) {
+      steps.add(new JobShop.Step(machineDuration[k], machineDuration[k + 1]));
+    }
+    return new JobShop.Job(steps);
+  }
+
+  private static String path(IrisError error) {
+    return PathElement.text(Objects.requireNonNull(error.path()));
+  }
+
+  private static void assertDurations(List<long[]> expected, List<long[]> actual) {
+    assertEquals(expected.size(), actual.size());
+    for (int k = 0; k < expected.size(); k++) {
+      assertArrayEquals(expected.get(k), actual.get(k), "job " + k);
+    }
+  }
+
+  @Test
+  void theLibraryReadsIrisOneZero() {
+    assertEquals("1.0", Spec.languageVersion());
+  }
+
+  @Test
+  void readsTheJobsByWalkingTheRecords() {
+    JobShop shop = JobShop.read(INSTANCE);
+    assertEquals(new JobShop(List.of(job(0, 4, 1, 3), job())), shop);
+    assertEquals(3, shop.jobs().getFirst().steps().get(1).duration());
+  }
+
+  @Test
+  void readsTheDurationsThroughAProjection() {
+    assertDurations(
+        List.of(new long[] {4, 3}, new long[] {}), JobShop.durations(JobShop.SPEC.read(INSTANCE)));
+  }
+
+  @Test
+  void keepsAnEmptyJobInTheMiddle() {
+    String input = "3\n1 0 7\n0\n1 0 9\n";
+    assertDurations(
+        List.of(new long[] {7}, new long[] {}, new long[] {9}),
+        JobShop.durations(JobShop.SPEC.read(input)));
+    assertEquals(new JobShop(List.of(job(0, 7), job(), job(0, 9))), JobShop.read(input));
+  }
+
+  @Test
+  void aRepeatedMachineFailsTheCheckOfItsJob() {
+    var failure = assertThrows(IrisException.class, () -> JobShop.read("1\n2 0 4 0 3\n"));
+    IrisError error = failure.error();
+    assertEquals(ErrorCode.E_CHECK_FAILED, error.code());
+    assertEquals(ErrorClass.CHECK, error.errorClass());
+    assertEquals(new Span("jobshop.iris", 91, 96, 8, 3), error.specSpan());
+    assertEquals(new Span("instance", 8, 9, 2, 7), error.inputSpan());
+    assertEquals("jobs[0].steps[1].machine", path(error));
+  }
+
+  @Test
+  void aMissingDurationIsMissingAtTheEndOfItsLine() {
+    var failure = assertThrows(IrisException.class, () -> JobShop.read("2\n1 0\n0\n"));
+    IrisError error = failure.error();
+    assertEquals(ErrorCode.E_INPUT_MISSING, error.code());
+    assertEquals(new Span("jobshop.iris", 81, 84, 6, 15), error.specSpan());
+    assertEquals(new Span("instance", 5, 5, 2, 4), error.inputSpan());
+    assertEquals("jobs[0].steps[0].duration", path(error));
+  }
+
+  @Test
+  void aLaterReadLeavesTheFirstResultIntact() {
+    Data first = JobShop.SPEC.read(INSTANCE);
+    String document = first.toJson();
+    JobShop.SPEC.read("1\n1 0 9\n");
+    assertThrows(IrisException.class, () -> JobShop.SPEC.read("1\n2 0 4 0 3\n"));
+    assertEquals(document, first.toJson());
+    assertEquals(JobShop.read(INSTANCE), JobShop.of(first));
+  }
+
+  @Test
+  void anUnboundNameFailsBeforeAnyInput() {
+    var failure =
+        assertThrows(IrisException.class, () -> Spec.parse("jobs: [n] line {\n  m: 0..\n}\n"));
+    assertEquals(ErrorCode.E_SOURCE_NAME, failure.code());
+    assertEquals(new Span(null, 7, 8, 1, 8), failure.error().specSpan());
+  }
+
+  @Test
+  void aHugeCountFailsOnTheInputWithoutAllocatingForIt() {
+    var failure = assertThrows(IrisException.class, () -> JobShop.read("9223372036854775807\n0\n"));
+    assertEquals(ErrorCode.E_INPUT_MISSING, failure.code());
+    assertEquals(new Span("instance", 22, 22, 3, 1), failure.error().inputSpan());
+    assertEquals("jobs[1]", path(failure.error()));
+  }
+}

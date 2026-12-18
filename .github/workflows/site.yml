@@ -20,6 +20,7 @@ on:
       - 'rust-toolchain.toml'
       - '.github/actions/rust-toolchain/**'
       - '.github/actions/rust-0.1/**'
+      - '.github/actions/java-0.1/**'
       # The Python API reference builds the package with maturin and pdoc.
       - 'python/**'
       # The TypeScript, C++ and Java guides show these examples and READMEs.
@@ -92,6 +93,9 @@ jobs:
       - name: Select the Python sources for Iris 0.1
         working-directory: ${{ github.workspace }}
         run: git restore --source=e32d9f308c9593116505843ef1f3cb432250cd56 --staged --worktree -- python
+      # The Java library reads Iris 1.0; the Java guide and API references
+      # stay on 0.1 until the site moves to 1.0.
+      - uses: ./.github/actions/java-0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'

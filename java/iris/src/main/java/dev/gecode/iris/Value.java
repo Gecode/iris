@@ -1,269 +1,310 @@
 package dev.gecode.iris;
 
-import dev.gecode.iris.internal.read.CanonicalJson;
-import dev.gecode.iris.internal.read.Stored;
-import dev.gecode.iris.internal.read.Table;
-import java.util.Arrays;
-import java.util.Collections;
+import dev.gecode.iris.internal.prepare.Shape;
+import dev.gecode.iris.internal.read.Storage;
+import java.util.Iterator;
 import java.util.List;
-import org.jspecify.annotations.Nullable;
+import java.util.NoSuchElementException;
 
 /**
- * A value that a read produced: a single integer, float or string, or an array of them, which can
- * be nested and ragged (§3.2).
+ * A value of read data: an int, a record or an array.
  *
- * <p>Asking a value for something it is not, such as the integer of a string, is a mistake in the
- * calling code, never an {@link IrisException}. It throws {@link IllegalStateException} or, for an
- * index out of range, {@link IndexOutOfBoundsException}.
- *
- * <p>Values are equal if they have the same type, shape and leaves, where floats compare as {@link
- * Double#equals} does.
+ * <p>Records and arrays are views of the columns of the {@link Data} they come from. They copy
+ * nothing and keep only that data alive, and like it they are immutable, so threads can share them.
+ * {@link ArrayValue#project} and {@link RecordValue#project} select a field through arrays without
+ * copying, as {@code jobs.steps.duration} does in a reader spec. A later step adds scalar types, so
+ * a {@code switch} over the forms needs a default branch until the language is complete.
  */
-public sealed interface Value {
-  /** {@return the type of the leaves} */
-  ValueType type();
-
-  /** {@return the depth: 0 for a single value, and otherwise the levels of nesting} */
-  default int depth() {
-    return 0;
-  }
-
-  /** {@return the number of elements of this array} */
-  default int size() {
-    throw notAnArray();
-  }
+public sealed interface Value permits Value.IntValue, Value.RecordValue, Value.ArrayValue {
+  /** {@return the schema of the value} */
+  Schema schema();
 
   /**
-   * Gets an element of this array.
-   *
-   * @param index the index of the element, counted from 0
-   * @return the element
-   */
-  default Value get(int index) {
-    throw notAnArray();
-  }
-
-  /**
-   * Follows indices into this value.
-   *
-   * @param path the indices to select in turn
-   * @return what they select, or this value if there are none
-   */
-  default Value at(int... path) {
-    Value value = this;
-    for (int index : path) {
-      value = value.get(index);
-    }
-    return value;
-  }
-
-  /** {@return this single integer} */
-  default long asLong() {
-    throw wrongType(ValueType.INT);
-  }
-
-  /** {@return this single number, as a float if it is an integer} */
-  default double asDouble() {
-    throw wrongType(ValueType.FLOAT);
-  }
-
-  /** {@return this single string} */
-  default String asString() {
-    throw wrongType(ValueType.STRING);
-  }
-
-  /** {@return a copy of the integers of this one-dimensional array} */
-  default long[] longs() {
-    throw notAnArray();
-  }
-
-  /**
-   * Narrows the integers of this one-dimensional array.
-   *
-   * @return a copy of the integers
-   * @throws ArithmeticException if an integer does not fit an {@code int}
-   */
-  default int[] ints() {
-    long[] values = longs();
-    int[] narrowed = new int[values.length];
-    for (int k = 0; k < values.length; k++) {
-      narrowed[k] = Math.toIntExact(values[k]);
-    }
-    return narrowed;
-  }
-
-  /** {@return a copy of the numbers of this one-dimensional array, integers as floats} */
-  default double[] doubles() {
-    throw notAnArray();
-  }
-
-  /** {@return the strings of this one-dimensional array, as an unmodifiable list} */
-  default List<String> strings() {
-    throw notAnArray();
-  }
-
-  private static IllegalStateException notAnArray() {
-    return new IllegalStateException("the value is not an array");
-  }
-
-  private IllegalStateException wrongType(ValueType wanted) {
-    return new IllegalStateException(
-        depth() > 0
-            ? "the value is an array, not a single value"
-            : "the value is of type " + type().text() + ", not " + wanted.text());
-  }
-
-  /**
-   * A single integer.
+   * A signed 64-bit integer.
    *
    * @param value the integer
    */
   record IntValue(long value) implements Value {
     @Override
-    public ValueType type() {
-      return ValueType.INT;
+    public Schema schema() {
+      return Schema.IntSchema.INSTANCE;
     }
 
     @Override
-    public long asLong() {
-      return value;
-    }
-
-    @Override
-    public double asDouble() {
-      return value;
+    public String toString() {
+      return Long.toString(value);
     }
   }
 
-  /**
-   * A single float.
-   *
-   * @param value the float
-   */
-  record FloatValue(double value) implements Value {
-    @Override
-    public ValueType type() {
-      return ValueType.FLOAT;
+  /** Returns the view of the value of {@code shape} at {@code row}. */
+  private static Value view(Storage storage, Shape shape, int row) {
+    return switch (shape) {
+      case Shape.ScalarShape(int column) -> new IntValue(storage.value(column, row));
+      case Shape.RecordShape record -> new RecordValue(storage, record, row);
+      case Shape.ArrayShape array -> new ArrayValue(storage, array, row);
+    };
+  }
+
+  /** Returns the shape of {@code names} selected in turn from {@code shape}. */
+  private static Shape select(Shape shape, String... names) {
+    Shape selected = shape;
+    for (String name : names) {
+      Shape next = selected.select(name);
+      if (next == null) {
+        throw new IllegalArgumentException(
+            "no field '" + name + "' in " + selected.schema().toJson());
+      }
+      selected = next;
+    }
+    return selected;
+  }
+
+  /** A record: named fields in the order the reader spec declares them. */
+  final class RecordValue implements Value {
+    private final Storage storage;
+    private final Shape.RecordShape shape;
+    private final int row;
+
+    RecordValue(Storage storage, Shape.RecordShape shape, int row) {
+      this.storage = storage;
+      this.shape = shape;
+      this.row = row;
     }
 
     @Override
-    public double asDouble() {
-      return value;
+    public Schema.RecordSchema schema() {
+      return shape.schema();
+    }
+
+    /** {@return the field names in order} */
+    public List<String> names() {
+      return shape.names();
+    }
+
+    /**
+     * Returns the value of field {@code name}.
+     *
+     * @param name the field name
+     * @return the value
+     * @throws IllegalArgumentException if the record has no such field
+     */
+    public Value get(String name) {
+      return view(storage, select(shape, name), row);
+    }
+
+    /**
+     * Returns the int of field {@code name}.
+     *
+     * @param name the field name
+     * @return the int
+     * @throws IllegalArgumentException if the record has no such field
+     * @throws IllegalStateException if the field is not an int
+     */
+    public long getLong(String name) {
+      return asInt(get(name), name).value();
+    }
+
+    /**
+     * Returns the record of field {@code name}.
+     *
+     * @param name the field name
+     * @return the record
+     * @throws IllegalArgumentException if the record has no such field
+     * @throws IllegalStateException if the field is not a record
+     */
+    public RecordValue getRecord(String name) {
+      return asRecord(get(name), name);
+    }
+
+    /**
+     * Returns the array of field {@code name}.
+     *
+     * @param name the field name
+     * @return the array
+     * @throws IllegalArgumentException if the record has no such field
+     * @throws IllegalStateException if the field is not an array
+     */
+    public ArrayValue getArray(String name) {
+      return asArray(get(name), name);
+    }
+
+    /**
+     * Selects a path of fields from this record, projecting each through arrays, as {@code
+     * project("jobs", "steps", "duration")} gives the durations of each job's steps.
+     *
+     * @param names the field names, in order
+     * @return the selected value, which shares this record's columns
+     * @throws IllegalArgumentException if a name selects no field
+     */
+    public Value project(String... names) {
+      return view(storage, select(shape, names), row);
+    }
+
+    @Override
+    public String toString() {
+      StringBuilder out = new StringBuilder();
+      Data.writeJson(out, this);
+      return out.toString();
     }
   }
 
-  /**
-   * A single string.
-   *
-   * @param value the string
-   */
-  record StringValue(String value) implements Value {
-    @Override
-    public ValueType type() {
-      return ValueType.STRING;
+  /** An array of values of one schema. */
+  final class ArrayValue implements Value, Iterable<Value> {
+    private final Storage storage;
+    private final Shape.ArrayShape shape;
+    private final int row;
+
+    ArrayValue(Storage storage, Shape.ArrayShape shape, int row) {
+      this.storage = storage;
+      this.shape = shape;
+      this.row = row;
     }
 
     @Override
-    public String asString() {
-      return value;
-    }
-  }
-
-  /**
-   * An array, or a row of a larger array, whose elements stay in place until they are asked for.
-   */
-  final class ArrayValue implements Value {
-    private final Stored.Array array;
-
-    private ArrayValue(Stored.Array array) {
-      this.array = array;
+    public Schema.ArraySchema schema() {
+      return (Schema.ArraySchema) shape.schema();
     }
 
-    /** Returns {@code value} as a public value. */
-    static Value of(Stored value) {
-      return switch (value) {
-        case Stored.Int v -> new IntValue(v.value());
-        case Stored.Real v -> new FloatValue(v.value());
-        case Stored.Text v -> new StringValue(v.value());
-        case Stored.Array v -> new ArrayValue(v);
+    private int start() {
+      return storage.offset(shape.offsets(), row);
+    }
+
+    /** {@return the number of elements} */
+    public int size() {
+      return storage.offset(shape.offsets(), row + 1) - start();
+    }
+
+    private int elementRow(int index) {
+      if (index < 0 || index >= size()) {
+        throw new IndexOutOfBoundsException("index " + index + " of an array of " + size());
+      }
+      return start() + index;
+    }
+
+    /**
+     * Returns element {@code index}.
+     *
+     * @param index the zero-based index
+     * @return the element
+     * @throws IndexOutOfBoundsException if there is no such element
+     */
+    public Value get(int index) {
+      return view(storage, shape.element(), elementRow(index));
+    }
+
+    /**
+     * Returns int element {@code index}.
+     *
+     * @param index the zero-based index
+     * @return the int
+     * @throws IndexOutOfBoundsException if there is no such element
+     * @throws IllegalStateException if the elements are not ints
+     */
+    public long getLong(int index) {
+      return asInt(get(index), "[" + index + "]").value();
+    }
+
+    /**
+     * Returns record element {@code index}.
+     *
+     * @param index the zero-based index
+     * @return the record
+     * @throws IndexOutOfBoundsException if there is no such element
+     * @throws IllegalStateException if the elements are not records
+     */
+    public RecordValue getRecord(int index) {
+      return asRecord(get(index), "[" + index + "]");
+    }
+
+    /**
+     * Returns array element {@code index}.
+     *
+     * @param index the zero-based index
+     * @return the array
+     * @throws IndexOutOfBoundsException if there is no such element
+     * @throws IllegalStateException if the elements are not arrays
+     */
+    public ArrayValue getArray(int index) {
+      return asArray(get(index), "[" + index + "]");
+    }
+
+    /**
+     * Copies the elements of an array of ints.
+     *
+     * @return the ints in order
+     * @throws IllegalStateException if the elements are not ints
+     */
+    public long[] toLongArray() {
+      if (!(shape.element() instanceof Shape.ScalarShape(int column))) {
+        throw new IllegalStateException("the elements are " + shape.element().schema().toJson());
+      }
+      int start = start();
+      long[] ints = new long[size()];
+      for (int k = 0; k < ints.length; k++) {
+        ints[k] = storage.value(column, start + k);
+      }
+      return ints;
+    }
+
+    /**
+     * Selects a path of fields from each element, projecting through nested arrays, as {@code
+     * jobs.project("steps", "duration")} gives the durations of each job's steps. The result keeps
+     * this array's elements and their order, empty ones included.
+     *
+     * @param names the field names, in order
+     * @return the projection, which shares this array's columns
+     * @throws IllegalArgumentException if a name selects no field
+     */
+    public ArrayValue project(String... names) {
+      return new ArrayValue(storage, (Shape.ArrayShape) select(shape, names), row);
+    }
+
+    @Override
+    public Iterator<Value> iterator() {
+      return new Iterator<>() {
+        private int next;
+
+        @Override
+        public boolean hasNext() {
+          return next < size();
+        }
+
+        @Override
+        public Value next() {
+          if (!hasNext()) {
+            throw new NoSuchElementException();
+          }
+          return get(next++);
+        }
       };
     }
 
     @Override
-    public ValueType type() {
-      return array.table().type();
-    }
-
-    @Override
-    public int depth() {
-      return array.depth();
-    }
-
-    @Override
-    public int size() {
-      return array.size();
-    }
-
-    @Override
-    public Value get(int index) {
-      return of(array.element(checkedIndex(index)));
-    }
-
-    private int checkedIndex(int index) {
-      if (index < 0 || index >= size()) {
-        throw new IndexOutOfBoundsException(
-            "index " + index + " is out of range (size " + size() + ")");
-      }
-      return index;
-    }
-
-    @Override
-    public long[] longs() {
-      requireRow(ValueType.INT);
-      return Arrays.copyOfRange(array.table().ints(), array.firstLeaf(), array.endLeaf());
-    }
-
-    @Override
-    public double[] doubles() {
-      if (array.table().type() == ValueType.INT) {
-        return Arrays.stream(longs()).asDoubleStream().toArray();
-      }
-      requireRow(ValueType.FLOAT);
-      return Arrays.copyOfRange(array.table().floats(), array.firstLeaf(), array.endLeaf());
-    }
-
-    @Override
-    public List<String> strings() {
-      requireRow(ValueType.STRING);
-      List<String> leaves = Arrays.asList(array.table().strings());
-      return Collections.unmodifiableList(leaves.subList(array.firstLeaf(), array.endLeaf()));
-    }
-
-    private void requireRow(ValueType wanted) {
-      Table table = array.table();
-      if (depth() != 1) {
-        throw new IllegalStateException("the value is not a one-dimensional array");
-      }
-      if (table.type() != wanted) {
-        throw new IllegalStateException(
-            "the array is of type " + table.type().text() + ", not " + wanted.text());
-      }
-    }
-
-    @Override
-    public boolean equals(@Nullable Object other) {
-      return other instanceof ArrayValue value && array.hasSameContent(value.array);
-    }
-
-    @Override
-    public int hashCode() {
-      return array.contentHash();
-    }
-
-    /** {@return the array in canonical JSON} */
-    @Override
     public String toString() {
-      return CanonicalJson.value(array);
+      StringBuilder out = new StringBuilder();
+      Data.writeJson(out, this);
+      return out.toString();
     }
+  }
+
+  private static IntValue asInt(Value value, String what) {
+    if (value instanceof IntValue ints) {
+      return ints;
+    }
+    throw new IllegalStateException(what + " is " + value.schema().toJson() + ", not an int");
+  }
+
+  private static RecordValue asRecord(Value value, String what) {
+    if (value instanceof RecordValue record) {
+      return record;
+    }
+    throw new IllegalStateException(what + " is " + value.schema().toJson() + ", not a record");
+  }
+
+  private static ArrayValue asArray(Value value, String what) {
+    if (value instanceof ArrayValue array) {
+      return array;
+    }
+    throw new IllegalStateException(what + " is " + value.schema().toJson() + ", not an array");
   }
 }
