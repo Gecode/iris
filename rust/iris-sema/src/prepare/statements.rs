@@ -1,8 +1,8 @@
 //! Blocks and statements: declarations, checks, literals, line statements
 //! and the splicing of inline blocks and patterns into the enclosing record.
 use super::{
-    Block, Field, LineContext, Reader, ReaderKind, Resolver, Settings, Statement, Target, keyword,
-    scope::Entry, settings::Placement, span, tokens,
+    Block, Expression, ExpressionKind, Field, LineContext, Reader, ReaderKind, Resolver, Schema,
+    Settings, Statement, Target, keyword, scope::Entry, settings::Placement, span, tokens,
 };
 use crate::{Error, ErrorCode};
 use gecode_iris_syntax::{DecodedString, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange};
@@ -175,7 +175,7 @@ impl Resolver<'_> {
     pub(super) fn declare_field(
         &mut self,
         name: &str,
-        schema: &super::Schema,
+        schema: &Schema,
         target: &mut Fields<'_>,
     ) -> usize {
         target.fields.push(Field {
@@ -230,15 +230,46 @@ impl Resolver<'_> {
         })
     }
     fn check(&mut self, node: &SyntaxNode) -> Result<Statement, Error> {
-        let condition = node.children().next().expect("check condition");
+        let mut children = node.children();
+        let condition = children.next().expect("check condition");
         let expression = self.expression(&condition)?;
-        self.require(&expression, &super::Schema::Bool)?;
+        self.require(&expression, &Schema::Bool)?;
+        let at = children
+            .next()
+            .map(|path| self.check_location(&path))
+            .transpose()?;
         let message = DecodedString::new(string_token(node).text()).text;
         Ok(Statement::Check {
             expression,
+            at,
             message,
             span: tokens(node)[0].text_range(),
         })
+    }
+    /// The `at` path of a check, which must name a scalar value.
+    fn check_location(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
+        let path = self.expression(node)?;
+        if !matches!(
+            path.kind,
+            ExpressionKind::Binding { .. }
+                | ExpressionKind::Field { .. }
+                | ExpressionKind::Index { .. }
+        ) {
+            return Err(self.error(
+                ErrorCode::Type,
+                path.span,
+                "a check location must name a value",
+            ));
+        }
+        if matches!(
+            path.schema,
+            Schema::Array(_) | Schema::Matrix(_) | Schema::Record(_)
+        ) {
+            // Their effective source, the start of their first element, is
+            // not tracked yet.
+            return Err(self.unsupported(path.span, "a check location at a collection or record"));
+        }
+        Ok(path)
     }
     /// Define a named reader, checked where it is defined without knowing
     /// whether its uses are inside a bounded line.
@@ -271,7 +302,7 @@ impl Resolver<'_> {
                 })?;
                 Ok(Statement::Inline {
                     reader: Reader {
-                        schema: super::Schema::Record(Vec::new()),
+                        schema: Schema::Record(Vec::new()),
                         span: span(&pattern_node),
                         kind: ReaderKind::Pattern { keyword, pattern },
                     },
@@ -284,7 +315,7 @@ impl Resolver<'_> {
                     resolver.statements(&block_node, inner, LineContext::Bounded)
                 })?;
                 let block = Reader {
-                    schema: super::Schema::Record(Vec::new()),
+                    schema: Schema::Record(Vec::new()),
                     span: span(&block_node),
                     kind: ReaderKind::Record(Block {
                         statements,

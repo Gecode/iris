@@ -1,8 +1,8 @@
-//! Readers: scalars, repetitions, lines, records and named readers, and the
-//! static input start of each.
+//! Readers: scalars, repetitions, matrices, lines, records and named
+//! readers, and the static input start of each.
 use super::{
-    Adjustment, Count, InputStart, LineContext, Reader, ReaderKind, Resolver, Schema, Sentinel,
-    Statement, keyword, scope::Entry, span, tokens,
+    Adjustment, Count, Expression, InputStart, LineContext, Reader, ReaderKind, Resolver,
+    RowBoundary, Schema, Sentinel, Statement, keyword, scope::Entry, span, tokens,
 };
 use crate::{Error, ErrorCode};
 use gecode_iris_syntax::{DecodedString, SyntaxKind as K, SyntaxNode, TextRange};
@@ -45,6 +45,7 @@ impl Resolver<'_> {
                 return self.named(name.text(), name.text_range(), context);
             }
             K::ArrayReader => return self.repeat(&node, context),
+            K::Matrix => return self.matrix(&node, context),
             K::LineReader => return self.line_reader(&node, context),
             K::Block => {
                 let block = self.record(&node, context)?;
@@ -144,6 +145,50 @@ impl Resolver<'_> {
             schema: inner.schema.clone(),
             kind: ReaderKind::Named(inner),
             span: use_span,
+        })
+    }
+    /// A matrix of int cells. Packed layouts are not implemented yet.
+    fn matrix(&mut self, node: &SyntaxNode, context: LineContext) -> Result<Reader, Error> {
+        let mut dimensions = node
+            .children()
+            .find(|child| child.kind() == K::Dimension)
+            .expect("matrix dimensions")
+            .children();
+        let mut dimension = |resolver: &mut Self| -> Result<Expression, Error> {
+            let size = resolver.expression(&dimensions.next().expect("matrix dimension"))?;
+            resolver.require(&size, &Schema::Int)?;
+            Ok(size)
+        };
+        let rows = dimension(self)?;
+        let columns = dimension(self)?;
+        if let Some(layout) = node.children().find(|child| child.kind() == K::Layout) {
+            return Err(self.unsupported(span(&layout), "a packed matrix layout"));
+        }
+        let boundary = match (keyword(node, "strict"), keyword(node, "wrapped")) {
+            (Some(keyword), _) => RowBoundary::Strict { keyword },
+            (_, Some(keyword)) => RowBoundary::Wrapped { keyword },
+            (None, None) => RowBoundary::Free,
+        };
+        if let RowBoundary::Strict { keyword } | RowBoundary::Wrapped { keyword } = boundary {
+            self.line_boundary(keyword, context)?;
+        }
+        let element_node = node
+            .children()
+            .find(|child| child.kind() == K::Type)
+            .expect("matrix element");
+        let element = self.reader(&element_node, context)?;
+        if !matches!(element.base().kind, ReaderKind::Int { .. }) {
+            return Err(self.error(ErrorCode::Type, element.span, "a matrix reads int cells"));
+        }
+        Ok(Reader {
+            schema: Schema::Matrix(Box::new(element.schema.clone())),
+            kind: ReaderKind::Matrix {
+                rows,
+                columns,
+                element: Box::new(element),
+                boundary,
+            },
+            span: span(node),
         })
     }
     fn line_reader(&mut self, node: &SyntaxNode, context: LineContext) -> Result<Reader, Error> {
@@ -334,6 +379,12 @@ pub(super) fn start(reader: &Reader) -> Option<InputStart> {
             Count::Evaluated(_) | Count::UntilBlank { .. } => start(element),
             Count::Read(_) | Count::Sentinel { .. } => Some(InputStart::Token),
             Count::Open { start, .. } => Some(*start),
+        },
+        ReaderKind::Matrix { boundary, .. } => match boundary {
+            RowBoundary::Free => Some(InputStart::Token),
+            RowBoundary::Strict { keyword } | RowBoundary::Wrapped { keyword } => {
+                Some(InputStart::Line { keyword: *keyword })
+            }
         },
         ReaderKind::Line { keyword, .. } | ReaderKind::Pattern { keyword, .. } => {
             Some(InputStart::Line { keyword: *keyword })

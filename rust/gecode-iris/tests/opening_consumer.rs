@@ -24,6 +24,8 @@ fn generated_views_compile_and_the_opening_client_retains_borrowed_data() {
     for (module, case) in [
         ("cnf", "formats--format-cnf"),
         ("psplib", "formats--format-psplib"),
+        ("qaplib", "formats--format-qaplib"),
+        ("tsptw", "formats--format-tsptw"),
     ] {
         let reader = fs::read(examples.join(case).join("spec.iris")).unwrap();
         let checked = gecode_iris_cli::check_spec(&reader, module).unwrap();
@@ -39,11 +41,12 @@ fn generated_views_compile_and_the_opening_client_retains_borrowed_data() {
         )
         .unwrap();
     }
-    fs::copy(
-        examples.join("cases--format-psplib-short/input.bin"),
-        sources.join("psplib-short.txt"),
-    )
-    .unwrap();
+    for (case, input) in [
+        ("cases--format-psplib-short", "psplib-short.txt"),
+        ("cases--format-tsptw-window", "tsptw-window.txt"),
+    ] {
+        fs::copy(examples.join(case).join("input.bin"), sources.join(input)).unwrap();
+    }
     let main = fs::read_to_string(manifest.join("tests/opening-client/main.rs")).unwrap();
     fs::write(
         sources.join("main.rs"),

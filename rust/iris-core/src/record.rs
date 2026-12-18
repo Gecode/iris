@@ -13,8 +13,21 @@ pub(crate) enum Column {
     Int(Vec<i64>),
     Bool(Vec<bool>),
     String(Vec<String>),
-    Record { fields: Vec<usize>, len: usize },
-    Array { offsets: Vec<usize>, element: usize },
+    Record {
+        fields: Vec<usize>,
+        len: usize,
+    },
+    Array {
+        offsets: Vec<usize>,
+        element: usize,
+    },
+    /// Matrix `i` has `shapes[i]` (rows, columns) and its cells, in row
+    /// order, at `offsets[i]..offsets[i + 1]` of the int column `element`.
+    Matrix {
+        shapes: Vec<(usize, usize)>,
+        offsets: Vec<usize>,
+        element: usize,
+    },
 }
 impl Column {
     pub(crate) fn allocate(schema: &Schema, columns: &mut Vec<Column>) -> usize {
@@ -35,6 +48,11 @@ impl Column {
                 offsets: vec![0],
                 element: Self::allocate(element, columns),
             },
+            Schema::Matrix(element) => Self::Matrix {
+                shapes: Vec::new(),
+                offsets: vec![0],
+                element: Self::allocate(element, columns),
+            },
         };
         columns[id] = column;
         id
@@ -46,8 +64,18 @@ impl Column {
             Self::String(v) => v.len(),
             Self::Record { len, .. } => *len,
             Self::Array { offsets, .. } => offsets.len() - 1,
+            Self::Matrix { shapes, .. } => shapes.len(),
         }
     }
+}
+/// How a JSON document writes values whose plain and canonical forms
+/// differ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Encoding {
+    /// Matrices as their rows.
+    Plain,
+    /// Matrices with their shape, which survives zero rows.
+    Canonical,
 }
 #[derive(Debug, Clone, Copy)]
 pub struct RecordRef<'a> {
@@ -72,7 +100,8 @@ impl RecordData {
         self.root().to_json()
     }
     pub fn canonical(&self) -> Json {
-        json!({"iris":"1.0", "schema": schema_json(&self.schema), "data": self.to_json()})
+        let data = self.root().render(Encoding::Canonical);
+        json!({"iris":"1.0", "schema": schema_json(&self.schema), "data": data})
     }
 }
 impl<'a> RecordRef<'a> {
@@ -145,6 +174,25 @@ impl<'a> RecordRef<'a> {
             _ => Err(AccessError::ExpectedString),
         }
     }
+    pub fn as_int_matrix(self) -> Result<IntMatrix<'a>, AccessError> {
+        let Column::Matrix {
+            shapes,
+            offsets,
+            element,
+        } = &self.columns[self.column]
+        else {
+            return Err(AccessError::ExpectedMatrix);
+        };
+        let Column::Int(values) = &self.columns[*element] else {
+            return Err(AccessError::ExpectedInt);
+        };
+        let (rows, columns) = shapes[self.row];
+        Ok(IntMatrix {
+            rows,
+            columns,
+            cells: &values[offsets[self.row]..offsets[self.row + 1]],
+        })
+    }
     pub fn iter(self) -> Result<impl ExactSizeIterator<Item = Self>, AccessError> {
         Ok((0..self.len()?)
             .map(move |i| self.index(i).expect("index comes from this array's length")))
@@ -155,7 +203,11 @@ impl<'a> RecordRef<'a> {
         projection.column(&mut [])?;
         Ok(projection)
     }
+    /// The plain JSON of this value, with matrices as their rows.
     pub fn to_json(self) -> Json {
+        self.render(Encoding::Plain)
+    }
+    fn render(self, encoding: Encoding) -> Json {
         match (self.schema, &self.columns[self.column]) {
             (Schema::Int, Column::Int(v)) => json!(v[self.row]),
             (Schema::Bool, Column::Bool(v)) => json!(v[self.row]),
@@ -163,17 +215,50 @@ impl<'a> RecordRef<'a> {
             (Schema::Record(_), Column::Record { .. }) => Json::Object(
                 self.fields()
                     .expect("record schema")
-                    .map(|(field, value)| (field.name.clone(), value.to_json()))
+                    .map(|(field, value)| (field.name.clone(), value.render(encoding)))
                     .collect(),
             ),
             (Schema::Array(_), Column::Array { .. }) => Json::Array(
                 self.iter()
                     .expect("array schema")
-                    .map(Self::to_json)
+                    .map(|element| element.render(encoding))
                     .collect(),
             ),
+            (Schema::Matrix(_), Column::Matrix { .. }) => {
+                let matrix = self.as_int_matrix().expect("int matrix schema");
+                let rows: Vec<_> = matrix.rows().collect();
+                match encoding {
+                    Encoding::Plain => json!(rows),
+                    Encoding::Canonical => json!({"shape": matrix.shape(), "rows": rows}),
+                }
+            }
             _ => unreachable!("column storage is constructed from its schema"),
         }
+    }
+}
+/// A borrowed int matrix: its shape and its cells in row order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IntMatrix<'a> {
+    rows: usize,
+    columns: usize,
+    cells: &'a [i64],
+}
+impl<'a> IntMatrix<'a> {
+    /// The number of rows and columns, retained when there are no rows.
+    pub fn shape(self) -> (usize, usize) {
+        (self.rows, self.columns)
+    }
+    /// Every cell in row order.
+    pub fn cells(self) -> &'a [i64] {
+        self.cells
+    }
+    pub fn row(self, index: usize) -> Option<&'a [i64]> {
+        (index < self.rows).then(|| &self.cells[index * self.columns..][..self.columns])
+    }
+    /// Each row in order, including the empty rows of a matrix with no
+    /// columns.
+    pub fn rows(self) -> impl ExactSizeIterator<Item = &'a [i64]> {
+        (0..self.rows).map(move |index| &self.cells[index * self.columns..][..self.columns])
     }
 }
 #[derive(Debug, Clone, Copy)]
@@ -301,6 +386,7 @@ pub fn schema_json(schema: &Schema) -> Json {
         Schema::Bool => json!("bool"),
         Schema::String => json!("string"),
         Schema::Array(element) => json!({ "array": schema_json(element) }),
+        Schema::Matrix(element) => json!({ "matrix": schema_json(element) }),
         Schema::Record(fields) => {
             let fields: Vec<Json> = fields
                 .iter()

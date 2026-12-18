@@ -1,14 +1,21 @@
 # gecode-iris-core
 
 The live Iris 1.0 reader executes prepared operations into columns defined by
-the schema. It reads the opening job shop, DIMACS CNF and PSPLIB steps:
-comments, stop lines, separators, blank lines, patterns and every repetition
-form those steps use. Each loop over input charges the work budget. Record lookup, indexing and projection borrow that storage.
+the schema. It reads the opening job shop, DIMACS CNF and PSPLIB, and
+QAPLIB and time windows steps: comments, stop lines, separators, blank
+lines, patterns, every repetition form those steps use, and free, strict
+and wrapped int matrices. Each loop over input, and each matrix row,
+charges the work budget. Record lookup, indexing and projection borrow that storage.
 `Spec::parse` prepares one reusable reader and each `read` returns owned data.
 For a two-dimensional integer projection, `int_rows()` borrows each row
-as an `&[i64]`. It preserves empty rows without copying the values. The
+as an `&[i64]`. It preserves empty rows without copying the values.
+`as_int_matrix()` borrows a matrix as an `IntMatrix`, which keeps its shape
+even with no rows and gives its cells in row order and row by row.
+Canonical JSON writes a matrix as `{"shape":[r,c],"rows":[...]}` and plain
+JSON as its rows. The
 [opening client](../gecode-iris/tests/opening-client/main.rs) reads the same
-durations through a generated Rust view and a projection.
+durations through a generated Rust view and a projection, and QAPLIB and
+TSP with time windows through generated matrix views.
 Library resource limits are optional host stops. Catalog, selection and dzn
 remain assigned to later tasks.
 

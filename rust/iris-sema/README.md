@@ -4,7 +4,10 @@ The live Iris 1.0 preparation pass resolves lexical names and field slots before
 reading input. It owns the ordered result schema, the input settings and the
 prepared readers, counts and statements that `gecode-iris-core` executes. A
 named reader is expanded again at each use, in the line context of that use.
-It checks supported reader and expression types. The earlier conservative semantic model is unavailable to live
+It checks supported reader and expression types, including the int cells and
+row boundary of a matrix and the scalar `at` path of a check. Packed matrix
+layouts, matrix expressions and `at` paths to records or collections are
+rejected as not implemented yet. The earlier conservative semantic model is unavailable to live
 consumers until its assigned port.
 
 See [development checks](../../conformance/gaps/README.md) for active checks,

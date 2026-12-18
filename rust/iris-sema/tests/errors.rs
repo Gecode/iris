@@ -58,3 +58,26 @@ fn open_repetitions_need_a_static_start() {
         Some("E-SOURCE-CONTEXT")
     );
 }
+
+#[test]
+fn matrices_check_their_cells_and_row_boundary() {
+    assert_eq!(first_code("x: matrix[1, 1] word"), Some("E-SOURCE-TYPE"));
+    assert_eq!(first_code("x: line matrix[1, 1] int"), None);
+    assert_eq!(
+        first_code("x: line matrix[1, 1] int strict"),
+        Some("E-SOURCE-CONTEXT")
+    );
+    // Strict and wrapped matrices start at a line, free ones at a token.
+    assert_eq!(
+        first_code("xs: [until blank] matrix[1, 1] int strict"),
+        None
+    );
+    assert_eq!(
+        first_code("xs: [until blank] matrix[1, 1] int wrapped"),
+        None
+    );
+    assert_eq!(
+        first_code("xs: [until blank] matrix[1, 1] int"),
+        Some("E-SOURCE-CONTEXT")
+    );
+}

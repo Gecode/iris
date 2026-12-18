@@ -473,6 +473,9 @@ impl Parser<'_> {
             }
             K::Check => {
                 self.expression()?;
+                if self.eat("at") {
+                    self.path()?;
+                }
                 self.require_kind(K::String)
             }
             K::TypeDefinition => {

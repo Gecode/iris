@@ -75,6 +75,13 @@ pub(crate) fn record_views(schema: &Schema) -> String {
                     chain(field, &[".iter()", ".unwrap()", &format!(".map({mapper})")]),
                 )
             }
+            Schema::Matrix(element) => {
+                assert_eq!(**element, Schema::Int, "a prepared matrix has int cells");
+                (
+                    "gecode_iris::record::IntMatrix<'a>".into(),
+                    chain(field, &[".as_int_matrix()", ".unwrap()"]),
+                )
+            }
             Schema::Record(fields) => {
                 let mut base = name(path);
                 base.truncate(60);

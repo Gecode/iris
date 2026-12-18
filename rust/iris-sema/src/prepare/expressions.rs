@@ -91,8 +91,18 @@ impl Resolver<'_> {
                 let base = self.expression(&children[0])?;
                 let index = self.expression(&children[1])?;
                 self.require(&index, &Schema::Int)?;
-                let Schema::Array(element) = &base.schema else {
-                    return Err(self.error(ErrorCode::Type, span(node), "index needs an array"));
+                let element = match &base.schema {
+                    Schema::Array(element) => element,
+                    Schema::Matrix(_) => {
+                        return Err(self.unsupported(span(node), "indexing a matrix"));
+                    }
+                    _ => {
+                        return Err(self.error(
+                            ErrorCode::Type,
+                            span(node),
+                            "index needs an array",
+                        ));
+                    }
                 };
                 let schema = *element.clone();
                 (
@@ -233,8 +243,12 @@ impl Resolver<'_> {
             return Err(self.unsupported(span(node), "a call with several arguments"));
         };
         let argument = self.expression(argument)?;
-        let Schema::Array(element) = &argument.schema else {
-            return Err(self.error(ErrorCode::Type, name_span, "expected an array"));
+        let element = match &argument.schema {
+            Schema::Array(element) => element,
+            Schema::Matrix(_) => {
+                return Err(self.unsupported(name_span, "a function of a matrix"));
+            }
+            _ => return Err(self.error(ErrorCode::Type, name_span, "expected an array")),
         };
         let ints = **element == Schema::Int;
         let (function, schema) = match name.text() {

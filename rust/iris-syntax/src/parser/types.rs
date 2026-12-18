@@ -33,6 +33,12 @@ impl Parser<'_> {
         if self.at("{") {
             return self.block(false);
         }
+        if self.at("matrix") {
+            self.start(K::Matrix);
+            let result = self.matrix();
+            self.finish();
+            return result;
+        }
         if matches!(self.text(), "int" | "float" | "word" | "rest" | "raw") {
             let adjustable = self.at("int");
             self.start(K::BaseType);
@@ -93,6 +99,31 @@ impl Parser<'_> {
         }
         self.require("]")?;
         self.read_type()
+    }
+    /// The dimensions, the scalar element and the row boundary of a matrix:
+    /// none, `strict`, `wrapped` or a `layout` path.
+    fn matrix(&mut self) -> PResult {
+        self.bump();
+        self.trivia();
+        self.start(K::Dimension);
+        let dimensions = (|| {
+            self.require("[")?;
+            self.expression()?;
+            self.require(",")?;
+            self.expression()?;
+            self.require("]")
+        })();
+        self.finish();
+        dimensions?;
+        if self.at("[") || self.at("{") || self.at("line") || self.at("matrix") {
+            return self.fail(C::Syntax, "expected a scalar reader");
+        }
+        self.read_type()?;
+        if self.option("strict") || self.option("wrapped") {
+            self.bump();
+            return Ok(());
+        }
+        self.expression_option("layout", K::Layout)
     }
     /// What ends an `until` repetition: a blank line, optionally or the end
     /// of input, or a sentinel literal.

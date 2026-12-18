@@ -237,11 +237,6 @@
       "task": "v1-023",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--format-qaplib-short": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-022",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--format-sudoku-box": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
@@ -250,11 +245,6 @@
     "conformance/cases/1.0/spec-examples/cases--format-tsplib-missing": {
       "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
       "task": "v1-024",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--format-tsptw-window": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-022",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--guarded-instance": {
@@ -385,41 +375,6 @@
     "conformance/cases/1.0/spec-examples/cases--matrix-before-dimension": {
       "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
       "task": "v1-024",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--matrix-extra": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-022",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--matrix-free": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-022",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--matrix-short": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-022",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--matrix-strict": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-022",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--matrix-wrapped": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-022",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--matrix-zero-columns": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-022",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--matrix-zero-rows": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-022",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--mixed-bigint-add": {
@@ -772,11 +727,6 @@
       "task": "v1-023",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/formats--format-qaplib": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-022",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/formats--format-sudoku": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
@@ -790,11 +740,6 @@
     "conformance/cases/1.0/spec-examples/formats--format-tsplib": {
       "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
       "task": "v1-024",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/formats--format-tsptw": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-022",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/formats--format-wcnf": {

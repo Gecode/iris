@@ -1,5 +1,5 @@
 //! Expression evaluation over bound values and stored columns.
-use super::{Evaluated, Execution, Selection, TokenLocation};
+use super::{Evaluated, Execution, Selection, ValueLocation};
 use crate::{Failure, record::Column};
 use gecode_iris_sema::prepare::{
     ArithmeticOperator, BinaryOperator, ComparisonOperator, Expression, ExpressionKind as E,
@@ -55,15 +55,15 @@ impl Execution<'_> {
         let value = self.evaluate(expression)?;
         Ok(self.integer(&value))
     }
-    fn location_at(&self, column: usize, row: usize) -> Option<TokenLocation> {
+    fn location_at(&self, column: usize, row: usize) -> Option<ValueLocation> {
         let locations = &self.locations[column];
         if row < locations.tokens.len() {
-            Some(TokenLocation { column, row })
+            Some(ValueLocation { column, row })
         } else {
             locations.computed.get(row).copied().flatten()
         }
     }
-    pub(super) fn location(&self, value: &Evaluated) -> Option<TokenLocation> {
+    pub(super) fn location(&self, value: &Evaluated) -> Option<ValueLocation> {
         match value {
             Evaluated::Stored(selected) => self.location_at(selected.column, selected.row),
             Evaluated::Bool(_, location) => *location,

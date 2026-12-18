@@ -23,6 +23,8 @@ pub enum Schema {
     Bool,
     String,
     Array(Box<Schema>),
+    /// Rows of equal length that keep both dimensions, even with no rows.
+    Matrix(Box<Schema>),
     Record(Vec<Field>),
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,6 +80,9 @@ pub enum Statement {
     },
     Check {
         expression: Expression,
+        /// An explicit `at` path to a scalar, which locates a failure in
+        /// place of the condition's witness.
+        at: Option<Expression>,
         message: String,
         span: TextRange,
     },
@@ -134,6 +139,13 @@ pub enum ReaderKind {
         keyword: TextRange,
         element: Box<Reader>,
     },
+    /// `matrix[rows, columns] element`, with int cells read row by row.
+    Matrix {
+        rows: Expression,
+        columns: Expression,
+        element: Box<Reader>,
+        boundary: RowBoundary,
+    },
     Record(Block),
     /// One line matched against a pattern, read in its own scope.
     Pattern {
@@ -142,6 +154,17 @@ pub enum ReaderKind {
     },
     /// A named reader, expanded where it is used.
     Named(Arc<Reader>),
+}
+/// How the input lines bound the rows of a matrix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowBoundary {
+    /// Each row takes the next tokens across any lines.
+    Free,
+    /// Each row is exactly one physical line.
+    Strict { keyword: TextRange },
+    /// Each row starts on a fresh nonblank line and finishes the last line
+    /// it uses, which may be several lines later.
+    Wrapped { keyword: TextRange },
 }
 /// `subtract amount`, applied after the bounds.
 #[derive(Debug, Clone)]

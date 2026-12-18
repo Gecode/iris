@@ -1,6 +1,7 @@
 //! Execute prepared readers into schema-backed columns.
 mod cursor;
 mod evaluate;
+mod matrix;
 mod pattern;
 mod repeat;
 mod scalar;
@@ -11,12 +12,14 @@ use crate::{
     record::{Column, RecordData},
 };
 use cursor::Cursor;
-use gecode_iris_sema::prepare::{Prepared, Reader, ReaderKind as R, Schema, Statement};
+use gecode_iris_sema::prepare::{Expression, Prepared, Reader, ReaderKind as R, Schema, Statement};
 use gecode_iris_syntax::TextRange;
 use std::{collections::HashSet, ops::Range};
 
+/// The column and row of a stored value, which locate its token when the
+/// value was read directly.
 #[derive(Debug, Clone, Copy)]
-struct TokenLocation {
+struct ValueLocation {
     column: usize,
     row: usize,
 }
@@ -26,7 +29,7 @@ struct TokenLocation {
 #[derive(Default, Clone)]
 struct ColumnLocations {
     tokens: Vec<Range<usize>>,
-    computed: Vec<Option<TokenLocation>>,
+    computed: Vec<Option<ValueLocation>>,
 }
 #[derive(Debug, Clone)]
 struct Selection {
@@ -51,7 +54,7 @@ impl Selection {
 enum Evaluated {
     Stored(Selection),
     Int(i64),
-    Bool(bool, Option<TokenLocation>),
+    Bool(bool, Option<ValueLocation>),
     String(String),
 }
 enum PathPart<'a> {
@@ -147,14 +150,15 @@ impl<'a> Execution<'a> {
     }
     /// A failure at the reader spec's `span`. The input selection is the
     /// token behind `location` when there is one, and otherwise `input`. The
-    /// path is that token's path, or else the path being read.
+    /// path is the path of the value at `location`, or else the path being
+    /// read.
     fn error(
         &self,
         code: &'static str,
         message: &str,
         span: Option<TextRange>,
         input: Option<Range<usize>>,
-        location: Option<&TokenLocation>,
+        location: Option<&ValueLocation>,
     ) -> Failure {
         let mut error = Error::new(ErrorCode::Registered(code), message);
         error.details.spec_span = span;
@@ -167,18 +171,18 @@ impl<'a> Execution<'a> {
             });
         }
         let input = location
-            .map(|l| self.locations[l.column].tokens[l.row].clone())
+            .and_then(|l| self.locations[l.column].tokens.get(l.row).cloned())
             .or(input);
         if let Some(bytes) = input {
             self.cursor.locate(&mut error, bytes);
         }
         error.details.path = Some(location.map_or_else(
             || self.path.iter().filter_map(PathPart::element).collect(),
-            |location| self.token_path(location),
+            |location| self.value_path(location),
         ));
         error.into()
     }
-    fn token_path(&self, location: &TokenLocation) -> Vec<PathElement> {
+    fn value_path(&self, location: &ValueLocation) -> Vec<PathElement> {
         fn ancestors<'a>(
             schema: &'a Schema,
             columns: &[Column],
@@ -199,7 +203,8 @@ impl<'a> Execution<'a> {
                         parents.pop();
                     }
                 }
-                (Schema::Array(schema), Column::Array { element, .. }) => {
+                (Schema::Array(schema), Column::Array { element, .. })
+                | (Schema::Matrix(schema), Column::Matrix { element, .. }) => {
                     parents.push((column, None));
                     if ancestors(schema, columns, *element, target, parents) {
                         return true;
@@ -228,12 +233,25 @@ impl<'a> Execution<'a> {
             if let Some(name) = field {
                 path.push(PathElement::Field(name.into()));
             } else {
-                let Column::Array { offsets, .. } = &self.columns[column] else {
-                    unreachable!("array ancestor")
-                };
-                let parent = offsets.partition_point(|offset| *offset <= row) - 1;
-                path.push(PathElement::Index(row - offsets[parent]));
-                row = parent;
+                match &self.columns[column] {
+                    Column::Array { offsets, .. } => {
+                        let parent = offsets.partition_point(|offset| *offset <= row) - 1;
+                        path.push(PathElement::Index(row - offsets[parent]));
+                        row = parent;
+                    }
+                    Column::Matrix {
+                        shapes, offsets, ..
+                    } => {
+                        // The path is reversed below, so the column comes first.
+                        let parent = offsets.partition_point(|offset| *offset <= row) - 1;
+                        let cell = row - offsets[parent];
+                        let (_, columns) = shapes[parent];
+                        path.push(PathElement::Index(cell % columns));
+                        path.push(PathElement::Index(cell / columns));
+                        row = parent;
+                    }
+                    _ => unreachable!("array or matrix ancestor"),
+                }
             }
         }
         path.extend(
@@ -315,14 +333,19 @@ impl<'a> Execution<'a> {
                 }
                 Statement::Check {
                     expression,
+                    at,
                     message,
                     span,
                 } => {
                     let value = self.evaluate(expression)?;
-                    let Evaluated::Bool(passed, location) = value else {
+                    let Evaluated::Bool(passed, witness) = value else {
                         unreachable!("prepared check condition")
                     };
                     if !passed {
+                        let location = match at {
+                            Some(path) => self.explicit_location(path)?,
+                            None => witness,
+                        };
                         return Err(self.error(
                             "E-CHECK-FAILED",
                             message,
@@ -390,6 +413,18 @@ impl<'a> Execution<'a> {
             _ => unreachable!("an inline reader is a line block or pattern"),
         }
     }
+    /// The location of a failed check's `at` path: the effective source of
+    /// its value, or else the stored value itself.
+    fn explicit_location(&mut self, path: &Expression) -> Result<Option<ValueLocation>, Failure> {
+        let value = self.evaluate(path)?;
+        Ok(self.location(&value).or(match value {
+            Evaluated::Stored(selected) => Some(ValueLocation {
+                column: selected.column,
+                row: selected.row,
+            }),
+            _ => None,
+        }))
+    }
     fn store_computed(
         &mut self,
         target: usize,
@@ -423,9 +458,9 @@ impl<'a> Execution<'a> {
                 match (&prior[selected.column], &mut output[0]) {
                     (Column::Int(src), Column::Int(dst)) => dst.push(src[row]),
                     (Column::String(src), Column::String(dst)) => dst.push(src[row].clone()),
-                    (Column::Array { .. } | Column::Record { .. }, _) => {
+                    (Column::Array { .. } | Column::Matrix { .. } | Column::Record { .. }, _) => {
                         return Err(Failure::Unsupported(UnsupportedFeature {
-                            feature: "computing an array or record field",
+                            feature: "computing an array, matrix or record field",
                             task: "v1-027",
                             range,
                         }));
@@ -447,6 +482,12 @@ impl<'a> Execution<'a> {
                 index,
                 element,
             } => self.repeat(count, *index, element, column)?,
+            R::Matrix {
+                rows,
+                columns,
+                element,
+                boundary,
+            } => self.matrix(rows, columns, element, *boundary, column)?,
             R::Record(block) => return self.record(&block.statements, column),
             R::Line { keyword, element } => {
                 self.begin_line(*keyword)?;

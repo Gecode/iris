@@ -119,6 +119,15 @@ impl Parser<'_> {
         self.expression_depth = depth;
         result
     }
+    /// A path: a name with field and index suffixes, but not a call.
+    pub(super) fn path(&mut self) -> PResult {
+        self.trivia();
+        let call = self.token_at(self.stream.significant(self.position() + 1), "(");
+        if self.kind() != Some(K::Ident) || call {
+            return self.fail(C::Syntax, "expected a path");
+        }
+        self.postfix().map(|_| ())
+    }
     fn primary(&mut self) -> PResult<ExpressionForm> {
         self.trivia();
         match self.kind() {

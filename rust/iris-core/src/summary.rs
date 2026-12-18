@@ -42,6 +42,10 @@ fn write_record(
                 short_text(value.as_str().expect("string schema"))
             )?,
             Schema::Array(_) => writeln!(out, "array {}", value.len().expect("array schema"))?,
+            Schema::Matrix(_) => {
+                let (rows, columns) = value.as_int_matrix().expect("int matrix schema").shape();
+                writeln!(out, "matrix {rows}x{columns}")?
+            }
             Schema::Record(_) => writeln!(out, "record")?,
         }
     }

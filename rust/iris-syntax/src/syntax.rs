@@ -29,7 +29,7 @@ syntax_kinds! {
     If, Let, Check, Block, Terminators, Pattern, PatternText, PatternBlank,
     Capture, CurrentValue, Ellipsis, Quote, PatternToken,
     Literal, Name, HostConstant, Parenthesized, Unary, Binary, Power,
-    Call, Comprehension, IndexExpression, Field, Until, Adjustment,
+    Call, Comprehension, IndexExpression, Field, Until, Adjustment, Matrix,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

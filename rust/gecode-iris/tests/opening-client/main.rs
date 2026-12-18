@@ -1,6 +1,8 @@
 mod cnf;
 mod generated;
 mod psplib;
+mod qaplib;
+mod tsptw;
 use gecode_iris::{Failure, HostError, Params, PathElement, ReadOptions, Spec};
 
 // DIMACS CNF and PSPLIB through generated views and borrowed projections.
@@ -63,8 +65,67 @@ fn formats() {
     );
 }
 
+// QAPLIB and TSP with time windows through generated views and borrowed
+// matrices, which keep their shape when they have no rows.
+fn matrices() {
+    let qaplib = Spec::parse(include_bytes!("qaplib.iris"), "qaplib").unwrap();
+    let data = qaplib
+        .read(include_bytes!("qaplib.txt"), "qaplib.txt", &Params::new())
+        .unwrap();
+    let root = qaplib::root(&data);
+    let (flows, distances) = (root.a(), root.b());
+    assert_eq!((flows.shape(), distances.shape()), ((5, 5), (5, 5)));
+    assert_eq!(flows.row(4), Some([8, 6, 4, 2, 0].as_slice()));
+    assert_eq!(flows.row(5), None);
+    assert_eq!(&distances.cells()[..6], [0, 5, 1, 0, 3, 5]);
+    assert!(flows.rows().enumerate().all(|(i, row)| row[i] == 0));
+
+    let tsptw = Spec::parse(include_bytes!("tsptw.iris"), "tsptw").unwrap();
+    let data = tsptw
+        .read(include_bytes!("tsptw.txt"), "tsptw.txt", &Params::new())
+        .unwrap();
+    let root = tsptw::root(&data);
+    let distances: Vec<&[i64]> = root.dist().rows().collect();
+    assert_eq!(distances, [[0, 2, 4], [3, 0, 2], [4, 3, 0]]);
+    let windows: Vec<(i64, i64)> = root
+        .nodes()
+        .map(|node| (node.ready(), node.due()))
+        .collect();
+    assert_eq!(windows, [(0, 20), (2, 8), (5, 12)]);
+
+    let Err(Failure::Language(error)) = tsptw.read(
+        include_bytes!("tsptw-window.txt"),
+        "tsptw-window.txt",
+        &Params::new(),
+    ) else {
+        panic!("a window that closes before it opens fails its check");
+    };
+    assert_eq!(error.code.as_str(), "E-CHECK-FAILED");
+    assert_eq!(error.input_span().unwrap().bytes, 27..28);
+    assert_eq!(
+        error.path().unwrap(),
+        [
+            PathElement::Field("nodes".into()),
+            PathElement::Index(1),
+            PathElement::Field("due".into()),
+        ]
+    );
+
+    let empty = Spec::parse(b"x: matrix[0,3] int strict", "empty").unwrap();
+    let data = empty.read(b"", "empty", &Params::new()).unwrap();
+    let record = data.record().unwrap();
+    let matrix = record.root().field("x").unwrap().as_int_matrix().unwrap();
+    assert_eq!((matrix.shape(), matrix.rows().len()), ((0, 3), 0));
+    assert_eq!(
+        record.canonical()["data"],
+        serde_json::json!({"x": {"shape": [0, 3], "rows": []}})
+    );
+    assert_eq!(record.to_json(), serde_json::json!({"x": []}));
+}
+
 fn main() {
     formats();
+    matrices();
     let source = include_bytes!("reader.iris");
     let spec = Spec::parse(source, "opening").unwrap();
     let first = spec
@@ -171,6 +232,6 @@ fn main() {
         Err(Failure::Language(_))
     ));
     println!(
-        "borrowed records, projection, ownership, empty arrays, limits, DIMACS CNF and PSPLIB passed"
+        "borrowed records, projection, ownership, empty arrays, limits, DIMACS CNF, PSPLIB, QAPLIB and TSPTW passed"
     );
 }
