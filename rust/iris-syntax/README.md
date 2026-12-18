@@ -11,7 +11,18 @@ sparse keyed arms, `one of` vocabularies and filtered comprehensions, and
 the TSPLIB and CVRPLIB forms: conditional readers, dense keyed rows,
 decimals, `layouts` tables, `required when` and `round`, `floor` and
 `ceil`.
-Complete formatting belongs to v1-064.
+
+The formatter lays out every form the parser accepts in the
+[1.0 style](../../docs/formatting.md) and refuses any spec with a syntax
+diagnostic. `guide_examples` reproduces the guide's 17 pairs,
+`rule_snapshots_at_three_widths` compares
+[rule snapshots](tests/fixtures/format/README.md) at widths 40, 80 and 100, and
+`repository_formatting` checks every syntax-clean `.iris` file in the
+repository for the same tree and idempotence at those widths.
+`format_conformance` in `iris-driver` formats the spec of every draft
+conformance case at the same widths and requires the same data, or an error
+with the same code, path and input span. Every case the Rust reader passes
+takes part, so the corpus grows with each reader task.
 
 See [development checks](../../conformance/gaps/README.md) for active checks,
 unfinished cases and the saved 0.1 test run. The API descriptions and examples

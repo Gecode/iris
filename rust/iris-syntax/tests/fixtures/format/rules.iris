@@ -1,38 +1,39 @@
 # formatting rules across widths
-param first_value=1 param second_value=2 param third_value=3
-param maximum_allowed_value=100
-let spelling=007+1.e2--2^3^2
-let escaped="a\nb\tc\\d\"e"
-format dimacs-cnf.v2
-
-values[2][2]:first_value .. maximum_allowed_value layout "FULL_MATRIX" offset -1
-grid[2][2]:alphabet "ab" base -2 blank "." strip "|" base 0
-list words:word until "END_OF_THE_WORD_LIST" offset -1
+format "rules-snapshot"
 comment "LONG_COMMENT_PREFIX" "ANOTHER_COMMENT_PREFIX" "THIRD_COMMENT_PREFIX"
-stop "END_OF_RECORDS" "END_OF_FILE"
-expect "BEGIN_RECORDS" "BEGIN_VALUES" "BEGIN_DATA"
-line "{value: 0 .. 9 } {$first_value} ..."
-repeat first_value+second_value+third_value as rows {
- each row
- index first_value+second_value
+separators ","
+expect "BEGIN_RECORDS"
+line "{first_value:1 .. 9} {second_value: int} {third_value:int}"
+
+let spelling=007+1- -2*3
+let scale=1.5E2
+let escaped="a\nb\tc\\d\"e\u{e9}"
+let maximum_allowed_value=100 , let minimum_allowed_value=0
+type Metric=one of "EXPLICIT"|"EUC_2D"|"CEIL_2D"|"GEO"
+type Packing=layouts {"FULL_MATRIX"=>full,"LOWER_DIAG_ROW"=>lower diagonal by rows}
+metric:Metric
+packing:Packing
+values:[first_value*second_value+third_value] line [] minimum_allowed_value..maximum_allowed_value
+rows:[first_value as i] line {
  x: # keep this token attachment
  int
 
- check first_value>0&&second_value>0&&third_value>0 "all values must be positive"
+ y:decimal places 2 in minimum_allowed_value..maximum_allowed_value
+ check x>=0&&x<=maximum_allowed_value&&y>=0 at y "all values must be in range"
 }
-repeat until "END_OF_RECORDS" "END_OF_FILE" store ending {value:int}
-sections until "FIRST_END" store first skip other until "SECOND_END" store ending {
- "A {a:int}" optional
+weights:matrix[first_value,first_value] 0.. subtract 1 layout packing
+point:if metric=="EXPLICIT" then {x:int,y:int} else {x=0,y=0}
+size:if first_value==1 then minimum_allowed_value..maximum_allowed_value else 0..9
+nodes:keyed first_value by id from 1 line {id:int,x:float}
+sections until "END_OF_THE_DATA_SECTION" skip other {
+ optional title:"Title:"|"Name:" rest
  # an arm comment
- "B {b:int}" {x:int}
- "DONE" optional last {}
+ many notes:"NOTE" rest
+ required when metric=="EUC_2D" coordinates:after "NODE_COORD_SECTION" [first_value] line {a:int,b:int}
+ demand:"DEMAND" keyed 1 .. first_value of 0.. default 0
 }
-if first_value {let x=2} else if second_value {let x=3} else {}
-if first_value {} else {}
-if 0 {} else if[1]:int
-let total=sum(first_value,second_value,third_value)
-check all(value in values:value>=first_value)
-let nested=sum(first_value,max(second_value,third_value),sum(v in values:v+first_value))
-let precedence=first_value||second_value&&third_value==first_value<second_value+third_value*maximum_allowed_value^first_value
-let chosen=values[0][first_value+second_value].value
-let numeric=1 . value let named=gecode . value
+check all(value in flatten(values) where value>minimum_allowed_value:value>=first_value) "too small"
+let precedence=first_value>0||second_value>0&&third_value==first_value*second_value+third_value%maximum_allowed_value
+let chosen=rows[first_value+second_value-first_value].x
+let present_title=present(title)
+grid:matrix[first_value,first_value] 0..999999 subtract 1 strict

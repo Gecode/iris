@@ -1,21 +1,23 @@
 # Formatting reader specs
 
-This guide defines the style for `iris fmt`. It covers Iris 0.1 reader
-specs. The guide was written before the formatter, so the format library
-was in this style from the start; `iris fmt` implements it. The rules marked R1–R14
-below were decided on 2026-11-01; [Decisions](#decisions) records the
+This guide defines the style for `iris fmt`. It covers Iris 1.0 reader
+specs, the language that the formatter reads. The rules marked R1–R14
+were decided for Iris 0.1 on 2026-11-01, before the formatter existed,
+and carry over to the same forms in 1.0. Rules R15–R19 place the forms
+that 1.0 added on 2026-12-18. [Decisions](#decisions) records the
 alternatives considered and the evidence behind each.
 
-The [Iris Language Specification](../spec/0.1/README.md) defines the
+The [Iris Language Specification](../spec/1.0/README.md) defines the
 language. Formatting changes whitespace and line breaks while preserving
 tokens, comments, strings, names, numbers, and statement order. In particular,
 it preserves every byte inside a string, including a line pattern's captures,
-current-value references, blanks, and escapes. It never adds parentheses or
+blanks, and escapes. It never adds or removes a comma, adds parentheses, or
 changes a range's spelling to make a line fit.
 
-Every Iris code block in this guide is a complete, valid reader spec.
-“Before” means valid source with a different layout; “after” applies the
-rules. The two versions in each pair have the same meaning.
+Every Iris code block in this guide is a complete reader spec that
+`iris check` accepts. “Before” means valid source with a different layout;
+“after” applies the rules. The two versions in each pair have the same
+meaning.
 
 ## Fixed points
 
@@ -38,10 +40,8 @@ occupy several lines when it needs to wrap.
 
 ## Source, comments, and blank lines
 
-[§5.1](../spec/0.1/05-reader-specs.md#51-reader-specs-and-parsing),
-[§5.2](../spec/0.1/05-reader-specs.md#52-white-space-and-comments), and
-[§5.3](../spec/0.1/05-reader-specs.md#53-strings) define source text,
-whitespace, comments, and strings.
+[Source](../spec/1.0/reading.md#source) defines source text, whitespace,
+comments, strings and statement separators.
 
 Use spaces for indentation, LF for line endings outside strings and
 comments, and one final LF in a nonempty file (R1). An empty reader spec
@@ -69,11 +69,8 @@ Before:
 n:int    # number of rows
 
 
-repeat n { # records
- # keep this comment before the field
- x: # field type
- int
-}
+m: # columns
+int
 ```
 
 After:
@@ -82,427 +79,396 @@ After:
 # dimensions
 n: int # number of rows
 
-repeat n { # records
+m: # columns
+  int
+```
+
+The same rules apply inside a block.
+
+Before:
+
+```iris
+n:int
+rows:[n] line { # records
+ # keep this comment before the field
+ x: # field type
+ int
+
+
+}
+```
+
+After:
+
+```iris
+n: int
+rows: [n] line { # records
   # keep this comment before the field
   x: # field type
     int
 }
 ```
 
+A comma may separate statements, fields and arms in place of a newline.
+Keep it after the statement it ends, with no space before it, and start
+the next statement on its own line (R15). The formatter never adds or
+removes a comma.
+
+Before:
+
+```iris
+a:int , b:int
+point:{x:int,y:int}
+```
+
+After:
+
+```iris
+a: int,
+b: int
+point: {
+  x: int,
+  y: int
+}
+```
+
 ## Names, strings, and numbers
 
-Keep the spellings defined by
-[§5.3, strings](../spec/0.1/05-reader-specs.md#53-strings),
-[§5.4, names](../spec/0.1/05-reader-specs.md#54-names), and
-[§5.5, numbers](../spec/0.1/05-reader-specs.md#55-numbers). Leading zeros,
-exponent case, escapes, and the spelling of a host constant are unchanged.
-Use spaces around assignment and binary operators; attach unary `-` and
-`!` to their operands (R4).
+Keep the spellings of strings, names and
+[numbers](../spec/1.0/values.md#numbers). Leading zeros, exponent case
+and escapes are unchanged. Use spaces around `=` and binary operators;
+attach unary `-` and `!` to their operands (R4).
 
 Before:
 
 ```iris
-let label="a\nb\tc\\d\"e" let i=007 let f=1.e2 let lo=-9223372036854775807-1
-let limit=gecode.int_max
+let label="a\nb\tc\\d\"e\u{e9}"
+let i=007
+let f=1.5E2
+let lo=-9223372036854775807-1
+let flag=!(i==7)
 ```
 
 After:
 
 ```iris
-let label = "a\nb\tc\\d\"e"
+let label = "a\nb\tc\\d\"e\u{e9}"
 let i = 007
-let f = 1.e2
+let f = 1.5E2
 let lo = -9223372036854775807 - 1
-let limit = gecode.int_max
+let flag = !(i == 7)
 ```
 
-Token boundaries take priority over compact spacing (R5). Never glue a
-field selection into a host-constant token. In this example, `gecode` is
-a record name; retain one space on each side of its dot. Other field
-selections have no spaces around the dot.
+Token boundaries take priority over compact spacing (R5). Field
+selections and indices have no spaces around their dot or before their
+bracket, unless gluing would change the tokens.
 
-Before:
+## Declarations and readers
 
-```iris
-repeat 1 as rows {each gecode value:int} check gecode . value==rows [0] . value
-```
-
-After:
-
-```iris
-repeat 1 as rows {
-  each gecode
-  value: int
-}
-check gecode . value == rows[0].value
-```
-
-## Declarations and types
-
-[§5.6](../spec/0.1/05-reader-specs.md#56-statements-declarations-and-blocks)
-defines declaration dispatch;
-[§5.7](../spec/0.1/05-reader-specs.md#57-types-ranges-and-options) defines
-types, ranges, and options. Their reading behavior is defined in
-[chapter 6](../spec/0.1/06-types-and-values.md).
-
-Write `name: type`, with no space before the colon and one after it (R6).
-Attach array dimensions to the name and to one another, with no spaces
-inside their brackets (R5). Keep the base types `int`, `float`, `num`,
-`word`, and `rest`, a named type, or an alphabet in the same position.
-The discard name `_` and contextual keyword names follow the same spacing.
-
-Before:
-
-```iris
-line :int a [2] [3] :float b:num c:word d:rest _:int
-```
-
-After:
-
-```iris
-line: int
-a[2][3]: float
-b: num
-c: word
-d: rest
-_: int
-```
+[Scalar readers](../spec/1.0/reading.md#scalar-readers) and
+[repetition](../spec/1.0/reading.md#repetition) define readers. Write
+`name: reader`, with no space before the colon and one after it (R6).
+Write `name = expression`, `let name = expression` and
+`type Name = reader` with one space on each side of `=` (R4). Put one
+space between a reader prefix, such as `[n]` or `line`, and the reader
+on its right. Keep the discard name `_` and contextual keyword names in
+the same spacing.
 
 Attach `..` and `..<` to their present bounds (R7). Keep omitted bounds
 omitted. Spaces inside bound expressions follow the expression rules.
-For a named type, put spaces around `=`. Leave options in source order,
-including repeated alphabet options; put one space between an option
-keyword and its value (R8).
+Put one space between an option keyword and its value, and keep options
+in source order (R8).
 
 Before:
 
 ```iris
-type item=0 ..< 10 a :item low:.. 3 high:0 .. negative:..< 0
-m [2] [2]:0 .. 9 layout "FULL_MATRIX" offset -1
-g [1] [3]:alphabet "ab" base 0 blank "." strip "|" base -2
+type Item=0 ..< 10
+a :Item
+low:.. 3
+high:0 ..
+cost:1 .. 9 subtract 1
+price:decimal places 2 >= 0
+share:decimal places 3 in 0 .. 1
+n:int
+rows:[n]    line    [ ]   word
+total=n*2
+_:float
 ```
 
 After:
 
 ```iris
-type item = 0..<10
-a: item
+type Item = 0..<10
+a: Item
 low: ..3
 high: 0..
-negative: ..<0
-m[2][2]: 0..9 layout "FULL_MATRIX" offset -1
-g[1][3]: alphabet "ab" base 0 blank "." strip "|" base -2
-```
-
-The [list statement](../spec/0.1/06-types-and-values.md#69-sentinel-and-end-of-line-lists)
-uses the same colon and type spacing. Keep `until` and its sentinel or
-`eol`, followed by any `offset`, on the line when they fit (R8).
-
-Before:
-
-```iris
-list values : 1 .. 9 until 0 offset -1 list words:word until "END" list row:int until eol
-```
-
-After:
-
-```iris
-list values: 1..9 until 0 offset -1
-list words: word until "END"
-list row: int until eol
-```
-
-## Settings and format metadata
-
-[§5.8](../spec/0.1/05-reader-specs.md#58-settings) defines settings.
-Use one space between a keyword and its argument, and between consecutive
-strings (R8). Keep every setting at its original position; moving it to a
-header can change how input is read.
-
-Before:
-
-```iris
-comment "#"   "//" stop "END" tokens ":" separators "," ignore   trailing
-n:int comment "NOTE"
-```
-
-After:
-
-```iris
-comment "#" "//"
-stop "END"
-tokens ":"
-separators ","
-ignore trailing
+cost: 1..9 subtract 1
+price: decimal places 2 >= 0
+share: decimal places 3 in 0..1
 n: int
-comment "NOTE"
+rows: [n] line [] word
+total = n * 2
+_: float
 ```
 
-[§5.9](../spec/0.1/05-reader-specs.md#59-format-metadata) defines format
-metadata. Put one space after `format` (R8). Preserve a quoted name or a
-glued name such as `dimacs-cnf.v2` exactly. Inserting spaces into the latter
-changes its tokens' role. Keep metadata after `instances` there.
+## Settings, format metadata and input statements
+
+[Source](../spec/1.0/reading.md#source),
+[cursor](../spec/1.0/reading.md#cursor) and
+[patterns](../spec/1.0/reading.md#patterns) define settings, format
+metadata, `expect`, `line` and `skip`. Use one space between a keyword
+and its argument, and between consecutive strings (R8). Keep every
+setting at its original position. A
+[line pattern](../spec/1.0/reading.md#patterns) is one string token: even
+reader syntax inside its captures keeps its exact source spelling.
 
 Before:
 
 ```iris
-format   dimacs-cnf.v2 instances {x:int} format   "last name"
+format   "dimacs-cnf"
+comment "c"   "%"
+separators   ","
+ignore   blank   lines
+expect   "BEGIN"
+line   "p cnf {vars:0..} {clauses:0..}"
+skip   blank lines
+line   of   "-"
 ```
 
 After:
 
 ```iris
-format dimacs-cnf.v2
-instances {
-  x: int
-}
-format "last name"
+format "dimacs-cnf"
+comment "c" "%"
+separators ","
+ignore blank lines
+expect "BEGIN"
+line "p cnf {vars:0..} {clauses:0..}"
+skip blank lines
+line of "-"
 ```
 
-## Input statements and line patterns
+## Blocks and repetitions
 
-[§7.3](../spec/0.1/07-structure.md#73-line-find-skip-and-expect)
-defines `expect`, `line`, `find`, and `skip`. Put one space between their
-tokens (R8). A
-[line pattern](../spec/0.1/07-structure.md#72-line-patterns-and-captures)
-is one string token: even type syntax inside captures retains its exact
-source spelling.
+Put the opening brace after the header with one space before it. Expand
+every nonempty body, including a single-statement body; put its closing
+brace on a line at the header's indentation (R9). Write an empty body
+as `{}`. A body containing a comment is expanded. Keep a repetition's
+`as` and its index name inside the brackets.
 
 Before:
 
 ```iris
-expect   "BEGIN" "DATA" line   "v={x:int} {w} {:int} {_} {r:rest}"
-find   "{$x} {next:0..9} ..." skip   line skip  2  lines
+n:int
+pairs : [n as i] {x:int,y:int}
+cells:[n] line {value:0..9}
+empty:[0] { }
+clause:[until 0] -9..9
 ```
 
 After:
 
 ```iris
-expect "BEGIN" "DATA"
-line "v={x:int} {w} {:int} {_} {r:rest}"
-find "{$x} {next:0..9} ..."
-skip line
-skip 2 lines
+n: int
+pairs: [n as i] {
+  x: int,
+  y: int
+}
+cells: [n] line {
+  value: 0..9
+}
+empty: [0] {}
+clause: [until 0] -9..9
 ```
 
-## Blocks, repeats, record names, and index statements
+## Alternatives
 
-[§5.6](../spec/0.1/05-reader-specs.md#56-statements-declarations-and-blocks)
-defines blocks; [§7.4](../spec/0.1/07-structure.md#74-repeat-forms-and-termination)
-defines repeats. Put the opening brace after the header with one space
-before it. Expand every nonempty body, including a single-statement body;
-put its closing brace on a line at the header's indentation (R9).
-Write an empty body as `{}`. A body containing a comment is expanded.
-
-Keep `as` and its record name together in the header. Put
-[`each`](../spec/0.1/07-structure.md#76-logical-records-and-names) first in
-the body, on its own line. An
-[`index`](../spec/0.1/07-structure.md#77-index-statements) statement has
-one space before its expression (R8).
+[Alternatives](../spec/1.0/reading.md#alternatives) define conditional
+readers, vocabularies and layouts tables. Keep `then` and `else` on the
+line of the reader before them when it fits. Join `} else {` as for
+blocks (R9). After `} else`, an `else if` condition, its `then` and
+`else` groups and a scalar `else` reader break as a header of their own
+(see [Line breaking](#line-breaking)). Put one space on each side of `|` between labels, and of
+`=>` in a layouts table, whose entries each take a line, like the
+statements of a body (R16).
 
 Before:
 
 ```iris
-param n=2 repeat n as rows {each row index 1 x:int}
-repeat until "END" "STOP" store ending {value:word}
-repeat until eof {tail:int} repeat 0 { }
+flag:0..1
+point:if flag==1 then {x:int,y:int} else {x=0,y=0}
+size:if flag==1 then 0..9 else 10..99
+order:one of "low"|"high"
+type Packing=layouts {"FULL"=>full,"LOWER"=>lower diagonal by rows}
 ```
 
 After:
 
 ```iris
-param n = 2
-repeat n as rows {
-  each row
-  index 1
-  x: int
+flag: 0..1
+point: if flag == 1 then {
+  x: int,
+  y: int
+} else {
+  x = 0,
+  y = 0
 }
-repeat until "END" "STOP" store ending {
-  value: word
+size: if flag == 1 then 0..9 else 10..99
+order: one of "low" | "high"
+type Packing = layouts {
+  "FULL" => full,
+  "LOWER" => lower diagonal by rows
 }
-repeat until eof {
-  tail: int
-}
-repeat 0 {}
 ```
 
 ## Sections and arms
 
-[§5.7](../spec/0.1/05-reader-specs.md#57-types-ranges-and-options) and
-[§7.8](../spec/0.1/07-structure.md#78-sections) define sections options,
-arms, and their bodies. Put each arm on its own line, indented two spaces
-inside `sections`. Keep `optional` and `last` after its pattern, in their
-original order. An arm without a body stays without one; do not add `{}`.
-An arm with a body follows the block rules, with its statements another
-two spaces inside (R10).
+[Sections](../spec/1.0/reading.md#sections) define arms. Put each arm on
+its own line, indented two spaces inside `sections`. Keep an arm's
+modifier, name, labels and reader on one line; a reader's block follows
+the block rules. Only an `after` arm may break, before its reader (R10).
 
 Before:
 
 ```iris
-sections until "END" store old skip other until "STOP" store ending {
-"A {a:int}" optional "B {b:int}" {x:int}
-# the final arm
-"DONE" optional last {}
+sections until   "EOF"   skip   other {
+optional name:"NAME :"   rest
+many comments:"COMMENT :"|"NOTE :" rest
+n:"DIMENSION :" 1..
+kind:"KIND :" one of "a"|"b" default "a"
+required when kind=="b" extra:"EXTRA :" int
+# sparse weights
+weights:"WEIGHT" keyed 1 .. n of 0.. default 0
+points:after "POINTS"   [n] line {x:int,y:int}
 }
 ```
 
 After:
 
 ```iris
-sections until "END" store old skip other until "STOP" store ending {
-  "A {a:int}" optional
-  "B {b:int}" {
-    x: int
+sections until "EOF" skip other {
+  optional name: "NAME :" rest
+  many comments: "COMMENT :" | "NOTE :" rest
+  n: "DIMENSION :" 1..
+  kind: "KIND :" one of "a" | "b" default "a"
+  required when kind == "b" extra: "EXTRA :" int
+  # sparse weights
+  weights: "WEIGHT" keyed 1..n of 0.. default 0
+  points: after "POINTS" [n] line {
+    x: int,
+    y: int
   }
-  # the final arm
-  "DONE" optional last {}
 }
 ```
 
-The comment stays between the same arms. Repeated or interleaved options
-stay in source order. The formatter does not collect terminators or remove
-repeated `skip other` options.
+A sparse arm's key range attaches `..` to its bounds, like any range.
 
-## Conditional execution and definitions
+## Keyed rows and matrices
 
-[§7.9](../spec/0.1/07-structure.md#79-conditional-execution-and-let)
-defines `if` and `let`. Keep `} else {` and `} else if` together unless a
-comment or preserved blank line separates them (R9). Expand their bodies.
-Use one space around `=` in `let`,
-[`param`](../spec/0.1/09-params-and-instances.md#91-caller-parameters),
-and `type` statements (R4).
+[Keyed rows and matrices](../spec/1.0/reading.md#keyed-rows-and-matrices)
+define `keyed` readers and matrices. Attach a matrix's dimensions to
+`matrix`, with one space after their comma and none inside the brackets
+(R5). Put one space before `strict`, `wrapped` and `layout` (R8).
 
 Before:
 
 ```iris
-param n=1 param required let x=2
-if n {let x=3} else if x>0 {let x=4} else {let x=5}
+n:1..
+nodes:keyed n by id from 1 line {id:int,x:float}
+grid:matrix [n , n] int   strict
+type Packing=layouts {"FULL_MATRIX"=>full}
+packing:Packing
+cost:matrix[n,n] 0..   layout packing
 ```
 
 After:
 
 ```iris
-param n = 1
-param required
-let x = 2
-if n {
-  let x = 3
-} else if x > 0 {
-  let x = 4
-} else {
-  let x = 5
+n: 1..
+nodes: keyed n by id from 1 line {
+  id: int,
+  x: float
 }
-```
-
-Declaration-first dispatch also applies after `else`. Format a declaration
-named `if` as a declaration and keep it after `else` (R9); introducing a
-block would change the syntax tree.
-
-Before:
-
-```iris
-if 0 { } else if [1] : int
-```
-
-After:
-
-```iris
-if 0 {} else if[1]: int
+grid: matrix[n, n] int strict
+type Packing = layouts {
+  "FULL_MATRIX" => full
+}
+packing: Packing
+cost: matrix[n, n] 0.. layout packing
 ```
 
 ## Expressions and checks
 
-[§5.10](../spec/0.1/05-reader-specs.md#510-expression-syntax-and-precedence)
-defines expression syntax and precedence. Apply R4 to every binary
-operator: `+`, `-`, `*`, `/`, `%`, `^`, comparisons, `&&`, and `||`.
+[Expressions and checks](../spec/1.0/values.md#expressions-and-checks)
+define expression syntax, precedence and checks. Apply R4 to every
+binary operator: `+`, `-`, `*`, `/`, `%`, comparisons, `&&`, and `||`.
 Do not add spaces inside parentheses or between a function name and `(`.
 Put one space after a comma and none before it (R5). Comprehensions use
 `binding in domain: expression`, with the same colon spacing as a
-declaration (R6). These rules apply recursively to nested calls,
-comprehensions, indexing, and field selections.
+declaration (R6), and one space on each side of `where`. These rules
+apply recursively to nested calls, comprehensions, indexing, and field
+selections.
 
 Before:
 
 ```iris
-let a=2*3^2 let b=2^3^2 let c=-2^2 let d=8/2/2 let e=7%3
-let f=1<2<3 let g=1||0&&0 let h=!(1!=2)
-values [2]:int let first=values [ 0 ] let total=sum (values,1)
+values:[3] int
+let first=values [ 0 ]
+let a=2*3+first%2
+let b=(first-1)/2
 check all(v in values:v>=0)&&any(v in values:v==first) "nonnegative values include the first"
-let selected=count(v in values:v>0) let subtotal=sum(v in values:v)
+let positive=any(v in values where v>0:v>first)
+let n=size (values)
 ```
 
 After:
 
 ```iris
-let a = 2 * 3 ^ 2
-let b = 2 ^ 3 ^ 2
-let c = -2 ^ 2
-let d = 8 / 2 / 2
-let e = 7 % 3
-let f = 1 < 2 < 3
-let g = 1 || 0 && 0
-let h = !(1 != 2)
-values[2]: int
+values: [3] int
 let first = values[0]
-let total = sum(values, 1)
+let a = 2 * 3 + first % 2
+let b = (first - 1) / 2
 check all(v in values: v >= 0) && any(v in values: v == first)
   "nonnegative values include the first"
-let selected = count(v in values: v > 0)
-let subtotal = sum(v in values: v)
+let positive = any(v in values where v > 0: v > first)
+let n = size(values)
 ```
 
-A [check](../spec/0.1/08-expressions-and-checks.md#813-checks-and-failure-witnesses)
-keeps its optional message after its expression, separated by one space
-when it fits (R8). A check without a message stays without one.
+A check keeps its `at` path and message after its expression, separated
+by one space when they fit (R8).
 
 Before:
 
 ```iris
-x:int check x>0 "positive" check x<=gecode.int_max
+x:int
+y:int
+check x>0   "positive"
+check x<=y   at   y   "ordered"
 ```
 
 After:
 
 ```iris
 x: int
+y: int
 check x > 0 "positive"
-check x <= gecode.int_max
+check x <= y at y "ordered"
 ```
 
 ## Instances and placement
 
-An [instances statement](../spec/0.1/09-params-and-instances.md#93-instance-blocks-and-frames)
-follows the block rules. Keep it at the top level. Formatting preserves all
-[§5.11 placement restrictions](../spec/0.1/05-reader-specs.md#511-placement-restrictions):
-it never moves settings into blocks, moves `each` past another statement,
-or moves executable statements past `instances`.
-
-Before:
-
-```iris
-comment "#" instances {name:word n:int repeat n {value:int}}
-```
-
-After:
-
-```iris
-comment "#"
-instances {
-  name: word
-  n: int
-  repeat n {
-    value: int
-  }
-}
-```
+An instances statement follows the block rules. Formatting preserves all
+placement restrictions of [source](../spec/1.0/reading.md#source): it
+never moves settings or parameters past an executable statement, or
+moves anything past `instances`.
 
 ## Line breaking
 
 The width includes indentation. Count Unicode scalar values, each as one
 column, rather than UTF-8 bytes or terminal display cells (R11). The width
 is a target: an indivisible token or a comment can exceed it. Preserve
-strings, comments, glued format names, and host-constant tokens even when
-they are wider than the limit.
+strings, comments and glued format names even when they are wider than
+the limit.
 
 First apply the mandatory statement, block, arm, comment, and blank-line
 breaks above. Keep each remaining construct flat when it fits. Otherwise
@@ -514,61 +480,83 @@ Existing comments and blank lines are hard breaks and take priority.
 1. If a check has a message, move the message to a continuation line before
    breaking its expression. Keep an attached trailing comment after the
    message.
-2. For a declaration, type, list, repeat, or sections header, move its
-   option groups onto continuation lines before breaking expressions in
-   its head. Break every group onto its own line: `layout expression`,
-   `offset expression`, `blank string`, `strip string`, `base integer`,
-   `until terminators`, `store name`, `skip other`, and `as name`.
-   A list's required `until` follows this rule too. Keep keyword pairs
-   such as `until eof`, `skip other`, and `ignore trailing` together.
+2. For a declaration, type, check or sections header, move its option
+   groups onto continuation lines before breaking expressions in its
+   head. Break every group onto its own line: `layout path`, a
+   conditional reader's `then reader` and `else reader` (R16), a check's
+   `at path`, and a sections header's `until` terminator and `skip other`.
+   Keep keyword pairs such as `until eof`, `skip other`, and
+   `ignore blank lines` together. The header ends at its first `{`. When
+   a conditional's `then` reader has a block, the text after its `} else`
+   is a header of its own, up to its next `{` or the conditional's end:
+   it breaks by these rules at the indentation of the closing brace, and
+   `else` stays on the brace's line.
 3. If a string list still needs wrapping, break before its first string
    and put every string on a separate continuation line. This applies to
-   `comment`, `stop`, `expect`, and repeat or sections terminators. For a
-   single string argument to another keyword, break before that argument
-   if doing so makes the line fit. Keep format-name components glued.
+   `comment` and to labels, whose `|` ends the line before each label
+   (R17). For a single string argument to another keyword, break before
+   that argument if doing so makes the line fit. Keep format-name
+   components glued.
 4. Within an expression, break at its loosest binary precedence level
    that has an operator outside parentheses. Break after every operator
    at that level, keeping the operator on the preceding line. Recursively
-   break operands that still exceed the width. For a range with both
-   bounds, break after `..` or `..<` before breaking within either bound.
+   break operands that still exceed the width. Never break after `..` or
+   `..<`: a newline there would end an open range. Break inside the
+   bounds instead.
 5. If a call still needs wrapping, break after `(`, put every argument
    on its own continuation line, and put `)` on a separate line at the
    call's starting indentation. For a comprehension, first break after
-   its colon; if its binding and domain still do not fit, also break
-   after `(`. Put its closing `)` on a separate line. Apply the expression
-   rules to the domain and body.
-6. Parenthesized expressions and expressions inside brackets may break
-   after their opener and before their closer in the same way. Keep
-   unary operators with their operands and keep postfix names, dots,
-   and simple bracket suffixes together. If an expression has no internal
-   break, break before it, after its introducing keyword, `=`, or declaration
-   `:`, when this makes the line fit. If none of these breaks helps, allow
-   the remaining indivisible group to exceed the width.
+   its colon; if its binding, domain and filter still do not fit, also
+   break after `(`; if they still do not fit, break before `where` and
+   indent the filter two more spaces (R18). Put its closing `)` on a
+   separate line. Apply the expression rules to the domain, filter and
+   body.
+6. Parenthesized expressions, complex indices and a repetition's count
+   may break after their opener and before their closer in the same way
+   (R19). A matrix's dimensions break only when one is not a plain name
+   or literal. Keep unary operators with their operands and keep postfix
+   names, dots, and simple bracket suffixes together. If an expression
+   has no internal break, break before it, after its introducing keyword,
+   `=`, or declaration `:`, when this makes the line fit. An expression
+   inside a nested reader, such as a matrix's element range or a
+   conditional's condition, does not move. If none of these breaks
+   helps, allow the remaining indivisible group to exceed the width.
 
-Put an opening brace after the last header token, even in a wrapped
-header. Indent its body relative to the start of the header. Trailing
-comments stay on their attached line even if this exceeds the width;
-when a statement wraps, the comment follows the token it originally
-followed. Do not break inside a token or add a token to meet the width.
+A sections arm never breaks, except that an `after` arm may break before
+its reader when the arm's first line does not fit (R10). Put an opening
+brace after the last header token, even in a wrapped header. Indent its
+body relative to the start of the header. Trailing comments stay on
+their attached line even if this exceeds the width; when a statement
+wraps, the comment follows the token it originally followed. Do not
+break inside a token or add a token to meet the width.
 
-### Ranges and options at width 40
+### Options and conditional readers at width 40
 
 Before:
 
 ```iris
-param minimum_allowed_value=0 param maximum_allowed_value=100
-samples[2][2]: minimum_allowed_value..maximum_allowed_value layout "FULL_MATRIX" offset -1
+type Packing=layouts {"FULL_MATRIX"=>full}
+packing:Packing
+dimension:1..
+weights:matrix[dimension, dimension] 0.. layout packing
+use_coordinates:0..1
+node:if use_coordinates==1 then 0..100 else 0..1000000
 ```
 
 After:
 
 ```iris
-param minimum_allowed_value = 0
-param maximum_allowed_value = 100
-samples[2][2]: minimum_allowed_value..
-  maximum_allowed_value
-  layout "FULL_MATRIX"
-  offset -1
+type Packing = layouts {
+  "FULL_MATRIX" => full
+}
+packing: Packing
+dimension: 1..
+weights: matrix[dimension, dimension] 0..
+  layout packing
+use_coordinates: 0..1
+node: if use_coordinates == 1
+  then 0..100
+  else 0..1000000
 ```
 
 ### An expression and message at width 40
@@ -576,29 +564,36 @@ samples[2][2]: minimum_allowed_value..
 Before:
 
 ```iris
-param first_value=1 param second_value=2 param third_value=3
+first_value:int
+second_value:int
+third_value:int
 check first_value > 0 && second_value > 0 && third_value > 0 "all values must be positive"
+check first_value <= second_value at second_value "values must not decrease"
 ```
 
 After:
 
 ```iris
-param first_value = 1
-param second_value = 2
-param third_value = 3
+first_value: int
+second_value: int
+third_value: int
 check first_value > 0 &&
   second_value > 0 &&
   third_value > 0
   "all values must be positive"
+check first_value <= second_value
+  at second_value
+  "values must not decrease"
 ```
 
-### String lists at width 40
+### String lists and labels at width 40
 
 Before:
 
 ```iris
 comment "LONG_COMMENT_PREFIX" "ANOTHER_COMMENT_PREFIX" "THIRD_COMMENT_PREFIX"
-repeat until "END_OF_RECORDS" "END_OF_FILE" store ending {value:int}
+type Metric=one of "EXPLICIT"|"EUC_2D"|"CEIL_2D"|"GEO"
+metric:Metric
 ```
 
 After:
@@ -608,143 +603,77 @@ comment
   "LONG_COMMENT_PREFIX"
   "ANOTHER_COMMENT_PREFIX"
   "THIRD_COMMENT_PREFIX"
-repeat
-  until "END_OF_RECORDS" "END_OF_FILE"
-  store ending {
-  value: int
-}
+type Metric = one of
+  "EXPLICIT" |
+  "EUC_2D" |
+  "CEIL_2D" |
+  "GEO"
+metric: Metric
 ```
 
-Once `store ending` moves to its own line, the `until` group fits, so its
-strings stay on one line.
-
-### Calls and comprehensions at width 40
+### Comprehensions and counts at width 40
 
 Before:
 
 ```iris
-param first_value=1 param second_value=2 param third_value=3
-let total=sum(first_value,second_value,third_value)
-values[2]:int check all(value in values:value >= first_value)
+first_count:1..
+second_count:1..
+values:[first_count * second_count + first_count] int
+check all(value in values where value > first_count:value >= second_count) "too small"
 ```
 
 After:
 
 ```iris
-param first_value = 1
-param second_value = 2
-param third_value = 3
-let total = sum(
-  first_value,
-  second_value,
-  third_value
+first_count: 1..
+second_count: 1..
+values: [
+  first_count * second_count +
+    first_count
+] int
+check all(
+  value in values
+    where value > first_count:
+  value >= second_count
 )
-values[2]: int
-check all(value in values:
-  value >= first_value
-)
+  "too small"
 ```
 
-Line breaks do not end expressions
-([§5.6](../spec/0.1/05-reader-specs.md#56-statements-declarations-and-blocks)).
-The formatter uses the parsed structure to distinguish a continuation from
-the next statement. Whitespace changes must preserve both tokenization and
-the syntax tree. They do not affect the
-[§5.12 parser limits](../spec/0.1/05-reader-specs.md#512-parser-limits).
+### Sections at width 40
 
-## Two Gecode reader specs, formatted by hand
-
-These are the complete string contents from Gecode commit
-`599f977b7855dba2a1a5f67db1892722372067d3`, with the C++ delimiters
-removed. The after versions use width 100. The embedded spec formatter is
-outside Iris 0.1's tooling scope; these examples show the style itself.
-
-### SAT
-
-Before, from `examples/sat.cpp`:
+Before:
 
 ```iris
-format dimacs-cnf
-
-comment "c"
-stop "%"                    # SATLIB files end with "%" and "0"
-line "p cnf {vars:0..gecode.int_max} {clauses:0..}"
-repeat clauses {
-  list clause: -vars..vars until 0   # the terminating 0 is not stored
+n:1..
+sections until "EOF" skip other {
+  points:after "NODE_COORD_SECTION" [n] line {x:int,y:int}
 }
 ```
 
 After:
 
 ```iris
-format dimacs-cnf
-
-comment "c"
-stop "%" # SATLIB files end with "%" and "0"
-line "p cnf {vars:0..gecode.int_max} {clauses:0..}"
-repeat clauses {
-  list clause: -vars..vars until 0 # the terminating 0 is not stored
-}
-```
-
-### Nonogram
-
-Before, from `examples/nonogram.cpp`:
-
-```iris
-format nonogram
-
-separators ","
-sections skip other {
-  "width {width:1..}"
-  "height {height:1..}"
-  "rows" { repeat height { list row: 0.. until eol } }
-  "columns" { repeat width { list col: 0.. until eol } }
-}
-
-check height <= 1000000 / width "the board must have at most a million fields"
-check size(row) == height && size(col) == width "the numbers of rows and columns differ from the board size"
-check count(row) <= 1 || min(row) > 0 "a 0 must be the only clue of its row"
-check count(col) <= 1 || min(col) > 0 "a 0 must be the only clue of its column"
-check sum(row) + count(row) - 1 <= width "the clues of a row do not fit into the width of the board"
-check sum(col) + count(col) - 1 <= height "the clues of a column do not fit into the height of the board"
-```
-
-After:
-
-```iris
-format nonogram
-
-separators ","
-sections skip other {
-  "width {width:1..}"
-  "height {height:1..}"
-  "rows" {
-    repeat height {
-      list row: 0.. until eol
+n: 1..
+sections until "EOF" skip other {
+  points: after "NODE_COORD_SECTION"
+    [n] line {
+      x: int,
+      y: int
     }
-  }
-  "columns" {
-    repeat width {
-      list col: 0.. until eol
-    }
-  }
 }
-
-check height <= 1000000 / width "the board must have at most a million fields"
-check size(row) == height && size(col) == width
-  "the numbers of rows and columns differ from the board size"
-check count(row) <= 1 || min(row) > 0 "a 0 must be the only clue of its row"
-check count(col) <= 1 || min(col) > 0 "a 0 must be the only clue of its column"
-check sum(row) + count(row) - 1 <= width "the clues of a row do not fit into the width of the board"
-check sum(col) + count(col) - 1 <= height
-  "the clues of a column do not fit into the height of the board"
 ```
 
-## Survey of existing examples
+Apart from an open range, line breaks do not end expressions. The
+formatter uses the parsed
+structure to distinguish a continuation from the next statement.
+Whitespace changes must preserve both tokenization and the syntax tree.
 
-The primary sample is Gecode's six embedded reader specs at the commit
-above: `examples/{sat,tsp,tsptw,job-shop,nonogram}.cpp` and
+## Survey of Iris 0.1 examples
+
+Rules R1–R14 rest on this survey of Iris 0.1 reader specs, made before
+the formatter existed. The primary sample is Gecode's six embedded reader
+specs at Gecode commit `599f977b7855dba2a1a5f67db1892722372067d3`:
+`examples/{sat,tsp,tsptw,job-shop,nonogram}.cpp` and
 `examples/sudoku-instances.hh`. The secondary sample is the `--- spec`
 text in all 417 `iris example` blocks across
 [`spec/0.1/`](../spec/0.1/README.md). Three use byte encoding; of the
@@ -803,10 +732,14 @@ corpus supplies no example of a whitespace change that must keep `gecode`
 separate from a field dot.
 
 ## Decisions
+## Decisions
 
 Beyond the fixed points above, every layout rule in this guide belongs to
-one of these decisions, made on 2026-11-01. “No example” means the survey
-supplies no preference, rather than evidence of agreement.
+one of these decisions. R1–R14 were made on 2026-11-01 for Iris 0.1, and
+their evidence names 0.1 forms. “No example” means the survey supplies no
+preference, rather than evidence of agreement. R15–R19 were made on
+2026-12-18, when the formatter moved to Iris 1.0. No corpus written by
+hand predates them, so their reasons rest on consistency with R1–R14.
 
 | Rule | Decision | Rejected alternative | Reason and evidence |
 |---|---|---|---|
@@ -819,53 +752,26 @@ supplies no preference, rather than evidence of agreement.
 | R7: ranges | Attach `..` and `..<` to present bounds; when wrapping, break after the range operator. | Spaces around the range operator, or a break before it. | All 9 Gecode and 26 Specification source range operators attach to their bounds. Neither sample has a wrapped range; breaking after the operator follows Gecode's one binary-expression continuation. |
 | R8: keyword arguments and options | One separating space; keep arguments and options flat when they fit and in source order. | Put every option or message on its own line even when short. | All 6 Gecode input settings, 6 format declarations, and its 2 declaration options use one separating space. The Specification has 26 settings with string arguments, 3 format declarations, and 47 declaration or alphabet options with the same spacing. No option or message is wrapped separately. Preserving order is required for meaning. |
 | R9: braces and conditional joins | Opening brace after the header; expand nonempty blocks; compact empty `{}`; join `} else` and `} else if` unless comments or blank lines intervene. Keep an else-declaration on that line. | Keep short bodies inline, expand empty bodies, or put braces and `else` on separate lines. | Gecode has 15 multiline and 8 inline bodies. Expanding the latter makes the settled one-statement-per-line rule uniform. All 15 multiline openings follow the header; its sole `else` and all 10 in the Specification share a closing-brace line. The Specification has 24 compact empty bodies; Gecode has none. |
-| R10: sections arms | One arm per line, modifiers on its pattern line, expanded body indented another two spaces. Preserve bodyless arms. | Inline short arms or put modifiers on separate lines. | All 9 Gecode bodyless arms occupy their own line; both multiline and inline arm bodies occur. The two inline nonogram arm bodies expand under R9. There are no comments between arms in the sample. |
+| R10: sections arms | One arm per line, modifiers on its pattern line, expanded body indented another two spaces. Preserve bodyless arms. In 1.0, an arm keeps its modifier, name, labels and reader on one line; only an `after` arm, which the Specification lets break before its reader, breaks there. | Inline short arms or put modifiers on separate lines. | All 9 Gecode bodyless arms occupy their own line; both multiline and inline arm bodies occur. The two inline nonogram arm bodies expand under R9. There are no comments between arms in the sample. |
 | R11: width measurement and overflow | Count Unicode scalar values; permit overflow for protected tokens, comments, and groups with no useful permitted break. | Count UTF-8 bytes or terminal display cells; treat the width as a hard limit. | Gecode already has 3 lines over 100; the Specification has 10. Neither has a Unicode-width layout example. Scalar counting is predictable without a terminal or font; a hard limit would require rewriting some string or comment contents. |
 | R12: continuation indentation and expressions | Two additional spaces per continuation level; break after every operator at the loosest available precedence before recursing. Keep fitting constructs flat. | Align continuations under an operand, use four extra spaces, or put operators at line starts. | Gecode's only wrapped expression uses a trailing `||` and six additional spaces. Two additional spaces follows the settled brace indentation without column alignment. There is only one wrapped expression in the Specification too. The exact recursive policy has no existing example. |
 | R13: messages, options, and string lists | Move a check message first, then option groups, then string items, before breaking expressions; vertical lists when broken, brace after last header token. | Break expressions first, greedily pack continued list items, or move the opening brace to its own line. | Neither corpus supplies a wrapped message, option list, or string list. This keeps checks and declarations readable while retaining Gecode's compact common case. The priority and vertical layout are design choices rather than surveyed conventions. |
 | R14: calls, comprehensions, and delimiters | Broken calls have one argument per line and a separate closer. Break comprehensions after `:` first. Break inside parentheses and brackets only as needed, retaining unary and simple postfix groups. Move an expression with no internal break after its introducer if that makes it fit. | Pack arguments on continuation lines or align them under the opener. | All 20 Gecode calls and 102 Specification calls attach the opener; neither corpus supplies a wrapped argument list or an expression moved after its introducer. This supplies a consistent fallback at narrow widths without introducing alignment or changing tokens. |
+| R15: statement commas | Keep each comma after the statement, field or arm it ends, with no space before it, and start the next on its own line. | Remove commas, or keep comma-separated statements on one line. | The formatter changes only whitespace, so a comma stays. One statement per line is a fixed point, and R9 already expands the short records that the draft Specification writes on one line. |
+| R16: conditional readers and layouts tables | Treat `then reader` and `else reader` as option groups: flat when they fit, otherwise each on its own continuation line. Join `} else {` as in R9. Put each layouts entry on its own line, like a body. | Break inside the condition first, or keep a layouts table inline. | Breaking option groups first follows R13. Joining `} else` follows the 0.1 `if` statement. A layouts table maps words to orders like a small body, and the TSPLIB tables have up to nine entries. |
+| R17: labels | One space around `\|`. When labels overflow, put each on its own continuation line, ending the line before it with `\|`. | Put `\|` at the start of a line, or pack several labels per line. | Labels are a string list (R13), and R12 keeps operators at line ends. TSPLIB's metric vocabulary has five labels. |
+| R18: comprehension filters | One space around `where`. When the head still overflows after breaking after `(`, break before `where` and indent the filter two more spaces. | Break inside the filter's condition first. | The filter belongs to the binding's line, so it continues that line rather than starting a new item; R14 breaks a comprehension's head before its parts. |
+| R19: repetition counts | Keep `[count]` attached and tight. When it overflows, break after `[` and before `]`, like parenthesized expressions, then break the count inside. A nested reader's expressions do not move after their keyword. | Break the count's operators first, leaving `]` on the last operand's line, or move a matrix's element range to its own line. | A repetition count is the only bracketed expression a 1.0 reader prefix has; R14 already breaks delimiters this way. Moving a nested range would separate it from the reader it bounds. |
 
 ## Checking the examples
 
-All before and after reader specs above were checked with the pinned
-reference:
-
-```sh
-eval "$(scripts/gecode-reference.sh --print-env)"
-"$GECODE_REFERENCE_INSTANCE_TOOL" -check spec.iris
-```
-
-For each complete Gecode pair, the before and after versions were also
-run on the same small input and their dzn output compared byte for byte:
-
-```sh
-"$GECODE_REFERENCE_INSTANCE_TOOL" -spec before.iris -dzn input.txt > before.dzn
-"$GECODE_REFERENCE_INSTANCE_TOOL" -spec after.iris -dzn input.txt > after.dzn
-cmp before.dzn after.dzn
-```
-
-The SAT input was:
-
-```text
-p cnf 2 2
-1 -2 0
-2 0
-```
-
-The nonogram input was:
-
-```text
-width 2
-height 2
-rows
-1
-1
-columns
-1
-1
-```
-
-Both pairs parsed and produced identical dzn bytes. These checks support
-the examples. The formatter itself is checked by the `repository_formatting`
-test, which reports same-tree and idempotence counts at several widths, and
-by the `guide_examples` test, which checks the pairs in this guide.
+Every before and after reader spec above passes `iris check`. The
+`guide_examples` test in `gecode-iris-syntax` formats each before version
+at its stated width, 40 under a heading that says so and 100 otherwise,
+compares the result with the after version, and checks that the after
+version is already formatted. The formatter itself is checked by the
+`repository_formatting` test, which reports same-tree and idempotence
+counts at several widths for every reader spec in the repository, and by
+the `format_conformance` test in `iris-driver`, which checks that every
+conformance case the Rust reader passes reads the same data, or fails
+with the same error, after its spec is formatted at each width.

@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use super::layout::Layout;
 use crate::{SyntaxKind as K, SyntaxNode};
 
@@ -141,10 +143,7 @@ impl Layout<'_> {
         let children: Vec<_> = node.children().collect();
         let domain = &children[0];
         let body = children.last().expect("clean comprehension has a body");
-        let filter = children
-            .iter()
-            .find(|child| child.kind() == K::Filter)
-            .and_then(SyntaxNode::first_child);
+        let filter = children.iter().find(|child| child.kind() == K::Filter);
         let body_span = self.atom_range(body);
         let sig = self.significant(span.clone());
         self.set_line(body_span.start, indent + 2);
@@ -152,12 +151,38 @@ impl Layout<'_> {
         let head_end = body_span.start;
         pending.push(Step::Format(body.clone(), indent + 2));
         if self.overflows(span.start..head_end) {
-            self.set_line(sig[2], indent + 2);
+            let binding = sig[2];
+            self.set_line(binding, indent + 2);
             if let Some(filter) = filter {
-                pending.push(Step::Format(filter, indent + 2));
+                // A filter that still does not fit continues the binding's line.
+                let mut filter_indent = indent + 2;
+                if self.overflows(binding..head_end) {
+                    filter_indent += 2;
+                    self.set_line(self.atom_range(filter).start, filter_indent);
+                }
+                let condition = filter.first_child().expect("clean filter has a condition");
+                pending.push(Step::Format(condition, filter_indent));
             }
             pending.push(Step::Format(domain.clone(), indent + 2));
         }
+    }
+
+    /// Lays out an expression that a reader encloses in `brackets`, such as
+    /// a repetition's count. Like a parenthesized expression, it breaks
+    /// after the opening and before the closing bracket when they overflow.
+    pub fn format_bracketed(
+        &mut self,
+        content: &SyntaxNode,
+        brackets: Range<usize>,
+        indent: usize,
+    ) {
+        if is_atomic(content) || !self.overflows(brackets.clone()) {
+            return;
+        }
+        let first = self.significant(self.atom_range(content))[0];
+        self.set_line(first, indent + 2);
+        self.set_line(brackets.end - 1, indent);
+        self.format_expression(content, indent + 2);
     }
 
     fn wrap_delimited(&mut self, node: &SyntaxNode, indent: usize, pending: &mut Vec<Step>) {
