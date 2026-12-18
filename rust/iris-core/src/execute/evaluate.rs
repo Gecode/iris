@@ -3,14 +3,14 @@
 //! Optional values resolve to their element or to [`Evaluated::Absent`] when
 //! they are selected. A use that needs a value demands it and fails at the
 //! demanding expression when it is absent.
-use super::{Evaluated, Execution, Origin, Selection, ValueLocation};
+use super::{Evaluated, Execution, Origin, Selection, ValueLocation, Witness, scalar::Scalar};
 use crate::{Failure, record::Column};
 use gecode_iris_sema::prepare::{
     ArithmeticOperator, BinaryOperator, ComparisonOperator, Expression, ExpressionKind as E,
-    Function, Layer, LogicalOperator, Quantifier, UnaryOperator,
+    Function, Layer, LogicalOperator, Quantifier, Rounding, Schema, UnaryOperator,
 };
 use gecode_iris_syntax::TextRange;
-use std::collections::HashSet;
+use std::{cmp::Ordering, collections::HashSet};
 
 impl Execution<'_> {
     /// The value at `selection`: an optional value resolved to its element
@@ -30,7 +30,8 @@ impl Execution<'_> {
             }
             Column::Bool(values) => Evaluated::Bool(
                 values[selection.row],
-                self.location_at(selection.column, selection.row),
+                self.location_at(selection.column, selection.row)
+                    .map(Witness::new),
             ),
             _ => Evaluated::Stored(selection),
         }
@@ -98,13 +99,32 @@ impl Execution<'_> {
         }
     }
     fn integer(&self, value: &Evaluated) -> i64 {
-        match value {
-            Evaluated::Int(value) => *value,
-            Evaluated::Stored(selected) => match &self.columns[selected.column] {
-                Column::Int(values) => values[selected.row],
-                _ => unreachable!("prepared integer column"),
-            },
+        match self.scalar_value(value) {
+            Scalar::Int(value) => value,
             _ => unreachable!("prepared integer expression"),
+        }
+    }
+    fn float(&self, value: &Evaluated) -> f64 {
+        match self.scalar_value(value) {
+            Scalar::Float(value) => value,
+            _ => unreachable!("prepared float expression"),
+        }
+    }
+    /// The scalar a present scalar `value` holds.
+    pub(super) fn scalar_value(&self, value: &Evaluated) -> Scalar {
+        match value {
+            Evaluated::Int(value) => Scalar::Int(*value),
+            Evaluated::Float(value) => Scalar::Float(*value),
+            Evaluated::Bool(value, _) => Scalar::Bool(*value),
+            Evaluated::String(text) => Scalar::String(text.clone()),
+            Evaluated::Stored(selected) => match &self.columns[selected.column] {
+                Column::Int(values) => Scalar::Int(values[selected.row]),
+                Column::Float(values) => Scalar::Float(values[selected.row]),
+                Column::String(values) => Scalar::String(values[selected.row].clone()),
+                Column::Bool(values) => Scalar::Bool(values[selected.row]),
+                _ => unreachable!("prepared scalar column"),
+            },
+            _ => unreachable!("prepared scalar value"),
         }
     }
     /// `value`, or a failure at `span` when it is absent.
@@ -129,11 +149,15 @@ impl Execution<'_> {
         let value = self.value(expression)?;
         Ok(self.integer(&value))
     }
+    pub(super) fn eval_scalar(&mut self, expression: &Expression) -> Result<Scalar, Failure> {
+        let value = self.value(expression)?;
+        Ok(self.scalar_value(&value))
+    }
     /// Evaluate a boolean and the witness that locates it.
     pub(super) fn condition(
         &mut self,
         expression: &Expression,
-    ) -> Result<(bool, Option<ValueLocation>), Failure> {
+    ) -> Result<(bool, Option<Witness>), Failure> {
         match self.value(expression)? {
             Evaluated::Bool(value, witness) => Ok((value, witness)),
             _ => unreachable!("prepared boolean"),
@@ -149,7 +173,7 @@ impl Execution<'_> {
     pub(super) fn location(&self, value: &Evaluated) -> Option<ValueLocation> {
         match value {
             Evaluated::Stored(selected) => self.location_at(selected.column, selected.row),
-            Evaluated::Bool(_, location) => *location,
+            Evaluated::Bool(_, witness) => witness.as_ref().map(|witness| witness.location),
             Evaluated::Absent(location) => Some(*location),
             _ => None,
         }
@@ -186,19 +210,28 @@ impl Execution<'_> {
         }
         Ok((true, None))
     }
-    /// The checked sum of the int elements of `array`.
-    fn sum(&mut self, array: &Evaluated, span: TextRange, name: TextRange) -> Result<i64, Failure> {
-        let mut total = 0i64;
+    /// The sum of the numeric elements of `array` in order from zero of
+    /// `schema`: checked on ints, rounded at each step and finite on floats.
+    fn sum(
+        &mut self,
+        array: &Evaluated,
+        schema: &Schema,
+        span: TextRange,
+        name: TextRange,
+    ) -> Result<Evaluated, Failure> {
+        let mut total = if *schema == Schema::Float {
+            Evaluated::Float(0.0)
+        } else {
+            Evaluated::Int(0)
+        };
         for index in 0..self.array_len(array) {
             self.charge()?;
             let value = self.demand(self.element_of(array, index), span)?;
-            total = total.checked_add(self.integer(&value)).ok_or_else(|| {
-                self.evaluation_error("E-EVAL-OVERFLOW", "integer overflow", name)
-            })?;
+            total = self.arithmetic(ArithmeticOperator::Add, &total, &value, name)?;
         }
         Ok(total)
     }
-    /// The first least or greatest int element of `array`.
+    /// The first least or greatest numeric element of `array`.
     fn extremum(
         &mut self,
         array: &Evaluated,
@@ -206,18 +239,19 @@ impl Execution<'_> {
         span: TextRange,
         name: TextRange,
     ) -> Result<Evaluated, Failure> {
-        let mut best: Option<(Evaluated, i64)> = None;
+        let mut best: Option<(Evaluated, Scalar)> = None;
+        let wanted = if greatest {
+            Ordering::Greater
+        } else {
+            Ordering::Less
+        };
         for index in 0..self.array_len(array) {
             self.charge()?;
             let element = self.demand(self.element_of(array, index), span)?;
-            let value = self.integer(&element);
-            let better = best.as_ref().is_none_or(|(_, best)| {
-                if greatest {
-                    value > *best
-                } else {
-                    value < *best
-                }
-            });
+            let value = self.scalar_value(&element);
+            let better = best
+                .as_ref()
+                .is_none_or(|(_, best)| value.order(best) == wanted);
             if better {
                 best = Some((element, value));
             }
@@ -260,7 +294,7 @@ impl Execution<'_> {
         source: &Expression,
         filter: Option<&Expression>,
         body: &Expression,
-    ) -> Result<(bool, Option<ValueLocation>), Failure> {
+    ) -> Result<(bool, Option<Witness>), Failure> {
         let array = self.value(source)?;
         let all = quantifier == Quantifier::All;
         for index in 0..self.array_len(&array) {
@@ -285,16 +319,43 @@ impl Execution<'_> {
             if let Some((holds, witness)) = outcome
                 && holds != all
             {
-                let witness = all.then(|| witness.or_else(|| self.location(&element)));
-                return Ok((holds, witness.flatten()));
+                if !all {
+                    return Ok((holds, None));
+                }
+                let witness = match witness {
+                    Some(witness) => Some(self.enclosed(witness, &element)),
+                    None => self.location(&element).map(Witness::new),
+                };
+                return Ok((holds, witness));
             }
         }
-        Ok((all, (!all).then(|| self.location(&array)).flatten()))
+        Ok((
+            all,
+            (!all)
+                .then(|| self.location(&array))
+                .flatten()
+                .map(Witness::new),
+        ))
+    }
+    /// `witness` with the binder element `element` before its context,
+    /// unless the element is absent, the witness itself or already there.
+    fn enclosed(&self, mut witness: Witness, element: &Evaluated) -> Witness {
+        if matches!(element, Evaluated::Absent(_)) {
+            return witness;
+        }
+        if let Some(location) = self.location(element)
+            && location != witness.location
+            && !witness.context.contains(&location)
+        {
+            witness.context.insert(0, location);
+        }
+        witness
     }
     pub(super) fn evaluate(&mut self, expression: &Expression) -> Result<Evaluated, Failure> {
         self.charge()?;
         match &expression.kind {
             E::Int(value) => Ok(Evaluated::Int(*value)),
+            E::Float(value) => Ok(Evaluated::Float(*value)),
             E::Bool(value) => Ok(Evaluated::Bool(*value, None)),
             E::String(text) => Ok(Evaluated::String(text.clone())),
             E::Binding { level, slot } => {
@@ -337,9 +398,9 @@ impl Execution<'_> {
                     Function::Distinct => {
                         let (value, witness) = self.distinct(&array, span)?;
                         let witness = witness.filter(|_| self.witnesses(argument));
-                        Ok(Evaluated::Bool(value, witness))
+                        Ok(Evaluated::Bool(value, witness.map(Witness::new)))
                     }
-                    Function::Sum => self.sum(&array, span, *name_span).map(Evaluated::Int),
+                    Function::Sum => self.sum(&array, &expression.schema, span, *name_span),
                     Function::Min => self.extremum(&array, false, span, *name_span),
                     Function::Max => self.extremum(&array, true, span, *name_span),
                 }
@@ -349,8 +410,24 @@ impl Execution<'_> {
                 let witness = self.location(&value).filter(|_| self.witnesses(argument));
                 Ok(Evaluated::Bool(
                     !matches!(value, Evaluated::Absent(_)),
-                    witness,
+                    witness.map(Witness::new),
                 ))
+            }
+            E::Round {
+                rounding,
+                name_span,
+                argument,
+            } => {
+                let value = self.value(argument)?;
+                round(*rounding, self.float(&value))
+                    .map(Evaluated::Int)
+                    .ok_or_else(|| {
+                        self.evaluation_error(
+                            "E-EVAL-OVERFLOW",
+                            "the integer is outside the signed 64-bit range",
+                            *name_span,
+                        )
+                    })
             }
             E::Flatten {
                 argument, layer, ..
@@ -383,6 +460,9 @@ impl Execution<'_> {
                             unreachable!("boolean operand")
                         };
                         Ok(Evaluated::Bool(!v, location))
+                    }
+                    UnaryOperator::Negate if expression.schema == Schema::Float => {
+                        Ok(Evaluated::Float(-self.float(&value)))
                     }
                     UnaryOperator::Negate => self
                         .integer(&value)
@@ -423,8 +503,8 @@ impl Execution<'_> {
                         let right_value = self.value(right)?;
                         let holds = compare(
                             comparison,
-                            self.integer(&left_value),
-                            self.integer(&right_value),
+                            self.scalar_value(&left_value)
+                                .order(&self.scalar_value(&right_value)),
                         );
                         let location = if self.binders.is_empty() {
                             self.location(&left_value)
@@ -439,23 +519,32 @@ impl Execution<'_> {
                                 })
                                 .find_map(|(_, value)| self.location(value))
                         };
-                        Ok(Evaluated::Bool(holds, location))
+                        Ok(Evaluated::Bool(holds, location.map(Witness::new)))
                     }
                     BinaryOperator::Arithmetic(arithmetic) => {
                         let right_value = self.value(right)?;
-                        calculate(
-                            arithmetic,
-                            self.integer(&left_value),
-                            self.integer(&right_value),
-                        )
-                        .map(Evaluated::Int)
-                        .map_err(|(code, message)| {
-                            self.evaluation_error(code, message, *operator_span)
-                        })
+                        self.arithmetic(arithmetic, &left_value, &right_value, *operator_span)
                     }
                 }
             }
         }
+    }
+    /// `left operator right` on two numbers of one type, failing at `span`.
+    fn arithmetic(
+        &self,
+        operator: ArithmeticOperator,
+        left: &Evaluated,
+        right: &Evaluated,
+        span: TextRange,
+    ) -> Result<Evaluated, Failure> {
+        let result = match (self.scalar_value(left), self.scalar_value(right)) {
+            (Scalar::Int(a), Scalar::Int(b)) => calculate(operator, a, b).map(Evaluated::Int),
+            (Scalar::Float(a), Scalar::Float(b)) => {
+                calculate_float(operator, a, b).map(Evaluated::Float)
+            }
+            _ => unreachable!("prepared numeric operands of one type"),
+        };
+        result.map_err(|(code, message)| self.evaluation_error(code, message, span))
     }
 }
 /// Whether `expression` is a path: a name followed by fields and indices.
@@ -470,15 +559,16 @@ fn direct_path(expression: &Expression) -> bool {
 /// including through a subscript.
 fn mentions(expression: &Expression, level: usize) -> bool {
     match &expression.kind {
-        E::Int(_) | E::Bool(_) | E::String(_) => false,
+        E::Int(_) | E::Float(_) | E::Bool(_) | E::String(_) => false,
         E::Binding { level: bound, .. } => *bound == level,
         E::Field { base, .. } => mentions(base, level),
         E::Index { base, index, .. } => mentions(base, level) || mentions(index, level),
         E::Unary { operand, .. } => mentions(operand, level),
         E::Binary { left, right, .. } => mentions(left, level) || mentions(right, level),
-        E::Call { argument, .. } | E::Present { argument, .. } | E::Flatten { argument, .. } => {
-            mentions(argument, level)
-        }
+        E::Call { argument, .. }
+        | E::Round { argument, .. }
+        | E::Present { argument, .. }
+        | E::Flatten { argument, .. } => mentions(argument, level),
         E::Comprehension {
             source,
             filter,
@@ -493,15 +583,52 @@ fn mentions(expression: &Expression, level: usize) -> bool {
         }
     }
 }
-fn compare(operator: ComparisonOperator, a: i64, b: i64) -> bool {
+/// Whether two scalars in `order` satisfy `operator`.
+fn compare(operator: ComparisonOperator, order: Ordering) -> bool {
     match operator {
-        ComparisonOperator::Equal => a == b,
-        ComparisonOperator::NotEqual => a != b,
-        ComparisonOperator::Less => a < b,
-        ComparisonOperator::LessOrEqual => a <= b,
-        ComparisonOperator::Greater => a > b,
-        ComparisonOperator::GreaterOrEqual => a >= b,
+        ComparisonOperator::Equal => order.is_eq(),
+        ComparisonOperator::NotEqual => order.is_ne(),
+        ComparisonOperator::Less => order.is_lt(),
+        ComparisonOperator::LessOrEqual => order.is_le(),
+        ComparisonOperator::Greater => order.is_gt(),
+        ComparisonOperator::GreaterOrEqual => order.is_ge(),
     }
+}
+/// Binary64 arithmetic rounded once, failing on a zero divisor or a
+/// nonfinite result.
+fn calculate_float(
+    operator: ArithmeticOperator,
+    a: f64,
+    b: f64,
+) -> Result<f64, (&'static str, &'static str)> {
+    let result = match operator {
+        ArithmeticOperator::Add => a + b,
+        ArithmeticOperator::Subtract => a - b,
+        ArithmeticOperator::Multiply => a * b,
+        ArithmeticOperator::Divide if b == 0.0 => {
+            return Err(("E-EVAL-DIVISION", "division by zero"));
+        }
+        ArithmeticOperator::Divide => a / b,
+        ArithmeticOperator::Remainder => unreachable!("the remainder takes ints"),
+    };
+    if result.is_finite() {
+        Ok(result)
+    } else {
+        Err(("E-EVAL-NONFINITE", "the result is not a finite float"))
+    }
+}
+/// The int that `rounding` chooses for the finite `value`, if it is in the
+/// signed 64-bit range.
+fn round(rounding: Rounding, value: f64) -> Option<i64> {
+    let rounded = match rounding {
+        Rounding::Floor => value.floor(),
+        Rounding::Ceil => value.ceil(),
+        // Exact halves go away from zero.
+        Rounding::Nearest => value.round(),
+    };
+    // Both ends are powers of two, so the comparison is exact.
+    let limit = 2f64.powi(63);
+    (-limit..limit).contains(&rounded).then_some(rounded as i64)
 }
 /// Checked int arithmetic, failing with an error code and message. The
 /// remainder of the least int by -1 is 0.

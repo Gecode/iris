@@ -70,9 +70,10 @@ the 0.1 data API and wait for their tasks there.
   the record and returns one list for each array on the way, so a job with
   no steps gives an empty list. The names are checked against the spec's
   shape, beneath empty arrays too, and `data.project()` is the whole record.
-- Values are copies: an `int`, `bool` or `str` for a scalar, a `list` for an
-  array, a `list` of rows, each a `list` of `int`, for an int matrix and a
-  `dict` in field order for a record. The type `Value`
+- Values are copies: an `int`, `float`, `bool` or `str` for a scalar, with
+  an exact decimal as an `int` in its stored units, a `list` for an
+  array, a `list` of rows, each a `list` of `int` or `float`, for a matrix
+  and a `dict` in field order for a record. The type `Value`
   describes them, and `PathStep` a step of a path. A copy shares nothing
   with the data or the spec, so it stays valid whatever is read next.
   Copying is iterative, so deep nesting does not exhaust the stack.

@@ -2,7 +2,7 @@
 //! objects on each access.
 use gecode_iris::{
     AccessError, Data,
-    record::{IntMatrix, RecordRef, Schema},
+    record::{Matrix, RecordRef, Schema},
 };
 use pyo3::{
     IntoPyObjectExt,
@@ -13,11 +13,12 @@ use pyo3::{
 
 /// The data from one read.
 ///
-/// Records become `dict`s in field order, arrays become lists, int matrices
-/// become lists of rows, each a list of `int`s, and scalars become `int`,
-/// `bool` or `str`. A present optional value becomes its value, and an
-/// absent one `None`, or no key of its record's `dict`. The copies share nothing with the data, so they stay
-/// valid whatever is read next.
+/// Records become `dict`s in field order, arrays become lists, matrices
+/// become lists of rows, each a list of `int`s or `float`s, and scalars
+/// become `int`, `float`, `bool` or `str`. A present optional value becomes
+/// its value, and an absent one `None`, or no key of its record's `dict`.
+/// The copies share nothing with the data, so they stay valid whatever is
+/// read next.
 #[pyclass(name = "Data", module = "gecode_iris", frozen)]
 pub struct PyData(Data);
 
@@ -143,13 +144,36 @@ fn path_from_key(key: &Bound<'_, PyAny>) -> PyResult<Vec<Step>> {
 }
 
 /// What a path selects: a value of the data, an absent optional value, or a
-/// row or cell of an int matrix, which the data does not store as values of
+/// row or cell of a matrix, which the data does not store as values of
 /// their own.
 enum Selection<'a> {
     Value(RecordRef<'a>),
     Absent,
-    Row(&'a [i64]),
-    Cell(i64),
+    Row(Cells<'a>),
+    Cell(Cell),
+}
+
+/// The cells of a matrix row.
+#[derive(Clone, Copy, IntoPyObject)]
+enum Cells<'a> {
+    Int(&'a [i64]),
+    Float(&'a [f64]),
+}
+
+impl Cells<'_> {
+    fn cell(self, index: isize) -> Result<Cell, AccessError> {
+        Ok(match self {
+            Self::Int(cells) => Cell::Int(cells[resolve(index, cells.len())?]),
+            Self::Float(cells) => Cell::Float(cells[resolve(index, cells.len())?]),
+        })
+    }
+}
+
+/// One cell of a matrix.
+#[derive(IntoPyObject)]
+enum Cell {
+    Int(i64),
+    Float(f64),
 }
 
 impl<'a> Selection<'a> {
@@ -168,12 +192,13 @@ impl<'a> Selection<'a> {
         match (self, step) {
             (Self::Value(value), Step::Field(name)) => Self::of(value.field(name)?),
             (Self::Value(value), Step::Index(index)) => match value.schema() {
-                Schema::Matrix(_) => row(value.as_int_matrix()?, *index).map(Self::Row),
+                Schema::Matrix(element) => Ok(Self::Row(match **element {
+                    Schema::Float => Cells::Float(row(value.as_float_matrix()?, *index)?),
+                    _ => Cells::Int(row(value.as_int_matrix()?, *index)?),
+                })),
                 _ => Self::of(value.index(resolve(*index, value.len()?)?)?),
             },
-            (Self::Row(row), Step::Index(index)) => {
-                Ok(Self::Cell(row[resolve(*index, row.len())?]))
-            }
+            (Self::Row(cells), Step::Index(index)) => cells.cell(*index).map(Self::Cell),
             (Self::Row(_) | Self::Cell(_), Step::Field(_)) => Err(AccessError::ExpectedRecord),
             (Self::Cell(_), Step::Index(_)) => Err(AccessError::ExpectedArray),
             (Self::Absent, _) => unreachable!("selection stops at an absent value"),
@@ -197,7 +222,7 @@ fn select<'a>(root: RecordRef<'a>, path: &[Step]) -> PyResult<Selection<'a>> {
     Ok(selection)
 }
 
-fn row(matrix: IntMatrix<'_>, index: isize) -> Result<&[i64], AccessError> {
+fn row<T>(matrix: Matrix<'_, T>, index: isize) -> Result<&[T], AccessError> {
     let (rows, _) = matrix.shape();
     let index = resolve(index, rows)?;
     Ok(matrix.row(index).expect("the index lies within the rows"))
@@ -277,7 +302,7 @@ impl Container<'_, '_> {
     }
 }
 
-/// Follows the projection path through records, then copies a scalar or an int
+/// Follows the projection path through records, then copies a scalar or a
 /// matrix or opens the container for an array or a record.
 fn visit<'py, 'a>(
     py: Python<'py>,
@@ -311,8 +336,13 @@ fn visit<'py, 'a>(
             continue;
         }
         let copied = match schema {
-            Schema::Int => value
+            // A decimal is an int in its stored units.
+            Schema::Int | Schema::Decimal { .. } => value
                 .as_int()
+                .map_err(internal_error)?
+                .into_bound_py_any(py),
+            Schema::Float => value
+                .as_float()
                 .map_err(internal_error)?
                 .into_bound_py_any(py),
             Schema::Bool => value
@@ -337,10 +367,16 @@ fn visit<'py, 'a>(
                     names: &[],
                 }));
             }
-            Schema::Matrix(_) => {
-                let matrix = value.as_int_matrix().map_err(internal_error)?;
-                PyList::new(py, matrix.rows()).map(Bound::into_any)
-            }
+            Schema::Matrix(element) => match **element {
+                Schema::Float => {
+                    let matrix = value.as_float_matrix().map_err(internal_error)?;
+                    PyList::new(py, matrix.rows()).map(Bound::into_any)
+                }
+                _ => {
+                    let matrix = value.as_int_matrix().map_err(internal_error)?;
+                    PyList::new(py, matrix.rows()).map(Bound::into_any)
+                }
+            },
             Schema::Array(_) | Schema::Optional(_) => {
                 unreachable!("arrays and optional values are handled above")
             }

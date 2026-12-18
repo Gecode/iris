@@ -31,6 +31,7 @@ syntax_kinds! {
     Literal, Name, HostConstant, Parenthesized, Unary, Binary, Power,
     Call, Comprehension, IndexExpression, Field, Until, Adjustment, Matrix,
     Labels, Default, SparseKeyed, Vocabulary, Filter,
+    Conditional, Keyed, Decimal, Bound, Layouts, Packing,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

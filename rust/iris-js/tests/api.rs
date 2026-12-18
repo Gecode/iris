@@ -13,6 +13,8 @@ const ARRAY: u32 = 3;
 const MATRIX: u32 = 4;
 const RECORD: u32 = 5;
 const OPTIONAL: u32 = 6;
+const FLOAT: u32 = 7;
+const DECIMAL: u32 = 8;
 
 /// The expected transfer bytes, written with the layout's alignment rules.
 #[derive(Default)]
@@ -33,6 +35,12 @@ impl Expected {
         self
     }
     fn ints(self, values: &[i64]) -> Self {
+        let mut this = self.u32s(&[values.len().try_into().unwrap()]).pad(8);
+        this.0
+            .extend(values.iter().flat_map(|value| value.to_le_bytes()));
+        this
+    }
+    fn floats(self, values: &[f64]) -> Self {
         let mut this = self.u32s(&[values.len().try_into().unwrap()]).pad(8);
         this.0
             .extend(values.iter().flat_map(|value| value.to_le_bytes()));
@@ -112,6 +120,38 @@ fn matrices_carry_cell_offsets_and_shapes() {
         .offsets(1, &[0, 6])
         .u32s(&[2, 3])
         .ints(&[1, 2, 3, 4, 5, 6]);
+    assert_eq!(bytes, expected.0);
+}
+
+#[test]
+fn floats_carry_their_bits_and_decimals_their_places_and_units() {
+    let handle =
+        SpecHandle::parse(b"x: float\ncost: matrix[1, 2] decimal places 1", "reader").unwrap();
+    let bytes = handle.read(b"-0.0\n36.6 2\n", "input", vec![]).unwrap();
+    let expected = Expected::default()
+        .u32s(&[FORMAT_VERSION, RECORD, 2])
+        .name("x")
+        .u32s(&[FLOAT])
+        .name("cost")
+        .u32s(&[MATRIX, DECIMAL, 1])
+        .floats(&[-0.0])
+        .offsets(1, &[0, 2])
+        .u32s(&[1, 2])
+        .ints(&[366, 20]);
+    assert_eq!(bytes, expected.0);
+}
+
+#[test]
+fn float_matrices_carry_their_cell_bits() {
+    let handle = SpecHandle::parse(b"m: matrix[1, 2] float", "reader").unwrap();
+    let bytes = handle.read(b"-0.0 2.5\n", "input", vec![]).unwrap();
+    let expected = Expected::default()
+        .u32s(&[FORMAT_VERSION, RECORD, 1])
+        .name("m")
+        .u32s(&[MATRIX, FLOAT])
+        .offsets(1, &[0, 2])
+        .u32s(&[1, 2])
+        .floats(&[-0.0, 2.5]);
     assert_eq!(bytes, expected.0);
 }
 

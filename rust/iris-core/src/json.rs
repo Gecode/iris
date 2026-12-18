@@ -1,4 +1,4 @@
-use crate::{Data, Error};
+use crate::{Data, Error, InputSpan, Location};
 use std::io::Write;
 impl Data {
     pub fn to_json(&self) -> Result<Vec<u8>, serde_json::Error> {
@@ -44,26 +44,46 @@ impl Error {
                 "column": spec_location.and_then(|l| l.column),
             })
         });
-        let input_location = self.details.input_location.as_ref();
-        let input_span = self.details.input_span.as_ref().map(|span| {
-            serde_json::json!({
-                "origin": null,
-                "start": span.bytes.start,
-                "end": span.bytes.end,
-                "line": input_location.and_then(|l| l.line),
-                "column": input_location.and_then(|l| l.column),
+        let input = input_span(
+            self.details.input_span.as_ref(),
+            self.details.input_location.as_ref(),
+        );
+        let context: Vec<_> = self
+            .details
+            .witnesses
+            .iter()
+            .map(|witness| {
+                serde_json::json!({
+                    "path": witness.path,
+                    "input_span": input_span(
+                        witness.input_span.as_ref(),
+                        witness.input_location.as_ref(),
+                    ),
+                })
             })
-        });
+            .collect();
         serde_json::to_vec(&serde_json::json!({
             "iris": "1.0",
             "code": code,
             "class": class,
             "message": self.details.message,
             "spec_span": spec_span,
-            "input_span": input_span,
+            "input_span": input,
             "path": self.details.path,
             "instance": null,
-            "context": [],
+            "context": context,
         }))
     }
+}
+/// The JSON of an input span at `location`.
+fn input_span(span: Option<&InputSpan>, location: Option<&Location>) -> Option<serde_json::Value> {
+    span.map(|span| {
+        serde_json::json!({
+            "origin": null,
+            "start": span.bytes.start,
+            "end": span.bytes.end,
+            "line": location.and_then(|l| l.line),
+            "column": location.and_then(|l| l.column),
+        })
+    })
 }

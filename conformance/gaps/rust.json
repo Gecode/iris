@@ -107,39 +107,9 @@
       "task": "v1-026",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--conditional-missing": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--conditional-record": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--conditional-schema": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--counted-instances-trailing": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--decimal-overflow": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--decimal-precision": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--decimal-rounding": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--default-division": {
@@ -192,16 +162,6 @@
       "task": "v1-027",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/cases--float-ordered-sum": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--format-cvrplib-depot": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--format-jobshop-duplicate": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
@@ -210,11 +170,6 @@
     "conformance/cases/1.0/spec-examples/cases--format-sudoku-box": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--format-tsplib-missing": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--guarded-instance": {
@@ -240,21 +195,6 @@
     "conformance/cases/1.0/spec-examples/cases--interval-reversed": {
       "reason": "Ordered choices and exact big integers need step 5.",
       "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--keyed-duplicate-first": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--keyed-order": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--keyed-original-line": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--label-bound": {
@@ -332,11 +272,6 @@
       "task": "v1-025",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--matrix-before-dimension": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--mixed-bigint-add": {
       "reason": "Ordered choices and exact big integers need step 5.",
       "task": "v1-025",
@@ -345,11 +280,6 @@
     "conformance/cases/1.0/spec-examples/cases--mixed-bigint-bound": {
       "reason": "Ordered choices and exact big integers need step 5.",
       "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--mixed-range": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--move-bound-commits": {
@@ -377,50 +307,20 @@
       "task": "v1-027",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/cases--packed-matrix": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--portable-library": {
       "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
       "task": "v1-027",
       "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--positive-round": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
-      "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--rejected-tail-conversion": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--round-overflow": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--selected-before-rejection": {
       "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
       "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--settled-late-comment": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--settled-late-default": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--settled-packing": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
-      "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--simple-choice-dzn": {
       "reason": "Libraries, parameters and dzn export need step 7.",
@@ -446,11 +346,6 @@
       "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
       "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--unbound-unselected-arm": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
-      "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--unfiltered-optional-weight": {
       "reason": "Ordered choices and exact big integers need step 5.",
@@ -512,16 +407,6 @@
       "task": "v1-026",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/errors--error-eval-layout": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/errors--error-eval-nonfinite": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/errors--error-export-name": {
       "reason": "Libraries, parameters and dzn export need step 7.",
       "task": "v1-027",
@@ -531,11 +416,6 @@
       "reason": "Libraries, parameters and dzn export need step 7.",
       "task": "v1-027",
       "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/errors--error-input-overflow": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
-      "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/errors--error-input-symbol": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
@@ -562,11 +442,6 @@
       "task": "v1-025",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/errors--error-structure-key": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/errors--error-structure-unknown": {
       "reason": "Ordered choices and exact big integers need step 5.",
       "task": "v1-025",
@@ -575,11 +450,6 @@
     "conformance/cases/1.0/spec-examples/formats--format-binpack": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/formats--format-cvrplib": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/formats--format-jobshop": {
@@ -595,11 +465,6 @@
     "conformance/cases/1.0/spec-examples/formats--format-taillard": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/formats--format-tsplib": {
-      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
-      "task": "v1-024",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/formats--format-wcnf": {

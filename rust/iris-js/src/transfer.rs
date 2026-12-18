@@ -8,21 +8,25 @@
 //!
 //! Every number is little-endian. Counts and offsets are `u32`, and each
 //! numeric array starts at an 8-byte boundary of the buffer, so JavaScript can
-//! view it in place as a `BigInt64Array` or `Uint32Array`. Byte strings are
-//! padded with zeros to a 4-byte boundary.
+//! view it in place as a `BigInt64Array`, `Float64Array` or `Uint32Array`.
+//! Byte strings are padded with zeros to a 4-byte boundary.
 //!
 //! ```text
 //! data    := FORMAT_VERSION schema column*
-//! schema  := INT | BOOL | STRING
+//! schema  := INT | FLOAT | DECIMAL places | BOOL | STRING
 //!          | ARRAY schema | MATRIX schema | OPTIONAL schema
 //!          | RECORD field-count (name-length name-bytes schema)*
-//! column  := count pad8 i64{count}                              int
+//! column  := count pad8 i64{count}                              int, decimal
+//!          | count pad8 f64{count}                              float
 //!          | count u8{count} pad4                               bool, 0 or 1
 //!          | count pad8 u32{count + 1} string-bytes pad4        string
 //!          | count pad8 u32{count + 1}                          array, optional
-//!          | count pad8 u32{count + 1} u32{2 * count}           int matrix
+//!          | count pad8 u32{count + 1} u32{2 * count}           matrix
 //!          |                                                    record
 //! ```
+//!
+//! A decimal holds its value in units of `10^-places`, as a direct read stores
+//! it, and a matrix holds int, decimal or float cells.
 //!
 //! The `u32{count + 1}` of a string column are cumulative byte offsets into
 //! its UTF-8 bytes. Those of an array column are cumulative offsets into the
@@ -40,7 +44,7 @@ use gecode_iris_core::{
 };
 use std::fmt;
 
-pub const FORMAT_VERSION: u32 = 3;
+pub const FORMAT_VERSION: u32 = 4;
 const INT: u32 = 0;
 const BOOL: u32 = 1;
 const STRING: u32 = 2;
@@ -48,6 +52,8 @@ const ARRAY: u32 = 3;
 const MATRIX: u32 = 4;
 const RECORD: u32 = 5;
 const OPTIONAL: u32 = 6;
+const FLOAT: u32 = 7;
+const DECIMAL: u32 = 8;
 
 /// Data that cannot be encoded.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,6 +109,7 @@ struct Column<'a> {
 /// The values of one schema node, gathered in document order.
 enum Values<'a> {
     Int(Vec<i64>),
+    Float(Vec<f64>),
     Bool(Vec<bool>),
     String(Vec<&'a str>),
     Array {
@@ -125,7 +132,8 @@ impl Column<'_> {
     fn allocate(schema: &Schema, columns: &mut Vec<Self>) {
         let id = columns.len();
         let values = match schema {
-            Schema::Int => Values::Int(Vec::new()),
+            Schema::Int | Schema::Decimal { .. } => Values::Int(Vec::new()),
+            Schema::Float => Values::Float(Vec::new()),
             Schema::Bool => Values::Bool(Vec::new()),
             Schema::String => Values::String(Vec::new()),
             Schema::Array(_) => Values::Array { offsets: vec![0] },
@@ -147,7 +155,11 @@ impl Column<'_> {
             Schema::Record(fields) => fields
                 .iter()
                 .for_each(|field| Self::allocate(&field.schema, columns)),
-            Schema::Int | Schema::Bool | Schema::String => {}
+            Schema::Int
+            | Schema::Float
+            | Schema::Decimal { .. }
+            | Schema::Bool
+            | Schema::String => {}
         }
         columns[id].end = columns.len();
     }
@@ -157,6 +169,13 @@ impl Values<'_> {
     fn write(&self, out: &mut Writer) -> Result<(), TransferError> {
         match self {
             Self::Int(values) => {
+                out.count(values.len())?;
+                out.align8();
+                values
+                    .iter()
+                    .for_each(|value| out.raw(&value.to_le_bytes()));
+            }
+            Self::Float(values) => {
                 out.count(values.len())?;
                 out.align8();
                 values
@@ -206,16 +225,29 @@ fn collect<'a>(
 ) -> Result<(), TransferError> {
     match &mut columns[id].values {
         Values::Int(values) => values.push(value.as_int()?),
+        Values::Float(values) => values.push(value.as_float()?),
         Values::Bool(values) => values.push(value.as_bool()?),
         Values::String(values) => values.push(value.as_str()?),
-        Values::Matrix { offsets, shapes } => {
-            let matrix = value.as_int_matrix()?;
-            offsets.push(offsets[offsets.len() - 1] + matrix.cells().len());
-            shapes.push(matrix.shape());
-            let Values::Int(cells) = &mut columns[id + 1].values else {
-                return Err(AccessError::ExpectedInt.into());
+        Values::Matrix { .. } => {
+            // The cells go to the element column, which follows the matrix's.
+            let (shape, count) = match &mut columns[id + 1].values {
+                Values::Int(cells) => {
+                    let matrix = value.as_int_matrix()?;
+                    cells.extend_from_slice(matrix.cells());
+                    (matrix.shape(), matrix.cells().len())
+                }
+                Values::Float(cells) => {
+                    let matrix = value.as_float_matrix()?;
+                    cells.extend_from_slice(matrix.cells());
+                    (matrix.shape(), matrix.cells().len())
+                }
+                _ => return Err(AccessError::ExpectedMatrix.into()),
             };
-            cells.extend_from_slice(matrix.cells());
+            let Values::Matrix { offsets, shapes } = &mut columns[id].values else {
+                unreachable!("matched above")
+            };
+            offsets.push(offsets[offsets.len() - 1] + count);
+            shapes.push(shape);
         }
         Values::Array { offsets } => {
             offsets.push(offsets[offsets.len() - 1] + value.len()?);
@@ -244,6 +276,11 @@ fn collect<'a>(
 fn write_schema(schema: &Schema, out: &mut Writer) -> Result<(), TransferError> {
     match schema {
         Schema::Int => out.u32(INT),
+        Schema::Float => out.u32(FLOAT),
+        Schema::Decimal { places } => {
+            out.u32(DECIMAL);
+            out.u32(u32::from(*places));
+        }
         Schema::Bool => out.u32(BOOL),
         Schema::String => out.u32(STRING),
         Schema::Array(element) => {

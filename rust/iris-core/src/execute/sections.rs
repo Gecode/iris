@@ -3,8 +3,8 @@
 //!
 //! The arms write fields of the enclosing record and bind them in its
 //! scope. A single arm binds its value when it is read or its default
-//! settles, so a later arm can use it. Optional, repeated and keyed arms
-//! bind their values when the sections close.
+//! settles, so a later arm can use it. Optional, conditionally required,
+//! repeated and keyed arms bind their values when the sections close.
 use super::{Evaluated, Execution, Origin, PathPart, Selection, copy::Mode, scalar::Scalar};
 use crate::{Failure, record::Column};
 use gecode_iris_sema::prepare::{
@@ -210,7 +210,9 @@ impl<'a> Execution<'a> {
         let arm = &reading.sections.arms[header.arm];
         let progress = &reading.progress[header.arm];
         let repeated = match arm.occurrence {
-            Occurrence::Required | Occurrence::Optional => progress.count > 0,
+            Occurrence::Required | Occurrence::Optional | Occurrence::RequiredWhen(_) => {
+                progress.count > 0
+            }
             Occurrence::Default(_) => progress.settled,
             Occurrence::Many | Occurrence::Keyed { .. } => false,
         };
@@ -260,7 +262,7 @@ impl<'a> Execution<'a> {
                 let slot = reading.bindings[header.arm].expect("bound arm");
                 self.bindings[slot] = self.resolve(selected);
             }
-            (Occurrence::Optional, Some(field)) => {
+            (Occurrence::Optional | Occurrence::RequiredWhen(_), Some(field)) => {
                 let element = self.inner_column(field);
                 self.reader(&arm.reader, element)?;
             }
@@ -407,9 +409,10 @@ impl<'a> Execution<'a> {
         keys.rows.insert(slot, row);
         Ok(())
     }
-    /// Close the sections at the terminator line or end `input`: settle
-    /// defaults and check obligations in source order, then write and
-    /// bind the values of the optional, repeated and keyed arms.
+    /// Close the sections at the terminator line or end `input`. In source
+    /// order, settle each default, check each obligation, then write and
+    /// bind the value of each optional, repeated and keyed arm, so that a
+    /// condition sees the arms before it.
     fn close(
         &mut self,
         reading: &mut Reading<'a>,
@@ -417,87 +420,97 @@ impl<'a> Execution<'a> {
         entry: usize,
     ) -> Result<(), Failure> {
         let sections = reading.sections;
-        for (index, arm) in sections.arms.iter().enumerate() {
-            match &arm.occurrence {
-                Occurrence::Default(default) if !reading.progress[index].settled => {
-                    self.settle(reading, index, default)?;
-                }
-                Occurrence::Required if reading.progress[index].count == 0 => {
-                    if let Some(target) = &arm.target {
-                        self.path.push(PathPart::Field(&target.name));
-                    }
-                    return Err(self.input_error(
-                        "E-STRUCTURE-MISSING",
-                        "the section does not occur",
-                        arm.labels[0].span,
-                        input,
-                    ));
-                }
-                Occurrence::Keyed { .. } => {
-                    if let Some(target) = &arm.target {
-                        self.path.push(PathPart::Field(&target.name));
-                    }
-                    self.keys(reading, index)?;
-                    if arm.target.is_some() {
-                        self.path.pop();
-                    }
-                }
-                _ => {}
-            }
-        }
+        // Keyed payloads move out of temporaries from here on.
         let floor = reading
             .progress
             .iter()
             .filter_map(|progress| progress.keys.as_ref())
             .map(|keys| keys.temporary)
-            .min();
+            .min()
+            .unwrap_or(self.columns.len());
         for (index, arm) in sections.arms.iter().enumerate() {
-            let Some(target) = &arm.target else {
-                continue;
+            let missing = match &arm.occurrence {
+                Occurrence::Default(default) if !reading.progress[index].settled => {
+                    self.settle(reading, index, default)?;
+                    false
+                }
+                Occurrence::Required => reading.progress[index].count == 0,
+                Occurrence::RequiredWhen(condition) => {
+                    reading.progress[index].count == 0 && self.condition(condition)?.0
+                }
+                _ => false,
             };
-            let field = self.record_field(reading.column, target.field);
-            match &arm.occurrence {
-                Occurrence::Required | Occurrence::Default(_) => {}
-                Occurrence::Optional => {
-                    let len = self.columns[self.inner_column(field)].len();
-                    let Column::Optional { offsets, .. } = &mut self.columns[field] else {
-                        unreachable!("optional column")
-                    };
-                    offsets.push(len);
-                    self.origins[field].push(Origin::None);
-                }
-                Occurrence::Many => {
-                    let len = self.columns[self.inner_column(field)].len();
-                    let Column::Array { offsets, .. } = &mut self.columns[field] else {
-                        unreachable!("array column")
-                    };
-                    offsets.push(len);
-                    self.finish_collection(field, entry);
-                }
-                Occurrence::Keyed {
-                    keyword, default, ..
-                } => {
-                    self.path.push(PathPart::Field(&target.name));
-                    let default = match default {
-                        Some(default) => Some(self.default_scalar(&arm.reader, default)?),
-                        None => None,
-                    };
-                    let keys = reading.progress[index].keys.take().expect("keys");
-                    let mode = Mode::Move {
-                        floor: floor.expect("a temporary column"),
-                    };
-                    self.place(field, &keys, default, mode, *keyword)?;
-                    self.path.pop();
-                    self.finish_collection(field, entry);
-                }
+            if let Some(target) = &arm.target {
+                self.path.push(PathPart::Field(&target.name));
             }
-            let row = self.columns[field].len() - 1;
-            let slot = reading.bindings[index].expect("bound arm");
-            self.bindings[slot] = self.resolve(Selection::new(field, row));
+            if missing {
+                return Err(self.input_error(
+                    "E-STRUCTURE-MISSING",
+                    "the section does not occur",
+                    arm.labels[0].span,
+                    input,
+                ));
+            }
+            if matches!(arm.occurrence, Occurrence::Keyed { .. }) {
+                self.keys(reading, index)?;
+            }
+            if arm.target.is_some() {
+                self.path.pop();
+            }
+            self.finish_arm(reading, index, Mode::Move { floor }, entry)?;
         }
-        if let Some(floor) = floor {
-            self.release(floor);
+        self.release(floor);
+        Ok(())
+    }
+    /// Write the value of the arm `index` that the close completes, if any,
+    /// and bind the arm's value.
+    fn finish_arm(
+        &mut self,
+        reading: &mut Reading<'a>,
+        index: usize,
+        mode: Mode,
+        entry: usize,
+    ) -> Result<(), Failure> {
+        let arm = &reading.sections.arms[index];
+        let Some(target) = &arm.target else {
+            return Ok(());
+        };
+        let field = self.record_field(reading.column, target.field);
+        match &arm.occurrence {
+            Occurrence::Required | Occurrence::Default(_) => {}
+            Occurrence::Optional | Occurrence::RequiredWhen(_) => {
+                let len = self.columns[self.inner_column(field)].len();
+                let Column::Optional { offsets, .. } = &mut self.columns[field] else {
+                    unreachable!("optional column")
+                };
+                offsets.push(len);
+                self.origins[field].push(Origin::None);
+            }
+            Occurrence::Many => {
+                let len = self.columns[self.inner_column(field)].len();
+                let Column::Array { offsets, .. } = &mut self.columns[field] else {
+                    unreachable!("array column")
+                };
+                offsets.push(len);
+                self.finish_collection(field, entry);
+            }
+            Occurrence::Keyed {
+                keyword, default, ..
+            } => {
+                self.path.push(PathPart::Field(&target.name));
+                let default = match default {
+                    Some(default) => Some(self.default_scalar(&arm.reader, default)?),
+                    None => None,
+                };
+                let keys = reading.progress[index].keys.take().expect("keys");
+                self.place(field, &keys, default, mode, *keyword)?;
+                self.path.pop();
+                self.finish_collection(field, entry);
+            }
         }
+        let row = self.columns[field].len() - 1;
+        let slot = reading.bindings[index].expect("bound arm");
+        self.bindings[slot] = self.resolve(Selection::new(field, row));
         Ok(())
     }
     /// Append the array of the keyed payloads to `field`, in key order,

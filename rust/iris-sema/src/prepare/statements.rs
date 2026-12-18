@@ -1,15 +1,16 @@
 //! Blocks and statements: declarations, checks, literals, line statements
 //! and the splicing of inline blocks and patterns into the enclosing record.
 use super::{
-    Block, Expression, ExpressionKind, Field, LineContext, Reader, ReaderKind, Resolver, Schema,
-    Settings, Statement, Target, keyword,
-    readers::public,
+    Block, Expression, ExpressionKind, Field, LayoutTable, LineContext, Reader, ReaderKind,
+    Resolver, Schema, Settings, Statement, Target, keyword,
+    readers::{layout_table, public},
     scope::{Entry, Known},
     settings::Placement,
     span, tokens,
 };
 use crate::{Error, ErrorCode};
 use gecode_iris_syntax::{DecodedString, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange};
+use std::sync::Arc;
 
 /// Names that a declaration or `let` may not bind.
 const RESERVED_NAMES: &[&str] = &[
@@ -215,12 +216,14 @@ impl Resolver<'_> {
         Ok(())
     }
     /// Store a read or computed value in a new field and bind it. `public`
-    /// is the field's schema after a successful read.
+    /// is the field's schema after a successful read, and `layouts` the
+    /// layout table of a value read by a `layouts` reader.
     pub(super) fn declare_field(
         &mut self,
         name: &str,
         schema: &Schema,
         public: Schema,
+        layouts: Option<Arc<LayoutTable>>,
         target: &mut Fields<'_>,
     ) -> usize {
         target.fields.push(Field {
@@ -235,6 +238,7 @@ impl Resolver<'_> {
             Known {
                 field: Some((target.record, field)),
                 alias: None,
+                layouts,
             },
         );
         field
@@ -265,7 +269,13 @@ impl Resolver<'_> {
             let reader = self.reader(&value, context)?;
             let target = (!discarded).then(|| Target {
                 name: name.text().into(),
-                field: self.declare_field(name.text(), &reader.schema, public(&reader), target),
+                field: self.declare_field(
+                    name.text(),
+                    &reader.schema,
+                    public(&reader),
+                    layout_table(&reader),
+                    target,
+                ),
             });
             return Ok(Statement::Read { reader, target });
         }
@@ -276,8 +286,9 @@ impl Resolver<'_> {
                 .bind_value(name.text(), expression.schema.clone());
             None
         } else {
-            let schema = expression.schema.clone();
-            Some(self.declare_field(name.text(), &schema, schema.clone(), target))
+            // A computed value has no inferred decimal scale.
+            let schema = expression.schema.unscaled();
+            Some(self.declare_field(name.text(), &schema, schema.clone(), None, target))
         };
         let slot = self.scopes.next_slot() - 1;
         let record = field.map(|field| (target.record, field));
@@ -286,6 +297,7 @@ impl Resolver<'_> {
             Known {
                 field: record,
                 alias,
+                layouts: None,
             },
         );
         Ok(Statement::Compute {
@@ -447,21 +459,31 @@ impl Resolver<'_> {
                 enclosing: Some(enclosing),
             },
         )?;
-        let exports = target.fields[first..]
+        let exports: Vec<usize> = target.fields[first..]
             .iter()
             .map(|field| match self.scopes.lookup(&field.name) {
                 Some((_, Entry::Value { slot, .. })) => *slot,
                 _ => unreachable!("a spliced field is bound in its own scope"),
             })
             .collect();
+        let level = self.scopes.level();
+        let tables: Vec<_> = exports
+            .iter()
+            .map(|slot| {
+                self.scopes
+                    .known(level, *slot)
+                    .and_then(|known| known.layouts.clone())
+            })
+            .collect();
         self.scopes.pop();
-        for (index, field) in target.fields.iter().enumerate().skip(first) {
+        for ((index, field), layouts) in target.fields.iter().enumerate().skip(first).zip(tables) {
             let slot = self.scopes.bind_value(&field.name, field.schema.clone());
             self.scopes.know(
                 slot,
                 Known {
                     field: Some((target.record, index)),
                     alias: None,
+                    layouts,
                 },
             );
         }

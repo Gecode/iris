@@ -1,8 +1,9 @@
 //! Readers: scalars, repetitions, matrices, lines, records and named
 //! readers, and the static input start of each.
 use super::{
-    Adjustment, Constant, Count, Expression, InputStart, LineContext, Reader, ReaderKind, Resolver,
-    RowBoundary, Schema, Statement, keyword, scope::Entry, span, tokens,
+    Adjustment, CellOrder, Constant, Count, Expression, ExpressionKind, InputStart, KeyedRows,
+    LayoutTable, Limit, LineContext, MatrixLayout, Reader, ReaderKind, Resolver, RowBoundary,
+    Schema, Statement, Traversal, Triangle, keyword, scope::Entry, span, tokens,
 };
 use crate::{Error, ErrorCode};
 use gecode_iris_syntax::{DecodedString, SyntaxKind as K, SyntaxNode, TextRange};
@@ -27,7 +28,18 @@ impl Resolver<'_> {
         let reader_span = span(&node);
         let (kind, schema) = match node.kind() {
             K::BaseType => match node.to_string().trim() {
-                "int" => (self.int(None, adjustment.as_ref())?, Schema::Int),
+                "int" => (
+                    self.int(None, None, false, adjustment.as_ref())?,
+                    Schema::Int,
+                ),
+                "float" => (
+                    ReaderKind::Float {
+                        lower: None,
+                        upper: None,
+                        exclusive: false,
+                    },
+                    Schema::Float,
+                ),
                 "word" => (ReaderKind::Word, Schema::String),
                 "rest" => {
                     self.inside_line(reader_span, context)?;
@@ -39,8 +51,15 @@ impl Resolver<'_> {
                 }
                 _ => return Err(self.unsupported(reader_span, "this reader")),
             },
-            K::Range => (self.int(Some(&node), adjustment.as_ref())?, Schema::Int),
+            K::Range => self.range(&node, adjustment.as_ref())?,
+            K::Decimal => self.decimal(&node)?,
             K::Vocabulary => (self.vocabulary(&node)?, Schema::String),
+            K::Layouts => (
+                ReaderKind::Layouts(Arc::new(self.layouts(&node)?)),
+                Schema::String,
+            ),
+            K::Conditional => return self.conditional(&node, context),
+            K::Keyed => return self.keyed_rows(&node, context),
             K::TypeName => {
                 let name = tokens(&node.first_child().expect("type name"))[0].clone();
                 return self.named(name.text(), name.text_range(), context);
@@ -68,25 +87,70 @@ impl Resolver<'_> {
         }
         Ok(())
     }
-    /// An int reader, bounded by `range` when there is one.
+    /// A numeric range: an int or a float reader, as the common type of
+    /// its bounds says.
+    fn range(
+        &mut self,
+        range: &SyntaxNode,
+        adjustment: Option<&SyntaxNode>,
+    ) -> Result<(ReaderKind, Schema), Error> {
+        let operator = tokens(range)[0].clone();
+        let exclusive = operator.text() == "..<";
+        let (mut lower, mut upper) = (None, None);
+        for bound in range.children() {
+            let expression = self.expression(&bound)?;
+            if span(&bound).start() < operator.text_range().start() {
+                lower = Some(expression);
+            } else {
+                upper = Some(expression);
+            }
+        }
+        let schemas: Vec<_> = [&lower, &upper]
+            .into_iter()
+            .flatten()
+            .map(|bound| bound.schema.operand().clone())
+            .collect();
+        let float = match schemas.as_slice() {
+            [Schema::Float] | [Schema::Float, Schema::Float] => true,
+            [Schema::Int] | [Schema::Int, Schema::Int] => false,
+            _ => {
+                return Err(self.error(
+                    ErrorCode::Type,
+                    span(range),
+                    "the bounds of a range need one numeric type",
+                ));
+            }
+        };
+        if !float {
+            let kind = self.int(lower, upper, exclusive, adjustment)?;
+            return Ok((kind, Schema::Int));
+        }
+        if let Some(adjustment) = adjustment {
+            return Err(self.error(
+                ErrorCode::Type,
+                span(adjustment),
+                "only an int reader can subtract",
+            ));
+        }
+        Ok((
+            ReaderKind::Float {
+                lower,
+                upper,
+                exclusive,
+            },
+            Schema::Float,
+        ))
+    }
+    /// An int reader with resolved int bounds, if any.
     fn int(
         &mut self,
-        range: Option<&SyntaxNode>,
+        lower: Option<Expression>,
+        upper: Option<Expression>,
+        exclusive: bool,
         adjustment: Option<&SyntaxNode>,
     ) -> Result<ReaderKind, Error> {
-        let (mut lower, mut upper, mut exclusive) = (None, None, false);
-        if let Some(range) = range {
-            let operator = tokens(range)[0].clone();
-            exclusive = operator.text() == "..<";
-            for bound in range.children() {
-                let expression = self.expression(&bound)?;
-                self.require(&expression, &Schema::Int)?;
-                if span(&bound).start() < operator.text_range().start() {
-                    lower = Some(expression);
-                } else {
-                    upper = Some(expression);
-                }
-            }
+        for bound in [&lower, &upper].into_iter().flatten() {
+            self.require(bound, &Schema::Int)?;
         }
         let adjustment = match adjustment {
             Some(node) => {
@@ -104,6 +168,210 @@ impl Resolver<'_> {
             upper,
             exclusive,
             adjustment,
+        })
+    }
+    /// `decimal places p`, with an optional comparison or `in` range that
+    /// bounds the stored int.
+    fn decimal(&mut self, node: &SyntaxNode) -> Result<(ReaderKind, Schema), Error> {
+        let places = tokens(node)
+            .into_iter()
+            .find(|token| token.kind() == K::Integer)
+            .expect("decimal places");
+        let places = places
+            .text()
+            .parse::<u8>()
+            .ok()
+            .filter(|places| *places <= 18)
+            .ok_or_else(|| {
+                self.error(
+                    ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Number),
+                    places.text_range(),
+                    "a decimal has 0 through 18 places",
+                )
+            })?;
+        let (mut lower, mut upper) = (None, None);
+        if let Some(bound) = node.children().find(|child| child.kind() == K::Bound) {
+            let operator = tokens(&bound)[0].clone();
+            let limit = |resolver: &mut Self, node: &SyntaxNode, exclusive: bool| {
+                let value = resolver.expression(node)?;
+                resolver.require(&value, &Schema::Int)?;
+                Ok::<_, Error>(Some(Limit { value, exclusive }))
+            };
+            let operand = bound.first_child().expect("decimal bound");
+            match operator.text() {
+                ">" | ">=" => lower = limit(self, &operand, operator.text() == ">")?,
+                "<" | "<=" => upper = limit(self, &operand, operator.text() == "<")?,
+                _ => {
+                    let exclusive = tokens(&operand)[0].text() == "..<";
+                    let mut ends = operand.children();
+                    lower = limit(self, &ends.next().expect("lower end"), false)?;
+                    upper = limit(self, &ends.next().expect("upper end"), exclusive)?;
+                }
+            }
+        }
+        Ok((
+            ReaderKind::Decimal {
+                places,
+                lower,
+                upper,
+            },
+            Schema::Decimal { places },
+        ))
+    }
+    /// `layouts { "WORD" => ORDER, ... }` with distinct words.
+    fn layouts(&self, node: &SyntaxNode) -> Result<LayoutTable, Error> {
+        let mut entries: Vec<(String, CellOrder)> = Vec::new();
+        for packing in node.children().filter(|child| child.kind() == K::Packing) {
+            let words = tokens(&packing);
+            let word = DecodedString::new(words[0].text()).text;
+            if entries.iter().any(|(entry, _)| *entry == word) {
+                return Err(self.error(
+                    ErrorCode::NameConflict,
+                    words[0].text_range(),
+                    "this word already names a layout",
+                ));
+            }
+            let has = |text: &str| words.iter().any(|token| token.text() == text);
+            let order = if has("full") {
+                CellOrder::Full
+            } else {
+                CellOrder::Packed {
+                    triangle: if has("lower") {
+                        Triangle::Lower
+                    } else {
+                        Triangle::Upper
+                    },
+                    diagonal: has("diagonal"),
+                    traversal: if has("rows") {
+                        Traversal::Rows
+                    } else {
+                        Traversal::Columns
+                    },
+                }
+            };
+            entries.push((word, order));
+        }
+        Ok(LayoutTable { entries })
+    }
+    /// `if CONDITION then READER else READER`, whose readers must give one
+    /// schema. Both readers are resolved, though only one runs.
+    fn conditional(&mut self, node: &SyntaxNode, context: LineContext) -> Result<Reader, Error> {
+        let if_keyword = tokens(node)[0].text_range();
+        let mut children = node.children();
+        let condition = self.expression(&children.next().expect("condition"))?;
+        self.require(&condition, &Schema::Bool)?;
+        let then = self.reader(&children.next().expect("then reader"), context)?;
+        let otherwise = self.reader(&children.next().expect("else reader"), context)?;
+        if then.schema != otherwise.schema {
+            return Err(self.error(
+                ErrorCode::Type,
+                if_keyword,
+                "the readers of a conditional give different schemas",
+            ));
+        }
+        Ok(Reader {
+            schema: then.schema.clone(),
+            kind: ReaderKind::Conditional {
+                condition,
+                then: Box::new(then),
+                otherwise: Box::new(otherwise),
+            },
+            span: span(node),
+        })
+    }
+    /// `keyed COUNT by KEY from BASE line { KEY: ..., ... }`: rows placed
+    /// by an int key that the block reads first.
+    fn keyed_rows(&mut self, node: &SyntaxNode, context: LineContext) -> Result<Reader, Error> {
+        let words = tokens(node);
+        let keyword = words[0].text_range();
+        let line = keyword_range(&words, "line");
+        self.line_boundary(line, context)?;
+        let mut children = node.children();
+        let count = self.expression(&children.next().expect("row count"))?;
+        self.require(&count, &Schema::Int)?;
+        let key = words
+            .iter()
+            .skip_while(|token| token.text() != "by")
+            .nth(1)
+            .expect("key name")
+            .clone();
+        let base = words
+            .iter()
+            .find(|token| token.kind() == K::Integer)
+            .expect("key base");
+        let base = base.text().parse::<i64>().map_err(|_| {
+            self.error(
+                ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Number),
+                base.text_range(),
+                "integer is outside the signed 64-bit range",
+            )
+        })?;
+        let block_node = children.next().expect("row block");
+        let block = self.record(&block_node, LineContext::Bounded)?;
+        let reads_key = match block.statements.first() {
+            Some(Statement::Read {
+                reader,
+                target: Some(target),
+            }) => {
+                target.name == key.text()
+                    && target.field == 0
+                    && matches!(reader.base().kind, ReaderKind::Int { .. })
+            }
+            _ => false,
+        };
+        if !reads_key {
+            return Err(self.error(
+                ErrorCode::Type,
+                key.text_range(),
+                "the first field of a keyed row must read this int key",
+            ));
+        }
+        let row = Reader {
+            schema: Schema::Record(block.fields.clone()),
+            kind: ReaderKind::Record(block),
+            span: span(&block_node),
+        };
+        Ok(Reader {
+            schema: Schema::Array(Box::new(row.schema.clone())),
+            kind: ReaderKind::Keyed(Box::new(KeyedRows {
+                keyword,
+                count,
+                base,
+                line,
+                row,
+            })),
+            span: span(node),
+        })
+    }
+    /// `layout PATH`: a present field whose reader has a layout table.
+    fn matrix_layout(&mut self, node: &SyntaxNode) -> Result<MatrixLayout, Error> {
+        let keyword = tokens(node)[0].text_range();
+        let selector = self.expression(&node.first_child().expect("layout path"))?;
+        let ExpressionKind::Binding { level, slot } = selector.kind else {
+            return Err(self.deferred(selector.span, "a layout path through fields", "v1-027"));
+        };
+        if selector.schema != Schema::String {
+            return Err(self.error(
+                ErrorCode::Type,
+                selector.span,
+                "a layout needs a present string",
+            ));
+        }
+        let table = self
+            .scopes
+            .known(level, slot)
+            .and_then(|known| known.layouts.clone())
+            .ok_or_else(|| {
+                self.error(
+                    ErrorCode::Type,
+                    selector.span,
+                    "a layout needs a field read by one layouts reader",
+                )
+            })?;
+        Ok(MatrixLayout {
+            keyword,
+            selector,
+            table,
         })
     }
     /// `one of "a" | "b"`: distinct words read as text.
@@ -140,6 +408,8 @@ impl Resolver<'_> {
         context: LineContext,
     ) -> Result<Reader, Error> {
         match self.scopes.lookup(name) {
+            // A reserved word, so no definition can take the name.
+            None if name == "bigint" => Err(self.deferred(use_span, "the bigint reader", "v1-025")),
             None => Err(self.error(ErrorCode::Name, use_span, "unknown reader")),
             Some((_, Entry::Value { .. })) => {
                 Err(self.error(ErrorCode::Type, use_span, "a value is not a reader"))
@@ -174,7 +444,8 @@ impl Resolver<'_> {
             span: use_span,
         })
     }
-    /// A matrix of int cells. Packed layouts are not implemented yet.
+    /// A matrix of int, decimal or float cells, in row order or a packed
+    /// layout.
     fn matrix(&mut self, node: &SyntaxNode, context: LineContext) -> Result<Reader, Error> {
         let mut dimensions = node
             .children()
@@ -188,9 +459,11 @@ impl Resolver<'_> {
         };
         let rows = dimension(self)?;
         let columns = dimension(self)?;
-        if let Some(layout) = node.children().find(|child| child.kind() == K::Layout) {
-            return Err(self.unsupported(span(&layout), "a packed matrix layout"));
-        }
+        let layout = node
+            .children()
+            .find(|child| child.kind() == K::Layout)
+            .map(|layout| self.matrix_layout(&layout))
+            .transpose()?;
         let boundary = match (keyword(node, "strict"), keyword(node, "wrapped")) {
             (Some(keyword), _) => RowBoundary::Strict { keyword },
             (_, Some(keyword)) => RowBoundary::Wrapped { keyword },
@@ -204,8 +477,15 @@ impl Resolver<'_> {
             .find(|child| child.kind() == K::Type)
             .expect("matrix element");
         let element = self.reader(&element_node, context)?;
-        if !matches!(element.base().kind, ReaderKind::Int { .. }) {
-            return Err(self.error(ErrorCode::Type, element.span, "a matrix reads int cells"));
+        if !matches!(
+            element.base().kind,
+            ReaderKind::Int { .. } | ReaderKind::Decimal { .. } | ReaderKind::Float { .. }
+        ) {
+            return Err(self.error(
+                ErrorCode::Type,
+                element.span,
+                "a matrix reads int, decimal or float cells",
+            ));
         }
         Ok(Reader {
             schema: Schema::Matrix(Box::new(element.schema.clone())),
@@ -214,6 +494,7 @@ impl Resolver<'_> {
                 columns,
                 element: Box::new(element),
                 boundary,
+                layout,
             },
             span: span(node),
         })
@@ -264,7 +545,11 @@ impl Resolver<'_> {
             None => None,
             Some(until) if until.kind() == K::Until => None,
             Some(range) if range.kind() == K::Range => {
-                Some(Count::Read(Box::new(self.reader(range, context)?)))
+                let count = self.reader(range, context)?;
+                if count.schema != Schema::Int {
+                    return Err(self.error(ErrorCode::Type, count.span, "a count is an int"));
+                }
+                Some(Count::Read(Box::new(count)))
             }
             Some(expression) => {
                 let count = self.expression(expression)?;
@@ -395,8 +680,43 @@ pub(super) fn public(reader: &Reader) -> Schema {
         ReaderKind::Repeat { element, .. } => Schema::Array(Box::new(public(element))),
         ReaderKind::Line { element, .. } => public(element),
         ReaderKind::Named(inner) => public(inner),
+        ReaderKind::Keyed(rows) => Schema::Array(Box::new(public(&rows.row))),
+        ReaderKind::Conditional {
+            then, otherwise, ..
+        } => {
+            let then = public(then);
+            if then == public(otherwise) {
+                then
+            } else {
+                reader.schema.clone()
+            }
+        }
         _ => reader.schema.clone(),
     }
+}
+/// The layout table of the words `reader` reads: one table on every
+/// branch.
+pub(super) fn layout_table(reader: &Reader) -> Option<Arc<LayoutTable>> {
+    match &reader.kind {
+        ReaderKind::Layouts(table) => Some(table.clone()),
+        ReaderKind::Named(inner) => layout_table(inner),
+        ReaderKind::Line { element, .. } => layout_table(element),
+        ReaderKind::Conditional {
+            then, otherwise, ..
+        } => {
+            let table = layout_table(then)?;
+            (layout_table(otherwise)? == table).then_some(table)
+        }
+        _ => None,
+    }
+}
+/// The span of the first of `words` spelled `text`.
+fn keyword_range(words: &[gecode_iris_syntax::SyntaxToken], text: &str) -> TextRange {
+    words
+        .iter()
+        .find(|token| token.text() == text)
+        .expect("keyword")
+        .text_range()
 }
 /// Whether `node` has a direct token spelled `text`.
 fn keyword_in(node: &SyntaxNode, text: &str) -> bool {
@@ -406,10 +726,22 @@ fn keyword_in(node: &SyntaxNode, text: &str) -> bool {
 pub(super) fn start(reader: &Reader) -> Option<InputStart> {
     match &reader.kind {
         ReaderKind::Int { .. }
+        | ReaderKind::Float { .. }
+        | ReaderKind::Decimal { .. }
         | ReaderKind::Word
         | ReaderKind::OneOf(_)
+        | ReaderKind::Layouts(_)
         | ReaderKind::Rest
         | ReaderKind::Raw => Some(InputStart::Token),
+        ReaderKind::Keyed(rows) => Some(InputStart::Line { keyword: rows.line }),
+        ReaderKind::Conditional {
+            then, otherwise, ..
+        } => {
+            let then_start = start(then);
+            (then_start == start(otherwise))
+                .then_some(then_start)
+                .flatten()
+        }
         ReaderKind::Repeat { count, element, .. } => match count {
             Count::Evaluated(_) | Count::UntilBlank { .. } => start(element),
             Count::Read(_) | Count::Sentinel { .. } => Some(InputStart::Token),

@@ -2,7 +2,7 @@
 // one column per schema node. Integer and offset arrays stay views of the
 // buffer; strings are decoded once.
 
-const FORMAT_VERSION = 3;
+const FORMAT_VERSION = 4;
 // Keeps a leading U+FEFF, which is part of the reader's string.
 const utf8 = new TextDecoder("utf-8", { ignoreBOM: true });
 // Typed arrays use the platform's byte order, and the layout is little-endian.
@@ -18,12 +18,14 @@ export interface FieldColumn {
  * The values of one schema node for every row, in document order. Row `r` of
  * a record is row `r` of each field. Array row `r` holds the element rows
  * `offsets[r]` to `offsets[r + 1]`, and matrix row `r` the cells in that range
- * of its int column, with `shapes[2r]` rows of `shapes[2r + 1]` columns.
- * Optional row `r` is absent when that range is empty, and else element row
- * `offsets[r]`.
+ * of its int or float column, with `shapes[2r]` rows of `shapes[2r + 1]`
+ * columns. Optional row `r` is absent when that range is empty, and else
+ * element row `offsets[r]`. An int column with `places` holds exact decimals
+ * in units of `10 ** -places`.
  */
 export type Column =
-  | { readonly kind: "int"; readonly values: BigInt64Array }
+  | { readonly kind: "int"; readonly values: BigInt64Array; readonly places?: number }
+  | { readonly kind: "float"; readonly values: Float64Array }
   | { readonly kind: "bool"; readonly values: Uint8Array }
   | { readonly kind: "string"; readonly values: readonly string[] }
   | { readonly kind: "array"; readonly offsets: Uint32Array; readonly element: Column }
@@ -32,23 +34,37 @@ export type Column =
       readonly kind: "matrix";
       readonly offsets: Uint32Array;
       readonly shapes: Uint32Array;
-      readonly cells: BigInt64Array;
+      readonly cells: CellColumn;
     }
   | { readonly kind: "record"; readonly fields: readonly FieldColumn[] };
+
+/** The cells of the matrices of a matrix column. */
+export type CellColumn = Extract<Column, { readonly kind: "int" | "float" }>;
 
 /** The root record of a read. */
 export type RecordColumn = Extract<Column, { readonly kind: "record" }>;
 
 /** A schema node before its values are known; the columns follow the whole schema. */
 type SchemaNode =
-  | { readonly kind: "int" | "bool" | "string" }
+  | { readonly kind: "int" | "float" | "bool" | "string" }
+  | { readonly kind: "decimal"; readonly places: number }
   | { readonly kind: "array" | "matrix" | "optional"; readonly element: SchemaNode }
   | {
       readonly kind: "record";
       readonly fields: readonly { readonly name: string; readonly schema: SchemaNode }[];
     };
 
-const SCHEMA_KINDS = ["int", "bool", "string", "array", "matrix", "record", "optional"] as const;
+const SCHEMA_KINDS = [
+  "int",
+  "bool",
+  "string",
+  "array",
+  "matrix",
+  "record",
+  "optional",
+  "float",
+  "decimal",
+] as const;
 
 export function decode(bytes: Uint8Array): RecordColumn {
   if (!littleEndian) {
@@ -92,9 +108,12 @@ class Reader {
     }
     switch (kind) {
       case "int":
+      case "float":
       case "bool":
       case "string":
         return { kind };
+      case "decimal":
+        return { kind, places: this.u32() };
       case "array":
       case "matrix":
       case "optional":
@@ -114,6 +133,10 @@ class Reader {
     switch (node.kind) {
       case "int":
         return { kind: "int", values: this.#ints() };
+      case "decimal":
+        return { kind: "int", values: this.#ints(), places: node.places };
+      case "float":
+        return { kind: "float", values: this.#floats() };
       case "bool": {
         const values = this.#take(this.u32());
         this.#align(4);
@@ -135,10 +158,11 @@ class Reader {
       case "matrix": {
         const offsets = this.#offsets();
         const shapes = this.#u32Array(2 * (offsets.length - 1));
-        if (node.element.kind !== "int") {
-          throw new Error("a transferred matrix does not hold integers");
+        const cells = this.columns(node.element);
+        if (cells.kind !== "int" && cells.kind !== "float") {
+          throw new Error("a transferred matrix does not hold numbers");
         }
-        return { kind: "matrix", offsets, shapes, cells: this.#ints() };
+        return { kind: "matrix", offsets, shapes, cells };
       }
     }
     return {
@@ -158,6 +182,13 @@ class Reader {
     const count = this.u32();
     this.#align(8);
     return new BigInt64Array(this.#bytes.buffer, this.#offset(count * 8), count);
+  }
+
+  /** A count, then that many binary64 values from an 8-byte boundary. */
+  #floats(): Float64Array {
+    const count = this.u32();
+    this.#align(8);
+    return new Float64Array(this.#bytes.buffer, this.#offset(count * 8), count);
   }
 
   /** A count, then one more cumulative offset than it, from an 8-byte boundary. */

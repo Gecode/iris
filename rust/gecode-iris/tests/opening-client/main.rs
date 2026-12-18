@@ -1,10 +1,12 @@
 mod cnf;
 mod col;
+mod cvrplib;
 mod generated;
 mod nonogram;
 mod psplib;
 mod qaplib;
 mod sparse;
+mod tsplib;
 mod tsptw;
 use gecode_iris::{Failure, HostError, Params, PathElement, ReadOptions, Spec};
 
@@ -187,10 +189,95 @@ fn sections() {
     );
 }
 
+// TSPLIB and CVRPLIB through generated views: float coordinates in a dense
+// keyed section, a packed matrix whose layout an earlier field selects, the
+// arm that metric requires, and a failed demand located through its depot.
+fn routing() {
+    let tsplib = Spec::parse(include_bytes!("tsplib.iris"), "tsplib").unwrap();
+    let data = tsplib
+        .read(include_bytes!("tsplib.txt"), "tsplib.txt", &Params::new())
+        .unwrap();
+    let root = tsplib::root(&data);
+    assert_eq!((root.n(), root.metric()), (5, "EUC_2D"));
+    let nodes: Vec<(i64, f64, f64)> = root
+        .nodes()
+        .unwrap()
+        .map(|node| (node.id(), node.x(), node.y()))
+        .collect();
+    assert_eq!(nodes[4], (5, 1.5, 2.0));
+    assert!(root.weights().is_none());
+
+    // Upper triangles by columns visit (0,0), (0,1), (1,1), (0,2), ...
+    let explicit = b"DIMENSION : 3\nEDGE_WEIGHT_FORMAT : UPPER_DIAG_COL\n\
+        EDGE_WEIGHT_SECTION\n0 1 0 2 3 0\nEOF\n";
+    let data = tsplib.read(explicit, "explicit", &Params::new()).unwrap();
+    let root = tsplib::root(&data);
+    let weights: Vec<&[i64]> = root.weights().unwrap().rows().collect();
+    assert_eq!(weights, [[0, 1, 2], [1, 0, 3], [2, 3, 0]]);
+    assert!(root.nodes().is_none());
+
+    let Err(Failure::Language(error)) = tsplib.read(
+        include_bytes!("tsplib-missing.txt"),
+        "tsplib-missing.txt",
+        &Params::new(),
+    ) else {
+        panic!("explicit weights are required");
+    };
+    assert_eq!(error.code.as_str(), "E-STRUCTURE-MISSING");
+    assert_eq!(
+        error.path().unwrap(),
+        [PathElement::Field("weights".into())]
+    );
+
+    let cvrplib = Spec::parse(include_bytes!("cvrplib.iris"), "cvrplib").unwrap();
+    let data = cvrplib
+        .read(include_bytes!("cvrplib.txt"), "cvrplib.txt", &Params::new())
+        .unwrap();
+    let root = cvrplib::root(&data);
+    let weights = root.weights().unwrap();
+    assert_eq!(weights.row(3), Some([20, 14, 11, 0].as_slice()));
+    let demands: Vec<(i64, i64)> = root
+        .demands()
+        .map(|demand| (demand.id(), demand.amount()))
+        .collect();
+    assert_eq!(demands, [(1, 0), (2, 60), (3, 30), (4, 50)]);
+    assert_eq!(root.depots().collect::<Vec<_>>(), [1]);
+
+    // Demands land in key order whatever order the lines give them.
+    let shuffled = b"TYPE : CVRP\nDIMENSION : 2\nCAPACITY : 9\n\
+        EDGE_WEIGHT_TYPE : EUC_2D\nNODE_COORD_SECTION\n2 3 4\n1 0 0\n\
+        DEMAND_SECTION\n2 5\n1 0\nDEPOT_SECTION\n1\n-1\nEOF\n";
+    let data = cvrplib.read(shuffled, "shuffled", &Params::new()).unwrap();
+    let root = cvrplib::root(&data);
+    let amounts: Vec<i64> = root.demands().map(|demand| demand.amount()).collect();
+    assert_eq!(amounts, [0, 5]);
+    let x: Vec<f64> = root.nodes().unwrap().map(|node| node.x()).collect();
+    assert_eq!(x, [0.0, 3.0]);
+
+    let Err(Failure::Language(error)) = cvrplib.read(
+        include_bytes!("cvrplib-depot.txt"),
+        "cvrplib-depot.txt",
+        &Params::new(),
+    ) else {
+        panic!("a depot with a demand fails its check");
+    };
+    assert_eq!(error.code.as_str(), "E-CHECK-FAILED");
+    assert_eq!(error.input_span().unwrap().bytes, 276..277);
+    let [depot] = error.context_witnesses() else {
+        panic!("the depot is the only context");
+    };
+    assert_eq!(
+        depot.path,
+        [PathElement::Field("depots".into()), PathElement::Index(0)]
+    );
+    assert_eq!(depot.input_span.as_ref().unwrap().bytes, 309..310);
+}
+
 fn main() {
     formats();
     matrices();
     sections();
+    routing();
     let source = include_bytes!("reader.iris");
     let spec = Spec::parse(source, "opening").unwrap();
     let first = spec
@@ -297,6 +384,6 @@ fn main() {
         Err(Failure::Language(_))
     ));
     println!(
-        "borrowed records, projection, ownership, empty arrays, limits, DIMACS CNF, PSPLIB, QAPLIB, TSPTW, Nonogram and DIMACS colouring passed"
+        "borrowed records, projection, ownership, empty arrays, limits, DIMACS CNF, PSPLIB, QAPLIB, TSPTW, Nonogram, DIMACS colouring, TSPLIB and CVRPLIB passed"
     );
 }

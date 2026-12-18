@@ -4,7 +4,7 @@
 //! sees only what was visible where it was defined: at its use, scopes
 //! between the definition and the use are hidden and the defining scopes are
 //! cut back to their length at the definition.
-use super::{LineContext, Reader, Schema, facts::Alias};
+use super::{LayoutTable, LineContext, Reader, Schema, facts::Alias};
 use gecode_iris_syntax::SyntaxNode;
 use std::{collections::HashMap, sync::Arc};
 
@@ -21,6 +21,9 @@ pub(super) struct Known {
     pub field: Option<(usize, usize)>,
     /// The direct path or boolean test the name stands for in a fact.
     pub alias: Option<Alias>,
+    /// The layout table of a value read by a `layouts` reader, which a
+    /// matrix `layout` can select from.
+    pub layouts: Option<Arc<LayoutTable>>,
 }
 #[derive(Default)]
 struct Scope {

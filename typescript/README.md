@@ -195,7 +195,8 @@ policy.
   fields in declaration order, a field named `__proto__` included. An int
   matrix copies into an array of rows. An absent optional value copies into
   `null`, and an absent field has no property, as in the canonical JSON
-  document. With the option `{ bigint: true }`,
+  document. A float copies into `number`, and an exact decimal into the
+  integer of its stored units. With the option `{ bigint: true }`,
   `get`, `project` and `toObject` return integers as `bigint`.
 - `data.toJSON()` returns the canonical JSON document of the Specification's
   data chapter, ending in a newline: the schema and the data, with matrices

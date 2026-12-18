@@ -7,7 +7,11 @@
 use super::{
     Arm, Commit, Constant, Count, DefaultValue, Expression, ExpressionKind as E, Label,
     LineContext, Occurrence, Pattern, PatternItem, Reader, ReaderKind, Resolver, Schema, Sections,
-    Statement, Target, Terminator, keyword, readers::public, span, statements::Fields, tokens,
+    Statement, Target, Terminator, keyword,
+    readers::{layout_table, public},
+    span,
+    statements::Fields,
+    tokens,
 };
 use crate::{Error, ErrorCode};
 use gecode_iris_syntax::{DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode, TextRange};
@@ -104,14 +108,16 @@ impl Resolver<'_> {
             .expect("arm colon");
         let name = words[colon - 1].clone();
         let modifier = (colon >= 2).then(|| words[0].clone());
-        if let Some(required) = modifier.as_ref().filter(|m| m.text() == "required") {
-            let when = words[1].text_range();
-            return Err(self.deferred(
-                TextRange::new(required.text_range().start(), when.end()),
-                "a 'required when' arm",
-                "v1-024",
-            ));
-        }
+        // A `required when` condition sees the arms before this one.
+        let condition = match modifier.as_ref() {
+            Some(modifier) if modifier.text() == "required" => {
+                let condition = node.first_child().expect("required condition");
+                let condition = self.expression(&condition)?;
+                self.require(&condition, &Schema::Bool)?;
+                Some(condition)
+            }
+            _ => None,
+        };
         let after = words[colon + 1..]
             .iter()
             .any(|token| token.text() == "after");
@@ -160,6 +166,11 @@ impl Resolver<'_> {
             let (occurrence, schema, public) = match (modifier.as_ref().map(|m| m.text()), default)
             {
                 (None, None) => (Occurrence::Required, declared, delivered),
+                (Some("required"), None) => (
+                    Occurrence::RequiredWhen(condition.expect("required condition")),
+                    declared.optional(),
+                    delivered.optional(),
+                ),
                 (None, Some(default)) => (Occurrence::Default(default), declared, delivered),
                 (Some("optional"), None) => (
                     Occurrence::Optional,
@@ -181,9 +192,10 @@ impl Resolver<'_> {
             };
             (reader, occurrence, schema, public)
         };
+        let layouts = layout_table(&reader);
         let target = (!discarded).then(|| Target {
             name: name.text().into(),
-            field: self.declare_field(name.text(), &schema, public, target),
+            field: self.declare_field(name.text(), &schema, public, layouts, target),
         });
         Ok(Arm {
             target,
@@ -239,10 +251,18 @@ impl Resolver<'_> {
     /// are checked when the default is used.
     fn default_value(&self, node: &SyntaxNode, reader: &Reader) -> Result<DefaultValue, Error> {
         let literal = node.first_child().expect("default value");
+        if let ReaderKind::Float { .. } | ReaderKind::Decimal { .. } = reader.base().kind {
+            return Err(self.deferred(
+                span(&literal),
+                "a default of a float or decimal reader",
+                "v1-027",
+            ));
+        }
         let value = self.constant(&literal)?;
         let fits = match (&value, &reader.base().kind) {
             (Constant::Int(_), ReaderKind::Int { .. }) => true,
             (Constant::String(word), ReaderKind::OneOf(words)) => words.contains(word),
+            (Constant::String(word), ReaderKind::Layouts(table)) => table.order(word).is_some(),
             (Constant::String(_), ReaderKind::Word | ReaderKind::Rest | ReaderKind::Raw) => true,
             _ => false,
         };
@@ -362,7 +382,34 @@ fn reader_uses(reader: &Reader, uses: &mut Vec<Use>) {
                 expression_uses(&adjustment.amount, uses);
             }
         }
-        ReaderKind::Word | ReaderKind::OneOf(_) | ReaderKind::Rest | ReaderKind::Raw => {}
+        ReaderKind::Float { lower, upper, .. } => {
+            for bound in [lower, upper].into_iter().flatten() {
+                expression_uses(bound, uses);
+            }
+        }
+        ReaderKind::Decimal { lower, upper, .. } => {
+            for limit in [lower, upper].into_iter().flatten() {
+                expression_uses(&limit.value, uses);
+            }
+        }
+        ReaderKind::Word
+        | ReaderKind::OneOf(_)
+        | ReaderKind::Layouts(_)
+        | ReaderKind::Rest
+        | ReaderKind::Raw => {}
+        ReaderKind::Conditional {
+            condition,
+            then,
+            otherwise,
+        } => {
+            expression_uses(condition, uses);
+            reader_uses(then, uses);
+            reader_uses(otherwise, uses);
+        }
+        ReaderKind::Keyed(rows) => {
+            expression_uses(&rows.count, uses);
+            reader_uses(&rows.row, uses);
+        }
         ReaderKind::Repeat { count, element, .. } => {
             match count {
                 Count::Evaluated(expression) => expression_uses(expression, uses),
@@ -376,11 +423,15 @@ fn reader_uses(reader: &Reader, uses: &mut Vec<Use>) {
             rows,
             columns,
             element,
+            layout,
             ..
         } => {
             expression_uses(rows, uses);
             expression_uses(columns, uses);
             reader_uses(element, uses);
+            if let Some(layout) = layout {
+                expression_uses(&layout.selector, uses);
+            }
         }
         ReaderKind::Record(block) => {
             for statement in &block.statements {
@@ -413,9 +464,13 @@ fn statement_uses(statement: &Statement, uses: &mut Vec<Use>) {
         Statement::Sections(sections) => {
             for arm in &sections.arms {
                 reader_uses(&arm.reader, uses);
-                if let Occurrence::Keyed { lower, upper, .. } = &arm.occurrence {
-                    expression_uses(lower, uses);
-                    expression_uses(upper, uses);
+                match &arm.occurrence {
+                    Occurrence::Keyed { lower, upper, .. } => {
+                        expression_uses(lower, uses);
+                        expression_uses(upper, uses);
+                    }
+                    Occurrence::RequiredWhen(condition) => expression_uses(condition, uses),
+                    _ => {}
                 }
             }
             if let Terminator::Line { pattern, .. } = &sections.terminator {
@@ -427,7 +482,7 @@ fn statement_uses(statement: &Statement, uses: &mut Vec<Use>) {
 }
 fn expression_uses(expression: &Expression, uses: &mut Vec<Use>) {
     match &expression.kind {
-        E::Int(_) | E::Bool(_) | E::String(_) => {}
+        E::Int(_) | E::Float(_) | E::Bool(_) | E::String(_) => {}
         E::Binding { level, slot } => uses.push(Use {
             level: *level,
             slot: *slot,
@@ -443,7 +498,10 @@ fn expression_uses(expression: &Expression, uses: &mut Vec<Use>) {
             expression_uses(left, uses);
             expression_uses(right, uses);
         }
-        E::Call { argument, .. } | E::Present { argument, .. } | E::Flatten { argument, .. } => {
+        E::Call { argument, .. }
+        | E::Round { argument, .. }
+        | E::Present { argument, .. }
+        | E::Flatten { argument, .. } => {
             expression_uses(argument, uses);
         }
         E::Comprehension {

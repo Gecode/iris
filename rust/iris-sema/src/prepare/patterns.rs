@@ -96,7 +96,13 @@ impl Resolver<'_> {
         }
         let target = (!discarded).then(|| Target {
             name: name.text().into(),
-            field: self.declare_field(name.text(), &reader.schema, reader.schema.clone(), target),
+            field: self.declare_field(
+                name.text(),
+                &reader.schema,
+                reader.schema.clone(),
+                None,
+                target,
+            ),
         });
         Ok(PatternItem::Capture {
             reader: Box::new(reader),

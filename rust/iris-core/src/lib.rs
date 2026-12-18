@@ -12,7 +12,7 @@ mod value;
 
 pub use call_site::{CallSite, CallSites};
 pub use cancellation::{CancellationToken, ReadOptions};
-pub use error::{Error, ErrorCode, InputSpan, Location, PathElement};
+pub use error::{ContextWitness, Error, ErrorCode, InputSpan, Location, PathElement};
 use gecode_iris_sema::Analysis;
 pub use gecode_iris_syntax::LanguageVersion;
 use gecode_iris_syntax::{Parse, ParseError};

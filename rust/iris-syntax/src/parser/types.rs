@@ -39,6 +39,30 @@ impl Parser<'_> {
             self.finish();
             return result;
         }
+        if self.at("if") {
+            self.start(K::Conditional);
+            let result = self.conditional();
+            self.finish();
+            return result;
+        }
+        if self.at("keyed") {
+            self.start(K::Keyed);
+            let result = self.keyed();
+            self.finish();
+            return result;
+        }
+        if self.at("decimal") {
+            self.start(K::Decimal);
+            let result = self.decimal();
+            self.finish();
+            return result;
+        }
+        if self.at("layouts") {
+            self.start(K::Layouts);
+            let result = self.layouts();
+            self.finish();
+            return result;
+        }
         if self.at("one") {
             self.start(K::Vocabulary);
             let result = self.vocabulary();
@@ -131,6 +155,98 @@ impl Parser<'_> {
         }
         self.expression_option("layout", K::Layout)
     }
+    /// `if EXPR then READER else READER`.
+    fn conditional(&mut self) -> PResult {
+        self.bump();
+        self.expression()?;
+        self.require("then")?;
+        self.read_type()?;
+        self.require("else")?;
+        self.read_type()
+    }
+    /// `keyed ATOM by NAME from INT line BLOCK`: rows placed by their key.
+    fn keyed(&mut self) -> PResult {
+        self.bump();
+        self.postfix()?;
+        self.require("by")?;
+        self.described_name(false, "the key field")?;
+        self.require("from")?;
+        self.require_kind(K::Integer)?;
+        self.require("line")?;
+        self.block(false)
+    }
+    /// `decimal places INT`, optionally followed by a comparison or an `in`
+    /// range that bounds the stored integer.
+    fn decimal(&mut self) -> PResult {
+        self.bump();
+        self.require("places")?;
+        self.require_kind(K::Integer)?;
+        let comparison = ["<=", ">=", "<", ">"]
+            .iter()
+            .any(|operator| self.at(operator));
+        if !comparison && !self.option("in") {
+            return Ok(());
+        }
+        self.trivia();
+        self.start(K::Bound);
+        let result = (|| {
+            self.bump();
+            if comparison {
+                return self.sum().map(|_| ());
+            }
+            self.trivia();
+            let checkpoint = self.builder.checkpoint();
+            self.sum()?;
+            if !self.at("..") && !self.at("..<") {
+                return self.fail(C::Syntax, "expected a range with both ends");
+            }
+            self.builder.start_node_at(checkpoint, K::Range.into());
+            self.bump();
+            let upper = self.sum();
+            self.finish();
+            upper.map(|_| ())
+        })();
+        self.finish();
+        result
+    }
+    /// `layouts { STRING => ORDER, ... }`: the words that name packed
+    /// matrix layouts.
+    fn layouts(&mut self) -> PResult {
+        self.bump();
+        self.require("{")?;
+        while !self.at("}") {
+            if self.eof() {
+                return self.fail(C::Syntax, "missing '}'");
+            }
+            self.trivia();
+            self.start(K::Packing);
+            let result = self.packing();
+            self.finish();
+            result?;
+            if !self.eat(",") && !self.at("}") && !self.newline_before() {
+                return self.fail(C::Syntax, "expected a newline or comma between layouts");
+            }
+        }
+        self.require("}")
+    }
+    /// `STRING => full` or `STRING => lower|upper [diagonal] by rows|columns`.
+    fn packing(&mut self) -> PResult {
+        self.string("a layout word")?;
+        self.require("=>")?;
+        if self.eat("full") {
+            return Ok(());
+        }
+        if !self.eat("lower") && !self.eat("upper") {
+            return self.fail(C::Syntax, "expected 'full', 'lower' or 'upper'");
+        }
+        self.eat("diagonal");
+        self.require("by")?;
+        if self.eat("rows") || self.eat("columns") {
+            Ok(())
+        } else {
+            self.fail(C::Syntax, "expected 'rows' or 'columns'")
+        }
+    }
     /// `one of LABELS`, optionally `as indices from INT`.
     fn vocabulary(&mut self) -> PResult {
         self.bump();
@@ -213,7 +329,14 @@ impl Parser<'_> {
                     && !STATEMENT_KEYWORDS.contains(&self.text())
                     && !matches!(
                         self.text(),
-                        "as" | "layout" | "subtract" | "strict" | "wrapped" | "default" | "until"
+                        "as" | "layout"
+                            | "subtract"
+                            | "strict"
+                            | "wrapped"
+                            | "default"
+                            | "until"
+                            | "then"
+                            | "else"
                     )
             }
             _ => false,

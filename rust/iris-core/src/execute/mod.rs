@@ -2,6 +2,7 @@
 mod copy;
 mod cursor;
 mod evaluate;
+mod keyed;
 mod matrix;
 mod pattern;
 mod repeat;
@@ -9,7 +10,8 @@ mod scalar;
 mod sections;
 
 use crate::{
-    Error, ErrorCode, Failure, Location, ReadOptions, UnsupportedFeature,
+    ContextWitness, Error, ErrorCode, Failure, InputSpan, Location, ReadOptions,
+    UnsupportedFeature,
     error::PathElement,
     record::{Column, RecordData},
 };
@@ -58,13 +60,30 @@ impl Selection {
         }
     }
 }
+/// What locates a failed condition: the selected value, and the elements
+/// of the expression binders around it, outermost first.
+#[derive(Debug, Clone)]
+struct Witness {
+    location: ValueLocation,
+    context: Vec<ValueLocation>,
+}
+impl Witness {
+    fn new(location: ValueLocation) -> Self {
+        Self {
+            location,
+            context: Vec::new(),
+        }
+    }
+}
 #[derive(Debug, Clone)]
 enum Evaluated {
     /// A present stored value, or a projection through an array.
     Stored(Selection),
     Int(i64),
+    /// A finite computed float.
+    Float(f64),
     /// A boolean and the witness that locates it when it fails a check.
-    Bool(bool, Option<ValueLocation>),
+    Bool(bool, Option<Witness>),
     String(String),
     /// A missing optional value, at the location of its optional column.
     Absent(ValueLocation),
@@ -183,6 +202,17 @@ impl<'a> Execution<'a> {
         input: Option<Range<usize>>,
         location: Option<&ValueLocation>,
     ) -> Failure {
+        self.located(code, message, span, input, location).into()
+    }
+    /// The error that [`error`](Self::error) fails with.
+    fn located(
+        &self,
+        code: &'static str,
+        message: &str,
+        span: Option<TextRange>,
+        input: Option<Range<usize>>,
+        location: Option<&ValueLocation>,
+    ) -> Error {
         let mut error = Error::new(ErrorCode::Registered(code), message);
         error.details.spec_span = span;
         if let Some(span) = span {
@@ -201,6 +231,35 @@ impl<'a> Execution<'a> {
             || self.path.iter().filter_map(PathPart::element).collect(),
             |location| self.value_path(location),
         ));
+        error
+    }
+    /// The failure of a check at `span`, located by `witness` and carrying
+    /// its context.
+    fn check_failure(&self, message: &str, span: TextRange, witness: Option<&Witness>) -> Failure {
+        let location = witness.map(|witness| witness.location);
+        let mut error = self.located(
+            "E-CHECK-FAILED",
+            message,
+            Some(span),
+            None,
+            location.as_ref(),
+        );
+        if let Some(witness) = witness {
+            error.details.witnesses = witness
+                .context
+                .iter()
+                .map(|location| {
+                    let input = self.input(*location);
+                    ContextWitness {
+                        path: self.value_path(location),
+                        input_location: input
+                            .as_ref()
+                            .map(|bytes| self.cursor.location(bytes.start)),
+                        input_span: input.map(|bytes| InputSpan { bytes }),
+                    }
+                })
+                .collect();
+        }
         error.into()
     }
     fn value_path(&self, location: &ValueLocation) -> Vec<PathElement> {
@@ -414,17 +473,11 @@ impl<'a> Execution<'a> {
                 } => {
                     let (passed, witness) = self.condition(expression)?;
                     if !passed {
-                        let location = match at {
-                            Some(path) => self.explicit_location(path)?,
+                        let witness = match at {
+                            Some(path) => self.explicit_location(path)?.map(Witness::new),
                             None => witness,
                         };
-                        return Err(self.error(
-                            "E-CHECK-FAILED",
-                            message,
-                            Some(*span),
-                            None,
-                            location.as_ref(),
-                        ));
+                        return Err(self.check_failure(message, *span, witness.as_ref()));
                     }
                 }
                 Statement::Expect { text, span } => self.expect(text, *span)?,
@@ -527,9 +580,29 @@ impl<'a> Execution<'a> {
         self.charge()?;
         let row = self.columns[column].len();
         match &reader.kind {
-            R::Int { .. } | R::Word | R::OneOf(_) | R::Rest | R::Raw => {
+            R::Int { .. }
+            | R::Float { .. }
+            | R::Decimal { .. }
+            | R::Word
+            | R::OneOf(_)
+            | R::Layouts(_)
+            | R::Rest
+            | R::Raw => {
                 self.scalar(reader, column)?;
             }
+            R::Conditional {
+                condition,
+                then,
+                otherwise,
+            } => {
+                let reader = if self.condition(condition)?.0 {
+                    then
+                } else {
+                    otherwise
+                };
+                return self.reader(reader, column);
+            }
+            R::Keyed(rows) => self.keyed_rows(rows, column)?,
             R::Repeat {
                 count,
                 index,
@@ -540,7 +613,8 @@ impl<'a> Execution<'a> {
                 columns,
                 element,
                 boundary,
-            } => self.matrix(rows, columns, element, *boundary, column)?,
+                layout,
+            } => self.matrix(rows, columns, element, *boundary, layout.as_ref(), column)?,
             R::Record(block) => return self.record(&block.statements, column),
             R::Line { keyword, element } => {
                 self.begin_line(*keyword)?;

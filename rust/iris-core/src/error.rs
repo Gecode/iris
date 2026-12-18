@@ -35,6 +35,14 @@ pub struct Location {
 pub struct InputSpan {
     pub bytes: Range<usize>,
 }
+/// A value that encloses the witness of a failed check, such as the
+/// element an enclosing binder held: its result path and its input.
+#[derive(Debug, Clone)]
+pub struct ContextWitness {
+    pub path: Vec<PathElement>,
+    pub input_span: Option<InputSpan>,
+    pub input_location: Option<Location>,
+}
 #[derive(Debug, Clone)]
 pub struct Error {
     pub code: ErrorCode,
@@ -48,6 +56,8 @@ pub(crate) struct Details {
     pub input_location: Option<Location>,
     pub spec_location: Option<Location>,
     pub context: Option<String>,
+    /// The values around a failed check's witness, outermost first.
+    pub witnesses: Vec<ContextWitness>,
     pub input_span: Option<InputSpan>,
     pub spec_span: Option<TextRange>,
     /// The reader-spec text a read-time error is about, when narrower than the
@@ -70,6 +80,7 @@ impl Error {
                 input_location: None,
                 spec_location: None,
                 context: None,
+                witnesses: Vec::new(),
                 input_span: None,
                 spec_span: None,
                 spec_focus: None,
@@ -129,6 +140,11 @@ impl Error {
     }
     pub fn context(&self) -> Option<&str> {
         self.details.context.as_deref()
+    }
+    /// The values around the witness of a failed check, outermost first:
+    /// the elements of the enclosing expression binders.
+    pub fn context_witnesses(&self) -> &[ContextWitness] {
+        &self.details.witnesses
     }
     /// The fields and array indices locating this failure in the result.
     pub fn path(&self) -> Option<&[PathElement]> {

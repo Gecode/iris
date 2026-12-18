@@ -10,7 +10,9 @@ pub struct RecordData {
 }
 #[derive(Debug, Clone)]
 pub(crate) enum Column {
+    /// Ints, and decimals in their stored units.
     Int(Vec<i64>),
+    Float(Vec<f64>),
     Bool(Vec<bool>),
     String(Vec<String>),
     Record {
@@ -22,7 +24,8 @@ pub(crate) enum Column {
         element: usize,
     },
     /// Matrix `i` has `shapes[i]` (rows, columns) and its cells, in row
-    /// order, at `offsets[i]..offsets[i + 1]` of the int column `element`.
+    /// order, at `offsets[i]..offsets[i + 1]` of the int or float column
+    /// `element`.
     Matrix {
         shapes: Vec<(usize, usize)>,
         offsets: Vec<usize>,
@@ -40,7 +43,8 @@ impl Column {
         let id = columns.len();
         columns.push(Self::Int(Vec::new()));
         let column = match schema {
-            Schema::Int => Self::Int(Vec::new()),
+            Schema::Int | Schema::Decimal { .. } => Self::Int(Vec::new()),
+            Schema::Float => Self::Float(Vec::new()),
             Schema::Bool => Self::Bool(Vec::new()),
             Schema::String => Self::String(Vec::new()),
             Schema::Record(fields) => Self::Record {
@@ -70,6 +74,7 @@ impl Column {
     pub(crate) fn len(&self) -> usize {
         match self {
             Self::Int(v) => v.len(),
+            Self::Float(v) => v.len(),
             Self::Bool(v) => v.len(),
             Self::String(v) => v.len(),
             Self::Record { len, .. } => *len,
@@ -234,6 +239,13 @@ impl<'a> RecordRef<'a> {
             _ => Err(AccessError::ExpectedInt),
         }
     }
+    /// A finite float. A decimal is an int in its stored units.
+    pub fn as_float(self) -> Result<f64, AccessError> {
+        match &self.columns[self.column] {
+            Column::Float(v) => Ok(v[self.row]),
+            _ => Err(AccessError::ExpectedFloat),
+        }
+    }
     pub fn as_bool(self) -> Result<bool, AccessError> {
         match &self.columns[self.column] {
             Column::Bool(v) => Ok(v[self.row]),
@@ -263,23 +275,39 @@ impl<'a> RecordRef<'a> {
         }))
     }
     pub fn as_int_matrix(self) -> Result<IntMatrix<'a>, AccessError> {
-        let Column::Matrix {
-            shapes,
-            offsets,
-            element,
-        } = &self.columns[self.column]
-        else {
-            return Err(AccessError::ExpectedMatrix);
-        };
-        let Column::Int(values) = &self.columns[*element] else {
+        let Column::Int(values) = self.matrix_element()? else {
             return Err(AccessError::ExpectedInt);
         };
+        Ok(self.matrix_over(values))
+    }
+    pub fn as_float_matrix(self) -> Result<FloatMatrix<'a>, AccessError> {
+        let Column::Float(values) = self.matrix_element()? else {
+            return Err(AccessError::ExpectedFloat);
+        };
+        Ok(self.matrix_over(values))
+    }
+    /// The column that holds the cells of this matrix.
+    fn matrix_element(self) -> Result<&'a Column, AccessError> {
+        match &self.columns[self.column] {
+            Column::Matrix { element, .. } => Ok(&self.columns[*element]),
+            _ => Err(AccessError::ExpectedMatrix),
+        }
+    }
+    /// This matrix, with its cells in `values`, the values of its element
+    /// column.
+    fn matrix_over<T>(self, values: &'a [T]) -> Matrix<'a, T> {
+        let Column::Matrix {
+            shapes, offsets, ..
+        } = &self.columns[self.column]
+        else {
+            unreachable!("a matrix column")
+        };
         let (rows, columns) = shapes[self.row];
-        Ok(IntMatrix {
+        Matrix {
             rows,
             columns,
             cells: &values[offsets[self.row]..offsets[self.row + 1]],
-        })
+        }
     }
     pub fn iter(self) -> Result<impl ExactSizeIterator<Item = Self>, AccessError> {
         Ok((0..self.len()?)
@@ -297,7 +325,8 @@ impl<'a> RecordRef<'a> {
     }
     fn render(self, encoding: Encoding) -> Json {
         match (self.schema, &self.columns[self.column]) {
-            (Schema::Int, Column::Int(v)) => json!(v[self.row]),
+            (Schema::Int | Schema::Decimal { .. }, Column::Int(v)) => json!(v[self.row]),
+            (Schema::Float, Column::Float(v)) => json!(v[self.row]),
             (Schema::Bool, Column::Bool(v)) => json!(v[self.row]),
             (Schema::String, Column::String(v)) => json!(v[self.row]),
             // An absent field has no member.
@@ -322,40 +351,58 @@ impl<'a> RecordRef<'a> {
                     .map(|element| element.render(encoding))
                     .collect(),
             ),
-            (Schema::Matrix(_), Column::Matrix { .. }) => {
-                let matrix = self.as_int_matrix().expect("int matrix schema");
-                let rows: Vec<_> = matrix.rows().collect();
-                match encoding {
-                    Encoding::Plain => json!(rows),
-                    Encoding::Canonical => json!({"shape": matrix.shape(), "rows": rows}),
+            (Schema::Matrix(element), Column::Matrix { .. }) => match **element {
+                Schema::Float => {
+                    matrix_json(self.as_float_matrix().expect("float matrix"), encoding)
                 }
-            }
+                _ => matrix_json(self.as_int_matrix().expect("int matrix"), encoding),
+            },
             _ => unreachable!("column storage is constructed from its schema"),
         }
     }
 }
-/// A borrowed int matrix: its shape and its cells in row order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct IntMatrix<'a> {
+/// The JSON of `matrix`: its rows, after its shape in canonical JSON.
+fn matrix_json<T: serde::Serialize>(matrix: Matrix<'_, T>, encoding: Encoding) -> Json {
+    let rows: Vec<_> = matrix.rows().collect();
+    match encoding {
+        Encoding::Plain => json!(rows),
+        Encoding::Canonical => json!({"shape": matrix.shape(), "rows": rows}),
+    }
+}
+/// A borrowed matrix: its shape and its cells in row order.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Matrix<'a, T> {
     rows: usize,
     columns: usize,
-    cells: &'a [i64],
+    cells: &'a [T],
 }
-impl<'a> IntMatrix<'a> {
+/// A matrix of int cells, or of decimal cells in their stored units.
+pub type IntMatrix<'a> = Matrix<'a, i64>;
+/// A matrix of finite float cells.
+pub type FloatMatrix<'a> = Matrix<'a, f64>;
+// A borrowed view copies whatever its cells are; a derive would require
+// `T: Copy`.
+impl<T> Clone for Matrix<'_, T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T> Copy for Matrix<'_, T> {}
+impl<'a, T> Matrix<'a, T> {
     /// The number of rows and columns, retained when there are no rows.
     pub fn shape(self) -> (usize, usize) {
         (self.rows, self.columns)
     }
     /// Every cell in row order.
-    pub fn cells(self) -> &'a [i64] {
+    pub fn cells(self) -> &'a [T] {
         self.cells
     }
-    pub fn row(self, index: usize) -> Option<&'a [i64]> {
+    pub fn row(self, index: usize) -> Option<&'a [T]> {
         (index < self.rows).then(|| &self.cells[index * self.columns..][..self.columns])
     }
     /// Each row in order, including the empty rows of a matrix with no
     /// columns.
-    pub fn rows(self) -> impl ExactSizeIterator<Item = &'a [i64]> {
+    pub fn rows(self) -> impl ExactSizeIterator<Item = &'a [T]> {
         (0..self.rows).map(move |index| &self.cells[index * self.columns..][..self.columns])
     }
 }
@@ -481,6 +528,8 @@ impl<'a> Projection<'a> {
 pub fn schema_json(schema: &Schema) -> Json {
     match schema {
         Schema::Int => json!("int"),
+        Schema::Float => json!("float"),
+        Schema::Decimal { places } => json!({"type": "int", "places": places}),
         Schema::Bool => json!("bool"),
         Schema::String => json!("string"),
         Schema::Array(element) => json!({ "array": schema_json(element) }),

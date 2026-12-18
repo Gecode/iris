@@ -4,15 +4,17 @@ The live Iris 1.0 preparation pass resolves lexical names and field slots before
 reading input. It owns the ordered result schema, the input settings and the
 prepared readers, counts and statements that `gecode-iris-core` executes. A
 named reader is expanded again at each use, in the line context of that use.
-It checks supported reader and expression types, including the int cells and
-row boundary of a matrix and the scalar `at` path of a check. It prepares
+It checks supported reader and expression types, including the int,
+decimal or float cells, row boundary and layout of a matrix and the scalar
+`at` path of a check. Float ranges and arithmetic stay separate from int and decimal
+values, and both arms of a conditional reader must share one schema. It prepares
 `sections` arms, their occurrences, defaults and prerequisites, and optional
 values. A check or presence test narrows an optional field of its own
 record to required in the public schema, which can differ from the declared
-storage schema. Packed matrix layouts, matrix expressions, `required when`
-arms, `one of ... as indices`, comprehensions other than `all` and `any`
-and `at` paths to records or collections are rejected as not implemented
-yet. The earlier conservative semantic model is unavailable to live
+storage schema. The bigint reader, matrix expressions, a layout chosen by
+an expression other than a field, float and decimal defaults,
+`one of ... as indices`, comprehensions other than `all` and `any` and `at`
+paths to records or collections are rejected as not implemented yet. The earlier conservative semantic model is unavailable to live
 consumers until its assigned port.
 
 See [development checks](../../conformance/gaps/README.md) for active checks,

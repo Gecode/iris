@@ -418,3 +418,162 @@ fn sparse_keys_fill_slots_in_key_order() {
         )
     );
 }
+
+#[test]
+fn decimals_drop_only_trailing_zeros_and_take_no_exponent() {
+    assert_eq!(
+        section_data("x: decimal places 0\ny: decimal places 2", "7.000 -0.5"),
+        serde_json::json!({"x": 7, "y": -50})
+    );
+    assert_eq!(
+        section_data("x: decimal places 18", "9.223372036854775807"),
+        serde_json::json!({"x": i64::MAX})
+    );
+    for (spec, input, code) in [
+        ("x: decimal places 0", "7.5", "E-INPUT-OVERFLOW"),
+        (
+            "x: decimal places 18",
+            "9.223372036854775808",
+            "E-INPUT-OVERFLOW",
+        ),
+        ("x: decimal places 1", "3.6e1", "E-INPUT-TOKEN"),
+        ("x: decimal places 1", "3.", "E-INPUT-TOKEN"),
+        ("x: decimal places 1 >= 0", "-0.1", "E-INPUT-BOUNDS"),
+    ] {
+        let (found, _, bytes, _) = section_failure(spec, input);
+        assert_eq!(
+            (found.as_str(), bytes),
+            (code, Some(0..input.len())),
+            "{input}"
+        );
+    }
+}
+
+#[test]
+fn rounding_converts_halves_away_from_zero_within_the_int_range() {
+    let spec = "x: float\nnear = round(x)\ndown = floor(x)\nup = ceil(x)";
+    for (input, near, down, up) in [
+        ("0.5", 1, 0, 1),
+        ("-0.5", -1, -1, 0),
+        ("-1.5", -2, -2, -1),
+        ("-9223372036854775808", i64::MIN, i64::MIN, i64::MIN),
+    ] {
+        assert_eq!(
+            section_data(spec, input),
+            serde_json::json!({"x": input.parse::<f64>().unwrap(), "near": near, "down": down, "up": up}),
+            "{input}"
+        );
+    }
+    let (code, at, _, _) = section_failure(spec, "9223372036854775808");
+    assert_eq!((code.as_str(), at.as_str()), ("E-EVAL-OVERFLOW", "round"));
+}
+
+#[test]
+fn float_operations_keep_negative_zero_and_fail_on_nonfinite_steps() {
+    let parsed = Spec::parse(b"x: float\ny = x * 1.0", "reader").unwrap();
+    let data = parsed.read(b"-0.0", "input", &Params::new()).unwrap();
+    let root = data.record().unwrap().root();
+    assert!(
+        root.field("y")
+            .unwrap()
+            .as_float()
+            .unwrap()
+            .is_sign_negative()
+    );
+    for (spec, input, code) in [
+        // The sum overflows before the subtraction could bring it back.
+        (
+            "xs: [3] float\nt = sum(xs)",
+            "1e308 1e308 -1e308",
+            "E-EVAL-NONFINITE",
+        ),
+        ("x: float\ny = 1.0 / x", "-0.0", "E-EVAL-DIVISION"),
+        ("x: float", "1e309", "E-INPUT-OVERFLOW"),
+    ] {
+        assert_eq!(section_failure(spec, input).0, code, "{spec}");
+    }
+}
+
+#[test]
+fn packed_layouts_mirror_their_triangle_in_traversal_order() {
+    let layouts =
+        "type P = layouts { \"LC\" => lower by columns, \"UR\" => upper diagonal by rows }";
+    let spec = format!("{layouts}\np: P\nm: matrix[3, 3] int layout p");
+    assert_eq!(
+        section_data(&spec, "LC 1 2 3"),
+        serde_json::json!({"p": "LC", "m": [[0, 1, 2], [1, 0, 3], [2, 3, 0]]})
+    );
+    assert_eq!(
+        section_data(&spec, "UR 1 2 3 4 5 6"),
+        serde_json::json!({"p": "UR", "m": [[1, 2, 3], [2, 4, 5], [3, 5, 6]]})
+    );
+    // An unknown word fails at the table, as for a vocabulary.
+    let (code, at, bytes, _) = section_failure(&spec, "XX");
+    assert_eq!((code.as_str(), bytes), ("E-INPUT-SYMBOL", Some(0..2)));
+    assert!(at.starts_with("layouts {"), "{at}");
+}
+
+#[test]
+fn float_matrices_keep_signed_zeros_and_fill_an_omitted_diagonal_with_positive_zero() {
+    let free = Spec::parse(b"m: matrix[2, 2] float", "reader").unwrap();
+    let data = free
+        .read(b"1.5 -0.0\n2 3e1", "input", &Params::new())
+        .unwrap();
+    let record = data.record().unwrap();
+    let m = record.root().field("m").unwrap().as_float_matrix().unwrap();
+    assert_eq!(m.shape(), (2, 2));
+    assert!(m.cells()[1].is_sign_negative());
+    // serde_json writes the members of each object in key order.
+    assert_eq!(
+        String::from_utf8(data.to_json().unwrap()).unwrap(),
+        concat!(
+            r#"{"data":{"m":{"rows":[[1.5,-0.0],[2.0,30.0]],"shape":[2,2]}},"#,
+            r#""iris":"1.0","schema":{"record":[["m",{"matrix":"float"}]]}}"#,
+            "\n"
+        )
+    );
+    let (code, _, bytes, path) = section_failure("m: matrix[2, 2] float", "1 2\n3 x");
+    assert_eq!(
+        (code.as_str(), bytes, path.as_str()),
+        ("E-INPUT-TOKEN", Some(6..7), r#"["m",1,1]"#)
+    );
+
+    // The fill ignores the bounds that every read cell must keep.
+    let packed =
+        "type P = layouts { \"LC\" => lower by columns }\np: P\nm: matrix[3, 3] 1.0.. layout p";
+    let parsed = Spec::parse(packed.as_bytes(), "reader").unwrap();
+    let data = parsed.read(b"LC 1.5 2 3", "input", &Params::new()).unwrap();
+    let record = data.record().unwrap();
+    let m = record.root().field("m").unwrap().as_float_matrix().unwrap();
+    assert_eq!(
+        m.rows().collect::<Vec<_>>(),
+        [[0.0, 1.5, 2.0], [1.5, 0.0, 3.0], [2.0, 3.0, 0.0]]
+    );
+    assert!((0..3).all(|i| m.row(i).unwrap()[i].is_sign_positive()));
+    // The third cell of the column traversal is (2, 1).
+    let (code, at, bytes, path) = section_failure(packed, "LC 1.5 2 0.5");
+    assert_eq!(
+        (code.as_str(), at.as_str(), bytes, path.as_str()),
+        ("E-INPUT-BOUNDS", "1.0..", Some(9..12), r#"["m",2,1]"#)
+    );
+}
+
+#[test]
+fn dense_keys_cover_exactly_their_base_and_count() {
+    let spec = "rows: keyed 2 by id from 5 line { id: int, v: int }";
+    assert_eq!(
+        section_data(spec, "6 1\n5 2\n"),
+        serde_json::json!({"rows": [{"id": 5, "v": 2}, {"id": 6, "v": 1}]})
+    );
+    for (input, key) in [("4 1\n5 2\n", 0..1), ("5 1\n7 2\n", 4..5)] {
+        assert_eq!(
+            section_failure(spec, input),
+            (
+                "E-STRUCTURE-KEY".into(),
+                "keyed".into(),
+                Some(key),
+                "[\"rows\"]".into()
+            )
+        );
+    }
+}

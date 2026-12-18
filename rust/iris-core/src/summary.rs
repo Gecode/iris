@@ -48,6 +48,12 @@ fn write_field(
     use gecode_iris_sema::prepare::Schema;
     match schema {
         Schema::Int => writeln!(out, "int {}", value.as_int().expect("integer schema")),
+        Schema::Float => writeln!(out, "float {:?}", value.as_float().expect("float schema")),
+        Schema::Decimal { places } => writeln!(
+            out,
+            "decimal {}",
+            decimal_text(value.as_int().expect("decimal schema"), *places)
+        ),
         Schema::Bool => writeln!(out, "bool {}", value.as_bool().expect("boolean schema")),
         Schema::String => writeln!(
             out,
@@ -55,8 +61,11 @@ fn write_field(
             short_text(value.as_str().expect("string schema"))
         ),
         Schema::Array(_) => writeln!(out, "array {}", value.len().expect("array schema")),
-        Schema::Matrix(_) => {
-            let (rows, columns) = value.as_int_matrix().expect("int matrix schema").shape();
+        Schema::Matrix(element) => {
+            let (rows, columns) = match **element {
+                Schema::Float => value.as_float_matrix().expect("float matrix").shape(),
+                _ => value.as_int_matrix().expect("int matrix").shape(),
+            };
             writeln!(out, "matrix {rows}x{columns}")
         }
         Schema::Record(_) => writeln!(out, "record"),
@@ -65,6 +74,20 @@ fn write_field(
             None => writeln!(out, "absent"),
         },
     }
+}
+
+/// The exact decimal text of `value` in units of 10 to the power
+/// `-places`.
+fn decimal_text(value: i64, places: u8) -> String {
+    let digits = value.unsigned_abs().to_string();
+    let places = usize::from(places);
+    let sign = if value < 0 { "-" } else { "" };
+    if places == 0 {
+        return format!("{sign}{digits}");
+    }
+    let digits = format!("{digits:0>width$}", width = places + 1);
+    let (whole, fraction) = digits.split_at(digits.len() - places);
+    format!("{sign}{whole}.{fraction}")
 }
 
 fn write_shape(out: &mut impl Write, value: &Value, limits: &mut Limits) -> io::Result<()> {

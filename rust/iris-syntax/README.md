@@ -7,7 +7,10 @@ sentinel-delimited repetitions, bounded lines, `line of`, patterns, records,
 ranges, `subtract`, `raw`, input settings and checks. It also parses
 matrices with their row boundary or layout and the `at` path of a check,
 and `sections` with label aliases, `after` headers, modifiers, defaults and
-sparse keyed arms, `one of` vocabularies and filtered comprehensions.
+sparse keyed arms, `one of` vocabularies and filtered comprehensions, and
+the TSPLIB and CVRPLIB forms: conditional readers, dense keyed rows,
+decimals, `layouts` tables, `required when` and `round`, `floor` and
+`ceil`.
 Complete formatting belongs to v1-064.
 
 See [development checks](../../conformance/gaps/README.md) for active checks,

@@ -11,6 +11,10 @@ impl Parser<'_> {
     pub(super) fn expression(&mut self) -> PResult<ExpressionForm> {
         self.binary(1)
     }
+    /// An expression without comparisons or logical operators.
+    pub(super) fn sum(&mut self) -> PResult<ExpressionForm> {
+        self.binary(5)
+    }
 
     fn binary(&mut self, minimum: u8) -> PResult<ExpressionForm> {
         self.trivia();
@@ -239,7 +243,7 @@ impl Parser<'_> {
         }
         self.require(")")?;
         let valid = match name {
-            "present" | "flatten" | "count" | "size" => arguments == 1,
+            "present" | "flatten" | "count" | "size" | "floor" | "ceil" | "round" => arguments == 1,
             "min" | "max" | "sum" | "distinct" => arguments >= 1,
             _ => false,
         };
@@ -251,7 +255,7 @@ impl Parser<'_> {
                 match name {
                     "all" | "any" => format!("'{name}' needs the form {name}(x in a: e)"),
                     "present" | "flatten" | "count" | "size" | "min" | "max" | "sum"
-                    | "distinct" => {
+                    | "distinct" | "floor" | "ceil" | "round" => {
                         format!("wrong arguments for function '{name}'")
                     }
                     _ => unknown_function(name),
@@ -264,8 +268,9 @@ impl Parser<'_> {
 }
 
 /// The functions a call can name.
-const FUNCTIONS: [&str; 10] = [
-    "all", "any", "count", "distinct", "flatten", "max", "min", "present", "size", "sum",
+const FUNCTIONS: [&str; 13] = [
+    "all", "any", "ceil", "count", "distinct", "flatten", "floor", "max", "min", "present",
+    "round", "size", "sum",
 ];
 fn unknown_function(name: &str) -> String {
     let message = format!("unknown function '{}'", shown_text(name));

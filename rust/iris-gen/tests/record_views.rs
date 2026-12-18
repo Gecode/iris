@@ -27,3 +27,18 @@ fn views_use_the_prepared_schema_even_when_arrays_are_empty() {
         }
     }
 }
+
+#[test]
+fn matrix_views_borrow_the_cells_of_their_type() {
+    let parsed = parse(
+        b"ints: matrix[1, 1] int\ndecimals: matrix[1, 1] decimal places 1\nfloats: matrix[1, 1] float",
+        "reader",
+        LanguageVersion::SUPPORTED,
+    )
+    .unwrap();
+    let source = view_code(&parsed, &analyze(&parsed), Language::Rust).unwrap();
+    assert!(source.contains("fn ints(self) -> gecode_iris::record::IntMatrix<'a>"));
+    assert!(source.contains("fn decimals(self) -> gecode_iris::record::IntMatrix<'a>"));
+    assert!(source.contains("fn floats(self) -> gecode_iris::record::FloatMatrix<'a>"));
+    assert!(source.contains(".as_float_matrix()"));
+}

@@ -1,6 +1,6 @@
 //! Copy evaluated values into columns: computed fields and the payloads of
 //! keyed section arms.
-use super::{Evaluated, Execution, Origin, ValueLocation, scalar::Scalar};
+use super::{Evaluated, Execution, Origin, ValueLocation};
 use crate::{Failure, UnsupportedFeature, record::Column};
 use gecode_iris_syntax::TextRange;
 
@@ -97,21 +97,6 @@ impl Execution<'_> {
             }
         }
         Ok(())
-    }
-    /// The scalar `value` holds.
-    fn scalar_value(&self, value: &Evaluated) -> Scalar {
-        match value {
-            Evaluated::Int(value) => Scalar::Int(*value),
-            Evaluated::Bool(value, _) => Scalar::Bool(*value),
-            Evaluated::String(text) => Scalar::String(text.clone()),
-            Evaluated::Stored(selected) => match &self.columns[selected.column] {
-                Column::Int(values) => Scalar::Int(values[selected.row]),
-                Column::String(values) => Scalar::String(values[selected.row].clone()),
-                Column::Bool(values) => Scalar::Bool(values[selected.row]),
-                _ => unreachable!("prepared scalar column"),
-            },
-            _ => unreachable!("prepared scalar value"),
-        }
     }
     /// The origin of a copy of the value at `location`.
     fn copied(&self, location: Option<ValueLocation>, mode: Mode) -> Origin {

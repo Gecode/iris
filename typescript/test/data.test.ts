@@ -208,6 +208,40 @@ test("integers outside the safe range need bigint", () => {
   assert.match(wide.toJSON(), /"data":\{"a":9007199254740991,"b":-9223372036854775808,/);
 });
 
+test("floats are numbers and decimals are ints in their stored units", () => {
+  const read = Spec.parse("x: float\ny: float\ncost: matrix[1, 2] decimal places 1").read(
+    "-0.0 1e21\n36.6 2\n",
+  );
+  assert.ok(Object.is(read.get(["x"]), -0));
+  assert.deepEqual(read.toObject({ bigint: true }), { x: -0, y: 1e21, cost: [[366n, 20n]] });
+  assert.equal(
+    read.toJSON(),
+    '{"iris":"1.0","schema":{"record":[["x","float"],["y","float"],["cost",' +
+      '{"matrix":{"type":"int","places":1}}]]},"data":{"x":-0.0,"y":1e+21,' +
+      '"cost":{"shape":[1,2],"rows":[[366,20]]}}}\n',
+  );
+});
+
+test("float matrices copy their cells as numbers", () => {
+  const read = Spec.parse("m: matrix[2, 2] float").read("1.5 -0.0\n2 3e1\n");
+  assert.ok(Object.is(read.get(["m", 0, 1]), -0));
+  assert.deepEqual(read.get(["m", 1], { bigint: true }), [2, 30]);
+  assert.deepEqual(read.toObject({ bigint: true }), {
+    m: [
+      [1.5, -0],
+      [2, 30],
+    ],
+  });
+  const handle = { name: "m", valueType: "float", depth: 2, presence: "required" } as const;
+  assert.deepEqual(read.get(handle)[1], [2, 30]);
+  assert.throws(() => read.get({ ...handle, valueType: "int" }), TypeError);
+  assert.equal(
+    read.toJSON(),
+    '{"iris":"1.0","schema":{"record":[["m",{"matrix":"float"}]]},"data":{"m":' +
+      '{"shape":[2,2],"rows":[[1.5,-0.0],[2.0,30.0]]}}}\n',
+  );
+});
+
 test("strings keep U+FEFF after the start and other characters", () => {
   const words = Spec.parse("a: word\nb: word").read("hé✓ \uFEFFx");
   assert.deepEqual(words.toObject(), { a: "hé✓", b: "\uFEFFx" });

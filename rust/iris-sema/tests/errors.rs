@@ -187,12 +187,13 @@ fn optional_values_need_a_present_test_or_flatten() {
 fn later_forms_are_rejected_with_their_owning_task() {
     for (source, task) in [
         (
-            "sections until eof { required when 1 > 0 x: \"x\" int }",
-            "v1-024",
+            "sections until eof { x: \"x\" float default 1.5 }",
+            "v1-027",
         ),
         ("x: one of \"a\" | \"b\" as indices from 0", "v1-026"),
         ("xs: [2] int\nx = sum(v in xs: v)", "v1-025"),
         ("m: matrix[1, 1] int\nx = flatten(m)", "v1-027"),
+        ("m: matrix[1, 1] bigint", "v1-025"),
     ] {
         let message = first_message(source).unwrap_or_default();
         assert!(
@@ -200,4 +201,56 @@ fn later_forms_are_rejected_with_their_owning_task() {
             "{source}: {message}"
         );
     }
+}
+
+#[test]
+fn numeric_readers_and_operators_keep_their_types_apart() {
+    assert_eq!(first_code("x: decimal places 18"), None);
+    assert_eq!(first_code("x: decimal places 19"), Some("E-SOURCE-NUMBER"));
+    assert_eq!(
+        first_code("x: decimal places 2 in 0..1.5"),
+        Some("E-SOURCE-TYPE")
+    );
+    assert_eq!(first_code("x: float\ny = x % 2.0"), Some("E-SOURCE-TYPE"));
+    assert_eq!(first_code("x: float\ny = x + 1"), Some("E-SOURCE-TYPE"));
+    assert_eq!(first_code("x: int\ny = round(x)"), Some("E-SOURCE-TYPE"));
+    assert_eq!(first_code("x: float\ny = round(x) + 1"), None);
+    assert_eq!(first_code("x: 0.0..1.0 subtract 1"), Some("E-SOURCE-TYPE"));
+}
+
+#[test]
+fn keyed_rows_and_layouts_check_their_parts() {
+    assert_eq!(
+        first_code("r: keyed 2 by id from 1 line { id: int, v: int }"),
+        None
+    );
+    assert_eq!(
+        first_code("r: keyed 2 by id from 1 line { v: int, id: int }"),
+        Some("E-SOURCE-TYPE")
+    );
+    assert_eq!(
+        first_code("r: keyed 2 by id from 1 line { id: word }"),
+        Some("E-SOURCE-TYPE")
+    );
+    let table = "type P = layouts { \"F\" => full }\n";
+    assert_eq!(
+        first_code(&format!("{table}p: P\nm: matrix[2, 2] int layout p")),
+        None
+    );
+    assert_eq!(
+        first_code("p: word\nm: matrix[2, 2] int layout p"),
+        Some("E-SOURCE-TYPE")
+    );
+    assert_eq!(
+        first_code(&format!("{table}p: P\nm: matrix[2, 2] float layout p")),
+        None
+    );
+    assert_eq!(
+        first_code(&format!("{table}p: P\nm: matrix[2, 2] word layout p")),
+        Some("E-SOURCE-TYPE")
+    );
+    assert_eq!(
+        first_code("type P = layouts { \"F\" => full, \"F\" => lower by rows }"),
+        Some("E-SOURCE-DUPLICATE")
+    );
 }

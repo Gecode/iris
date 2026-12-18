@@ -2,47 +2,123 @@
 //! adjusted.
 use super::{Execution, Origin, cursor::Cursor};
 use crate::{Failure, record::Column};
-use gecode_iris_sema::prepare::{Constant, DefaultValue, Reader, ReaderKind as R};
+use gecode_iris_sema::prepare::{Constant, DefaultValue, Expression, Reader, ReaderKind as R};
 use gecode_iris_syntax::TextRange;
-use std::ops::Range;
+use std::{cmp::Ordering, ops::Range};
 
-/// The evaluated bounds and adjustment of an int reader.
+/// The evaluated bounds and adjustment of a numeric reader.
 #[derive(Default)]
 pub(super) struct Limits {
-    lower: Option<i64>,
-    upper: Option<i64>,
-    exclusive: bool,
+    lower: Option<Limit>,
+    upper: Option<Limit>,
     adjustment: Option<(i64, TextRange)>,
 }
+/// One end of a numeric range.
+struct Limit {
+    value: Scalar,
+    exclusive: bool,
+}
+impl Limits {
+    /// Whether `value`, of the bounds' type, lies within them.
+    fn admits(&self, value: &Scalar) -> bool {
+        let lower = self
+            .lower
+            .as_ref()
+            .is_none_or(|limit| match value.order(&limit.value) {
+                Ordering::Greater => true,
+                Ordering::Equal => !limit.exclusive,
+                Ordering::Less => false,
+            });
+        let upper = self
+            .upper
+            .as_ref()
+            .is_none_or(|limit| match value.order(&limit.value) {
+                Ordering::Less => true,
+                Ordering::Equal => !limit.exclusive,
+                Ordering::Greater => false,
+            });
+        lower && upper
+    }
+}
 /// A converted or copied scalar.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) enum Scalar {
     Int(i64),
+    /// A finite float.
+    Float(f64),
     String(String),
     Bool(bool),
 }
+impl Scalar {
+    /// The order of two scalars of one type. Floats are finite, and their
+    /// zeros are equal.
+    pub(super) fn order(&self, other: &Scalar) -> Ordering {
+        match (self, other) {
+            (Self::Int(a), Self::Int(b)) => a.cmp(b),
+            (Self::Float(a), Self::Float(b)) => a.partial_cmp(b).expect("finite floats"),
+            (Self::String(a), Self::String(b)) => a.cmp(b),
+            (Self::Bool(a), Self::Bool(b)) => a.cmp(b),
+            _ => unreachable!("prepared operands of one type"),
+        }
+    }
+}
 impl<'a> Execution<'a> {
-    /// Evaluate the bounds and adjustment of `reader`, an int reader or
-    /// another scalar reader without any.
+    /// Evaluate the bounds, from left to right, and the adjustment of
+    /// `reader`, a numeric reader or another scalar reader without any.
     pub(super) fn limits(&mut self, reader: &Reader) -> Result<Limits, Failure> {
-        let R::Int {
-            lower,
-            upper,
-            exclusive,
-            adjustment,
-        } = &reader.kind
-        else {
-            return Ok(Limits::default());
+        let (lower, upper) = match &reader.kind {
+            R::Int {
+                lower,
+                upper,
+                exclusive,
+                ..
+            }
+            | R::Float {
+                lower,
+                upper,
+                exclusive,
+            } => (
+                self.limit(lower.as_ref(), false)?,
+                self.limit(upper.as_ref(), *exclusive)?,
+            ),
+            R::Decimal { lower, upper, .. } => (
+                match lower {
+                    Some(end) => self.limit(Some(&end.value), end.exclusive)?,
+                    None => None,
+                },
+                match upper {
+                    Some(end) => self.limit(Some(&end.value), end.exclusive)?,
+                    None => None,
+                },
+            ),
+            _ => (None, None),
+        };
+        let adjustment = match &reader.kind {
+            R::Int {
+                adjustment: Some(adjustment),
+                ..
+            } => Some((self.eval_int(&adjustment.amount)?, adjustment.keyword)),
+            _ => None,
         };
         Ok(Limits {
-            lower: lower.as_ref().map(|e| self.eval_int(e)).transpose()?,
-            upper: upper.as_ref().map(|e| self.eval_int(e)).transpose()?,
-            exclusive: *exclusive,
-            adjustment: match adjustment {
-                Some(adjustment) => Some((self.eval_int(&adjustment.amount)?, adjustment.keyword)),
-                None => None,
-            },
+            lower,
+            upper,
+            adjustment,
         })
+    }
+    fn limit(
+        &mut self,
+        bound: Option<&Expression>,
+        exclusive: bool,
+    ) -> Result<Option<Limit>, Failure> {
+        bound
+            .map(|bound| {
+                Ok(Limit {
+                    value: self.eval_scalar(bound)?,
+                    exclusive,
+                })
+            })
+            .transpose()
     }
     /// Read the scalar `reader` at the cursor into `column`.
     pub(super) fn scalar(&mut self, reader: &'a Reader, column: usize) -> Result<(), Failure> {
@@ -65,6 +141,8 @@ impl<'a> Execution<'a> {
     fn token(&mut self, reader: &Reader) -> Result<Range<usize>, Failure> {
         let expected = match reader.kind {
             R::Int { .. } => "expected an integer",
+            R::Float { .. } | R::Decimal { .. } => "expected a number",
+            R::Layouts(_) => "expected a layout word",
             R::OneOf(_) => "expected a listed word",
             _ => "expected a word",
         };
@@ -101,6 +179,28 @@ impl<'a> Execution<'a> {
                 let value = self.parse_int(reader.span, bytes.clone())?;
                 Scalar::Int(self.check_int(limits, value, reader.span, bytes)?)
             }
+            R::Float { .. } => {
+                let value = Scalar::Float(self.parse_float(reader.span, bytes.clone())?);
+                self.check_bounds(limits, &value, reader.span, bytes)?;
+                value
+            }
+            R::Decimal { places, .. } => {
+                let value = Scalar::Int(self.parse_decimal(places, reader.span, bytes.clone())?);
+                self.check_bounds(limits, &value, reader.span, bytes)?;
+                value
+            }
+            R::Layouts(ref table) => {
+                let word = text(&self.cursor, bytes.clone());
+                if table.order(&word).is_none() {
+                    return Err(self.input_error(
+                        "E-INPUT-SYMBOL",
+                        "the word names no layout",
+                        reader.span,
+                        bytes,
+                    ));
+                }
+                Scalar::String(word)
+            }
             R::OneOf(ref words) => {
                 let word = text(&self.cursor, bytes.clone());
                 if !words.contains(&word) {
@@ -135,6 +235,87 @@ impl<'a> Execution<'a> {
             }
         })
     }
+    /// The finite float spelled by the token at `bytes`: an optional sign,
+    /// digits, optionally a point and digits, then optionally an exponent.
+    /// The conversion rounds to nearest, ties to even.
+    fn parse_float(&self, span: TextRange, bytes: Range<usize>) -> Result<f64, Failure> {
+        let text = std::str::from_utf8(&self.cursor.bytes[bytes.clone()]).unwrap_or_default();
+        let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
+        let (mantissa, exponent) = match unsigned.split_once(['e', 'E']) {
+            Some((mantissa, exponent)) => (mantissa, Some(exponent)),
+            None => (unsigned, None),
+        };
+        let exponent_valid = exponent
+            .is_none_or(|exponent| digits(exponent.strip_prefix(['+', '-']).unwrap_or(exponent)));
+        if !decimal_spelling(mantissa) || !exponent_valid {
+            return Err(self.input_error("E-INPUT-TOKEN", "expected a number", span, bytes));
+        }
+        let value: f64 = text.parse().expect("a validated float spelling");
+        if !value.is_finite() {
+            return Err(self.input_error(
+                "E-INPUT-OVERFLOW",
+                "the number is too large for a float",
+                span,
+                bytes,
+            ));
+        }
+        Ok(value)
+    }
+    /// The int in units of 10 to the power `-places` that the token at
+    /// `bytes` spells exactly: an optional sign, digits, and optionally a
+    /// point and digits. Only trailing zeros may exceed the places.
+    fn parse_decimal(
+        &self,
+        places: u8,
+        span: TextRange,
+        bytes: Range<usize>,
+    ) -> Result<i64, Failure> {
+        let text = std::str::from_utf8(&self.cursor.bytes[bytes.clone()]).unwrap_or_default();
+        let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
+        if !decimal_spelling(unsigned) {
+            return Err(self.input_error("E-INPUT-TOKEN", "expected a number", span, bytes));
+        }
+        let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+        let places = usize::from(places);
+        let (kept, dropped) = fraction.split_at(fraction.len().min(places));
+        let overflow = |message| self.input_error("E-INPUT-OVERFLOW", message, span, bytes.clone());
+        if dropped.bytes().any(|digit| digit != b'0') {
+            return Err(overflow("the decimal has more places than the reader"));
+        }
+        let mut magnitude: i128 = 0;
+        let padding = std::iter::repeat_n(b'0', places - kept.len());
+        for digit in whole.bytes().chain(kept.bytes()).chain(padding) {
+            magnitude = magnitude * 10 + i128::from(digit - b'0');
+            if magnitude > i128::from(i64::MAX) + 1 {
+                return Err(overflow("the decimal is outside the signed 64-bit range"));
+            }
+        }
+        let value = if text.starts_with('-') {
+            -magnitude
+        } else {
+            magnitude
+        };
+        i64::try_from(value).map_err(|_| overflow("the decimal is outside the signed 64-bit range"))
+    }
+    /// Fail unless `value` lies within the bounds.
+    fn check_bounds(
+        &self,
+        limits: &Limits,
+        value: &Scalar,
+        span: TextRange,
+        bytes: Range<usize>,
+    ) -> Result<(), Failure> {
+        if limits.admits(value) {
+            Ok(())
+        } else {
+            Err(self.input_error(
+                "E-INPUT-BOUNDS",
+                "the number is outside the declared range",
+                span,
+                bytes,
+            ))
+        }
+    }
     /// Check `value` against the bounds, then adjust it.
     pub(super) fn check_int(
         &self,
@@ -143,14 +324,7 @@ impl<'a> Execution<'a> {
         span: TextRange,
         bytes: Range<usize>,
     ) -> Result<i64, Failure> {
-        let above = |upper: i64| {
-            if limits.exclusive {
-                value >= upper
-            } else {
-                value > upper
-            }
-        };
-        if limits.lower.is_some_and(|lower| value < lower) || limits.upper.is_some_and(above) {
+        if !limits.admits(&Scalar::Int(value)) {
             return Err(self.input_error(
                 "E-INPUT-BOUNDS",
                 "integer outside the declared range",
@@ -173,6 +347,7 @@ impl<'a> Execution<'a> {
     pub(super) fn push_scalar(&mut self, column: usize, value: Scalar, origin: Origin) {
         match (&mut self.columns[column], value) {
             (Column::Int(values), Scalar::Int(value)) => values.push(value),
+            (Column::Float(values), Scalar::Float(value)) => values.push(value),
             (Column::String(values), Scalar::String(value)) => values.push(value),
             (Column::Bool(values), Scalar::Bool(value)) => values.push(value),
             _ => unreachable!("prepared scalar column"),
@@ -192,14 +367,7 @@ impl<'a> Execution<'a> {
         };
         let reader = reader.base();
         let limits = self.limits(reader)?;
-        let above = |upper: i64| {
-            if limits.exclusive {
-                value >= upper
-            } else {
-                value > upper
-            }
-        };
-        if limits.lower.is_some_and(|lower| value < lower) || limits.upper.is_some_and(above) {
+        if !limits.admits(&Scalar::Int(value)) {
             return Err(self.evaluation_error(
                 "E-INPUT-BOUNDS",
                 "the default is outside the declared range",
@@ -214,6 +382,17 @@ impl<'a> Execution<'a> {
             }
             None => Ok(Scalar::Int(value)),
         }
+    }
+}
+/// Whether `text` is one or more ASCII digits.
+fn digits(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
+}
+/// Whether `text` is digits, optionally followed by a point and digits.
+fn decimal_spelling(text: &str) -> bool {
+    match text.split_once('.') {
+        Some((whole, fraction)) => digits(whole) && digits(fraction),
+        None => digits(text),
     }
 }
 /// The text of input bytes inside a line already checked for UTF-8.

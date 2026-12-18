@@ -56,7 +56,11 @@ pub(crate) fn record_views(schema: &Schema) -> String {
         types: &mut std::collections::HashSet<String>,
     ) -> (String, String) {
         match schema {
-            Schema::Int => ("i64".into(), chain(field, &[".as_int()", ".unwrap()"])),
+            // A decimal is its int in the decimal's units.
+            Schema::Int | Schema::Decimal { .. } => {
+                ("i64".into(), chain(field, &[".as_int()", ".unwrap()"]))
+            }
+            Schema::Float => ("f64".into(), chain(field, &[".as_float()", ".unwrap()"])),
             Schema::Bool => ("bool".into(), chain(field, &[".as_bool()", ".unwrap()"])),
             Schema::String => ("&'a str".into(), chain(field, &[".as_str()", ".unwrap()"])),
             Schema::Array(element) => {
@@ -94,13 +98,17 @@ pub(crate) fn record_views(schema: &Schema) -> String {
                     ),
                 )
             }
-            Schema::Matrix(element) => {
-                assert_eq!(**element, Schema::Int, "a prepared matrix has int cells");
-                (
+            Schema::Matrix(element) => match **element {
+                Schema::Int | Schema::Decimal { .. } => (
                     "gecode_iris::record::IntMatrix<'a>".into(),
                     chain(field, &[".as_int_matrix()", ".unwrap()"]),
-                )
-            }
+                ),
+                Schema::Float => (
+                    "gecode_iris::record::FloatMatrix<'a>".into(),
+                    chain(field, &[".as_float_matrix()", ".unwrap()"]),
+                ),
+                _ => unreachable!("a prepared matrix has numeric cells"),
+            },
             Schema::Record(fields) => {
                 let mut base = name(path);
                 base.truncate(60);

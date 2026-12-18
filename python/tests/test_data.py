@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import pickle
 import threading
 from collections.abc import Callable
@@ -84,6 +85,30 @@ def test_scalars_copy_into_int_bool_and_str() -> None:
     data = iris.Spec.parse("x: int\npositive = x > 0\nname: word").read(b"-5 hello")
     assert data.to_dict() == {"x": -5, "positive": False, "name": "hello"}
     assert type(data["positive"]) is bool
+
+
+def test_floats_copy_into_float_and_decimals_into_their_stored_units() -> None:
+    data = iris.Spec.parse("x: float\ncost: matrix[1, 2] decimal places 1").read(b"-0.0\n36.6 2\n")
+    assert data.to_dict() == {"x": 0.0, "cost": [[366, 20]]}
+    assert str(data["x"]) == "-0.0"
+    document = json.loads(data.to_json())
+    assert str(document["data"]["x"]) == "-0.0"
+    assert document["schema"]["record"][1] == [
+        "cost",
+        {"matrix": {"type": "int", "places": 1}},
+    ]
+
+
+def test_float_matrices_copy_into_rows_of_float() -> None:
+    data = iris.Spec.parse("m: matrix[2, 2] float").read(b"1.5 -0.0\n2 3e1\n")
+    assert data["m"] == [[1.5, 0.0], [2.0, 30.0]]
+    assert str(data["m", 0, 1]) == "-0.0"
+    assert data["m", -1] == [2.0, 30.0]
+    assert type(data["m", 1, 0]) is float
+    document = json.loads(data.to_json())
+    assert document["schema"]["record"] == [["m", {"matrix": "float"}]]
+    assert document["data"]["m"] == {"shape": [2, 2], "rows": [[1.5, -0.0], [2.0, 30.0]]}
+    assert str(document["data"]["m"]["rows"][0][1]) == "-0.0"
 
 
 def test_a_copy_is_independent_of_the_data(data: iris.Data) -> None:

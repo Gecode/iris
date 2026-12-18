@@ -91,7 +91,7 @@ pub(crate) fn lex(source: &str, origin: Arc<str>) -> Lexed {
             }
             _ => {
                 let rest = &source[offset..];
-                if let Some(punct) = ["..<", "..", "==", "!=", "<=", ">=", "&&", "||"]
+                if let Some(punct) = ["..<", "..", "=>", "==", "!=", "<=", ">=", "&&", "||"]
                     .into_iter()
                     .find(|punct| rest.starts_with(punct))
                 {

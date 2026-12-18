@@ -1,7 +1,7 @@
 //! Expressions: literals, names, paths, operators and array functions.
 use super::{
-    BinaryOperator, Expression, ExpressionKind, Function, Layer, Quantifier, Resolver, Schema,
-    UnaryOperator, scope::Entry, span, tokens,
+    ArithmeticOperator, BinaryOperator, ComparisonOperator, Expression, ExpressionKind, Function,
+    Layer, Quantifier, Resolver, Rounding, Schema, UnaryOperator, scope::Entry, span, tokens,
 };
 use crate::{Error, ErrorCode};
 use gecode_iris_syntax::{DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode, TextRange};
@@ -26,24 +26,30 @@ impl BinaryOperator {
             _ => return None,
         })
     }
-    fn operand_schema(self) -> Schema {
-        match self {
-            Self::Logical(_) => Schema::Bool,
-            Self::Comparison(_) | Self::Arithmetic(_) => Schema::Int,
-        }
-    }
-    fn result_schema(self) -> Schema {
-        match self {
+    /// The schema of the result on operands of `operand`, or `None` when
+    /// the operator does not take that type.
+    fn result_schema(self, operand: &Schema) -> Option<Schema> {
+        let takes = match self {
+            Self::Logical(_) => *operand == Schema::Bool,
+            Self::Comparison(ComparisonOperator::Equal | ComparisonOperator::NotEqual) => matches!(
+                operand,
+                Schema::Int | Schema::Float | Schema::Bool | Schema::String
+            ),
+            Self::Comparison(_) => matches!(operand, Schema::Int | Schema::Float | Schema::String),
+            Self::Arithmetic(ArithmeticOperator::Remainder) => *operand == Schema::Int,
+            Self::Arithmetic(_) => matches!(operand, Schema::Int | Schema::Float),
+        };
+        takes.then(|| match self {
             Self::Logical(_) | Self::Comparison(_) => Schema::Bool,
-            Self::Arithmetic(_) => Schema::Int,
-        }
+            Self::Arithmetic(_) => operand.clone(),
+        })
     }
 }
 impl Resolver<'_> {
     /// Fail unless `expression` has `schema`, or is an optional `schema`
     /// that its use demands at run time.
     pub(super) fn require(&self, expression: &Expression, schema: &Schema) -> Result<(), Error> {
-        if expression.schema.required() == schema {
+        if expression.schema.operand() == schema {
             Ok(())
         } else {
             Err(self.error(
@@ -67,6 +73,11 @@ impl Resolver<'_> {
                     K::Integer => (
                         ExpressionKind::Int(self.integer(token.text(), span(node))?),
                         Schema::Int,
+                    ),
+                    // The lexer accepts only finite float literals.
+                    K::Float => (
+                        ExpressionKind::Float(token.text().parse().expect("a float literal")),
+                        Schema::Float,
                     ),
                     _ => return Err(self.unsupported(span(node), "this literal")),
                 }
@@ -128,11 +139,14 @@ impl Resolver<'_> {
                     let value = self.integer(&format!("-{literal}"), span(node))?;
                     (ExpressionKind::Int(value), Schema::Int)
                 } else {
+                    let operand = self.expression(&children[0])?;
                     let (operator, schema) = match tokens[0].text() {
                         "!" => (UnaryOperator::Not, Schema::Bool),
+                        _ if *operand.schema.operand() == Schema::Float => {
+                            (UnaryOperator::Negate, Schema::Float)
+                        }
                         _ => (UnaryOperator::Negate, Schema::Int),
                     };
-                    let operand = self.expression(&children[0])?;
                     self.require(&operand, &schema)?;
                     (
                         ExpressionKind::Unary {
@@ -155,14 +169,17 @@ impl Resolver<'_> {
                     BinaryOperator::from_token(operator_token.text()).ok_or_else(|| {
                         self.unsupported(operator_token.text_range(), "this operator")
                     })?;
-                let operand = operator.operand_schema();
-                if *left.schema.required() != operand || *right.schema.required() != operand {
-                    return Err(self.error(
-                        ErrorCode::Type,
-                        operator_token.text_range(),
-                        "operands have the wrong type",
-                    ));
-                }
+                let operand = left.schema.operand();
+                let result = (operand == right.schema.operand())
+                    .then(|| operator.result_schema(operand))
+                    .flatten()
+                    .ok_or_else(|| {
+                        self.error(
+                            ErrorCode::Type,
+                            operator_token.text_range(),
+                            "operands have the wrong type",
+                        )
+                    })?;
                 (
                     ExpressionKind::Binary {
                         operator_span: operator_token.text_range(),
@@ -170,7 +187,7 @@ impl Resolver<'_> {
                         left: Box::new(left),
                         right: Box::new(right),
                     },
-                    operator.result_schema(),
+                    result,
                 )
             }
             K::Call => return self.call(node, &children),
@@ -246,6 +263,24 @@ impl Resolver<'_> {
             return Err(self.unsupported(span(node), "a call with several arguments"));
         };
         let argument = Box::new(self.expression(argument)?);
+        let rounding = match name.text() {
+            "floor" => Some(Rounding::Floor),
+            "ceil" => Some(Rounding::Ceil),
+            "round" => Some(Rounding::Nearest),
+            _ => None,
+        };
+        if let Some(rounding) = rounding {
+            self.require(&argument, &Schema::Float)?;
+            return Ok(Expression {
+                kind: ExpressionKind::Round {
+                    rounding,
+                    name_span,
+                    argument,
+                },
+                schema: Schema::Int,
+                span: span(node),
+            });
+        }
         if name.text() == "present" {
             return Ok(Expression {
                 kind: ExpressionKind::Present {
@@ -266,43 +301,30 @@ impl Resolver<'_> {
             }
             _ => return Err(self.error(ErrorCode::Type, name_span, "expected an array")),
         };
-        let ints = *element.required() == Schema::Int;
+        let ints = *element.operand() == Schema::Int;
+        let number = matches!(element.operand(), Schema::Int | Schema::Float);
         let (function, schema) = match name.text() {
             "flatten" => {
-                let (layer, schema) = match &**element {
-                    Schema::Optional(inner) => (Layer::Optional, Schema::Array(inner.clone())),
-                    Schema::Array(inner) => (Layer::Array, Schema::Array(inner.clone())),
-                    Schema::Matrix(_) => {
-                        return Err(self.deferred(name_span, "flattening matrices", "v1-027"));
-                    }
-                    _ => {
-                        return Err(self.error(
-                            ErrorCode::Type,
-                            name_span,
-                            "flatten needs an array of optional values or of arrays",
-                        ));
-                    }
-                };
-                return Ok(Expression {
-                    kind: ExpressionKind::Flatten {
-                        name_span,
-                        argument,
-                        layer,
-                    },
-                    schema,
-                    span: span(node),
-                });
+                let element = (**element).clone();
+                return self.flatten(node, name_span, argument, &element);
             }
             "size" => (Function::Size, Schema::Int),
             "distinct" if ints => (Function::Distinct, Schema::Bool),
-            "sum" if ints => (Function::Sum, Schema::Int),
-            "min" if ints => (Function::Min, Schema::Int),
-            "max" if ints => (Function::Max, Schema::Int),
-            "distinct" | "sum" | "min" | "max" => {
+            "sum" if number => (Function::Sum, element.operand().clone()),
+            "min" if number => (Function::Min, element.operand().clone()),
+            "max" if number => (Function::Max, element.operand().clone()),
+            "distinct" => {
                 return Err(self.error(
                     ErrorCode::Type,
                     name_span,
                     "this function needs an array of ints",
+                ));
+            }
+            "sum" | "min" | "max" => {
+                return Err(self.error(
+                    ErrorCode::Type,
+                    name_span,
+                    "this function needs an array of numbers",
                 ));
             }
             _ => return Err(self.unsupported(name_span, "this function")),
@@ -312,6 +334,39 @@ impl Resolver<'_> {
                 function,
                 name_span,
                 argument,
+            },
+            schema,
+            span: span(node),
+        })
+    }
+    /// `flatten(xs)`, which drops one layer of the elements `element` of
+    /// `xs`: absent optional values or the inner arrays.
+    fn flatten(
+        &self,
+        node: &SyntaxNode,
+        name_span: TextRange,
+        argument: Box<Expression>,
+        element: &Schema,
+    ) -> Result<Expression, Error> {
+        let (layer, schema) = match element {
+            Schema::Optional(inner) => (Layer::Optional, Schema::Array(inner.clone())),
+            Schema::Array(inner) => (Layer::Array, Schema::Array(inner.clone())),
+            Schema::Matrix(_) => {
+                return Err(self.deferred(name_span, "flattening matrices", "v1-027"));
+            }
+            _ => {
+                return Err(self.error(
+                    ErrorCode::Type,
+                    name_span,
+                    "flatten needs an array of optional values or of arrays",
+                ));
+            }
+        };
+        Ok(Expression {
+            kind: ExpressionKind::Flatten {
+                name_span,
+                argument,
+                layer,
             },
             schema,
             span: span(node),

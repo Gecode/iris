@@ -65,11 +65,18 @@ impl Layout<'_> {
 
     fn prepare_reader(&mut self, node: &SyntaxNode, indent: usize) {
         for child in node.children() {
-            if child.kind() == K::Block {
-                self.prepare_body(&child, indent);
-            } else {
-                self.prepare_reader(&child, indent);
+            match child.kind() {
+                K::Block => self.prepare_body(&child, indent),
+                K::Layouts => self.prepare_layouts(&child, indent),
+                _ => self.prepare_reader(&child, indent),
             }
+        }
+    }
+    /// A layout table keeps each word on its own line, like a body.
+    fn prepare_layouts(&mut self, node: &SyntaxNode, indent: usize) {
+        self.prepare_body(node, indent);
+        for packing in node.children().filter(|child| child.kind() == K::Packing) {
+            self.set_line(self.atom_range(&packing).start, indent + 2);
         }
     }
     fn format_reader(&mut self, node: &SyntaxNode, indent: usize) {
@@ -301,6 +308,7 @@ impl Layout<'_> {
         for child in node.children() {
             match child.kind() {
                 K::Type => {
+                    let mut reader_indent = indent;
                     if after {
                         let reader = self.atom_range(&child);
                         let first_line_end = reader
@@ -309,9 +317,12 @@ impl Layout<'_> {
                             .map_or(reader.end, |open| open + 1);
                         if self.overflows(span.start..first_line_end) {
                             self.set_line(reader.start, indent + 2);
+                            // The lines of a block in the reader move with it.
+                            self.indent_breaks(reader.start + 1..reader.end, 2);
+                            reader_indent = indent + 2;
                         }
                     }
-                    self.format_reader(&child, indent);
+                    self.format_reader(&child, reader_indent);
                 }
                 K::SparseKeyed => self.format_reader(&child, indent),
                 _ => {}

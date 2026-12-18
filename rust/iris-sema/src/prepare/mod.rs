@@ -24,6 +24,13 @@ pub enum Schema {
     Int,
     Bool,
     String,
+    /// A finite IEEE 754 binary64 number.
+    Float,
+    /// An int read from exact decimal text, in units of 10 to the power
+    /// `-places`.
+    Decimal {
+        places: u8,
+    },
     Array(Box<Schema>),
     /// Rows of equal length that keep both dimensions, even with no rows.
     Matrix(Box<Schema>),
@@ -44,6 +51,34 @@ impl Schema {
         match self {
             Self::Optional(_) => self,
             _ => Self::Optional(Box::new(self)),
+        }
+    }
+    /// The schema an operator sees in the required value: a decimal is
+    /// its int.
+    pub fn operand(&self) -> &Schema {
+        match self.required() {
+            Self::Decimal { .. } => &Self::Int,
+            schema => schema,
+        }
+    }
+    /// This schema with every decimal as a plain int, as a computed value
+    /// has it.
+    pub fn unscaled(&self) -> Schema {
+        match self {
+            Self::Decimal { .. } => Self::Int,
+            Self::Array(element) => Self::Array(Box::new(element.unscaled())),
+            Self::Matrix(element) => Self::Matrix(Box::new(element.unscaled())),
+            Self::Optional(element) => Self::Optional(Box::new(element.unscaled())),
+            Self::Record(fields) => Self::Record(
+                fields
+                    .iter()
+                    .map(|field| Field {
+                        name: field.name.clone(),
+                        schema: field.schema.unscaled(),
+                    })
+                    .collect(),
+            ),
+            _ => self.clone(),
         }
     }
 }
@@ -203,6 +238,9 @@ pub enum Occurrence {
     Optional,
     /// Any number of times, in input order, as an array.
     Many,
+    /// `required when CONDITION`: at most once, and once when the
+    /// condition holds at the close; the field is absent otherwise.
+    RequiredWhen(Expression),
     /// At most once; the scalar default when absent. A default settles at
     /// the first header that depends on the arm, or at the close.
     Default(DefaultValue),
@@ -245,6 +283,19 @@ pub enum ReaderKind {
         exclusive: bool,
         adjustment: Option<Adjustment>,
     },
+    /// A finite binary64 number, optionally bounded by float expressions.
+    Float {
+        lower: Option<Expression>,
+        upper: Option<Expression>,
+        exclusive: bool,
+    },
+    /// `decimal places p`: exact decimal text as an int in units of 10 to
+    /// the power `-p`, bounded in those units.
+    Decimal {
+        places: u8,
+        lower: Option<Limit>,
+        upper: Option<Limit>,
+    },
     Word,
     /// `one of "a" | "b"`: a token equal to one of the listed words.
     OneOf(Vec<String>),
@@ -262,13 +313,27 @@ pub enum ReaderKind {
         keyword: TextRange,
         element: Box<Reader>,
     },
-    /// `matrix[rows, columns] element`, with int cells read row by row.
+    /// `matrix[rows, columns] element`, with numeric cells read row by row,
+    /// or in the order of a packed `layout`.
     Matrix {
         rows: Expression,
         columns: Expression,
         element: Box<Reader>,
         boundary: RowBoundary,
+        layout: Option<MatrixLayout>,
     },
+    /// `if condition then READER else READER`: the reader the condition
+    /// selects, into one shared schema.
+    Conditional {
+        condition: Expression,
+        then: Box<Reader>,
+        otherwise: Box<Reader>,
+    },
+    /// `keyed count by key from base line { ... }`: one record per line,
+    /// placed by its key.
+    Keyed(Box<KeyedRows>),
+    /// `layouts { ... }`: a word naming a cell order of a packed matrix.
+    Layouts(Arc<LayoutTable>),
     Record(Block),
     /// One line matched against a pattern, read in its own scope.
     Pattern {
@@ -277,6 +342,80 @@ pub enum ReaderKind {
     },
     /// A named reader, expanded where it is used.
     Named(Arc<Reader>),
+}
+/// One end of a decimal reader's range, in its stored units.
+#[derive(Debug, Clone)]
+pub struct Limit {
+    pub value: Expression,
+    /// Whether the end itself is outside the range.
+    pub exclusive: bool,
+}
+/// `keyed count by key from base line { ... }`.
+#[derive(Debug, Clone)]
+pub struct KeyedRows {
+    /// The `keyed` keyword, which locates a bad key.
+    pub keyword: TextRange,
+    /// The number of lines, which is also the number of keys.
+    pub count: Expression,
+    /// The key of the first slot.
+    pub base: i64,
+    /// The `line` keyword, which bounds each row.
+    pub line: TextRange,
+    /// A record reader whose first statement reads the int key into field
+    /// 0.
+    pub row: Reader,
+}
+/// The words of a `layouts` declaration and their cell orders.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LayoutTable {
+    pub entries: Vec<(String, CellOrder)>,
+}
+impl LayoutTable {
+    /// The cell order `word` names.
+    pub fn order(&self, word: &str) -> Option<CellOrder> {
+        self.entries
+            .iter()
+            .find(|(entry, _)| entry == word)
+            .map(|(_, order)| *order)
+    }
+}
+/// The order in which a matrix reads its cells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CellOrder {
+    /// Every cell in row order.
+    Full,
+    /// One triangle of a square matrix, mirrored across the diagonal.
+    Packed {
+        triangle: Triangle,
+        /// Whether the diagonal is read rather than zero.
+        diagonal: bool,
+        traversal: Traversal,
+    },
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Triangle {
+    /// The cells below the diagonal: row above column.
+    Lower,
+    /// The cells above the diagonal: row below column.
+    Upper,
+}
+/// The order of the pairs a packed matrix visits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Traversal {
+    /// Row by row, each from its first column.
+    Rows,
+    /// Column by column, each from its first row.
+    Columns,
+}
+/// `layout PATH`: the cell order a field read by a `layouts` reader names.
+#[derive(Debug, Clone)]
+pub struct MatrixLayout {
+    /// The `layout` keyword, which locates a packed order on a matrix that
+    /// is not square.
+    pub keyword: TextRange,
+    /// The string that names the order.
+    pub selector: Expression,
+    pub table: Arc<LayoutTable>,
 }
 /// How the input lines bound the rows of a matrix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -356,6 +495,7 @@ pub struct Expression {
 #[derive(Debug, Clone)]
 pub enum ExpressionKind {
     Int(i64),
+    Float(f64),
     Bool(bool),
     String(String),
     /// The value in `slot` of the frame at absolute scope `level`.
@@ -388,6 +528,12 @@ pub enum ExpressionKind {
         name_span: TextRange,
         argument: Box<Expression>,
     },
+    /// `floor(x)`, `ceil(x)` or `round(x)`: a float converted to an int.
+    Round {
+        rounding: Rounding,
+        name_span: TextRange,
+        argument: Box<Expression>,
+    },
     /// `present(path)`: whether the value at a path exists.
     Present {
         name_span: TextRange,
@@ -410,6 +556,16 @@ pub enum ExpressionKind {
         filter: Option<Box<Expression>>,
         body: Box<Expression>,
     },
+}
+/// How `floor`, `ceil` and `round` choose an int.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rounding {
+    /// Toward negative infinity.
+    Floor,
+    /// Toward positive infinity.
+    Ceil,
+    /// To the nearest int, halves away from zero.
+    Nearest,
 }
 /// The layer `flatten` removes from each element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -434,13 +590,17 @@ pub enum UnaryOperator {
     Not,
 }
 /// A binary operator, grouped by the types of its operands and result.
+/// The operands of a comparison or an arithmetic operator have one type,
+/// which their schemas give.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BinaryOperator {
     /// Short-circuiting, from bools to a bool.
     Logical(LogicalOperator),
-    /// From ints to a bool.
+    /// From like scalars to a bool: equality on any, order on numbers and
+    /// strings.
     Comparison(ComparisonOperator),
-    /// Checked, from ints to an int.
+    /// From numbers to a number of their type: checked on ints, rounded
+    /// once and finite on floats. The remainder takes ints only.
     Arithmetic(ArithmeticOperator),
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -472,11 +632,12 @@ pub enum Function {
     Size,
     /// Whether no two int elements are equal.
     Distinct,
-    /// The checked sum of int elements, zero when empty.
+    /// The sum of numeric elements in order from zero: checked on ints,
+    /// rounded at each step and finite on floats.
     Sum,
-    /// The least int element, failing when empty.
+    /// The first least numeric element, failing when empty.
     Min,
-    /// The greatest int element, failing when empty.
+    /// The first greatest numeric element, failing when empty.
     Max,
 }
 

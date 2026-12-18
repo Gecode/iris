@@ -52,9 +52,10 @@ class Data:
 
     ``data["n"]`` returns a field's value and ``data["jobs", 0, "steps"]`` the
     value at a path of field names and indices. Values are copied into Python
-    objects on each access: an ``int``, ``bool`` or ``str`` for a scalar, a list
-    for an array, a list of rows, each a list of ``int``, for an int matrix, a
-    ``dict`` in field order for a record and ``None`` for an absent optional
+    objects on each access: an ``int``, ``float``, ``bool`` or ``str`` for a
+    scalar, with an exact decimal as an ``int`` in its stored units, a list
+    for an array, a list of rows, each a list of ``int`` or ``float``, for a
+    matrix, a ``dict`` in field order for a record and ``None`` for an absent optional
     value, which has no key in its record's ``dict``. The copies share nothing
     with the data, so they stay valid whatever is read next.
     """

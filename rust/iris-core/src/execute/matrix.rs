@@ -1,9 +1,12 @@
-//! Matrices: dimensions evaluated once, then int cells row by row, with rows
-//! bounded by the input lines as the row boundary says. No dimension
-//! reserves storage.
-use super::{Execution, PathPart};
+//! Matrices: dimensions evaluated once, then numeric cells row by row, with rows
+//! bounded by the input lines as the row boundary says, or one triangle of
+//! a square matrix in a packed layout's order. No dimension reserves
+//! storage.
+use super::{Execution, Origin, PathPart, scalar::Scalar};
 use crate::{Failure, HostError, record::Column};
-use gecode_iris_sema::prepare::{Expression, Reader, RowBoundary};
+use gecode_iris_sema::prepare::{
+    CellOrder, Expression, MatrixLayout, Reader, RowBoundary, Traversal, Triangle,
+};
 
 impl<'a> Execution<'a> {
     /// Read a matrix of `element` cells into the matrix `column`.
@@ -13,6 +16,7 @@ impl<'a> Execution<'a> {
         columns: &Expression,
         element: &'a Reader,
         boundary: RowBoundary,
+        layout: Option<&MatrixLayout>,
         column: usize,
     ) -> Result<(), Failure> {
         let Column::Matrix { element: cells, .. } = self.columns[column] else {
@@ -22,12 +26,25 @@ impl<'a> Execution<'a> {
         let rows = self.dimension(rows)?;
         let columns = self.dimension(columns)?;
         let element = element.base();
-        for row in 0..rows {
-            // Charging each row bounds a matrix with many empty rows.
-            self.charge()?;
-            self.path.push(PathPart::Index(row));
-            self.matrix_row(columns, element, boundary, cells)?;
-            self.path.pop();
+        let order = match layout {
+            Some(layout) => self.cell_order(layout, rows, columns)?,
+            None => CellOrder::Full,
+        };
+        match order {
+            CellOrder::Full => {
+                for row in 0..rows {
+                    // Charging each row bounds a matrix with many empty rows.
+                    self.charge()?;
+                    self.path.push(PathPart::Index(row));
+                    self.matrix_row(columns, element, boundary, cells)?;
+                    self.path.pop();
+                }
+            }
+            CellOrder::Packed {
+                triangle,
+                diagonal,
+                traversal,
+            } => self.packed(rows, triangle, diagonal, traversal, element, cells)?,
         }
         let end = self.columns[cells].len();
         let Column::Matrix {
@@ -39,6 +56,90 @@ impl<'a> Execution<'a> {
         shapes.push((rows, columns));
         offsets.push(end);
         self.finish_collection(column, entry);
+        Ok(())
+    }
+    /// The cell order the layout field names, which must be full unless the
+    /// matrix is square.
+    fn cell_order(
+        &mut self,
+        layout: &MatrixLayout,
+        rows: usize,
+        columns: usize,
+    ) -> Result<CellOrder, Failure> {
+        let Scalar::String(word) = self.eval_scalar(&layout.selector)? else {
+            unreachable!("a layout word")
+        };
+        let order = layout
+            .table
+            .order(&word)
+            .expect("a layouts reader reads only its words");
+        if order != CellOrder::Full && rows != columns {
+            return Err(self.evaluation_error(
+                "E-EVAL-LAYOUT",
+                "a packed layout needs a square matrix",
+                layout.keyword,
+            ));
+        }
+        Ok(order)
+    }
+    /// Read one triangle of an `n` by `n` matrix in its traversal order,
+    /// then store every cell in row order: a read cell, its mirror across
+    /// the diagonal, or positive zero for an omitted diagonal.
+    fn packed(
+        &mut self,
+        n: usize,
+        triangle: Triangle,
+        diagonal: bool,
+        traversal: Traversal,
+        element: &'a Reader,
+        cells: usize,
+    ) -> Result<(), Failure> {
+        let kept = move |(i, j): (usize, usize)| match triangle {
+            _ if i == j => diagonal,
+            Triangle::Lower => i > j,
+            Triangle::Upper => i < j,
+        };
+        let pairs = move || {
+            (0..n)
+                .flat_map(move |outer| (0..n).map(move |inner| (outer, inner)))
+                .map(move |(outer, inner)| match traversal {
+                    Traversal::Rows => (outer, inner),
+                    Traversal::Columns => (inner, outer),
+                })
+                .filter(move |pair| kept(*pair))
+        };
+        let start = self.columns[cells].len();
+        for (i, j) in pairs() {
+            self.path.push(PathPart::Index(i));
+            self.path.push(PathPart::Index(j));
+            let read = self.scalar(element, cells);
+            self.path.pop();
+            self.path.pop();
+            read?;
+        }
+        // The read cells bound the matrix, so the expansion is allocated only
+        // after its input exists. Each cell in row order then names the read
+        // cell it copies, directly or as its mirror.
+        let mut sources = vec![None; n * n];
+        for (index, (i, j)) in pairs().enumerate() {
+            sources[i * n + j] = Some(index);
+        }
+        for row in 0..n {
+            for column in 0..n {
+                self.charge()?;
+                if sources[row * n + column].is_none() {
+                    sources[row * n + column] = sources[column * n + row];
+                }
+            }
+        }
+        // The Specification fills an omitted diagonal with positive zero of
+        // the cell type, without bounds or adjustments.
+        match &mut self.columns[cells] {
+            Column::Int(values) => arrange(values, start, &sources, 0),
+            Column::Float(values) => arrange(values, start, &sources, 0.0),
+            _ => unreachable!("numeric cells"),
+        }
+        arrange(&mut self.origins[cells], start, &sources, Origin::None);
         Ok(())
     }
     /// Evaluate a matrix dimension, which must not be negative.
@@ -89,4 +190,13 @@ impl<'a> Execution<'a> {
         }
         Ok(())
     }
+}
+/// Replace the values from `start` by one value for each source: the value
+/// at that index from `start`, or `fill` for none.
+fn arrange<T: Clone>(values: &mut Vec<T>, start: usize, sources: &[Option<usize>], fill: T) {
+    let read: Vec<T> = values.drain(start..).collect();
+    values.extend(sources.iter().map(|source| match source {
+        Some(index) => read[*index].clone(),
+        None => fill.clone(),
+    }));
 }

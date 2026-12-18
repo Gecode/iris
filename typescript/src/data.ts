@@ -18,8 +18,9 @@ export type PathStep = string | number;
 export type Path = readonly PathStep[];
 
 /**
- * A copy of a value with integers as `number`: records become objects with
- * their fields in declaration order, arrays become arrays, int matrices
+ * A copy of a value with integers as `number`: floats are numbers, exact
+ * decimals are integers in their stored units, records become objects with
+ * their fields in declaration order, arrays become arrays, matrices
  * become arrays of rows, and an absent optional value becomes `null`, or no
  * property of its record, as in the canonical JSON document.
  */
@@ -30,8 +31,15 @@ export interface RecordValue {
   [field: string]: Value;
 }
 
-/** A value with integers as `bigint`, which is always exact. */
-export type BigIntValue = bigint | boolean | string | null | BigIntValue[] | BigIntRecordValue;
+/** A value with integers as `bigint`, which is always exact, and floats as `number`. */
+export type BigIntValue =
+  | bigint
+  | number
+  | boolean
+  | string
+  | null
+  | BigIntValue[]
+  | BigIntRecordValue;
 
 /** A record with integers as `bigint`. */
 export interface BigIntRecordValue {
@@ -86,7 +94,7 @@ export class Data {
    * handle names.
    *
    * Indices select the elements of an array, and the rows and then the cells
-   * of an int matrix, and a path that ends at an absent optional value gives
+   * of a matrix, and a path that ends at an absent optional value gives
    * `null`. Through a handle, the result has the type that the handle
    * promises, and `undefined` for an absent field that the handle allows to
    * be absent; a field whose shape breaks the promise throws `TypeError`,
@@ -178,13 +186,16 @@ export class Data {
 
 /**
  * What a path selects: a value of the data, an absent optional value, or a
- * row or cell of an int matrix.
+ * row or cell of a matrix, an integer as `bigint` or a float as `number`.
  */
 type Selection =
   | { readonly kind: "value"; readonly column: Column; readonly row: number }
   | { readonly kind: "absent" }
-  | { readonly kind: "matrix row"; readonly cells: BigInt64Array }
-  | { readonly kind: "cell"; readonly value: bigint };
+  | { readonly kind: "matrix row"; readonly cells: Cells }
+  | { readonly kind: "cell"; readonly value: bigint | number };
+
+/** One row of a matrix: a view of its integer or float cells. */
+type Cells = ArrayLike<bigint | number>;
 
 /** Follows `path` from the root, naming the steps taken in each error. */
 function select(root: RecordColumn, path: Path): Selection {
@@ -220,9 +231,9 @@ function copySelection(selection: Selection, bigint: boolean): Copy {
     case "absent":
       return null;
     case "matrix row":
-      return Array.from(selection.cells, (cell) => integer(cell, bigint));
+      return copyCells(selection.cells, bigint);
   }
-  return integer(selection.value, bigint);
+  return copyCell(selection.value, bigint);
 }
 
 /**
@@ -309,6 +320,8 @@ function copy(column: Column, row: number, bigint: boolean): Copy {
   switch (column.kind) {
     case "int":
       return integer(at(column.values, row), bigint);
+    case "float":
+      return at(column.values, row);
     case "bool":
       return at(column.values, row) === 1;
     case "string":
@@ -318,9 +331,7 @@ function copy(column: Column, row: number, bigint: boolean): Copy {
         copy(column.element, element, bigint),
       );
     case "matrix":
-      return matrixRows(column, row).map((cells) =>
-        Array.from(cells, (cell) => integer(cell, bigint)),
-      );
+      return matrixRows(column, row).map((cells) => copyCells(cells, bigint));
     case "optional": {
       const { start, end } = rangeOf(column.offsets, row);
       return start === end ? null : copy(column.element, start, bigint);
@@ -346,9 +357,10 @@ function presentFields(column: RecordColumn, row: number): FieldColumn[] {
 function writeSchema(column: Column, parts: string[]): void {
   switch (column.kind) {
     case "int":
+    case "float":
     case "bool":
     case "string":
-      parts.push(`"${column.kind}"`);
+      parts.push(scalarSchema(column));
       return;
     case "array":
       parts.push('{"array":');
@@ -356,7 +368,7 @@ function writeSchema(column: Column, parts: string[]): void {
       parts.push("}");
       return;
     case "matrix":
-      parts.push('{"matrix":"int"}');
+      parts.push(`{"matrix":${scalarSchema(column.cells)}}`);
       return;
     case "optional":
       parts.push('{"optional":');
@@ -385,6 +397,9 @@ function writeValue(column: Column, row: number, parts: string[]): void {
     case "int":
       parts.push(at(column.values, row).toString());
       return;
+    case "float":
+      parts.push(floatJson(at(column.values, row)));
+      return;
     case "bool":
       parts.push(at(column.values, row) === 1 ? "true" : "false");
       return;
@@ -404,7 +419,7 @@ function writeValue(column: Column, row: number, parts: string[]): void {
       return;
     }
     case "matrix": {
-      const rows = matrixRows(column, row).map((cells) => `[${cells.join(",")}]`);
+      const rows = matrixRows(column, row).map((cells) => `[${cellsJson(cells)}]`);
       const [height, width] = shapeOf(column, row);
       parts.push(`{"shape":[${height},${width}],"rows":[${rows.join(",")}]}`);
       return;
@@ -430,6 +445,31 @@ function writeValue(column: Column, row: number, parts: string[]): void {
 }
 
 /**
+ * The canonical schema of a scalar column, such as a matrix's cells: an exact
+ * decimal is an int with its places.
+ */
+function scalarSchema(
+  column: Extract<Column, { kind: "int" | "float" | "bool" | "string" }>,
+): string {
+  if (column.kind !== "int") {
+    return `"${column.kind}"`;
+  }
+  return column.places === undefined ? '"int"' : `{"type":"int","places":${column.places}}`;
+}
+
+/**
+ * A finite binary64 value as the shortest decimal that reads back as it,
+ * keeping the sign of zero and a fraction on integral values.
+ */
+function floatJson(value: number): string {
+  if (Object.is(value, -0)) {
+    return "-0.0";
+  }
+  const text = String(value);
+  return /[.e]/.test(text) ? text : `${text}.0`;
+}
+
+/**
  * Why `column` breaks the promise of `handle`, or `undefined` when it keeps
  * it. An optional field needs a handle that allows it to be absent, and only
  * a `dyn` handle, whose values include `null`, holds absent elements.
@@ -451,7 +491,7 @@ function handleMismatch(handle: Handle, column: Column): string | undefined {
     }
     leaf = leaf.element;
   }
-  const leafKind = leaf.kind === "matrix" ? "int" : leaf.kind;
+  const leafKind = leaf.kind === "matrix" ? leaf.cells.kind : leaf.kind;
   depth += leaf.kind === "matrix" ? 2 : 0;
   if (handle.depth !== null && handle.depth !== depth) {
     return `the handle has depth ${handle.depth}, but the field has depth ${depth}`;
@@ -464,10 +504,10 @@ function handleMismatch(handle: Handle, column: Column): string | undefined {
 
 const HANDLE_LEAVES: Readonly<Record<HandleValue, readonly Column["kind"][]>> = {
   int: ["int"],
-  float: [],
-  num: ["int"],
+  float: ["float"],
+  num: ["int", "float"],
   string: ["string"],
-  dyn: ["int", "bool", "string", "record"],
+  dyn: ["int", "float", "bool", "string", "record"],
 };
 
 function fieldOf(column: RecordColumn, name: string): FieldColumn | undefined {
@@ -492,12 +532,27 @@ function shapeOf(column: Extract<Column, { kind: "matrix" }>, row: number): [num
 }
 
 /** The rows of matrix `row`, as views of its cells. */
-function matrixRows(column: Extract<Column, { kind: "matrix" }>, row: number): BigInt64Array[] {
+function matrixRows(column: Extract<Column, { kind: "matrix" }>, row: number): Cells[] {
   const [height, width] = shapeOf(column, row);
   const start = at(column.offsets, row);
   return Array.from({ length: height }, (_, index) =>
-    column.cells.subarray(start + index * width, start + (index + 1) * width),
+    column.cells.values.subarray(start + index * width, start + (index + 1) * width),
   );
+}
+
+function copyCells(cells: Cells, bigint: boolean): Copy[] {
+  return Array.from(cells, (cell) => copyCell(cell, bigint));
+}
+
+function copyCell(cell: bigint | number, bigint: boolean): bigint | number {
+  return typeof cell === "bigint" ? integer(cell, bigint) : cell;
+}
+
+/** The canonical JSON of the cells of a matrix row, separated by commas. */
+function cellsJson(cells: Cells): string {
+  return Array.from(cells, (cell) =>
+    typeof cell === "bigint" ? cell.toString() : floatJson(cell),
+  ).join(",");
 }
 
 function integer(value: bigint, bigint: boolean): bigint | number {

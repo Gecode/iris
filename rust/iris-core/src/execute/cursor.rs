@@ -156,21 +156,29 @@ impl<'a> Cursor<'a> {
     }
     /// Set the input span and location of `error` to `bytes`.
     pub fn locate(&self, error: &mut Error, bytes: Range<usize>) {
-        let prefix = &self.bytes[..bytes.start];
-        let line_start = prefix
-            .iter()
-            .rposition(|b| *b == b'\n')
-            .map_or(0, |lf| lf + 1);
-        error.details.input_location = Some(Location {
-            origin: Some(self.origin.into()),
-            line: Some(prefix.iter().filter(|b| **b == b'\n').count() + 1),
-            column: Some(bytes.start - line_start + 1),
-        });
+        let line_start = self.line_start(bytes.start);
+        error.details.input_location = Some(self.location(bytes.start));
         error.details.excerpt = Some(gecode_iris_syntax::Excerpt::new(
             &self.bytes[line_start..],
             bytes.start - line_start,
         ));
         error.details.input_span = Some(InputSpan { bytes });
+    }
+    /// The input location of the byte offset `at`.
+    pub fn location(&self, at: usize) -> Location {
+        let prefix = &self.bytes[..at];
+        Location {
+            origin: Some(self.origin.into()),
+            line: Some(prefix.iter().filter(|b| **b == b'\n').count() + 1),
+            column: Some(at - self.line_start(at) + 1),
+        }
+    }
+    /// The offset of the line containing `at`.
+    fn line_start(&self, at: usize) -> usize {
+        self.bytes[..at]
+            .iter()
+            .rposition(|b| *b == b'\n')
+            .map_or(0, |lf| lf + 1)
     }
     /// The length of the separator at `at`: a space, tab or listed scalar.
     fn separator(&self, at: usize) -> usize {
