@@ -1,13 +1,30 @@
 import { formatCallSite, type CallSite, type CallSites } from "./call-sites.js";
+import type { Path, PathStep } from "./data.js";
 
 /** Separates the call site line from the summary of an earlier rejected instance. */
 const EARLIER_REJECTION = "\n  after an earlier error in the instance: ";
 
-/** A position in a reader spec or an input; each field is `null` when unknown. */
-export interface Location {
+/**
+ * The bytes an error selects in a reader spec or an input, with the line and
+ * column, counted from 1, at which they start. A missing token has an empty
+ * span where it should be.
+ */
+export interface Span {
+  /** The file name or other origin given to `Spec.parse` or `Spec.read`. */
   readonly origin: string | null;
-  readonly line: number | null;
-  readonly column: number | null;
+  /** The byte offset of the first selected byte. */
+  readonly start: number;
+  /** The byte offset after the last selected byte. */
+  readonly end: number;
+  readonly line: number;
+  /** The byte column of `start`. */
+  readonly column: number;
+}
+
+/** A value that took part in an error, such as one side of a failed comparison. */
+export interface Witness {
+  readonly path: Path;
+  readonly inputSpan: Span | null;
 }
 
 /**
@@ -21,14 +38,19 @@ export class IrisError extends Error {
   override readonly name = "IrisError" as const;
   /** The stable error code, such as `E-CHECK-FAILED`. */
   readonly code: string;
-  /** The input location, for errors found while reading an input. */
-  readonly inputLocation: Location | null;
-  /** The reader spec location responsible for the error. */
-  readonly specLocation: Location | null;
-  /** What was being read, when known. */
-  readonly context: string | null;
-  /** The record indices of a failed check over records. */
-  readonly recordPath: readonly number[] | null;
+  /** The input bytes the error selects, for an error found while reading an input. */
+  readonly inputSpan: Span | null;
+  /** The reader spec bytes responsible for the error. */
+  readonly specSpan: Span | null;
+  /**
+   * The path of the value the error is about, such as
+   * `["jobs", 0, "steps", 1, "machine"]`, or `null` when none applies.
+   */
+  readonly path: Path | null;
+  /** The index of the instance being read, counted from 0, or `null` outside an instance. */
+  readonly instance: number | null;
+  /** The other values that took part in the error, in order. */
+  readonly context: readonly Witness[];
   /**
    * The text `iris read` prints: location, message, input excerpt and caret,
    * then a `call site:` line when there is a call site.
@@ -53,10 +75,11 @@ export class IrisError extends Error {
   ) {
     super(fields.message);
     this.code = fields.code;
-    this.inputLocation = fields.inputLocation;
-    this.specLocation = fields.specLocation;
+    this.inputSpan = fields.inputSpan;
+    this.specSpan = fields.specSpan;
+    this.path = fields.path;
+    this.instance = fields.instance;
     this.context = fields.context;
-    this.recordPath = fields.recordPath;
     this.diagnostic = diagnostic;
     this.callSite = callSite;
     this.#document = document;
@@ -72,8 +95,9 @@ export class IrisError extends Error {
     document: string,
     diagnostic: string,
     statement: number | null = null,
+    origins: Origins = { spec: null, input: null },
   ): IrisError {
-    return new IrisError(parseDocument(document), document, diagnostic, statement, null);
+    return new IrisError(parseDocument(document, origins), document, diagnostic, statement, null);
   }
 
   /**
@@ -110,48 +134,90 @@ export class IrisInternalError extends Error {
   override readonly name = "IrisInternalError" as const;
 }
 
+/**
+ * The origins of the spec and the input, which the canonical document leaves
+ * out of its spans.
+ */
+export interface Origins {
+  readonly spec: string | null;
+  readonly input: string | null;
+}
+
 interface ErrorFields {
   readonly code: string;
   readonly message: string;
-  readonly inputLocation: Location | null;
-  readonly specLocation: Location | null;
-  readonly context: string | null;
-  readonly recordPath: readonly number[] | null;
+  readonly inputSpan: Span | null;
+  readonly specSpan: Span | null;
+  readonly path: Path | null;
+  readonly instance: number | null;
+  readonly context: readonly Witness[];
 }
 
-function parseDocument(document: string): ErrorFields {
-  const fields: unknown = JSON.parse(document);
-  if (typeof fields !== "object" || fields === null) {
-    throw malformed("the document is not an object");
-  }
-  const member = (name: string): unknown => (name in fields ? Reflect.get(fields, name) : null);
-  const recordPath = member("record_path");
+/** Reads the fields of a canonical error document, as spec/schema/1.0/error.schema.json defines it. */
+function parseDocument(document: string, origins: Origins): ErrorFields {
+  const fields = requireObject(JSON.parse(document), "the document");
+  const path = member(fields, "path");
+  const instance = member(fields, "instance");
   return {
-    code: requireString(member("code"), "code"),
-    message: requireString(member("message"), "message"),
-    inputLocation: parseLocation(member("input_location")),
-    specLocation: parseLocation(member("spec_location")),
-    context: optionalString(member("context"), "context"),
-    recordPath:
-      recordPath === null
-        ? null
-        : Object.freeze(requireArray(recordPath, "record_path").map(requireIndex)),
+    code: requireString(member(fields, "code"), "code"),
+    message: requireString(member(fields, "message"), "message"),
+    inputSpan: parseSpan(member(fields, "input_span"), origins.input),
+    specSpan: parseSpan(member(fields, "spec_span"), origins.spec),
+    path: path === null ? null : parsePath(path),
+    instance: instance === null ? null : requireIndex(instance),
+    context: Object.freeze(
+      requireArray(member(fields, "context"), "context").map((witness) =>
+        parseWitness(witness, origins.input),
+      ),
+    ),
   };
 }
 
-function parseLocation(location: unknown): Location | null {
-  if (location === null) {
+/** A span of the document, with `fallback` as its origin when it has none. */
+function parseSpan(span: unknown, fallback: string | null): Span | null {
+  if (span === null) {
     return null;
   }
-  if (typeof location !== "object") {
-    throw malformed("a location is not an object");
-  }
-  const member = (name: string): unknown => (name in location ? Reflect.get(location, name) : null);
+  const fields = requireObject(span, "a span");
+  const origin = member(fields, "origin");
   return Object.freeze({
-    origin: optionalString(member("origin"), "origin"),
-    line: optionalIndex(member("line")),
-    column: optionalIndex(member("column")),
+    origin: origin === null ? fallback : requireString(origin, "origin"),
+    start: requireIndex(member(fields, "start")),
+    end: requireIndex(member(fields, "end")),
+    line: requireIndex(member(fields, "line")),
+    column: requireIndex(member(fields, "column")),
   });
+}
+
+function parseWitness(witness: unknown, inputOrigin: string | null): Witness {
+  const fields = requireObject(witness, "a context witness");
+  return Object.freeze({
+    path: parsePath(member(fields, "path")),
+    inputSpan: parseSpan(member(fields, "input_span"), inputOrigin),
+  });
+}
+
+function parsePath(path: unknown): Path {
+  return Object.freeze(
+    requireArray(path, "path").map((step): PathStep =>
+      typeof step === "string" ? step : requireIndex(step),
+    ),
+  );
+}
+
+/** A member of a document object; an absent member is malformed. */
+function member(fields: object, name: string): unknown {
+  if (!Object.hasOwn(fields, name)) {
+    throw malformed(`${name} is missing`);
+  }
+  return Reflect.get(fields, name);
+}
+
+function requireObject(value: unknown, name: string): object {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw malformed(`${name} is not an object`);
+  }
+  return value;
 }
 
 function requireString(value: unknown, name: string): string {
@@ -159,10 +225,6 @@ function requireString(value: unknown, name: string): string {
     throw malformed(`${name} is not a string`);
   }
   return value;
-}
-
-function optionalString(value: unknown, name: string): string | null {
-  return value === null ? null : requireString(value, name);
 }
 
 function requireArray(value: unknown, name: string): unknown[] {
@@ -177,10 +239,6 @@ function requireIndex(value: unknown): number {
     throw malformed("an index is not a non-negative integer");
   }
   return value;
-}
-
-function optionalIndex(value: unknown): number | null {
-  return value === null ? null : requireIndex(value);
 }
 
 function malformed(problem: string): Error {

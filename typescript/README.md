@@ -2,23 +2,26 @@
 
 The npm package `gecode-iris` gives JavaScript and TypeScript the Rust
 reference implementation, compiled to WebAssembly from the crate
-[`rust/iris-js`](../rust/iris-js/README.md). The package adds no reader
-behavior: parsing, reading, errors, canonical JSON and dzn all come from
-gecode-iris-core, so a conformance difference is a binding bug. `PLAN.md` §8.16
-describes the package; milestone M4f builds it.
+[`rust/iris-js`](../rust/iris-js/README.md). It reads Iris 1.0. The package
+adds no reader behavior: parsing, reading and errors come from
+gecode-iris-core, and the package only copies the record of a read into
+JavaScript values, so a conformance difference is a binding bug. `PLAN.md`
+§8.16 describes the package; milestone M4f builds it.
 
 ```ts
 import { readFileSync } from "node:fs";
 import { Spec } from "gecode-iris";
 
 const spec = Spec.parse(readFileSync("jobshop.iris"), "jobshop.iris");
-const data = spec.read(readFileSync("jobshop1.txt"), "jobshop1.txt", {
-  params: { instance: "la01" },
-});
-data.int("n_jobs"); // number
-data.ints("machine", [3]); // number[]
+const data = spec.read(readFileSync("jobs.txt"), "jobs.txt");
+data.get(["jobs", 0, "steps", 1, "duration"]); // 3
+data.project(["jobs", "steps", "duration"]); // [[4, 3], []]
 process.stdout.write(data.toJSON());
 ```
+
+`spec.catalog()` and `data.toDzn()` throw until the Rust reader supports
+them for Iris 1.0, and the [spec builder](#spec-builder) still writes Iris
+0.1; see [Development state](#development-state).
 
 The package is ESM only and needs Node 22.12 or later. It runs in Node,
 browsers, workerd (Cloudflare Workers) and other edge runtimes; see
@@ -70,13 +73,14 @@ respects `CARGO_TARGET_DIR`.
 
 ## Language version
 
-`languageVersion(): string` reports `"0.1"` from the Rust reader through every
+`languageVersion(): string` reports `"1.0"` from the Rust reader through every
 package entry point. With `gecode-iris/manual`, await `initialize()` before
-calling it, as for `Spec.parse`. Parsing and builder signatures stay unchanged.
-Under [ADR 0019](../docs/adr/0019-reading-0-1-after-1-0.md), this preparation
-adds no 1.0 reading or host version selection. The conformance driver checks
-`--version` against the report before opening the reader spec. Other versions
-are usage errors with exit 2 and empty standard output.
+calling it, as for `Spec.parse`. Under
+[ADR 0019](../docs/adr/0019-reading-0-1-after-1-0.md), the package reads one
+language version and offers no host version selection. The conformance driver
+checks `--version` against the report before opening the reader spec, and
+refuses another version with an `E-CALL-VERSION` error document and exit
+status 1.
 
 ## Runtimes
 
@@ -122,9 +126,9 @@ The export conditions of `gecode-iris` choose the entry point:
 The `inline` entry point embeds the module as base64 in
 `wasm/iris_js_inline.js` and compiles it synchronously, so it needs no file
 access, `fetch` or bundler support, and it works anywhere that compiles
-WebAssembly from bytes; workerd does not. The embedded module is 788,263
-bytes (770 KiB) raw and 330,901 bytes gzipped, a third more than the 591,181
-bytes (577 KiB) raw and 251,419 bytes gzipped of the `.wasm` file; `npm run
+WebAssembly from bytes; workerd does not. The embedded module is 373,903
+bytes (365 KiB) raw and 164,488 bytes gzipped, a third more than the 280,411
+bytes (274 KiB) raw and 126,842 bytes gzipped of the `.wasm` file; `npm run
 build` prints both. Chrome compiles modules up to 8 MB synchronously on the
 main thread, so the inline entry also works in a page.
 
@@ -168,38 +172,44 @@ policy.
   string is encoded as UTF-8; a `Uint8Array` is used as given, so invalid UTF-8
   throws `E-SPEC-UTF8`.
 - `spec.read(input, origin = "<input>", { params })` reads one instance from a
-  string or a `Uint8Array`, and `spec.catalog(...)` lists the instances with the
-  same arguments. `params` is an object of strings or an iterable of
-  `[name, value]` pairs, such as a `Map`; pairs are applied in order. Use
-  `{ instance: "2" }` or `{ instance: "la01" }` to select an instance.
-- `data.entries` lists the entries in definition order as frozen
-  `{ name, valueType, depth }` objects; `valueType` is `"int"`, `"float"` or
-  `"string"`. `data.entry(name)` returns one entry or `undefined`, and
-  `data.has(name)` tests for it.
-- A path is an array of indices counted from 0. `data.size(name, path)`
-  returns the length of the array that `path` selects.
-- `data.int`, `data.bigInt`, `data.float` and `data.string(name, path = [])`
-  return a scalar. `data.ints`, `data.bigInts`, `data.floats` and
-  `data.strings(name, path = [])` return a row: the selection must have
-  depth 1.
-- `data.value(name, path = [])` returns a scalar or nested arrays, which may
-  be ragged, and `data.toObject()` returns every entry as an object in entry
-  order. With the option `{ bigint: true }`, both return integers as `bigint`.
-- `data.toJSON()` returns the canonical JSON document, ending in a newline, and
-  `data.toDzn()` returns the dzn text of the Specification's appendix B. Both
-  are rendered by gecode-iris-core when called. `JSON.stringify(data)` calls `toJSON`
+  string or a `Uint8Array`. `params` is an object of strings or an iterable of
+  `[name, value]` pairs, such as a `Map`; pairs are applied in order, and an
+  unknown name is the language error `E-CALL-PARAMETER`. `spec.catalog(...)`
+  takes the same arguments and throws a `DOMException` named
+  `NotSupportedError` until the Rust reader lists 1.0 instances (task v1-026).
+- A read gives `Data`, the root record. A `Path` is an array of field names
+  and indices, such as `["jobs", 0, "steps", 1]`; a negative index counts from
+  the end. `data.get(path)` returns the value that `path` selects, and
+  `data.get([])` the whole record. An index also selects a row of an int
+  matrix, and a second index a cell. `data.has(name)` tests for a field of
+  the root record.
+- `data.project(names)` follows field names through every array on the way
+  and keeps one JavaScript array per Iris array, so
+  `data.project(["jobs", "steps", "duration"])` gives `[[4, 3], []]` with the
+  empty job in place. The names are checked against the schema, so a wrong
+  name fails even beneath an empty array.
+- `data.toObject()` returns the root record. Values copy into `number`,
+  `boolean`, `string`, arrays, and objects whose own properties are the
+  fields in declaration order, a field named `__proto__` included. An int
+  matrix copies into an array of rows. With the option `{ bigint: true }`,
+  `get`, `project` and `toObject` return integers as `bigint`.
+- `data.toJSON()` returns the canonical JSON document of the Specification's
+  data chapter, ending in a newline: the schema and the data, with matrices
+  as `{"shape": [rows, columns], "rows": [...]}`. The package writes it from
+  the copied record, in schema order. `JSON.stringify(data)` calls `toJSON`
   and so produces the document as one JSON string; write `data.toJSON()`
-  directly instead.
-- Every accessor returns a copy, so changing a returned array never changes the
-  data.
+  directly instead. `data.toDzn()` throws a `DOMException` named
+  `NotSupportedError` until the Rust reader exports records as dzn (task
+  v1-027).
+- Every accessor returns a copy, so changing a returned value never changes
+  the data, and a later read never changes data read before it.
 
 ### 64-bit integers
 
-Iris integers are signed 64-bit. Accessors that return `number` (`int`,
-`ints`, `value` and `toObject`) throw `RangeError` for a value beyond
-`Number.MAX_SAFE_INTEGER` (2^53 − 1) in magnitude, rather than round it.
-`bigInt`, `bigInts` (a new `BigInt64Array`) and the `{ bigint: true }` option
-are always exact. Floats are always `number`.
+Iris integers are signed 64-bit. Without `{ bigint: true }`, `get`, `project`
+and `toObject` throw `RangeError` for a value beyond
+`Number.MAX_SAFE_INTEGER` (2^53 − 1) in magnitude, rather than round it. With
+it they are always exact.
 
 ### Errors
 
@@ -207,26 +217,36 @@ A language error throws `IrisError`, a subclass of `Error`. Its fields come
 from the canonical error document:
 
 - `code`, such as `E-CHECK-FAILED`, and `message`, without a location;
-- `inputLocation` and `specLocation`, each a `Location`
-  (`{ origin, line, column }`, any of them `null` when unknown) or `null`. A
-  spec error has only a spec location; a read error has an input location and
-  usually the spec location of the responsible statement;
-- `context`, what was being read, or `null`;
-- `recordPath`, the record indices of a failed check over records, or `null`;
+- `inputSpan` and `specSpan`, each a `Span`
+  (`{ origin, start, end, line, column }`, with byte offsets and a byte
+  column counted from 1) or `null`. A spec error has only a spec span; a read
+  error has an input span and usually the spec span of the responsible
+  statement. A missing token has an empty span where it should be. `origin`
+  is the origin given to `Spec.parse` or `read`, which the canonical document
+  leaves out;
+- `path`, the `Path` of the value the error is about, such as
+  `["jobs", 0, "steps", 1, "machine"]`, or `null`;
+- `instance`, the index of the instance being read, or `null`;
+- `context`, the other values that took part, each a `Witness`
+  (`{ path, inputSpan }`);
 - `diagnostic`, the text `iris read` prints: location, message, input excerpt
-  with a caret, context and spec line;
+  with a caret and spec line;
 - `callSite`, for a spec made by the [spec builder](#spec-builder), the
   `{ file, line, column, function }` of the builder call that wrote the
   responsible statement, or `null`; the diagnostic then ends with a
   `call site:` line;
 - `toJSON()`, the canonical error document.
 
-Other failures use built-in errors. An unknown entry or an index out of bounds
-throws `RangeError`, and a selection of the wrong value type or depth throws
-`TypeError`. A string with a lone surrogate, or a parameter that is not a
-string, throws `TypeError` instead of being changed to U+FFFD. Using a disposed
-spec throws `TypeError`. A host failure throws `RangeError` when the data
-exceeds the transfer format's 32-bit limits, and `Error` otherwise.
+Other failures use built-in errors. A path step that names no field or an
+index out of bounds throws `RangeError`, as does a projection off the
+schema; a name step on an array, an index on a record or scalar, or a step
+that is neither a name nor an integer throws `TypeError`. Each message names
+the path so far, such as `jobs[2]: index out of bounds`. A string with a lone
+surrogate, or a parameter that is not a string, throws `TypeError` instead of
+being changed to U+FFFD. Using a disposed spec throws `TypeError`. A host
+failure throws `RangeError` when the data exceeds the transfer format's 32-bit
+limits, a `DOMException` named `NotSupportedError` for an operation that a
+later task implements, and `Error` otherwise.
 
 A trap in the WebAssembly module, which only a bug in the package can cause,
 throws `IrisInternalError`. It is a subclass of `Error`, not of `IrisError`, and
@@ -240,21 +260,21 @@ retried before the next call, which throws the failure if the retry fails too.
 
 ### Memory
 
-`Data` is copied out of WebAssembly memory into JavaScript typed arrays, so it
-never needs to be freed. Only `Spec` holds WebAssembly memory. It is released
+`Data` is copied out of WebAssembly memory into JavaScript columns, one per
+schema node, so it never needs to be freed and no later call touches it. Only `Spec` holds WebAssembly memory. It is released
 when the spec is garbage-collected; to release it earlier, dispose of the spec
 with `using` or `spec[Symbol.dispose]()`. Calling `free()` is never required.
 
 ```ts
 {
   using spec = Spec.parse(text);
-  process.stdout.write(spec.read(input).toDzn());
+  process.stdout.write(spec.read(input).toJSON());
 } // the spec's memory is released here
 ```
 
 WebAssembly memory grows but never shrinks. When memory exceeds 64 MiB after
-any call into the module, successful or not, including `Spec.parse`, `read`,
-`catalog`, `toJSON()` and `toDzn()`, the package replaces the instance with a
+any call into the module, successful or not, including `Spec.parse`, `read`
+and `catalog`, the package replaces the instance with a
 fresh one, which releases the old memory. The threshold is
 `MEMORY_THRESHOLD` in [`src/backend.ts`](src/backend.ts). A replacement is
 invisible to callers: each `Spec` keeps its text and origin, and parses them
@@ -262,10 +282,7 @@ again in the new instance before its next call.
 
 ### Work budgets and deadlines
 
-Every read is bounded by the language's fixed work budgets ([Specification
-chapter 10](../spec/0.1/10-work-budgets.md)). A read that exhausts one throws
-`IrisError` with the code `E-BUDGET` and its input and spec locations. The
-package has no budget settings.
+The package sets no limits on an Iris 1.0 read yet; task v1-054 binds them.
 
 Calls into WebAssembly are synchronous and cannot be interrupted on their own
 thread. For a wall-clock deadline, read in a worker and terminate it when the
@@ -299,6 +316,12 @@ function readWithDeadline(spec: string, input: string, milliseconds: number): Pr
 In a browser, use a Web Worker the same way.
 
 ## Spec builder
+
+The builder still prints Iris 0.1 text, which the package no longer reads,
+so a built spec that uses a form 1.0 changed fails to parse until task v1-055
+ports the builder to 1.0. Its
+tests wait in [Development state](#development-state); this section
+describes the saved 0.1 builder.
 
 `gecode-iris/build` builds a reader spec in TypeScript instead of in `.iris`
 text. It exports the whole package API too, and has the same export
@@ -379,7 +402,8 @@ output for the jobshop format.
 
 Each format in [`formats/`](../formats/README.md) has a builder in
 [`examples/`](examples/), `build-FORMAT.ts`, which exports a function that
-returns the built spec and reads a case when Node runs the file.
+returns the built spec and reads a case when Node runs the file. The formats
+and their builders still use Iris 0.1 until tasks v1-056 and v1-063.
 
 The [design brief](../docs/builders.md#typescript) explains the choices.
 
@@ -392,28 +416,30 @@ npm test
 npm run test:types
 ```
 
-`npm test` first builds the test build into the ignored `test-build/`
+`npm test` runs [`scripts/test.ts`](scripts/test.ts), which first builds the test build into the ignored `test-build/`
 directory: `node scripts/build.ts --fault-injection` builds `rust/iris-js` with
 its `fault-injection` feature, which adds the internal `armTrap` export, into
 `test-build/wasm/` and copies `dist/` beside it. The package code is the same,
 but it loads the module that can force a trap; the published module has no
-such export. `npm test` then runs the `node:test` files in `test/` against the
-built package.
+such export. It then runs every `test/**/*.test.ts` file with `node:test`
+against the built package, except the files that
+[Development state](#development-state) lists.
 [`test/runtimes.test.ts`](test/runtimes.test.ts) runs each fixture in
 [`test/smoke/`](test/smoke/) in its own Node process: the Node entry from ESM
 and from `require()`, the inline entry, and the manual entry with
 `initialize()` from bytes, from a promised data URL after a failed load, and
 while the inline entry installs its module before the pending bytes arrive.
-Each reads the four-by-four case of
-[`formats/sudoku`](../formats/sudoku/README.md) and must print the case's
-expected JSON.
-[`test/resilience.test.ts`](test/resilience.test.ts) reads, and renders as
-JSON and dzn, past the memory threshold with the published module and checks
-that specs parsed earlier keep working, that memory returns to a fresh
-instance's size, and that the old memory is garbage-collected; `npm test` runs
+Each reads the opening job shop case of the Specification, in
+`conformance/cases/1.0/spec-examples/README--opening-jobshop`, and must print
+the case's expected JSON.
+[`test/resilience.test.ts`](test/resilience.test.ts) reads past the memory
+threshold with the published module and checks that specs parsed earlier and
+data read earlier keep working, that memory returns to a fresh instance's
+size, and that the old memory is garbage-collected; `npm test` runs
 Node with `--expose-gc` for it. It also checks that only the test build's
 module exports `armTrap`. [`test/traps.test.ts`](test/traps.test.ts) forces
-traps through the test build in parsing, reading and rendering, checks that
+traps through the test build in parsing and reading, checks that data read
+before a trap keeps its values, checks that
 every call replaces an instance whose memory is past the threshold, and makes
 instantiation fail to check that a failed replacement never hides a call's
 result or error. Both use the internal `instanceMemory` export of
@@ -428,34 +454,34 @@ each one from the repository root and compares its output with the recorded
 After changing an example, record its output from the repository root, for
 example with `node typescript/examples/read.ts > typescript/examples/read.out`.
 The site's build checks that the guide shows every file in `examples/`.
-The four `test/build-*.test.ts` files test the spec builder: the text of
-every statement and expression (`build-printing`), the builder checks of
-scope, names, bindings, redefinition, captures and unprintable text
-(`build-checks`), the call site that each statement and each parse, read and
-catalog failure names (`build-call-sites`), and typed reads through handles,
-including a jobshop builder and the jobshop example of the design brief
-judged against [`formats/jobshop`](../formats/jobshop/README.md)
-(`build-reading`).
-[`test/format-builders.test.ts`](test/format-builders.test.ts) checks that
-every format has a builder in `examples/`, and reads every case of each format
-through it: it runs the Rust conformance runner, through Cargo, with
-[`test/format-builder-driver.ts`](test/format-builder-driver.ts), which
-answers each request with the spec of the format's builder instead of the
-case's, so each case is judged, with its parameters and operation, by the
-data or error it expects. It needs Cargo, and builds the runner on its first
-run.
+[`test/data.test.ts`](test/data.test.ts) checks paths, projections, copies,
+matrices, 64-bit integers, access errors, deep arrays on a small stack, and
+that a second read leaves the values of the first intact;
+[`test/errors.test.ts`](test/errors.test.ts) checks the fields of spec and
+read errors against the opening failure cases.
+[`test/conformance.test.ts`](test/conformance.test.ts) runs the Iris 1.0
+suite in `conformance/cases/1.0` through the Rust conformance runner, through
+Cargo, with the Node driver. The opening job shop cases must pass, and the
+failures must be exactly the unfinished cases of
+[`conformance/gaps/rust.json`](../conformance/gaps/rust.json); a case the
+driver refuses must be a transport gap there. It needs Cargo, and builds the
+runner on its first run.
+[`test/inventory.test.ts`](test/inventory.test.ts) checks the inventory of
+[Development state](#development-state).
 `npm run test:types` type-checks the sources, the tests,
 [`test/types/api.ts`](test/types/api.ts) and
 [`test/types/build.ts`](test/types/build.ts) against the published
 declarations in `dist/`; each `@ts-expect-error` line in those files must
-report an error. `build.ts` checks the types of handles and their data and
-rejects misuse of the builder.
+report an error. `api.ts` checks paths, values and error fields, and
+`build.ts` checks the types of handles and their data and rejects misuse of
+the builder.
 
 `npm run test:package` packs the package with `npm pack`, installs the
 tarball into a temporary consumer, type-checks an import of `gecode-iris`,
 `gecode-iris/inline`, `gecode-iris/manual` and the three `gecode-iris/build`
 entry points with `strict` on and `skipLibCheck` off, imports each in Node,
-and builds and reads a reader spec through `gecode-iris/build`, whose failed
+reads the opening job shop, its projection and both opening errors, and
+builds and reads a reader spec through `gecode-iris/build`, whose failed
 check must name the consumer's line. It catches declarations and
 files that the repository has but the tarball lacks.
 
@@ -478,7 +504,7 @@ failed check names that file's line. Set `BROWSER_CHANNEL=chrome` to use an inst
 Playwright's Chromium. `npm run test:workerd` serves
 [`test/smoke/workerd`](test/smoke/workerd/wrangler.jsonc) with the pinned
 Wrangler's `wrangler dev`, which bundles the package with the `workerd`
-condition and imports the format files as text modules. The worker reads the
+condition and imports the case's files as text modules. The worker reads the
 case at module scope, and builds a reader spec through `gecode-iris/build`;
 the test fetches the case's JSON and, from `/build`, the built spec's read
 and call site. The configuration turns
@@ -486,22 +512,27 @@ Wrangler's usage metrics off.
 
 [`test/conformance-driver.ts`](test/conformance-driver.ts) speaks the
 [driver protocol](../conformance/README.md#four-driver-commands) through the
-public API. From the repository root, it passes every case with no driver ID or
-exemptions:
+public API. It refuses a request that needs `catalog` or `dzn` with exit
+status 2, which the runner reports as a transport gap. From the repository
+root:
 
 ```sh
-(cd rust && cargo run --locked -p gecode-iris-conformance -- run --driver "\"$(command -v node)\" \"$PWD/../typescript/test/conformance-driver.ts\"" ../conformance/cases/0.1)
-(cd rust && cargo run --locked -p gecode-iris-conformance -- run --driver "\"$(command -v node)\" \"$PWD/../typescript/test/conformance-driver.ts\"" ../formats)
+(cd rust && cargo run --locked -p gecode-iris-conformance -- run --version 1.0 --driver "\"$(command -v node)\" \"$PWD/../typescript/test/conformance-driver.ts\"" ../conformance/cases/1.0)
 ```
 
-[`test/round-trip-runner.ts`](test/round-trip-runner.ts) runs the programs
-that `iris gen builder --lang typescript` prints for the builder round trip
-of [gecode-iris-gen](../rust/iris-gen/README.md#the-typescript-backend). The
-package does not ship it. After `npm run build`, from the repository root:
+## Development state
 
-```sh
-(cd rust && cargo test --locked -p gecode-iris --test builder_round_trip_typescript -- --ignored --nocapture)
-```
+[`conformance/gaps/typescript-tests.json`](../conformance/gaps/typescript-tests.json)
+lists the files that still use the Iris 0.1 API: the spec builder's four
+`test/build-*.test.ts` files and `test/round-trip-runner.ts` (task v1-055),
+the format builders and `test/format-builders.test.ts` with
+`test/format-builder-driver.ts` (v1-063), the examples that need limits,
+catalog or dzn (v1-054), and the view command (v1-055). Each entry names its
+task and a live replacement. `npm test`, `npm run test:types` (through the
+`exclude` of `tsconfig.json` and `examples/tsconfig.json`) and `npm run lint`
+(through `ignorePatterns`) leave them out, and the saved revision
+`e32d9f308c9593116505843ef1f3cb432250cd56` runs them unchanged. The builder
+round trip and the views test of the `rust/` workspace wait with them.
 
 ## Code style
 
@@ -536,9 +567,12 @@ The Rust crate follows the workspace's rustfmt and Clippy settings.
   failure envelopes into errors, replaces the instance after a trap or after
   any call that leaves memory past the threshold, and parses specs again in a new instance. A handle from a replaced
   instance is never freed into the new one.
-- `src/transfer.ts` decodes the binary layout documented in
-  [`rust/iris-js/src/transfer.rs`](../rust/iris-js/src/transfer.rs).
-- `src/spec.ts`, `src/data.ts` and `src/errors.ts` hold the classes.
+- `src/transfer.ts` decodes the columnar layout documented in
+  [`rust/iris-js/src/transfer.rs`](../rust/iris-js/src/transfer.rs) into one
+  column per schema node.
+- `src/spec.ts`, `src/data.ts` and `src/errors.ts` hold the classes. `Data`
+  follows paths and projections through the columns, copies values out of
+  them and writes the canonical JSON.
   `src/handle.ts` declares handles and the data types they give, and
   `src/call-sites.ts` the call sites that errors carry.
 - `src/build/` is the spec builder. `scope.ts` holds the scopes, their
@@ -550,3 +584,5 @@ The Rust crate follows the workspace's rustfmt and Clippy settings.
   builder's API, and `node.ts`, `browser.ts`, `workerd.ts`, `inline.ts` and
   `manual.ts` pair it with each entry point.
 - `examples/` holds the TypeScript guide's examples and their recorded output.
+- `scripts/build.ts` builds the package, and `scripts/test.ts` runs the
+  active tests that `test/archived.ts` selects.

@@ -12,4 +12,4 @@ function readWithDeadline(spec: string, input: string, milliseconds: number): Pr
   }).finally(() => clearTimeout(timer));
 }
 
-process.stdout.write(await readWithDeadline("n:int row[n]:int", "2 5 7", 5000));
+process.stdout.write(await readWithDeadline("n: int\nrow: [n] int\n", "2 5 7", 5000));

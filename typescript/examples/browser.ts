@@ -1,6 +1,6 @@
 import { IrisError, Spec } from "gecode-iris";
 
-const spec = Spec.parse("n:int row[n]:int", "example.iris");
+const spec = Spec.parse("n: int\nrow: [n] int\n", "example.iris");
 const input = document.querySelector("textarea");
 const output = document.querySelector("output");
 if (input === null || output === null) throw new Error("the page needs a textarea and an output");

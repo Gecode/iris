@@ -14,7 +14,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser } from "playwright";
-import { expected, inputPath, specPath } from "./smoke/sudoku.ts";
+import { expected, inputPath, specPath } from "./smoke/opening.ts";
 
 const packageDirectory = fileURLToPath(new URL("..", import.meta.url));
 const SERVED_DIRECTORIES = ["/dist/", "/wasm/", "/test/smoke/"];
@@ -123,7 +123,7 @@ async function serve(request: IncomingMessage, response: ServerResponse): Promis
       "Content-Security-Policy": `default-src 'self'; script-src ${scripts}`,
     });
     response.end(pageHtml(page, nonce));
-  } else if (path === "/test/smoke/sudoku.json") {
+  } else if (path === "/test/smoke/opening.json") {
     response.writeHead(200, { "Content-Type": "application/json" });
     response.end(
       JSON.stringify({

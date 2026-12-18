@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- The package reads Iris 1.0, and `languageVersion()` returns `"1.0"`. `Data`
+  is the record of a read: `data.get(["jobs", 0, "steps"])` selects a value by
+  a path of field names and indices, `data.project([...])` collects a field
+  across arrays, records copy into objects in field order, int matrices into
+  arrays of rows, whose rows and cells a path's indices also select, and
+  booleans into `boolean`. `Data.entries`, `Data.entry`, `Data.size`,
+  `Data.int`, `Data.ints`, `Data.bigInt`, `Data.bigInts`, `Data.float`,
+  `Data.floats`, `Data.string`, `Data.strings`, `Data.value`, the `Entry`,
+  `ValueType` and `Location` types and float values are gone.
+- `IrisError` has `inputSpan` and `specSpan` (`Span`, with byte offsets, line,
+  column and origin), `path` with field names and indices, `instance`, and
+  `context` as a list of `Witness` values, in place of `inputLocation`,
+  `specLocation`, `recordPath` and the context string.
+- The package writes `Data.toJSON()` from the copied record, so it no longer
+  calls into WebAssembly. `Spec.catalog` and `Data.toDzn` throw a
+  `DOMException` named `NotSupportedError` until the Rust reader supports
+  them, and the spec builder still writes Iris 0.1.
+
 - The views that `iris gen --lang typescript` prints give a required handle
   to an entry that an `if` defines on every path through it, such as `x`
   after `if !defined(x) {let x = 0}`, where the handle used to allow

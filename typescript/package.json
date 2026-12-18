@@ -56,7 +56,7 @@
   "scripts": {
     "build": "node scripts/build.ts",
     "pretest": "node scripts/build.ts --fault-injection",
-    "test": "node --expose-gc --test \"test/**/*.test.ts\"",
+    "test": "node scripts/test.ts",
     "test:types": "tsc -p tsconfig.json",
     "format": "oxfmt",
     "format:check": "oxfmt --check",

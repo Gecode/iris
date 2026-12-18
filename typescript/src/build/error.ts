@@ -75,7 +75,7 @@ export class BuildError extends Error {
 }
 
 function emittedLine(text: string | null, error: IrisError | null): string | null {
-  const line = error?.specLocation?.line ?? null;
+  const line = error?.specSpan?.line ?? null;
   if (text === null || line === null) {
     return null;
   }
@@ -95,7 +95,7 @@ function display(
 ): string {
   const parts = [error === null ? "" : `${error.code}: `, reason];
   const line = emittedLine(text, error);
-  const number = error?.specLocation?.line ?? null;
+  const number = error?.specSpan?.line ?? null;
   if (line !== null && number !== null) {
     parts.push(`\n${String(number).padStart(6)} | ${escapeControls(line)}`);
   }

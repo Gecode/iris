@@ -1,139 +1,236 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Worker } from "node:worker_threads";
-import { Data, Spec } from "gecode-iris";
-import { SpecHandle } from "../wasm/iris_js.js";
+import { Spec, type Path } from "gecode-iris";
 
-const SPEC = `
-n: int  safe[2]: int  unsafe[2]: int  bounds[2]: int
-f[2]: float  s[2]: word
-repeat 2 { k: int  x[k]: int }
-e[2][0]: int
-`;
-const INPUT = `
-3
-9007199254740991 -9007199254740991
-9007199254740992 -9007199254740992
--9223372036854775808 9223372036854775807
-0.5 1e300
-hé ✓
-2 1 2
-0
-`;
-const data = Spec.parse(SPEC).read(INPUT);
-const MIN_I64 = -(2n ** 63n);
-const MAX_I64 = 2n ** 63n - 1n;
-
-test("lists entries in definition order with value type and depth", () => {
-  assert.deepEqual(
-    data.entries.map(({ name, valueType, depth }) => `${name}:${valueType}:${depth}`),
-    [
-      "n:int:0",
-      "safe:int:1",
-      "unsafe:int:1",
-      "bounds:int:1",
-      "f:float:1",
-      "s:string:1",
-      "k:int:1",
-      "x:int:2",
-      "e:int:2",
-    ],
-  );
-  assert.ok(Object.isFrozen(data.entries));
-  assert.ok(Object.isFrozen(data.entries[0]));
-  assert.deepEqual(data.entry("x"), { name: "x", valueType: "int", depth: 2 });
-  assert.equal(data.entry("missing"), undefined);
-  assert.equal(data.has("x"), true);
-  assert.equal(data.has("missing"), false);
-});
-
-test("reads scalars and rows", () => {
-  assert.equal(data.int("n"), 3);
-  assert.equal(data.bigInt("n"), 3n);
-  assert.equal(data.float("f", [1]), 1e300);
-  assert.equal(data.string("s", [0]), "hé");
-  assert.equal(data.int("x", [0, 1]), 2);
-  assert.deepEqual(data.floats("f"), [0.5, 1e300]);
-  assert.deepEqual(data.strings("s"), ["hé", "✓"]);
-  assert.deepEqual(data.ints("x", [0]), [1, 2]);
-  assert.deepEqual(data.ints("x", [1]), []);
-});
-
-test("reports sizes of arrays and ragged rows", () => {
-  assert.equal(data.size("x"), 2);
-  assert.equal(data.size("x", [0]), 2);
-  assert.equal(data.size("x", [1]), 0);
-  assert.equal(data.size("e", [1]), 0);
-});
-
-test("copies values, including ragged and empty arrays", () => {
-  assert.deepEqual(data.value("x"), [[1, 2], []]);
-  assert.deepEqual(data.value("e"), [[], []]);
-  assert.deepEqual(data.value("x", [0]), [1, 2]);
-  assert.equal(data.value("n"), 3);
-  const row = data.ints("x", [0]);
-  row[0] = 99;
-  assert.deepEqual(data.ints("x", [0]), [1, 2]);
-  const object = Spec.parse("n: int  a[n]: float  w: word").read("2 0.5 -1 hi").toObject();
-  assert.deepEqual(object, { n: 2, a: [0.5, -1], w: "hi" });
-  assert.deepEqual(Object.keys(object), ["n", "a", "w"]);
-});
-
-test("keeps a leading U+FEFF in strings", () => {
-  const scalar = Spec.parse("w: word").read("\uFEFFhello");
-  assert.equal(scalar.string("w"), "\uFEFFhello");
-  assert.equal(scalar.value("w"), "\uFEFFhello");
-  assert.deepEqual(scalar.toObject(), { w: "\uFEFFhello" });
-  const row = Spec.parse("s[2]: word").read("\uFEFFa \uFEFFb");
-  assert.deepEqual(row.strings("s"), ["\uFEFFa", "\uFEFFb"]);
-  assert.deepEqual(row.value("s"), ["\uFEFFa", "\uFEFFb"]);
-});
-
-test("copies values deeper than the call stack", () => {
-  const depth = 16384;
-  const deep = Spec.parse(`a${"[1]".repeat(depth)}: int`).read("7");
-  for (const value of [deep.value("a"), deep.value("a", [], { bigint: true }), deep.toObject().a]) {
-    let level = 0;
-    let current = value;
-    while (Array.isArray(current)) {
-      assert.equal(current.length, 1);
-      current = current[0];
-      level++;
-    }
-    assert.equal(level, depth);
-    assert.ok(current === 7 || current === 7n);
+const JOBSHOP = `n: 1..
+jobs: [n] line {
+  m: 0..
+  steps: [m] {
+    machine: 0..<m
+    duration: 0..
   }
+  check distinct(steps.machine) "machine used twice"
+}
+`;
+const TWO_JOBS = "2\n2 0 4 1 3\n0\n";
+const FIRST_STEPS = [
+  { machine: 0, duration: 4 },
+  { machine: 1, duration: 3 },
+];
+const JOBS = [
+  { m: 2, steps: FIRST_STEPS },
+  { m: 0, steps: [] },
+];
+const TWO_JOBS_OBJECT = { n: 2, jobs: JOBS };
+
+const spec = Spec.parse(JOBSHOP, "jobshop.iris");
+const data = spec.read(TWO_JOBS);
+
+test("a path selects a field or a nested value", () => {
+  assert.equal(data.get(["n"]), 2);
+  assert.deepEqual(data.get(["jobs"]), JOBS);
+  assert.equal(data.get(["jobs", 0, "steps", 1, "duration"]), 3);
+  assert.deepEqual(data.get(["jobs", 0, "steps", 1]), { machine: 1, duration: 3 });
+  assert.deepEqual(data.get(["jobs", 1, "steps"]), []);
+  assert.deepEqual(data.get([]), TWO_JOBS_OBJECT);
+});
+
+test("negative indices count from the end", () => {
+  assert.deepEqual(data.get(["jobs", -1]), { m: 0, steps: [] });
+  assert.equal(data.get(["jobs", -2, "steps", -1, "machine"]), 1);
+});
+
+test("projection keeps one array per array and the empty job", () => {
+  assert.deepEqual(data.project(["jobs", "steps", "duration"]), [[4, 3], []]);
+  assert.deepEqual(data.project(["jobs", "m"]), [2, 0]);
+  assert.deepEqual(data.project(["jobs", "steps"]), [FIRST_STEPS, []]);
+  assert.deepEqual(data.project(["jobs"]), JOBS);
+  assert.equal(data.project(["n"]), 2);
+  assert.deepEqual(data.project([]), TWO_JOBS_OBJECT);
+});
+
+test("projection checks its path beneath empty arrays", () => {
+  const empty = spec.read("1\n0\n");
+  assert.deepEqual(empty.project(["jobs", "steps", "machine"]), [[]]);
+  assert.throws(() => empty.project(["jobs", "steps", "machines"]), {
+    name: "RangeError",
+    message: "projection jobs.steps.machines: no such field",
+  });
+});
+
+test("projection fails on a name off the schema", () => {
+  for (const names of [
+    ["jobs", "durations"],
+    ["n", "m"],
+  ]) {
+    assert.throws(() => data.project(names), {
+      name: "RangeError",
+      message: `projection ${names.join(".")}: no such field`,
+    });
+  }
+});
+
+test("records copy into objects in field order", () => {
+  const copy = data.toObject();
+  assert.deepEqual(copy, TWO_JOBS_OBJECT);
+  assert.deepEqual(Object.keys(copy), ["n", "jobs"]);
+  const step = data.get(["jobs", 0, "steps", 0]);
+  assert.ok(typeof step === "object" && !Array.isArray(step));
+  assert.deepEqual(Object.keys(step), ["machine", "duration"]);
+});
+
+test("scalars copy into number, boolean and string", () => {
+  const scalars = Spec.parse("x: int\npositive = x > 0\nname: word").read("-5 hello");
+  assert.deepEqual(scalars.toObject(), { x: -5, positive: false, name: "hello" });
+  assert.equal(scalars.get(["positive"]), false);
+});
+
+test("a field named __proto__ is an own property of the copy", () => {
+  const odd = Spec.parse("__proto__: int\n__x: word").read("1 a");
+  const copy = odd.toObject();
+  assert.ok(Object.hasOwn(copy, "__proto__"));
+  assert.equal(Object.getPrototypeOf(copy), Object.prototype);
+  assert.deepEqual(Object.entries(copy), [
+    ["__proto__", 1],
+    ["__x", "a"],
+  ]);
+  assert.equal(odd.get(["__proto__"]), 1);
+  assert.equal(odd.toJSON(), `${JSON.stringify(JSON.parse(odd.toJSON()))}\n`);
+});
+
+test("has tests field names of the root record", () => {
+  assert.equal(data.has("jobs"), true);
+  assert.equal(data.has("steps"), false);
+  assert.equal(data.has("toString"), false);
+});
+
+test("a copy is independent of the data", () => {
+  const copy = data.get(["jobs"]);
+  assert.ok(Array.isArray(copy));
+  copy.length = 0;
+  assert.deepEqual(data.project(["jobs", "m"]), [2, 0]);
+});
+
+test("a second read leaves retained values intact", () => {
+  const first = spec.read(TWO_JOBS);
+  const durations = first.project(["jobs", "steps", "duration"]);
+  const step = first.get(["jobs", 0, "steps", 1]);
+  const json = first.toJSON();
+  const second = spec.read("3\n1 0 7\n0\n1 0 9\n");
+  assert.deepEqual(second.project(["jobs", "steps", "duration"]), [[7], [], [9]]);
+  assert.deepEqual(durations, [[4, 3], []]);
+  assert.deepEqual(step, { machine: 1, duration: 3 });
+  assert.deepEqual(first.toObject(), TWO_JOBS_OBJECT);
+  assert.deepEqual(first.project(["jobs", "steps", "duration"]), [[4, 3], []]);
+  assert.equal(first.toJSON(), json);
+});
+
+test("access errors are built-in errors naming the path", () => {
+  const cases: [Path, string, string][] = [
+    [["machines"], "RangeError", "machines: no such field"],
+    [["jobs", 0, "x"], "RangeError", "jobs[0].x: no such field"],
+    [["jobs", 2], "RangeError", "jobs[2]: index out of bounds"],
+    [["jobs", -3], "RangeError", "jobs[-3]: index out of bounds"],
+    [["n", 0], "TypeError", "n[0]: expected an array"],
+    [["jobs", "m"], "TypeError", "jobs.m: expected a record"],
+    [["jobs", 0.5], "TypeError", "jobs[0.5]: path steps are field names or integer indices"],
+  ];
+  for (const [path, name, message] of cases) {
+    assert.throws(() => data.get(path), { name, message });
+  }
+});
+
+const GRIDS = `n: 1..
+grids: [n] {
+  cells: matrix[2, 3] int
+}
+`;
+const grids = Spec.parse(GRIDS).read("1\n1 2 3\n4 5 6\n");
+const ROWS = [
+  [1, 2, 3],
+  [4, 5, 6],
+];
+
+test("int matrices copy into arrays of rows", () => {
+  assert.deepEqual(grids.get(["grids", 0, "cells"]), ROWS);
+  assert.deepEqual(grids.toObject(), { n: 1, grids: [{ cells: ROWS }] });
+  assert.deepEqual(grids.project(["grids", "cells"]), [ROWS]);
   assert.equal(
-    deep
-      .value(
-        "a",
-        Array.from({ length: depth - 1 }, () => 0),
-      )
-      .toString(),
-    "7",
+    grids.toJSON(),
+    '{"iris":"1.0","schema":{"record":[["n","int"],["grids",{"array":{"record":[["cells",' +
+      '{"matrix":"int"}]]}}]]},"data":{"n":1,"grids":[{"cells":{"shape":[2,3],' +
+      '"rows":[[1,2,3],[4,5,6]]}}]}}\n',
   );
 });
 
-// The language bounds neither the number of array dimensions (Specification
-// §5.12) nor their cost when none is zero (§10.2), so the reader accepts an
-// array of any depth. A Worker cannot start with the 64 KiB stack of the
-// Python test, since Node's own start-up needs more than 0.25 MiB, so this one
-// gets 0.5 MiB and first checks that a plain recursion as deep as the array
-// overflows it.
+test("indices select rows and cells of a matrix", () => {
+  assert.deepEqual(grids.get(["grids", 0, "cells", 1]), [4, 5, 6]);
+  assert.equal(grids.get(["grids", 0, "cells", -1, 0]), 4);
+  assert.equal(grids.get(["grids", 0, "cells", 0, -1]), 3);
+  assert.deepEqual(grids.get(["grids", 0, "cells", 1], { bigint: true }), [4n, 5n, 6n]);
+});
+
+test("matrix access errors are built-in errors", () => {
+  const cases: [Path, string, string][] = [
+    [[2], "RangeError", "grids[0].cells[2]: index out of bounds"],
+    [[0, 3], "RangeError", "grids[0].cells[0][3]: index out of bounds"],
+    [["x"], "TypeError", "grids[0].cells.x: expected a record"],
+    [[0, "x"], "TypeError", "grids[0].cells[0].x: expected a record"],
+    [[0, 0, 0], "TypeError", "grids[0].cells[0][0][0]: expected an array"],
+  ];
+  for (const [steps, name, message] of cases) {
+    assert.throws(() => grids.get(["grids", 0, "cells", ...steps]), { name, message });
+  }
+  assert.throws(() => grids.project(["grids", "cells", "x"]), RangeError);
+});
+
+test("integers outside the safe range need bigint", () => {
+  const wide = Spec.parse("a: int\nb: int\nc: int").read(
+    "9007199254740991 -9223372036854775808 9223372036854775807",
+  );
+  assert.equal(wide.get(["a"]), Number.MAX_SAFE_INTEGER);
+  assert.throws(() => wide.get(["b"]), {
+    name: "RangeError",
+    message:
+      "integer -9223372036854775808 is outside the safe range of number; use { bigint: true }",
+  });
+  assert.throws(() => wide.toObject(), RangeError);
+  assert.throws(() => wide.project([]), RangeError);
+  assert.deepEqual(wide.toObject({ bigint: true }), {
+    a: 9007199254740991n,
+    b: -(2n ** 63n),
+    c: 2n ** 63n - 1n,
+  });
+  assert.equal(wide.get(["c"], { bigint: true }), 2n ** 63n - 1n);
+  assert.equal(wide.project(["b"], { bigint: true }), -(2n ** 63n));
+  assert.match(wide.toJSON(), /"data":\{"a":9007199254740991,"b":-9223372036854775808,/);
+});
+
+test("strings keep U+FEFF after the start and other characters", () => {
+  const words = Spec.parse("a: word\nb: word").read("hé✓ \uFEFFx");
+  assert.deepEqual(words.toObject(), { a: "hé✓", b: "\uFEFFx" });
+});
+
+test("toDzn is not supported for records yet", () => {
+  assert.throws(
+    () => data.toDzn(),
+    (error: unknown) => {
+      assert.ok(error instanceof DOMException);
+      assert.equal(error.name, "NotSupportedError");
+      assert.match(error.message, /v1-027/);
+      return true;
+    },
+  );
+});
+
+// The parser bounds how deep a schema can nest, and the copies recurse once per
+// level. A Worker cannot start with the 64 KiB stack of the Python test, since
+// Node's own start-up needs more than 0.25 MiB, so this one gets 0.5 MiB.
 const SMALL_STACK_WORKER = `
 const { parentPort, workerData } = require("node:worker_threads");
 const { deep } = workerData;
-function recurse(levels) {
-  return levels === 0 ? 0 : 1 + recurse(levels - 1);
-}
-let recursionOverflows = false;
-try {
-  recurse(deep);
-} catch (error) {
-  recursionOverflows = error instanceof RangeError;
-}
 function innermost(value, levels) {
   for (let level = 0; level < levels; level++) {
     if (!Array.isArray(value) || value.length !== 1) {
@@ -144,132 +241,24 @@ function innermost(value, levels) {
   return value;
 }
 import(workerData.entry).then(({ Spec }) => {
-  const nested = "[1]".repeat(deep);
-  const data = Spec.parse("x" + nested + ":int  repeat 2 { k:int  ragged[k]" + nested + ":int }")
-    .read("7  1 8  2 9 10");
-  const ragged = data.value("ragged");
-  parentPort.postMessage({
-    recursionOverflows,
-    leaves: [
-      innermost(data.value("x"), deep),
-      innermost(data.value("x", [], { bigint: true }), deep),
-      innermost(data.toObject().x, deep),
-      ...ragged.flat().map((row) => innermost(row, deep)),
-    ],
-  });
+  const data = Spec.parse("x: " + "[1] ".repeat(deep) + "int").read("7");
+  parentPort.postMessage([
+    innermost(data.get(["x"]), deep),
+    innermost(data.get(["x"], { bigint: true }), deep),
+    innermost(data.toObject().x, deep),
+    innermost(data.project(["x"]), deep),
+    JSON.parse(data.toJSON()).data.x.flat(Infinity)[0],
+  ]);
 });
 `;
 
-test("copies values of any depth on a small stack", async () => {
+test("deep arrays copy on a small stack", async () => {
   const worker = new Worker(SMALL_STACK_WORKER, {
     eval: true,
-    workerData: { deep: 10_000, entry: import.meta.resolve("gecode-iris") },
+    workerData: { deep: 200, entry: import.meta.resolve("gecode-iris") },
     resourceLimits: { stackSizeMb: 0.5 },
   });
   const [message]: unknown[] = await once(worker, "message");
   await worker.terminate();
-  assert.deepEqual(message, { recursionOverflows: true, leaves: [7, 7n, 7, 8, 9, 10] });
-});
-
-test("returns number only within the safe integer range", () => {
-  assert.deepEqual(data.ints("safe"), [Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER]);
-  assert.equal(data.int("safe", [0]), Number.MAX_SAFE_INTEGER);
-  assert.throws(() => data.int("unsafe", [0]), RangeError);
-  assert.throws(() => data.int("unsafe", [1]), RangeError);
-  assert.throws(() => data.ints("unsafe"), RangeError);
-  assert.throws(() => data.value("unsafe"), RangeError);
-  assert.throws(() => data.toObject(), RangeError);
-});
-
-test("returns exact bigint values at the 64-bit bounds", () => {
-  assert.equal(data.bigInt("bounds", [0]), MIN_I64);
-  assert.equal(data.bigInt("bounds", [1]), MAX_I64);
-  const row = data.bigInts("bounds");
-  assert.ok(row instanceof BigInt64Array);
-  assert.deepEqual([...row], [MIN_I64, MAX_I64]);
-  row[0] = 0n;
-  assert.equal(data.bigInt("bounds", [0]), MIN_I64);
-  assert.deepEqual(data.value("bounds", [], { bigint: true }), [MIN_I64, MAX_I64]);
-  assert.deepEqual(data.value("unsafe", undefined, { bigint: true }), [2n ** 53n, -(2n ** 53n)]);
-  assert.deepEqual(data.value("f", [], { bigint: true }), [0.5, 1e300]);
-  assert.equal(data.toObject({ bigint: true })["n"], 3n);
-});
-
-test("throws RangeError for unknown entries and indices out of bounds", () => {
-  assert.throws(() => data.int("missing"), {
-    name: "RangeError",
-    message: "unknown entry 'missing'",
-  });
-  assert.throws(() => data.ints("x", [2]), {
-    name: "RangeError",
-    message: "entry 'x' at path [2]: path index out of bounds",
-  });
-  assert.throws(() => data.int("x", [1, 0]), RangeError);
-  assert.throws(() => data.value("x", [-1]), RangeError);
-});
-
-test("throws TypeError for the wrong value type or depth", () => {
-  assert.throws(() => data.int("x"), {
-    name: "TypeError",
-    message: "entry 'x': expected a scalar",
-  });
-  assert.throws(() => data.ints("n"), {
-    name: "TypeError",
-    message: "entry 'n': expected an array",
-  });
-  assert.throws(() => data.ints("x"), TypeError);
-  assert.throws(() => data.float("n"), {
-    name: "TypeError",
-    message: "entry 'n': expected float leaves",
-  });
-  assert.throws(() => data.strings("f"), TypeError);
-  assert.throws(() => data.size("n"), TypeError);
-  assert.throws(() => data.value("x", [0.5]), TypeError);
-  assert.throws(() => data.int("n", [0]), TypeError);
-});
-
-test("renders the canonical JSON and dzn bytes", () => {
-  const format = new URL("../../formats/sudoku/cases/four-by-four/", import.meta.url);
-  const sudoku = Spec.parse(readFileSync(new URL("spec.iris", format)), "spec.iris").read(
-    readFileSync(new URL("input.txt", format)),
-    "input.txt",
-  );
-  assert.equal(sudoku.toJSON(), readFileSync(new URL("expected.json", format), "utf8"));
-  const ragged = new URL("../../conformance/cases/0.1/dzn/output-1/", import.meta.url);
-  const dzn = Spec.parse(readFileSync(new URL("spec.iris", ragged))).read(
-    readFileSync(new URL("input.txt", ragged)),
-  );
-  assert.equal(dzn.toDzn(), readFileSync(new URL("expected.dzn", ragged), "utf8"));
-  assert.match(data.toJSON(), /"value":\[-9223372036854775808,9223372036854775807\]/);
-});
-
-/**
- * Data whose one entry has `name`, which no read can give: the transfer bytes
- * of a read of `abc`, with the name's three bytes replaced. Data's constructor
- * from transfer bytes is internal and absent from the declarations.
- */
-function renamed(name: string): Data {
-  const encoder = new TextEncoder();
-  const bytes = SpecHandle.parse(encoder.encode("abc: int"), "<string>").read(
-    encoder.encode("1"),
-    "<input>",
-    [],
-  );
-  const at = bytes.findIndex((_, i) => String.fromCharCode(...bytes.subarray(i, i + 3)) === "abc");
-  bytes.set(encoder.encode(name), at);
-  assert.ok(hasFromTransfer(Data));
-  return Data.fromTransfer(bytes);
-}
-
-function hasFromTransfer(value: unknown): value is { fromTransfer(buffer: Uint8Array): Data } {
-  return typeof value === "function" && typeof Reflect.get(value, "fromTransfer") === "function";
-}
-
-test("quotes a name dzn can quote and throws for one it cannot", () => {
-  assert.equal(renamed("a b").toDzn(), "'a b' = 1;\n");
-  assert.throws(() => renamed("a'b").toDzn(), {
-    message:
-      'entry name "a\'b" has no dzn form: a quoted name must be nonempty and contain no ' +
-      "apostrophe, line feed, carriage return, or NUL",
-  });
+  assert.deepEqual(message, [7, 7n, 7, 7, 7]);
 });

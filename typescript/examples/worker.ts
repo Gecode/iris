@@ -1,6 +1,6 @@
 import { IrisError, Spec } from "gecode-iris";
 
-const spec = Spec.parse("n:int row[n]:int", "example.iris");
+const spec = Spec.parse("n: int\nrow: [n] int\n", "example.iris");
 
 export default {
   async fetch(request: Request): Promise<Response> {

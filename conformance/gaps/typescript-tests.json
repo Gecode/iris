@@ -1,0 +1,125 @@
+{
+  "revision": "e32d9f308c9593116505843ef1f3cb432250cd56",
+  "families": {
+    "typescript/examples/budget.ts": {
+      "task": "v1-054",
+      "reason": "The saved example exhausts a work budget. The owning task binds limits for 1.0 reads.",
+      "replacement": "typescript/examples/errors.ts"
+    },
+    "typescript/examples/build-binpack.ts": {
+      "task": "v1-063",
+      "reason": "The saved builder writes a 0.1 format spec. Run it in the pinned historical checkout. The owning task ports the format builders to 1.0.",
+      "replacement": "typescript/examples/read.ts"
+    },
+    "typescript/examples/build-cvrplib.ts": {
+      "task": "v1-063",
+      "reason": "The saved builder writes a 0.1 format spec. Run it in the pinned historical checkout. The owning task ports the format builders to 1.0.",
+      "replacement": "typescript/examples/read.ts"
+    },
+    "typescript/examples/build-dimacs-cnf.ts": {
+      "task": "v1-063",
+      "reason": "The saved builder writes a 0.1 format spec. Run it in the pinned historical checkout. The owning task ports the format builders to 1.0.",
+      "replacement": "typescript/examples/read.ts"
+    },
+    "typescript/examples/build-dimacs-col.ts": {
+      "task": "v1-063",
+      "reason": "The saved builder writes a 0.1 format spec. Run it in the pinned historical checkout. The owning task ports the format builders to 1.0.",
+      "replacement": "typescript/examples/read.ts"
+    },
+    "typescript/examples/build-jobshop.ts": {
+      "task": "v1-063",
+      "reason": "The saved builder writes a 0.1 format spec. Run it in the pinned historical checkout. The owning task ports the format builders to 1.0.",
+      "replacement": "typescript/examples/read.ts"
+    },
+    "typescript/examples/build-nonogram.ts": {
+      "task": "v1-063",
+      "reason": "The saved builder writes a 0.1 format spec. Run it in the pinned historical checkout. The owning task ports the format builders to 1.0.",
+      "replacement": "typescript/examples/read.ts"
+    },
+    "typescript/examples/build-psplib.ts": {
+      "task": "v1-063",
+      "reason": "The saved builder writes a 0.1 format spec. Run it in the pinned historical checkout. The owning task ports the format builders to 1.0.",
+      "replacement": "typescript/examples/read.ts"
+    },
+    "typescript/examples/build-qaplib.ts": {
+      "task": "v1-063",
+      "reason": "The saved builder writes a 0.1 format spec. Run it in the pinned historical checkout. The owning task ports the format builders to 1.0.",
+      "replacement": "typescript/examples/read.ts"
+    },
+    "typescript/examples/build-sudoku.ts": {
+      "task": "v1-063",
+      "reason": "The saved builder writes a 0.1 format spec. Run it in the pinned historical checkout. The owning task ports the format builders to 1.0.",
+      "replacement": "typescript/examples/read.ts"
+    },
+    "typescript/examples/build-taillard.ts": {
+      "task": "v1-063",
+      "reason": "The saved builder writes a 0.1 format spec. Run it in the pinned historical checkout. The owning task ports the format builders to 1.0.",
+      "replacement": "typescript/examples/read.ts"
+    },
+    "typescript/examples/build-tsplib.ts": {
+      "task": "v1-063",
+      "reason": "The saved builder writes a 0.1 format spec. Run it in the pinned historical checkout. The owning task ports the format builders to 1.0.",
+      "replacement": "typescript/examples/read.ts"
+    },
+    "typescript/examples/build-tsptw.ts": {
+      "task": "v1-063",
+      "reason": "The saved builder writes a 0.1 format spec. Run it in the pinned historical checkout. The owning task ports the format builders to 1.0.",
+      "replacement": "typescript/examples/read.ts"
+    },
+    "typescript/examples/build-wcnf.ts": {
+      "task": "v1-063",
+      "reason": "The saved builder writes a 0.1 format spec. Run it in the pinned historical checkout. The owning task ports the format builders to 1.0.",
+      "replacement": "typescript/examples/read.ts"
+    },
+    "typescript/examples/files.ts": {
+      "task": "v1-054",
+      "reason": "The saved example lists and selects instances, which need catalog and instance selection. The owning task binds them after v1-026.",
+      "replacement": "typescript/examples/read.ts"
+    },
+    "typescript/examples/output.ts": {
+      "task": "v1-054",
+      "reason": "The saved example renders dzn. The owning task binds dzn output after v1-027.",
+      "replacement": "typescript/examples/access.ts"
+    },
+    "typescript/examples/view.sh": {
+      "task": "v1-055",
+      "reason": "The saved command prints a 0.1 TypeScript view. The owning task generates TypeScript interfaces for 1.0.",
+      "replacement": "typescript/examples/read.ts"
+    },
+    "typescript/test/build-call-sites.test.ts": {
+      "task": "v1-055",
+      "reason": "The saved test checks the 0.1 spec builder. Run it in the pinned historical checkout. The owning task builds 1.0 reader specs in TypeScript.",
+      "replacement": "typescript/test/data.test.ts"
+    },
+    "typescript/test/build-checks.test.ts": {
+      "task": "v1-055",
+      "reason": "The saved test checks the 0.1 spec builder. Run it in the pinned historical checkout. The owning task builds 1.0 reader specs in TypeScript.",
+      "replacement": "typescript/test/data.test.ts"
+    },
+    "typescript/test/build-printing.test.ts": {
+      "task": "v1-055",
+      "reason": "The saved test checks the 0.1 spec builder. Run it in the pinned historical checkout. The owning task builds 1.0 reader specs in TypeScript.",
+      "replacement": "typescript/test/data.test.ts"
+    },
+    "typescript/test/build-reading.test.ts": {
+      "task": "v1-055",
+      "reason": "The saved test checks the 0.1 spec builder. Run it in the pinned historical checkout. The owning task builds 1.0 reader specs in TypeScript.",
+      "replacement": "typescript/test/data.test.ts"
+    },
+    "typescript/test/format-builder-driver.ts": {
+      "task": "v1-063",
+      "reason": "The saved driver answers with the spec of a 0.1 format builder. The owning task ports the format builders to 1.0.",
+      "replacement": "typescript/test/conformance-driver.ts"
+    },
+    "typescript/test/format-builders.test.ts": {
+      "task": "v1-063",
+      "reason": "The saved test reads the 0.1 format cases through the format builders. The owning task ports the format builders to 1.0.",
+      "replacement": "typescript/test/conformance.test.ts"
+    },
+    "typescript/test/round-trip-runner.ts": {
+      "task": "v1-055",
+      "reason": "The saved runner executes generated 0.1 builder programs for the archived TypeScript round trip. The owning task ports the builder to 1.0.",
+      "replacement": "typescript/test/data.test.ts"
+    }
+  }
+}

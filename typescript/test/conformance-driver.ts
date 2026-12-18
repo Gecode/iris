@@ -12,6 +12,19 @@ import { IrisError, languageVersion, Spec } from "gecode-iris";
 
 const SUPPORTED_VERSION = languageVersion();
 const PARSE_SUCCESS = `{"iris":"${SUPPORTED_VERSION}","parsed":true}\n`;
+// A request for another language version is a caller error, answered before
+// any source is opened, as rust/iris-driver answers it.
+const VERSION_REFUSAL = `${JSON.stringify({
+  iris: SUPPORTED_VERSION,
+  code: "E-CALL-VERSION",
+  class: "caller",
+  message: "unsupported language version",
+  spec_span: null,
+  input_span: null,
+  path: null,
+  instance: null,
+  context: [],
+})}\n`;
 const INPUT_OPERATIONS: ReadonlySet<string> = new Set(["read", "catalog", "dzn"]);
 
 const EXIT_LANGUAGE_ERROR = 1;
@@ -28,6 +41,8 @@ interface Request {
   readonly input: string | undefined;
   readonly params: readonly (readonly [string, string])[];
   readonly dzn: boolean;
+  /** The language version the caller asks for. */
+  readonly version: string;
 }
 
 /** Loads the reader spec at a path. */
@@ -50,12 +65,20 @@ export function main(args: readonly string[], load: SpecLoader = parseFile): voi
     }
     throw error;
   }
+  if (request.version !== SUPPORTED_VERSION) {
+    process.stdout.write(VERSION_REFUSAL);
+    process.exitCode = EXIT_LANGUAGE_ERROR;
+    return;
+  }
   try {
     process.stdout.write(successDocument(request, load));
   } catch (error) {
     if (error instanceof IrisError) {
       process.stdout.write(error.toJSON());
       process.exitCode = EXIT_LANGUAGE_ERROR;
+    } else if (error instanceof DOMException && error.name === "NotSupportedError") {
+      // An operation that a later task implements is a transport gap.
+      report(EXIT_MISUSE, error.message);
     } else {
       report(
         EXIT_HOST_FAILURE,
@@ -98,10 +121,6 @@ function parseRequest(args: readonly string[]): Request {
   ]);
   const options = parseOptions(rest.slice(arity), allowed);
 
-  const version = options.get("--version") ?? SUPPORTED_VERSION;
-  if (version !== SUPPORTED_VERSION) {
-    throw new Misuse(`unsupported language version ${version}; supported: ${SUPPORTED_VERSION}`);
-  }
   const params = parseParams(options.get("--params") ?? "{}");
   if (operation === "parse" && params.length > 0) {
     throw new Misuse("parse does not accept caller parameters");
@@ -117,6 +136,7 @@ function parseRequest(args: readonly string[]): Request {
     input: arity === 2 ? input : undefined,
     params,
     dzn: operation === "dzn" || output === "dzn",
+    version: options.get("--version") ?? SUPPORTED_VERSION,
   };
 }
 

@@ -6,12 +6,12 @@ import type * as Iris from "gecode-iris";
 import { activeMemory, glue, iris, MEMORY_THRESHOLD } from "./fault-injection.ts";
 
 const { IrisError, IrisInternalError, Spec } = iris;
-const COUNTED = "n: int  a[n]: int";
+const ROW = "n: int\nrow: [n] int\n";
 const PAGE_BYTES = 64 * 1024;
 const freshBytes = activeMemory().buffer.byteLength;
 
 test("a trap throws IrisInternalError, and a spec parsed before it still reads", () => {
-  const spec = Spec.parse(new TextEncoder().encode(COUNTED), "counted.iris");
+  const spec = Spec.parse(new TextEncoder().encode(ROW), "row.iris");
   const before = activeMemory();
   glue.armTrap();
   assert.throws(
@@ -23,92 +23,81 @@ test("a trap throws IrisInternalError, and a spec parsed before it still reads",
       error.cause instanceof WebAssembly.RuntimeError,
   );
   assert.notEqual(activeMemory(), before);
-  assert.deepEqual(spec.read("2 1 2").ints("a"), [1, 2]);
+  assert.deepEqual(spec.read("2 1 2").get(["row"]), [1, 2]);
   assert.throws(
     () => spec.read("x", "bad.txt"),
-    (error: unknown) => error instanceof IrisError && error.specLocation?.origin === "counted.iris",
+    (error: unknown) => error instanceof IrisError && error.specSpan?.origin === "row.iris",
   );
   spec[Symbol.dispose]();
 });
 
 test("a spec parsed from a Buffer parses its own copy again after a trap", () => {
-  const text = Buffer.from(COUNTED);
+  const text = Buffer.from(ROW);
   const spec = Spec.parse(text);
   text.fill("!");
   glue.armTrap();
   assert.throws(() => spec.read("1 1"), IrisInternalError);
-  assert.deepEqual(spec.read("1 3").ints("a"), [3]);
+  assert.deepEqual(spec.read("1 3").get(["row"]), [3]);
 });
 
 test("a stale spec disposes without freeing into the new instance", (context) => {
   const free = context.mock.method(glue.SpecHandle.prototype, "free");
-  const stale = Spec.parse(COUNTED);
+  const stale = Spec.parse(ROW);
   glue.armTrap();
   assert.throws(() => stale.read("1 1"), IrisInternalError);
   stale[Symbol.dispose]();
   assert.equal(free.mock.callCount(), 0);
   assert.throws(() => stale.read("1 1"), TypeError);
-  const current = Spec.parse(COUNTED);
-  assert.deepEqual(current.read("1 4").ints("a"), [4]);
+  const current = Spec.parse(ROW);
+  assert.deepEqual(current.read("1 4").get(["row"]), [4]);
   current[Symbol.dispose]();
   assert.equal(free.mock.callCount(), 1);
 });
 
-for (const [format, render] of [
-  ["JSON", (data: Iris.Data) => data.toJSON()],
-  ["dzn", (data: Iris.Data) => data.toDzn()],
-] as const) {
-  test(`a trap while rendering ${format} leaves the module usable`, () => {
-    const spec = Spec.parse(COUNTED);
-    const data = spec.read("2 1 2");
-    const expected = render(data);
-    const before = activeMemory();
-    glue.armTrap();
-    assert.throws(
-      () => render(data),
-      (error: unknown) =>
-        error instanceof IrisInternalError && error.cause instanceof WebAssembly.RuntimeError,
-    );
-    assert.notEqual(activeMemory(), before);
-    assert.equal(render(data), expected);
-    assert.deepEqual(spec.read("2 3 4").ints("a"), [3, 4]);
-  });
-}
+test("data read before a trap keeps its values, which never touch the module again", () => {
+  const spec = Spec.parse(ROW);
+  const data = spec.read("2 1 2");
+  const json = data.toJSON();
+  const before = activeMemory();
+  glue.armTrap();
+  assert.throws(() => spec.read("1 1"), IrisInternalError);
+  assert.notEqual(activeMemory(), before);
+  assert.deepEqual(data.get(["row"]), [1, 2]);
+  assert.equal(data.toJSON(), json);
+  assert.deepEqual(spec.read("2 3 4").get(["row"]), [3, 4]);
+});
 
 test("a trap while parsing leaves the module usable", () => {
-  const spec = Spec.parse(COUNTED);
+  const spec = Spec.parse(ROW);
   glue.armTrap();
-  assert.throws(() => Spec.parse(COUNTED), IrisInternalError);
-  assert.deepEqual(spec.read("1 2").ints("a"), [2]);
-  assert.deepEqual(Spec.parse(COUNTED).read("1 3").ints("a"), [3]);
+  assert.throws(() => Spec.parse(ROW), IrisInternalError);
+  assert.deepEqual(spec.read("1 2").get(["row"]), [2]);
+  assert.deepEqual(Spec.parse(ROW).read("1 3").get(["row"]), [3]);
 });
 
 for (const [operation, run] of [
-  ["parsing", () => Spec.parse(COUNTED)],
-  ["rendering JSON", (_spec: Iris.Spec, data: Iris.Data) => data.toJSON()],
-  ["rendering dzn", (_spec: Iris.Spec, data: Iris.Data) => data.toDzn()],
+  ["parsing", () => Spec.parse(ROW)],
   ["disposing", (spec: Iris.Spec) => spec[Symbol.dispose]()],
 ] as const) {
   test(`${operation} past the memory threshold leaves a fresh instance`, () => {
-    const spec = Spec.parse(COUNTED);
-    const data = spec.read("1 1");
+    const spec = Spec.parse(ROW);
     growPastThreshold();
-    run(spec, data);
+    run(spec);
     assert.equal(activeMemory().buffer.byteLength, freshBytes);
   });
 }
 
 test("a failed replacement after a read keeps the read's result", (context) => {
-  const spec = Spec.parse(COUNTED);
+  const spec = Spec.parse(ROW);
   growPastThreshold();
   const instantiation = failInstantiation(context);
-  assert.deepEqual(spec.read("1 5").ints("a"), [5]);
+  assert.deepEqual(spec.read("1 5").get(["row"]), [5]);
   instantiation.mock.restore();
   assertRecovered(spec);
 });
 
 test("a failed replacement after a read keeps the read's IrisError", (context) => {
-  const spec = Spec.parse(COUNTED);
+  const spec = Spec.parse(ROW);
   growPastThreshold();
   const instantiation = failInstantiation(context);
   assert.throws(() => spec.read("x"), IrisError);
@@ -117,7 +106,7 @@ test("a failed replacement after a read keeps the read's IrisError", (context) =
 });
 
 test("a failed replacement after a trap keeps the IrisInternalError", (context) => {
-  const spec = Spec.parse(COUNTED);
+  const spec = Spec.parse(ROW);
   growPastThreshold();
   const instantiation = failInstantiation(context);
   glue.armTrap();
@@ -131,19 +120,19 @@ test("a failed replacement after a trap keeps the IrisInternalError", (context) 
 });
 
 test("a pending replacement is retried before the next call, which reports its failure", (context) => {
-  const spec = Spec.parse(COUNTED);
+  const spec = Spec.parse(ROW);
   glue.armTrap();
   const instantiation = failInstantiation(context);
   assert.throws(() => spec.read("1 1"), IrisInternalError);
   assert.throws(() => spec.read("1 1"), /no instance for the test/);
-  assert.throws(() => Spec.parse(COUNTED), /no instance for the test/);
+  assert.throws(() => Spec.parse(ROW), /no instance for the test/);
   instantiation.mock.restore();
   assertRecovered(spec);
 });
 
 /** Checks that the next call replaces the instance and that `spec` reads in it. */
 function assertRecovered(spec: Iris.Spec): void {
-  assert.deepEqual(spec.read("1 6").ints("a"), [6]);
+  assert.deepEqual(spec.read("1 6").get(["row"]), [6]);
   assert.equal(activeMemory().buffer.byteLength, freshBytes);
 }
 

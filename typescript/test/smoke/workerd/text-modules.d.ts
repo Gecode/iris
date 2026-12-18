@@ -4,7 +4,7 @@ declare module "*.iris" {
   export default text;
 }
 
-declare module "*.txt" {
+declare module "*.bin" {
   const text: string;
   export default text;
 }

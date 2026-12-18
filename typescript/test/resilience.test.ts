@@ -10,7 +10,7 @@ import { Spec } from "gecode-iris";
 import { MEMORY_THRESHOLD } from "../dist/backend.js";
 import { instanceMemory } from "../wasm/iris_js.js";
 
-const COUNTED = "n: int  a[n]: int";
+const ROW = "n: int\nrow: [n] int\n";
 
 function activeMemory(): WebAssembly.Memory {
   const memory: unknown = instanceMemory();
@@ -34,40 +34,42 @@ test("only the test build's module can force a trap", () => {
 });
 
 test("a read past the memory threshold leaves a fresh instance", () => {
-  const spec = Spec.parse(COUNTED);
-  assert.equal(spec.read(LARGE).size("a"), Math.ceil(MEMORY_THRESHOLD / 16));
+  const spec = Spec.parse(ROW);
+  const row = spec.read(LARGE).get(["row"]);
+  assert.ok(Array.isArray(row));
+  assert.equal(row.length, Math.ceil(MEMORY_THRESHOLD / 16));
   assert.equal(activeMemory().buffer.byteLength, freshBytes);
-  assert.deepEqual(spec.read("3 1 2 3").ints("a"), [1, 2, 3]);
+  assert.deepEqual(spec.read("3 1 2 3").get(["row"]), [1, 2, 3]);
 });
 
 test("a small read keeps the instance", () => {
-  const spec = Spec.parse(COUNTED);
+  const spec = Spec.parse(ROW);
   const before = activeMemory();
   spec.read(counted(1000));
   assert.equal(activeMemory(), before);
 });
 
-test("rendering large data as JSON and dzn leaves a fresh instance each time", () => {
-  const spec = Spec.parse(COUNTED);
+test("large data keeps its values after the instance is replaced", () => {
+  const spec = Spec.parse(ROW);
   const data = spec.read(LARGE);
-  for (let round = 0; round < 3; round++) {
-    assert.ok(data.toJSON().length > MEMORY_THRESHOLD / 16);
-    assert.equal(activeMemory().buffer.byteLength, freshBytes);
-    assert.ok(data.toDzn().length > MEMORY_THRESHOLD / 16);
-    assert.equal(activeMemory().buffer.byteLength, freshBytes);
-  }
-  assert.deepEqual(spec.read("3 1 2 3").ints("a"), [1, 2, 3]);
+  assert.equal(activeMemory().buffer.byteLength, freshBytes);
+  spec.read(LARGE);
+  const row = data.get(["row"]);
+  assert.ok(Array.isArray(row));
+  assert.equal(row.length, Math.ceil(MEMORY_THRESHOLD / 16));
+  assert.ok(row.every((value) => value === 7));
+  assert.ok(data.toJSON().length > MEMORY_THRESHOLD / 8);
 });
 
 test("the old memory is collected after a replacement", async () => {
   const gc = globalThis.gc;
   assert.ok(gc !== undefined, "run under node --expose-gc");
-  const spec = Spec.parse(COUNTED);
+  const spec = Spec.parse(ROW);
   const old = new WeakRef(activeMemory());
   spec.read(LARGE);
   await collect(old, gc, 10);
   assert.equal(old.deref(), undefined);
-  assert.deepEqual(spec.read("1 9").ints("a"), [9]);
+  assert.deepEqual(spec.read("1 9").get(["row"]), [9]);
 });
 
 /** The export names of the module in `directory`, relative to this file. */

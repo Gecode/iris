@@ -6,8 +6,6 @@
 import {
   instanceMemory,
   languageVersion as languageVersionGlue,
-  renderDzn as renderDznGlue,
-  renderJson as renderJsonGlue,
   SpecHandle,
 } from "../wasm/iris_js.js";
 import { IrisError, IrisInternalError } from "./errors.js";
@@ -77,14 +75,6 @@ export function languageVersion(): string {
     throw new Error("the WebAssembly module is not loaded; await initialize() first");
   }
   return call(() => languageVersionGlue());
-}
-
-export function renderJson(data: Uint8Array): string {
-  return call(() => renderJsonGlue(data));
-}
-
-export function renderDzn(data: Uint8Array): string {
-  return call(() => renderDznGlue(data));
 }
 
 /** The byte length of the live instance's memory. */
@@ -159,6 +149,21 @@ function statement(envelope: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
+/**
+ * A failure that is not the language's: data too large for the transfer, an
+ * operation that a later task implements, or a bug.
+ */
+function hostFailure(category: string, message: string): Error {
+  switch (category) {
+    case "size":
+      return new RangeError(message);
+    case "unsupported":
+      return new DOMException(message, "NotSupportedError");
+    default:
+      return new Error(message);
+  }
+}
+
 function failure(envelope: string): Error {
   const parsed: unknown = JSON.parse(envelope);
   const field = (name: string): string => {
@@ -169,13 +174,19 @@ function failure(envelope: string): Error {
     }
     return value;
   };
+  const origin = (name: string): string | null => {
+    const value: unknown =
+      typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, name) : undefined;
+    return typeof value === "string" ? value : null;
+  };
   switch (field("kind")) {
     case "language":
-      return IrisError.fromDocument(field("document"), field("diagnostic"), statement(parsed));
+      return IrisError.fromDocument(field("document"), field("diagnostic"), statement(parsed), {
+        spec: origin("spec_origin"),
+        input: origin("input_origin"),
+      });
     case "host":
-      return field("category") === "size"
-        ? new RangeError(field("message"))
-        : new Error(field("message"));
+      return hostFailure(field("category"), field("message"));
     default:
       throw new Error(`malformed failure envelope: ${envelope}`);
   }

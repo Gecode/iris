@@ -321,7 +321,7 @@
     "rust/iris-driver/tests/cli.rs": "Requested-version refusal and explicit unavailable transport",
     "rust/iris-cli/tests/differential_generator.rs": "400 generated supported readers prepare and read",
     "rust/iris-wasm/tests/api.rs": "Actual language reporting, live preparation and explicit pending output",
-    "rust/iris-js/tests/api.rs": "Live preparation and explicit pending binary record transport",
+    "rust/iris-js/tests/api.rs": "Columnar record transport, retained bytes across reads, error envelopes and pending catalog",
     "rust/iris-lsp/tests/sample.rs": "Live preparation diagnostics, record sample previews, field-count hints, host resource stops and explicit pending source navigation"
   }
 }

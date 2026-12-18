@@ -1,20 +1,25 @@
 //! WebAssembly boundary of the `gecode-iris` npm package.
 //!
-//! A [`SpecHandle`] parses a reader spec once and reads many inputs. Reads
-//! return data in the binary layout of [`transfer`], which JavaScript copies
-//! into its own objects, and [`render_json`] and [`render_dzn`] render that
-//! layout through gecode-iris-core on request.
+//! A [`SpecHandle`] parses a reader spec once and reads many inputs. A read
+//! returns its root record in the binary layout of [`transfer`], which
+//! JavaScript decodes into its own storage, so the result outlives the
+//! WebAssembly instance and every later read.
 //!
 //! Every failure is a JSON envelope in the `Err` string, which JavaScript
 //! receives as a thrown string:
 //!
-//! - `{"kind":"language","document":D,"diagnostic":T,"statement":S}`, where
-//!   `D` is the canonical error document as text, `T` the error's display
-//!   text, and `S` the byte offset of the statement that owns the error
+//! - `{"kind":"language","document":D,"diagnostic":T,"statement":S,
+//!   "spec_origin":O,"input_origin":I}`, where `D` is the canonical error
+//!   document as text, `T` the error's display text, `S` the byte offset of
+//!   the statement that owns the error
 //!   ([`Error::owner`](gecode_iris_core::Error::owner), else the start of the
-//!   spec span) or `null`, which the spec builder maps to its call site;
+//!   spec span) or `null`, which the spec builder maps to its call site, and
+//!   `O` and `I` the origins of the spec and the input, or `null` when the
+//!   error has no span there. The canonical document leaves its origins
+//!   `null`, so these give the spans their files;
 //! - `{"kind":"host","category":C,"message":M}`, where `C` is `size`,
-//!   `unsupported` or `internal`.
+//!   `unsupported` (a feature that a later task implements, such as
+//!   `catalog`) or `internal`.
 //!
 //! The API is ordinary Rust on native targets, so it is tested without a
 //! JavaScript engine.
@@ -72,22 +77,6 @@ impl SpecHandle {
     }
 }
 
-/// The canonical JSON document of encoded data, ending in a newline.
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = renderJson))]
-pub fn render_json(data: &[u8]) -> Result<String, String> {
-    trap_if_armed();
-    let document = decode(data)?.to_json().map_err(internal)?;
-    String::from_utf8(document).map_err(internal)
-}
-
-/// The dzn text of encoded data, as defined in the Specification's appendix B.
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = renderDzn))]
-pub fn render_dzn(data: &[u8]) -> Result<String, String> {
-    trap_if_armed();
-    let document = decode(data)?.to_dzn().map_err(internal)?;
-    String::from_utf8(document).map_err(internal)
-}
-
 /// Internal: the instance's `WebAssembly.Memory`.
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen(js_name = instanceMemory)]
@@ -98,9 +87,8 @@ pub fn instance_memory() -> wasm_bindgen::JsValue {
 #[cfg(all(target_arch = "wasm32", feature = "fault-injection"))]
 static TRAP_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Internal, for the package's tests: the next `parse`, `read`, `catalog`,
-/// `renderJson` or `renderDzn` traps with `unreachable`, as a panic does under
-/// `panic = "abort"`.
+/// Internal, for the package's tests: the next `parse`, `read` or `catalog`
+/// traps with `unreachable`, as a panic does under `panic = "abort"`.
 #[cfg(all(target_arch = "wasm32", feature = "fault-injection"))]
 #[wasm_bindgen(js_name = armTrap)]
 pub fn arm_trap() {
@@ -128,14 +116,9 @@ fn to_params(flattened: Vec<String>) -> Result<Params, String> {
 
 fn encode(data: Data) -> Result<Vec<u8>, String> {
     transfer::encode(&data).map_err(|error| match error {
-        transfer::TransferError::RecordSchema => host("unsupported", &error.to_string()),
         transfer::TransferError::TooLarge => host("size", &error.to_string()),
         other => internal(other),
     })
-}
-
-fn decode(bytes: &[u8]) -> Result<Data, String> {
-    transfer::decode(bytes).map_err(internal)
 }
 
 fn failure_envelope(failure: Failure) -> String {
@@ -149,6 +132,8 @@ fn failure_envelope(failure: Failure) -> String {
                     .owner()
                     .or_else(|| error.spec_span().map(|span| span.start()))
                     .map(u32::from),
+                "spec_origin": error.spec_location().and_then(|l| l.origin.as_deref()),
+                "input_origin": error.input_location().and_then(|l| l.origin.as_deref()),
             })
             .to_string(),
             Err(error) => internal(error),

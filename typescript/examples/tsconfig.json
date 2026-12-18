@@ -6,5 +6,7 @@
     "declaration": false,
     "isolatedDeclarations": false
   },
-  "include": ["."]
+  "include": ["."],
+  // Examples that ../../conformance/gaps/typescript-tests.json archives.
+  "exclude": ["build-*.ts", "budget.ts", "files.ts", "output.ts"]
 }

@@ -16,5 +16,15 @@
     "noEmit": true,
     "skipLibCheck": false
   },
-  "include": ["src", "scripts", "test"]
+  "include": ["src", "scripts", "test"],
+  // Files that ../conformance/gaps/typescript-tests.json archives.
+  "exclude": [
+    "test/build-call-sites.test.ts",
+    "test/build-checks.test.ts",
+    "test/build-printing.test.ts",
+    "test/build-reading.test.ts",
+    "test/format-builder-driver.ts",
+    "test/format-builders.test.ts",
+    "test/round-trip-runner.ts"
+  ]
 }

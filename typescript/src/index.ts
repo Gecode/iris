@@ -5,13 +5,14 @@ export { initialize, type ModuleSource } from "./loading.js";
 export { Spec, type Params, type ReadOptions } from "./spec.js";
 export {
   Data,
+  type BigIntRecordValue,
   type BigIntValue,
-  type Entry,
   type Path,
+  type PathStep,
+  type RecordValue,
   type Value,
   type ValueOptions,
-  type ValueType,
 } from "./data.js";
-export { IrisError, IrisInternalError, type Location } from "./errors.js";
+export { IrisError, IrisInternalError, type Span, type Witness } from "./errors.js";
 export type { CallSite } from "./call-sites.js";
 export type { BigIntViewOf, Handle, HandleDepth, HandleValue, Presence, ViewOf } from "./handle.js";

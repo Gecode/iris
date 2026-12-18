@@ -1,14 +1,14 @@
-// Reads the format at module scope in workerd. Wrangler bundles the package
+// Reads the opening case at module scope in workerd. Wrangler bundles the package
 // with the workerd condition and imports the files as text modules. The
 // `/build` path answers with a reader spec built through gecode-iris/build
 // and the call site that its failed check names.
 import { Spec } from "gecode-iris";
 import { int, IrisError, spec as buildSpec, type CallSite } from "gecode-iris/build";
-import specText from "../../../../formats/sudoku/sudoku.iris";
-import input from "../../../../formats/sudoku/cases/four-by-four/input.txt";
+import specText from "../../../../conformance/cases/1.0/spec-examples/README--opening-jobshop/spec.iris";
+import input from "../../../../conformance/cases/1.0/spec-examples/README--opening-jobshop/input.bin";
 
-const spec = Spec.parse(specText, "sudoku.iris");
-const json = spec.read(input, "input.txt").toJSON();
+const spec = Spec.parse(specText, "spec.iris");
+const json = spec.read(input, "input.bin").toJSON();
 
 const built = buildSpec((b) => {
   const n = b.read("n", int);

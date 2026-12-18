@@ -1,151 +1,251 @@
-//! The binary layout that carries data from WebAssembly into JavaScript.
+//! The binary layout that carries a read's root record from WebAssembly into
+//! JavaScript.
 //!
-//! Every number is little-endian. Unsigned integers are `u32`, and each
+//! The layout holds the schema, then one column per schema node, both in the
+//! schema's pre-order. A column holds the values of its node for every row in
+//! document order, as gecode-iris-core stores them, so JavaScript follows
+//! fields, indices and projections without building the whole tree.
+//!
+//! Every number is little-endian. Counts and offsets are `u32`, and each
 //! numeric array starts at an 8-byte boundary of the buffer, so JavaScript can
-//! view it in place as a `BigInt64Array`, `Float64Array` or `Uint32Array`.
-//! Byte strings are padded with zeros to a 4-byte boundary.
+//! view it in place as a `BigInt64Array` or `Uint32Array`. Byte strings are
+//! padded with zeros to a 4-byte boundary.
 //!
 //! ```text
-//! data   := FORMAT_VERSION entry-count entry*
-//! entry  := name-length name-bytes value-type depth level{depth} leaves
-//! level  := offset-count pad8 offset{offset-count}
-//! leaves := leaf-count pad8 i64{leaf-count}                    value type 0, int
-//!         | leaf-count pad8 f64{leaf-count}                    value type 1, float
-//!         | leaf-count pad8 u32{leaf-count + 1} string-bytes   value type 2, string
+//! data    := FORMAT_VERSION schema column*
+//! schema  := INT | BOOL | STRING
+//!          | ARRAY schema | MATRIX schema
+//!          | RECORD field-count (name-length name-bytes schema)*
+//! column  := count pad8 i64{count}                              int
+//!          | count u8{count} pad4                               bool, 0 or 1
+//!          | count pad8 u32{count + 1} string-bytes pad4        string
+//!          | count pad8 u32{count + 1}                          array
+//!          | count pad8 u32{count + 1} u32{2 * count}           int matrix
+//!          |                                                    record
 //! ```
 //!
-//! Levels hold the cumulative offsets of `gecode_iris_core::Value::levels`. String
-//! leaves are byte offsets into the UTF-8 bytes that follow them; the last
-//! offset is the byte count.
+//! The `u32{count + 1}` of a string column are cumulative byte offsets into
+//! its UTF-8 bytes. Those of an array column are cumulative offsets into the
+//! rows of its element column, and those of a matrix column into the cells of
+//! its element column, followed by the rows and columns of each matrix. A
+//! record has no values of its own: row `r` of a record is row `r` of each of
+//! its fields.
 //!
 //! `typescript/src/transfer.ts` decodes the same layout.
-use gecode_iris_core::{ColumnError, Data, Entry, Leaves, Value};
+use gecode_iris_core::{
+    AccessError, Data,
+    record::{RecordRef, Schema},
+};
 use std::fmt;
 
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 const INT: u32 = 0;
-const FLOAT: u32 = 1;
+const BOOL: u32 = 1;
 const STRING: u32 = 2;
+const ARRAY: u32 = 3;
+const MATRIX: u32 = 4;
+const RECORD: u32 = 5;
 
-/// Data that cannot be encoded, or bytes that do not decode to valid data.
+/// Data that cannot be encoded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TransferError {
-    RecordSchema,
+    /// The data has no root record; only flat 0.1 data lacked one.
+    NoRecord,
     /// A count, offset or length does not fit in 32 bits.
     TooLarge,
-    /// The bytes end before the layout does.
-    Truncated,
-    /// Bytes remain after the last entry.
-    TrailingBytes,
-    UnknownVersion(u32),
-    UnknownValueType(u32),
-    /// A name or string leaf is not UTF-8, or string offsets are not valid.
-    InvalidString,
-    Column(ColumnError),
+    /// The stored values disagree with their schema.
+    Access(AccessError),
 }
 impl fmt::Display for TransferError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::RecordSchema => f.write_str("record transfer is not implemented yet (v1-053)"),
+            Self::NoRecord => f.write_str("the data has no root record"),
             Self::TooLarge => f.write_str("data exceeds the 32-bit transfer limits"),
-            Self::Truncated => f.write_str("transfer buffer is truncated"),
-            Self::TrailingBytes => f.write_str("transfer buffer has trailing bytes"),
-            Self::UnknownVersion(version) => write!(f, "unknown transfer format {version}"),
-            Self::UnknownValueType(tag) => write!(f, "unknown value type {tag}"),
-            Self::InvalidString => f.write_str("transfer buffer has an invalid string"),
-            Self::Column(error) => error.fmt(f),
+            Self::Access(error) => write!(f, "inconsistent data: {error}"),
         }
     }
 }
 impl std::error::Error for TransferError {}
-impl From<ColumnError> for TransferError {
-    fn from(error: ColumnError) -> Self {
-        Self::Column(error)
+impl From<AccessError> for TransferError {
+    fn from(error: AccessError) -> Self {
+        Self::Access(error)
     }
 }
 
+/// Encodes the root record of `data`.
 pub fn encode(data: &Data) -> Result<Vec<u8>, TransferError> {
-    let entries = data.flat_entries().ok_or(TransferError::RecordSchema)?;
+    let record = data.record().ok_or(TransferError::NoRecord)?;
+    let mut columns = Vec::new();
+    Column::allocate(record.schema(), &mut columns);
+    collect(record.root(), 0, &mut columns)?;
     let mut out = Writer::default();
     out.u32(FORMAT_VERSION);
-    out.count(entries.len())?;
-    for entry in entries {
-        out.bytes(entry.name().as_bytes())?;
-        let value = entry.value();
-        let tag = match value.leaves() {
-            Leaves::Int(_) => INT,
-            Leaves::Float(_) => FLOAT,
-            Leaves::String(_) => STRING,
-        };
-        out.u32(tag);
-        out.count(value.depth())?;
-        for offsets in value.levels() {
-            out.count(offsets.len())?;
-            out.align8();
-            for &offset in offsets {
-                out.count(offset)?;
-            }
-        }
-        match value.leaves() {
-            Leaves::Int(leaves) => {
-                out.count(leaves.len())?;
-                out.align8();
-                leaves.iter().for_each(|leaf| out.raw(&leaf.to_le_bytes()));
-            }
-            Leaves::Float(leaves) => {
-                out.count(leaves.len())?;
-                out.align8();
-                leaves.iter().for_each(|leaf| out.raw(&leaf.to_le_bytes()));
-            }
-            Leaves::String(leaves) => {
-                out.count(leaves.len())?;
-                out.align8();
-                let mut end = 0usize;
-                out.u32(0);
-                for leaf in leaves {
-                    end += leaf.len();
-                    out.count(end)?;
-                }
-                leaves.iter().for_each(|leaf| out.raw(leaf.as_bytes()));
-                out.align4();
-            }
-        }
+    write_schema(record.schema(), &mut out)?;
+    for column in &columns {
+        column.values.write(&mut out)?;
     }
     Ok(out.buffer)
 }
 
-pub fn decode(bytes: &[u8]) -> Result<Data, TransferError> {
-    let mut input = Reader { bytes, position: 0 };
-    let version = input.u32()?;
-    if version != FORMAT_VERSION {
-        return Err(TransferError::UnknownVersion(version));
-    }
-    let entry_count = input.count()?;
-    let mut entries = Vec::new();
-    for _ in 0..entry_count {
-        let name = input.string()?;
-        let tag = input.u32()?;
-        let depth = input.count()?;
-        let mut levels = Vec::new();
-        for _ in 0..depth {
-            let offset_count = input.count()?;
-            input.align8()?;
-            levels.push(input.offsets(offset_count)?);
-        }
-        let leaf_count = input.count()?;
-        input.align8()?;
-        let value = match tag {
-            INT => Value::from_ints(input.array(leaf_count, i64::from_le_bytes)?, levels)?,
-            FLOAT => Value::from_floats(input.array(leaf_count, f64::from_le_bytes)?, levels)?,
-            STRING => Value::from_strings(input.strings(leaf_count)?, levels)?,
-            tag => return Err(TransferError::UnknownValueType(tag)),
+/// The column of one schema node. Its descendants follow it in pre-order, so
+/// an array's or a matrix's element column is the next one, and a record's
+/// first field column is the next one and each later field starts at the
+/// `end` of the one before.
+struct Column<'a> {
+    values: Values<'a>,
+    /// The index after the columns of this node's subtree.
+    end: usize,
+}
+
+/// The values of one schema node, gathered in document order.
+enum Values<'a> {
+    Int(Vec<i64>),
+    Bool(Vec<bool>),
+    String(Vec<&'a str>),
+    Array {
+        offsets: Vec<usize>,
+    },
+    Matrix {
+        offsets: Vec<usize>,
+        shapes: Vec<(usize, usize)>,
+    },
+    Record,
+}
+
+impl Column<'_> {
+    /// Appends the columns of `schema`'s subtree in pre-order.
+    fn allocate(schema: &Schema, columns: &mut Vec<Self>) {
+        let id = columns.len();
+        let values = match schema {
+            Schema::Int => Values::Int(Vec::new()),
+            Schema::Bool => Values::Bool(Vec::new()),
+            Schema::String => Values::String(Vec::new()),
+            Schema::Array(_) => Values::Array { offsets: vec![0] },
+            Schema::Matrix(_) => Values::Matrix {
+                offsets: vec![0],
+                shapes: Vec::new(),
+            },
+            Schema::Record(_) => Values::Record,
         };
-        entries.push(Entry::new(name, value));
+        columns.push(Column {
+            values,
+            end: id + 1,
+        });
+        match schema {
+            Schema::Array(element) | Schema::Matrix(element) => Self::allocate(element, columns),
+            Schema::Record(fields) => fields
+                .iter()
+                .for_each(|field| Self::allocate(&field.schema, columns)),
+            Schema::Int | Schema::Bool | Schema::String => {}
+        }
+        columns[id].end = columns.len();
     }
-    if input.position != bytes.len() {
-        return Err(TransferError::TrailingBytes);
+}
+
+impl Values<'_> {
+    fn write(&self, out: &mut Writer) -> Result<(), TransferError> {
+        match self {
+            Self::Int(values) => {
+                out.count(values.len())?;
+                out.align8();
+                values
+                    .iter()
+                    .for_each(|value| out.raw(&value.to_le_bytes()));
+            }
+            Self::Bool(values) => {
+                out.count(values.len())?;
+                values.iter().for_each(|&value| out.raw(&[u8::from(value)]));
+                out.align4();
+            }
+            Self::String(values) => {
+                out.count(values.len())?;
+                let mut end = 0;
+                let ends = values.iter().map(|value| {
+                    end += value.len();
+                    end
+                });
+                out.offsets(std::iter::once(0).chain(ends))?;
+                values.iter().for_each(|value| out.raw(value.as_bytes()));
+                out.align4();
+            }
+            Self::Array { offsets } => {
+                out.count(offsets.len() - 1)?;
+                out.offsets(offsets.iter().copied())?;
+            }
+            Self::Matrix { offsets, shapes } => {
+                out.count(shapes.len())?;
+                out.offsets(offsets.iter().copied())?;
+                for &(rows, columns) in shapes {
+                    out.count(rows)?;
+                    out.count(columns)?;
+                }
+            }
+            Self::Record => {}
+        }
+        Ok(())
     }
-    Ok(Data::from_entries(entries)?)
+}
+
+/// Appends `value`, whose schema node owns column `id`, and everything
+/// beneath it to their columns. The recursion is as deep as the schema.
+fn collect<'a>(
+    value: RecordRef<'a>,
+    id: usize,
+    columns: &mut [Column<'a>],
+) -> Result<(), TransferError> {
+    match &mut columns[id].values {
+        Values::Int(values) => values.push(value.as_int()?),
+        Values::Bool(values) => values.push(value.as_bool()?),
+        Values::String(values) => values.push(value.as_str()?),
+        Values::Matrix { offsets, shapes } => {
+            let matrix = value.as_int_matrix()?;
+            offsets.push(offsets[offsets.len() - 1] + matrix.cells().len());
+            shapes.push(matrix.shape());
+            let Values::Int(cells) = &mut columns[id + 1].values else {
+                return Err(AccessError::ExpectedInt.into());
+            };
+            cells.extend_from_slice(matrix.cells());
+        }
+        Values::Array { offsets } => {
+            offsets.push(offsets[offsets.len() - 1] + value.len()?);
+            for element in value.iter()? {
+                collect(element, id + 1, columns)?;
+            }
+        }
+        Values::Record => {
+            let mut field_id = id + 1;
+            for (_, field) in value.fields()? {
+                collect(field, field_id, columns)?;
+                field_id = columns[field_id].end;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn write_schema(schema: &Schema, out: &mut Writer) -> Result<(), TransferError> {
+    match schema {
+        Schema::Int => out.u32(INT),
+        Schema::Bool => out.u32(BOOL),
+        Schema::String => out.u32(STRING),
+        Schema::Array(element) => {
+            out.u32(ARRAY);
+            write_schema(element, out)?;
+        }
+        Schema::Matrix(element) => {
+            out.u32(MATRIX);
+            write_schema(element, out)?;
+        }
+        Schema::Record(fields) => {
+            out.u32(RECORD);
+            out.count(fields.len())?;
+            for field in fields {
+                out.bytes(field.name.as_bytes())?;
+                write_schema(&field.schema, out)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 #[derive(Default)]
@@ -163,6 +263,11 @@ impl Writer {
         self.u32(u32::try_from(value).map_err(|_| TransferError::TooLarge)?);
         Ok(())
     }
+    /// Cumulative offsets, starting at an 8-byte boundary.
+    fn offsets(&mut self, mut offsets: impl Iterator<Item = usize>) -> Result<(), TransferError> {
+        self.align8();
+        offsets.try_for_each(|offset| self.count(offset))
+    }
     /// A length-prefixed byte string, padded to 4 bytes.
     fn bytes(&mut self, bytes: &[u8]) -> Result<(), TransferError> {
         self.count(bytes.len())?;
@@ -175,88 +280,5 @@ impl Writer {
     }
     fn align8(&mut self) {
         self.buffer.resize(self.buffer.len().next_multiple_of(8), 0);
-    }
-}
-
-/// Checked reads: every read reports truncation instead of panicking.
-struct Reader<'a> {
-    bytes: &'a [u8],
-    position: usize,
-}
-impl<'a> Reader<'a> {
-    fn take(&mut self, length: usize) -> Result<&'a [u8], TransferError> {
-        let end = self
-            .position
-            .checked_add(length)
-            .filter(|&end| end <= self.bytes.len())
-            .ok_or(TransferError::Truncated)?;
-        let taken = &self.bytes[self.position..end];
-        self.position = end;
-        Ok(taken)
-    }
-    fn chunk<const N: usize>(&mut self) -> Result<[u8; N], TransferError> {
-        let mut chunk = [0; N];
-        chunk.copy_from_slice(self.take(N)?);
-        Ok(chunk)
-    }
-    fn u32(&mut self) -> Result<u32, TransferError> {
-        Ok(u32::from_le_bytes(self.chunk()?))
-    }
-    fn count(&mut self) -> Result<usize, TransferError> {
-        usize::try_from(self.u32()?).map_err(|_| TransferError::TooLarge)
-    }
-    fn align(&mut self, alignment: usize) -> Result<(), TransferError> {
-        let padding = self.position.next_multiple_of(alignment) - self.position;
-        self.take(padding).map(|_| ())
-    }
-    fn align8(&mut self) -> Result<(), TransferError> {
-        self.align(8)
-    }
-    /// A length-prefixed UTF-8 string, padded to 4 bytes.
-    fn string(&mut self) -> Result<String, TransferError> {
-        let length = self.count()?;
-        let text = std::str::from_utf8(self.take(length)?)
-            .map_err(|_| TransferError::InvalidString)?
-            .to_owned();
-        self.align(4)?;
-        Ok(text)
-    }
-    /// Reads `count` values, checking the length before allocating.
-    fn array<const N: usize, T>(
-        &mut self,
-        count: usize,
-        convert: fn([u8; N]) -> T,
-    ) -> Result<Vec<T>, TransferError> {
-        let bytes = self.take(count.checked_mul(N).ok_or(TransferError::Truncated)?)?;
-        Ok(bytes
-            .as_chunks::<N>()
-            .0
-            .iter()
-            .map(|&chunk| convert(chunk))
-            .collect())
-    }
-    fn offsets(&mut self, count: usize) -> Result<Vec<usize>, TransferError> {
-        self.array(count, u32::from_le_bytes)?
-            .into_iter()
-            .map(|offset| usize::try_from(offset).map_err(|_| TransferError::TooLarge))
-            .collect()
-    }
-    fn strings(&mut self, count: usize) -> Result<Vec<String>, TransferError> {
-        let offsets = self.offsets(count.checked_add(1).ok_or(TransferError::Truncated)?)?;
-        let total = *offsets.last().expect("count + 1 offsets");
-        if offsets[0] != 0 || offsets.windows(2).any(|pair| pair[0] > pair[1]) {
-            return Err(TransferError::InvalidString);
-        }
-        let blob = self.take(total)?;
-        let strings = offsets
-            .windows(2)
-            .map(|pair| {
-                std::str::from_utf8(&blob[pair[0]..pair[1]])
-                    .map(str::to_owned)
-                    .map_err(|_| TransferError::InvalidString)
-            })
-            .collect::<Result<_, _>>()?;
-        self.align(4)?;
-        Ok(strings)
     }
 }

@@ -1,235 +1,406 @@
-import { renderDzn, renderJson } from "./backend.js";
-import type { BigIntViewOf, Handle, HandleValue, ViewOf } from "./handle.js";
-import { decode, type Column, type ValueType } from "./transfer.js";
+import {
+  isHandle,
+  type BigIntViewOf,
+  type Handle,
+  type HandleValue,
+  type ViewOf,
+} from "./handle.js";
+import { decode, type Column, type FieldColumn, type RecordColumn } from "./transfer.js";
 
-export type { ValueType };
+/** A field name, or an index into an array or the rows and cells of a matrix. */
+export type PathStep = string | number;
 
-/** A named item in the data, with its value type and depth. */
-export interface Entry {
-  readonly name: string;
-  readonly valueType: ValueType;
-  /** 0 for a scalar, 1 for an array, 2 for an array of arrays, and so on. */
-  readonly depth: number;
+/**
+ * The steps from the root record to a value, such as
+ * `["jobs", 0, "steps", 1, "duration"]`. A negative index counts from the
+ * end, as for `Array.prototype.at`.
+ */
+export type Path = readonly PathStep[];
+
+/**
+ * A copy of a value with integers as `number`: records become objects with
+ * their fields in declaration order, arrays become arrays, and int matrices
+ * become arrays of rows.
+ */
+export type Value = number | boolean | string | Value[] | RecordValue;
+
+/** A record as an object from field name to value. */
+export interface RecordValue {
+  [field: string]: Value;
 }
 
-/** Indices, counted from 0, that select a row or a single value of an entry. */
-export type Path = readonly number[];
+/** A value with integers as `bigint`, which is always exact. */
+export type BigIntValue = bigint | boolean | string | BigIntValue[] | BigIntRecordValue;
 
-/** A value with integers as `number`; arrays are nested and may be ragged. */
-export type Value = number | string | Value[];
+/** A record with integers as `bigint`. */
+export interface BigIntRecordValue {
+  [field: string]: BigIntValue;
+}
 
-/** A value with integers as `bigint` and floats as `number`. */
-export type BigIntValue = bigint | number | string | BigIntValue[];
+/** A copy with integers as either type, as the accessors' options decide. */
+type Copy = number | bigint | boolean | string | Copy[] | RecordCopy;
+interface RecordCopy {
+  [field: string]: Copy;
+}
 
 export interface ValueOptions {
   /** Return integers as `bigint`, which is always exact. */
   readonly bigint?: boolean;
 }
 
+/** The language version of the canonical documents that `toJSON` renders. */
+const DOCUMENT_VERSION = "1.0";
+
 /**
- * The data from one read or catalog.
+ * The data from one read: a root record whose fields hold the values that
+ * the reader spec declares.
  *
- * Every accessor returns a copy. Integer accessors that return `number`
- * throw `RangeError` for values beyond `Number.MAX_SAFE_INTEGER` in
- * magnitude; the `bigint` accessors are exact. An unknown entry or an index
- * out of bounds throws `RangeError`, and a selection of the wrong value type
- * or depth throws `TypeError`. `get` reads through a typed handle, such as
- * one from `gecode-iris/build`.
+ * Every accessor returns a new copy, which shares nothing with the data, so
+ * copies and the data stay valid whatever is read next. Integers become
+ * `number` unless `{ bigint: true }` is given, and an integer beyond
+ * `Number.MAX_SAFE_INTEGER` in magnitude then throws `RangeError`. A path
+ * through an unknown field or past the end of an array throws `RangeError`,
+ * and a step that the value at that point cannot take throws `TypeError`.
  */
 export class Data {
-  /** The entries in the order their names were defined. */
-  readonly entries: readonly Entry[];
-  readonly #buffer: Uint8Array;
-  readonly #columns: ReadonlyMap<string, Column>;
+  readonly #root: RecordColumn;
 
-  private constructor(buffer: Uint8Array) {
-    const columns = decode(buffer);
-    this.#buffer = buffer;
-    this.#columns = new Map(columns.map((column) => [column.name, column]));
-    this.entries = Object.freeze(
-      columns.map((column) =>
-        Object.freeze({
-          name: column.name,
-          valueType: column.leaves.valueType,
-          depth: column.levels.length,
-        }),
-      ),
-    );
+  private constructor(root: RecordColumn) {
+    this.#root = root;
   }
 
   /** @internal Wraps the transfer bytes of rust/iris-js. */
   static fromTransfer(buffer: Uint8Array): Data {
-    return new Data(buffer);
+    return new Data(decode(buffer));
   }
 
-  /** The entry with this name, or `undefined` when there is none. */
-  entry(name: string): Entry | undefined {
-    return this.entries.find((entry) => entry.name === name);
-  }
-
+  /** Whether the root record has a field with this name. */
   has(name: string): boolean {
-    return this.#columns.has(name);
-  }
-
-  /** The number of elements in the array at `path`. */
-  size(name: string, path: Path = []): number {
-    const selection = this.#select(name, path);
-    const children = selection.children();
-    if (children === undefined) {
-      throw new TypeError(`${selection.where}: expected an array`);
-    }
-    return children.end - children.start;
-  }
-
-  /** An integer as `number`. */
-  int(name: string, path: Path = []): number {
-    const selection = this.#leaf(name, path, "int");
-    return safeNumber(selection.int(selection.row), selection.where);
-  }
-
-  /** An integer as `bigint`. */
-  bigInt(name: string, path: Path = []): bigint {
-    const selection = this.#leaf(name, path, "int");
-    return selection.int(selection.row);
-  }
-
-  float(name: string, path: Path = []): number {
-    const selection = this.#leaf(name, path, "float");
-    return selection.float(selection.row);
-  }
-
-  string(name: string, path: Path = []): string {
-    const selection = this.#leaf(name, path, "string");
-    return selection.string(selection.row);
-  }
-
-  /** An integer row as `number`s. */
-  ints(name: string, path: Path = []): number[] {
-    const { selection, start, end } = this.#row(name, path, "int");
-    return Array.from({ length: end - start }, (_, index) =>
-      safeNumber(selection.int(start + index), selection.where),
-    );
-  }
-
-  /** An integer row as a new `BigInt64Array`. */
-  bigInts(name: string, path: Path = []): BigInt64Array {
-    const { selection, start, end } = this.#row(name, path, "int");
-    return selection.ints().slice(start, end);
-  }
-
-  floats(name: string, path: Path = []): number[] {
-    const { selection, start, end } = this.#row(name, path, "float");
-    return Array.from({ length: end - start }, (_, index) => selection.float(start + index));
-  }
-
-  strings(name: string, path: Path = []): string[] {
-    const { selection, start, end } = this.#row(name, path, "string");
-    return Array.from({ length: end - start }, (_, index) => selection.string(start + index));
-  }
-
-  /** The value at `path`: a scalar, or nested arrays for an array. */
-  value(name: string, path?: Path, options?: { readonly bigint?: false }): Value;
-  value(name: string, path: Path | undefined, options: { readonly bigint: true }): BigIntValue;
-  value(name: string, path?: Path, options?: ValueOptions): Value | BigIntValue;
-  value(name: string, path: Path = [], options: ValueOptions = {}): Value | BigIntValue {
-    return this.#select(name, path).value(options.bigint ?? false);
+    return this.#root.fields.some((field) => field.name === name);
   }
 
   /**
-   * The entry that `handle` names, typed by its promise: a number, string or
-   * nested arrays of them, and `undefined` for an absent entry that the
-   * handle allows to be absent.
+   * The value at `path` from the root record, or the root field that a typed
+   * handle names.
    *
-   * A required entry that is absent throws `RangeError`. An entry whose
-   * depth or value type differs from the handle's throws `TypeError`, which
-   * means the handle belongs to another reader spec. An entry without leaves
-   * matches every value type.
+   * Indices select the elements of an array, and the rows and then the cells
+   * of an int matrix. Through a handle, the result has the type that the
+   * handle promises, and `undefined` for an absent field that the handle
+   * allows to be absent; a field whose shape breaks the promise throws
+   * `TypeError`, which means that the handle belongs to another reader spec.
    */
+  get(path: Path, options?: { readonly bigint?: false }): Value;
+  get(path: Path, options: { readonly bigint: true }): BigIntValue;
   get<H extends Handle>(handle: H, options?: { readonly bigint?: false }): ViewOf<H>;
   get<H extends Handle>(handle: H, options: { readonly bigint: true }): BigIntViewOf<H>;
-  get(handle: Handle, options?: ValueOptions): unknown;
-  get(handle: Handle, options: ValueOptions = {}): unknown {
-    if (typeof handle !== "object" || handle === null || typeof handle.name !== "string") {
-      throw new TypeError("get takes a handle");
+  get(key: Path | Handle, options?: ValueOptions): unknown;
+  get(key: Path | Handle, options: ValueOptions = {}): unknown {
+    const bigint = options.bigint ?? false;
+    if (Array.isArray(key)) {
+      return copySelection(select(this.#root, key), bigint);
     }
-    const { name } = handle;
-    const column = this.#columns.get(name);
-    if (column === undefined) {
+    if (isHandle(key)) {
+      return this.#getField(key, bigint);
+    }
+    throw new TypeError("get takes a path array or a handle");
+  }
+
+  /**
+   * The values that a path of field names reaches from the root record, with
+   * one array for each array on the way: `data.project(["jobs", "steps",
+   * "duration"])` gives each job's durations. The whole path must fit the
+   * schema, even beneath empty arrays.
+   */
+  project(names: readonly string[], options?: { readonly bigint?: false }): Value;
+  project(names: readonly string[], options: { readonly bigint: true }): BigIntValue;
+  project(names: readonly string[], options?: ValueOptions): Value | BigIntValue;
+  project(names: readonly string[], options: ValueOptions = {}): unknown {
+    if (!Array.isArray(names) || !names.every((name) => typeof name === "string")) {
+      throw new TypeError("a projection is an array of field names");
+    }
+    checkProjection(this.#root, names);
+    return projected(this.#root, 0, names, options.bigint ?? false);
+  }
+
+  /** The root record as an object from field name to value, in field order. */
+  toObject(options?: { readonly bigint?: false }): RecordValue;
+  toObject(options: { readonly bigint: true }): BigIntRecordValue;
+  toObject(options?: ValueOptions): RecordValue | BigIntRecordValue;
+  toObject(options: ValueOptions = {}): RecordCopy {
+    return copyRecord(this.#root, 0, options.bigint ?? false);
+  }
+
+  /** The canonical JSON document of the schema and the data, ending in a newline. */
+  toJSON(): string {
+    const parts = [`{"iris":"${DOCUMENT_VERSION}","schema":`];
+    writeSchema(this.#root, parts);
+    parts.push(',"data":');
+    writeValue(this.#root, 0, parts);
+    parts.push("}\n");
+    return parts.join("");
+  }
+
+  /**
+   * The MiniZinc data text defined in the Specification's appendix B. Throws
+   * a `DOMException` named `NotSupportedError` until the reader exports
+   * records (task v1-027).
+   */
+  toDzn(): string {
+    throw new DOMException(
+      "record dzn export is not implemented yet (v1-027)",
+      "NotSupportedError",
+    );
+  }
+
+  #getField(handle: Handle, bigint: boolean): unknown {
+    const field = this.#root.fields.find(({ name }) => name === handle.name);
+    if (field === undefined) {
       if (handle.presence === "maybe") {
         return undefined;
       }
-      throw new RangeError(`unknown entry '${name}'`);
+      throw new RangeError(`unknown field '${handle.name}'`);
     }
-    const mismatch = handleMismatch(handle, column);
+    const mismatch = handleMismatch(handle, field.column);
     if (mismatch !== undefined) {
-      throw new TypeError(`entry '${name}' does not match its handle: ${mismatch}`);
+      throw new TypeError(`field '${handle.name}' does not match its handle: ${mismatch}`);
     }
-    return new Selection(column, describe(name, [])).value(options.bigint ?? false);
+    return copy(field.column, 0, bigint);
   }
+}
 
-  /** All entries as an object from name to value, in entry order. */
-  toObject(options?: { readonly bigint?: false }): Record<string, Value>;
-  toObject(options: { readonly bigint: true }): Record<string, BigIntValue>;
-  toObject(options?: ValueOptions): Record<string, Value | BigIntValue>;
-  toObject(options: ValueOptions = {}): Record<string, Value | BigIntValue> {
-    return Object.fromEntries(
-      this.entries.map(({ name }) => [name, this.#select(name, []).value(options.bigint ?? false)]),
+/** What a path selects: a value of the data, or a row or cell of an int matrix. */
+type Selection =
+  | { readonly kind: "value"; readonly column: Column; readonly row: number }
+  | { readonly kind: "matrix row"; readonly cells: BigInt64Array }
+  | { readonly kind: "cell"; readonly value: bigint };
+
+/** Follows `path` from the root, naming the steps taken in each error. */
+function select(root: RecordColumn, path: Path): Selection {
+  let selection: Selection = { kind: "value", column: root, row: 0 };
+  let where = "";
+  for (const step of path) {
+    where += typeof step === "number" ? `[${step}]` : where === "" ? step : `.${step}`;
+    selection = take(selection, step, where);
+  }
+  return selection;
+}
+
+function copySelection(selection: Selection, bigint: boolean): Copy {
+  switch (selection.kind) {
+    case "value":
+      return copy(selection.column, selection.row, bigint);
+    case "matrix row":
+      return Array.from(selection.cells, (cell) => integer(cell, bigint));
+  }
+  return integer(selection.value, bigint);
+}
+
+/** The selection one step below `selection`; `where` names the path so far. */
+function take(selection: Selection, step: PathStep, where: string): Selection {
+  if (typeof step === "string") {
+    if (selection.kind !== "value" || selection.column.kind !== "record") {
+      throw new TypeError(`${where}: expected a record`);
+    }
+    const field = fieldOf(selection.column, step);
+    if (field === undefined) {
+      throw new RangeError(`${where}: no such field`);
+    }
+    return { kind: "value", column: field.column, row: selection.row };
+  }
+  if (!Number.isSafeInteger(step)) {
+    throw new TypeError(`${where}: path steps are field names or integer indices`);
+  }
+  if (selection.kind === "matrix row") {
+    return {
+      kind: "cell",
+      value: at(selection.cells, resolve(step, selection.cells.length, where)),
+    };
+  }
+  if (selection.kind === "value" && selection.column.kind === "array") {
+    const { offsets, element } = selection.column;
+    const { start, end } = rangeOf(offsets, selection.row);
+    return { kind: "value", column: element, row: start + resolve(step, end - start, where) };
+  }
+  if (selection.kind === "value" && selection.column.kind === "matrix") {
+    const rows = matrixRows(selection.column, selection.row);
+    return { kind: "matrix row", cells: at(rows, resolve(step, rows.length, where)) };
+  }
+  throw new TypeError(`${where}: expected an array`);
+}
+
+/** Resolves an index into `length` items, counting from the end when negative. */
+function resolve(index: number, length: number, where: string): number {
+  const resolved = index < 0 ? length + index : index;
+  if (resolved < 0 || resolved >= length) {
+    throw new RangeError(`${where}: index out of bounds`);
+  }
+  return resolved;
+}
+
+/** Checks a projection against the schema, through arrays and then records. */
+function checkProjection(root: RecordColumn, names: readonly string[]): void {
+  let column: Column = root;
+  for (const [taken, name] of names.entries()) {
+    while (column.kind === "array") {
+      column = column.element;
+    }
+    const field: FieldColumn | undefined =
+      column.kind === "record" ? fieldOf(column, name) : undefined;
+    if (field === undefined) {
+      throw new RangeError(`projection ${names.slice(0, taken + 1).join(".")}: no such field`);
+    }
+    column = field.column;
+  }
+}
+
+/** Copies what `names` reaches from row `row` of `column`, one array per array passed. */
+function projected(column: Column, row: number, names: readonly string[], bigint: boolean): Copy {
+  if (column.kind === "array") {
+    return mapRange(rangeOf(column.offsets, row), (element) =>
+      projected(column.element, element, names, bigint),
     );
   }
-
-  /** The canonical JSON document, ending in a newline. */
-  toJSON(): string {
-    return renderJson(this.#buffer);
+  const [name, ...rest] = names;
+  if (name === undefined) {
+    return copy(column, row, bigint);
   }
-
-  /**
-   * The MiniZinc data text defined in the Specification's appendix B. Read
-   * data has only Iris names, which appendix B.2 spells. The renderer quotes
-   * any other name that MiniZinc can quote (nonempty, without an apostrophe,
-   * line feed, carriage return, or NUL) and throws an `Error` for the rest.
-   */
-  toDzn(): string {
-    return renderDzn(this.#buffer);
+  const field = column.kind === "record" ? fieldOf(column, name) : undefined;
+  if (field === undefined) {
+    throw inconsistent();
   }
+  return projected(field.column, row, rest, bigint);
+}
 
-  #select(name: string, path: Path): Selection {
-    const column = this.#columns.get(name);
-    if (column === undefined) {
-      throw new RangeError(`unknown entry '${name}'`);
-    }
-    if (!Array.isArray(path)) {
-      throw new TypeError(`entry '${name}': a path must be an array of indices`);
-    }
-    const selection = new Selection(column, describe(name, path));
-    for (const index of path) {
-      selection.descend(index);
-    }
-    return selection;
-  }
-
-  #leaf(name: string, path: Path, valueType: ValueType): Selection {
-    const selection = this.#select(name, path);
-    if (selection.depth !== 0) {
-      throw new TypeError(`${selection.where}: expected a scalar`);
-    }
-    selection.requireType(valueType);
-    return selection;
-  }
-
-  #row(name: string, path: Path, valueType: ValueType): Row {
-    const selection = this.#select(name, path);
-    const children = selection.children();
-    if (children === undefined) {
-      throw new TypeError(`${selection.where}: expected an array`);
-    }
-    if (selection.depth !== 1) {
-      throw new TypeError(
-        `${selection.where}: expected a row, but the selection has depth ${selection.depth}`,
+/** Copies row `row` of `column`. The recursion is as deep as the schema. */
+function copy(column: Column, row: number, bigint: boolean): Copy {
+  switch (column.kind) {
+    case "int":
+      return integer(at(column.values, row), bigint);
+    case "bool":
+      return at(column.values, row) === 1;
+    case "string":
+      return at(column.values, row);
+    case "array":
+      return mapRange(rangeOf(column.offsets, row), (element) =>
+        copy(column.element, element, bigint),
       );
-    }
-    selection.requireType(valueType);
-    return { selection, ...children };
+    case "matrix":
+      return matrixRows(column, row).map((cells) =>
+        Array.from(cells, (cell) => integer(cell, bigint)),
+      );
   }
+  return copyRecord(column, row, bigint);
+}
+
+function copyRecord(column: RecordColumn, row: number, bigint: boolean): RecordCopy {
+  // fromEntries defines each field, even one named __proto__, as its own property.
+  return Object.fromEntries(
+    column.fields.map(({ name, column: field }) => [name, copy(field, row, bigint)]),
+  );
+}
+
+/** Appends the canonical JSON of the schema of `column`. */
+function writeSchema(column: Column, parts: string[]): void {
+  switch (column.kind) {
+    case "int":
+    case "bool":
+    case "string":
+      parts.push(`"${column.kind}"`);
+      return;
+    case "array":
+      parts.push('{"array":');
+      writeSchema(column.element, parts);
+      parts.push("}");
+      return;
+    case "matrix":
+      parts.push('{"matrix":"int"}');
+      return;
+    case "record":
+      parts.push('{"record":[');
+      column.fields.forEach(({ name, column: field }, index) => {
+        parts.push(`${index === 0 ? "" : ","}[${JSON.stringify(name)},`);
+        writeSchema(field, parts);
+        parts.push("]");
+      });
+      parts.push("]}");
+      return;
+  }
+}
+
+/**
+ * Appends the canonical JSON of row `row` of `column`, as gecode-iris-core
+ * writes it: integers exactly, and matrices with their shape, which survives
+ * zero rows.
+ */
+function writeValue(column: Column, row: number, parts: string[]): void {
+  switch (column.kind) {
+    case "int":
+      parts.push(at(column.values, row).toString());
+      return;
+    case "bool":
+      parts.push(at(column.values, row) === 1 ? "true" : "false");
+      return;
+    case "string":
+      parts.push(JSON.stringify(at(column.values, row)));
+      return;
+    case "array": {
+      const { start, end } = rangeOf(column.offsets, row);
+      parts.push("[");
+      for (let element = start; element < end; element++) {
+        if (element > start) {
+          parts.push(",");
+        }
+        writeValue(column.element, element, parts);
+      }
+      parts.push("]");
+      return;
+    }
+    case "matrix": {
+      const rows = matrixRows(column, row).map((cells) => `[${cells.join(",")}]`);
+      const [height, width] = shapeOf(column, row);
+      parts.push(`{"shape":[${height},${width}],"rows":[${rows.join(",")}]}`);
+      return;
+    }
+    case "record":
+      parts.push("{");
+      column.fields.forEach(({ name, column: field }, index) => {
+        parts.push(`${index === 0 ? "" : ","}${JSON.stringify(name)}:`);
+        writeValue(field, row, parts);
+      });
+      parts.push("}");
+      return;
+  }
+}
+
+/** Why `column` breaks the promise of `handle`, or `undefined` when it keeps it. */
+function handleMismatch(handle: Handle, column: Column): string | undefined {
+  let depth = 0;
+  let leaf = column;
+  while (leaf.kind === "array") {
+    depth += 1;
+    leaf = leaf.element;
+  }
+  const leafKind = leaf.kind === "matrix" ? "int" : leaf.kind;
+  depth += leaf.kind === "matrix" ? 2 : 0;
+  if (handle.depth !== null && handle.depth !== depth) {
+    return `the handle has depth ${handle.depth}, but the field has depth ${depth}`;
+  }
+  if (!HANDLE_LEAVES[handle.valueType].includes(leafKind)) {
+    return `the handle holds ${handle.valueType} values, but the field holds ${leafKind} values`;
+  }
+  return undefined;
+}
+
+const HANDLE_LEAVES: Readonly<Record<HandleValue, readonly Column["kind"][]>> = {
+  int: ["int"],
+  float: [],
+  num: ["int"],
+  string: ["string"],
+  dyn: ["int", "bool", "string", "record"],
+};
+
+function fieldOf(column: RecordColumn, name: string): FieldColumn | undefined {
+  return column.fields.find((field) => field.name === name);
 }
 
 interface Range {
@@ -237,183 +408,34 @@ interface Range {
   readonly end: number;
 }
 
-interface Row extends Range {
-  readonly selection: Selection;
+function rangeOf(offsets: Uint32Array, row: number): Range {
+  return { start: at(offsets, row), end: at(offsets, row + 1) };
 }
 
-/**
- * A row of an entry at one level. When the level equals the entry's depth,
- * the row is the index of a leaf.
- */
-class Selection {
-  readonly column: Column;
-  /** The entry and path, for messages. */
-  readonly where: string;
-  #level = 0;
-  #row = 0;
-
-  constructor(column: Column, where: string) {
-    this.column = column;
-    this.where = where;
-  }
-
-  get row(): number {
-    return this.#row;
-  }
-
-  /** The depth of the selected value. */
-  get depth(): number {
-    return this.column.levels.length - this.#level;
-  }
-
-  /** Selects element `index` of the selected array. */
-  descend(index: number): void {
-    if (!Number.isInteger(index)) {
-      throw new TypeError(`${this.where}: path indices must be integers`);
-    }
-    const children = this.children();
-    if (children === undefined) {
-      throw new TypeError(`${this.where}: expected an array`);
-    }
-    if (index < 0 || index >= children.end - children.start) {
-      throw new RangeError(`${this.where}: path index out of bounds`);
-    }
-    this.#level += 1;
-    this.#row = children.start + index;
-  }
-
-  /**
-   * The rows of the next level that hold the elements of the selected
-   * array, or `undefined` for a scalar.
-   */
-  children(): Range | undefined {
-    const offsets = this.column.levels[this.#level];
-    if (offsets === undefined) {
-      return undefined;
-    }
-    return { start: at(offsets, this.#row), end: at(offsets, this.#row + 1) };
-  }
-
-  requireType(valueType: ValueType): void {
-    if (this.column.leaves.valueType !== valueType) {
-      throw new TypeError(`${this.where}: expected ${LEAF_NAMES[valueType]} leaves`);
-    }
-  }
-
-  ints(): BigInt64Array {
-    const { leaves } = this.column;
-    if (leaves.valueType !== "int") {
-      throw inconsistent();
-    }
-    return leaves.values;
-  }
-
-  int(index: number): bigint {
-    return at(this.ints(), index);
-  }
-
-  float(index: number): number {
-    const { leaves } = this.column;
-    if (leaves.valueType !== "float") {
-      throw inconsistent();
-    }
-    return at(leaves.values, index);
-  }
-
-  string(index: number): string {
-    const { leaves } = this.column;
-    if (leaves.valueType !== "string") {
-      throw inconsistent();
-    }
-    return at(leaves.values, index);
-  }
-
-  leaf(index: number, bigint: boolean): bigint | number | string {
-    const { valueType } = this.column.leaves;
-    if (valueType === "int") {
-      return bigint ? this.int(index) : safeNumber(this.int(index), this.where);
-    }
-    return valueType === "float" ? this.float(index) : this.string(index);
-  }
-
-  /**
-   * The selected value, built from the leaves outward one level at a time,
-   * so that its depth is not limited by the call stack.
-   */
-  value(bigint: boolean): BigIntValue {
-    const { levels } = this.column;
-    // The rows that the selection spans at each level below it, outermost first.
-    const spans: Range[] = [];
-    let span: Range = { start: this.#row, end: this.#row + 1 };
-    for (let level = this.#level; level < levels.length; level++) {
-      spans.push(span);
-      const offsets = at(levels, level);
-      span = { start: at(offsets, span.start), end: at(offsets, span.end) };
-    }
-    const leaves = span;
-    let values: BigIntValue[] = Array.from({ length: leaves.end - leaves.start }, (_, index) =>
-      this.leaf(leaves.start + index, bigint),
-    );
-    for (let level = levels.length - 1; level >= this.#level; level--) {
-      values = group(values, at(levels, level), at(spans, level - this.#level));
-    }
-    return at(values, 0);
-  }
+function mapRange<T>({ start, end }: Range, map: (row: number) => T): T[] {
+  return Array.from({ length: end - start }, (_, index) => map(start + index));
 }
 
-/**
- * Splits `elements`, the children of the rows in `rows`, into one array per
- * row according to the level's cumulative `offsets`.
- */
-function group(elements: BigIntValue[], offsets: Uint32Array, rows: Range): BigIntValue[] {
-  const base = at(offsets, rows.start);
-  return Array.from({ length: rows.end - rows.start }, (_, index) =>
-    elements.slice(
-      at(offsets, rows.start + index) - base,
-      at(offsets, rows.start + index + 1) - base,
-    ),
+function shapeOf(column: Extract<Column, { kind: "matrix" }>, row: number): [number, number] {
+  return [at(column.shapes, 2 * row), at(column.shapes, 2 * row + 1)];
+}
+
+/** The rows of matrix `row`, as views of its cells. */
+function matrixRows(column: Extract<Column, { kind: "matrix" }>, row: number): BigInt64Array[] {
+  const [height, width] = shapeOf(column, row);
+  const start = at(column.offsets, row);
+  return Array.from({ length: height }, (_, index) =>
+    column.cells.subarray(start + index * width, start + (index + 1) * width),
   );
 }
 
-/** Why `column` breaks the promise of `handle`, or `undefined` when it keeps it. */
-function handleMismatch(handle: Handle, column: Column): string | undefined {
-  const depth = column.levels.length;
-  if (handle.depth !== null && handle.depth !== depth) {
-    return `the handle has depth ${handle.depth}, but the entry has depth ${depth}`;
+function integer(value: bigint, bigint: boolean): bigint | number {
+  if (bigint) {
+    return value;
   }
-  const { valueType, values } = column.leaves;
-  if (values.length > 0 && !HANDLE_LEAVES[handle.valueType].includes(valueType)) {
-    return `the handle holds ${HANDLE_NAMES[handle.valueType]} values, but the entry holds ${LEAF_NAMES[valueType]} values`;
-  }
-  return undefined;
-}
-
-const HANDLE_LEAVES: Readonly<Record<HandleValue, readonly ValueType[]>> = {
-  int: ["int"],
-  float: ["float"],
-  num: ["int", "float"],
-  string: ["string"],
-  dyn: ["int", "float", "string"],
-};
-
-const HANDLE_NAMES: Readonly<Record<HandleValue, string>> = {
-  int: "integer",
-  float: "float",
-  num: "integer or float",
-  string: "string",
-  dyn: "any",
-};
-
-const LEAF_NAMES: Readonly<Record<ValueType, string>> = {
-  int: "integer",
-  float: "float",
-  string: "string",
-};
-
-function safeNumber(value: bigint, where: string): number {
   if (value > BigInt(Number.MAX_SAFE_INTEGER) || value < BigInt(Number.MIN_SAFE_INTEGER)) {
     throw new RangeError(
-      `${where}: integer ${value} is outside the safe range of number; use a bigint accessor`,
+      `integer ${value} is outside the safe range of number; use { bigint: true }`,
     );
   }
   return Number(value);
@@ -430,8 +452,4 @@ function at<T>(values: ArrayLike<T>, index: number): T {
 /** A failed lookup that the decoded structure rules out. */
 function inconsistent(): Error {
   return new Error("inconsistent data");
-}
-
-function describe(name: string, path: Path): string {
-  return path.length === 0 ? `entry '${name}'` : `entry '${name}' at path [${path.join(", ")}]`;
 }

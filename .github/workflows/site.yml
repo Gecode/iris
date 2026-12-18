@@ -83,11 +83,11 @@ jobs:
         with:
           # npm run check:releases compares the guides with the release tags.
           fetch-depth: 0
-      # The site still shows the Iris 0.1 CLI, playground, C++ guide, and
-      # Python guide and API reference.
+      # The site still shows the Iris 0.1 CLI, playground, C++ guide, Python
+      # guide and API reference, and TypeScript guide.
       - uses: ./.github/actions/rust-0.1
         with:
-          paths: rust cpp python
+          paths: rust cpp python typescript
       # The Java library reads Iris 1.0; the Java guide and API references
       # stay on 0.1 until the site moves to 1.0.
       - uses: ./.github/actions/java-0.1

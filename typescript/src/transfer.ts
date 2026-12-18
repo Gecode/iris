@@ -1,28 +1,53 @@
-// Decodes the binary data layout documented in rust/iris-js/src/transfer.rs.
-// Numeric arrays stay views of the buffer; strings are decoded once.
+// Decodes the binary layout documented in rust/iris-js/src/transfer.rs into
+// one column per schema node. Integer and offset arrays stay views of the
+// buffer; strings are decoded once.
 
-const FORMAT_VERSION = 1;
-const VALUE_TYPES = ["int", "float", "string"] as const;
+const FORMAT_VERSION = 2;
 // Keeps a leading U+FEFF, which is part of the reader's string.
 const utf8 = new TextDecoder("utf-8", { ignoreBOM: true });
 // Typed arrays use the platform's byte order, and the layout is little-endian.
 const littleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
-export type ValueType = (typeof VALUE_TYPES)[number];
-
-export type Leaves =
-  | { readonly valueType: "int"; readonly values: BigInt64Array }
-  | { readonly valueType: "float"; readonly values: Float64Array }
-  | { readonly valueType: "string"; readonly values: readonly string[] };
-
-/** One entry: its leaves and the cumulative offsets of each array level, outermost first. */
-export interface Column {
+/** A field of a record column: its name and the column of its values. */
+export interface FieldColumn {
   readonly name: string;
-  readonly leaves: Leaves;
-  readonly levels: readonly Uint32Array[];
+  readonly column: Column;
 }
 
-export function decode(bytes: Uint8Array): Column[] {
+/**
+ * The values of one schema node for every row, in document order. Row `r` of
+ * a record is row `r` of each field. Array row `r` holds the element rows
+ * `offsets[r]` to `offsets[r + 1]`, and matrix row `r` the cells in that range
+ * of its int column, with `shapes[2r]` rows of `shapes[2r + 1]` columns.
+ */
+export type Column =
+  | { readonly kind: "int"; readonly values: BigInt64Array }
+  | { readonly kind: "bool"; readonly values: Uint8Array }
+  | { readonly kind: "string"; readonly values: readonly string[] }
+  | { readonly kind: "array"; readonly offsets: Uint32Array; readonly element: Column }
+  | {
+      readonly kind: "matrix";
+      readonly offsets: Uint32Array;
+      readonly shapes: Uint32Array;
+      readonly cells: BigInt64Array;
+    }
+  | { readonly kind: "record"; readonly fields: readonly FieldColumn[] };
+
+/** The root record of a read. */
+export type RecordColumn = Extract<Column, { readonly kind: "record" }>;
+
+/** A schema node before its values are known; the columns follow the whole schema. */
+type SchemaNode =
+  | { readonly kind: "int" | "bool" | "string" }
+  | { readonly kind: "array" | "matrix"; readonly element: SchemaNode }
+  | {
+      readonly kind: "record";
+      readonly fields: readonly { readonly name: string; readonly schema: SchemaNode }[];
+    };
+
+const SCHEMA_KINDS = ["int", "bool", "string", "array", "matrix", "record"] as const;
+
+export function decode(bytes: Uint8Array): RecordColumn {
   if (!littleEndian) {
     throw new Error("gecode-iris requires a little-endian platform");
   }
@@ -33,20 +58,11 @@ export function decode(bytes: Uint8Array): Column[] {
   if (version !== FORMAT_VERSION) {
     throw new Error(`unknown transfer format ${version}`);
   }
-  const columns: Column[] = [];
-  for (let count = reader.u32(); count > 0; count--) {
-    const name = reader.string();
-    const valueType = VALUE_TYPES[reader.u32()];
-    if (valueType === undefined) {
-      throw new Error("unknown value type in transfer buffer");
-    }
-    const levels: Uint32Array[] = [];
-    for (let depth = reader.u32(); depth > 0; depth--) {
-      levels.push(reader.u32Array(reader.u32()));
-    }
-    columns.push({ name, leaves: reader.leaves(valueType), levels });
+  const root = reader.columns(reader.schema());
+  if (root.kind !== "record") {
+    throw new Error("the transferred data has no root record");
   }
-  return columns;
+  return root;
 }
 
 class Reader {
@@ -65,34 +81,89 @@ class Reader {
     return value;
   }
 
-  string(): string {
-    const length = this.u32();
-    const text = utf8.decode(this.#take(length));
+  /** A schema node and its descendants, in pre-order. */
+  schema(): SchemaNode {
+    const kind = SCHEMA_KINDS[this.u32()];
+    if (kind === undefined) {
+      throw new Error("unknown schema node in transfer buffer");
+    }
+    switch (kind) {
+      case "int":
+      case "bool":
+      case "string":
+        return { kind };
+      case "array":
+      case "matrix":
+        return { kind, element: this.schema() };
+    }
+    return {
+      kind,
+      fields: Array.from({ length: this.u32() }, () => ({
+        name: this.#string(),
+        schema: this.schema(),
+      })),
+    };
+  }
+
+  /** The columns of `node` and its descendants, in pre-order. */
+  columns(node: SchemaNode): Column {
+    switch (node.kind) {
+      case "int":
+        return { kind: "int", values: this.#ints() };
+      case "bool": {
+        const values = this.#take(this.u32());
+        this.#align(4);
+        return { kind: "bool", values };
+      }
+      case "string": {
+        const offsets = this.#offsets();
+        const count = offsets.length - 1;
+        const blob = this.#take(offsets[count] ?? 0);
+        this.#align(4);
+        const values = Array.from({ length: count }, (_, index) =>
+          utf8.decode(blob.subarray(offsets[index], offsets[index + 1])),
+        );
+        return { kind: "string", values };
+      }
+      case "array":
+        return { kind: "array", offsets: this.#offsets(), element: this.columns(node.element) };
+      case "matrix": {
+        const offsets = this.#offsets();
+        const shapes = this.#u32Array(2 * (offsets.length - 1));
+        if (node.element.kind !== "int") {
+          throw new Error("a transferred matrix does not hold integers");
+        }
+        return { kind: "matrix", offsets, shapes, cells: this.#ints() };
+      }
+    }
+    return {
+      kind: "record",
+      fields: node.fields.map(({ name, schema }) => ({ name, column: this.columns(schema) })),
+    };
+  }
+
+  #string(): string {
+    const text = utf8.decode(this.#take(this.u32()));
     this.#align(4);
     return text;
   }
 
-  u32Array(count: number): Uint32Array {
+  /** A count, then that many integers from an 8-byte boundary. */
+  #ints(): BigInt64Array {
+    const count = this.u32();
     this.#align(8);
-    return new Uint32Array(this.#bytes.buffer, this.#offset(count * 4), count);
+    return new BigInt64Array(this.#bytes.buffer, this.#offset(count * 8), count);
   }
 
-  leaves(valueType: ValueType): Leaves {
+  /** A count, then one more cumulative offset than it, from an 8-byte boundary. */
+  #offsets(): Uint32Array {
     const count = this.u32();
-    if (valueType === "string") {
-      const offsets = this.u32Array(count + 1);
-      const blob = this.#take(offsets[count] ?? 0);
-      this.#align(4);
-      const values = Array.from({ length: count }, (_, index) =>
-        utf8.decode(blob.subarray(offsets[index], offsets[index + 1])),
-      );
-      return { valueType, values };
-    }
     this.#align(8);
-    const offset = this.#offset(count * 8);
-    return valueType === "int"
-      ? { valueType, values: new BigInt64Array(this.#bytes.buffer, offset, count) }
-      : { valueType, values: new Float64Array(this.#bytes.buffer, offset, count) };
+    return this.#u32Array(count + 1);
+  }
+
+  #u32Array(count: number): Uint32Array {
+    return new Uint32Array(this.#bytes.buffer, this.#offset(count * 4), count);
   }
 
   /** Advances past `length` bytes and returns their absolute offset in the ArrayBuffer. */

@@ -6,38 +6,36 @@ import {
   IrisError,
   IrisInternalError,
   Spec,
+  type BigIntRecordValue,
   type BigIntValue,
-  type Entry,
-  type Location,
   type ModuleSource,
   type Params,
+  type Path,
+  type RecordValue,
+  type Span,
   type Value,
-  type ValueType,
+  type Witness,
 } from "gecode-iris";
 import { Spec as InlineSpec } from "gecode-iris/inline";
 import { initialize as initializeManually, Spec as ManualSpec } from "gecode-iris/manual";
 
 export function validUsage(input: Uint8Array): void {
-  using spec = Spec.parse("n: int  a[n]: int", "counted.iris");
+  using spec = Spec.parse("n: int\nrow: [n] int\n", "row.iris");
   const pairs: Params = [["instance", "2"]];
   const data: Data = spec.read(input, "input.txt", { params: { instance: "1" } });
   spec.catalog("text", undefined, { params: pairs });
   spec.read("1 1");
-  const entries: readonly Entry[] = data.entries;
-  const valueType: ValueType | undefined = data.entry("a")?.valueType;
-  const present: boolean = data.has("a");
-  const count: number = data.int("n") + data.size("a") + data.float("f", [0]);
-  const exact: bigint = data.bigInt("n");
-  const row: number[] = data.ints("a", [0]);
-  const exactRow: BigInt64Array = data.bigInts("a");
-  const words: string[] = data.strings("w");
-  const value: Value = data.value("a");
-  const exactValue: BigIntValue = data.value("a", [], { bigint: true });
-  const object: Record<string, Value> = data.toObject();
-  const exactObject: Record<string, BigIntValue> = data.toObject({ bigint: true });
-  const documents: string = data.toJSON() + data.toDzn();
-  void [entries, valueType, present, count, exact, row, exactRow, words, value];
-  void [exactValue, object, exactObject, documents];
+  const present: boolean = data.has("row");
+  const path: Path = ["jobs", 0, "steps", -1];
+  const value: Value = data.get(path);
+  const exactValue: BigIntValue = data.get(["n"], { bigint: true });
+  const projected: Value = data.project(["jobs", "steps", "duration"]);
+  const exactProjected: BigIntValue = data.project(["jobs", "m"], { bigint: true });
+  const object: RecordValue = data.toObject();
+  const exactObject: BigIntRecordValue = data.toObject({ bigint: true });
+  const field: Value | undefined = object["row"];
+  const json: string = data.toJSON();
+  void [present, value, exactValue, projected, exactProjected, field, exactObject, json];
 }
 
 export async function loading(bytes: Uint8Array, response: Response): Promise<void> {
@@ -53,11 +51,14 @@ export async function loading(bytes: Uint8Array, response: Response): Promise<vo
 export function errorFields(error: unknown): void {
   if (error instanceof IrisError) {
     const code: string = error.code;
-    const location: Location | null = error.inputLocation ?? error.specLocation;
-    const line: number | null | undefined = location?.line;
-    const path: readonly number[] | null = error.recordPath;
+    const span: Span | null = error.inputSpan ?? error.specSpan;
+    const where: [string | null, number, number] | undefined =
+      span === null ? undefined : [span.origin, span.line, span.column];
+    const path: Path | null = error.path;
+    const instance: number | null = error.instance;
+    const context: readonly Witness[] = error.context;
     const text: string = error.diagnostic + error.toJSON() + error.message;
-    void [code, line, path, text, error.context];
+    void [code, where, path, instance, context, text];
   }
   if (error instanceof IrisInternalError) {
     const cause: unknown = error.cause;
@@ -66,7 +67,7 @@ export function errorFields(error: unknown): void {
   }
 }
 
-export function misuse(data: Data, error: IrisError, entry: Entry): void {
+export function misuse(data: Data, error: IrisError): void {
   // @ts-expect-error -- the constructor is private
   const spec = new Spec();
   // @ts-expect-error -- IrisError is never constructed by users
@@ -79,19 +80,19 @@ export function misuse(data: Data, error: IrisError, entry: Entry): void {
   void initialize();
   // @ts-expect-error -- parameter values are strings
   Spec.parse("").read("", "input.txt", { params: { n: 3 } });
-  // @ts-expect-error -- entry names are strings
-  data.int(1);
-  // @ts-expect-error -- a path is an array of indices
-  data.ints("a", "0");
+  // @ts-expect-error -- a path is an array, not a field name
+  data.get("n");
+  // @ts-expect-error -- path steps are names or indices
+  data.get([true]);
+  // @ts-expect-error -- a projection names fields only
+  data.project(["jobs", 0]);
   // @ts-expect-error -- bigint values are not numbers
-  const narrow: number = data.value("n", [], { bigint: true });
+  const narrow: number = data.get(["n"], { bigint: true });
   // @ts-expect-error -- fields are readonly
   error.code = "E-OTHER";
-  // @ts-expect-error -- entries are readonly
-  data.entries.push(entry);
-  // @ts-expect-error -- bool is not a value type
-  if (entry.valueType === "bool") {
-    return;
-  }
+  // @ts-expect-error -- paths are readonly
+  error.path?.push(0);
+  // @ts-expect-error -- spans are readonly
+  if (error.inputSpan !== null) error.inputSpan.start = 0;
   void [spec, constructed, empty, narrow];
 }

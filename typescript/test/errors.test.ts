@@ -3,6 +3,10 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { IrisError, Spec } from "gecode-iris";
 
+const CASES = new URL("../../conformance/cases/1.0/spec-examples/", import.meta.url);
+const OPENING = new URL("README--opening-jobshop/", CASES);
+const MACHINE = new URL("cases--opening-machine/", CASES);
+
 function irisError(operation: () => unknown): IrisError {
   try {
     operation();
@@ -13,59 +17,68 @@ function irisError(operation: () => unknown): IrisError {
   throw new Error("expected an IrisError");
 }
 
-test("a spec error has a spec location and no input location", () => {
+const opening = Spec.parse(readFileSync(new URL("spec.iris", OPENING)), "spec.iris");
+
+test("a spec error has a spec span and no input span", () => {
   const error = irisError(() => Spec.parse("n: int\nx: nope", "bad.iris"));
   assert.ok(error instanceof Error);
   assert.equal(error.name, "IrisError");
-  assert.equal(error.code, "E-SPEC-UNKNOWN-TYPE");
-  assert.equal(error.message, "unknown type 'nope'");
-  assert.deepEqual(error.specLocation, { origin: "bad.iris", line: 2, column: null });
-  assert.equal(error.inputLocation, null);
-  assert.equal(error.context, null);
-  assert.equal(error.recordPath, null);
-  assert.equal(error.diagnostic, "bad.iris:2: unknown type 'nope'");
-  assert.deepEqual(JSON.parse(error.toJSON()), {
-    code: "E-SPEC-UNKNOWN-TYPE",
-    message: "unknown type 'nope'",
-    input_location: null,
-    spec_location: { origin: "bad.iris", line: 2, column: null },
-    context: null,
-    record_path: null,
-  });
+  assert.equal(error.code, "E-SOURCE-NAME");
+  assert.equal(error.message, "unknown reader");
+  assert.deepEqual(error.specSpan, { origin: "bad.iris", start: 10, end: 14, line: 2, column: 4 });
+  assert.equal(error.inputSpan, null);
+  assert.equal(error.path, null);
+  assert.equal(error.instance, null);
+  assert.deepEqual(error.context, []);
+  assert.equal(error.callSite, null);
+  assert.equal(error.diagnostic, "bad.iris:2:4: unknown reader");
+  assert.equal(JSON.parse(error.toJSON()).spec_span.origin, null);
 });
 
-test("a failed check over records has both locations, context and record path", () => {
-  const directory = new URL(
-    "../../conformance/cases/0.1/params-instances/skipped-instance-records-2/",
-    import.meta.url,
-  );
-  const spec = Spec.parse(readFileSync(new URL("spec.iris", directory)), "spec.iris");
+test("a read error has both spans, the value's path and the case's document", () => {
   const error = irisError(() =>
-    spec.read(readFileSync(new URL("input.txt", directory)), "input.txt"),
+    opening.read(readFileSync(new URL("input.bin", MACHINE)), "input.bin"),
   );
-  assert.equal(error.code, "E-CHECK-FAILED");
-  assert.deepEqual(error.inputLocation, { origin: "input.txt", line: 1, column: 5 });
-  assert.deepEqual(error.specLocation, { origin: "spec.iris", line: 1, column: null });
-  assert.equal(error.context, "instance [1]");
-  assert.deepEqual(error.recordPath, [1]);
-  assert.ok(Object.isFrozen(error.recordPath));
-  assert.equal(error.toJSON(), readFileSync(new URL("error.json", directory), "utf8").trimEnd());
+  assert.equal(error.code, "E-INPUT-BOUNDS");
+  assert.deepEqual(error.inputSpan, { origin: "input.bin", start: 8, end: 9, line: 2, column: 7 });
+  assert.deepEqual(error.specSpan, {
+    origin: "spec.iris",
+    start: 61,
+    end: 66,
+    line: 5,
+    column: 14,
+  });
+  assert.deepEqual(error.path, ["jobs", 0, "steps", 1, "machine"]);
+  assert.ok(Object.isFrozen(error.path));
+  assert.ok(Object.isFrozen(error.inputSpan));
+  const expected = JSON.parse(readFileSync(new URL("error.json", MACHINE), "utf8"));
+  const actual = JSON.parse(error.toJSON());
+  // The case leaves the message open, as the Specification does.
+  assert.deepEqual({ ...actual, message: "" }, expected);
   assert.equal(
     error.diagnostic,
     [
-      "input.txt:1:5: check failed for record 2 of 'x': positive",
-      "     1 | 2 1 0 a",
-      "       |     ^",
-      "while reading: instance [1]",
-      "spec: spec.iris:1",
+      "input.bin:2:7: integer outside the declared range",
+      "     2 | 2 0 4 2 3",
+      "       |       ^",
+      "spec: spec.iris:5",
     ].join("\n"),
   );
 });
 
-test("exhausting a work budget is an IrisError with locations", () => {
-  assert.deepEqual(Spec.parse("repeat 1048576 {}").read("").entries, []);
-  const error = irisError(() => Spec.parse("repeat 1048577 {}").read(""));
-  assert.equal(error.code, "E-BUDGET");
-  assert.deepEqual(error.inputLocation, { origin: "<input>", line: 1, column: 1 });
-  assert.deepEqual(error.specLocation, { origin: "<string>", line: 1, column: null });
+test("a failed check names the value it rejects", () => {
+  const error = irisError(() => opening.read("1\n2 0 4 0 3\n"));
+  assert.equal(error.code, "E-CHECK-FAILED");
+  assert.equal(error.message, "machine used twice");
+  assert.deepEqual(error.path, ["jobs", 0, "steps", 1, "machine"]);
+  assert.deepEqual(error.inputSpan, { origin: "<input>", start: 8, end: 9, line: 2, column: 7 });
+  assert.equal(error.specSpan?.origin, "spec.iris");
+  assert.equal(error.specSpan?.line, 8);
+});
+
+test("a missing token has an empty span where it should be", () => {
+  const error = irisError(() => opening.read("1\n2 0 4\n"));
+  assert.equal(error.code, "E-INPUT-MISSING");
+  assert.equal(error.inputSpan?.start, error.inputSpan?.end);
+  assert.deepEqual(error.path, ["jobs", 0, "steps", 1, "machine"]);
 });

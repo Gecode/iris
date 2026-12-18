@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { expected, inputPath, specPath } from "./smoke/sudoku.ts";
+import { expected, inputPath, specPath } from "./smoke/opening.ts";
 
-/** Runs `test/smoke/<fixture>` on the format and returns its parsed JSON output. */
+/** Runs `test/smoke/<fixture>` on the opening case and returns its parsed JSON output. */
 function readWith(fixture: string, nodeOptions: readonly string[] = []): unknown {
   const script = fileURLToPath(new URL(`smoke/${fixture}`, import.meta.url));
   const result = spawnSync(process.execPath, [...nodeOptions, script, specPath, inputPath], {
@@ -50,7 +50,7 @@ for (const entry of ["gecode-iris", "gecode-iris/inline", "gecode-iris/manual"])
       import { readFileSync } from "node:fs";
       import { languageVersion, initialize } from "${entry}";
       ${initialize}
-      assert.equal(languageVersion(), "0.1");`;
+      assert.equal(languageVersion(), "1.0");`;
     const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
       encoding: "utf8",
     });

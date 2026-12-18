@@ -1,9 +1,8 @@
 # Development checks
 
 The live Rust implementation and the native C++ and Java libraries read Iris
-1.0. Package versions are separate from the language version. The Python
-binding reads 1.0 records through the Rust reader. The TypeScript binding
-needs its assigned record API and transport ports.
+1.0. Package versions are separate from the language version. The Python and
+TypeScript bindings read 1.0 records through the Rust reader.
 
 `rust.json` names every unfinished 1.0 case by its exact repository path.
 Each entry gives a reason and the task that owns the missing behavior.
@@ -27,6 +26,13 @@ listed files, which still use the 0.1 data API, and
 `python/tests/test_conformance.py` requires the Python driver to fail exactly
 the cases in `rust.json`. Cases the Rust driver refuses as transport gaps
 must also be transport gaps for Python.
+
+`typescript-tests.json` does the same for the TypeScript package. Its
+`npm test`, type checks and linter skip the listed files, which still use the
+0.1 API, and `typescript/test/conformance.test.ts` requires the Node driver
+to fail exactly the cases in `rust.json`, with the same rule for refused
+requests. `typescript/test/inventory.test.ts` checks that the skipped files
+are exactly the listed ones.
 
 `java.json` names the unfinished cases of the Java driver in the same way.
 `./gradlew conformance` in `java/` executes every draft case through the Rust
@@ -52,10 +58,10 @@ the two hand-written opening failures remain separate from the archive.
 Jobs for components that still consume 0.1 keep their current sources and
 tests. After checkout, the [Rust 0.1 action](../../.github/actions/rust-0.1/action.yml)
 selects only the saved `rust/` directory in that job, or the directories
-its `paths` input names, such as `rust cpp python` for the site's C++ and
-Python guides and the Python API reference. Remove the action from each job
-when the component switches to 1.0. This includes the site's playground and
-the JetBrains format test.
+its `paths` input names, such as `rust cpp python typescript` for the site's
+C++, Python and TypeScript guides and the Python API reference. Remove the
+action from each job when the component switches to 1.0. This includes the
+site's playground and the JetBrains format test.
 
 The [Java 0.1 action](../../.github/actions/java-0.1/action.yml)
 selects the saved `java/` directory in the same way for the site's Java guide

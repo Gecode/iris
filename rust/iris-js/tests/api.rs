@@ -1,12 +1,161 @@
-use iris_js::{SpecHandle, language_version};
+use iris_js::{SpecHandle, language_version, transfer::FORMAT_VERSION};
+
+const OPENING: &[u8] = include_bytes!(
+    "../../../conformance/cases/1.0/spec-examples/README--opening-jobshop/spec.iris"
+);
+const TWO_JOBS: &[u8] = b"2\n2 0 4 1 3\n0\n";
+
+// Schema tags, as transfer.rs numbers them.
+const INT: u32 = 0;
+const BOOL: u32 = 1;
+const STRING: u32 = 2;
+const ARRAY: u32 = 3;
+const MATRIX: u32 = 4;
+const RECORD: u32 = 5;
+
+/// The expected transfer bytes, written with the layout's alignment rules.
+#[derive(Default)]
+struct Expected(Vec<u8>);
+impl Expected {
+    fn u32s(mut self, values: &[u32]) -> Self {
+        self.0
+            .extend(values.iter().flat_map(|value| value.to_le_bytes()));
+        self
+    }
+    fn name(mut self, name: &str) -> Self {
+        self = self.u32s(&[name.len().try_into().unwrap()]);
+        self.0.extend(name.as_bytes());
+        self.pad(4)
+    }
+    fn pad(mut self, alignment: usize) -> Self {
+        self.0.resize(self.0.len().next_multiple_of(alignment), 0);
+        self
+    }
+    fn ints(self, values: &[i64]) -> Self {
+        let mut this = self.u32s(&[values.len().try_into().unwrap()]).pad(8);
+        this.0
+            .extend(values.iter().flat_map(|value| value.to_le_bytes()));
+        this
+    }
+    /// A count, then `values` from an 8-byte boundary.
+    fn offsets(self, count: u32, values: &[u32]) -> Self {
+        self.u32s(&[count]).pad(8).u32s(values)
+    }
+}
+
+fn envelope(failure: String) -> serde_json::Value {
+    serde_json::from_str(&failure).unwrap()
+}
+
 #[test]
-fn schema_preparation_is_live_and_binary_record_transport_is_explicitly_pending() {
+fn the_package_reads_iris_1_0() {
     assert_eq!(language_version(), "1.0");
-    let handle = SpecHandle::parse(b"rows: [0] { duration: int }", "reader").unwrap();
-    let error = handle.read(b"", "input", vec![]).unwrap_err();
-    let error: serde_json::Value = serde_json::from_str(&error).unwrap();
-    assert_eq!(error["kind"], "host");
-    assert_eq!(error["category"], "unsupported");
-    assert!(error["message"].as_str().unwrap().contains("v1-053"));
-    assert!(SpecHandle::parse(b"rows: [0] { x: 0..<missing }", "reader").is_err());
+}
+
+#[test]
+fn a_read_transfers_the_schema_then_one_column_per_node() {
+    let handle = SpecHandle::parse(b"x: int\nok = x < 0\nw: word", "reader").unwrap();
+    let bytes = handle.read(b"-5 hi", "input", vec![]).unwrap();
+    let mut expected = Expected::default()
+        .u32s(&[FORMAT_VERSION, RECORD, 3])
+        .name("x")
+        .u32s(&[INT])
+        .name("ok")
+        .u32s(&[BOOL])
+        .name("w")
+        .u32s(&[STRING])
+        .ints(&[-5])
+        .u32s(&[1]);
+    expected.0.push(1);
+    expected = expected.pad(4).offsets(1, &[0, 2]);
+    expected.0.extend(b"hi");
+    assert_eq!(bytes, expected.pad(4).0);
+}
+
+#[test]
+fn arrays_carry_offsets_into_their_element_columns_including_an_empty_row() {
+    let handle = SpecHandle::parse(OPENING, "spec.iris").unwrap();
+    let bytes = handle.read(TWO_JOBS, "input", vec![]).unwrap();
+    let expected = Expected::default()
+        .u32s(&[FORMAT_VERSION, RECORD, 2])
+        .name("n")
+        .u32s(&[INT])
+        .name("jobs")
+        .u32s(&[ARRAY, RECORD, 2])
+        .name("m")
+        .u32s(&[INT])
+        .name("steps")
+        .u32s(&[ARRAY, RECORD, 2])
+        .name("machine")
+        .u32s(&[INT])
+        .name("duration")
+        .u32s(&[INT])
+        .ints(&[2])
+        .offsets(1, &[0, 2])
+        .ints(&[2, 0])
+        // The second job's steps start and end at 2.
+        .offsets(2, &[0, 2, 2])
+        .ints(&[0, 1])
+        .ints(&[4, 3]);
+    assert_eq!(bytes, expected.0);
+}
+
+#[test]
+fn matrices_carry_cell_offsets_and_shapes() {
+    let handle = SpecHandle::parse(b"cells: matrix[2, 3] int", "reader").unwrap();
+    let bytes = handle.read(b"1 2 3\n4 5 6\n", "input", vec![]).unwrap();
+    let expected = Expected::default()
+        .u32s(&[FORMAT_VERSION, RECORD, 1])
+        .name("cells")
+        .u32s(&[MATRIX, INT])
+        .offsets(1, &[0, 6])
+        .u32s(&[2, 3])
+        .ints(&[1, 2, 3, 4, 5, 6]);
+    assert_eq!(bytes, expected.0);
+}
+
+#[test]
+fn a_second_read_leaves_the_first_bytes_intact() {
+    let handle = SpecHandle::parse(OPENING, "spec.iris").unwrap();
+    let first = handle.read(TWO_JOBS, "input", vec![]).unwrap();
+    let copy = first.clone();
+    handle.read(b"1\n1 0 9\n", "input", vec![]).unwrap();
+    assert_eq!(first, copy);
+    assert_eq!(handle.read(TWO_JOBS, "input", vec![]).unwrap(), copy);
+}
+
+#[test]
+fn a_failed_check_is_a_language_envelope_with_its_document() {
+    let handle = SpecHandle::parse(OPENING, "spec.iris").unwrap();
+    let failure = envelope(handle.read(b"1\n2 0 4 0 3\n", "input", vec![]).unwrap_err());
+    assert_eq!(failure["kind"], "language");
+    let document: serde_json::Value =
+        serde_json::from_str(failure["document"].as_str().unwrap()).unwrap();
+    assert_eq!(document["code"], "E-CHECK-FAILED");
+    assert_eq!(
+        document["path"],
+        serde_json::json!(["jobs", 0, "steps", 1, "machine"])
+    );
+    assert_eq!(document["input_span"]["start"], 8);
+    assert_eq!(document["input_span"]["end"], 9);
+    assert!(failure["statement"].is_u64());
+    assert_eq!(failure["spec_origin"], "spec.iris");
+    assert_eq!(failure["input_origin"], "input");
+}
+
+#[test]
+fn preparation_errors_and_unfinished_operations_have_their_envelopes() {
+    let failure = envelope(
+        SpecHandle::parse(b"rows: [0] { x: 0..<missing }", "reader")
+            .err()
+            .unwrap(),
+    );
+    assert_eq!(failure["kind"], "language");
+    assert_eq!(failure["spec_origin"], "reader");
+    assert_eq!(failure["input_origin"], serde_json::Value::Null);
+    let handle = SpecHandle::parse(OPENING, "spec.iris").unwrap();
+    let failure = envelope(handle.catalog(b"1\n0\n", "input", vec![]).unwrap_err());
+    assert_eq!(failure["kind"], "host");
+    assert_eq!(failure["category"], "unsupported");
+    assert!(failure["message"].as_str().unwrap().contains("v1-026"));
 }

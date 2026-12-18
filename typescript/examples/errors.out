@@ -1,13 +1,10 @@
-E-EXPECTED-VALUE expected an int in -3..3, found '4'
-{
-  origin: 'formats/dimacs-cnf/cases/literal-out-of-range/input.txt',
-  line: 2,
-  column: 3
-}
-{ origin: 'formats/dimacs-cnf/dimacs-cnf.iris', line: 7, column: null }
-repeat [1 of 1] > clause null
-formats/dimacs-cnf/cases/literal-out-of-range/input.txt:2:3: expected an int in -3..3, found '4'
-     2 | 1 4 0
-       |   ^
-while reading: repeat [1 of 1] > clause
-spec: formats/dimacs-cnf/dimacs-cnf.iris:7
+E-CHECK-FAILED [ 'jobs', 0, 'steps', 1, 'machine' ] 8 9
+conformance/cases/1.0/read/opening-jobshop-duplicate/input.bin:2:7: machine used twice
+     2 | 2 0 4 0 3
+       |       ^
+spec: conformance/cases/1.0/spec-examples/README--opening-jobshop/spec.iris:8
+E-INPUT-MISSING [ 'jobs', 0, 'steps', 0, 'duration' ] 5 5
+conformance/cases/1.0/read/opening-jobshop-missing-duration/input.bin:2:4: expected an integer
+     2 | 1 0
+       |    ^
+spec: conformance/cases/1.0/spec-examples/README--opening-jobshop/spec.iris:6

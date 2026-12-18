@@ -1,37 +1,34 @@
 # iris-js
 
-The live WebAssembly boundary reports Iris 1.0 and validates readers through the
-new preparation path. Record result transport is unavailable until v1-053. The
-TypeScript package tests still use the saved 0.1 implementation.
-
-See [development checks](../../conformance/gaps/README.md) for active checks,
-unfinished cases and the saved 0.1 test run. The API descriptions and examples
-below describe revision `e32d9f308c9593116505843ef1f3cb432250cd56`.
-
-## Archived 0.1 API
-
 The WebAssembly boundary of the npm package `gecode-iris`, delivered in
 milestone M4f ([PLAN.md §8.16](../../PLAN.md#816-typescript-typescript)).
 The unpublished crate is built for `wasm32-unknown-unknown` by
 `typescript/scripts/build.ts`; the [package guide](../../typescript/README.md)
-covers the build and the TypeScript API.
+covers the build and the TypeScript API. It reads Iris 1.0 through the live
+gecode-iris-core.
 
-The crate adds no semantics. Parsing, reading, errors, canonical JSON and dzn
-all come from gecode-iris-core.
+The crate adds no semantics. Parsing, reading and errors come from
+gecode-iris-core; the crate encodes the record of a read so that JavaScript can
+copy it, and the package writes the canonical JSON from that copy. Catalog and
+dzn wait for the Rust reader (tasks v1-026 and v1-027).
+
+See [development checks](../../conformance/gaps/README.md) for active checks
+and unfinished cases.
 
 ## Boundary contract
 
 - `SpecHandle.parse(source, origin)` parses and checks a reader spec once.
-- `read` and `catalog(input, origin, params)` return data in the binary
-  transfer layout. `params` is a flat list of name/value pairs in caller order.
-- `renderJson(data)` and `renderDzn(data)` render transfer bytes through
-  gecode-iris-core, so JSON and dzn are produced only when the caller asks for them.
+- `read(input, origin, params)` returns the root record in the transfer
+  layout. `params` is a flat list of name/value pairs in caller order.
+  `catalog` takes the same arguments and fails as `unsupported` until the
+  reader lists 1.0 instances.
 - A failure is thrown as a JSON envelope string:
-  `{"kind":"language","document":D,"diagnostic":T,"statement":S}` carries the
-  canonical error document `D` as text, the error's display text `T`, and the
-  byte offset `S` of the statement that owns the error (`Error::owner`, else
-  the start of the spec span) or `null`; the spec builder maps `S` to the call
-  site that wrote the statement;
+  `{"kind":"language","document":D,"diagnostic":T,"statement":S,"spec_origin":O,"input_origin":I}`
+  carries the canonical error document `D` as text, the error's display text
+  `T`, the byte offset `S` of the statement that owns the error
+  (`Error::owner`, else the start of the spec span) or `null`, and the origins
+  `O` and `I` of the spec and the input, which the document leaves out of its
+  spans; the spec builder maps `S` to the call site that wrote the statement;
   `{"kind":"host","category":C,"message":M}` has the category `size`,
   `unsupported` or `internal`. A trap is a `WebAssembly.RuntimeError`, never a
   string.
@@ -39,15 +36,16 @@ all come from gecode-iris-core.
   from its published declarations. It returns the instance's
   `WebAssembly.Memory`, which the package measures after each call.
 - The off-by-default `fault-injection` feature adds the internal export
-  `armTrap()`, which makes the next `parse`, `read`, `catalog`, `renderJson`
-  or `renderDzn` trap with `unreachable`, as a panic does. Only the package's
-  test build enables it, so the published module has no such export.
+  `armTrap()`, which makes the next `parse`, `read` or `catalog` trap with
+  `unreachable`, as a panic does. Only the package's test build enables it,
+  so the published module has no such export.
 
-[`src/transfer.rs`](src/transfer.rs) documents the transfer layout. It aligns
-every numeric array to 8 bytes, so JavaScript views leaves and offsets in place
-as `BigInt64Array`, `Float64Array` and `Uint32Array`. Decoding uses checked
-reads and gecode-iris-core's validated column constructors, so a malformed buffer is an
-error, not a panic.
+[`src/transfer.rs`](src/transfer.rs) documents the transfer layout: the
+schema in pre-order, then one column per schema node in pre-order, as
+gecode-iris-core stores the record. Every numeric array starts on an 8-byte
+boundary, so JavaScript views integers and offsets in place as
+`BigInt64Array` and `Uint32Array`. A column larger than the layout's 32-bit
+counts is a `size` failure.
 
 Compared with [iris-wasm](../iris-wasm/README.md), the playground's crate, it
 keeps a parsed spec in a handle instead of taking strings per call, sets no

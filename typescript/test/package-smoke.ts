@@ -109,6 +109,41 @@ console.log(JSON.stringify({ n, site }));
   assert.equal(Reflect.get(Object(site), "line"), 5);
 });
 
+test("a consumer of the packed package reads nested jobs and reports both errors", () => {
+  writeFileSync(
+    join(consumer, "jobs.ts"),
+    `import { IrisError, Spec, type Path, type Value } from "gecode-iris";
+
+const spec = Spec.parse(
+  "n: 1..\\njobs: [n] line {\\n  m: 0..\\n  steps: [m] {\\n    machine: 0..<m\\n" +
+    "    duration: 0..\\n  }\\n  check distinct(steps.machine) \\"machine used twice\\"\\n}\\n",
+  "jobshop.iris",
+);
+const data = spec.read("2\\n2 0 4 1 3\\n0\\n", "jobs.txt");
+const durations: Value = data.project(["jobs", "steps", "duration"]);
+const errors: [string, Path | null, number | undefined][] = [];
+for (const input of ["1\\n2 0 4 0 3\\n", "1\\n1 0\\n"]) {
+  try {
+    spec.read(input, "jobs.txt");
+  } catch (error) {
+    if (!(error instanceof IrisError)) throw error;
+    errors.push([error.code, error.path, error.inputSpan?.column]);
+  }
+}
+console.log(JSON.stringify({ empty: data.get(["jobs", 1]), durations, errors }));
+`,
+  );
+  run(process.execPath, [tsc, "-p", join(consumer, "tsconfig.json")], consumer);
+  assert.deepEqual(JSON.parse(run(process.execPath, ["jobs.ts"], consumer)), {
+    empty: { m: 0, steps: [] },
+    durations: [[4, 3], []],
+    errors: [
+      ["E-CHECK-FAILED", ["jobs", 0, "steps", 1, "machine"], 7],
+      ["E-INPUT-MISSING", ["jobs", 0, "steps", 0, "duration"], 4],
+    ],
+  });
+});
+
 function packedFilename(packed: unknown): string {
   const filename: unknown = Array.isArray(packed)
     ? Reflect.get(Object(packed[0]), "filename")
@@ -139,7 +174,7 @@ for (const entry of ENTRY_POINTS.slice(0, 3)) {
       import { readFileSync } from "node:fs";
       import { initialize, languageVersion } from "${entry}";
       ${entry.endsWith("/manual") ? `await initialize(readFileSync(new URL("./node_modules/gecode-iris/wasm/iris_js_bg.wasm", import.meta.url)));` : ""}
-      assert.equal(languageVersion(), "0.1");`;
+      assert.equal(languageVersion(), "1.0");`;
     run(process.execPath, ["--input-type=module", "-e", script], consumer);
   });
 }
