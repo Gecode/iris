@@ -1,7 +1,8 @@
 // The parse fuzz target: it parses arbitrary bytes as a reader spec and
 // renders every error the way the conformance driver does. It checks the
 // property that the Rust parse target checks: E-SPEC-UTF8 is reported exactly
-// when the bytes are not valid UTF-8 (Specification §5.1).
+// when the bytes are not valid UTF-8 (spec/1.0/lexical.md). Nesting beyond the
+// implementation's limit is a resource stop, which ends the input too.
 
 #include "json.hpp"
 
@@ -11,6 +12,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <expected>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -58,6 +61,16 @@ bool is_strict_utf8(std::span<const std::uint8_t> bytes) {
   return true;
 }
 
+/// Parse `source`, or nothing when parsing ends in a resource stop.
+std::optional<std::expected<iris::Spec, iris::Error>>
+parse(std::string_view source) {
+  try {
+    return iris::Spec::try_parse(source, "fuzz.iris");
+  } catch (const iris::ResourceStop &) {
+    return std::nullopt;
+  }
+}
+
 } // namespace
 
 // libFuzzer fixes the name and signature of the entry point.
@@ -67,7 +80,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data,
   const std::span<const std::uint8_t> bytes(data, size);
   // Reading bytes through char is the aliasing the standard allows.
   const std::string_view source(reinterpret_cast<const char *>(data), size);
-  const auto spec = iris::Spec::try_parse(source, "fuzz.iris");
+  const auto parsed = parse(source);
+  if (!parsed)
+    return 0;
+  const auto &spec = *parsed;
   const bool rejected_utf8 =
       !spec && (spec.error().code() == iris::ErrorCode::SpecUtf8);
   if (rejected_utf8 == is_strict_utf8(bytes))

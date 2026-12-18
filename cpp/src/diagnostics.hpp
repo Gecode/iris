@@ -1,0 +1,60 @@
+#pragma once
+
+#include <iris/error.hpp>
+
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace iris::detail {
+
+/// A half-open range of bytes in a reader spec or an input
+struct Bytes {
+  std::size_t start = 0;
+  std::size_t end = 0;
+};
+
+/// The text that spans point into, with the name errors give it
+struct Text {
+  std::string_view origin;
+  std::string_view bytes;
+};
+
+/// Return the span of `range` in `text`, with the line and byte column of
+/// its start
+Span span_in(const Text &text, Bytes range);
+
+/// Make errors with the diagnostic of the library, which Error's public
+/// constructor cannot show
+struct ErrorAccess {
+  static Error make(ErrorCode code, std::string message, ErrorDetails details,
+                    const std::string &diagnostic) {
+    return {code, std::move(message), std::move(details), diagnostic};
+  }
+};
+
+/**
+ * Return the diagnostic of an error: `origin:line:column: message [CODE]` at
+ * the input span, or else at the reader-spec span, followed by an excerpt
+ * of the line of that span in `primary` when it is given
+ */
+std::string diagnostic(ErrorCode code, std::string_view message,
+                       const ErrorDetails &details,
+                       std::optional<std::string_view> primary);
+
+/// Return an error whose diagnostic shows the input span in `input`, or else
+/// the reader-spec span in `spec`, when the error has one
+Error make_error(ErrorCode code, std::string_view message, ErrorDetails details,
+                 const Text &spec, const Text *input = nullptr);
+
+/// Return the source error `code` at `range` of the reader spec `spec`
+Error source_error(ErrorCode code, std::string_view message, const Text &spec,
+                   Bytes range);
+
+/// Return the source error of a valid construct that the reader does not
+/// implement yet: it names `what` and the task `task` that owns it
+Error unsupported(std::string_view what, std::string_view task,
+                  const Text &spec, Bytes range);
+
+} // namespace iris::detail

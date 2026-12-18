@@ -8,15 +8,15 @@ on:
       - '**'
     paths: &paths
       - 'cpp/**'
-      # ctest's conformance tests and the differential job run every case
-      # in conformance/cases and formats.
+      # ctest's conformance tests run every case in conformance/cases/1.0
+      # and account for the failures with conformance/gaps/cpp.json; the
+      # required cases are the finished steps of the reader-case table. The
+      # historical jobs check out the saved revision, which does not change.
       - 'conformance/**'
-      - 'formats/**'
-      # ctest builds and runs the conformance runner in rust/, the builder
-      # round trip and the generated views are Rust tests of gecode-iris, and
-      # the differential job builds iris-driver, so every crate those depend
-      # on counts. None of them builds iris-js or iris-wasm. Of rust/fuzz,
-      # only the seed script is used, by the fuzz job.
+      - 'docs/1.0-reader-cases.md'
+      # ctest builds and runs the conformance runner in rust/, so every crate
+      # it depends on counts. It builds neither iris-js nor iris-wasm. Of
+      # rust/fuzz, only the seed script is used, by the fuzz job.
       - 'rust/**'
       - '!rust/iris-js/**'
       - '!rust/iris-wasm/**'
@@ -24,7 +24,6 @@ on:
       - 'rust/fuzz/seed-corpus.py'
       - 'rust-toolchain.toml'
       - '.github/actions/rust-toolchain/**'
-      - '.github/actions/rust-0.1/**'
       - '.github/actions/ccache/**'
       - '.github/workflows/cpp.yml'
   pull_request:
@@ -42,9 +41,11 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 # The test, msvc and sanitizers jobs run ctest, whose conformance tests run
-# the whole suite through the driver with the runner in rust/, so each needs
-# Rust. The builder round trip and differential jobs need it too; shared,
-# packager, lint and fuzz do not.
+# the 1.0 cases through the driver with the runner in rust/, so each needs
+# Rust; shared, packager, lint and fuzz do not. The C++ library reads Iris
+# 1.0, so the jobs that test the Iris 0.1 library, its builder, views and
+# differential against Rust check out the saved revision
+# e32d9f308c9593116505843ef1f3cb432250cd56 whole and need Rust too.
 jobs:
   test:
     name: Test (${{ matrix.compiler }})
@@ -56,18 +57,14 @@ jobs:
             os: ubuntu-24.04
             packages: g++-14
             cxx: g++-14
-            counts: true
           # Clang compiles against GCC 14's libstdc++.
           - compiler: Clang 20
             os: ubuntu-24.04
             packages: clang-20 g++-14
             cxx: clang++-20
-          # The builder-round-trip job runs the builder round trip with GCC 14
-          # and Clang 20, so ctest runs it only here.
           - compiler: Apple Clang
             os: macos-latest
             cxx: clang++
-            round-trip: true
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -75,7 +72,6 @@ jobs:
         working-directory: cpp
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/rust-0.1
       - name: Install compiler
         if: matrix.packages
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.packages }}
@@ -102,26 +98,66 @@ jobs:
           sources-hash: ${{ hashFiles('cpp/**') }}
       - name: Show compiler
         run: ${{ matrix.cxx }} --version
-      # ctest's builder-round-trip test needs clang-format 22.1.8, and skips
-      # itself without it.
-      - name: Install clang-format
-        if: matrix.round-trip
-        run: |
-          uv tool install clang-format==22.1.8
-          echo "IRIS_CLANG_FORMAT=$(uv tool dir --bin)/clang-format" >> "$GITHUB_ENV"
       - name: Configure
         env:
           CXX: ${{ matrix.cxx }}
-        run: cmake --preset dev ${IRIS_CLANG_FORMAT:+"-DIRIS_CLANG_FORMAT=$IRIS_CLANG_FORMAT"}
+        run: cmake --preset dev
       - name: Build
         run: cmake --build --preset dev
       - name: Test
         run: ctest --preset dev
-      # ctest runs the cases in batches per operation. One more run of every
-      # case writes the counts that the site's conformance page shows, and
-      # fails when the checked-in file differs.
+      - name: Show ccache statistics
+        run: ccache --show-stats
+
+  # The Iris 0.1 library at the saved revision: its ctest, with the
+  # conformance tests over conformance/cases/0.1 and formats, and the counts
+  # that the site's conformance page shows, which stay frozen in
+  # conformance/results/cpp.json.
+  historical:
+    name: Historical 0.1 (GCC 14)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+        working-directory: cpp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: e32d9f308c9593116505843ef1f3cb432250cd56
+      - name: Install compiler
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends g++-14
+      - uses: ./.github/actions/rust-toolchain
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - name: Install CMake and Ninja
+        run: |
+          uv tool install cmake==4.4.4
+          uv tool install ninja==1.13.0
+          uv tool dir --bin >> "$GITHUB_PATH"
+      - name: Cache Cargo artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: cpp-historical-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          restore-keys: |
+            cpp-historical-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+      - uses: ./.github/actions/ccache
+        with:
+          build: historical-g++-14
+          sources-hash: ${{ hashFiles('cpp/**') }}
+      - name: Configure
+        env:
+          CXX: g++-14
+        run: cmake --preset dev
+      - name: Build
+        run: cmake --build --preset dev
+      - name: Test
+        run: ctest --preset dev
+      # One more run of every case writes the counts, and fails when the
+      # saved file, which the live tree keeps unchanged, differs.
       - name: Check conformance counts
-        if: matrix.counts
         working-directory: rust
         run: |
           cargo run --locked -p gecode-iris-conformance -- run --driver "\"$PWD/../cpp/build/dev/iris-driver\"" --counts-json ../conformance/results/cpp.json ../conformance/cases/0.1 ../formats
@@ -143,18 +179,13 @@ jobs:
         working-directory: .
         run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/rust-0.1
       - uses: ./.github/actions/rust-toolchain
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-      # ctest's builder-round-trip test needs clang-format 22.1.8, and skips
-      # itself without it. The runner's LLVM has another version, so the
-      # configuration names this one by its path.
-      - name: Install CMake, Ninja and clang-format
+      - name: Install CMake and Ninja
         shell: bash
         run: |
           uv tool install cmake==4.4.4
           uv tool install ninja==1.13.0
-          uv tool install clang-format==22.1.8
           uv tool dir --bin >> "$GITHUB_PATH"
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
       # No ccache here: .github/actions/ccache supports Linux and macOS, and
@@ -173,10 +204,7 @@ jobs:
       - name: Configure
         env:
           CXX: cl
-        run: |
-          $clangFormat = Join-Path (uv tool dir --bin) clang-format.exe
-          & $clangFormat --version
-          cmake --preset dev "-DIRIS_CLANG_FORMAT=$clangFormat"
+        run: cmake --preset dev
       - name: Build
         run: cmake --build --preset dev
       - name: Test
@@ -211,8 +239,8 @@ jobs:
         shell: ${{ matrix.shell }}
         working-directory: cpp
     steps:
-      # The example and fuzz replay tests compare bytes, so check them out
-      # with LF.
+      # The fuzz replay tests read the conformance cases, so check them out
+      # with LF as they are.
       - name: Keep line endings
         if: runner.os == 'Windows'
         working-directory: .
@@ -326,7 +354,6 @@ jobs:
         working-directory: cpp
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/rust-0.1
       - name: Install compiler
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.packages }}
       # TSan's shadow memory needs fewer random bits in mmap addresses than
@@ -336,13 +363,10 @@ jobs:
         run: sudo sysctl vm.mmap_rnd_bits=28
       - uses: ./.github/actions/rust-toolchain
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-      # ctest's builder-round-trip test needs clang-format 22.1.8, and skips
-      # itself without it.
-      - name: Install CMake, Ninja and clang-format
+      - name: Install CMake and Ninja
         run: |
           uv tool install cmake==4.4.4
           uv tool install ninja==1.13.0
-          uv tool install clang-format==22.1.8
           uv tool dir --bin >> "$GITHUB_PATH"
       - name: Cache Cargo artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -358,12 +382,11 @@ jobs:
         with:
           build: ${{ matrix.preset }}-${{ matrix.cxx }}
           sources-hash: ${{ hashFiles('cpp/**') }}
-      # The conformance tests run the sanitized driver, and the builder
-      # round trip builds its programs sanitized.
+      # The conformance tests run the sanitized driver.
       - name: Configure
         env:
           CXX: ${{ matrix.cxx }}
-        run: cmake --preset ${{ matrix.preset }} "-DIRIS_CLANG_FORMAT=$(uv tool dir --bin)/clang-format"
+        run: cmake --preset ${{ matrix.preset }}
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
       - name: Test
@@ -399,11 +422,11 @@ jobs:
       - name: Build the API reference
         run: cmake --build cpp/build/dev --target iris-docs
 
-  # Generates a C++ builder program for every accepted corpus spec, checks it
-  # with clang-format and clang-tidy, builds it with the warnings as errors,
-  # and compares the spec it prints with the original. Then checks the
-  # generated views of every format with the same tools, which ctest runs
-  # without them.
+  # At the saved revision: generates a C++ builder program for every accepted
+  # 0.1 corpus spec, checks it with clang-format and clang-tidy, builds it
+  # with the warnings as errors, and compares the spec it prints with the
+  # original. Then checks the generated views of every format with the same
+  # tools. v1-045 brings the builder and views to 1.0.
   builder-round-trip:
     name: Builder round trip (${{ matrix.compiler }})
     strategy:
@@ -424,7 +447,8 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/rust-0.1
+        with:
+          ref: e32d9f308c9593116505843ef1f3cb432250cd56
       - name: Install compiler
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.packages }}
       - uses: ./.github/actions/rust-toolchain
@@ -484,7 +508,6 @@ jobs:
         working-directory: cpp
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/rust-0.1
       # libFuzzer ships in libclang-rt; Clang uses GCC 14's libstdc++.
       - name: Install compiler
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-20 libclang-rt-20-dev g++-14
@@ -523,8 +546,9 @@ jobs:
           name: cpp-fuzz-${{ matrix.target }}-artifacts
           path: cpp/build/fuzz/artifacts/
 
-  # Generates and mutates cases and fails on any difference between the
-  # Rust driver and the sanitized C++ driver.
+  # At the saved revision: generates and mutates 0.1 cases and fails on any
+  # difference between the Rust driver and the sanitized C++ driver. Live
+  # native differential coverage waits for another 1.0 driver.
   differential:
     name: Differential (Rust and C++)
     runs-on: ubuntu-24.04
@@ -535,7 +559,8 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/rust-0.1
+        with:
+          ref: e32d9f308c9593116505843ef1f3cb432250cd56
       - name: Install compiler
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-20 libclang-rt-20-dev g++-14
       - uses: ./.github/actions/rust-toolchain

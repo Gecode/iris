@@ -4,10 +4,10 @@
 
 #include <cstddef>
 #include <optional>
-#include <source_location>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace iris {
@@ -16,193 +16,199 @@ namespace detail {
 struct ErrorAccess;
 } // namespace detail
 
-/// A registered error code of the Iris Language Specification (chapter 11).
+/// A code of the Iris 1.0 error registry (spec/1.0/errors.md)
 enum class ErrorCode {
-  SpecUtf8,         ///< `E-SPEC-UTF8`
-  SpecString,       ///< `E-SPEC-STRING`
-  SpecNumber,       ///< `E-SPEC-NUMBER`
-  SpecCharacter,    ///< `E-SPEC-CHARACTER`
-  SpecPattern,      ///< `E-SPEC-PATTERN`
-  SpecSyntax,       ///< `E-SPEC-SYNTAX`
-  SpecPlacement,    ///< `E-SPEC-PLACEMENT`
-  SpecName,         ///< `E-SPEC-NAME`
-  SpecNameConflict, ///< `E-SPEC-NAME-CONFLICT`
-  SpecUnknownType,  ///< `E-SPEC-UNKNOWN-TYPE`
-  SpecType,         ///< `E-SPEC-TYPE`
-  SpecNesting,      ///< `E-SPEC-NESTING`
-  SpecFunction,     ///< `E-SPEC-FUNCTION`
-  SpecConstant,     ///< `E-SPEC-CONSTANT`
-  SpecRecordScope,  ///< `E-SPEC-RECORD-SCOPE`
-  SpecField,        ///< `E-SPEC-FIELD`
-  SpecRecordValue,  ///< `E-SPEC-RECORD-VALUE`
-  SpecCheckScope,   ///< `E-SPEC-CHECK-SCOPE`
-  // Read-time codes (§11.5), then E-UTF8 (§11.6)
-  Budget,             ///< `E-BUDGET`
-  CheckFailed,        ///< `E-CHECK-FAILED`
-  CheckRecords,       ///< `E-CHECK-RECORDS`
-  ComparisonType,     ///< `E-COMPARISON-TYPE`
-  Count,              ///< `E-COUNT`
-  DivisionZero,       ///< `E-DIVISION-ZERO`
-  ExpectedToken,      ///< `E-EXPECTED-TOKEN`
-  ExpectedValue,      ///< `E-EXPECTED-VALUE`
-  Exponent,           ///< `E-EXPONENT`
-  FieldUndefined,     ///< `E-FIELD-UNDEFINED`
-  FindMatch,          ///< `E-FIND-MATCH`
-  FunctionEmpty,      ///< `E-FUNCTION-EMPTY`
-  FunctionType,       ///< `E-FUNCTION-TYPE`
-  IndexContext,       ///< `E-INDEX-CONTEXT`
-  IndexMismatch,      ///< `E-INDEX-MISMATCH`
-  IndexRange,         ///< `E-INDEX-RANGE`
-  IndexScalar,        ///< `E-INDEX-SCALAR`
-  IndexType,          ///< `E-INDEX-TYPE`
-  InstanceEmpty,      ///< `E-INSTANCE-EMPTY`
-  InstanceNotFound,   ///< `E-INSTANCE-NOT-FOUND`
-  InstanceNumber,     ///< `E-INSTANCE-NUMBER`
-  InstanceSelection,  ///< `E-INSTANCE-SELECTION`
-  IntegerOverflow,    ///< `E-INTEGER-OVERFLOW`
-  IntegerType,        ///< `E-INTEGER-TYPE`
-  Layout,             ///< `E-LAYOUT`
-  LineMatch,          ///< `E-LINE-MATCH`
-  ListTerminator,     ///< `E-LIST-TERMINATOR`
-  NameUndefined,      ///< `E-NAME-UNDEFINED`
-  NoProgress,         ///< `E-NO-PROGRESS`
-  OffsetType,         ///< `E-OFFSET-TYPE`
-  ParamMissing,       ///< `E-PARAM-MISSING`
-  ParamType,          ///< `E-PARAM-TYPE`
-  ParamUnknown,       ///< `E-PARAM-UNKNOWN`
-  PatternReference,   ///< `E-PATTERN-REFERENCE`
-  RangeBounds,        ///< `E-RANGE-BOUNDS`
-  RepeatDepth,        ///< `E-REPEAT-DEPTH`
-  RepeatMissing,      ///< `E-REPEAT-MISSING`
-  RepeatTerminator,   ///< `E-REPEAT-TERMINATOR`
-  SectionsRepeated,   ///< `E-SECTIONS-REPEATED`
-  SectionsUnexpected, ///< `E-SECTIONS-UNEXPECTED`
-  SizeLimit,          ///< `E-SIZE-LIMIT`
-  SkipEof,            ///< `E-SKIP-EOF`
-  Symbol,             ///< `E-SYMBOL`
-  TrailingInput,      ///< `E-TRAILING-INPUT`
-  TypeUndefined,      ///< `E-TYPE-UNDEFINED`
-  ValueTypeMix,       ///< `E-VALUE-TYPE-MIX`
-  Utf8,               ///< `E-UTF8`
+  SpecUtf8,            ///< `E-SPEC-UTF8`
+  SourceCharacter,     ///< `E-SOURCE-CHARACTER`
+  SourceString,        ///< `E-SOURCE-STRING`
+  SourceNumber,        ///< `E-SOURCE-NUMBER`
+  SourceSyntax,        ///< `E-SOURCE-SYNTAX`
+  SourcePattern,       ///< `E-SOURCE-PATTERN`
+  SourceName,          ///< `E-SOURCE-NAME`
+  SourceDuplicate,     ///< `E-SOURCE-DUPLICATE`
+  SourceType,          ///< `E-SOURCE-TYPE`
+  SourceContext,       ///< `E-SOURCE-CONTEXT`
+  SourceLibrary,       ///< `E-SOURCE-LIBRARY`
+  LibrarySyntax,       ///< `E-LIBRARY-SYNTAX`
+  LibraryConstant,     ///< `E-LIBRARY-CONSTANT`
+  CallVersion,         ///< `E-CALL-VERSION`
+  CallParameter,       ///< `E-CALL-PARAMETER`
+  CallSelector,        ///< `E-CALL-SELECTOR`
+  CallSelection,       ///< `E-CALL-SELECTION`
+  InputUtf8,           ///< `E-INPUT-UTF8`
+  InputMissing,        ///< `E-INPUT-MISSING`
+  InputToken,          ///< `E-INPUT-TOKEN`
+  InputOverflow,       ///< `E-INPUT-OVERFLOW`
+  InputBounds,         ///< `E-INPUT-BOUNDS`
+  InputSymbol,         ///< `E-INPUT-SYMBOL`
+  InputLiteral,        ///< `E-INPUT-LITERAL`
+  InputLineExtra,      ///< `E-INPUT-LINE-EXTRA`
+  InputSentinel,       ///< `E-INPUT-SENTINEL`
+  TrailingInput,       ///< `E-TRAILING-INPUT`
+  StructureTerminator, ///< `E-STRUCTURE-TERMINATOR`
+  StructureUnknown,    ///< `E-STRUCTURE-UNKNOWN`
+  StructureMissing,    ///< `E-STRUCTURE-MISSING`
+  StructureRepeated,   ///< `E-STRUCTURE-REPEATED`
+  StructureOrder,      ///< `E-STRUCTURE-ORDER`
+  StructureKey,        ///< `E-STRUCTURE-KEY`
+  NoProgress,          ///< `E-NO-PROGRESS`
+  EvalCount,           ///< `E-EVAL-COUNT`
+  EvalIndex,           ///< `E-EVAL-INDEX`
+  EvalAbsent,          ///< `E-EVAL-ABSENT`
+  EvalDivision,        ///< `E-EVAL-DIVISION`
+  EvalOverflow,        ///< `E-EVAL-OVERFLOW`
+  EvalNonfinite,       ///< `E-EVAL-NONFINITE`
+  EvalEmpty,           ///< `E-EVAL-EMPTY`
+  EvalLayout,          ///< `E-EVAL-LAYOUT`
+  CheckFailed,         ///< `E-CHECK-FAILED`
+  ExportSchema,        ///< `E-EXPORT-SCHEMA`
+  ExportName,          ///< `E-EXPORT-NAME`
 };
 
-/// Return the registry spelling of `code`, such as `E-SPEC-SYNTAX`.
+/// The class of an error code, which says what the error stops
+enum class ErrorClass {
+  Source,     ///< The reader spec or a library cannot be prepared
+  Caller,     ///< The request of the caller cannot be served
+  Input,      ///< The input does not match the reader spec
+  Structure,  ///< The input's sections, keys or repetitions do not fit
+  Evaluation, ///< An expression cannot be evaluated
+  Check,      ///< A check is false
+  Export,     ///< The data cannot be exported
+};
+
+/// Return the registry spelling of `code`, such as `E-SOURCE-SYNTAX`
 IRIS_API std::string_view code_name(ErrorCode code);
 
-/// A position in a reader spec or an input. Lines and columns count from 1.
-struct Location {
+/// Return the registered class of `code`
+IRIS_API ErrorClass class_of(ErrorCode code);
+
+/// Return the spelling of `error_class` in error documents, such as `source`
+IRIS_API std::string_view class_name(ErrorClass error_class);
+
+/**
+ * A half-open range of bytes in a reader spec or an input
+ *
+ * Offsets count bytes from 0 in the original text, before a byte order mark
+ * is removed or line breaks are handled. The line and column of the start
+ * count from 1, and the column counts bytes. A missing token has an empty
+ * span at the end of its line or of the input.
+ */
+struct Span {
   /// The name of the reader spec or input
   std::string origin;
-  /// The line, if the position has one
-  std::optional<std::size_t> line;
-  /// The column, if the position has one
-  std::optional<std::size_t> column;
+  /// The offset of the first byte
+  std::size_t start = 0;
+  /// The offset after the last byte
+  std::size_t end = 0;
+  /// The line of the start
+  std::size_t line = 1;
+  /// The column of the start
+  std::size_t column = 1;
+
+  /// Compare all members
+  friend bool operator==(const Span &, const Span &) = default;
 };
 
-/// The parts of an Error besides its code and message, each absent unless
+/// A step of a path into a result: a field name or a zero-based index
+using PathElement = std::variant<std::string, std::size_t>;
+
+/// A path into a result, from the root record; empty for the root itself
+using Path = std::vector<PathElement>;
+
+/// A value that explains an error: its path and where it was read
+struct Witness {
+  /// The path of the value
+  Path path;
+  /// Where the value was read, if it was read from the input
+  std::optional<Span> input_span;
+
+  /// Compare all members
+  friend bool operator==(const Witness &, const Witness &) = default;
+};
+
+/// The members of an Error besides its code and message, each absent unless
 /// the error has it
 struct ErrorDetails {
-  /// Where in the input the error is, for a read-time error
-  std::optional<Location> input_location = std::nullopt;
-  /// Where in the reader spec the error is: the statement that runs for a
-  /// read-time error
-  std::optional<Location> spec_location = std::nullopt;
-  /// The input line at the input location as the diagnostic shows it: at
-  /// most its first 100 bytes, cut at a character boundary and then
-  /// followed by `...`, with tabs expanded to spaces at stops 8 cells apart
-  /// and other control characters escaped, such as `\r` and `\u{0}`
-  std::optional<std::string> excerpt = std::nullopt;
-  /// The statements that run, outermost first and separated by ` > `, such
-  /// as `repeat [2 of 5] > list clause`
-  std::optional<std::string> context = std::nullopt;
-  /// The failed check's witness, outermost index first and counted from 0
-  std::optional<std::vector<std::size_t>> record_path = std::nullopt;
-  /// The summary of an earlier rejection in the same instance, which may
-  /// explain this error
-  std::optional<std::string> earlier_rejection = std::nullopt;
-  /// The host code that wrote the statement the error belongs to, for a
-  /// reader spec from a spec builder (see iris/build.hpp)
-  std::optional<std::source_location> call_site = std::nullopt;
-  /// The cells before the caret under the excerpt: its display width before
-  /// the character that holds the input location, where a character whose
-  /// East_Asian_Width is W or F takes two cells and any other one, or the
-  /// cells before the `...` for a location past the bytes shown. Without it,
-  /// the caret goes under the column's byte of the excerpt. It is the last
-  /// member, so that positional initializers of the members before it
-  /// still compile.
-  std::optional<std::size_t> caret = std::nullopt;
+  /// The responsible part of the reader spec
+  std::optional<Span> spec_span = std::nullopt;
+  /// The responsible part of the input
+  std::optional<Span> input_span = std::nullopt;
+  /// The path of the value the error concerns
+  std::optional<Path> path = std::nullopt;
+  /// The zero-based index of the instance the error happened in
+  std::optional<std::size_t> instance = std::nullopt;
+  /// Further values that explain the error, outermost first
+  std::vector<Witness> context{};
 };
 
 /**
  * A language error with the members of the canonical error document
- * (Specification §3.7), and everything its diagnostic shows
+ * (spec/1.0/errors.md)
  *
- * `what()` renders the diagnostic of Specification §11.1: it starts with
- * `origin:line:column: message`, or `origin:line: message` without a
- * column. A read-time error goes on with the excerpt and a caret under the
- * column, then `  while reading: ` and the context, `  spec: origin:line`
- * for the statement, `call site: file:line:column` for the call site,
- * and `  after an earlier error in the instance: ` and the earlier
- * rejection, each on a line of its own if the error has it.
+ * `what()` renders a diagnostic for people: it starts with
+ * `origin:line:column: message [CODE]` at the input span, or else at the
+ * reader-spec span, and goes on with an excerpt of the line and a caret
+ * under the column when the library still has the text. Its wording is not
+ * a contract.
  */
 class IRIS_EXCEPTION Error : public std::runtime_error {
 public:
-  /// An error with the code `code`, the message `message` and the parts
+  /// An error with the code `code`, the message `message` and the members
   /// `details`
   IRIS_API Error(ErrorCode code, std::string message,
                  ErrorDetails details = {});
 
   /// Return the error code
   [[nodiscard]] ErrorCode code() const { return code_; }
+  /// Return the class of the error code
+  [[nodiscard]] ErrorClass error_class() const { return class_of(code_); }
   /// Return the message, without a location
   [[nodiscard]] const std::string &message() const { return message_; }
-  /// Return the parts besides the code and message
-  [[nodiscard]] const ErrorDetails &details() const { return details_; }
-  /// Return where in the input the error is, for a read-time error
-  [[nodiscard]] const std::optional<Location> &input_location() const {
-    return details_.input_location;
+  /// Return the responsible part of the reader spec, if one applies
+  [[nodiscard]] const std::optional<Span> &spec_span() const {
+    return details_.spec_span;
   }
-  /// Return where in the reader spec the error is: the statement that runs
-  /// for a read-time error
-  [[nodiscard]] const std::optional<Location> &spec_location() const {
-    return details_.spec_location;
+  /// Return the responsible part of the input, if one applies
+  [[nodiscard]] const std::optional<Span> &input_span() const {
+    return details_.input_span;
   }
-  /// Return the input line at the input location (see ErrorDetails)
-  [[nodiscard]] const std::optional<std::string> &excerpt() const {
-    return details_.excerpt;
+  /// Return the path of the value the error concerns, if one applies; an
+  /// empty path is the root
+  [[nodiscard]] const std::optional<Path> &path() const {
+    return details_.path;
   }
-  /// Return the statements that run, outermost first (see ErrorDetails)
-  [[nodiscard]] const std::optional<std::string> &context() const {
+  /// Return the zero-based index of the instance the error happened in, if
+  /// it happened in one
+  [[nodiscard]] const std::optional<std::size_t> &instance() const {
+    return details_.instance;
+  }
+  /// Return the further values that explain the error, outermost first
+  [[nodiscard]] const std::vector<Witness> &context() const {
     return details_.context;
-  }
-  /// The failed check's witness, outermost index first and counted from 0,
-  /// or no path for an error that is not a failed check.
-  [[nodiscard]] const std::optional<std::vector<std::size_t>> &
-  record_path() const {
-    return details_.record_path;
-  }
-  /// Return the summary of an earlier rejection in the same instance, which
-  /// may explain this error
-  [[nodiscard]] const std::optional<std::string> &earlier_rejection() const {
-    return details_.earlier_rejection;
-  }
-  /// Return the host code that wrote the statement the error belongs to,
-  /// for a reader spec from a spec builder; a spec parsed from text has no
-  /// call sites
-  [[nodiscard]] const std::optional<std::source_location> &call_site() const {
-    return details_.call_site;
   }
 
 private:
   friend struct detail::ErrorAccess;
 
+  /// An error whose what() is `diagnostic`, which may be made from
+  /// `message` and `details` before they move into the error
+  Error(ErrorCode code, std::string &&message, ErrorDetails &&details,
+        const std::string &diagnostic);
+
   ErrorCode code_;
   std::string message_;
   ErrorDetails details_;
-  /// The reader-spec line of the statement the error belongs to, when the
-  /// error lies past it: at the token after it, at the end of its block,
-  /// or at a statement a repeat or a sections arm ran
-  std::optional<std::size_t> owner_line_;
+};
+
+/**
+ * A read stopped by the implementation's maximum of work or nesting
+ *
+ * It yields no result and says nothing about whether the input is valid, so
+ * it is not a language Error (spec/1.0/operations.md, resource limits).
+ */
+class IRIS_EXCEPTION ResourceStop : public std::runtime_error {
+public:
+  using std::runtime_error::runtime_error;
 };
 
 } // namespace iris

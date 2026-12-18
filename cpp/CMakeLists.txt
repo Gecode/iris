@@ -43,33 +43,29 @@ add_library(iris)
 add_library(iris::iris ALIAS iris)
 target_sources(iris
   PRIVATE
-    src/builder/builder.cpp
-    src/builder/check.cpp
-    src/builder/print.cpp
-    src/builder/state.cpp
-    src/call_sites.cpp
+    src/columns.cpp
+    src/cursor.cpp
     src/data.cpp
-    src/dzn.cpp
+    src/diagnostics.cpp
     src/error.cpp
     src/excerpt.cpp
-    src/eval.cpp
+    src/execute.cpp
     src/lexer.cpp
     src/numbers.cpp
+    src/params.cpp
     src/parser.cpp
-    src/reader.cpp
-    src/resolve.cpp
+    src/prepare.cpp
     src/spec.cpp
     src/text.cpp
   PUBLIC
     FILE_SET HEADERS
     BASE_DIRS include
     FILES
-      include/iris/build.hpp
       include/iris/data.hpp
       include/iris/error.hpp
       include/iris/export.hpp
-      include/iris/handle.hpp
       include/iris/iris.hpp
+      include/iris/library.hpp
       include/iris/params.hpp
       include/iris/spec.hpp)
 target_compile_features(iris PUBLIC cxx_std_23)
@@ -197,11 +193,6 @@ if(IRIS_BUILD_TESTS)
   target_link_libraries(iris-driver PRIVATE iris::iris)
   set_target_properties(iris-driver PROPERTIES CXX_EXTENSIONS OFF)
   iris_set_warnings(iris-driver)
-  # The benchmark against Gecode 6.5.0 times it (scripts/cpp-gecode-benchmark.py).
-  add_executable(iris-summary bench/iris-summary.cpp)
-  target_link_libraries(iris-summary PRIVATE iris::iris)
-  set_target_properties(iris-summary PROPERTIES CXX_EXTENSIONS OFF)
-  iris_set_warnings(iris-summary)
   enable_testing()
   add_subdirectory(tests)
 endif()

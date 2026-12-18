@@ -516,13 +516,20 @@ From `rust/`:
 ```sh
 cargo run --locked -p gecode-iris-conformance -- run --driver '<command>' \
   [--driver-id ID] [--filter PATTERN] [--skip PATTERN]... [--version V] [--timeout SECONDS] \
-  [--counts-json PATH] <cases-dir>...
+  [--counts-json PATH] [--gaps MANIFEST] <cases-dir>...
 ```
 
 The default language is `0.1`. Use `--version 1.0` for the
 [draft cases](#draft-10-cases), including recursive data, structured
 errors and byte-for-byte dzn results. Running those cases requires a
 driver that supports 1.0. Differential generation still targets 0.1.
+
+`--gaps MANIFEST` replaces the pass requirement with the development
+accounting of [gaps](gaps/README.md): every failing case must have an entry
+in the manifest that names its reason, owning task and kind, every listed
+case must still fail, and a crash, timeout or malformed output is a
+problem. The runner prints the unfinished cases and the problems, and exits
+0 only when there are no problems. That is not a conformance pass.
 
 The timeout is
 positive and defaults to 30 seconds per case. Execution is serial. The driver
@@ -605,7 +612,8 @@ above exempts that serialization failure. Other exit 3 results remain hard failu
 
 The checked-in draft is `cases/1.0`, version `1.0.0-draft.1`. It contains
 Specification examples only. Migration of the old corpus and a published
-suite archive remain later work. No existing driver implements 1.0.
+suite archive remain later work. The Rust and C++ drivers implement parts
+of 1.0, and [gaps](gaps/README.md) accounts for the rest.
 
 From the repository root:
 

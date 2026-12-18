@@ -7,6 +7,7 @@ pub mod counts;
 pub mod differential;
 pub mod driver;
 pub mod examples;
+pub mod gaps;
 pub mod grammar;
 pub mod ledger;
 pub mod report;

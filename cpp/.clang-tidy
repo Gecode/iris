@@ -3,6 +3,9 @@
 #   tables of the parser read best as positional rows.
 # - performance-enum-size: the enums are never stored in bulk, so int, the
 #   default underlying type, costs nothing.
+# - readability-redundant-member-init: an aggregate gives its class members
+#   `{}`, so that a designated initializer can leave them out without
+#   Clang's -Wmissing-designated-field-initializers.
 Checks: >
   -*,
   bugprone-*,
@@ -22,6 +25,7 @@ Checks: >
   readability-misleading-indentation,
   readability-qualified-auto,
   readability-redundant-*,
+  -readability-redundant-member-init,
   readability-simplify-boolean-expr,
   readability-static-accessed-through-instance,
   readability-string-compare,

@@ -28,16 +28,12 @@ ParamPairs decode_params(std::string_view json);
 /// valid UTF-8.
 std::string quote_json(std::string_view text);
 
-/// Return the canonical spelling of the finite float `x` (Specification
-/// §3.5)
-std::string encode_float(double x);
-
-/// Return the canonical data document for `data`, ending with a newline
-/// (Specification §3.3)
+/// Return the canonical data document of `data`, its schema and its root
+/// record, ending with a newline (spec/1.0/data.md)
 std::string encode_data(const Data &data);
 
-/// Return the canonical error document for `error`, ending with a newline
-/// (Specification §3.7)
+/// Return the canonical error document of `error`, ending with a newline
+/// (spec/1.0/errors.md)
 std::string encode_error(const Error &error);
 
 } // namespace iris::driver

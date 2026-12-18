@@ -4,12 +4,13 @@
 
 #include <array>
 #include <charconv>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <set>
+#include <string>
 #include <system_error>
+#include <variant>
 
 namespace iris::driver {
 
@@ -246,128 +247,99 @@ private:
   }
 };
 
-std::string encode_location(const std::optional<Location> &location) {
-  if (!location)
+/// Return the JSON of `span`, or null
+std::string encode_span(const std::optional<Span> &span) {
+  if (!span)
     return "null";
-  const auto number = [](const std::optional<std::size_t> &n) {
-    return n ? std::to_string(*n) : std::string("null");
-  };
-  return "{\"origin\":" + quote_json(repair_utf8(location->origin)) +
-         ",\"line\":" + number(location->line) +
-         ",\"column\":" + number(location->column) + "}";
+  return "{\"origin\":" + quote_json(repair_utf8(span->origin)) +
+         ",\"start\":" + std::to_string(span->start) +
+         ",\"end\":" + std::to_string(span->end) +
+         ",\"line\":" + std::to_string(span->line) +
+         ",\"column\":" + std::to_string(span->column) + "}";
 }
 
-/// Append the JSON of single value `value` to `out`
-void append_single(std::string &out, const ValueRef &value) {
-  switch (value.type()) {
-  case ValueType::Int:
+/// Return the JSON of `path`
+std::string encode_path(const Path &path) {
+  std::string out = "[";
+  for (std::size_t i = 0; i < path.size(); ++i) {
+    if (i > 0)
+      out += ',';
+    if (const auto *name = std::get_if<std::string>(&path[i]))
+      out += quote_json(repair_utf8(*name));
+    else
+      out += std::to_string(std::get<std::size_t>(path[i]));
+  }
+  return out + ']';
+}
+
+/// Append the canonical JSON of `schema` to `out`
+void append_schema(std::string &out, const Schema &schema) {
+  switch (schema.kind()) {
+  case Kind::Int:
+    out += "\"int\"";
+    return;
+  case Kind::Array:
+    out += "{\"array\":";
+    append_schema(out, schema.element());
+    out += '}';
+    return;
+  case Kind::Record:
+    out += "{\"record\":[";
+    for (std::size_t i = 0; i < schema.size(); ++i) {
+      if (i > 0)
+        out += ',';
+      out += '[' + quote_json(schema.name(i)) + ',';
+      append_schema(out, schema.field(i));
+      out += ']';
+    }
+    out += "]}";
+    return;
+  }
+}
+
+/// Append the canonical JSON of `value` to `out`
+void append_value(std::string &out, const Value &value) {
+  switch (value.kind()) {
+  case Kind::Int:
     out += std::to_string(value.integer());
     return;
-  case ValueType::Float:
-    out += encode_float(value.number());
-    return;
-  case ValueType::String:
-    out += quote_json(value.text());
+  case Kind::Array: {
+    out += '[';
+    bool first = true;
+    for (const Value element : value) {
+      if (!first)
+        out += ',';
+      first = false;
+      append_value(out, element);
+    }
+    out += ']';
     return;
   }
-}
-
-/// Append the JSON of `value` to `out`, with an explicit stack of the
-/// arrays being written that keeps deep arrays off the call stack
-void append_value(std::string &out, const ValueRef &value) {
-  if (value.depth() == 0) {
-    append_single(out, value);
+  case Kind::Record: {
+    out += '{';
+    bool first = true;
+    for (const Field field : value.fields()) {
+      if (!first)
+        out += ',';
+      first = false;
+      out += quote_json(field.name) + ':';
+      append_value(out, field.value);
+    }
+    out += '}';
     return;
   }
-  // An array being written and its first element not yet written
-  struct Open {
-    ValueRef array;
-    std::size_t next;
-  };
-  std::vector<Open> open{{.array = value, .next = 0}};
-  out += '[';
-  while (!open.empty()) {
-    Open &o = open.back();
-    if (o.next == o.array.size()) {
-      out += ']';
-      open.pop_back();
-      continue;
-    }
-    if (o.next > 0)
-      out += ',';
-    const ValueRef element = o.array[o.next++];
-    if (element.depth() == 0) {
-      append_single(out, element);
-    } else {
-      out += '[';
-      open.push_back({.array = element, .next = 0});
-    }
   }
 }
 
 } // namespace
 
-std::string encode_float(double x) {
-  if (x == 0)
-    return std::signbit(x) ? "-0.0" : "0";
-  // The shortest digits that round-trip, as d.ddde[-]x
-  std::array<char, 64> buffer{};
-  const auto [end, ec] =
-      std::to_chars(buffer.data(), buffer.data() + buffer.size(), x,
-                    std::chars_format::scientific);
-  if (ec != std::errc())
-    throw std::runtime_error("cannot format a float");
-  const std::string_view text(buffer.data(), end);
-  const std::size_t e = text.find('e');
-  std::string_view mantissa = text.substr(0, e);
-  std::string sign;
-  if (mantissa.starts_with('-')) {
-    sign = "-";
-    mantissa.remove_prefix(1);
-  }
-  std::string digits;
-  for (const char c : mantissa)
-    if (c != '.')
-      digits += c;
-  std::string_view exponent_text = text.substr(e + 1);
-  if (exponent_text.starts_with('+'))
-    exponent_text.remove_prefix(1);
-  int exponent = 0;
-  std::from_chars(exponent_text.data(),
-                  exponent_text.data() + exponent_text.size(), exponent);
-  const auto n = static_cast<int>(digits.size());
-  std::string fixed;
-  if (exponent >= n - 1) {
-    const int zeros = exponent - n + 1;
-    fixed = digits + std::string(static_cast<std::size_t>(zeros), '0');
-  } else if (exponent >= 0) {
-    const auto point = static_cast<std::size_t>(exponent) + 1;
-    fixed = digits.substr(0, point) + "." + digits.substr(point);
-  } else {
-    const int zeros = -exponent - 1;
-    fixed = "0." + std::string(static_cast<std::size_t>(zeros), '0') + digits;
-  }
-  std::string scientific = digits.substr(0, 1);
-  if (n > 1)
-    scientific += "." + digits.substr(1);
-  scientific += "e" + std::to_string(exponent);
-  return sign + (scientific.size() < fixed.size() ? scientific : fixed);
-}
-
 std::string encode_data(const Data &data) {
   std::string out =
-      "{\"iris\":" + quote_json(Spec::language_version()) + ",\"entries\":[";
-  for (std::size_t i = 0; i < data.size(); ++i) {
-    const ValueRef value = data.value(i);
-    if (i > 0)
-      out += ',';
-    out += "{\"name\":" + quote_json(data.name(i)) +
-           ",\"type\":" + quote_json(type_name(value.type())) +
-           ",\"depth\":" + std::to_string(value.depth()) + ",\"value\":";
-    append_value(out, value);
-    out += '}';
-  }
-  return out + "]}\n";
+      "{\"iris\":" + quote_json(Spec::language_version()) + ",\"schema\":";
+  append_schema(out, data.schema());
+  out += ",\"data\":";
+  append_value(out, data.root());
+  return out + "}\n";
 }
 
 ParamPairs decode_params(std::string_view json) {
@@ -397,26 +369,24 @@ std::string quote_json(std::string_view text) {
 
 std::string encode_error(const Error &error) {
   std::string out =
-      "{\"code\":" + quote_json(code_name(error.code())) +
+      "{\"iris\":" + quote_json(Spec::language_version()) +
+      ",\"code\":" + quote_json(code_name(error.code())) +
+      ",\"class\":" + quote_json(class_name(error.error_class())) +
       ",\"message\":" + quote_json(repair_utf8(error.message())) +
-      ",\"input_location\":" + encode_location(error.input_location()) +
-      ",\"spec_location\":" + encode_location(error.spec_location()) +
-      ",\"context\":" +
-      (error.context() ? quote_json(repair_utf8(*error.context()))
-                       : std::string("null")) +
-      ",\"record_path\":";
-  if (const auto &path = error.record_path()) {
-    out += '[';
-    for (std::size_t i = 0; i < path->size(); ++i) {
-      if (i > 0)
-        out += ',';
-      out += std::to_string((*path)[i]);
-    }
-    out += ']';
-  } else {
-    out += "null";
+      ",\"spec_span\":" + encode_span(error.spec_span()) +
+      ",\"input_span\":" + encode_span(error.input_span()) +
+      ",\"path\":" + (error.path() ? encode_path(*error.path()) : "null") +
+      ",\"instance\":" +
+      (error.instance() ? std::to_string(*error.instance()) : "null") +
+      ",\"context\":[";
+  for (std::size_t i = 0; i < error.context().size(); ++i) {
+    const Witness &witness = error.context()[i];
+    if (i > 0)
+      out += ',';
+    out += "{\"path\":" + encode_path(witness.path) +
+           ",\"input_span\":" + encode_span(witness.input_span) + '}';
   }
-  return out + "}\n";
+  return out + "]}\n";
 }
 
 } // namespace iris::driver

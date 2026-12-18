@@ -21,7 +21,10 @@ lists the codes in the first column of `spec/0.1/errors.md`, one per line.
 change to those files, update the copies to match.
 
 `run --version V` selects a suite whose `suite.toml` names V. JSON counts
-include that language version. `extract-examples` takes a `spec/VERSION`
+include that language version. `run --gaps MANIFEST` accounts for the failures
+of a driver that implements part of a suite, as
+[conformance/gaps](../../conformance/gaps/README.md) describes; the `gaps`
+module loads and checks the manifest. `extract-examples` takes a `spec/VERSION`
 directory and uses its version for expectations and generated links.
 `check-grammar --version 1.0 --spec-dir ../spec/1.0 CASE_ROOT` checks draft
 cases with that directory's `grammar.lark`, using Lark 1.3.1 through `uv`.

@@ -59,8 +59,8 @@ concept ParamAccepts = (std::same_as<V, std::int64_t> && ParamInteger<T>) ||
 
 /**
  * A handle a parameter can be set through: one whose entry is a single
- * value, or whose depth is not known (see Field in `<iris/handle.hpp>`).
- * A caller value always produces a single value (Specification §9.2).
+ * value, or whose depth is not known. A caller value always produces a
+ * single value.
  */
 template <class H>
 concept ParamHandle = requires(const H &handle) {
@@ -73,12 +73,12 @@ concept ParamHandle = requires(const H &handle) {
 class Spec;
 
 /**
- * Values for the `param` statements of a reader spec, as name and value
- * strings in the order they were first set (Specification §9.1)
+ * Values for the parameters of a reader spec, as name and value strings in
+ * the order they were first set
  *
  * A value is set by name as a string, or through a typed handle as a value
- * of the handle's type, such as a handle that `param("scale", 3)` returns
- * in `<iris/build.hpp>`.
+ * of the handle's type. The 1.0 reader declares no parameters yet, so a
+ * read with any value fails with `E-CALL-PARAMETER`; v1-035 brings them.
  *
  * The values are allocated from the memory resource given at construction:
  * the default resource unless another is given, which must outlive the

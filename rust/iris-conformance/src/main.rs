@@ -6,6 +6,7 @@ use clap::{ArgGroup, Parser, Subcommand};
 use gecode_iris_conformance::RunOptions;
 use gecode_iris_conformance::compare;
 use gecode_iris_conformance::differential::{self, Limit};
+use gecode_iris_conformance::gaps;
 
 #[derive(Parser)]
 #[command(
@@ -85,6 +86,11 @@ enum Commands {
         /// Write the counts by operation and area to this file as JSON.
         #[arg(long, value_name = "PATH")]
         counts_json: Option<PathBuf>,
+        /// Account for every failure with this manifest of unfinished cases
+        /// in conformance/gaps/; exit 0 when the run agrees with it. This
+        /// is development accounting, not a conformance pass.
+        #[arg(long, value_name = "MANIFEST")]
+        gaps: Option<PathBuf>,
         #[arg(required = true)]
         cases_dir: Vec<PathBuf>,
     },
@@ -253,8 +259,16 @@ fn main() -> ExitCode {
             version,
             timeout,
             counts_json,
+            gaps,
             cases_dir,
         } => {
+            let manifest = match gaps.as_deref().map(gaps::Manifest::load).transpose() {
+                Ok(manifest) => manifest,
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    return ExitCode::from(2);
+                }
+            };
             let options = RunOptions {
                 driver,
                 driver_id,
@@ -273,7 +287,14 @@ fn main() -> ExitCode {
                         eprintln!("error: {}: {error}", path.display());
                         return ExitCode::from(2);
                     }
-                    ExitCode::from(run.report.exit_code())
+                    match &manifest {
+                        Some(manifest) => {
+                            let accounting = gaps::account(manifest, &run.report);
+                            print!("{}", accounting.render());
+                            ExitCode::from(accounting.exit_code())
+                        }
+                        None => ExitCode::from(run.report.exit_code()),
+                    }
                 }
                 Err(error) => {
                     eprintln!("error: {error}");

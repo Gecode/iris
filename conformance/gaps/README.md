@@ -1,9 +1,9 @@
 # Development checks
 
-The live Rust implementation reads Iris 1.0. Package versions are separate
-from the language version. Native Java reads 1.0, and native C++ still
-reads 0.1. The Python binding reads 1.0 records through the Rust reader.
-The TypeScript binding needs its assigned record API and transport ports.
+The live Rust implementation and the native C++ and Java libraries read Iris
+1.0. Package versions are separate from the language version. The Python
+binding reads 1.0 records through the Rust reader. The TypeScript binding
+needs its assigned record API and transport ports.
 
 `rust.json` names every unfinished 1.0 case by its exact repository path.
 Each entry gives a reason and the task that owns the missing behavior.
@@ -51,10 +51,11 @@ the two hand-written opening failures remain separate from the archive.
 
 Jobs for components that still consume 0.1 keep their current sources and
 tests. After checkout, the [Rust 0.1 action](../../.github/actions/rust-0.1/action.yml)
-selects only the saved `rust/` directory in that job. Remove the action from
-each job when the component switches to 1.0. This includes the site's
-playground and the JetBrains format test. The site job also selects the saved
-`python/` directory, since its Python guide and API reference still teach 0.1.
+selects only the saved `rust/` directory in that job, or the directories
+its `paths` input names, such as `rust cpp python` for the site's C++ and
+Python guides and the Python API reference. Remove the action from each job
+when the component switches to 1.0. This includes the site's playground and
+the JetBrains format test.
 
 The [Java 0.1 action](../../.github/actions/java-0.1/action.yml)
 selects the saved `java/` directory in the same way for the site's Java guide
@@ -64,5 +65,39 @@ revision and run its Gradle build, its conformance counts and its Java and
 Kotlin round trips.
 
 Historical differential runs use the saved Rust driver with other 0.1
-drivers. Live native differential coverage waits for another 1.0 driver.
+drivers. The comparison of the native 1.0 drivers on generated inputs
+belongs to v1-075.
 Formats and the migration ledger belong to v1-056 and v1-057.
+
+## C++
+
+`cpp.json` accounts for the C++ driver in the same form, with `"driver":
+"cpp"`. The 30 cases of the opening job shop must pass without an entry;
+every other draft case names the C++ step task that brings it, v1-029 to
+v1-035. A language entry is a case the reader does not handle yet. A
+transport entry is a request the driver declines as misuse, because it
+needs a selector, a library file, or the `read_all`, `catalog` or `dzn`
+operation. The runner does the accounting itself:
+
+```sh
+(cd rust && cargo run --locked -p gecode-iris-conformance -- run --driver "\"$PWD/../cpp/build/dev/iris-driver\"" --version 1.0 --gaps ../conformance/gaps/cpp.json ../conformance/cases/1.0)
+```
+
+It prints each unfinished case and each problem, and fails on a listed
+pass, an unlisted failure, a stale or malformed entry, or a crash, timeout
+or malformed output. The `conformance-gaps` and `conformance-required`
+tests of `cpp/` run it and the 30 required cases.
+
+The C++ test families that use the 0.1 API, corpus or tools are not in the
+live tree. The C++ workflow's `historical` job runs the saved revision's
+`ctest`, and checks its frozen counts in `conformance/results/cpp.json`.
+
+| Family at the saved revision | Owning task |
+|---|---|
+| `build-api`, `build-call-sites`, `build-types`, `compile_fail`, `builder-round-trip`, `generated-views` | v1-045 |
+| `cpp/examples` and `format-builders` | v1-059 |
+| `cpp/tests/gecode_examples` and `gecode-example-views` | v1-079 |
+| `budget` | v1-035 |
+| `dzn-names` and `dzn-conformance` | v1-035 |
+| `catalog-conformance` | v1-034 |
+| `bench-summary` and the `bench` preset | v1-076 |

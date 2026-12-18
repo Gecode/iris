@@ -4,9 +4,9 @@
 // It splits its input as the Rust read target does: the bytes before the
 // first NUL byte are the reader spec and the bytes after it are the data
 // input; an input without a NUL byte is a spec with empty data. The Rust read
-// corpus therefore works unchanged. Reading and cataloging use the default
-// work budgets of Specification chapter 10, so a slow but legal input ends in
-// E-BUDGET rather than a timeout.
+// corpus therefore works unchanged. Reading stops at the implementation's
+// maximum of work, so a slow but legal input ends in a resource stop rather
+// than a timeout.
 
 #include "json.hpp"
 
@@ -14,7 +14,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <expected>
 #include <string_view>
 
 namespace {
@@ -24,13 +23,19 @@ void render(const iris::Error &error) {
   [[maybe_unused]] const auto json = iris::driver::encode_error(error);
 }
 
-void render(const std::expected<iris::Data, iris::Error> &result) {
-  if (!result) {
-    render(result.error());
+/// Prepare `spec_source` and read `input` with it, rendering the result.
+void read(std::string_view spec_source, std::string_view input) {
+  const auto spec = iris::Spec::try_parse(spec_source, "fuzz.iris");
+  if (!spec) {
+    render(spec.error());
     return;
   }
-  [[maybe_unused]] const auto json = iris::driver::encode_data(*result);
-  [[maybe_unused]] const auto dzn = result->dzn();
+  const auto data = spec->try_read_text(input, "fuzz.txt");
+  if (!data) {
+    render(data.error());
+    return;
+  }
+  [[maybe_unused]] const auto json = iris::driver::encode_data(*data);
 }
 
 } // namespace
@@ -46,13 +51,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data,
   const std::string_view input = (separator == std::string_view::npos)
                                      ? std::string_view()
                                      : bytes.substr(separator + 1);
-  const auto spec = iris::Spec::try_parse(spec_source, "fuzz.iris");
-  if (!spec) {
-    render(spec.error());
+  try {
+    read(spec_source, input);
+  } catch (const iris::ResourceStop &) {
+    // A resource stop is the host's outcome, not a language error, so the
+    // input ends there like any other.
     return 0;
   }
-  const iris::Params params;
-  render(spec->try_read_text(input, "fuzz.txt", params));
-  render(spec->try_catalog_text(input, "fuzz.txt", params));
   return 0;
 }

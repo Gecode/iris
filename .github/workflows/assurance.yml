@@ -101,7 +101,6 @@ jobs:
         working-directory: cpp
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/rust-0.1
       # libFuzzer ships in libclang-rt; Clang uses GCC 14's libstdc++.
       - name: Install compiler
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-20 libclang-rt-20-dev g++-14
@@ -239,7 +238,7 @@ jobs:
           include-hidden-files: true
 
   # The C++ workflow's differential job for half an hour instead of five
-  # minutes.
+  # minutes, at the same saved revision, whose C++ library reads Iris 0.1.
   cpp-differential:
     name: Differential (Rust and C++)
     if: github.repository == 'Gecode/iris'
@@ -251,7 +250,8 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/rust-0.1
+        with:
+          ref: e32d9f308c9593116505843ef1f3cb432250cd56
       - name: Install compiler
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-20 libclang-rt-20-dev g++-14
       - uses: ./.github/actions/rust-toolchain

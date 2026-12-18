@@ -1,4 +1,0 @@
-u8_01: 8 items, capacity 150, at best 4 bins
-  sizes [21, 99, 64, 40, 83, 58, 77, 33]
-t6_00: 6 items, capacity 100, at best 2 bins
-  sizes [36.6, 25.4, 49.2, 37.5, 25.9, 25.4]

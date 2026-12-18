@@ -1,0 +1,67 @@
+#include "columns.hpp"
+
+#include <algorithm>
+#include <string>
+#include <utility>
+
+namespace iris::detail {
+
+Columns::Columns(std::shared_ptr<const SchemaTable> table)
+    : schema(std::move(table)), columns(schema->nodes.size()) {
+  for (std::size_t i = 0; i < columns.size(); i++)
+    if (node(i).kind == Kind::Array)
+      columns[i].offsets.push_back(0);
+}
+
+std::size_t Columns::size(std::size_t column) const {
+  const Column &values = columns[column];
+  switch (node(column).kind) {
+  case Kind::Int:
+    return values.ints.size();
+  case Kind::Record:
+    return values.records;
+  case Kind::Array:
+    return values.offsets.size() - 1;
+  }
+  return 0;
+}
+
+void Selection::field(const Columns &columns, std::size_t field) {
+  column = columns.node(column).children[field];
+}
+
+std::span<const std::size_t> Selection::cross(const Columns &columns) {
+  const std::span<const std::size_t> offsets = columns.columns[column].offsets;
+  const std::span<const std::size_t> divides =
+      single ? std::span<const std::size_t>()
+             : offsets.subspan(first, last - first + 1);
+  column = columns.node(column).children.front();
+  first = offsets[first];
+  last = offsets[last];
+  single = false;
+  return divides;
+}
+
+Path path_of(const Columns &columns, std::size_t column, std::size_t row) {
+  Path path;
+  while (columns.node(column).parent != no_node) {
+    const std::size_t parent = columns.node(column).parent;
+    const SchemaNode &holder = columns.node(parent);
+    if (holder.kind == Kind::Record) {
+      const auto at = std::ranges::find(holder.children, column);
+      path.emplace_back(std::string(holder.names[static_cast<std::size_t>(
+          at - holder.children.begin())]));
+    } else {
+      const Seq<std::size_t> &offsets = columns.columns[parent].offsets;
+      const auto array = static_cast<std::size_t>(
+          std::ranges::upper_bound(offsets, row) - offsets.begin() - 1);
+      path.emplace_back(row - offsets[array]);
+      row = array;
+    }
+    column = parent;
+  }
+  std::ranges::reverse(path);
+  return path;
+}
+
+} // namespace iris::detail

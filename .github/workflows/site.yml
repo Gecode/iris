@@ -23,15 +23,12 @@ on:
       - '.github/actions/java-0.1/**'
       # The Python API reference builds the package with maturin and pdoc.
       - 'python/**'
-      # The TypeScript, C++ and Java guides show these examples and READMEs.
+      # The TypeScript and Java guides show these examples and READMEs. The
+      # C++ guide and API reference come from cpp/ at the saved revision
+      # that the Rust 0.1 action restores, until the guide moves to 1.0.
       - 'typescript/examples/**'
       - 'typescript/README.md'
-      - 'cpp/examples/**'
-      - 'cpp/README.md'
       - 'java/README.md'
-      # Doxygen documents cpp/include with cpp/Doxyfile.
-      - 'cpp/include/**'
-      - 'cpp/Doxyfile'
       # Javadoc and Dokka run through the Gradle build, which configures
       # every project in java/settings.gradle.kts (so every build script)
       # and documents the main sources of iris, iris-kotlin and
@@ -86,13 +83,11 @@ jobs:
         with:
           # npm run check:releases compares the guides with the release tags.
           fetch-depth: 0
+      # The site still shows the Iris 0.1 CLI, playground, C++ guide, and
+      # Python guide and API reference.
       - uses: ./.github/actions/rust-0.1
-      # The Python binding reads Iris 1.0 and no longer builds against the
-      # Iris 0.1 crates; the Python guide and API reference stay on 0.1
-      # until the site moves to 1.0.
-      - name: Select the Python sources for Iris 0.1
-        working-directory: ${{ github.workspace }}
-        run: git restore --source=e32d9f308c9593116505843ef1f3cb432250cd56 --staged --worktree -- python
+        with:
+          paths: rust cpp python
       # The Java library reads Iris 1.0; the Java guide and API references
       # stay on 0.1 until the site moves to 1.0.
       - uses: ./.github/actions/java-0.1

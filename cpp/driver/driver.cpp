@@ -1,6 +1,6 @@
-// The protocol of the conformance runner (conformance/README.md) for parse,
-// read, catalog, and dzn, which iris-driver and the format builder driver of
-// the tests answer.
+// The protocol of the conformance runner (conformance/README.md) for parse
+// and read, which iris-driver answers. The other operations and options of
+// the draft 1.0 transport are driver misuse until their tasks land.
 
 #include "driver.hpp"
 #include "json.hpp"
@@ -30,17 +30,15 @@ namespace {
 
 using iris::driver::Misuse;
 
-enum class Operation { Parse, Read, Catalog, Dzn };
-
-/// How successful data is written
-enum class Output { Json, Dzn };
+enum class Operation { Parse, Read };
 
 struct Request {
   Operation operation = Operation::Parse;
-  Output output = Output::Json;
   std::string spec_path;
   std::string input_path;
   iris::driver::ParamPairs params;
+  /// The requested language version
+  std::string version{iris::Spec::language_version()};
 };
 
 struct Response {
@@ -53,16 +51,24 @@ constexpr int language_error_status = 1;
 constexpr int misuse_status = 2;
 constexpr int host_failure_status = 3;
 
-Request parse_request(int argc, char **argv);
+/// Return the response for the language error `error`
+Response error_response(const iris::Error &error) {
+  std::cerr << error.what() << '\n';
+  return {.output = iris::driver::encode_error(error),
+          .status = language_error_status};
+}
 
-Response execute_request(const Request &request,
-                         const iris::driver::SpecLoader &load) {
-  const auto spec = load(request.spec_path);
-  if (!spec) {
-    std::cerr << spec.error().what() << '\n';
-    return {.output = iris::driver::encode_error(spec.error()),
-            .status = language_error_status};
-  }
+Response execute_request(const Request &request) {
+  if (request.version != iris::Spec::language_version())
+    return error_response(
+        iris::Error(iris::ErrorCode::CallVersion,
+                    "this package reads Iris " +
+                        std::string(iris::Spec::language_version()) + ", not " +
+                        request.version));
+  const auto spec = iris::Spec::try_parse(
+      iris::driver::read_binary_file(request.spec_path), request.spec_path);
+  if (!spec)
+    return error_response(spec.error());
   if (request.operation == Operation::Parse)
     return {.output = "{\"iris\":" +
                       iris::driver::quote_json(iris::Spec::language_version()) +
@@ -73,16 +79,9 @@ Response execute_request(const Request &request,
     params.set(name, value);
   const std::string input = iris::driver::read_binary_file(request.input_path);
   const std::expected<iris::Data, iris::Error> data =
-      (request.operation == Operation::Catalog)
-          ? spec->try_catalog_text(input, request.input_path, params)
-          : spec->try_read_text(input, request.input_path, params);
-  if (!data) {
-    std::cerr << data.error().what() << '\n';
-    return {.output = iris::driver::encode_error(data.error()),
-            .status = language_error_status};
-  }
-  if (request.output == Output::Dzn)
-    return {.output = std::string(data->dzn()), .status = 0};
+      spec->try_read_text(input, request.input_path, params);
+  if (!data)
+    return error_response(data.error());
   return {.output = iris::driver::encode_data(*data), .status = 0};
 }
 
@@ -91,24 +90,23 @@ Operation parse_operation(std::string_view command) {
     return Operation::Parse;
   if (command == "read")
     return Operation::Read;
+  if (command == "read_all")
+    throw Misuse("read_all is not supported by this reader yet (v1-034)");
   if (command == "catalog")
-    return Operation::Catalog;
+    throw Misuse("catalog is not supported by this reader yet (v1-034)");
   if (command == "dzn")
-    return Operation::Dzn;
+    throw Misuse("dzn is not supported by this reader yet (v1-035)");
   throw Misuse("unknown command: " + std::string(command));
 }
 
 Request parse_request(int argc, char **argv) {
   if (argc < 3)
-    throw Misuse("usage: iris-driver parse|read|catalog|dzn SPEC [INPUT] "
+    throw Misuse("usage: iris-driver parse|read SPEC [INPUT] "
                  "[--params JSON] [--version " +
-                 std::string(iris::Spec::language_version()) +
-                 "] [--format json|dzn]");
+                 std::string(iris::Spec::language_version()) + "]");
   const std::vector<std::string_view> args(argv + 1, argv + argc);
   Request request;
   request.operation = parse_operation(args[0]);
-  if (request.operation == Operation::Dzn)
-    request.output = Output::Dzn;
   request.spec_path = args[1];
   std::size_t next = 2;
   if (request.operation != Operation::Parse) {
@@ -121,8 +119,13 @@ Request parse_request(int argc, char **argv) {
   std::set<std::string_view> seen;
   while (next < args.size()) {
     const std::string_view option = args[next++];
-    if ((option != "--version") && (option != "--params") &&
-        (option != "--format"))
+    if (option == "--selector")
+      throw Misuse("instance selectors are not supported by this reader yet "
+                   "(v1-034)");
+    if (option == "--library")
+      throw Misuse("library files are not supported by this reader yet "
+                   "(v1-035)");
+    if ((option != "--version") && (option != "--params"))
       throw Misuse("unknown option or extra positional argument: " +
                    std::string(option));
     if (!seen.insert(option).second)
@@ -130,19 +133,10 @@ Request parse_request(int argc, char **argv) {
     if (next == args.size())
       throw Misuse("missing option value: " + std::string(option));
     const std::string_view value = args[next++];
-    if (option == "--version") {
-      if (value != iris::Spec::language_version())
-        throw Misuse(
-            "unsupported Iris language version: " + std::string(value) +
-            "; supported: " + std::string(iris::Spec::language_version()));
-    } else if (option == "--params") {
+    if (option == "--version")
+      request.version = value;
+    else
       request.params = iris::driver::decode_params(value);
-    } else if ((request.operation != Operation::Catalog) ||
-               ((value != "json") && (value != "dzn"))) {
-      throw Misuse("--format json|dzn is only valid for catalog");
-    } else {
-      request.output = (value == "dzn") ? Output::Dzn : Output::Json;
-    }
   }
   if ((request.operation == Operation::Parse) && !request.params.empty())
     throw Misuse("parse requires empty params");
@@ -165,11 +159,7 @@ std::string read_binary_file(const std::string &path) {
   return bytes;
 }
 
-std::expected<Spec, Error> parse_spec_file(const std::string &path) {
-  return Spec::try_parse(read_binary_file(path), path);
-}
-
-int run(int argc, char **argv, const SpecLoader &load) {
+int run(int argc, char **argv) {
 #ifdef SIGPIPE
   // Let failed pipe writes reach the host-failure boundary.
   std::signal(SIGPIPE, SIG_IGN);
@@ -179,7 +169,7 @@ int run(int argc, char **argv, const SpecLoader &load) {
   _setmode(_fileno(stdout), _O_BINARY);
 #endif
   try {
-    const Response response = execute_request(parse_request(argc, argv), load);
+    const Response response = execute_request(parse_request(argc, argv));
     std::cout << response.output;
     std::cout.flush();
     if (!std::cout)

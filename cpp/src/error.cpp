@@ -1,200 +1,153 @@
 #include <iris/error.hpp>
 
-#include "call_sites.hpp"
+#include "diagnostics.hpp"
 
-#include <algorithm>
-#include <cstddef>
-#include <optional>
-#include <string>
 #include <utility>
 
 namespace iris {
 
 namespace {
 
-/// Return `origin:line:column`, without the parts `at` lacks
-std::string position(const Location &at) {
-  std::string text = at.origin;
-  if (at.line) {
-    text += ':' + std::to_string(*at.line);
-    if (at.column)
-      text += ':' + std::to_string(*at.column);
-  }
-  return text;
-}
+/// The spelling and class of an error code
+struct Registered {
+  std::string_view name;
+  ErrorClass error_class;
+};
 
-/// Render Gecode's diagnostic of the error `message` with `details`
-/// (Specification §11.1)
-std::string diagnostic(const std::string &message,
-                       const ErrorDetails &details) {
-  const std::optional<Location> &primary =
-      details.input_location ? details.input_location : details.spec_location;
-  std::string text = primary ? position(*primary) + ": " + message : message;
-  if (const std::optional<Location> &at = details.input_location) {
-    const std::size_t line = at->line.value_or(1);
-    const std::string excerpt = details.excerpt.value_or("");
-    // An error made without a caret puts it under the column, within the
-    // excerpt
-    const std::size_t caret = details.caret.value_or(
-        std::min(at->column.value_or(1) - 1, excerpt.size()));
-    const std::string number = std::to_string(line);
-    text += '\n' +
-            std::string(6 - std::min<std::size_t>(6, number.size()), ' ') +
-            number + " | " + excerpt;
-    text += "\n       | " + std::string(caret, ' ') + '^';
+/// Return the registry entry of `code` (spec/1.0/errors.md)
+Registered registered(ErrorCode code) {
+  switch (code) {
+  case ErrorCode::SpecUtf8:
+    return {.name = "E-SPEC-UTF8", .error_class = ErrorClass::Source};
+  case ErrorCode::SourceCharacter:
+    return {.name = "E-SOURCE-CHARACTER", .error_class = ErrorClass::Source};
+  case ErrorCode::SourceString:
+    return {.name = "E-SOURCE-STRING", .error_class = ErrorClass::Source};
+  case ErrorCode::SourceNumber:
+    return {.name = "E-SOURCE-NUMBER", .error_class = ErrorClass::Source};
+  case ErrorCode::SourceSyntax:
+    return {.name = "E-SOURCE-SYNTAX", .error_class = ErrorClass::Source};
+  case ErrorCode::SourcePattern:
+    return {.name = "E-SOURCE-PATTERN", .error_class = ErrorClass::Source};
+  case ErrorCode::SourceName:
+    return {.name = "E-SOURCE-NAME", .error_class = ErrorClass::Source};
+  case ErrorCode::SourceDuplicate:
+    return {.name = "E-SOURCE-DUPLICATE", .error_class = ErrorClass::Source};
+  case ErrorCode::SourceType:
+    return {.name = "E-SOURCE-TYPE", .error_class = ErrorClass::Source};
+  case ErrorCode::SourceContext:
+    return {.name = "E-SOURCE-CONTEXT", .error_class = ErrorClass::Source};
+  case ErrorCode::SourceLibrary:
+    return {.name = "E-SOURCE-LIBRARY", .error_class = ErrorClass::Source};
+  case ErrorCode::LibrarySyntax:
+    return {.name = "E-LIBRARY-SYNTAX", .error_class = ErrorClass::Source};
+  case ErrorCode::LibraryConstant:
+    return {.name = "E-LIBRARY-CONSTANT", .error_class = ErrorClass::Source};
+  case ErrorCode::CallVersion:
+    return {.name = "E-CALL-VERSION", .error_class = ErrorClass::Caller};
+  case ErrorCode::CallParameter:
+    return {.name = "E-CALL-PARAMETER", .error_class = ErrorClass::Caller};
+  case ErrorCode::CallSelector:
+    return {.name = "E-CALL-SELECTOR", .error_class = ErrorClass::Caller};
+  case ErrorCode::CallSelection:
+    return {.name = "E-CALL-SELECTION", .error_class = ErrorClass::Caller};
+  case ErrorCode::InputUtf8:
+    return {.name = "E-INPUT-UTF8", .error_class = ErrorClass::Input};
+  case ErrorCode::InputMissing:
+    return {.name = "E-INPUT-MISSING", .error_class = ErrorClass::Input};
+  case ErrorCode::InputToken:
+    return {.name = "E-INPUT-TOKEN", .error_class = ErrorClass::Input};
+  case ErrorCode::InputOverflow:
+    return {.name = "E-INPUT-OVERFLOW", .error_class = ErrorClass::Input};
+  case ErrorCode::InputBounds:
+    return {.name = "E-INPUT-BOUNDS", .error_class = ErrorClass::Input};
+  case ErrorCode::InputSymbol:
+    return {.name = "E-INPUT-SYMBOL", .error_class = ErrorClass::Input};
+  case ErrorCode::InputLiteral:
+    return {.name = "E-INPUT-LITERAL", .error_class = ErrorClass::Input};
+  case ErrorCode::InputLineExtra:
+    return {.name = "E-INPUT-LINE-EXTRA", .error_class = ErrorClass::Input};
+  case ErrorCode::InputSentinel:
+    return {.name = "E-INPUT-SENTINEL", .error_class = ErrorClass::Input};
+  case ErrorCode::TrailingInput:
+    return {.name = "E-TRAILING-INPUT", .error_class = ErrorClass::Input};
+  case ErrorCode::StructureTerminator:
+    return {.name = "E-STRUCTURE-TERMINATOR",
+            .error_class = ErrorClass::Structure};
+  case ErrorCode::StructureUnknown:
+    return {.name = "E-STRUCTURE-UNKNOWN",
+            .error_class = ErrorClass::Structure};
+  case ErrorCode::StructureMissing:
+    return {.name = "E-STRUCTURE-MISSING",
+            .error_class = ErrorClass::Structure};
+  case ErrorCode::StructureRepeated:
+    return {.name = "E-STRUCTURE-REPEATED",
+            .error_class = ErrorClass::Structure};
+  case ErrorCode::StructureOrder:
+    return {.name = "E-STRUCTURE-ORDER", .error_class = ErrorClass::Structure};
+  case ErrorCode::StructureKey:
+    return {.name = "E-STRUCTURE-KEY", .error_class = ErrorClass::Structure};
+  case ErrorCode::NoProgress:
+    return {.name = "E-NO-PROGRESS", .error_class = ErrorClass::Structure};
+  case ErrorCode::EvalCount:
+    return {.name = "E-EVAL-COUNT", .error_class = ErrorClass::Evaluation};
+  case ErrorCode::EvalIndex:
+    return {.name = "E-EVAL-INDEX", .error_class = ErrorClass::Evaluation};
+  case ErrorCode::EvalAbsent:
+    return {.name = "E-EVAL-ABSENT", .error_class = ErrorClass::Evaluation};
+  case ErrorCode::EvalDivision:
+    return {.name = "E-EVAL-DIVISION", .error_class = ErrorClass::Evaluation};
+  case ErrorCode::EvalOverflow:
+    return {.name = "E-EVAL-OVERFLOW", .error_class = ErrorClass::Evaluation};
+  case ErrorCode::EvalNonfinite:
+    return {.name = "E-EVAL-NONFINITE", .error_class = ErrorClass::Evaluation};
+  case ErrorCode::EvalEmpty:
+    return {.name = "E-EVAL-EMPTY", .error_class = ErrorClass::Evaluation};
+  case ErrorCode::EvalLayout:
+    return {.name = "E-EVAL-LAYOUT", .error_class = ErrorClass::Evaluation};
+  case ErrorCode::CheckFailed:
+    return {.name = "E-CHECK-FAILED", .error_class = ErrorClass::Check};
+  case ErrorCode::ExportSchema:
+    return {.name = "E-EXPORT-SCHEMA", .error_class = ErrorClass::Export};
+  case ErrorCode::ExportName:
+    return {.name = "E-EXPORT-NAME", .error_class = ErrorClass::Export};
   }
-  if (details.context)
-    text += "\n  while reading: " + *details.context;
-  if (details.input_location && details.spec_location)
-    text += "\n  spec: " + position(*details.spec_location);
-  if (details.call_site)
-    text += "\ncall site: " + detail::site_text(*details.call_site);
-  if (details.earlier_rejection)
-    text += "\n  after an earlier error in the instance: " +
-            *details.earlier_rejection;
-  return text;
+  std::unreachable();
 }
 
 } // namespace
 
-std::string_view code_name(ErrorCode code) {
-  switch (code) {
-  case ErrorCode::SpecUtf8:
-    return "E-SPEC-UTF8";
-  case ErrorCode::SpecString:
-    return "E-SPEC-STRING";
-  case ErrorCode::SpecNumber:
-    return "E-SPEC-NUMBER";
-  case ErrorCode::SpecCharacter:
-    return "E-SPEC-CHARACTER";
-  case ErrorCode::SpecPattern:
-    return "E-SPEC-PATTERN";
-  case ErrorCode::SpecSyntax:
-    return "E-SPEC-SYNTAX";
-  case ErrorCode::SpecPlacement:
-    return "E-SPEC-PLACEMENT";
-  case ErrorCode::SpecName:
-    return "E-SPEC-NAME";
-  case ErrorCode::SpecNameConflict:
-    return "E-SPEC-NAME-CONFLICT";
-  case ErrorCode::SpecUnknownType:
-    return "E-SPEC-UNKNOWN-TYPE";
-  case ErrorCode::SpecType:
-    return "E-SPEC-TYPE";
-  case ErrorCode::SpecNesting:
-    return "E-SPEC-NESTING";
-  case ErrorCode::SpecFunction:
-    return "E-SPEC-FUNCTION";
-  case ErrorCode::SpecConstant:
-    return "E-SPEC-CONSTANT";
-  case ErrorCode::SpecRecordScope:
-    return "E-SPEC-RECORD-SCOPE";
-  case ErrorCode::SpecField:
-    return "E-SPEC-FIELD";
-  case ErrorCode::SpecRecordValue:
-    return "E-SPEC-RECORD-VALUE";
-  case ErrorCode::SpecCheckScope:
-    return "E-SPEC-CHECK-SCOPE";
-  case ErrorCode::Budget:
-    return "E-BUDGET";
-  case ErrorCode::CheckFailed:
-    return "E-CHECK-FAILED";
-  case ErrorCode::CheckRecords:
-    return "E-CHECK-RECORDS";
-  case ErrorCode::ComparisonType:
-    return "E-COMPARISON-TYPE";
-  case ErrorCode::Count:
-    return "E-COUNT";
-  case ErrorCode::DivisionZero:
-    return "E-DIVISION-ZERO";
-  case ErrorCode::ExpectedToken:
-    return "E-EXPECTED-TOKEN";
-  case ErrorCode::ExpectedValue:
-    return "E-EXPECTED-VALUE";
-  case ErrorCode::Exponent:
-    return "E-EXPONENT";
-  case ErrorCode::FieldUndefined:
-    return "E-FIELD-UNDEFINED";
-  case ErrorCode::FindMatch:
-    return "E-FIND-MATCH";
-  case ErrorCode::FunctionEmpty:
-    return "E-FUNCTION-EMPTY";
-  case ErrorCode::FunctionType:
-    return "E-FUNCTION-TYPE";
-  case ErrorCode::IndexContext:
-    return "E-INDEX-CONTEXT";
-  case ErrorCode::IndexMismatch:
-    return "E-INDEX-MISMATCH";
-  case ErrorCode::IndexRange:
-    return "E-INDEX-RANGE";
-  case ErrorCode::IndexScalar:
-    return "E-INDEX-SCALAR";
-  case ErrorCode::IndexType:
-    return "E-INDEX-TYPE";
-  case ErrorCode::InstanceEmpty:
-    return "E-INSTANCE-EMPTY";
-  case ErrorCode::InstanceNotFound:
-    return "E-INSTANCE-NOT-FOUND";
-  case ErrorCode::InstanceNumber:
-    return "E-INSTANCE-NUMBER";
-  case ErrorCode::InstanceSelection:
-    return "E-INSTANCE-SELECTION";
-  case ErrorCode::IntegerOverflow:
-    return "E-INTEGER-OVERFLOW";
-  case ErrorCode::IntegerType:
-    return "E-INTEGER-TYPE";
-  case ErrorCode::Layout:
-    return "E-LAYOUT";
-  case ErrorCode::LineMatch:
-    return "E-LINE-MATCH";
-  case ErrorCode::ListTerminator:
-    return "E-LIST-TERMINATOR";
-  case ErrorCode::NameUndefined:
-    return "E-NAME-UNDEFINED";
-  case ErrorCode::NoProgress:
-    return "E-NO-PROGRESS";
-  case ErrorCode::OffsetType:
-    return "E-OFFSET-TYPE";
-  case ErrorCode::ParamMissing:
-    return "E-PARAM-MISSING";
-  case ErrorCode::ParamType:
-    return "E-PARAM-TYPE";
-  case ErrorCode::ParamUnknown:
-    return "E-PARAM-UNKNOWN";
-  case ErrorCode::PatternReference:
-    return "E-PATTERN-REFERENCE";
-  case ErrorCode::RangeBounds:
-    return "E-RANGE-BOUNDS";
-  case ErrorCode::RepeatDepth:
-    return "E-REPEAT-DEPTH";
-  case ErrorCode::RepeatMissing:
-    return "E-REPEAT-MISSING";
-  case ErrorCode::RepeatTerminator:
-    return "E-REPEAT-TERMINATOR";
-  case ErrorCode::SectionsRepeated:
-    return "E-SECTIONS-REPEATED";
-  case ErrorCode::SectionsUnexpected:
-    return "E-SECTIONS-UNEXPECTED";
-  case ErrorCode::SizeLimit:
-    return "E-SIZE-LIMIT";
-  case ErrorCode::SkipEof:
-    return "E-SKIP-EOF";
-  case ErrorCode::Symbol:
-    return "E-SYMBOL";
-  case ErrorCode::TrailingInput:
-    return "E-TRAILING-INPUT";
-  case ErrorCode::TypeUndefined:
-    return "E-TYPE-UNDEFINED";
-  case ErrorCode::ValueTypeMix:
-    return "E-VALUE-TYPE-MIX";
-  case ErrorCode::Utf8:
-    return "E-UTF8";
+std::string_view code_name(ErrorCode code) { return registered(code).name; }
+
+ErrorClass class_of(ErrorCode code) { return registered(code).error_class; }
+
+std::string_view class_name(ErrorClass error_class) {
+  switch (error_class) {
+  case ErrorClass::Source:
+    return "source";
+  case ErrorClass::Caller:
+    return "caller";
+  case ErrorClass::Input:
+    return "input";
+  case ErrorClass::Structure:
+    return "structure";
+  case ErrorClass::Evaluation:
+    return "evaluation";
+  case ErrorClass::Check:
+    return "check";
+  case ErrorClass::Export:
+    return "export";
   }
   std::unreachable();
 }
 
 Error::Error(ErrorCode code, std::string message, ErrorDetails details)
-    : std::runtime_error(diagnostic(message, details)), code_(code),
-      message_(std::move(message)), details_(std::move(details)) {}
+    : Error(code, std::move(message), std::move(details),
+            detail::diagnostic(code, message, details, std::nullopt)) {}
+
+Error::Error(ErrorCode code, std::string &&message, ErrorDetails &&details,
+             const std::string &diagnostic)
+    : std::runtime_error(diagnostic), code_(code), message_(std::move(message)),
+      details_(std::move(details)) {}
 
 } // namespace iris

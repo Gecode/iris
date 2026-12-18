@@ -1,244 +1,268 @@
-/* -*- mode: C++; c-basic-offset: 2; indent-tabs-mode: nil -*- */
-/*
- *  Main authors:
- *     Mikael Zayenz Lagerkvist <lagerkvist@gecode.dev>
- *
- *  Copyright:
- *     Mikael Zayenz Lagerkvist, 2026
- *
- *  This file is part of Gecode, the generic constraint
- *  development environment:
- *     http://www.gecode.dev
- *
- *  Permission is hereby granted, free of charge, to any person obtaining
- *  a copy of this software and associated documentation files (the
- *  "Software"), to deal in the Software without restriction, including
- *  without limitation the rights to use, copy, modify, merge, publish,
- *  distribute, sublicense, and/or sell copies of the Software, and to
- *  permit persons to whom the Software is furnished to do so, subject to
- *  the following conditions:
- *
- *  The above copyright notice and this permission notice shall be
- *  included in all copies or substantial portions of the Software.
- *
- *  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
- *  EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
- *  MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
- *  NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
- *  LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
- *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
- *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
- *
- */
-
-// Ported from gecode/instance/spec.cpp at Gecode commit
-// 599f977b7855dba2a1a5f67db1892722372067d3.
-
 #include "lexer.hpp"
 
-#include "excerpt.hpp"
-#include "fail.hpp"
-#include "numbers.hpp"
 #include "text.hpp"
 
-#include <algorithm>
 #include <array>
-#include <utility>
+#include <cstdint>
 
 namespace iris::detail {
 
 namespace {
 
-using namespace std::string_view_literals;
+/// The punctuation of the grammar, longest first so that the first match is
+/// the longest
+constexpr std::array<std::string_view, 25> punctuation{
+    "..<", "..", "==", "!=", "<=", ">=", "&&", "||", "=>", "{", "}", "[", "]",
+    "(",   ")",  ",",  ":",  ".",  "=",  "<",  ">",  "+",  "-", "*", "/"};
 
-/// Splits a reader spec into tokens
+/// Return the value of the hexadecimal digit `c`, or nothing
+std::optional<std::uint32_t> hex_digit(char c) {
+  if (is_digit(c))
+    return static_cast<std::uint32_t>(c - '0');
+  if ((c >= 'a') && (c <= 'f'))
+    return static_cast<std::uint32_t>(c - 'a' + 10);
+  if ((c >= 'A') && (c <= 'F'))
+    return static_cast<std::uint32_t>(c - 'A' + 10);
+  return std::nullopt;
+}
+
+/// Append the UTF-8 encoding of the scalar value `c` to `text`
+void append_scalar(String &text, std::uint32_t c) {
+  if (c < 0x80) {
+    text += static_cast<char>(c);
+  } else if (c < 0x800) {
+    text += static_cast<char>(0xc0 | (c >> 6));
+    text += static_cast<char>(0x80 | (c & 0x3f));
+  } else if (c < 0x10000) {
+    text += static_cast<char>(0xe0 | (c >> 12));
+    text += static_cast<char>(0x80 | ((c >> 6) & 0x3f));
+    text += static_cast<char>(0x80 | (c & 0x3f));
+  } else {
+    text += static_cast<char>(0xf0 | (c >> 18));
+    text += static_cast<char>(0x80 | ((c >> 12) & 0x3f));
+    text += static_cast<char>(0x80 | ((c >> 6) & 0x3f));
+    text += static_cast<char>(0x80 | (c & 0x3f));
+  }
+}
+
 class Lexer {
 public:
-  /// Initialize for `src` from `origin`, which starts on line `line`
-  Lexer(std::string_view src, const String &origin, std::size_t line)
-      : src_(src), origin_(origin), line_(line) {}
+  explicit Lexer(const Text &spec) : spec_(spec), bytes_(spec.bytes) {}
 
-  /// Return the tokens of the whole spec, ending with a token of kind End
-  Seq<Token> run() {
-    Seq<Token> toks;
-    while (skip_space()) {
-      Token t;
-      t.line = line_;
-      t.glued = !space_;
-      space_ = false;
-      const char c = src_[p_];
-      if (c == '"')
-        string(t);
-      else if (is_digit(c))
-        number(t);
-      else if (is_alnum(c))
-        name(t);
-      else
-        punctuation(t);
-      toks.push_back(std::move(t));
+  Seq<Token> tokens() {
+    Seq<Token> tokens;
+    bool after_break = false;
+    while (true) {
+      after_break = skip_trivia() || after_break;
+      if (at_ >= bytes_.size()) {
+        tokens.push_back({.kind = TokenKind::End,
+                          .range = {at_, at_},
+                          .after_break = after_break});
+        return tokens;
+      }
+      Token token = next();
+      token.after_break = after_break;
+      after_break = false;
+      tokens.push_back(std::move(token));
     }
-    Token end;
-    end.line = line_;
-    toks.push_back(std::move(end));
-    return toks;
   }
 
 private:
-  std::string_view src_;
-  const String &origin_;
-  std::size_t line_;
-  /// Current position
-  std::size_t p_ = 0;
-  /// Whether white space or a comment precedes the current position
-  bool space_ = true;
-
-  [[noreturn]] void fail(ErrorCode code, std::string_view m) const {
-    fail_at(code, origin_, line_, m);
-  }
-
-  /// Skip white space and comments, and return whether a token follows
-  bool skip_space() {
-    while (p_ < src_.size()) {
-      const char c = src_[p_];
-      if (c == '\n') {
-        line_++;
-        p_++;
-      } else if (is_space(c)) {
-        p_++;
+  /// Skip spaces, tabs, comments and line breaks, and return whether a line
+  /// break was among them
+  bool skip_trivia() {
+    bool broke = false;
+    while (at_ < bytes_.size()) {
+      const char c = bytes_[at_];
+      if ((c == ' ') || (c == '\t')) {
+        at_++;
+      } else if (c == '\n') {
+        at_++;
+        broke = true;
+      } else if ((c == '\r') && (at_ + 1 < bytes_.size()) &&
+                 (bytes_[at_ + 1] == '\n')) {
+        at_ += 2;
+        broke = true;
       } else if (c == '#') {
-        while ((p_ < src_.size()) && (src_[p_] != '\n'))
-          p_++;
+        while ((at_ < bytes_.size()) && (bytes_[at_] != '\n') &&
+               (bytes_[at_] != '\r'))
+          at_++;
       } else {
-        return true;
-      }
-      space_ = true;
-    }
-    return false;
-  }
-
-  /**
-   * Return the character that the escape at the start of `rest` stands for
-   *
-   * The escape follows a backslash in a string.
-   */
-  [[nodiscard]] char unescape(std::string_view rest) const {
-    switch (rest[0]) {
-    case 'n':
-      return '\n';
-    case 't':
-      return '\t';
-    case '\\':
-    case '"':
-      return rest[0];
-    case '\n':
-      fail(ErrorCode::SpecString, "unterminated string");
-    default:
-      fail(ErrorCode::SpecString,
-           "unknown escape '\\" + String(first_character(rest)) +
-               R"msg(' in string (use \n, \t, \\, or \"))msg");
-    }
-  }
-
-  /// A string, whose text is its characters
-  void string(Token &t) {
-    p_++;
-    // A string ends on its line: a newline, even after a backslash,
-    // leaves it unterminated
-    while ((p_ < src_.size()) && (src_[p_] != '"')) {
-      if (src_[p_] == '\n')
-        fail(ErrorCode::SpecString, "unterminated string");
-      if (src_[p_] == '\\') {
-        if (p_ + 1 >= src_.size())
-          fail(ErrorCode::SpecString, "unterminated string");
-        t.text += unescape(src_.substr(p_ + 1));
-        p_ += 2;
-      } else {
-        t.text += src_[p_++];
+        break;
       }
     }
-    if (p_ >= src_.size())
-      fail(ErrorCode::SpecString, "unterminated string");
-    p_++;
-    t.kind = Token::Kind::Str;
+    return broke;
   }
 
-  /// An integer or a float
-  void number(Token &t) {
-    // A minus sign before a number is an operator, and a range such as 0..9
-    // is two numbers
-    std::size_t q = number_end(src_, p_, false, true);
-    const std::size_t range = src_.substr(p_, q - p_).find("..");
-    if (range != std::string_view::npos)
-      q = p_ + range;
-    t.text = src_.substr(p_, q - p_);
-    p_ = q;
-    const bool is_float =
-        t.text.find_first_not_of("0123456789") != String::npos;
-    t.kind = is_float ? Token::Kind::Float : Token::Kind::Int;
-    if (is_float) {
-      const std::optional<double> v = parse_float(t.text);
-      if (!v)
-        fail(ErrorCode::SpecNumber, "bad number " + shown_text(t.text));
-      t.float_value = *v;
-    } else {
-      const std::optional<std::int64_t> v = parse_int(t.text);
-      if (!v)
-        fail(ErrorCode::SpecNumber, "bad number " + shown_text(t.text));
-      t.int_value = *v;
+  Token next() {
+    const std::size_t start = at_;
+    const char c = bytes_[at_];
+    if (is_letter(c) || (c == '_')) {
+      while ((at_ < bytes_.size()) && is_alnum(bytes_[at_]))
+        at_++;
+      return {.kind = TokenKind::Name, .range = {start, at_}};
     }
+    if (is_digit(c))
+      return number();
+    if (c == '"')
+      return string();
+    for (const std::string_view p : punctuation)
+      if (bytes_.substr(at_).starts_with(p)) {
+        at_ += p.size();
+        return {.kind = TokenKind::Punct, .range = {start, at_}};
+      }
+    if ((c == '%') || (c == '!') || (c == '|')) {
+      at_++;
+      return {.kind = TokenKind::Punct, .range = {start, at_}};
+    }
+    throw source_error(
+        ErrorCode::SourceCharacter, "this character cannot occur here", spec_,
+        {start, start + first_character(bytes_.substr(at_)).size()});
   }
 
-  /// Return where the name starting at position `p` ends
-  [[nodiscard]] std::size_t name_end(std::size_t p) const {
-    while ((p < src_.size()) && is_alnum(src_[p]))
+  /// Skip the digits at the cursor and return whether there were any
+  bool digits() {
+    const std::size_t start = at_;
+    while ((at_ < bytes_.size()) && is_digit(bytes_[at_]))
+      at_++;
+    return at_ > start;
+  }
+
+  /// Return whether the cursor is at `c` followed by a digit
+  [[nodiscard]] bool at_before_digit(char c) const {
+    return (at_ + 1 < bytes_.size()) && (bytes_[at_] == c) &&
+           is_digit(bytes_[at_ + 1]);
+  }
+
+  /// Return whether the cursor is at an exponent with digits
+  [[nodiscard]] bool at_exponent() const {
+    if ((at_ >= bytes_.size()) || !is_exponent(bytes_[at_]))
+      return false;
+    std::size_t p = at_ + 1;
+    if ((p < bytes_.size()) && is_sign(bytes_[p]))
       p++;
-    return p;
+    return (p < bytes_.size()) && is_digit(bytes_[p]);
   }
 
-  /// Test whether the name from `p` to `q` is followed by a dot and a name
-  /// that make it the name of a Gecode constant
-  [[nodiscard]] bool at_gecode_name(std::size_t p, std::size_t q) const {
-    return (src_.substr(p, q - p) == "gecode") && (q + 1 < src_.size()) &&
-           (src_[q] == '.') && is_alnum(src_[q + 1]);
+  Token number() {
+    const std::size_t start = at_;
+    digits();
+    if ((at_ < bytes_.size()) && (bytes_[at_] == 'n')) {
+      at_++;
+      return {.kind = TokenKind::Big, .range = {start, at_}};
+    }
+    bool real = false;
+    if (at_before_digit('.')) {
+      at_++;
+      digits();
+      real = true;
+    }
+    if (at_exponent()) {
+      at_++;
+      if (is_sign(bytes_[at_]))
+        at_++;
+      digits();
+      real = true;
+    }
+    return {.kind = real ? TokenKind::Float : TokenKind::Int,
+            .range = {start, at_}};
   }
 
-  /// A name, or keyword
-  void name(Token &t) {
-    std::size_t q = name_end(p_);
-    // Gecode constants such as gecode.int_max are single names
-    if (at_gecode_name(p_, q))
-      q = name_end(q + 1);
-    t.text = src_.substr(p_, q - p_);
-    p_ = q;
-    t.kind = Token::Kind::Ident;
+  [[noreturn]] void bad_string(std::size_t start, std::size_t end,
+                               std::string_view message) const {
+    throw source_error(ErrorCode::SourceString, message, spec_, {start, end});
   }
 
-  /// The longest operator that comes next
-  void punctuation(Token &t) {
-    static constexpr std::array operators = {"..<"sv, ".."sv, "=="sv, "!="sv,
-                                             "<="sv,  ">="sv, "&&"sv, "||"sv};
-    // NUL is punctuation without a use, as for Gecode, whose strchr matches
-    // the terminator of its list
-    static constexpr std::string_view singles = "{}[]()=<>+-*/%^!,.:\0"sv;
-    const std::string_view rest = src_.substr(p_);
-    t.kind = Token::Kind::Punct;
-    const auto op = std::ranges::find_if(
-        operators, [rest](std::string_view o) { return rest.starts_with(o); });
-    if (op != operators.end())
-      t.text = *op;
-    else if (singles.contains(rest[0]))
-      t.text = rest.substr(0, 1);
-    else
-      fail(ErrorCode::SpecCharacter,
-           "unexpected character '" + String(first_character(rest)) + "'");
-    p_ += t.text.size();
+  Token string() {
+    const std::size_t start = at_++;
+    String text;
+    while (true) {
+      if (at_ >= bytes_.size())
+        bad_string(start, at_, "the string is not closed");
+      const char c = bytes_[at_];
+      if (c == '"') {
+        at_++;
+        return {.kind = TokenKind::String,
+                .range = {start, at_},
+                .text = std::move(text)};
+      }
+      if ((c == '\n') || (c == '\r'))
+        bad_string(start, bytes_.size(), "the string is not closed");
+      if (static_cast<unsigned char>(c) < 0x20)
+        bad_string(start, at_ + 1, "a string cannot contain this character");
+      if (c != '\\') {
+        text += c;
+        at_++;
+        continue;
+      }
+      escape(start, text);
+    }
   }
+
+  /// Decode the escape at the cursor into `text`
+  void escape(std::size_t start, String &text) {
+    at_++;
+    if (at_ >= bytes_.size())
+      bad_string(start, at_, "the string is not closed");
+    const char e = bytes_[at_];
+    const std::size_t end = at_ + first_character(bytes_.substr(at_)).size();
+    switch (e) {
+    case 'n':
+      text += '\n';
+      break;
+    case 'r':
+      text += '\r';
+      break;
+    case 't':
+      text += '\t';
+      break;
+    case '"':
+    case '\\':
+      text += e;
+      break;
+    case 'u':
+      unicode_escape(start, text);
+      return;
+    default:
+      bad_string(start, end, "unknown escape");
+    }
+    at_++;
+  }
+
+  /// Decode the escape `\u{...}` whose `u` is at the cursor into `text`
+  void unicode_escape(std::size_t start, String &text) {
+    at_++;
+    if ((at_ >= bytes_.size()) || (bytes_[at_] != '{'))
+      bad_string(start, at_, "expected `{` after `\\u`");
+    at_++;
+    std::uint32_t value = 0;
+    std::size_t count = 0;
+    while (at_ < bytes_.size()) {
+      const std::optional<std::uint32_t> digit = hex_digit(bytes_[at_]);
+      if (!digit)
+        break;
+      if (count < 8)
+        value = (value * 16) + *digit;
+      count++;
+      at_++;
+    }
+    if ((at_ >= bytes_.size()) || (bytes_[at_] != '}') || (count == 0) ||
+        (count > 6))
+      bad_string(start, std::min(at_ + 1, bytes_.size()),
+                 "a Unicode escape needs one to six hexadecimal digits");
+    at_++;
+    if ((value > 0x10ffff) || ((value >= 0xd800) && (value <= 0xdfff)))
+      bad_string(start, at_, "the escape is not a Unicode scalar value");
+    append_scalar(text, value);
+  }
+
+  const Text &spec_;
+  std::string_view bytes_;
+  std::size_t at_ = 0;
 };
 
 } // namespace
 
-Seq<Token> lex(std::string_view src, const String &origin, std::size_t line) {
-  return Lexer(src, origin, line).run();
-}
+Seq<Token> tokenize(const Text &spec) { return Lexer(spec).tokens(); }
 
 } // namespace iris::detail

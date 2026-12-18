@@ -27,9 +27,8 @@ if [[ "$declared" != "$version" ]]; then
 fi
 
 # The library and what building, installing and using it needs. The tests,
-# the conformance driver, the fuzz targets, the examples and the presets
-# stay in the repository: they need conformance/ and formats/, and the
-# conformance tests need Cargo.
+# the conformance driver, the fuzz targets and the presets stay in the
+# repository: they need conformance/, and the conformance tests need Cargo.
 paths=(CHANGELOG.md CMakeLists.txt Doxyfile README.md cmake include src)
 
 name=iris-cpp-$version

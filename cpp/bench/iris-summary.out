@@ -1,6 +1,0 @@
-formats/jobshop/cases/or-library/input.txt [jobshop]
-  name: string "handmade-or"
-  n_jobs: int 3
-  n_machines: int 3
-  machine: int array 3 x 3
-  duration: int array 3 x 3

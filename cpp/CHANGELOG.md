@@ -2,10 +2,27 @@
 
 ## Unreleased
 
-- `iris::Spec::language_version()` reports the package's supported language,
-  currently `"0.1"`. The driver and canonical JSON use it. Unsupported
-  driver versions report both the requested and supported versions before
-  loading files, with exit status 2 and empty stdout.
+- The library reads Iris 1.0, and `iris::Spec::language_version()` is
+  `"1.0"`. It reads the opening job shop: `format`, `int` and integer
+  ranges, blocks, counted repetitions and `line` readers, computed fields,
+  `let`, `check`, comparisons, `distinct` and integer library constants.
+  `Spec::parse`, `try_parse`, `load` and `try_load` take the host's
+  libraries as a `std::span<const iris::Library>`, and preparation checks
+  them and every name and type before any input is read. A form of the
+  language that a later task brings is an `E-SOURCE-SYNTAX` error naming
+  that task. `iris::Data` owns its result, with `Value` and `Projection`
+  views into it, and errors carry the 1.0 codes, classes, spans and paths;
+  a read past the maximum of work throws `iris::ResourceStop`.
+
+  The 0.1 features the 1.0 library does not have yet are removed, with the
+  tasks that bring them back: the spec builder `<iris/build.hpp>`, typed
+  handles `<iris/handle.hpp>` and generated views (v1-045), the examples and
+  format builders (v1-059), the ports of Gecode's examples (v1-079),
+  catalogs, instances and selectors (v1-034), dzn, parameters, library
+  declarations and budgets (v1-035), and the benchmark preset (v1-076).
+  The driver reads 1.0 when `--version` is 1.0 or omitted, answers another
+  version with an `E-CALL-VERSION` document and exit status 1, and declines
+  the operations and options of later tasks as misuse with exit status 2.
 
 - Reading a large input takes less memory at its peak: the 100 MB DIMACS
   file of the benchmark against Gecode peaks at 278 MiB rather than 531 MiB

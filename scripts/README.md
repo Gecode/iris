@@ -298,7 +298,10 @@ Rust and Gecode, retaining the existing live-root checks.
 
 ## Benchmark the C++ library against Gecode
 
-From any directory:
+The benchmark compares the Iris 0.1 C++ library with Gecode 6.5.0. The live
+C++ library reads Iris 1.0 and has no `bench` preset, so run the script from a
+checkout of `e32d9f308c9593116505843ef1f3cb432250cd56`; v1-076 measures the
+1.0 library. From any directory of that checkout:
 
 ```bash
 python3 -I scripts/cpp-gecode-benchmark.py OUTDIR [--max-load LOAD]
@@ -318,8 +321,8 @@ times one kind of input; `--rounds`, `--runs`, `--warmup` and `--repeat` set
 the sampling. It needs Python 3.11 or newer, Git, CMake 3.28 or newer
 (`IRIS_CMAKE` names it when the `cmake` on `PATH` is older; the Gecode
 reference uses the one on `PATH`), Ninja, a C++23 compiler and Hyperfine 2.
-[cpp/README.md](../cpp/README.md#performance) describes the method and
-records the result.
+The saved revision's `cpp/README.md` describes the method and records the
+result.
 
 ## Report a failed assurance run
 

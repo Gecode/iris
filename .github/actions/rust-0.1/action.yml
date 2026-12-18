@@ -1,11 +1,19 @@
 name: Use the Iris 0.1 Rust workspace
 description: Test the current component with matching Rust tools until its 1.0 port lands.
+inputs:
+  paths:
+    description: >-
+      The space-separated top-level directories to restore from the saved
+      revision; `rust` by default.
+    default: rust
 runs:
   using: composite
   steps:
-    - name: Select the Rust sources for Iris 0.1
+    - name: Select the sources for Iris 0.1
       shell: bash
       working-directory: ${{ github.workspace }}
+      env:
+        RESTORE_PATHS: ${{ inputs.paths }}
       run: |
         revision=e32d9f308c9593116505843ef1f3cb432250cd56
         if ! git cat-file -e "$revision^{commit}" 2>/dev/null; then
@@ -13,4 +21,5 @@ runs:
         fi
         # Keep the component and its tests at HEAD. Cargo uses sibling paths
         # into rust/ and corpus checks use the runner's Git index.
-        git restore --source="$revision" --staged --worktree -- rust
+        read -r -a paths <<< "$RESTORE_PATHS"
+        git restore --source="$revision" --staged --worktree -- "${paths[@]}"

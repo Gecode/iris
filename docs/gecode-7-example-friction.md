@@ -8,6 +8,10 @@ change proposed. Gecode 7 owes nothing to Gecode 6.5.0's `gecode/instance`
 API ([ADR 0018](adr/0018-no-compatibility-requirement-for-1-0.md)), so the
 proposals aim at the best API for a solver, not at the old one.
 
+The ports read Iris 0.1. The C++ library now reads Iris 1.0, so the links
+below point to the ports and examples as they were at commit
+`e32d9f308c9593116505843ef1f3cb432250cd56`; v1-079 ports them to 1.0.
+
 ## Method
 
 The sources are Gecode's examples at commit
@@ -16,26 +20,26 @@ files through a reader spec, and all six are ported:
 
 | Port | Gecode source | Format and cases |
 |---|---|---|
-| [job_shop.hpp](../cpp/tests/gecode_examples/job_shop.hpp) | `examples/job-shop.cpp` | [jobshop](../formats/jobshop/) |
-| [tsptw.hpp](../cpp/tests/gecode_examples/tsptw.hpp) | `examples/tsptw.cpp` | [tsptw](../formats/tsptw/) |
-| [sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp) | `examples/sudoku-instances.hh`, `examples/sudoku.cpp` | [sudoku](../formats/sudoku/) |
-| [nonogram.hpp](../cpp/tests/gecode_examples/nonogram.hpp) | `examples/nonogram.cpp` | [nonogram](../formats/nonogram/) |
-| [sat.hpp](../cpp/tests/gecode_examples/sat.hpp) | `examples/sat.cpp` | [dimacs-cnf](../formats/dimacs-cnf/) |
-| [tsp.hpp](../cpp/tests/gecode_examples/tsp.hpp) | `examples/tsp.cpp` | [tsplib](../formats/tsplib/) |
+| [job_shop.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/job_shop.hpp) | `examples/job-shop.cpp` | [jobshop](../formats/jobshop/) |
+| [tsptw.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/tsptw.hpp) | `examples/tsptw.cpp` | [tsptw](../formats/tsptw/) |
+| [sudoku.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/sudoku.hpp) | `examples/sudoku-instances.hh`, `examples/sudoku.cpp` | [sudoku](../formats/sudoku/) |
+| [nonogram.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/nonogram.hpp) | `examples/nonogram.cpp` | [nonogram](../formats/nonogram/) |
+| [sat.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/sat.hpp) | `examples/sat.cpp` | [dimacs-cnf](../formats/dimacs-cnf/) |
+| [tsp.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/tsp.hpp) | `examples/tsp.cpp` | [tsplib](../formats/tsplib/) |
 
 Three examples are not ported. `sudoku-advanced.cpp` reads through the same
 `SudokuInstance` as `sudoku.cpp`. `bin-packing.cpp`, `multi-bin-packing.cpp`
 and `qcp.cpp` use `InstanceOptions` only to name built-in instances and read
 no files. The driver's handling of `-spec` and `-param` is driver code, which
-[`from_gecode.cpp`](../cpp/examples/from_gecode.cpp) already shows.
+[`from_gecode.cpp`](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/examples/from_gecode.cpp) already shows.
 
 Each port is a reduced copy that keeps the example's reading class or
 function, its names and its Gecode notice (the notices are also collected in
 [formats/GECODE-LICENSE.md](../formats/GECODE-LICENSE.md)). It takes an
 `iris::Data` and reads it through the typed handles that
 `iris gen --lang cpp` prints for the format, checked in under
-[views/](../cpp/tests/gecode_examples/views/). Gecode's types are stubbed in
-[gecode.hpp](../cpp/tests/gecode_examples/gecode.hpp): `IntArgs` with `int`
+[views/](https://github.com/Gecode/iris/tree/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/views/). Gecode's types are stubbed in
+[gecode.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/gecode.hpp): `IntArgs` with `int`
 elements and `Int::Limits::max`. `IntSharedArray` and `Region` are not
 needed, because a port keeps the `iris::Data` where Gecode kept a copy. The
 job-shop class `Spec` is renamed `Problem`, as `Spec` would clash with
@@ -121,7 +125,7 @@ return data[2 + i*machines()*2 + j*2];
 
 The port keeps two `FlatArray` views of the data and reads them with
 `machine_[i][j]`
-([job_shop.hpp](../cpp/tests/gecode_examples/job_shop.hpp), l. 98–116). It
+([job_shop.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/job_shop.hpp), l. 98–116). It
 copies nothing, and every access is checked. `clower` and `cupper` walk the
 rows with `std::views::zip` and the elements in 64 bits, without a check
 per element, and narrow each bound once (l. 128–151); they used to call
@@ -138,7 +142,7 @@ copies `dist` again (l. 232–236) to read row 0 as `p.d[i]` and column 0 as
 `p.d[i*n]`.
 
 The port's `Problem` holds the data, a flat view of `dist` and spans of
-`ready` and `due` ([tsptw.hpp](../cpp/tests/gecode_examples/tsptw.hpp),
+`ready` and `due` ([tsptw.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/tsptw.hpp),
 l. 82–99). `model_args` (l. 117–126) makes only the model's arguments: the
 whole matrix with `iris::narrow<int>(p.d)`, row 0 with
 `iris::narrow<int>(p.d[0])`, and column 0 from the first element of each
@@ -154,7 +158,7 @@ caller selects one with `-param instance=K`. Gecode copies the cells into
 
 The port's `SudokuInstance` keeps a flat view of the cells and reads field
 (i, j) as `givens[j][i]`
-([sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp), l. 80–104).
+([sudoku.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/sudoku.hpp), l. 80–104).
 `read_puzzle` selects a puzzle by its number with
 `params.select_instance(k)` (l. 108–113); it used to set the parameter
 `instance` to the decimal text of the number, the same string that would
@@ -175,7 +179,7 @@ IntArgs line = column ? d.ints("col", {k}) : d.ints("row", {k-w});
 
 The port iterates the `iris::Array` that the handle returns, whose elements
 are spans of the rows
-([nonogram.hpp](../cpp/tests/gecode_examples/nonogram.hpp), l. 94–118). It
+([nonogram.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/nonogram.hpp), l. 94–118). It
 is no shorter, but it looks each name up once and copies no line. A ragged
 array has no flat view, by design.
 
@@ -185,7 +189,7 @@ The example posts a clause per row of `clause`. Gecode
 (`examples/sat.cpp`, l. 112–121) calls `d.size("clause")` in the loop
 condition and copies each row with `d.ints("clause", {c})`. The port
 iterates the rows as spans, with one lookup and no copy
-([sat.hpp](../cpp/tests/gecode_examples/sat.hpp), l. 93–107). `Clause`
+([sat.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/sat.hpp), l. 93–107). `Clause`
 holds variable indices where Gecode builds `BoolVarArgs`.
 
 ### tsp
@@ -195,7 +199,7 @@ Gecode (`examples/tsp.cpp`, l. 313–316) copies the edge weight type into a
 `std::string`, the weights into `IntArgs` and the coordinates into
 `ArgArray<double>`.
 
-The port ([tsp.hpp](../cpp/tests/gecode_examples/tsp.hpp), l. 155–184)
+The port ([tsp.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/tsp.hpp), l. 155–184)
 reads the type as a `string_view`, the weights through a flat view and the
 coordinates as spans. The type's handle is required, since the spec gives
 the type a default (F7). Three of its handles say "may be undefined": the
@@ -216,17 +220,17 @@ no more of the data.
   `FlatArray` of them, and throws `AccessError` with the value, its indices,
   the target range and the call site for a value that does not fit. The
   ports call it where they called `to_int` and `to_int_args`, which are gone
-  from [gecode.hpp](../cpp/tests/gecode_examples/gecode.hpp); `IntArgs` takes
+  from [gecode.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/gecode.hpp); `IntArgs` takes
   the narrowed `std::vector<int>`, as Gecode 6.5.0's does. The rest of this
   entry describes the ports before the change.
 - **Seen in:** every port. `to_int` in `gecode.hpp` was called on every
   scalar, such as
-  [job_shop.hpp](../cpp/tests/gecode_examples/job_shop.hpp) l. 100–101, on
+  [job_shop.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/job_shop.hpp) l. 100–101, on
   every element read through an accessor (l. 110, l. 114), and on every
-  clue and literal ([nonogram.hpp](../cpp/tests/gecode_examples/nonogram.hpp)
-  l. 100, [sat.hpp](../cpp/tests/gecode_examples/sat.hpp) l. 101–103).
+  clue and literal ([nonogram.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/nonogram.hpp)
+  l. 100, [sat.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/sat.hpp) l. 101–103).
   `to_int_args` copied a span into `IntArgs`
-  ([tsptw.hpp](../cpp/tests/gecode_examples/tsptw.hpp) l. 118–122). Indices
+  ([tsptw.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/tsptw.hpp) l. 118–122). Indices
   have the same mismatch: the ports index with `int` as Gecode does, and
   paths and spans take `std::size_t`, so the tests convert each index.
 - **Kind:** longer and less safe. A host that writes `static_cast<int>`, as
@@ -251,11 +255,11 @@ no more of the data.
   index as `at` does and as `ValueRef` and `iris::Array` do, in constant
   time per level, and iterating checks nothing. Both name a negative index as
   negative. The ports use rows and `operator[]`: the job-shop bounds walk
-  the rows ([job_shop.hpp](../cpp/tests/gecode_examples/job_shop.hpp)
+  the rows ([job_shop.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/job_shop.hpp)
   l. 128–151), TSPTW narrows row 0 and reads column 0 by rows
-  ([tsptw.hpp](../cpp/tests/gecode_examples/tsptw.hpp) l. 117–126), and
+  ([tsptw.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/tsptw.hpp) l. 117–126), and
   sudoku reads `givens[j][i]`
-  ([sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp) l. 91). The rest
+  ([sudoku.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/sudoku.hpp) l. 91). The rest
   of this entry describes the ports before the change.
 - **Seen in:** the job-shop bounds read every element through `at`;
   TSPTW read row 0 and column 0 with `at(0, i)` and `at(i, 0)`; sudoku
@@ -281,14 +285,14 @@ no more of the data.
   the reader would take as a number, such as `2`, `+02` or `-3`, naming the
   call site; an integer too large for 64 bits is a name. The sudoku port
   calls `select_instance(k)`
-  ([sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp) l. 111), and
-  [from_gecode.cpp](../cpp/examples/from_gecode.cpp) takes
+  ([sudoku.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/sudoku.hpp) l. 111), and
+  [from_gecode.cpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/examples/from_gecode.cpp) takes
   `-instance-name NAME` in place of `-param instance=NAME`. The job-shop
   `or-library` case still selects `handmade-or` through the parameter in
   its `params.json`, which every port's test passes on as the conformance
   runner does. The rest of this entry describes the ports before the
   change.
-- **Seen in:** [sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp)
+- **Seen in:** [sudoku.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/sudoku.hpp)
   l. 112, `params.set("instance", std::to_string(k))`; the job-shop
   `or-library` case selects `handmade-or` the same way.
 - **Kind:** less safe. The selector is the parameter name `instance` spelled
@@ -311,12 +315,12 @@ no more of the data.
   be empty, and throws `std::invalid_argument` for an assignment without
   `=` or with an empty name, leaving the parameters unchanged. The error is
   not an `AccessError`, since the text comes from the program's user.
-  [from_gecode.cpp](../cpp/examples/from_gecode.cpp) calls it (l. 53) and
+  [from_gecode.cpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/examples/from_gecode.cpp) calls it (l. 53) and
   reports the error as a usage error (l. 56), and its fourth command line
   passes `-param horizon` (l. 95). The rest of this entry describes the
   port before the change.
 - **Seen in:** the driver's `-param NAME=VALUE`, which
-  [from_gecode.cpp](../cpp/examples/from_gecode.cpp) splits on `=` itself.
+  [from_gecode.cpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/examples/from_gecode.cpp) splits on `=` itself.
   Without an `=`, `find` returns `npos`, and `substr(npos + 1)` sets the
   parameter `foo` to `foo` without a word.
 - **Kind:** longer and less safe. Gecode's `InstanceOptions` parsed the
@@ -329,19 +333,19 @@ no more of the data.
 
 - **Status:** addressed by task gecode7-018. `<iris/handle.hpp>` declares
   `constexpr` handles to the catalog's entries in the namespace
-  `iris::catalog` ([handle.hpp](../cpp/include/iris/handle.hpp),
+  `iris::catalog` ([handle.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/include/iris/handle.hpp),
   l. 398–415): `instances` as `Field<std::int64_t>`, and `name` and
   `failed` as `Field<std::string, 1, Presence::Maybe>`, since §9.6 leaves
   them out for some inputs. The sudoku port counts puzzles through
   `iris::catalog::instances`
-  ([sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp), l. 118), and its
+  ([sudoku.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/sudoku.hpp), l. 118), and its
   test reads the failures through `iris::catalog::failed`
-  ([sudoku_test.cpp](../cpp/tests/gecode_examples/sudoku_test.cpp),
+  ([sudoku_test.cpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/sudoku_test.cpp),
   l. 74). The `data-api` test pins the handle types and reads the smoke
   `catalog` and `params-instances/instances-7` cases through them
-  ([data_test.cpp](../cpp/tests/data_test.cpp), l. 997–1053). The rest of
+  ([data_test.cpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/data_test.cpp), l. 997–1053). The rest of
   this entry describes the port before the change.
-- **Seen in:** [sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp) l. 118,
+- **Seen in:** [sudoku.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/sudoku.hpp) l. 118,
   `catalog_text(...).integer("instances")`, and the test's reads of
   `failed`.
 - **Kind:** less safe. The catalog's entries are fixed by the Specification
@@ -377,17 +381,17 @@ no more of the data.
   through it as always defined: a branch counts as defining `x` when its
   condition proves `defined(x)` through `!`, `&&`, `||` and parentheses, or
   when its body defines `x` on every path. Any other condition proves
-  nothing. [views/tsplib.hpp](../cpp/tests/gecode_examples/views/tsplib.hpp)
+  nothing. [views/tsplib.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/views/tsplib.hpp)
   l. 16 now gives `edge_weight_type` required presence, and
-  [tsp.hpp](../cpp/tests/gecode_examples/tsp.hpp) l. 160 reads it as
+  [tsp.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/tsp.hpp) l. 160 reads it as
   `data.get(tsplib::edge_weight_type)`.
-- **Seen in:** [tsp.hpp](../cpp/tests/gecode_examples/tsp.hpp)
+- **Seen in:** [tsp.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/tsp.hpp)
   l. 159–160 before gecode7-020,
   `guaranteed(data.get(tsplib::edge_weight_type), "edge_weight_type")`. The
   spec ends its sections
   with `if !defined(edge_weight_type) { let edge_weight_type = "EXPLICIT" }`,
   so the entry is defined on every path, but
-  [views/tsplib.hpp](../cpp/tests/gecode_examples/views/tsplib.hpp) gave it
+  [views/tsplib.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/views/tsplib.hpp) gave it
   `Presence::Maybe`.
 - **Kind:** longer and less safe: a check that cannot fail, which a reader
   must confirm by reading the spec, and which clang-tidy requires because
@@ -400,7 +404,7 @@ no more of the data.
 ### F8: Records arrive as columns
 
 - **Seen in:** TSPTW's `ready` and `due`
-  ([tsptw.hpp](../cpp/tests/gecode_examples/tsptw.hpp) l. 96–98) and
+  ([tsptw.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/tsptw.hpp) l. 96–98) and
   tsplib's `node`, `x` and `y`.
 - **Kind:** longer. The host keeps parallel arrays where the input has one
   record per node.
@@ -410,7 +414,7 @@ no more of the data.
 
 ### F9: Presence depends on a string
 
-- **Seen in:** [tsp.hpp](../cpp/tests/gecode_examples/tsp.hpp) l. 164–165
+- **Seen in:** [tsp.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/tsp.hpp) l. 164–165
   and l. 168–169. The checks require `weight` when the type is `EXPLICIT` and
   `x` and `y` otherwise, and no handle type can say so.
 - **Kind:** longer and less safe: each host writes its own check, and if the
@@ -422,7 +426,7 @@ no more of the data.
 
 ### F10: A computed bound cannot be a check
 
-- **Seen in:** [tsp.hpp](../cpp/tests/gecode_examples/tsp.hpp) l. 179–180,
+- **Seen in:** [tsp.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/tsp.hpp) l. 179–180,
   `throw std::range_error(file + ": distance too large")`. The distance is a
   rounded square root of floats, which no check can compute.
 - **Kind:** less safe: the error has no code and no input location, and the
@@ -434,18 +438,18 @@ no more of the data.
 ### F11: Views borrow the data
 
 - **Status:** addressed by documentation in task gecode7-015: the "Flat
-  arrays" section of [cpp/README.md](../cpp/README.md) says that a view
+  arrays" section of [cpp/README.md](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/README.md) says that a view
   does not keep its `Data` alive, and shows a class that stores a copy of
   the `Data` before its views.
 - **Seen in:** every port keeps an `iris::Data` beside its views
-  ([job_shop.hpp](../cpp/tests/gecode_examples/job_shop.hpp) l. 153,
-  [tsptw.hpp](../cpp/tests/gecode_examples/tsptw.hpp) l. 90,
-  [sudoku.hpp](../cpp/tests/gecode_examples/sudoku.hpp) l. 95).
+  ([job_shop.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/job_shop.hpp) l. 153,
+  [tsptw.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/tsptw.hpp) l. 90,
+  [sudoku.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/sudoku.hpp) l. 95).
 - **Kind:** less safe. A class that stores a `FlatArray` or span and drops
   the last copy of its `Data` dangles without a diagnostic. Copying the
   `Data` is cheap, and copies share the memory, so keeping one is enough.
 - **Proposed change:** no API change. Follow-up T2 documents the pattern in
-  the "Flat arrays" section of [cpp/README.md](../cpp/README.md); done.
+  the "Flat arrays" section of [cpp/README.md](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/README.md); done.
 - **Language change:** no.
 
 ### F12: Failures arrive through three channels
@@ -468,7 +472,7 @@ no more of the data.
 - **Seen in:** the site's Gecode guide
   (`site/src/content/docs/guides/gecode.mdx`, the list of differences and
   "A Gecode script, ported") and
-  [from_gecode.cpp](../cpp/examples/from_gecode.cpp), whose `append_ints`
+  [from_gecode.cpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/examples/from_gecode.cpp), whose `append_ints`
   flattens by hand. Both predate `flat_ints`.
 - **Kind:** longer: they teach Gecode users the copying workaround.
 - **Proposed change:** use `flat_ints<2>` in `from_gecode.cpp` and map

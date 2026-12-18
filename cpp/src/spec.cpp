@@ -1,51 +1,13 @@
-/* -*- mode: C++; c-basic-offset: 2; indent-tabs-mode: nil -*- */
-/*
- *  Main authors:
- *     Mikael Zayenz Lagerkvist <lagerkvist@gecode.dev>
- *
- *  Copyright:
- *     Mikael Zayenz Lagerkvist, 2026
- *
- *  This file is part of Gecode, the generic constraint
- *  development environment:
- *     http://www.gecode.dev
- *
- *  Permission is hereby granted, free of charge, to any person obtaining
- *  a copy of this software and associated documentation files (the
- *  "Software"), to deal in the Software without restriction, including
- *  without limitation the rights to use, copy, modify, merge, publish,
- *  distribute, sublicense, and/or sell copies of the Software, and to
- *  permit persons to whom the Software is furnished to do so, subject to
- *  the following conditions:
- *
- *  The above copyright notice and this permission notice shall be
- *  included in all copies or substantial portions of the Software.
- *
- *  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
- *  EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
- *  MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
- *  NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
- *  LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
- *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
- *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
- *
- */
-
-// Ported from gecode/instance/spec.cpp at Gecode commit
-// 599f977b7855dba2a1a5f67db1892722372067d3.
-
 #include <iris/spec.hpp>
 
-#include "ast.hpp"
-#include "call_sites.hpp"
-#include "lexer.hpp"
-#include "numbers.hpp"
-#include "parser.hpp"
-#include "reader.hpp"
+#include "columns.hpp"
+#include "diagnostics.hpp"
+#include "execute.hpp"
+#include "memory.hpp"
+#include "plan.hpp"
+#include "syntax.hpp"
 #include "text.hpp"
-#include "value.hpp"
 
-#include <algorithm>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -63,24 +25,40 @@
 
 namespace iris {
 
+namespace detail {
+
+/// A prepared reader spec, with the text that its errors show
+struct SpecImpl {
+  std::pmr::memory_resource *memory;
+  String origin;
+  String source;
+  Plan plan;
+
+  [[nodiscard]] Text text() const {
+    return {.origin = origin, .bytes = source};
+  }
+};
+
+} // namespace detail
+
 namespace {
 
-/// Throw E-SPEC-UTF8 if reader spec `text` from `origin` is not valid UTF-8
-/// (Specification §5.1)
-void check_utf8(std::string_view text, std::string_view origin) {
-  const std::optional<std::size_t> bad = detail::find_invalid_utf8(text);
-  if (!bad)
-    return;
-  const std::string_view before = text.substr(0, *bad);
-  const std::size_t last_lf = before.rfind('\n');
-  const std::size_t line_start =
-      (last_lf == std::string_view::npos) ? 0 : last_lf + 1;
-  throw Error(ErrorCode::SpecUtf8, "reader spec is not valid UTF-8",
-              {.spec_location =
-                   Location{.origin = std::string(origin),
-                            .line = 1 + static_cast<std::size_t>(
-                                            std::ranges::count(before, '\n')),
-                            .column = 1 + *bad - line_start}});
+/// Throw E-SPEC-UTF8 at the first invalid sequence of `spec`, and
+/// E-SOURCE-CHARACTER at its first NUL (spec/1.0/reading.md, source)
+void check_encoding(const detail::Text &spec) {
+  if (const std::optional<std::size_t> bad =
+          detail::find_invalid_utf8(spec.bytes)) {
+    const std::size_t size =
+        detail::decode_character(spec.bytes.substr(*bad)).size;
+    throw detail::source_error(ErrorCode::SpecUtf8,
+                               "the reader spec is not valid UTF-8", spec,
+                               {*bad, *bad + size});
+  }
+  if (const std::size_t nul = spec.bytes.find('\0');
+      nul != std::string_view::npos)
+    throw detail::source_error(ErrorCode::SourceCharacter,
+                               "a reader spec cannot contain NUL", spec,
+                               {nul, nul + 1});
 }
 
 /// Return the bytes of the file at `path`; throws std::system_error if it
@@ -140,102 +118,67 @@ detail::String origin_of(const std::filesystem::path &path) {
       detail::Allocator<char>());
 }
 
-/// Return the result of `operation`, or the Error it throws
-template <class F>
-auto expected(F operation) -> std::expected<decltype(operation()), Error> {
-  try {
-    return operation();
-  } catch (const Error &error) {
-    return std::unexpected(error);
-  }
-}
-
-/// Return the result of `operation`, and throw the Error it throws with the
-/// call site from `sites` of the statement the error belongs to
-template <class F>
-auto locating(const detail::CallSites &sites, F operation)
-    -> decltype(operation()) {
-  try {
-    return operation();
-  } catch (const Error &error) {
-    if (sites.empty())
-      throw;
-    throw sites.locate(error);
-  }
-}
-
-/// Parse and check the reader spec `text` from `origin`, allocating from
-/// `memory`, and keep a copy of the call sites `sites` of its lines, if
-/// any, which is allocated from `memory` too. The empty call sites of a
-/// spec without them are made inside the scope as well, since a standard
-/// library may allocate for an empty container.
-std::shared_ptr<const detail::SpecImpl>
-parse_spec(std::string_view text, std::string_view origin,
-           std::pmr::memory_resource &memory, const detail::CallSites *sites) {
-  const detail::MemoryScope scope(memory);
-  const detail::NearestRounding rounding;
-  detail::String name(origin);
-  check_utf8(text, name);
-  detail::ParsedSpec parsed =
-      detail::parse_tokens(detail::lex(text, name), name);
-  detail::resolve(parsed.body, name);
-  return detail::make_shared<const detail::SpecImpl>(detail::SpecImpl{
-      .memory = &memory,
-      .origin = std::move(name),
-      .name = std::move(parsed.name),
-      .body = std::move(parsed.body),
-      // A copy takes the resource of the scope
-      .call_sites = (sites != nullptr) ? detail::CallSites(*sites)
-                                       : detail::CallSites()});
+/// Throw E-CALL-PARAMETER if `params` has a value: the reader spec declares
+/// no parameters yet
+void check_params(const Params &params) {
+  if (params.size() > 0)
+    throw Error(ErrorCode::CallParameter,
+                "unknown parameter `" + std::string(params.name(0)) + '`');
 }
 
 } // namespace
-
-namespace detail {
-
-std::expected<Spec, Error> SpecAccess::try_parse(std::string_view text,
-                                                 std::string_view origin,
-                                                 CallSites sites) {
-  return expected([&] {
-    return Spec(
-        parse_spec(text, origin, *std::pmr::get_default_resource(), &sites));
-  });
-}
-
-const CallSites &SpecAccess::call_sites(const Spec &spec) {
-  return spec.impl_->call_sites;
-}
-
-} // namespace detail
 
 Spec::Spec(std::shared_ptr<const detail::SpecImpl> impl)
     : impl_(std::move(impl)) {}
 
 Spec Spec::parse(std::string_view text, std::string_view origin,
+                 std::span<const Library> libraries,
                  std::pmr::memory_resource &memory) {
-  return Spec(parse_spec(text, origin, memory, nullptr));
+  const detail::MemoryScope scope(memory);
+  const detail::Text spec{.origin = origin, .bytes = text};
+  check_encoding(spec);
+  const detail::SpecSyntax syntax = detail::parse_spec(spec);
+  detail::Plan plan = detail::prepare(syntax, libraries, spec);
+  return Spec(detail::make_shared<const detail::SpecImpl>(
+      detail::SpecImpl{.memory = &memory,
+                       .origin = detail::String(origin),
+                       .source = detail::String(text),
+                       .plan = std::move(plan)}));
 }
 
 std::expected<Spec, Error> Spec::try_parse(std::string_view text,
                                            std::string_view origin,
+                                           std::span<const Library> libraries,
                                            std::pmr::memory_resource &memory) {
-  return expected([&] { return parse(text, origin, memory); });
+  try {
+    return parse(text, origin, libraries, memory);
+  } catch (const Error &error) {
+    return std::unexpected(error);
+  }
 }
 
 Spec Spec::load(const std::filesystem::path &path,
+                std::span<const Library> libraries,
                 std::pmr::memory_resource &memory) {
   const detail::MemoryScope scope(memory);
-  return parse(read_file(path), origin_of(path), memory);
+  return parse(read_file(path), origin_of(path), libraries, memory);
 }
 
 std::expected<Spec, Error> Spec::try_load(const std::filesystem::path &path,
+                                          std::span<const Library> libraries,
                                           std::pmr::memory_resource &memory) {
   const detail::MemoryScope scope(memory);
-  const detail::String text = read_file(path);
-  return try_parse(text, origin_of(path), memory);
+  return try_parse(read_file(path), origin_of(path), libraries, memory);
 }
 
-std::string_view Spec::name() const { return impl_->name; }
+std::string_view Spec::name() const {
+  return impl_->plan.format ? std::string_view(*impl_->plan.format)
+                            : std::string_view();
+}
+
+Schema Spec::schema() const {
+  return detail::DataAccess::schema(impl_->plan.schema.get(), 0);
+}
 
 Data Spec::read(const std::filesystem::path &path, const Params &params) const {
   const detail::MemoryScope scope(*impl_->memory);
@@ -245,11 +188,11 @@ Data Spec::read(const std::filesystem::path &path, const Params &params) const {
 Data Spec::read_text(std::string_view text, std::string_view origin,
                      const Params &params) const {
   const detail::MemoryScope scope(*impl_->memory);
-  const detail::NearestRounding rounding;
-  return locating(impl_->call_sites, [&] {
-    return Data(detail::make_shared<const detail::DataImpl>(
-        detail::read(*impl_, text, detail::String(origin), params.values())));
-  });
+  check_params(params);
+  const detail::Text input{.origin = origin, .bytes = text};
+  detail::Columns columns = detail::execute(impl_->plan, impl_->text(), input);
+  return detail::DataAccess::data(
+      detail::make_shared<const detail::DataImpl>(std::move(columns)));
 }
 
 std::expected<Data, Error> Spec::try_read(const std::filesystem::path &path,
@@ -261,35 +204,11 @@ std::expected<Data, Error> Spec::try_read(const std::filesystem::path &path,
 std::expected<Data, Error> Spec::try_read_text(std::string_view text,
                                                std::string_view origin,
                                                const Params &params) const {
-  return expected([&] { return read_text(text, origin, params); });
-}
-
-Data Spec::catalog(const std::filesystem::path &path,
-                   const Params &params) const {
-  const detail::MemoryScope scope(*impl_->memory);
-  return catalog_text(read_file(path), origin_of(path), params);
-}
-
-Data Spec::catalog_text(std::string_view text, std::string_view origin,
-                        const Params &params) const {
-  const detail::MemoryScope scope(*impl_->memory);
-  const detail::NearestRounding rounding;
-  return locating(impl_->call_sites, [&] {
-    return Data(detail::make_shared<const detail::DataImpl>(detail::catalog(
-        *impl_, text, detail::String(origin), params.values())));
-  });
-}
-
-std::expected<Data, Error> Spec::try_catalog(const std::filesystem::path &path,
-                                             const Params &params) const {
-  const detail::MemoryScope scope(*impl_->memory);
-  return try_catalog_text(read_file(path), origin_of(path), params);
-}
-
-std::expected<Data, Error> Spec::try_catalog_text(std::string_view text,
-                                                  std::string_view origin,
-                                                  const Params &params) const {
-  return expected([&] { return catalog_text(text, origin, params); });
+  try {
+    return read_text(text, origin, params);
+  } catch (const Error &error) {
+    return std::unexpected(error);
+  }
 }
 
 } // namespace iris

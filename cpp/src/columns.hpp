@@ -1,0 +1,101 @@
+#pragma once
+
+#include "memory.hpp"
+#include "plan.hpp"
+
+#include <iris/data.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <memory_resource>
+#include <span>
+
+namespace iris::detail {
+
+/**
+ * The values of one schema node in the order they were read
+ *
+ * An integer column holds the integers. A record column counts its records:
+ * record i has row i of each field column. An array column holds offsets
+ * into its element column, starting with 0: array i has the elements from
+ * row offsets[i] to before offsets[i + 1].
+ */
+struct Column {
+  Seq<std::int64_t> ints;
+  Seq<std::size_t> offsets;
+  std::size_t records = 0;
+};
+
+/// The columns of a read, one for each node of its schema
+struct Columns {
+  explicit Columns(std::shared_ptr<const SchemaTable> table);
+
+  /// Return the number of values in column `column`
+  [[nodiscard]] std::size_t size(std::size_t column) const;
+  /// Return the node of column `column`
+  [[nodiscard]] const SchemaNode &node(std::size_t column) const {
+    return schema->nodes[column];
+  }
+
+  std::shared_ptr<const SchemaTable> schema;
+  Seq<Column> columns;
+  /// The resource of the read, from which projections allocate
+  std::pmr::memory_resource *memory = &Allocator<char>().memory();
+};
+
+/// The owned result of a read
+struct DataImpl {
+  explicit DataImpl(Columns values) : columns(std::move(values)) {}
+
+  Columns columns;
+};
+
+/**
+ * Rows that a path selects in one column: one row, or a range of rows
+ *
+ * Walking a path through records keeps the rows; walking into the elements
+ * of arrays replaces them by all their elements.
+ */
+struct Selection {
+  std::size_t column{};
+  std::size_t first{};
+  std::size_t last{};
+  /// Whether it selects the single value at `first`
+  bool single = true;
+
+  /// Select field `field` of the selected records
+  void field(const Columns &columns, std::size_t field);
+  /// Select the elements of the selected arrays, and return the offsets
+  /// that divide them among those arrays when there is more than one
+  std::span<const std::size_t> cross(const Columns &columns);
+};
+
+/// Return the path of row `row` of column `column`, from the root record
+Path path_of(const Columns &columns, std::size_t column, std::size_t row);
+
+/// Make the public views of the internal representation
+struct DataAccess {
+  static Schema schema(const SchemaTable *table, std::size_t node) {
+    return {table, node};
+  }
+  static Value value(const Columns *columns, std::size_t column,
+                     std::size_t row) {
+    return {columns, column, row};
+  }
+  static Data data(std::shared_ptr<const DataImpl> impl) {
+    return Data(std::move(impl));
+  }
+  static Projection
+  projection(const Columns *columns, const Selection &at,
+             std::pmr::vector<std::span<const std::size_t>> levels) {
+    return {columns, at.column, at.first, at.last, std::move(levels)};
+  }
+  static const Columns *columns(const Value &value) { return value.columns_; }
+  static Selection selection(const Value &value) {
+    return {
+        .column = value.column_, .first = value.row_, .last = value.row_ + 1};
+  }
+};
+
+} // namespace iris::detail
