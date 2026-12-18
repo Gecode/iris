@@ -25,6 +25,8 @@ impl Error {
             "source"
         } else if code.starts_with("E-INPUT-") || code == "E-TRAILING-INPUT" {
             "input"
+        } else if code.starts_with("E-STRUCTURE-") || code == "E-NO-PROGRESS" {
+            "structure"
         } else if code.starts_with("E-CHECK-") {
             "check"
         } else if code.starts_with("E-CALL-") {

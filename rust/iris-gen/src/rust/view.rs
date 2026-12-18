@@ -85,8 +85,12 @@ pub(crate) fn record_views(schema: &Schema) -> String {
                     suffix += 1;
                 }
                 let mut declaration = format!(
-                    "#[allow(dead_code)]\n#[derive(Clone, Copy)]\npub struct {ty}<'a>(gecode_iris::record::RecordRef<'a>);\n#[allow(dead_code)]\nimpl<'a> {ty}<'a> {{\n"
+                    "#[allow(dead_code)]\n#[derive(Clone, Copy)]\npub struct {ty}<'a>(gecode_iris::record::RecordRef<'a>);\n#[allow(dead_code)]\nimpl<'a> {ty}<'a> {{"
                 );
+                // rustfmt closes an empty block on the opening line.
+                if !fields.is_empty() {
+                    declaration.push('\n');
+                }
                 let mut names = Identifiers::default();
                 for field in fields {
                     let method = names.named(&field.name);

@@ -81,7 +81,7 @@ fn iris_lsp_serves_framed_stdio_and_exits_cleanly() {
     assert_eq!(notification.params["version"], 1);
     assert_eq!(
         notification.params["diagnostics"][0]["code"],
-        "E-SOURCE-TYPE"
+        "E-SOURCE-NAME"
     );
     Message::from(Request::new(2.into(), "shutdown".into(), Value::Null))
         .write(&mut stdin)

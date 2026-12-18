@@ -20,6 +20,30 @@ fn generated_views_compile_and_the_opening_client_retains_borrowed_data() {
     )
     .unwrap();
     fs::write(sources.join("reader.iris"), reader).unwrap();
+    let examples = manifest.join("../../conformance/cases/1.0/spec-examples");
+    for (module, case) in [
+        ("cnf", "formats--format-cnf"),
+        ("psplib", "formats--format-psplib"),
+    ] {
+        let reader = fs::read(examples.join(case).join("spec.iris")).unwrap();
+        let checked = gecode_iris_cli::check_spec(&reader, module).unwrap();
+        fs::write(
+            sources.join(format!("{module}.rs")),
+            view_code(&checked.parsed, &checked.analysis, Language::Rust).unwrap(),
+        )
+        .unwrap();
+        fs::write(sources.join(format!("{module}.iris")), reader).unwrap();
+        fs::copy(
+            examples.join(case).join("input.bin"),
+            sources.join(format!("{module}.txt")),
+        )
+        .unwrap();
+    }
+    fs::copy(
+        examples.join("cases--format-psplib-short/input.bin"),
+        sources.join("psplib-short.txt"),
+    )
+    .unwrap();
     let main = fs::read_to_string(manifest.join("tests/opening-client/main.rs")).unwrap();
     fs::write(
         sources.join("main.rs"),

@@ -50,14 +50,15 @@ pub(crate) fn lex(source: &str, origin: Arc<str>) -> Lexed {
                 K::Comment
             }
             b'"' => {
-                let (end, failure) = scan_string(source, offset);
-                offset = end;
-                if failure.is_none() {
-                    K::String
-                } else {
-                    string_error = failure;
-                    error = Some(DiagnosticCode::String);
-                    K::Invalid
+                let scan = scan_string(source, offset);
+                offset = scan.end;
+                match scan.failure {
+                    None => K::String,
+                    Some(failure) => {
+                        string_error = Some(failure);
+                        error = Some(DiagnosticCode::String);
+                        K::Invalid
+                    }
                 }
             }
             b'0'..=b'9' => {
@@ -109,19 +110,30 @@ pub(crate) fn lex(source: &str, origin: Arc<str>) -> Lexed {
             }
         };
         if let Some(code) = error {
-            diagnostics.push(Diagnostic {
-                code,
-                message: match code {
-                    DiagnosticCode::String => string_error.expect("failed string scan"),
-                    DiagnosticCode::Number => {
-                        format!("bad number {}", shown_text(&source[start..offset]))
-                    }
-                    _ => format!(
+            // A string's span runs through its invalid escape, or to the end
+            // of the source when it is unclosed; its token still ends at the
+            // line break, so that parsing can recover on the next line.
+            let (message, end) = match code {
+                DiagnosticCode::String => {
+                    let failure = string_error.take().expect("failed string scan");
+                    (failure.message, failure.end)
+                }
+                DiagnosticCode::Number => (
+                    format!("bad number {}", shown_text(&source[start..offset])),
+                    offset,
+                ),
+                _ => (
+                    format!(
                         "unexpected character '{}'",
                         shown_text(&source[start..offset])
                     ),
-                },
-                range: text_range(start, offset),
+                    offset,
+                ),
+            };
+            diagnostics.push(Diagnostic {
+                code,
+                message,
+                range: text_range(start, end),
                 location: SourceLocation {
                     origin: origin.clone(),
                     line,
@@ -159,47 +171,105 @@ pub(crate) fn is_name(text: &str) -> bool {
         && text.bytes().all(is_name_character)
 }
 
-fn scan_string(source: &str, start: usize) -> (usize, Option<String>) {
+/// A scanned string literal: where its token ends, and its first failure.
+struct StringScan {
+    end: usize,
+    failure: Option<StringFailure>,
+}
+
+/// An invalid string literal and where its diagnostic span ends.
+struct StringFailure {
+    message: String,
+    end: usize,
+}
+
+/// Scans the string literal at `start` to its closing quote. An unclosed
+/// string ends its token at the line break and its diagnostic at the end of
+/// the source; otherwise the first invalid escape ends the diagnostic.
+fn scan_string(source: &str, start: usize) -> StringScan {
     let bytes = source.as_bytes();
     let mut offset = start + 1;
     let mut failure = None;
+    let unclosed = |offset, failure: Option<StringFailure>| StringScan {
+        end: offset,
+        failure: Some(failure.unwrap_or_else(|| StringFailure {
+            message: "unterminated string".into(),
+            end: source.len(),
+        })),
+    };
     while offset < bytes.len() {
         match bytes[offset] {
-            b'"' => return (offset + 1, failure),
-            b'\n' => {
-                return (
-                    offset,
-                    Some(failure.unwrap_or_else(|| "unterminated string".into())),
-                );
+            b'"' => {
+                return StringScan {
+                    end: offset + 1,
+                    failure,
+                };
             }
-            b'\\' => {
-                offset += 1;
-                match bytes.get(offset) {
-                    None | Some(b'\n') => {
-                        return (
-                            offset,
-                            Some(failure.unwrap_or_else(|| "unterminated string".into())),
-                        );
-                    }
-                    Some(b'n' | b't' | b'\\' | b'"') => offset += 1,
-                    Some(_) => {
-                        let ch = source[offset..].chars().next().expect("not EOF");
-                        failure.get_or_insert_with(|| {
-                            format!(
-                                "unknown escape '\\{ch}' in string (use \\n, \\t, \\\\, or \\\")"
-                            )
-                        });
-                        offset += ch.len_utf8();
-                    }
+            b'\n' => return unclosed(offset, failure),
+            b'\\' => match scan_escape(source, offset) {
+                Ok(next) => offset = next,
+                Err(end) if matches!(bytes.get(end), None | Some(b'\n')) && end == offset + 1 => {
+                    return unclosed(end, failure);
                 }
-            }
+                Err(end) => {
+                    failure.get_or_insert_with(|| StringFailure {
+                        message: format!(
+                            "invalid escape '{}' in string (use \\n, \\r, \\t, \\\\, \\\" or \\u{{...}} for one Unicode scalar)",
+                            shown_text(&source[offset..end])
+                        ),
+                        end,
+                    });
+                    offset = end;
+                }
+            },
             _ => offset += source[offset..].chars().next().expect("not EOF").len_utf8(),
         }
     }
-    (
-        offset,
-        Some(failure.unwrap_or_else(|| "unterminated string".into())),
-    )
+    unclosed(offset, failure)
+}
+
+/// The offset after the valid escape at `offset`, or the end of the invalid
+/// escape there: the character after the backslash, or more of a `\u{...}`
+/// escape. An escape cannot run into a quote or a line break.
+fn scan_escape(source: &str, offset: usize) -> Result<usize, usize> {
+    let bytes = source.as_bytes();
+    match bytes.get(offset + 1) {
+        Some(b'n' | b'r' | b't' | b'\\' | b'"') => Ok(offset + 2),
+        Some(b'u') => scan_unicode_escape(bytes, offset + 2),
+        None | Some(b'\n') => Err(offset + 1),
+        Some(_) => {
+            let ch = source[offset + 1..].chars().next().expect("not EOF");
+            Err(offset + 1 + ch.len_utf8())
+        }
+    }
+}
+
+/// Scans `{h...}` at `offset`: one to six hex digits naming a Unicode scalar.
+fn scan_unicode_escape(bytes: &[u8], offset: usize) -> Result<usize, usize> {
+    if bytes.get(offset) != Some(&b'{') {
+        return Err(offset);
+    }
+    let digits_start = offset + 1;
+    let mut end = digits_start;
+    while bytes.get(end).is_some_and(u8::is_ascii_hexdigit) {
+        end += 1;
+    }
+    if bytes.get(end) != Some(&b'}') {
+        return Err(if matches!(bytes.get(end), None | Some(b'"' | b'\n')) {
+            end
+        } else {
+            end + 1
+        });
+    }
+    let digits = &bytes[digits_start..end];
+    let scalar = (1..=6).contains(&digits.len()).then(|| {
+        let text = std::str::from_utf8(digits).expect("hex digits are ASCII");
+        u32::from_str_radix(text, 16).ok().and_then(char::from_u32)
+    });
+    match scalar.flatten() {
+        Some(_) => Ok(end + 1),
+        None => Err(end + 1),
+    }
 }
 
 fn scan_number(bytes: &[u8], start: usize) -> usize {
@@ -275,7 +345,8 @@ pub(crate) fn decode_string(text: &str) -> (String, Vec<usize>) {
         let (ch, next) = decode_string_character(text, offset);
         decoded.push(ch);
         if escaped {
-            boundaries.push(next);
+            // Every decoded byte of an escape maps to the end of its spelling.
+            boundaries.extend(std::iter::repeat_n(next, ch.len_utf8()));
         } else {
             boundaries.extend(offset + 1..=next);
         }
@@ -304,9 +375,18 @@ fn decode_string_character(text: &str, offset: usize) -> (char, usize) {
     if text.as_bytes()[offset] == b'\\' {
         let ch = match text.as_bytes()[offset + 1] {
             b'n' => '\n',
+            b'r' => '\r',
             b't' => '\t',
             b'\\' => '\\',
             b'"' => '"',
+            b'u' => {
+                let close = offset + text[offset..].find('}').expect("valid escape is closed");
+                let scalar = u32::from_str_radix(&text[offset + 3..close], 16)
+                    .ok()
+                    .and_then(char::from_u32)
+                    .expect("only lexically valid strings are decoded");
+                return (scalar, close + 1);
+            }
             _ => unreachable!("only lexically valid strings are decoded"),
         };
         (ch, offset + 2)

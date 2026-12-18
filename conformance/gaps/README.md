@@ -7,10 +7,10 @@ TypeScript bindings need their assigned record API and transport ports.
 `rust.json` names every unfinished 1.0 case by its exact repository path.
 Each entry gives a reason and the task that owns the missing behavior.
 The Rust driver test executes every case and rejects stale entries,
-unexpected passes and failures with no entry. All 30 opening-reader cases
-must pass without an entry. Transport gaps are distinct from language
-mismatches. Crashes, timeouts, malformed output and host failures fail the
-check. Runner failure kinds identify them without examining message text.
+unexpected passes and failures with no entry. All 101 cases of the opening
+job shop, DIMACS CNF and PSPLIB steps must pass without an entry. Transport
+gaps are distinct from language mismatches. Crashes, timeouts, malformed
+output and host failures fail the check. Runner failure kinds identify them without examining message text.
 This development accounting is separate from conformance success and the
 published result counts.
 

@@ -1,0 +1,344 @@
+//! The input cursor: physical lines, comment and stop lines, blank lines,
+//! tokens, bounded lines and the logical end of input.
+//!
+//! Every physical line is checked for UTF-8 when the cursor first reaches
+//! it, so later scans can step by scalar.
+use crate::{
+    Error, ErrorCode, Failure, HostError, InputSpan, Location, ReadOptions, cancellation::Control,
+};
+use gecode_iris_sema::prepare::Settings;
+use std::ops::Range;
+
+const BOM: &[u8] = b"\xef\xbb\xbf";
+
+/// The work budget and the host's cancellation.
+pub(super) struct Work {
+    control: Control,
+    remaining: Option<u64>,
+}
+impl Work {
+    pub fn new(options: &ReadOptions) -> Self {
+        Self {
+            control: Control::new(options),
+            remaining: options.max_work,
+        }
+    }
+    pub fn charge(&mut self) -> Result<(), Failure> {
+        self.control.check()?;
+        if let Some(remaining) = &mut self.remaining {
+            if *remaining == 0 {
+                return Err(HostError::ResourceLimit.into());
+            }
+            *remaining -= 1;
+        }
+        Ok(())
+    }
+}
+/// The physical line the cursor is in.
+#[derive(Clone, Copy)]
+struct Line {
+    start: usize,
+    /// The end of the content, before a line break.
+    content_end: usize,
+    /// The start of the next line, or the end of input.
+    next: usize,
+}
+pub(super) struct Cursor<'a> {
+    pub bytes: &'a [u8],
+    pub origin: &'a str,
+    pub offset: usize,
+    /// Where the first line's content starts, after a byte order mark.
+    first: usize,
+    /// The content end of the bounded line being read.
+    bound: Option<usize>,
+    /// The logical end: the start of a stop line, or the end of input.
+    end: usize,
+    line: Line,
+    /// Lines starting before this offset are valid UTF-8.
+    validated: usize,
+    settings: &'a Settings,
+    pub work: Work,
+}
+impl<'a> Cursor<'a> {
+    pub fn new(
+        bytes: &'a [u8],
+        origin: &'a str,
+        settings: &'a Settings,
+        options: &ReadOptions,
+    ) -> Self {
+        let first = if bytes.starts_with(BOM) { BOM.len() } else { 0 };
+        Self {
+            bytes,
+            origin,
+            offset: first,
+            first,
+            bound: None,
+            end: bytes.len(),
+            line: Line {
+                start: 0,
+                content_end: 0,
+                next: 0,
+            },
+            validated: 0,
+            settings,
+            work: Work::new(options),
+        }
+    }
+    pub fn charge(&mut self) -> Result<(), Failure> {
+        self.work.charge()
+    }
+    /// Whether the cursor is at the start of a physical line.
+    pub fn at_line_start(&self) -> bool {
+        self.offset == self.first || self.bytes[self.offset - 1] == b'\n'
+    }
+    /// Whether the cursor is at the logical end of input.
+    pub fn at_end(&self) -> bool {
+        self.offset >= self.end
+    }
+    /// The physical line containing `at`, checked for UTF-8.
+    fn line_at(&mut self, at: usize) -> Result<Line, Failure> {
+        if !(self.line.start <= at && at < self.line.next) {
+            let start = self.bytes[..at]
+                .iter()
+                .rposition(|b| *b == b'\n')
+                .map_or(0, |lf| lf + 1);
+            let next = self.bytes[at..]
+                .iter()
+                .position(|b| *b == b'\n')
+                .map_or(self.bytes.len(), |lf| at + lf + 1);
+            let break_start = if next > start && self.bytes[next - 1] == b'\n' {
+                next - 1
+            } else {
+                next
+            };
+            let content_end = if break_start < next
+                && break_start > start
+                && self.bytes[break_start - 1] == b'\r'
+            {
+                break_start - 1
+            } else {
+                break_start
+            };
+            if start >= self.validated {
+                self.validate(start..break_start)?;
+                self.validated = next.max(start + 1);
+            }
+            self.line = Line {
+                start,
+                content_end,
+                next,
+            };
+        }
+        Ok(self.line)
+    }
+    fn validate(&mut self, line: Range<usize>) -> Result<(), Failure> {
+        if let Err(invalid) = std::str::from_utf8(&self.bytes[line.clone()]) {
+            let start = line.start + invalid.valid_up_to();
+            let end = invalid.error_len().map_or(line.end, |len| start + len);
+            let mut error = Error::new(
+                ErrorCode::Registered("E-INPUT-UTF8"),
+                "invalid UTF-8 in the input",
+            );
+            self.locate(&mut error, start..end);
+            return Err(error.into());
+        }
+        Ok(())
+    }
+    /// Check every line from the cursor to the physical end, including the
+    /// tail after a stop line.
+    pub fn validate_rest(&mut self) -> Result<(), Failure> {
+        let mut at = self.validated.max(self.offset);
+        while at < self.bytes.len() {
+            self.charge()?;
+            at = self.line_at(at)?.next;
+        }
+        Ok(())
+    }
+    /// Set the input span and location of `error` to `bytes`.
+    pub fn locate(&self, error: &mut Error, bytes: Range<usize>) {
+        let prefix = &self.bytes[..bytes.start];
+        let line_start = prefix
+            .iter()
+            .rposition(|b| *b == b'\n')
+            .map_or(0, |lf| lf + 1);
+        error.details.input_location = Some(Location {
+            origin: Some(self.origin.into()),
+            line: Some(prefix.iter().filter(|b| **b == b'\n').count() + 1),
+            column: Some(bytes.start - line_start + 1),
+        });
+        error.details.excerpt = Some(gecode_iris_syntax::Excerpt::new(
+            &self.bytes[line_start..],
+            bytes.start - line_start,
+        ));
+        error.details.input_span = Some(InputSpan { bytes });
+    }
+    /// The length of the separator at `at`: a space, tab or listed scalar.
+    fn separator(&self, at: usize) -> usize {
+        match self.bytes[at] {
+            b' ' | b'\t' => 1,
+            byte if self.settings.separators.is_empty() || byte == b'\r' => 0,
+            byte => {
+                let len = scalar_len(byte);
+                std::str::from_utf8(&self.bytes[at..at + len])
+                    .ok()
+                    .and_then(|text| text.chars().next())
+                    .filter(|c| self.settings.separators.contains(c))
+                    .map_or(0, |_| len)
+            }
+        }
+    }
+    /// The first offset from `at` before `limit` that is not a space or tab.
+    fn skip_padding(&self, mut at: usize, limit: usize) -> usize {
+        while at < limit && matches!(self.bytes[at], b' ' | b'\t') {
+            at += 1;
+        }
+        at
+    }
+    /// At the start of a line outside a bounded line, skip comment lines
+    /// and, when ignored, blank lines, and recognize a stop line.
+    pub fn settle(&mut self) -> Result<(), Failure> {
+        while self.bound.is_none() && self.offset < self.end && self.at_line_start() {
+            self.charge()?;
+            let line = self.line_at(self.offset)?;
+            let first = self.skip_padding(self.offset, line.content_end);
+            let text = &self.bytes[first..line.content_end];
+            let settings = self.settings;
+            if settings
+                .stop
+                .as_ref()
+                .is_some_and(|stop| text.starts_with(stop.as_bytes()))
+            {
+                self.end = self.offset;
+                break;
+            }
+            let comment = settings
+                .comments
+                .iter()
+                .any(|comment| text.starts_with(comment.as_bytes()));
+            if !(comment || settings.ignore_blank_lines && text.is_empty()) {
+                break;
+            }
+            self.offset = line.next;
+        }
+        Ok(())
+    }
+    /// Move to the next token and return its bytes, passing through lines
+    /// outside a bounded line. At the bounded line end or the logical end
+    /// return `None`, with the cursor at that end.
+    pub fn next_token(&mut self) -> Result<Option<Range<usize>>, Failure> {
+        loop {
+            self.settle()?;
+            let limit = match self.bound {
+                Some(bound) => bound,
+                None if self.at_end() => return Ok(None),
+                None => self.line_at(self.offset)?.content_end,
+            };
+            loop {
+                let len = if self.offset < limit {
+                    self.separator(self.offset)
+                } else {
+                    0
+                };
+                if len == 0 {
+                    break;
+                }
+                self.charge()?;
+                self.offset += len;
+            }
+            if self.offset < limit {
+                let start = self.offset;
+                let mut end = start;
+                while end < limit && self.separator(end) == 0 {
+                    self.charge()?;
+                    end += scalar_len(self.bytes[end]);
+                }
+                return Ok(Some(start..end));
+            }
+            if self.bound.is_some() {
+                return Ok(None);
+            }
+            let next = self.line.next;
+            if next == self.offset {
+                return Ok(None);
+            }
+            self.offset = next;
+        }
+    }
+    /// Finish a partly used line: skip its separators and break, or return
+    /// its first extra token.
+    pub fn finish_line(&mut self) -> Result<Option<Range<usize>>, Failure> {
+        if self.at_line_start() || self.offset >= self.bytes.len() {
+            return Ok(None);
+        }
+        let line = self.line_at(self.offset)?;
+        let outer = self.bound.replace(line.content_end);
+        let extra = self.next_token()?;
+        self.bound = outer;
+        if extra.is_none() {
+            self.offset = line.next;
+        }
+        Ok(extra)
+    }
+    /// At a line start, enter the next line as a bounded line, or return
+    /// false at the logical end.
+    pub fn enter_line(&mut self) -> Result<bool, Failure> {
+        self.settle()?;
+        if self.at_end() {
+            return Ok(false);
+        }
+        self.bound = Some(self.line_at(self.offset)?.content_end);
+        Ok(true)
+    }
+    /// Leave the bounded line, consuming its break, or return its first
+    /// extra token.
+    pub fn leave_line(&mut self) -> Result<Option<Range<usize>>, Failure> {
+        let extra = self.next_token()?;
+        if extra.is_none() {
+            self.offset = self.line_at(self.offset)?.next;
+            self.bound = None;
+        }
+        Ok(extra)
+    }
+    /// The rest of the bounded line.
+    pub fn rest_of_line(&self) -> Range<usize> {
+        self.offset..self.bound.expect("a bounded line")
+    }
+    /// The rest of the bounded line without its outer spaces and tabs.
+    pub fn trimmed_rest(&self) -> Range<usize> {
+        let Range { start, mut end } = self.rest_of_line();
+        let start = self.skip_padding(start, end);
+        while end > start && matches!(self.bytes[end - 1], b' ' | b'\t') {
+            end -= 1;
+        }
+        start..end
+    }
+    /// Whether the line at the cursor, at a line start, is blank.
+    pub fn blank_line(&mut self) -> Result<bool, Failure> {
+        let line = self.line_at(self.offset)?;
+        Ok(self.skip_padding(self.offset, line.content_end) == line.content_end)
+    }
+    /// Move past the line at the cursor.
+    pub fn skip_line(&mut self) -> Result<(), Failure> {
+        self.offset = self.line_at(self.offset)?.next;
+        Ok(())
+    }
+    /// At a line start, consume blank lines up to the first other line.
+    pub fn skip_blank_lines(&mut self) -> Result<(), Failure> {
+        loop {
+            self.settle()?;
+            if self.at_end() || !self.blank_line()? {
+                return Ok(());
+            }
+            self.skip_line()?;
+        }
+    }
+}
+/// The length of the UTF-8 sequence a valid leading byte starts.
+fn scalar_len(byte: u8) -> usize {
+    match byte {
+        0xf0.. => 4,
+        0xe0.. => 3,
+        0xc0.. => 2,
+        _ => 1,
+    }
+}

@@ -310,7 +310,6 @@ impl Parser<'_> {
             return self.fail(C::Syntax, format!("expected {description}"));
         }
         let name = self.text().to_owned();
-        self.bump();
         if name.starts_with("gecode.") {
             return self.fail(
                 C::Name,
@@ -323,6 +322,7 @@ impl Parser<'_> {
         if !allow_discard && name == "_" {
             return self.fail(C::Name, format!("'{name}' cannot be defined here"));
         }
+        self.bump();
         Ok(name)
     }
     fn declaration_ahead(&self) -> bool {
@@ -450,12 +450,12 @@ impl Parser<'_> {
         self.bump();
         match kind {
             K::Setting => match keyword.as_str() {
-                "comment" | "stop" => self.strings("a line prefix"),
-                "ignore" => self.require("trailing"),
-                "tokens" => self.string("single-character tokens"),
+                "comment" => self.strings("a line prefix"),
+                "stop" => self.string("a line prefix"),
+                "ignore" => self.require_words(&["blank", "lines"]),
                 _ => self.string("separator characters"),
             },
-            K::Expect => self.strings("a literal token"),
+            K::Expect => self.string("a literal token"),
             K::Each => self
                 .described_name(true, "a name for each record")
                 .map(|_| ()),
@@ -500,15 +500,9 @@ impl Parser<'_> {
                 }
                 self.expression_option("offset", K::Offset)
             }
-            K::Line | K::Find => self.pattern(),
-            K::Skip => {
-                if self.eat("line") {
-                    Ok(())
-                } else {
-                    self.expression()?;
-                    self.require("lines")
-                }
-            }
+            K::Line => self.line_statement(),
+            K::Find => self.pattern(),
+            K::Skip => self.require_words(&["blank", "lines"]),
             K::Index => self.expression().map(|_| ()),
             K::Repeat => {
                 if self.eat("until") {
@@ -531,6 +525,19 @@ impl Parser<'_> {
             K::If => self.if_contents(),
             _ => unreachable!("statement kind is dispatched above"),
         }
+    }
+    /// `line of STRING`, a whole-line pattern, or a block read from one line.
+    fn line_statement(&mut self) -> PResult {
+        if self.eat("of") {
+            self.string("the repeated character")
+        } else if self.at("{") {
+            self.block(false)
+        } else {
+            self.pattern()
+        }
+    }
+    fn require_words(&mut self, words: &[&str]) -> PResult {
+        words.iter().try_for_each(|word| self.require(word))
     }
     fn declaration(&mut self) -> PResult {
         self.name(true)?;
@@ -722,31 +729,7 @@ impl Parser<'_> {
     }
     fn statement_ahead(&self) -> bool {
         self.declaration_ahead()
-            || (self.kind() == Some(K::Ident)
-                && matches!(
-                    self.text(),
-                    "format"
-                        | "comment"
-                        | "stop"
-                        | "tokens"
-                        | "separators"
-                        | "ignore"
-                        | "expect"
-                        | "param"
-                        | "list"
-                        | "type"
-                        | "line"
-                        | "find"
-                        | "skip"
-                        | "index"
-                        | "repeat"
-                        | "each"
-                        | "instances"
-                        | "sections"
-                        | "if"
-                        | "let"
-                        | "check"
-                ))
+            || (self.kind() == Some(K::Ident) && STATEMENT_KEYWORDS.contains(&self.text()))
     }
     fn recover_statement(&mut self, before: usize, top: bool) {
         self.start(K::Error);
@@ -786,28 +769,21 @@ impl Parser<'_> {
     }
 }
 
-/// The keywords that begin a statement.
-const STATEMENT_KEYWORDS: [&str; 21] = [
+/// The keywords that begin a statement or setting.
+pub(super) const STATEMENT_KEYWORDS: [&str; 14] = [
     "check",
     "comment",
-    "each",
     "expect",
-    "find",
     "format",
-    "if",
     "ignore",
-    "index",
     "instances",
     "let",
     "line",
-    "list",
     "param",
-    "repeat",
     "sections",
     "separators",
     "skip",
     "stop",
-    "tokens",
     "type",
 ];
 fn unknown_statement(name: &str) -> String {

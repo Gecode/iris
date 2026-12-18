@@ -160,3 +160,76 @@ fn a_check_in_a_discarded_record_keeps_the_witness_path() {
         [Field("rows".into()), Index(1), Field("xs".into()), Index(1)]
     );
 }
+
+fn language_error(spec: &Spec, input: &[u8]) -> gecode_iris_core::Error {
+    match spec.read(input, "input", &Params::new()) {
+        Err(Failure::Language(error)) => error,
+        other => panic!("expected a language error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_capture_failure_points_at_the_captured_token() {
+    let spec = Spec::parse(b"line \"n : {n:0..} m\"", "reader").unwrap();
+    let error = language_error(&spec, b"n : x m\n");
+    assert_eq!(error.code.as_str(), "E-INPUT-TOKEN");
+    assert_eq!(error.input_span().unwrap().bytes, 4..5);
+    let error = language_error(&spec, b"n : 7 k\n");
+    assert_eq!(error.code.as_str(), "E-INPUT-LITERAL");
+    // The blanks beside a colon are optional.
+    let data = spec.read(b"n:7 m\n", "input", &Params::new()).unwrap();
+    assert_eq!(
+        data.record().unwrap().to_json(),
+        serde_json::json!({"n": 7})
+    );
+}
+
+#[test]
+fn comment_lines_and_separators_fall_between_wrapped_tokens() {
+    let spec = Spec::parse(b"comment \"c\"\nseparators \",\"\nxs: [4] int", "reader").unwrap();
+    let data = spec
+        .read(
+            b"1,,2\nc 9 9\n  c indented\n3 ,4,\n",
+            "input",
+            &Params::new(),
+        )
+        .unwrap();
+    assert_eq!(
+        data.record().unwrap().to_json(),
+        serde_json::json!({"xs": [1, 2, 3, 4]})
+    );
+    let error = language_error(&spec, b"1 2 3\nc 4\n");
+    assert_eq!(error.code.as_str(), "E-INPUT-MISSING");
+    assert_eq!(error.message(), "expected an integer");
+}
+
+#[test]
+fn an_open_repetition_charges_the_work_budget_per_element() {
+    let spec = Spec::parse(b"xs: [] int", "reader").unwrap();
+    let input = "1 ".repeat(10_000);
+    let limited = ReadOptions {
+        max_work: Some(1_000),
+        cancellation: None,
+    };
+    assert!(matches!(
+        spec.read_with_options(input.as_bytes(), "input", &Params::new(), &limited),
+        Err(Failure::Host(HostError::ResourceLimit))
+    ));
+    let data = spec
+        .read(input.as_bytes(), "input", &Params::new())
+        .unwrap();
+    let xs = data.record().unwrap().root().field("xs").unwrap();
+    assert_eq!(xs.len().unwrap(), 10_000);
+}
+
+#[test]
+fn a_huge_discarded_count_reserves_no_storage() {
+    for source in [
+        &b"_: [9223372036854775807] int"[..],
+        b"n: int\n_: [n] { x: int }",
+    ] {
+        let spec = Spec::parse(source, "reader").unwrap();
+        let error = language_error(&spec, b"9223372036854775807 1 2\n");
+        assert_eq!(error.code.as_str(), "E-INPUT-MISSING");
+    }
+}

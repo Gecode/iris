@@ -10,13 +10,9 @@ struct PatternItem {
 enum PatternItemKind {
     Text,
     Blank,
-    Ellipsis,
     Capture {
         name: Range<usize>,
-        capture_type: Option<Range<usize>>,
-    },
-    CurrentValue {
-        name: Range<usize>,
+        capture_type: Range<usize>,
     },
 }
 
@@ -74,44 +70,31 @@ impl Parser<'_> {
     ) -> PResult {
         let mut valid = true;
         match item.kind {
-            PatternItemKind::Text | PatternItemKind::Blank | PatternItemKind::Ellipsis => {
+            PatternItemKind::Text | PatternItemKind::Blank => {
                 let kind = match item.kind {
                     PatternItemKind::Text => K::PatternText,
-                    PatternItemKind::Blank => K::PatternBlank,
-                    _ => K::Ellipsis,
+                    _ => K::PatternBlank,
                 };
                 self.start(kind);
                 self.pattern_leaf(K::PatternToken, item.range, offsets);
-                self.finish();
-            }
-            PatternItemKind::CurrentValue { name } => {
-                self.start(K::CurrentValue);
-                self.pattern_leaf(K::Punct, item.range.start..item.range.start + 1, offsets);
-                self.pattern_leaf(K::Punct, item.range.start + 1..name.start, offsets);
-                self.pattern_leaf(K::Ident, name.clone(), offsets);
-                self.pattern_leaf(K::Punct, name.end..item.range.end, offsets);
                 self.finish();
             }
             PatternItemKind::Capture { name, capture_type } => {
                 self.start(K::Capture);
                 self.pattern_leaf(K::Punct, item.range.start..name.start, offsets);
                 self.pattern_leaf(K::Ident, name.clone(), offsets);
-                if let Some(capture_type) = capture_type {
-                    self.pattern_leaf(K::Punct, name.end..capture_type.start, offsets);
-                    if self
-                        .capture_type(
-                            &decoded[capture_type.clone()],
-                            &offsets[capture_type.start..=capture_type.end],
-                            line,
-                        )
-                        .is_err()
-                    {
-                        valid = false;
-                    }
-                    self.pattern_leaf(K::Punct, capture_type.end..item.range.end, offsets);
-                } else {
-                    self.pattern_leaf(K::Punct, name.end..item.range.end, offsets);
+                self.pattern_leaf(K::Punct, name.end..capture_type.start, offsets);
+                if self
+                    .capture_type(
+                        &decoded[capture_type.clone()],
+                        &offsets[capture_type.start..=capture_type.end],
+                        line,
+                    )
+                    .is_err()
+                {
+                    valid = false;
                 }
+                self.pattern_leaf(K::Punct, capture_type.end..item.range.end, offsets);
                 self.finish();
             }
         }
@@ -185,67 +168,56 @@ impl Parser<'_> {
     }
 }
 
+/// Splits a decoded pattern into literal text, runs of spaces and tabs, and
+/// captures `{name:T}`. `{{` and `}}` are literal braces within text.
 fn scan_pattern(text: &str) -> Result<Vec<PatternItem>, String> {
-    let mut items = Vec::new();
+    let invalid = |problem: &str| format!("{problem} in pattern \"{}\"", shown_text(text));
+    let mut items: Vec<PatternItem> = Vec::new();
     let mut offset = 0;
     while offset < text.len() {
         let start = offset;
-        let kind = if text[offset..].starts_with("...") {
-            if !text[offset + 3..]
-                .bytes()
-                .all(|byte| matches!(byte, b' ' | b'\t'))
-            {
-                return Err(format!(
-                    "'...' must end the pattern \"{}\"",
-                    shown_text(text)
-                ));
-            }
-            offset = text.len();
-            PatternItemKind::Ellipsis
-        } else if matches!(text.as_bytes()[offset], b' ' | b'\t' | b'\r') {
-            offset += 1;
-            while offset < text.len() && matches!(text.as_bytes()[offset], b' ' | b'\t' | b'\r') {
-                offset += 1;
-            }
+        let rest = &text[offset..];
+        let kind = if rest.starts_with([' ', '\t']) {
+            offset += rest.len() - rest.trim_start_matches([' ', '\t']).len();
             PatternItemKind::Blank
-        } else if text.as_bytes()[offset] == b'{' {
+        } else if rest.starts_with('{') && !rest.starts_with("{{") {
             let end = offset
-                + text[offset..].find('}').ok_or_else(|| {
-                    format!("unterminated capture in pattern \"{}\"", shown_text(text))
-                })?;
-            let inside = &text[offset + 1..end];
-            let kind = if let Some(name) = inside.strip_prefix('$') {
-                if !is_name(name) {
-                    return Err(format!(
-                        "missing or bad name in pattern \"{}\"",
-                        shown_text(text)
-                    ));
-                }
-                PatternItemKind::CurrentValue {
-                    name: offset + 2..end,
-                }
-            } else {
-                let name_end = inside.find(':').map_or(end, |colon| offset + 1 + colon);
-                let name = offset + 1..name_end;
-                if !name.is_empty() && !is_name(&text[name.clone()]) {
-                    return Err(format!(
-                        "capture name '{}' in pattern \"{}\" is not a name",
-                        shown_text(&text[name.clone()]),
-                        shown_text(text)
-                    ));
-                }
-                let capture_type = (name_end < end).then_some(name_end + 1..end);
-                PatternItemKind::Capture { name, capture_type }
+                + rest
+                    .find('}')
+                    .ok_or_else(|| invalid("unterminated capture"))?;
+            let Some(colon) = text[offset..end].find(':') else {
+                return Err(invalid("a capture needs a type after ':'"));
             };
-            offset = end + 1;
-            kind
-        } else {
-            offset += text[offset..].chars().next().expect("not EOF").len_utf8();
-            while offset < text.len()
-                && !matches!(text.as_bytes()[offset], b'{' | b' ' | b'\t' | b'\r')
-                && !text[offset..].starts_with("...")
+            let name = offset + 1..offset + colon;
+            if !is_name(&text[name.clone()]) {
+                return Err(invalid(&format!(
+                    "capture name '{}' is not a name",
+                    shown_text(&text[name.clone()])
+                )));
+            }
+            if items
+                .last()
+                .is_some_and(|item| matches!(item.kind, PatternItemKind::Capture { .. }))
             {
-                offset += text[offset..].chars().next().expect("not EOF").len_utf8();
+                return Err(invalid("adjacent captures"));
+            }
+            offset = end + 1;
+            PatternItemKind::Capture {
+                capture_type: name.end + 1..end,
+                name,
+            }
+        } else {
+            while offset < text.len() && !text[offset..].starts_with([' ', '\t']) {
+                let rest = &text[offset..];
+                if rest.starts_with("{{") || rest.starts_with("}}") {
+                    offset += 2;
+                } else if rest.starts_with('{') {
+                    break;
+                } else if rest.starts_with('}') {
+                    return Err(invalid("a literal '}' must be written '}}'"));
+                } else {
+                    offset += rest.chars().next().expect("not EOF").len_utf8();
+                }
             }
             PatternItemKind::Text
         };

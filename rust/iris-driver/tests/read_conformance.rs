@@ -1,18 +1,22 @@
 use gecode_iris_conformance::{RunOptions, case};
 use std::{path::PathBuf, time::Duration};
 
+/// The required cases so far: the reader-case table's steps 0 and 1, the
+/// opening job shop and DIMACS CNF and PSPLIB.
+const REQUIRED_CASES: usize = 101;
+
 #[test]
-fn all_step_zero_cases_pass_without_gaps() {
+fn all_cases_of_finished_steps_pass_without_gaps() {
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let table = std::fs::read_to_string(repo.join("docs/1.0-reader-cases.md")).unwrap();
-    let step = table
+    let steps = table
         .split("## 0. Opening job shop")
         .nth(1)
         .unwrap()
-        .split("## 1.")
+        .split("## 2.")
         .next()
         .unwrap();
-    let ids: Vec<_> = step
+    let ids: Vec<_> = steps
         .split('`')
         .enumerate()
         .filter_map(|(i, value)| (i % 2 == 1).then_some(value))
@@ -27,7 +31,7 @@ fn all_step_zero_cases_pass_without_gaps() {
                 || ids.contains(&name.split("--").last().unwrap())
         })
         .collect();
-    assert_eq!(roots.len(), 30);
+    assert_eq!(roots.len(), REQUIRED_CASES);
     let report = gecode_iris_conformance::run(&RunOptions {
         driver: format!("\"{}\"", env!("CARGO_BIN_EXE_iris-driver")),
         driver_id: None,
@@ -38,6 +42,6 @@ fn all_step_zero_cases_pass_without_gaps() {
         timeout: Duration::from_secs(30),
     })
     .unwrap();
-    assert_eq!(report.cases.len(), 30);
+    assert_eq!(report.cases.len(), REQUIRED_CASES);
     assert_eq!(report.exit_code(), 0, "{}", report.render());
 }

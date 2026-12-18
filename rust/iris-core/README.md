@@ -1,7 +1,9 @@
 # gecode-iris-core
 
 The live Iris 1.0 reader executes prepared operations into columns defined by
-the schema. Record lookup, indexing and projection borrow that storage.
+the schema. It reads the opening job shop, DIMACS CNF and PSPLIB steps:
+comments, stop lines, separators, blank lines, patterns and every repetition
+form those steps use. Each loop over input charges the work budget. Record lookup, indexing and projection borrow that storage.
 `Spec::parse` prepares one reusable reader and each `read` returns owned data.
 For a two-dimensional integer projection, `int_rows()` borrows each row
 as an `&[i64]`. It preserves empty rows without copying the values. The

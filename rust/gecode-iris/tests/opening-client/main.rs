@@ -1,6 +1,70 @@
+mod cnf;
 mod generated;
-use gecode_iris::{Failure, HostError, Params, ReadOptions, Spec};
+mod psplib;
+use gecode_iris::{Failure, HostError, Params, PathElement, ReadOptions, Spec};
+
+// DIMACS CNF and PSPLIB through generated views and borrowed projections.
+fn formats() {
+    let cnf = Spec::parse(include_bytes!("cnf.iris"), "cnf").unwrap();
+    let data = cnf
+        .read(include_bytes!("cnf.txt"), "cnf.txt", &Params::new())
+        .unwrap();
+    let clauses: Vec<Vec<i64>> = cnf::root(&data).clauses().map(Iterator::collect).collect();
+    assert_eq!(clauses, [vec![1, -3, 2], vec![], vec![3]]);
+    let root = data.record().unwrap().root();
+    let projection = root.project(&["clauses"]).unwrap();
+    assert!(
+        projection
+            .int_rows()
+            .unwrap()
+            .eq(clauses.iter().map(Vec::as_slice))
+    );
+
+    let psplib = Spec::parse(include_bytes!("psplib.iris"), "psplib").unwrap();
+    let data = psplib
+        .read(include_bytes!("psplib.txt"), "psplib.txt", &Params::new())
+        .unwrap();
+    let successors: Vec<Vec<i64>> = psplib::root(&data)
+        .precedence()
+        .map(|job| job.successors().collect())
+        .collect();
+    assert_eq!(
+        successors,
+        [vec![2, 3], vec![4], vec![4, 5], vec![6], vec![6], vec![]]
+    );
+    let root = data.record().unwrap().root();
+    let projection = root.project(&["precedence", "successors"]).unwrap();
+    assert!(
+        projection
+            .int_rows()
+            .unwrap()
+            .eq(successors.iter().map(Vec::as_slice))
+    );
+    assert!(root.field("resources").is_err());
+    assert!(root.to_json().get("resources").is_none());
+
+    let Err(Failure::Language(error)) = psplib.read(
+        include_bytes!("psplib-short.txt"),
+        "psplib-short.txt",
+        &Params::new(),
+    ) else {
+        panic!("a short successor list is an input error");
+    };
+    assert_eq!(error.code.as_str(), "E-INPUT-MISSING");
+    assert_eq!(error.input_span().unwrap().bytes, 905..905);
+    assert_eq!(
+        error.path().unwrap(),
+        [
+            PathElement::Field("precedence".into()),
+            PathElement::Index(2),
+            PathElement::Field("successors".into()),
+            PathElement::Index(1),
+        ]
+    );
+}
+
 fn main() {
+    formats();
     let source = include_bytes!("reader.iris");
     let spec = Spec::parse(source, "opening").unwrap();
     let first = spec
@@ -106,5 +170,7 @@ fn main() {
         huge.read(b"9223372036854775807\n", "huge", &Params::new()),
         Err(Failure::Language(_))
     ));
-    println!("borrowed records, projection, ownership, empty arrays and limits passed");
+    println!(
+        "borrowed records, projection, ownership, empty arrays, limits, DIMACS CNF and PSPLIB passed"
+    );
 }

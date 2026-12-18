@@ -86,7 +86,9 @@ impl Parser<'_> {
         self.finish();
         result.map(|_| ExpressionForm::Other)
     }
-    fn postfix(&mut self) -> PResult<ExpressionForm> {
+    /// An atom: a literal, name, call or parenthesized expression, with any
+    /// field and index suffixes.
+    pub(super) fn postfix(&mut self) -> PResult<ExpressionForm> {
         self.trivia();
         let checkpoint = self.builder.checkpoint();
         let depth = self.expression_depth;

@@ -1,4 +1,4 @@
-use super::{C, Check, K, PResult, Parser, expressions::ExpressionForm};
+use super::{C, Check, K, PResult, Parser, STATEMENT_KEYWORDS, expressions::ExpressionForm};
 
 impl Parser<'_> {
     pub(super) fn read_type(&mut self) -> PResult {
@@ -15,30 +15,34 @@ impl Parser<'_> {
     fn type_contents(&mut self) -> PResult {
         if self.at("[") {
             self.start(K::ArrayReader);
-            self.bump();
-            let result = (|| {
-                self.expression()?;
-                self.require("]")?;
-                self.read_type()
-            })();
+            let result = self.repetition();
             self.finish();
             return result;
         }
         if self.at("line") {
             self.start(K::LineReader);
             self.bump();
-            let result = self.read_type();
+            let result = if self.kind() == Some(K::String) {
+                self.pattern()
+            } else {
+                self.read_type()
+            };
             self.finish();
             return result;
         }
         if self.at("{") {
             return self.block(false);
         }
-        if matches!(self.text(), "int" | "float" | "word" | "rest") {
+        if matches!(self.text(), "int" | "float" | "word" | "rest" | "raw") {
+            let adjustable = self.at("int");
             self.start(K::BaseType);
             self.bump();
             self.finish();
-            return Ok(());
+            return if adjustable {
+                self.adjustment()
+            } else {
+                Ok(())
+            };
         }
         let checkpoint = self.builder.checkpoint();
         let lower = if self.at("..") || self.at("..<") {
@@ -55,16 +59,100 @@ impl Parser<'_> {
             return self.fail(C::Syntax, "expected a numeric range");
         }
         self.builder.start_node_at(checkpoint, K::Range.into());
+        let result = self.range_tail(lower.is_some());
+        self.finish();
+        result?;
+        self.adjustment()
+    }
+    /// The bracketed count and the element reader of a repetition: `[]`,
+    /// `[n]`, `[n as i]`, a range such as `[0..]`, `[until blank]`,
+    /// `[until blank or eof]` or a sentinel such as `[until 0]`.
+    fn repetition(&mut self) -> PResult {
+        self.bump();
+        if self.at("until") {
+            self.start(K::Until);
+            self.bump();
+            let result = self.terminator();
+            self.finish();
+            result?;
+        } else if !self.at("]") {
+            let checkpoint = self.builder.checkpoint();
+            let lower = if self.at("..") || self.at("..<") {
+                None
+            } else {
+                Some(self.expression()?)
+            };
+            if self.at("..") || self.at("..<") {
+                self.builder.start_node_at(checkpoint, K::Range.into());
+                let result = self.range_tail(lower.is_some());
+                self.finish();
+                result?;
+            } else if self.eat("as") {
+                self.described_name(true, "a name for the index")?;
+            }
+        }
+        self.require("]")?;
+        self.read_type()
+    }
+    /// What ends an `until` repetition: a blank line, optionally or the end
+    /// of input, or a sentinel literal.
+    fn terminator(&mut self) -> PResult {
+        if self.eat("blank") {
+            if self.eat("or") {
+                self.require("eof")?;
+            }
+            return Ok(());
+        }
+        self.trivia();
+        match self.kind() {
+            Some(K::String | K::Integer) => {
+                self.start(K::Literal);
+                self.bump();
+                self.finish();
+                Ok(())
+            }
+            _ if self.at("-") => {
+                self.start(K::Unary);
+                self.bump();
+                self.trivia();
+                let result = if self.kind() == Some(K::Integer) {
+                    self.start(K::Literal);
+                    self.bump();
+                    self.finish();
+                    Ok(())
+                } else {
+                    self.fail(C::Syntax, "expected an integer sentinel")
+                };
+                self.finish();
+                result
+            }
+            _ => self.fail(C::Syntax, "expected 'blank' or a sentinel literal"),
+        }
+    }
+    /// After a range operator: the upper bound, which must start on the same
+    /// line, and is required unless the range has a lower bound and is
+    /// inclusive.
+    fn range_tail(&mut self, has_lower: bool) -> PResult {
         let exclusive = self.at("..<");
         let line = self.line();
         self.bump();
-        let result = if self.line() == line && self.upper_bound_ahead() {
+        if self.line() == line && self.upper_bound_ahead() {
             self.expression().map(|_| ())
-        } else if exclusive || lower.is_none() {
+        } else if exclusive || !has_lower {
             self.fail(C::Syntax, "expected an upper bound")
         } else {
             Ok(())
-        };
+        }
+    }
+    /// An optional `subtract atom` after an integer reader.
+    fn adjustment(&mut self) -> PResult {
+        if !self.at("subtract") {
+            return Ok(());
+        }
+        self.trivia();
+        self.start(K::Adjustment);
+        self.bump();
+        let result = self.postfix().map(|_| ());
         self.finish();
         result
     }
@@ -74,34 +162,10 @@ impl Parser<'_> {
             Some(K::Punct) => matches!(self.text(), "(" | "-" | "!"),
             Some(K::Ident) => {
                 !self.declaration_ahead()
+                    && !STATEMENT_KEYWORDS.contains(&self.text())
                     && !matches!(
                         self.text(),
-                        "comment"
-                            | "stop"
-                            | "expect"
-                            | "tokens"
-                            | "separators"
-                            | "ignore"
-                            | "param"
-                            | "list"
-                            | "line"
-                            | "find"
-                            | "skip"
-                            | "index"
-                            | "repeat"
-                            | "each"
-                            | "instances"
-                            | "sections"
-                            | "if"
-                            | "let"
-                            | "check"
-                            | "type"
-                            | "layout"
-                            | "subtract"
-                            | "strict"
-                            | "wrapped"
-                            | "default"
-                            | "until"
+                        "as" | "layout" | "subtract" | "strict" | "wrapped" | "default" | "until"
                     )
             }
             _ => false,

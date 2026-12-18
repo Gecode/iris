@@ -1,8 +1,11 @@
 # gecode-iris-syntax
 
 The live parser and formatter use Iris 1.0. The parser preserves every source
-byte, including broken syntax. Counted readers, bounded lines, records, ranges
-and checks support the opening reader. Complete formatting belongs to v1-064.
+byte, including broken syntax. It parses the readers of the opening job shop,
+DIMACS CNF and PSPLIB steps: counted, open, blank-delimited and
+sentinel-delimited repetitions, bounded lines, `line of`, patterns, records,
+ranges, `subtract`, `raw`, input settings and checks. Complete formatting
+belongs to v1-064.
 
 See [development checks](../../conformance/gaps/README.md) for active checks,
 unfinished cases and the saved 0.1 test run. The API descriptions and examples
