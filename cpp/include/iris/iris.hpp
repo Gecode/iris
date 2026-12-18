@@ -12,6 +12,8 @@
  *   values without copying it, iris::Projection the values a field path
  *   selects through arrays, and iris::Schema their shape.
  *   iris::AccessError reports misuse of these views.
+ * - iris::narrow() converts integers of the data to a narrower host type,
+ *   and iris::NarrowingError reports one that does not fit.
  * - iris::Error is a language error, with an iris::ErrorCode, the
  *   iris::Span of the reader spec and of the input it concerns, and the
  *   iris::Path of the value. iris::ResourceStop stops a read that exceeds the
@@ -22,6 +24,7 @@
 #include <iris/data.hpp>
 #include <iris/error.hpp>
 #include <iris/library.hpp>
+#include <iris/narrow.hpp>
 #include <iris/params.hpp>
 #include <iris/spec.hpp>
 

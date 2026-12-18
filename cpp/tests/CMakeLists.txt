@@ -22,6 +22,12 @@ set_target_properties(iris-data-test PROPERTIES CXX_EXTENSIONS OFF)
 iris_set_warnings(iris-data-test)
 add_test(NAME data-api COMMAND iris-data-test)
 
+add_executable(iris-narrow-test narrow_test.cpp)
+target_link_libraries(iris-narrow-test PRIVATE iris::iris)
+set_target_properties(iris-narrow-test PROPERTIES CXX_EXTENSIONS OFF)
+iris_set_warnings(iris-narrow-test)
+add_test(NAME narrow COMMAND iris-narrow-test)
+
 # The front end at inputs that no read reaches through the public API: the
 # lexer's tokens and the parser's nesting limit. A shared library hides its
 # functions, so there the test turns into the proof that the library hides
@@ -159,6 +165,24 @@ if(IRIS_INSTALL)
       --build-makeprogram "${CMAKE_MAKE_PROGRAM}"
       --build-options ${consumer_options} "-DIRIS_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
       --test-command consumer)
+
+  # The job shop consumer builds against the installed copy alone and
+  # checks that the package is of this build's kind.
+  if(iris_shared)
+    set(linkage SHARED)
+  else()
+    set(linkage STATIC)
+  endif()
+  add_test(NAME jobshop-consumer
+    COMMAND "${CMAKE_CTEST_COMMAND}"
+      --build-and-test "${CMAKE_CURRENT_SOURCE_DIR}/jobshop-consumer"
+        "${CMAKE_CURRENT_BINARY_DIR}/jobshop-consumer"
+      --build-generator "${CMAKE_GENERATOR}"
+      --build-makeprogram "${CMAKE_MAKE_PROGRAM}"
+      --build-options ${consumer_options} "-DCMAKE_PREFIX_PATH=${consumer_dir}/prefix"
+        -DIRIS_EXPECTED_LINKAGE=${linkage}
+      --test-command jobshop-consumer)
+  set_tests_properties(jobshop-consumer PROPERTIES FIXTURES_REQUIRED iris-installed)
 endif()
 
 if(IRIS_CONFORMANCE_TESTS)

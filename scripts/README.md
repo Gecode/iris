@@ -234,11 +234,13 @@ the install holds `share/doc/iris/LICENSE` and `lib/pkgconfig/iris.pc`, and
 builds and runs `cpp/tests/consumer/main.cpp` with the flags of `iris.pc` when
 pkg-config or pkgconf is on `PATH`, saying that it skips this otherwise. It
 then builds and runs `cpp/tests/consumer` against the installed
-package, and builds and runs it again through FetchContent of the archive by
-`file://` URL and SHA-256 hash. It uses `cmake` (3.28 or newer) and `ninja`
-from `PATH` and the compiler that `CXX` names, works in a temporary directory
-that it removes unless `WORKDIR` is given, and exits non-zero at the first
-failure. The C++ release workflow runs both scripts.
+package, builds and runs `cpp/tests/jobshop-consumer` against it, which
+fails to configure unless the package holds a static library without
+dependencies, and builds and runs `cpp/tests/consumer` again through
+FetchContent of the archive by `file://` URL and SHA-256 hash. It uses
+`cmake` (3.28 or newer) and `ninja` from `PATH` and the compiler that `CXX`
+names, works in a temporary directory that it removes unless `WORKDIR` is
+given, and exits non-zero at the first failure. The C++ release workflow runs both scripts.
 
 ## Build the conformance suite archive
 

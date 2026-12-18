@@ -2,7 +2,9 @@
 # Builds and installs a C++ release archive as a project of its own, checks
 # that the install holds the license and iris.pc, then builds and runs
 # cpp/tests/consumer against the installed copy, through pkg-config when it
-# is found, and through FetchContent of the archive. See scripts/README.md.
+# is found, and through FetchContent of the archive, and
+# cpp/tests/jobshop-consumer against the installed static library. See
+# scripts/README.md.
 set -euo pipefail
 
 if [[ $# -lt 1 || $# -gt 2 ]]; then
@@ -12,6 +14,7 @@ fi
 archive=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 consumer="$repo_dir/cpp/tests/consumer"
+jobshop_consumer="$repo_dir/cpp/tests/jobshop-consumer"
 consumer_install="$repo_dir/cpp/tests/consumer-install.cmake"
 
 name=$(basename "$archive" .tar.gz)
@@ -42,7 +45,7 @@ else
 fi
 work=$(cd "$work" && pwd)
 rm -rf "$work/src" "$work/build" "$work/prefix" "$work/pkg-config" "$work/find-package" \
-  "$work/fetch-content"
+  "$work/fetch-content" "$work/jobshop-consumer"
 mkdir "$work/src"
 
 # One top-level directory, named after the archive.
@@ -74,6 +77,12 @@ cmake -S "$consumer" -B "$work/find-package" -G Ninja -DCMAKE_BUILD_TYPE=Release
   -DCMAKE_COMPILE_WARNING_AS_ERROR=ON "-DCMAKE_PREFIX_PATH=$work/prefix"
 cmake --build "$work/find-package"
 "$work/find-package/consumer"
+
+cmake -S "$jobshop_consumer" -B "$work/jobshop-consumer" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_COMPILE_WARNING_AS_ERROR=ON "-DCMAKE_PREFIX_PATH=$work/prefix" \
+  -DIRIS_EXPECTED_LINKAGE=STATIC
+cmake --build "$work/jobshop-consumer"
+"$work/jobshop-consumer/jobshop-consumer"
 
 cmake -S "$consumer" -B "$work/fetch-content" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_COMPILE_WARNING_AS_ERROR=ON "-DIRIS_URL=file://$archive" "-DIRIS_URL_SHA256=$hash"

@@ -53,6 +53,7 @@ target_sources(iris
     src/execute.cpp
     src/lexer.cpp
     src/matrix.cpp
+    src/narrow.cpp
     src/numbers.cpp
     src/params.cpp
     src/parser.cpp
@@ -71,6 +72,7 @@ target_sources(iris
       include/iris/export.hpp
       include/iris/iris.hpp
       include/iris/library.hpp
+      include/iris/narrow.hpp
       include/iris/params.hpp
       include/iris/spec.hpp)
 target_compile_features(iris PUBLIC cxx_std_23)

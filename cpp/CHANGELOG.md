@@ -49,6 +49,15 @@
   layouts, indexing matrices and functions of them, and a location at an
   array or record are `E-SOURCE-SYNTAX` errors naming their tasks.
 
+- Convert the integers of a 1.0 result to a narrower host type with
+  `<iris/narrow.hpp>`: `iris::narrow<int>(value)` converts one integer, and
+  the same with a `std::span` of integers or `iris::IntRows` copies them,
+  row after row, into a `std::vector` from an optional allocator. A value
+  that does not fit throws `iris::NarrowingError`, an `iris::AccessError`
+  whose `value()`, `min()`, `max()` and `indices()` give the value, the
+  range of the target type and its position among the values narrowed, and
+  whose `what()` names the caller's line. The read stays successful.
+
 - Reading a large input takes less memory at its peak: the 100 MB DIMACS
   file of the benchmark against Gecode peaks at 278 MiB rather than 531 MiB
   on macOS. Reading a file allocates its bytes once, sized by the file's

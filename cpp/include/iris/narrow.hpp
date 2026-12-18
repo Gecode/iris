@@ -1,0 +1,163 @@
+#pragma once
+
+#include <iris/data.hpp>
+#include <iris/export.hpp>
+
+#include <array>
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <memory>
+#include <source_location>
+#include <span>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+namespace iris {
+
+/**
+ * The integer types that narrow() converts to: the standard signed and
+ * unsigned integer types of at most 64 bits, without cv-qualifiers
+ *
+ * bool and the character types are not numbers, and a floating-point type
+ * would round instead of failing, so the compiler rejects them. A wider
+ * extension type such as `__int128` holds every value already.
+ */
+template <class T>
+concept NarrowTarget =
+    std::integral<T> && std::same_as<T, std::remove_cv_t<T>> &&
+    !std::same_as<T, bool> && !std::same_as<T, char> &&
+    !std::same_as<T, wchar_t> && !std::same_as<T, char8_t> &&
+    !std::same_as<T, char16_t> && !std::same_as<T, char32_t> &&
+    sizeof(T) <= sizeof(std::int64_t);
+
+/// An allocator of elements of type T, which narrow() copies values into
+template <class A, class T>
+concept AllocatorOf = std::same_as<typename A::value_type, T>;
+
+/**
+ * An integer of a successful read that does not fit the host type that
+ * narrow() converts it to (spec/1.0/data.md, the interface)
+ *
+ * The read stays successful and its Data unchanged: a failed conversion is
+ * the host's, not a language error. The error names the value, its position
+ * in the values narrowed, the range of the target type, and the host call,
+ * which what() shows after the message.
+ */
+class IRIS_EXCEPTION NarrowingError : public AccessError {
+public:
+  /// The error for `value`, at `indices` in the values narrowed, which does
+  /// not fit the target range `min`..`max`, made by the host call
+  /// `call_site`
+  IRIS_API NarrowingError(std::int64_t value, std::int64_t min,
+                          std::uint64_t max,
+                          std::span<const std::size_t> indices,
+                          std::source_location call_site);
+
+  /// Return the value that does not fit
+  [[nodiscard]] std::int64_t value() const { return value_; }
+  /// Return the smallest value of the target type
+  [[nodiscard]] std::int64_t min() const { return min_; }
+  /// Return the largest value of the target type
+  [[nodiscard]] std::uint64_t max() const { return max_; }
+  /// Return the position of the value in the values narrowed: none for one
+  /// integer, its index for a span, and its row and column for IntRows
+  [[nodiscard]] std::span<const std::size_t> indices() const {
+    return indices_;
+  }
+
+private:
+  std::int64_t value_;
+  std::int64_t min_;
+  std::uint64_t max_;
+  std::vector<std::size_t> indices_;
+};
+
+namespace detail {
+
+/// Return `value`, at `indices` in the values narrowed, as a T, or throw
+/// NarrowingError if it does not fit
+template <NarrowTarget T>
+T narrow_at(std::int64_t value, std::span<const std::size_t> indices,
+            std::source_location call_site) {
+  if (!std::in_range<T>(value))
+    throw NarrowingError(
+        value, static_cast<std::int64_t>(std::numeric_limits<T>::min()),
+        static_cast<std::uint64_t>(std::numeric_limits<T>::max()), indices,
+        call_site);
+  return static_cast<T>(value);
+}
+
+} // namespace detail
+
+/**
+ * Return the integer `value` as a T, or throw NarrowingError if it does not
+ * fit
+ *
+ * It takes only `std::int64_t`, the integers that Data holds, so nothing is
+ * converted before the check, and it allocates nothing. The error names
+ * `call_site`: the caller, unless given.
+ *
+ * ```cpp
+ * const int jobs = iris::narrow<int>(data["n"].integer());
+ * ```
+ */
+template <NarrowTarget T>
+[[nodiscard]] T
+narrow(std::same_as<std::int64_t> auto value,
+       std::source_location call_site = std::source_location::current()) {
+  return detail::narrow_at<T>(value, {}, call_site);
+}
+
+/**
+ * Return a copy of the integers `values` as Ts, or throw NarrowingError for
+ * the first that does not fit
+ *
+ * The span borrows the integers of the data and a T is narrower, so the
+ * result is a copy: a vector from `allocator`, std::allocator unless given,
+ * allocated once and not at all for no values. Pass a
+ * `std::pmr::polymorphic_allocator<T>` to copy into a memory resource. The
+ * error names the index of the value and `call_site`: the caller, unless given.
+ */
+template <NarrowTarget T, AllocatorOf<T> Allocator = std::allocator<T>>
+[[nodiscard]] std::vector<T, Allocator>
+narrow(std::span<const std::int64_t> values,
+       const Allocator &allocator = Allocator(),
+       std::source_location call_site = std::source_location::current()) {
+  std::vector<T, Allocator> narrowed(allocator);
+  narrowed.reserve(values.size());
+  for (std::size_t i = 0; i < values.size(); i++)
+    narrowed.push_back(
+        detail::narrow_at<T>(values[i], std::array{i}, call_site));
+  return narrowed;
+}
+
+/**
+ * Return a copy of the cells of `rows`, row after row, as Ts, or throw
+ * NarrowingError for the first that does not fit
+ *
+ * It copies and allocates as narrow() of a span does. The result holds the
+ * cells alone; a caller that needs the rows keeps their sizes from `rows`.
+ * The error names the row and column of the value, counted from 0.
+ */
+template <NarrowTarget T, AllocatorOf<T> Allocator = std::allocator<T>>
+[[nodiscard]] std::vector<T, Allocator>
+narrow(const IntRows &rows, const Allocator &allocator = Allocator(),
+       std::source_location call_site = std::source_location::current()) {
+  std::size_t cells = 0;
+  for (const std::span<const std::int64_t> row : rows)
+    cells += row.size();
+  std::vector<T, Allocator> narrowed(allocator);
+  narrowed.reserve(cells);
+  for (std::size_t row = 0; row < rows.size(); row++) {
+    const std::span<const std::int64_t> values = rows[row];
+    for (std::size_t column = 0; column < values.size(); column++)
+      narrowed.push_back(detail::narrow_at<T>(
+          values[column], std::array{row, column}, call_site));
+  }
+  return narrowed;
+}
+
+} // namespace iris

@@ -74,6 +74,21 @@ records, arrays, matrices, integers and strings in declaration order;
 copy of it lives. Misuse of a view, such as a field of an integer or an index out of
 range, throws `iris::AccessError`.
 
+`<iris/narrow.hpp>` converts the integers of a result to a narrower host
+type, such as the `int` of a Gecode model. `iris::narrow<int>(value)`
+converts one integer, and the same with a span of integers or the
+`IntRows` of a projection copies them, row after row, into a
+`std::vector`, from an allocator the caller may give. A value that does not
+fit throws `iris::NarrowingError`, an `AccessError` that names the value,
+its position among the values narrowed, the range of the target type and
+the caller's line. The read stays successful and its `Data` unchanged.
+
+```cpp
+const int jobs = iris::narrow<int>(data["n"].integer());
+std::vector<int> durations =
+    iris::narrow<int>(data.project("jobs.steps.duration").int_rows());
+```
+
 Every language error is an `iris::Error` with the members of the canonical
 error document of [errors.md](../spec/1.0/errors.md): a code of the 1.0
 registry, its class, the reader-spec span, the input span, the path of the
@@ -180,7 +195,8 @@ argument names another, and fails unless `CMakeLists.txt` there declares
 ARCHIVE` builds and installs the archive as a project of its own, checks that
 the install holds the license and `iris.pc`, then builds and runs
 `tests/consumer` against the installed copy, through pkg-config when it is
-found, and through FetchContent of the archive by URL and hash. [RELEASING.md](../RELEASING.md#c) describes a
+found, and through FetchContent of the archive by URL and hash, and
+`tests/jobshop-consumer` against the installed static library. [RELEASING.md](../RELEASING.md#c) describes a
 release.
 
 ### Static and shared libraries
@@ -328,7 +344,11 @@ checks the values, schemas and projections of the opening job shop,
 including the empty job and rows `[[4, 3], []]`, strings and discarded
 reads, matrices with and without rows, the misuse that
 `AccessError` reports, data that outlives its spec, reads on threads, and
-the driver's JSON against the opening case. `driver-version` checks that the
+the driver's JSON against the opening case. `narrow` checks narrowing at
+the bounds of 8-, 32- and 64-bit targets, negative values to unsigned
+types, empty spans and rows, the position of the first value that does not
+fit after an empty row, a copy into a memory resource, the caller's line
+and the read that stays intact. `driver-version` checks that the
 driver reads 1.0 whether or not it is requested, answers another version
 with an `E-CALL-VERSION` document, and declines the operations and options
 of later tasks as driver misuse naming the task. `front-end` checks the
@@ -351,7 +371,18 @@ that part. `consumer-find-package` then builds and runs the project in
 DIMACS CNF with a wrapped clause, PSPLIB, QAPLIB with wrapped rows and TSP
 with time windows with a window that fails its check,
 against it with `find_package(iris)`, and `consumer-fetch-content` builds
-and runs it with FetchContent of this source tree. `fuzz-replay-parse` and
+and runs it with FetchContent of this source tree. `jobshop-consumer`
+builds and runs the project in `tests/jobshop-consumer` against the same
+prefix, the way a Gecode-style application would use the package: with
+C++23, through `find_package(iris)` alone, and with the
+`IRIS_EXPECTED_LINKAGE` of this build, `STATIC` or `SHARED`, so that
+configuring fails unless the installed library is of that kind and depends
+on nothing. It binds Gecode's integer limits as the library `Gecode`, reads
+the opening job shop into a `JobShop` class of `int`s, and checks the
+(machine, duration) pairs around an empty job, a duration beyond `int` that
+only narrowing rejects, the bound on the number of jobs, the error codes,
+paths and input spans of the opening failure inputs, and that results and
+views outlive their spec and later reads. `fuzz-replay-parse` and
 `fuzz-replay-read` run the two fuzz targets (see [Fuzzing](#fuzzing)) over
 every file in `conformance/cases/1.0`.
 
@@ -404,9 +435,9 @@ functions, which the shared library hides, so `excerpt` is left out, and
 `internal-symbols-hidden` replaces `front-end`: it builds that test and
 passes only when the link fails on the hidden `tokenize`. On Linux,
 `exception-types-exported` checks that the library exports the type
-information of `iris::Error`, `iris::AccessError` and
-`iris::ResourceStop`, without which `catch` does not match them outside
-the library on some platforms. On Windows, `memory` is left out: a DLL
+information of `iris::Error`, `iris::AccessError`,
+`iris::NarrowingError` and `iris::ResourceStop`, without which `catch`
+does not match them outside the library on some platforms. On Windows, `memory` is left out: a DLL
 links its own `operator new`, so the test's replacement would not see the
 library's allocations.
 
@@ -590,7 +621,8 @@ GitHub release (see [Install and use](#install-and-use)).
 
 - `include/iris/`: the public headers. `iris.hpp` includes `spec.hpp`, the
   prepared spec; `library.hpp`, the constants a host binds; `data.hpp`,
-  the schema, values and projections of a result; `params.hpp`; and
+  the schema, values and projections of a result; `narrow.hpp`, checked
+  conversions to narrower integers; `params.hpp`; and
   `error.hpp`, the error registry, `Error` and `ResourceStop`. `export.hpp`
   holds the macros that mark the interface a shared library exports. None
   depends on Gecode.
@@ -612,7 +644,8 @@ GitHub release (see [Install and use](#install-and-use)).
   excerpts, and `error.cpp` holds the registry. `memory.hpp` holds the
   allocation hook: the allocator of the library's containers and the scope
   that selects its resource. `spec.cpp` holds the entry points, and
-  `params.cpp` and `numbers.cpp` the parameters and number conversions.
+  `params.cpp` and `numbers.cpp` the parameters and number conversions,
+  and `narrow.cpp` the error of narrowing.
 - `driver/`: `iris-driver`, the conformance driver. It speaks the protocol
   in [`conformance/README.md`](../conformance/README.md). `driver.cpp`
   answers a request, and `json.cpp` writes the canonical data and error
@@ -620,11 +653,13 @@ GitHub release (see [Install and use](#install-and-use)).
 - `fuzz/`: the libFuzzer targets `parse.cpp` and `read.cpp`, the
   dictionary `iris.dict`, and `replay.cpp`, which runs a target without
   libFuzzer.
-- `tests/`: the API, front-end, excerpt and memory tests;
+- `tests/`: the API, narrowing, front-end, excerpt and memory tests;
   `conformance.cmake`, which runs the required cases and the development
   accounting, and `runner.cmake`, the runner command it uses;
   `driver-version.cmake`; `no-gecode.cmake`; `exported-types.cmake`, which
   checks the exception types a shared library exports; `consumer/`, a
   project that uses the library; and `consumer-install.cmake`, which
   installs the build, checks the license and `iris.pc`, and builds
-  `consumer/main.cpp` through pkg-config.
+  `consumer/main.cpp` through pkg-config; and `jobshop-consumer/`, an
+  external project that reads the opening job shop into a Gecode-style
+  class against the installed package.

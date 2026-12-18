@@ -9,6 +9,7 @@ endif()
 foreach(type IN ITEMS
     _ZTIN4iris5ErrorE
     _ZTIN4iris11AccessErrorE
+    _ZTIN4iris14NarrowingErrorE
     _ZTIN4iris12ResourceStopE)
   if(NOT symbols MATCHES " ${type}\n")
     message(SEND_ERROR "${LIBRARY} does not export ${type}")
