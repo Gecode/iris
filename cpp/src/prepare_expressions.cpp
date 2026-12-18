@@ -106,6 +106,8 @@ Typed Preparer::call(const Expr &expr) {
   Type &type = arg.type;
   if ((arg.expr->kind != PlanExprKind::Path) || (type.node == no_node))
     fail(ErrorCode::SourceType, "the function needs an array", expr.op);
+  if ((type.rank == 0) && (node(type.node).kind == Kind::Matrix))
+    throw unsupported("a function of a matrix", "v1-034", spec_, expr.op);
   if ((type.rank == 0) && (node(type.node).kind == Kind::Array)) {
     arg.expr->steps.push_back({.kind = PathStepKind::Cross});
     type.node = node(type.node).children.front();
@@ -159,6 +161,8 @@ Typed Preparer::path(const Expr &expr) {
     if (step.subscript) {
       if (type.rank > 0)
         throw unsupported("indexing a projection", "v1-031", spec_, step.range);
+      if (!scalar && (node(type.node).kind == Kind::Matrix))
+        throw unsupported("indexing a matrix", "v1-034", spec_, step.range);
       if (scalar || (node(type.node).kind != Kind::Array))
         fail(ErrorCode::SourceType, "only an array can be indexed", step.range);
       plan->steps.push_back(

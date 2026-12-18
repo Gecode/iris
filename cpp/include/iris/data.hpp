@@ -31,10 +31,12 @@ enum class Kind {
   String, ///< Text of Unicode scalar values, as UTF-8
   Record, ///< Named fields in declaration order
   Array,  ///< Elements of one schema, indexed from 0
+  Matrix, ///< Rows of integer cells, which keeps its number of columns even
+          ///< without rows
 };
 
 /// Return the spelling of `kind` in canonical schemas: `int`, `string`,
-/// `record` or `array`
+/// `record`, `array` or `matrix`
 IRIS_API std::string_view kind_name(Kind kind);
 
 /**
@@ -100,7 +102,7 @@ private:
 
 /**
  * A borrowed view of a schema: a record of named fields, an array of
- * elements, an integer or a string
+ * elements, a matrix of cells, an integer or a string
  *
  * It stays valid while the Spec or Data it came from, or a copy of it,
  * exists.
@@ -117,7 +119,8 @@ public:
   [[nodiscard]] IRIS_API Schema field(std::size_t i) const;
   /// Return the schema of the field `name` of a record
   [[nodiscard]] IRIS_API Schema field(std::string_view name) const;
-  /// Return the schema of the elements of an array
+  /// Return the schema of the elements of an array, or of the cells of a
+  /// matrix
   [[nodiscard]] IRIS_API Schema element() const;
 
 private:
@@ -133,10 +136,11 @@ private:
 class Projection;
 struct Field;
 class Fields;
+class IntMatrix;
 
 /**
- * A borrowed view of one value of a Data: an integer, a string, a record or
- * an array
+ * A borrowed view of one value of a Data: an integer, a string, a record,
+ * an array or a matrix
  *
  * It stays valid while the Data, or a copy of it, exists, whatever happens
  * to the Spec that read it. An access that does not fit the kind of the
@@ -172,6 +176,8 @@ public:
   /// Return the UTF-8 text of a string, which stays valid while the Data,
   /// or a copy of it, exists
   [[nodiscard]] IRIS_API std::string_view text() const;
+  /// Return a matrix of integers
+  [[nodiscard]] IRIS_API IntMatrix int_matrix() const;
   /// Return the values that the dotted field path `path` selects through
   /// every array below this value, such as `steps.duration`
   [[nodiscard]] IRIS_API Projection project(std::string_view path) const;
@@ -264,6 +270,50 @@ public:
 private:
   const std::int64_t *values_ = nullptr;
   std::span<const std::size_t> offsets_;
+};
+
+/**
+ * A borrowed view of a matrix of integers: rows() rows of columns() cells,
+ * stored one row after another
+ *
+ * It stays valid while the Data, or a copy of it, exists, and it keeps the
+ * number of columns of a matrix without rows. It is a range of its rows,
+ * and `std::mdspan(cells().data(), rows(), columns())` views the same
+ * cells.
+ */
+class IntMatrix {
+public:
+  /// An iterator over the rows
+  using iterator = // NOLINT(readability-identifier-naming)
+      detail::IndexIterator<IntMatrix>;
+
+  /// A matrix of no rows and no columns
+  IntMatrix() = default;
+
+  /// Return the number of rows
+  [[nodiscard]] std::size_t rows() const { return rows_; }
+  /// Return the number of columns
+  [[nodiscard]] std::size_t columns() const { return columns_; }
+  /// Return the cells in row order
+  [[nodiscard]] std::span<const std::int64_t> cells() const { return cells_; }
+  /// Return row `i`
+  [[nodiscard]] IRIS_API std::span<const std::int64_t>
+  operator[](std::size_t i) const;
+  /// Return an iterator at the first row
+  [[nodiscard]] iterator begin() const { return {*this, 0}; }
+  /// Return an iterator past the last row
+  [[nodiscard]] iterator end() const { return {*this, rows_}; }
+
+private:
+  friend class Value;
+
+  IntMatrix(std::span<const std::int64_t> cells, std::size_t rows,
+            std::size_t columns)
+      : cells_(cells), rows_(rows), columns_(columns) {}
+
+  std::span<const std::int64_t> cells_;
+  std::size_t rows_ = 0;
+  std::size_t columns_ = 0;
 };
 
 /**

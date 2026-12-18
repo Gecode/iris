@@ -93,6 +93,10 @@ std::optional<Start> start_of(const PlanReader &reader) {
       return Start{.mode = reader.start, .keyword = reader.start_keyword};
     }
     return std::nullopt;
+  case PlanReaderKind::Matrix:
+    if (reader.boundary == RowBoundary::Free)
+      return Start{.mode = StartMode::Token};
+    return Start{.mode = StartMode::Line, .keyword = reader.boundary_keyword};
   case PlanReaderKind::Line:
   case PlanReaderKind::Pattern:
     return Start{.mode = StartMode::Line, .keyword = reader.range};
@@ -266,18 +270,8 @@ Node<PlanStmt> Preparer::statement(const Stmt &stmt, const Target &target,
   case StmtKind::Type:
     define(stmt, target);
     return nullptr;
-  case StmtKind::Check: {
-    auto plan = make_node<PlanStmt>(PlanStmt{.kind = PlanStmtKind::Check,
-                                             .keyword = stmt.keyword,
-                                             .message = stmt.message});
-    Typed typed = expression(*stmt.expr);
-    if (!typed.type.boolean)
-      fail(ErrorCode::SourceType, "a check needs a boolean condition",
-           stmt.expr->range);
-    plan->expr = std::move(typed.expr);
-    mark(*plan->expr);
-    return plan;
-  }
+  case StmtKind::Check:
+    return check(stmt);
   case StmtKind::Expect:
     return make_node<PlanStmt>(PlanStmt{.kind = PlanStmtKind::Expect,
                                         .keyword = stmt.keyword,
@@ -354,6 +348,37 @@ Node<PlanStmt> Preparer::computed(const Stmt &stmt, const Target &target) {
   add_field(target.record, stmt.name.text, plan->column);
   bind_value(stmt.name.text, {.node = plan->column});
   return plan;
+}
+
+/// Prepare `check condition "message"`, with the `at` path that locates
+/// its failure if it names one
+Node<PlanStmt> Preparer::check(const Stmt &stmt) {
+  auto plan = make_node<PlanStmt>(PlanStmt{.kind = PlanStmtKind::Check,
+                                           .keyword = stmt.keyword,
+                                           .message = stmt.message});
+  Typed typed = expression(*stmt.expr);
+  if (!typed.type.boolean)
+    fail(ErrorCode::SourceType, "a check needs a boolean condition",
+         stmt.expr->range);
+  plan->expr = std::move(typed.expr);
+  mark(*plan->expr);
+  if (stmt.at)
+    plan->at = check_location(*stmt.at);
+  return plan;
+}
+
+/// Prepare the `at` path of a check, which must name an integer or string
+/// value, and keep the input locations of the values it can select
+Node<PlanExpr> Preparer::check_location(const Expr &expr) {
+  Typed typed = expression(expr);
+  if (typed.expr->kind != PlanExprKind::Path)
+    fail(ErrorCode::SourceType, "a check location must name a value",
+         expr.range);
+  if (!is_integer(typed.type) && !is_string(typed.type))
+    throw unsupported("a check location at a collection or record", "v1-035",
+                      spec_, expr.range);
+  mark(*typed.expr);
+  return std::move(typed.expr);
 }
 
 /// Define the named reader `type Name = reader`, which sees what is visible
@@ -443,6 +468,8 @@ Node<PlanReader> Preparer::reader(const Reader &reader, LineContext context) {
   }
   case ReaderKind::Repeat:
     return repeat(reader, context);
+  case ReaderKind::Matrix:
+    return matrix(reader, context);
   case ReaderKind::Line: {
     line_boundary(reader.range, context);
     auto plan = make_node<PlanReader>(
@@ -583,6 +610,29 @@ Node<PlanReader> Preparer::repeat(const Reader &reader, LineContext context) {
     until(reader, *plan, context);
     break;
   }
+  return plan;
+}
+
+/// Prepare `matrix[r, c] T`, whose cells T reads as integers, and whose
+/// `strict` or `wrapped` rows start new lines
+Node<PlanReader> Preparer::matrix(const Reader &reader, LineContext context) {
+  auto plan = make_node<PlanReader>(
+      PlanReader{.kind = PlanReaderKind::Matrix,
+                 .range = reader.range,
+                 .boundary = reader.boundary,
+                 .boundary_keyword = reader.boundary_keyword});
+  plan->row_count = integer(*reader.row_count, reader.row_count->range);
+  plan->column_count =
+      integer(*reader.column_count, reader.column_count->range);
+  if (reader.boundary != RowBoundary::Free)
+    line_boundary(reader.boundary_keyword, context);
+  plan->column = add_node(Kind::Matrix);
+  plan->element = this->reader(*reader.element, context);
+  const PlanReader &cell = *plan->element;
+  if ((cell.kind != PlanReaderKind::Scalar) || (cell.scalar != ScalarKind::Int))
+    fail(ErrorCode::SourceType, "a matrix reads int cells", cell.range);
+  schema_.nodes[plan->column].children.push_back(cell.column);
+  schema_.nodes[cell.column].parent = plan->column;
   return plan;
 }
 

@@ -52,6 +52,7 @@ target_sources(iris
     src/excerpt.cpp
     src/execute.cpp
     src/lexer.cpp
+    src/matrix.cpp
     src/numbers.cpp
     src/params.cpp
     src/parser.cpp

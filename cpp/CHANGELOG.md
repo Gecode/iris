@@ -37,6 +37,18 @@
   `iris::AccessError` on a string, and `text()` on another kind. A
   discarded read is checked like any other but has no field.
 
+- The 1.0 library reads QAPLIB and TSP with time windows: integer matrices
+  `matrix[r, c] int` whose rows are the next tokens, one line each with
+  `strict`, or start on a fresh line and may wrap with `wrapped`; and a
+  check's location `check condition at path "message"`, which is evaluated
+  only when the check fails and gives its error's input span and path.
+  Matrices are values of the new `iris::Kind::Matrix`, and
+  `Value::int_matrix()` returns an `iris::IntMatrix`, a view of its rows,
+  columns and cells in row order that keeps the number of columns of a
+  matrix without rows. A negative dimension is `E-EVAL-COUNT`. Packed
+  layouts, indexing matrices and functions of them, and a location at an
+  array or record are `E-SOURCE-SYNTAX` errors naming their tasks.
+
 - Reading a large input takes less memory at its peak: the 100 MB DIMACS
   file of the benchmark against Gecode peaks at 278 MiB rather than 531 MiB
   on macOS. Reading a file allocates its bytes once, sized by the file's

@@ -237,11 +237,6 @@
       "task": "v1-031",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--format-qaplib-short": {
-      "reason": "The C++ reader does not have the reader work of step 2, QAPLIB and time windows, yet.",
-      "task": "v1-030",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--format-sudoku-box": {
       "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
       "task": "v1-034",
@@ -250,11 +245,6 @@
     "conformance/cases/1.0/spec-examples/cases--format-tsplib-missing": {
       "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
       "task": "v1-032",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--format-tsptw-window": {
-      "reason": "The C++ reader does not have the reader work of step 2, QAPLIB and time windows, yet.",
-      "task": "v1-030",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--guarded-instance": {
@@ -385,41 +375,6 @@
     "conformance/cases/1.0/spec-examples/cases--matrix-before-dimension": {
       "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
       "task": "v1-032",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--matrix-extra": {
-      "reason": "The C++ reader does not have the reader work of step 2, QAPLIB and time windows, yet.",
-      "task": "v1-030",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--matrix-free": {
-      "reason": "The C++ reader does not have the reader work of step 2, QAPLIB and time windows, yet.",
-      "task": "v1-030",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--matrix-short": {
-      "reason": "The C++ reader does not have the reader work of step 2, QAPLIB and time windows, yet.",
-      "task": "v1-030",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--matrix-strict": {
-      "reason": "The C++ reader does not have the reader work of step 2, QAPLIB and time windows, yet.",
-      "task": "v1-030",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--matrix-wrapped": {
-      "reason": "The C++ reader does not have the reader work of step 2, QAPLIB and time windows, yet.",
-      "task": "v1-030",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--matrix-zero-columns": {
-      "reason": "The C++ reader does not have the reader work of step 2, QAPLIB and time windows, yet.",
-      "task": "v1-030",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--matrix-zero-rows": {
-      "reason": "The C++ reader does not have the reader work of step 2, QAPLIB and time windows, yet.",
-      "task": "v1-030",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--mixed-bigint-add": {
@@ -767,11 +722,6 @@
       "task": "v1-031",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/formats--format-qaplib": {
-      "reason": "The C++ reader does not have the reader work of step 2, QAPLIB and time windows, yet.",
-      "task": "v1-030",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/formats--format-sudoku": {
       "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
       "task": "v1-034",
@@ -785,11 +735,6 @@
     "conformance/cases/1.0/spec-examples/formats--format-tsplib": {
       "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
       "task": "v1-032",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/formats--format-tsptw": {
-      "reason": "The C++ reader does not have the reader work of step 2, QAPLIB and time windows, yet.",
-      "task": "v1-030",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/formats--format-wcnf": {

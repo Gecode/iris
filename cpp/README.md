@@ -9,16 +9,18 @@ The [implementation plan](../docs/1.0-implementation.md) and the
 the work.
 
 `iris::Spec::language_version()` is `"1.0"`. The library reads the opening
-job shop, DIMACS CNF and PSPLIB of the [Specification](../spec/1.0/README.md):
+job shop, DIMACS CNF, PSPLIB, QAPLIB and TSP with time windows of the
+[Specification](../spec/1.0/README.md):
 the settings `format`, `comment`, `stop`, `separators` and `ignore blank
 lines`; fields read with `int`, integer ranges such as `0..<m` with
 `subtract`, `word`, `rest` and `raw`, and discarded reads `_: reader`;
 blocks, `line` readers, line patterns such as `line "p cnf {vars:0..}
 {n:0..}"` and readers named with `type`; repetitions with a count, a read
 count `[0..]`, an open `[]`, `until blank`, `until blank or eof` or a
-sentinel, and an index `as i`; `expect`, `skip blank lines`, `line of` and
-bare `line` statements; computed fields, `let` bindings and `check`
-statements; integer and string literals, names, field paths with
+sentinel, and an index `as i`; integer matrices `matrix[r, c] int` with
+free, `strict` or `wrapped` rows; `expect`, `skip blank lines`, `line of`
+and bare `line` statements; computed fields, `let` bindings and `check`
+statements, with an explicit location `at path`; integer and string literals, names, field paths with
 subscripts, checked arithmetic, comparisons, `&&` and `||`, `size`, `sum`,
 `min`, `max` and `distinct`, and the integer constants of host libraries,
 such as `Gecode.max_int`, and of the intrinsic `iris` namespace.
@@ -52,6 +54,11 @@ for (const iris::Value job : data["jobs"])
 // rows of integers that share the result's storage.
 iris::IntRows durations = data.project("jobs.steps.duration").int_rows();
 std::span<const std::int64_t> first = durations[0];
+
+// A matrix keeps its shape, even without rows, and its cells in row order.
+iris::Data qap = qaplib.read("qap.dat"); // a: matrix[n, n] int wrapped
+iris::IntMatrix flows = qap["a"].int_matrix();
+std::span<const std::int64_t> row = flows[0]; // flows.columns() cells
 ```
 
 Preparing parses the reader spec, checks the libraries, resolves every
@@ -60,10 +67,11 @@ opened; an error there is never an input error. A prepared `Spec` never
 changes: copies share it, threads can read with it at the same time, and
 each read returns `Data` of its own, which outlives the spec and later
 reads. `Data::schema()` and `Spec::schema()` describe the result as
-records, arrays, integers and strings in declaration order; `Value::text()`
-is the UTF-8 text of a string, and `Value` and
-`Projection` are views into `Data` that stay valid while a copy of it
-lives. Misuse of a view, such as a field of an integer or an index out of
+records, arrays, matrices, integers and strings in declaration order;
+`Value::text()` is the UTF-8 text of a string, `Value::int_matrix()` is an
+`iris::IntMatrix` of the rows, columns and cells of a matrix, and `Value`,
+`IntMatrix` and `Projection` are views into `Data` that stay valid while a
+copy of it lives. Misuse of a view, such as a field of an integer or an index out of
 range, throws `iris::AccessError`.
 
 Every language error is an `iris::Error` with the members of the canonical
@@ -313,10 +321,12 @@ ctest --preset dev
 `ctest` runs the tests below. `spec-api` checks preparation and its errors
 and spans, the library constants and the `iris` namespace, the errors of
 reads, files and parameters, two reads with one spec, and the resource
-stop, the spans of pattern captures and the cursor's settings. `data-api`
+stop, the spans of pattern captures and the cursor's settings, the source
+and read errors of matrices, and check locations that are evaluated only
+when the check fails. `data-api`
 checks the values, schemas and projections of the opening job shop,
 including the empty job and rows `[[4, 3], []]`, strings and discarded
-reads, the misuse that
+reads, matrices with and without rows, the misuse that
 `AccessError` reports, data that outlives its spec, reads on threads, and
 the driver's JSON against the opening case. `driver-version` checks that the
 driver reads 1.0 whether or not it is requested, answers another version
@@ -327,8 +337,8 @@ lexer's tokens and the parser's nesting limit through the internal headers.
 allocation hook: it replaces the global `operator new` and checks that
 preparing, loading, reading and projecting with a counting resource
 allocate from it alone, also for strings and on several threads and with
-the default resource, that a large declared count allocates nothing before
-its elements, that accessing values allocates nothing, and that all of it is
+the default resource, that a large declared count or matrix allocates
+nothing before its elements, that accessing values allocates nothing, and that all of it is
 returned. `headers-compile-alone` compiles each public header by itself,
 and `headers-name-no-gecode` checks that none names Gecode.
 `consumer-install` installs the build to `build/dev/tests/consumer/prefix`,
@@ -337,8 +347,9 @@ pkgconf is found and the compiler takes GCC's flags, builds and runs the
 project's `main.cpp` with the flags that `iris.pc` gives in that prefix,
 and with `--static` for a static library; otherwise it says that it skips
 that part. `consumer-find-package` then builds and runs the project in
-`tests/consumer`, which reads the opening job shop with a bound library and
-DIMACS CNF with a wrapped clause,
+`tests/consumer`, which reads the opening job shop with a bound library,
+DIMACS CNF with a wrapped clause, PSPLIB, QAPLIB with wrapped rows and TSP
+with time windows with a window that fails its check,
 against it with `find_package(iris)`, and `consumer-fetch-content` builds
 and runs it with FetchContent of this source tree. `fuzz-replay-parse` and
 `fuzz-replay-read` run the two fuzz targets (see [Fuzzing](#fuzzing)) over
@@ -346,8 +357,8 @@ every file in `conformance/cases/1.0`.
 
 `conformance-required` runs the cases of the finished steps of the
 [reader-case table](../docs/1.0-reader-cases.md), the opening job shop,
-DIMACS CNF and PSPLIB, with the hand-written cases in
-`conformance/cases/1.0/read`: 101 cases, which
+DIMACS CNF and PSPLIB, and QAPLIB and time windows, with the hand-written
+cases in `conformance/cases/1.0/read`: 113 cases, which
 must all pass. `conformance-gaps` runs every case in `conformance/cases/1.0`
 with `--gaps ../conformance/gaps/cpp.json`, which accounts for each
 failure with the task that owns it and fails on an unlisted failure, a
@@ -595,8 +606,8 @@ GitHub release (see [Install and use](#install-and-use)).
   and contexts and derive the schema and the plan of `plan.hpp`. The
   executor of `executor.hpp` runs the plan over the input through the
   cursor of `cursor.cpp`: `execute.cpp` the statements, records, lines and
-  scalars, `repeat.cpp` the repetitions and `evaluate.cpp` the
-  expressions. It stores the result in the columns of `columns.cpp`, which
+  scalars, `repeat.cpp` the repetitions, `matrix.cpp` the matrices and
+  `evaluate.cpp` the expressions. It stores the result in the columns of `columns.cpp`, which
   `data.cpp` views. `diagnostics.cpp` and `excerpt.cpp` make errors and their
   excerpts, and `error.cpp` holds the registry. `memory.hpp` holds the
   allocation hook: the allocator of the library's containers and the scope

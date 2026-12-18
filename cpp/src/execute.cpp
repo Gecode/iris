@@ -147,9 +147,12 @@ void Executor::statement(const PlanStmt &statement) {
   }
   case PlanStmtKind::Check: {
     const Evaluated value = evaluate(*statement.expr);
-    if (!value.truth)
-      throw check_failed(statement, value.witness);
-    break;
+    if (value.truth)
+      break;
+    // The location is evaluated only when the check fails
+    const std::optional<Cell> witness =
+        statement.at ? evaluate(*statement.at).witness : value.witness;
+    throw check_failed(statement, witness);
   }
   case PlanStmtKind::Expect:
     expect(statement);
@@ -221,6 +224,8 @@ std::size_t Executor::reader(const PlanReader &reader) {
     return block(reader);
   case PlanReaderKind::Repeat:
     return repeat(reader);
+  case PlanReaderKind::Matrix:
+    return matrix(reader);
   case PlanReaderKind::Line: {
     begin_line(reader.range);
     const std::size_t row = this->reader(*reader.element);

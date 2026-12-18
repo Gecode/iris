@@ -40,9 +40,8 @@ struct Pending {
 };
 
 /// Readers that start with a keyword and are still to come
-constexpr std::array<Pending, 10> pending_readers{{
+constexpr std::array<Pending, 9> pending_readers{{
     {"one", "a vocabulary reader", "v1-031"},
-    {"matrix", "a matrix reader", "v1-030"},
     {"float", "the `float` reader", "v1-032"},
     {"decimal", "the `decimal` reader", "v1-032"},
     {"layouts", "a layout reader", "v1-032"},
@@ -375,8 +374,10 @@ private:
     auto stmt =
         make_node<Stmt>(Stmt{.kind = StmtKind::Check, .keyword = keyword});
     stmt->expr = expression();
-    if (at_name("at"))
-      pending({"at", "an explicit check location", "v1-030"}, peek().range);
+    if (at_name("at")) {
+      take();
+      stmt->at = path();
+    }
     if (peek().kind != TokenKind::String)
       syntax("expected the message of the check");
     stmt->message = std::move(take().text);
@@ -458,6 +459,8 @@ private:
             Reader{.kind = ReaderKind::Raw, .range = take().range});
       if (word == "line")
         return line();
+      if (word == "matrix")
+        return matrix();
       if (const Pending *entry = find_pending(pending_readers, word))
         pending(*entry, first.range);
     }
@@ -503,6 +506,31 @@ private:
         make_node<Reader>(Reader{.kind = ReaderKind::Line, .range = keyword});
     line->element = reader();
     return line;
+  }
+
+  /// Parse `matrix[rows, columns] element`, which a row boundary `strict`
+  /// or `wrapped` may follow on the same line
+  Node<Reader> matrix() {
+    const Bytes keyword = take().range;
+    auto matrix = make_node<Reader>(Reader{.kind = ReaderKind::Matrix});
+    expect("[");
+    matrix->row_count = expression();
+    expect(",");
+    matrix->column_count = expression();
+    matrix->range = {keyword.start, expect("]").range.end};
+    if (at_punct("[") || at_punct("{") || at_name("line") || at_name("matrix"))
+      syntax("expected a scalar reader");
+    matrix->element = reader();
+    if (peek().after_break)
+      return matrix;
+    if (at_name("strict") || at_name("wrapped")) {
+      matrix->boundary =
+          at_name("strict") ? RowBoundary::Strict : RowBoundary::Wrapped;
+      matrix->boundary_keyword = take().range;
+    } else if (at_name("layout")) {
+      pending({"layout", "a packed matrix layout", "v1-032"}, peek().range);
+    }
+    return matrix;
   }
 
   Node<Reader> block() {

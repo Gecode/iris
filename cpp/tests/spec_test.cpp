@@ -118,6 +118,80 @@ void names_the_task_of_later_forms() {
   check(sections.code() == iris::ErrorCode::SourceSyntax, "a later statement");
 }
 
+void checks_matrices_before_reading() {
+  const iris::Error word = prepare_error("x: matrix[1,1] word\n");
+  check(source_error_at(word, iris::ErrorCode::SourceType, 15, 19),
+        "a matrix of words at its cell reader");
+  const iris::Error strict = prepare_error("x: line matrix[1,1] int strict\n");
+  check(source_error_at(strict, iris::ErrorCode::SourceContext, 24, 30),
+        "a strict matrix inside a line at `strict`");
+  check(iris::Spec::parse("x: line matrix[1,2] int\n")
+                .read_text("1 2\n")["x"]
+                .int_matrix()
+                .columns() == 2,
+        "a free matrix inside a line");
+  check(iris::Spec::try_parse("xs: [until blank] matrix[1,1] int strict\n")
+            .has_value(),
+        "a strict matrix starts at a line");
+  check(prepare_error("xs: [until blank] matrix[1,1] int\n").code() ==
+            iris::ErrorCode::SourceContext,
+        "a free matrix starts at a token");
+  check(prepare_error("n: int\nx: matrix[n,n] int layout n\n")
+            .message()
+            .contains("v1-032"),
+        "a packed layout names its task");
+  check(prepare_error("x: matrix[1,1] int\ny = x[0]\n")
+            .message()
+            .contains("v1-034"),
+        "indexing a matrix names its task");
+  check(prepare_error("x: matrix[1,1] int\ny = size(x)\n")
+            .message()
+            .contains("v1-034"),
+        "a function of a matrix names its task");
+}
+
+void locates_matrix_failures() {
+  const auto negative = iris::Spec::parse("n: int\nx: matrix[2, n] int\n")
+                            .try_read_text("-1", "input.txt");
+  check(!negative && negative.error().code() == iris::ErrorCode::EvalCount &&
+            negative.error().spec_span() &&
+            negative.error().spec_span()->start == 20 &&
+            negative.error().spec_span()->end == 21 &&
+            !negative.error().input_span() &&
+            negative.error().path() == iris::Path{"x"},
+        "a negative dimension at its expression");
+  // The row starts after the line that the count used part of
+  const auto extra = iris::Spec::parse("n: int\nx: matrix[1,1] int wrapped\n")
+                         .try_read_text("1 2\n3\n", "input.txt");
+  check(
+      !extra && extra.error().code() == iris::ErrorCode::InputLineExtra &&
+          extra.error().spec_span() && extra.error().spec_span()->start == 26 &&
+          extra.error().spec_span()->end == 33 && extra.error().input_span() &&
+          extra.error().input_span()->start == 2 &&
+          extra.error().path() == iris::Path{"x", std::size_t{0}},
+      "an extra token before a wrapped row at `wrapped`");
+}
+
+void evaluates_check_locations_on_failure() {
+  const iris::Spec spec = iris::Spec::parse(
+      "xs: [2] int\ncheck xs[0] < xs[1] at xs[5] \"order\"\n");
+  check(spec.read_text("1 2")["xs"].size() == 2,
+        "a passing check leaves its location alone");
+  const auto failed = spec.try_read_text("2 1", "input.txt");
+  check(!failed && failed.error().code() == iris::ErrorCode::EvalIndex &&
+            failed.error().spec_span() &&
+            failed.error().spec_span()->start == 37 &&
+            failed.error().spec_span()->end == 40,
+        "a failing check evaluates its location");
+  check(prepare_error("xs: [2] int\ncheck xs[0] < 1 at xs \"m\"\n")
+            .message()
+            .contains("v1-035"),
+        "a location at an array names its task");
+  check(prepare_error("x: int\ncheck x < 1 at iris.max_int \"m\"\n").code() ==
+            iris::ErrorCode::SourceType,
+        "a location names a value");
+}
+
 void locates_captures_inside_patterns() {
   // The capture reader's span is its bytes inside the quoted string, after
   // an escape that is longer than the character it stands for
@@ -275,6 +349,15 @@ void stops_at_the_work_limit() {
     stopped = true;
   }
   check(stopped, "a resource stop, not a language error");
+  // A matrix with no columns reads nothing but still works on each row
+  const iris::Spec rows = iris::Spec::parse("x: matrix[iris.max_int, 0] int\n");
+  bool rows_stopped = false;
+  try {
+    [[maybe_unused]] const auto result = rows.try_read_text("");
+  } catch (const iris::ResourceStop &) {
+    rows_stopped = true;
+  }
+  check(rows_stopped, "a resource stop for many empty rows");
 }
 
 /// Whether `call` throws std::system_error
@@ -320,6 +403,9 @@ int main() {
     prepares_format_name();
     reports_source_errors_before_reading();
     names_the_task_of_later_forms();
+    checks_matrices_before_reading();
+    locates_matrix_failures();
+    evaluates_check_locations_on_failure();
     locates_captures_inside_patterns();
     reads_through_settings();
     reads_library_constants();

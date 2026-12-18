@@ -11,7 +11,7 @@ namespace iris::detail {
 
 /*
  * The syntax tree of the reader specs this reader implements: the forms of
- * steps 0 and 1 of docs/1.0-reader-cases.md. The parser rejects every other
+ * steps 0 to 2 of docs/1.0-reader-cases.md. The parser rejects every other
  * valid form with an error that names the task that owns it.
  */
 
@@ -104,6 +104,15 @@ enum class ReaderKind {
   Repeat,  ///< `[...] element`
   Line,    ///< `line element`
   Pattern, ///< `line "pattern"`, a record of the captures
+  Matrix,  ///< `matrix[r, c] element`, with a row boundary
+};
+
+/// How a matrix bounds its rows to the lines of the input
+/// (spec/1.0/reading.md, keyed rows and matrices)
+enum class RowBoundary {
+  Free,    ///< No suffix: the cells of a row are the next tokens
+  Strict,  ///< `strict`: each row is exactly one physical line
+  Wrapped, ///< `wrapped`: each row starts on a fresh line and may wrap
 };
 
 /// How a repetition decides its number of elements
@@ -120,8 +129,8 @@ enum class RepeatForm {
 struct Reader {
   ReaderKind kind{};
   /// The scalar reader's span, the name of a named reader, the braces of a
-  /// block, the brackets of a repetition, or the `line` keyword of a line
-  /// or pattern
+  /// block, the brackets of a repetition, the `line` keyword of a line
+  /// or pattern, or a matrix from `matrix` to its closing bracket
   Bytes range{};
   /// The bounds of an integer range, each absent when open
   Node<Expr> lower{};
@@ -147,7 +156,14 @@ struct Reader {
   Node<Expr> sentinel{};
   /// The index name of `[n as i]`
   std::optional<Name> index{};
-  /// The element of a repetition or the reader of a line
+  /// The dimensions of a matrix
+  Node<Expr> row_count{};
+  Node<Expr> column_count{};
+  /// The row boundary of a matrix, and its `strict` or `wrapped` keyword
+  RowBoundary boundary = RowBoundary::Free;
+  Bytes boundary_keyword{};
+  /// The element of a repetition, the reader of a line or the cell reader
+  /// of a matrix
   Node<Reader> element{};
   /// The quoted string of a pattern and its parts
   Bytes literal{};
@@ -179,7 +195,8 @@ enum class StmtKind {
   Compute,        ///< `name = expr`
   Let,            ///< `let name = expr`
   Type,           ///< `type Name = reader`
-  Check,          ///< `check expr "message"`
+  Check,          ///< `check expr "message"`, or `check expr at path
+                  ///< "message"`
   Expect,         ///< `expect "literal"`
   SkipBlankLines, ///< `skip blank lines`
   LineOf,         ///< `line of "*"`
@@ -196,6 +213,8 @@ struct Stmt {
   Node<Reader> reader{};
   /// The expression of a computed field, local binding or check
   Node<Expr> expr{};
+  /// The path after `at` that a failed check locates, if it names one
+  Node<Expr> at{};
   /// The keyword of a check, `skip blank lines` or `line of`
   Bytes keyword{};
   /// The message of a check

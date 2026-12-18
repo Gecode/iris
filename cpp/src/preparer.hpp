@@ -125,6 +125,8 @@ private:
   Node<PlanStmt> read(const Stmt &stmt, const Target &target,
                       LineContext context);
   Node<PlanStmt> computed(const Stmt &stmt, const Target &target);
+  Node<PlanStmt> check(const Stmt &stmt);
+  Node<PlanExpr> check_location(const Expr &expr);
   void define(const Stmt &stmt, const Target &target);
   Node<PlanStmt> line_statement(const Stmt &stmt, const Target &target,
                                 LineContext context);
@@ -135,6 +137,7 @@ private:
   Node<PlanReader> named(const Reader &reader, LineContext context);
   Node<PlanReader> expand(std::size_t definition, LineContext context);
   Node<PlanReader> repeat(const Reader &reader, LineContext context);
+  Node<PlanReader> matrix(const Reader &reader, LineContext context);
   void until(const Reader &reader, PlanReader &plan, LineContext context) const;
   Node<PlanReader> pattern_reader(const Reader &reader, LineContext context);
   Seq<PlanPatternPart> pattern(const Reader &reader, const Target &target);

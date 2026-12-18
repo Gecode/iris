@@ -90,6 +90,8 @@ std::string_view kind_name(Kind kind) {
     return "record";
   case Kind::Array:
     return "array";
+  case Kind::Matrix:
+    return "matrix";
   }
   return "";
 }
@@ -143,8 +145,8 @@ Schema Schema::field(std::string_view name) const {
 
 Schema Schema::element() const {
   const detail::SchemaNode &node = node_of(table_, node_);
-  if (node.kind != Kind::Array)
-    wrong_kind(node.kind, "an array");
+  if ((node.kind != Kind::Array) && (node.kind != Kind::Matrix))
+    wrong_kind(node.kind, "an array or a matrix");
   return {table_, node.children.front()};
 }
 
@@ -181,6 +183,7 @@ std::size_t Value::size() const {
   }
   case Kind::Int:
   case Kind::String:
+  case Kind::Matrix:
     break;
   }
   wrong_kind(node.kind, "a record or an array");
@@ -241,6 +244,20 @@ std::string_view Value::text() const {
   return columns.columns[column_].text(row_);
 }
 
+IntMatrix Value::int_matrix() const {
+  const detail::Columns &columns = columns_of(columns_);
+  const detail::SchemaNode &node = columns.node(column_);
+  if (node.kind != Kind::Matrix)
+    wrong_kind(node.kind, "a matrix");
+  const detail::Column &matrix = columns.columns[column_];
+  const std::size_t first = matrix.offsets[row_];
+  const std::span<const std::int64_t> cells =
+      std::span<const std::int64_t>(columns.columns[node.children.front()].ints)
+          .subspan(first, matrix.offsets[row_ + 1] - first);
+  const detail::Shape shape = matrix.shapes[row_];
+  return {cells, shape.rows, shape.columns};
+}
+
 Projection Value::project(std::string_view path) const {
   const detail::Columns &columns = columns_of(columns_);
   detail::Selection at = detail::DataAccess::selection(*this);
@@ -264,6 +281,15 @@ Projection Value::project(std::string_view path) const {
     start = dot + 1;
   }
   return detail::DataAccess::projection(columns_, at, std::move(levels));
+}
+
+/*
+ * Matrices
+ */
+
+std::span<const std::int64_t> IntMatrix::operator[](std::size_t i) const {
+  check_index(i, rows_);
+  return cells_.subspan(i * columns_, columns_);
 }
 
 /*

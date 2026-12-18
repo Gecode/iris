@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <system_error>
 #include <variant>
@@ -286,6 +287,11 @@ void append_schema(std::string &out, const Schema &schema) {
     append_schema(out, schema.element());
     out += '}';
     return;
+  case Kind::Matrix:
+    out += "{\"matrix\":";
+    append_schema(out, schema.element());
+    out += '}';
+    return;
   case Kind::Record:
     out += "{\"record\":[";
     for (std::size_t i = 0; i < schema.size(); ++i) {
@@ -298,6 +304,28 @@ void append_schema(std::string &out, const Schema &schema) {
     out += "]}";
     return;
   }
+}
+
+/// Append the canonical JSON of `matrix`, its shape and rows, to `out`
+void append_matrix(std::string &out, const IntMatrix &matrix) {
+  out += "{\"shape\":[" + std::to_string(matrix.rows()) + ',' +
+         std::to_string(matrix.columns()) + "],\"rows\":[";
+  bool first_row = true;
+  for (const std::span<const std::int64_t> row : matrix) {
+    if (!first_row)
+      out += ',';
+    first_row = false;
+    out += '[';
+    bool first = true;
+    for (const std::int64_t cell : row) {
+      if (!first)
+        out += ',';
+      first = false;
+      out += std::to_string(cell);
+    }
+    out += ']';
+  }
+  out += "]}";
 }
 
 /// Append the canonical JSON of `value` to `out`
@@ -321,6 +349,9 @@ void append_value(std::string &out, const Value &value) {
     out += ']';
     return;
   }
+  case Kind::Matrix:
+    append_matrix(out, value.int_matrix());
+    return;
   case Kind::Record: {
     out += '{';
     bool first = true;

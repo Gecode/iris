@@ -1,11 +1,13 @@
 // Reads the opening job shop with the installed or fetched library, with the
 // count of jobs bounded by a constant of a library the host binds, and the
-// DIMACS CNF and PSPLIB readers of spec/1.0/formats.md, whose clauses wrap
-// lines and whose successor rows are ragged.
+// DIMACS CNF, PSPLIB, QAPLIB and TSPTW readers of spec/1.0/formats.md, whose
+// clauses wrap lines, whose successor rows are ragged, whose matrix rows
+// wrap lines, and whose time windows are checked at an explicit location.
 
 #include <iris/iris.hpp>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
@@ -16,6 +18,82 @@
 #include <vector>
 
 static_assert(iris::Spec::language_version() == "1.0");
+
+namespace {
+
+/// Read QAPLIB and TSP with time windows, and report what is unexpected on
+/// the standard error. Return whether everything is as expected.
+bool reads_matrices_as_expected() {
+  const iris::Spec qaplib = iris::Spec::parse(R"(n: 1..
+a: matrix[n, n] int wrapped
+b: matrix[n, n] int wrapped
+)",
+                                              "qaplib.iris");
+  // Each row of five cells wraps onto a second line
+  const iris::Data assignment = qaplib.read_text(
+      "   5\n"
+      "    0    2    4\n    6    8\n    2    0    2\n    4    6\n"
+      "    4    2    0\n    2    4\n    6    4    2\n    0    2\n"
+      "    8    6    4\n    2    0\n\n"
+      "  0  5  1  0\n  3\n  5  0  2  7\n  0\n  1  2  0  4\n  6\n"
+      "  0  7  4  0\n  1\n  3  0  6  1\n  0\n",
+      "qaplib.txt");
+  const iris::IntMatrix flows = assignment["a"].int_matrix();
+  const iris::IntMatrix distances = assignment["b"].int_matrix();
+  bool zero_diagonal = true;
+  std::size_t i = 0;
+  for (const std::span<const std::int64_t> row : flows)
+    zero_diagonal = zero_diagonal && (row[i++] == 0);
+  if ((flows.rows() != 5) || (flows.columns() != 5) ||
+      (distances.rows() != 5) || !zero_diagonal ||
+      (std::vector<std::int64_t>(flows[4].begin(), flows[4].end()) !=
+       std::vector<std::int64_t>{8, 6, 4, 2, 0})) {
+    std::cerr << "unexpected QAPLIB matrices\n";
+    return false;
+  }
+
+  const iris::Spec tsptw = iris::Spec::parse(R"(comment "#"
+n: 2..1000
+dist: matrix[n, n] 0..
+type Time = 0..
+nodes: [n] line {
+  ready: Time
+  due: Time
+  check ready <= due at due "window closes before it opens"
+}
+check nodes[0].ready == 0 "depot must open at zero"
+)",
+                                             "tsptw.iris");
+  const iris::Data tour =
+      tsptw.read_text("3\n0 2 4\n3 0 2\n4 3 0\n0 20\n2 8\n5 12\n");
+  const iris::IntMatrix dist = tour["dist"].int_matrix();
+  std::vector<std::vector<std::int64_t>> windows;
+  for (const iris::Value node : tour["nodes"])
+    windows.push_back({node["ready"].integer(), node["due"].integer()});
+  if ((std::vector<std::int64_t>(dist.cells().begin(), dist.cells().end()) !=
+       std::vector<std::int64_t>{0, 2, 4, 3, 0, 2, 4, 3, 0}) ||
+      (windows !=
+       std::vector<std::vector<std::int64_t>>{{0, 20}, {2, 8}, {5, 12}})) {
+    std::cerr << "unexpected TSPTW data\n";
+    return false;
+  }
+  // The input of conformance case cases--format-tsptw-window: the second
+  // window closes before it opens, which the check locates at its due time
+  const auto reversed = tsptw.try_read_text(
+      "3\n0 2 4\n3 0 2\n4 3 0\n0 20\n8 2\n5 12\n", "window.txt");
+  const iris::Path due{std::string("nodes"), std::size_t{1},
+                       std::string("due")};
+  if (reversed || (reversed.error().code() != iris::ErrorCode::CheckFailed) ||
+      (reversed.error().path() != due) || !reversed.error().input_span() ||
+      (reversed.error().input_span()->start != 27) ||
+      (reversed.error().input_span()->end != 28)) {
+    std::cerr << "unexpected reversed window\n";
+    return false;
+  }
+  return true;
+}
+
+} // namespace
 
 int main() try {
   const std::array libraries{iris::Library("Gecode").constant("max_int", 100)};
@@ -201,6 +279,8 @@ RESOURCEAVAILABILITIES:
     std::cerr << "unexpected short successors\n";
     return EXIT_FAILURE;
   }
+  if (!reads_matrices_as_expected())
+    return EXIT_FAILURE;
   const iris::Data named =
       iris::Spec::parse("name: word\n").read_text("jobshop\n");
   if (named["name"].text() != std::string_view("jobshop")) {

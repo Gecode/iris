@@ -213,7 +213,8 @@ groups: [until blank or eof] line [] int
   check(memory.outstanding() == 0, "all memory of strings returned");
 }
 
-/// A large declared count reserves nothing before its elements are read
+/// A large declared count or matrix reserves nothing before its elements
+/// are read
 void allocates_no_declared_count() {
   CountingResource memory;
   const iris::Spec spec = iris::Spec::parse(
@@ -224,6 +225,11 @@ void allocates_no_declared_count() {
   const auto read = spec.try_read_text("0 1000000000000 a b", "counts");
   check(!read && read.error().code() == iris::ErrorCode::InputMissing,
         "a read count larger than the input");
+  const iris::Spec matrix = iris::Spec::parse("n: 0..\nxs: matrix[n, n] int\n",
+                                              "matrix.iris", {}, memory);
+  const auto cells = matrix.try_read_text("1000000 1 2", "matrix");
+  check(!cells && cells.error().code() == iris::ErrorCode::InputMissing,
+        "matrix dimensions larger than the input");
   check(memory.largest() < 4096, "no allocation for the declared counts");
 }
 

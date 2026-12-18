@@ -14,6 +14,12 @@
 
 namespace iris::detail {
 
+/// The dimensions of a matrix
+struct Shape {
+  std::size_t rows{};
+  std::size_t columns{};
+};
+
 /**
  * The values of one schema node in the order they were read
  *
@@ -23,12 +29,16 @@ namespace iris::detail {
  * counts its records: record i has row i of each field column, a field
  * that a discarded read writes included. An array column holds offsets
  * into its element column, starting with 0: array i has the elements from
- * row offsets[i] to before offsets[i + 1].
+ * row offsets[i] to before offsets[i + 1]. A matrix column holds the shape
+ * of each matrix and, like an array column, offsets into its cell column:
+ * matrix i has the cells from offsets[i] to before offsets[i + 1], in row
+ * order.
  */
 struct Column {
   Seq<std::int64_t> ints;
   Seq<char> chars;
   Seq<std::size_t> offsets;
+  Seq<Shape> shapes;
   std::size_t records = 0;
 
   /// Append the string `text` to a string column

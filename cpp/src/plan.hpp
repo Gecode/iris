@@ -27,11 +27,13 @@ inline constexpr std::size_t no_node = std::numeric_limits<std::size_t>::max();
 /// is set, and it is not among the `children` of the parent.
 struct SchemaNode {
   Kind kind{};
-  /// The record or array that holds this node, or no_node for the root
+  /// The record, array or matrix that holds this node, or no_node for the
+  /// root
   std::size_t parent = no_node;
   /// The field names of a record
   Seq<String> names{};
-  /// The fields of a record, or the element of an array
+  /// The fields of a record, the element of an array or the cells of a
+  /// matrix
   Seq<std::size_t> children{};
 };
 
@@ -115,6 +117,7 @@ enum class PlanReaderKind {
   Repeat,  ///< An array
   Line,    ///< A reader bounded to one line
   Pattern, ///< A record of the captures of a line pattern
+  Matrix,  ///< Rows of int cells within a row boundary
 };
 
 /// What a scalar reader reads and how it converts it
@@ -165,7 +168,14 @@ struct PlanReader {
   /// line it starts there
   StartMode start = StartMode::Token;
   Bytes start_keyword{};
-  /// The element of a repetition or the reader of a line
+  /// The dimensions of a matrix, its row boundary and the keyword of the
+  /// boundary
+  Node<PlanExpr> row_count{};
+  Node<PlanExpr> column_count{};
+  RowBoundary boundary = RowBoundary::Free;
+  Bytes boundary_keyword{};
+  /// The element of a repetition, the reader of a line or the cell reader
+  /// of a matrix
   Node<PlanReader> element{};
   /// The quoted string and the parts of a pattern
   Bytes literal{};
@@ -210,6 +220,8 @@ struct PlanStmt {
   Node<PlanReader> reader{};
   /// The expression of a computed field, binding or check
   Node<PlanExpr> expr{};
+  /// The path whose value a failed check locates, if the check names one
+  Node<PlanExpr> at{};
   /// The keyword of a check, `skip blank lines` or a line statement
   Bytes keyword{};
   /// The message of a check

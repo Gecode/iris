@@ -1,6 +1,6 @@
 // Tests of the public API for data: values, schemas and projections of the
-// opening job shop, strings and discarded reads, the misuse that AccessError
-// reports, and the driver's JSON of data.
+// opening job shop, strings and discarded reads, matrices, the misuse that
+// AccessError reports, and the driver's JSON of data.
 
 #include <iris/iris.hpp>
 
@@ -209,6 +209,50 @@ void reads_strings_and_discards() {
         "the driver's JSON of strings");
 }
 
+/// A matrix without rows, which keeps its columns, and a matrix whose rows
+/// start on fresh lines
+constexpr std::string_view matrices = R"(n: int
+cost: matrix[n, 3] int
+pairs: matrix[2, 2] int wrapped
+)";
+
+void reads_matrices() {
+  const iris::Data data =
+      iris::Spec::parse(matrices, "matrices.iris").read_text("0\n1\n2\n3 4\n");
+  const iris::Value cost = data["cost"];
+  check(cost.kind() == iris::Kind::Matrix, "a matrix");
+  const iris::IntMatrix empty = cost.int_matrix();
+  check(empty.rows() == 0 && empty.columns() == 3 && empty.cells().empty() &&
+            empty.begin() == empty.end(),
+        "a matrix without rows keeps its columns");
+  const iris::IntMatrix pairs = data["pairs"].int_matrix();
+  check(pairs.rows() == 2 && pairs.columns() == 2 &&
+            to_vector(pairs.cells()) == std::vector<std::int64_t>{1, 2, 3, 4},
+        "cells in row order");
+  check(to_vector(pairs[1]) == std::vector<std::int64_t>{3, 4}, "a row");
+  std::vector<std::int64_t> firsts;
+  for (const std::span<const std::int64_t> row : pairs)
+    firsts.push_back(row.front());
+  check(firsts == std::vector<std::int64_t>{1, 3}, "iterate rows");
+  const iris::Schema schema = data.schema().field("pairs");
+  check(schema.kind() == iris::Kind::Matrix &&
+            schema.element().kind() == iris::Kind::Int,
+        "the schema of the cells");
+  check(iris::kind_name(iris::Kind::Matrix) == "matrix", "matrix kind name");
+  check(misuse([&] { static_cast<void>(pairs[2]); }), "row out of range");
+  check(misuse([&] { static_cast<void>(cost.size()); }), "size of a matrix");
+  check(misuse([&] { static_cast<void>(cost[0]); }), "element of a matrix");
+  check(misuse([&] { static_cast<void>(data["n"].int_matrix()); }),
+        "matrix of an int");
+  check(iris::driver::encode_data(data) ==
+            R"({"iris":"1.0","schema":{"record":[["n","int"],)"
+            R"(["cost",{"matrix":"int"}],["pairs",{"matrix":"int"}]]},)"
+            R"("data":{"n":0,"cost":{"shape":[0,3],"rows":[]},)"
+            R"("pairs":{"shape":[2,2],"rows":[[1,2],[3,4]]}}})"
+            "\n",
+        "the driver's JSON of matrices");
+}
+
 void outlives_the_spec_and_later_reads() {
   std::optional<iris::Data> kept;
   {
@@ -278,6 +322,7 @@ int main() {
     projects_columns();
     reports_misuse();
     reads_strings_and_discards();
+    reads_matrices();
     outlives_the_spec_and_later_reads();
     encodes_json();
     reads_on_threads();

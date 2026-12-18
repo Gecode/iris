@@ -66,8 +66,9 @@ struct Limits {
  * Readers write their values to the columns of their schema nodes as they
  * read them; no count reserves storage. Each scope level of the plan has a
  * frame of bindings while it is read: a block, the index of an element, a
- * pattern and the inside of a line statement. Statements, repetition and
- * expressions are in execute.cpp, repeat.cpp and evaluate.cpp.
+ * pattern and the inside of a line statement. Statements, repetition,
+ * matrices and expressions are in execute.cpp, repeat.cpp, matrix.cpp and
+ * evaluate.cpp.
  */
 class Executor {
 public:
@@ -166,6 +167,20 @@ private:
   /// Read element `at` of a sentinel list, or consume its sentinel and
   /// return true
   bool sentinel(const PlanReader &reader, std::size_t at);
+
+  /*
+   * Matrices (matrix.cpp)
+   */
+
+  /// Read a matrix row by row into its column and return its row there
+  std::size_t matrix(const PlanReader &reader);
+  /// Return the value of a matrix dimension, which must not be negative
+  std::size_t dimension(const PlanExpr &expr);
+  /// Read one row of `columns` cells within the row boundary of the matrix
+  /// `reader`
+  void matrix_row(const PlanReader &reader, std::size_t columns);
+  /// Read `columns` cells with the cell reader of the matrix `reader`
+  void cells(const PlanReader &reader, std::size_t columns);
 
   /*
    * Expressions (evaluate.cpp)

@@ -8,9 +8,12 @@ namespace iris::detail {
 
 Columns::Columns(std::shared_ptr<const SchemaTable> table)
     : schema(std::move(table)), columns(schema->nodes.size()) {
-  for (std::size_t i = 0; i < columns.size(); i++)
-    if ((node(i).kind == Kind::Array) || (node(i).kind == Kind::String))
+  for (std::size_t i = 0; i < columns.size(); i++) {
+    const Kind kind = node(i).kind;
+    if ((kind == Kind::Array) || (kind == Kind::Matrix) ||
+        (kind == Kind::String))
       columns[i].offsets.push_back(0);
+  }
 }
 
 std::size_t Columns::size(std::size_t column) const {
@@ -21,6 +24,7 @@ std::size_t Columns::size(std::size_t column) const {
   case Kind::Record:
     return values.records;
   case Kind::Array:
+  case Kind::Matrix:
   case Kind::String:
     return values.offsets.size() - 1;
   }
@@ -55,6 +59,7 @@ Path path_of(const Columns &columns, std::size_t column, std::size_t row) {
         path.emplace_back(std::string(holder.names[static_cast<std::size_t>(
             at - holder.children.begin())]));
     } else {
+      // An array: no expression selects a matrix cell before v1-034
       const Seq<std::size_t> &offsets = columns.columns[parent].offsets;
       const auto array = static_cast<std::size_t>(
           std::ranges::upper_bound(offsets, row) - offsets.begin() - 1);
