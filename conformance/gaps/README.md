@@ -78,12 +78,12 @@ Formats and the migration ledger belong to v1-056 and v1-057.
 ## C++
 
 `cpp.json` accounts for the C++ driver in the same form, with `"driver":
-"cpp"`. The 30 cases of the opening job shop must pass without an entry;
-every other draft case names the C++ step task that brings it, v1-029 to
-v1-035. A language entry is a case the reader does not handle yet. A
-transport entry is a request the driver declines as misuse, because it
-needs a selector, a library file, or the `read_all`, `catalog` or `dzn`
-operation. The runner does the accounting itself:
+"cpp"`. The 101 cases of the opening job shop, DIMACS CNF and PSPLIB steps
+must pass without an entry; every other draft case names the C++ step task
+that brings it, v1-030 to v1-035. A language entry is a case the reader
+does not handle yet. A transport entry is a request the driver declines as
+misuse, because it needs a selector, a library file, or the `read_all`,
+`catalog` or `dzn` operation. The runner does the accounting itself:
 
 ```sh
 (cd rust && cargo run --locked -p gecode-iris-conformance -- run --driver "\"$PWD/../cpp/build/dev/iris-driver\"" --version 1.0 --gaps ../conformance/gaps/cpp.json ../conformance/cases/1.0)
@@ -92,7 +92,7 @@ operation. The runner does the accounting itself:
 It prints each unfinished case and each problem, and fails on a listed
 pass, an unlisted failure, a stale or malformed entry, or a crash, timeout
 or malformed output. The `conformance-gaps` and `conformance-required`
-tests of `cpp/` run it and the 30 required cases.
+tests of `cpp/` run it and the 101 required cases.
 
 The C++ test families that use the 0.1 API, corpus or tools are not in the
 live tree. The C++ workflow's `historical` job runs the saved revision's

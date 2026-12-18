@@ -1,6 +1,7 @@
 #include "syntax.hpp"
 
 #include "lexer.hpp"
+#include "pattern.hpp"
 #include "text.hpp"
 
 #include <algorithm>
@@ -26,6 +27,10 @@ constexpr std::array<std::string_view, 15> statement_words{
 constexpr std::array<std::string_view, 6> option_words{
     "as", "layout", "subtract", "strict", "wrapped", "default"};
 
+/// The settings, which come before the statements that read
+constexpr std::array<std::string_view, 5> setting_words{
+    "format", "comment", "stop", "ignore", "separators"};
+
 /// A reader, statement or setting keyword whose construct is still to come,
 /// and the task that owns it
 struct Pending {
@@ -35,10 +40,7 @@ struct Pending {
 };
 
 /// Readers that start with a keyword and are still to come
-constexpr std::array<Pending, 13> pending_readers{{
-    {"word", "the `word` reader", "v1-029"},
-    {"rest", "the `rest` reader", "v1-029"},
-    {"raw", "the `raw` reader", "v1-029"},
+constexpr std::array<Pending, 10> pending_readers{{
     {"one", "a vocabulary reader", "v1-031"},
     {"matrix", "a matrix reader", "v1-030"},
     {"float", "the `float` reader", "v1-032"},
@@ -51,16 +53,8 @@ constexpr std::array<Pending, 13> pending_readers{{
     {"chars", "the `chars` reader", "v1-034"},
 }};
 
-/// Statements and settings that start with a keyword and are still to come
-constexpr std::array<Pending, 12> pending_statements{{
-    {"type", "a named reader", "v1-029"},
-    {"expect", "an `expect` statement", "v1-029"},
-    {"skip", "a `skip blank lines` statement", "v1-029"},
-    {"line", "a line pattern or line block statement", "v1-029"},
-    {"comment", "the `comment` setting", "v1-029"},
-    {"stop", "the `stop` setting", "v1-029"},
-    {"ignore", "the `ignore blank lines` setting", "v1-029"},
-    {"separators", "the `separators` setting", "v1-029"},
+/// Statements that start with a keyword and are still to come
+constexpr std::array<Pending, 4> pending_statements{{
     {"sections", "a `sections` statement", "v1-031"},
     {"instances", "an `instances` block", "v1-034"},
     {"param", "a parameter", "v1-035"},
@@ -68,11 +62,7 @@ constexpr std::array<Pending, 12> pending_statements{{
 }};
 
 /// Functions that are still to come
-constexpr std::array<Pending, 11> pending_functions{{
-    {"size", "the function `size`", "v1-029"},
-    {"sum", "the function `sum`", "v1-029"},
-    {"min", "the function `min`", "v1-029"},
-    {"max", "the function `max`", "v1-029"},
+constexpr std::array<Pending, 7> pending_functions{{
     {"present", "the function `present`", "v1-031"},
     {"flatten", "the function `flatten`", "v1-031"},
     {"all", "the function `all`", "v1-031"},
@@ -80,6 +70,21 @@ constexpr std::array<Pending, 11> pending_functions{{
     {"floor", "the function `floor`", "v1-032"},
     {"ceil", "the function `ceil`", "v1-032"},
     {"round", "the function `round`", "v1-032"},
+}};
+
+/// A function of an array or string and its name
+struct NamedFunction {
+  std::string_view name;
+  Function function;
+};
+
+/// The functions of an array or string
+constexpr std::array<NamedFunction, 5> functions{{
+    {"size", Function::Size},
+    {"sum", Function::Sum},
+    {"min", Function::Min},
+    {"max", Function::Max},
+    {"distinct", Function::Distinct},
 }};
 
 /// Return the entry of `word` in `table`, or null
@@ -107,6 +112,18 @@ private:
   std::size_t &depth_;
 };
 
+/// Where the settings of a reader spec may still come
+/// (spec/1.0/reading.md, source)
+struct Placement {
+  /// The settings seen so far
+  Seq<std::string_view> seen;
+  /// Whether a setting or statement came before
+  bool preceded = false;
+  /// Whether a statement that reads or computes came before: anything but
+  /// a named reader
+  bool started = false;
+};
+
 class Parser {
 public:
   Parser(const Text &spec, Seq<Token> tokens)
@@ -114,17 +131,29 @@ public:
 
   SpecSyntax spec() {
     SpecSyntax syntax;
-    bool first = true;
+    Placement placement;
     while (peek().kind != TokenKind::End) {
-      if (at_setting("format")) {
-        format(syntax, first);
+      if (at_setting()) {
+        setting(syntax, placement);
       } else {
-        syntax.body.push_back(statement());
+        Node<Stmt> stmt = statement(false);
+        placement.started = placement.started || (stmt->kind != StmtKind::Type);
+        syntax.body.push_back(std::move(stmt));
       }
-      first = false;
+      placement.preceded = true;
       separator(false);
     }
     return syntax;
+  }
+
+  /// Parse the reader of a capture, which takes all of the tokens
+  Node<Reader> capture_reader() {
+    Node<Reader> reader = this->reader();
+    if (peek().kind != TokenKind::End)
+      throw source_error(ErrorCode::SourcePattern,
+                         "unexpected text after the reader of the capture",
+                         spec_, peek().range);
+    return reader;
   }
 
 private:
@@ -145,14 +174,19 @@ private:
     const Token &token = peek(ahead);
     return (token.kind == TokenKind::Name) && (text(token) == word);
   }
+  [[nodiscard]] bool at_range() const {
+    return at_punct("..") || at_punct("..<");
+  }
   /// Return whether the next tokens declare a name, as in `x:` or `x =`
   [[nodiscard]] bool at_declaration() const {
     return (peek().kind == TokenKind::Name) &&
            (at_punct(":", 1) || at_punct("=", 1));
   }
-  /// Return whether the next token is the setting keyword `word`
-  [[nodiscard]] bool at_setting(std::string_view word) const {
-    return at_name(word) && !at_declaration();
+  /// Return whether the next token is a setting keyword
+  [[nodiscard]] bool at_setting() const {
+    return (peek().kind == TokenKind::Name) && !at_declaration() &&
+           (std::ranges::find(setting_words, text(peek())) !=
+            setting_words.end());
   }
 
   [[noreturn]] void syntax(std::string_view message) const {
@@ -166,6 +200,17 @@ private:
       syntax("expected `" + std::string(p) + "`");
     return take();
   }
+  /// Consume the word `word`
+  void expect_word(std::string_view word) {
+    if (!at_name(word))
+      syntax("expected `" + std::string(word) + "`");
+    take();
+  }
+  Token &string() {
+    if (peek().kind != TokenKind::String)
+      syntax("expected a string");
+    return take();
+  }
   Name name() {
     if (peek().kind != TokenKind::Name)
       syntax("expected a name");
@@ -173,22 +218,94 @@ private:
     return {.text = String(text(token)), .range = token.range};
   }
 
-  /// Parse `format "name"`, which comes first and once
-  void format(SpecSyntax &syntax, bool first) {
+  /// Parse a setting at the top level
+  void setting(SpecSyntax &syntax, Placement &placement) {
     const Bytes keyword = take().range;
-    if (peek().kind != TokenKind::String)
-      syntax_error_string();
-    Token &value = take();
+    const std::string_view word =
+        spec_.bytes.substr(keyword.start, keyword.end - keyword.start);
+    if (word == "format") {
+      format(syntax, keyword, placement.preceded);
+      return;
+    }
+    Seq<Token *> strings;
+    if (word == "ignore") {
+      expect_word("blank");
+      expect_word("lines");
+    } else {
+      strings.push_back(&string());
+      while ((word == "comment") && (peek().kind == TokenKind::String) &&
+             !peek().after_break)
+        strings.push_back(&take());
+    }
+    if (std::ranges::find(placement.seen, word) != placement.seen.end())
+      throw source_error(ErrorCode::SourceDuplicate,
+                         "each setting occurs at most once", spec_, keyword);
+    if (placement.started)
+      throw source_error(ErrorCode::SourceContext,
+                         "settings come before the first executable statement",
+                         spec_, keyword);
+    placement.seen.push_back(word);
+    InputSettings &input = syntax.input;
+    if (word == "ignore") {
+      input.ignore_blank_lines = true;
+    } else if (word == "separators") {
+      separators(input, *strings.front());
+    } else {
+      for (Token *prefix : strings) {
+        line_prefix(input, *prefix);
+        if (word == "stop")
+          input.stop = std::move(prefix->text);
+        else
+          input.comments.push_back(std::move(prefix->text));
+      }
+    }
+  }
+
+  /// Parse the rest of `format "name"`, which comes first and once
+  void format(SpecSyntax &syntax, Bytes keyword, bool preceded) {
+    Token &value = string();
     const Bytes setting{keyword.start, value.range.end};
     if (syntax.format)
       throw source_error(ErrorCode::SourceDuplicate,
                          "the format is already set", spec_, setting);
-    if (!first)
+    if (preceded)
       throw source_error(ErrorCode::SourceContext,
                          "the format setting must come first", spec_, setting);
     syntax.format = std::move(value.text);
   }
-  [[noreturn]] void syntax_error_string() const { syntax("expected a string"); }
+
+  /// Check the comment or stop prefix `prefix` against the prefixes before
+  /// it
+  void line_prefix(const InputSettings &input, const Token &prefix) const {
+    const std::string_view text = prefix.text;
+    if (text.empty())
+      throw source_error(ErrorCode::SourceContext, "a line prefix is empty",
+                         spec_, prefix.range);
+    const auto overlaps = [&](std::string_view earlier) {
+      return earlier.starts_with(text) || text.starts_with(earlier);
+    };
+    if (std::ranges::any_of(input.comments, overlaps) ||
+        (input.stop && overlaps(*input.stop)))
+      throw source_error(ErrorCode::SourceDuplicate,
+                         "the line prefix overlaps an earlier prefix", spec_,
+                         prefix.range);
+  }
+
+  /// Add the scalars of `symbols` to the separators
+  void separators(InputSettings &input, const Token &symbols) const {
+    std::string_view text = symbols.text;
+    if (text.empty())
+      throw source_error(ErrorCode::SourceContext, "no separators are given",
+                         spec_, symbols.range);
+    while (!text.empty()) {
+      const std::string_view symbol = first_character(text);
+      if (std::ranges::find(input.separators, symbol) != input.separators.end())
+        throw source_error(ErrorCode::SourceDuplicate,
+                           "the separator is repeated", spec_, symbols.range);
+      input.separators.emplace_back(symbol);
+      text.remove_prefix(symbol.size());
+    }
+  }
 
   /// Consume the separator after a statement, if one is needed
   void separator(bool in_block) {
@@ -203,7 +320,7 @@ private:
       syntax("expected a newline or `,` after the statement");
   }
 
-  Node<Stmt> statement() {
+  Node<Stmt> statement(bool in_block) {
     const Token &first = peek();
     if (first.kind != TokenKind::Name)
       syntax("expected a statement");
@@ -224,7 +341,16 @@ private:
       return let();
     if (word == "check")
       return check();
-    if (word == "format")
+    if (word == "type")
+      return type();
+    if (word == "expect")
+      return expect_literal();
+    if (word == "skip")
+      return skip();
+    if (word == "line")
+      return line_statement();
+    if (in_block &&
+        (std::ranges::find(setting_words, word) != setting_words.end()))
       throw source_error(ErrorCode::SourceContext,
                          "a setting cannot occur inside a reader", spec_,
                          first.range);
@@ -257,17 +383,79 @@ private:
     return stmt;
   }
 
+  /// Parse `type Name = reader`
+  Node<Stmt> type() {
+    const Bytes keyword = take().range;
+    Name declared = name();
+    expect("=");
+    auto stmt = make_node<Stmt>(Stmt{.kind = StmtKind::Type,
+                                     .name = std::move(declared),
+                                     .keyword = keyword});
+    stmt->reader = reader();
+    return stmt;
+  }
+
+  /// Parse `expect "literal"`
+  Node<Stmt> expect_literal() {
+    const Bytes keyword = take().range;
+    Token &literal = string();
+    return make_node<Stmt>(Stmt{.kind = StmtKind::Expect,
+                                .keyword = keyword,
+                                .text = std::move(literal.text),
+                                .literal = literal.range});
+  }
+
+  /// Parse `skip blank lines`
+  Node<Stmt> skip() {
+    const Bytes keyword = take().range;
+    expect_word("blank");
+    expect_word("lines");
+    return make_node<Stmt>(
+        Stmt{.kind = StmtKind::SkipBlankLines, .keyword = keyword});
+  }
+
+  /// Parse `line of "*"`, `line "pattern"` or `line { ... }` as a statement
+  Node<Stmt> line_statement() {
+    const Bytes keyword = peek().range;
+    if (at_name("of", 1)) {
+      take();
+      take();
+      Token &literal = string();
+      return make_node<Stmt>(Stmt{.kind = StmtKind::LineOf,
+                                  .keyword = keyword,
+                                  .text = std::move(literal.text),
+                                  .literal = literal.range});
+    }
+    if ((peek(1).kind != TokenKind::String) && !at_punct("{", 1)) {
+      take();
+      syntax("expected a pattern, a block or `of` after `line`");
+    }
+    auto stmt =
+        make_node<Stmt>(Stmt{.kind = StmtKind::Line, .keyword = keyword});
+    stmt->reader = line();
+    return stmt;
+  }
+
   Node<Reader> reader() {
     const Depth depth(depth_);
     const Token &first = peek();
     if (first.kind == TokenKind::Name) {
       const std::string_view word = text(first);
       if (word == "int") {
-        const Bytes range = take().range;
-        no_adjustment();
-        return make_node<Reader>(
-            Reader{.kind = ReaderKind::Int, .range = range});
+        auto reader = make_node<Reader>(
+            Reader{.kind = ReaderKind::Int, .range = take().range});
+        adjustment(*reader);
+        return reader;
       }
+      if (word == "word")
+        return make_node<Reader>(
+            Reader{.kind = ReaderKind::Word, .range = take().range});
+      if (word == "rest")
+        return make_node<Reader>(
+            Reader{.kind = ReaderKind::Rest, .range = take().range});
+      if (word == "raw")
+        return make_node<Reader>(
+            Reader{.kind = ReaderKind::Raw, .range = take().range});
       if (word == "line")
         return line();
       if (const Pending *entry = find_pending(pending_readers, word))
@@ -277,31 +465,40 @@ private:
       return block();
     if (at_punct("["))
       return repeat();
-    if (at_punct("..") || at_punct("..<"))
+    if (at_range())
       return range(nullptr);
     if (at_punct(",") || at_punct("}") || at_punct("]") || at_punct(")") ||
         (first.kind == TokenKind::End) || first.after_break)
       syntax("expected a reader");
     Node<Expr> lower = sum();
-    if (at_punct("..") || at_punct("..<"))
+    if (at_range())
       return range(std::move(lower));
-    if ((lower->kind == ExprKind::Path) && (lower->path.size() == 1))
-      pending({"", "a named reader", "v1-029"}, lower->range);
-    syntax("expected a reader");
+    if ((lower->kind == ExprKind::Path) && lower->steps.empty())
+      return make_node<Reader>(Reader{.kind = ReaderKind::Named,
+                                      .range = lower->range,
+                                      .name = std::move(lower->head)});
+    throw source_error(ErrorCode::SourceSyntax, "expected a reader", spec_,
+                       lower->range);
   }
 
-  /// Reject an adjustment after a scalar reader
-  void no_adjustment() const {
-    if (at_name("subtract"))
-      pending({"subtract", "an adjustment", "v1-030"}, peek().range);
+  /// Parse the adjustment `subtract k` of an integer reader, if it has one
+  void adjustment(Reader &reader) {
+    if (!at_name("subtract"))
+      return;
+    reader.subtract = take().range;
+    reader.adjustment = atom();
   }
 
+  /// Parse `line reader` or `line "pattern"`
   Node<Reader> line() {
     const Bytes keyword = take().range;
-    if (peek().kind == TokenKind::String)
-      pending({"line", "a line pattern", "v1-029"}, peek().range);
-    if (at_name("of"))
-      pending({"of", "a `line of` statement", "v1-029"}, keyword);
+    if (peek().kind == TokenKind::String) {
+      const Bytes literal = take().range;
+      return make_node<Reader>(Reader{.kind = ReaderKind::Pattern,
+                                      .range = keyword,
+                                      .literal = literal,
+                                      .parts = parse_pattern(spec_, literal)});
+    }
     auto line =
         make_node<Reader>(Reader{.kind = ReaderKind::Line, .range = keyword});
     line->element = reader();
@@ -314,7 +511,7 @@ private:
     while (!at_punct("}")) {
       if (peek().kind == TokenKind::End)
         syntax("expected `}`");
-      block->body.push_back(statement());
+      block->body.push_back(statement(true));
       separator(true);
     }
     block->range = {open, take().range.end};
@@ -323,23 +520,62 @@ private:
 
   Node<Reader> repeat() {
     const Bytes open = take().range;
-    if (at_punct("]"))
-      pending({"[]", "an open repetition", "v1-029"},
-              {open.start, peek().range.end});
-    if (at_name("until"))
-      pending({"until", "a delimited repetition", "v1-029"}, peek().range);
-    if (at_punct("..") || at_punct("..<"))
-      pending({"..", "a count read from the input", "v1-029"}, peek().range);
     auto repeat = make_node<Reader>(Reader{.kind = ReaderKind::Repeat});
-    repeat->count = expression();
-    if (at_punct("..") || at_punct("..<"))
-      pending({"..", "a count read from the input", "v1-029"},
-              {repeat->count->range.start, peek().range.end});
-    if (at_name("as"))
-      pending({"as", "an index binding", "v1-029"}, peek().range);
+    if (at_punct("]")) {
+      repeat->form = RepeatForm::Open;
+    } else if (at_name("until")) {
+      until(*repeat);
+    } else if (at_range()) {
+      repeat->form = RepeatForm::CountRange;
+      repeat->count_reader = range(nullptr);
+    } else {
+      Node<Expr> count = expression();
+      if (at_range()) {
+        repeat->form = RepeatForm::CountRange;
+        repeat->count_reader = range(std::move(count));
+      } else {
+        repeat->count = std::move(count);
+        if (at_name("as")) {
+          take();
+          repeat->index = name();
+        }
+      }
+    }
     repeat->range = {open.start, expect("]").range.end};
     repeat->element = reader();
     return repeat;
+  }
+
+  /// Parse the `until` form of a repetition
+  void until(Reader &repeat) {
+    repeat.until = take().range;
+    if (at_name("blank")) {
+      take();
+      repeat.form = RepeatForm::UntilBlank;
+      if (at_name("or")) {
+        take();
+        expect_word("eof");
+        repeat.form = RepeatForm::UntilBlankOrEof;
+      }
+      return;
+    }
+    repeat.form = RepeatForm::UntilSentinel;
+    if (peek().kind == TokenKind::String) {
+      Token &literal = take();
+      repeat.sentinel = make_node<Expr>(Expr{.kind = ExprKind::String,
+                                             .range = literal.range,
+                                             .text = std::move(literal.text)});
+      return;
+    }
+    const std::size_t start = peek().range.start;
+    const bool negative = at_punct("-");
+    if (negative)
+      take();
+    if (peek().kind == TokenKind::Big)
+      pending({"", "a bigint sentinel", "v1-033"}, peek().range);
+    if (peek().kind != TokenKind::Int)
+      syntax("expected an integer or a string as the sentinel");
+    repeat.sentinel = integer(take().range, start, negative);
   }
 
   /// Return whether an upper bound follows an open range
@@ -378,19 +614,44 @@ private:
       syntax("expected the upper bound of the range");
     const Bytes range{lower ? lower->range.start : op_range.start,
                       upper ? upper->range.end : op_range.end};
-    no_adjustment();
     auto reader = make_node<Reader>(Reader{
         .kind = ReaderKind::Int, .range = range, .exclusive = exclusive});
     reader->lower = std::move(lower);
     reader->upper = std::move(upper);
+    adjustment(*reader);
     return reader;
   }
 
   Node<Expr> expression() {
     const Depth depth(depth_);
-    Node<Expr> e = comparison();
-    if (at_punct("&&") || at_punct("||"))
-      pending({"&&", "a logical operator", "v1-031"}, peek().range);
+    return logical(Logical::Or);
+  }
+
+  /// Parse operands joined by `op`: `||` of conjunctions, or `&&` of
+  /// comparisons
+  Node<Expr> logical(Logical op) {
+    const std::string_view spelling = (op == Logical::Or) ? "||" : "&&";
+    const auto operand = [&] {
+      return (op == Logical::Or) ? logical(Logical::And) : comparison();
+    };
+    Node<Expr> left = operand();
+    while (at_punct(spelling)) {
+      const Bytes op_range = take().range;
+      left = binary(ExprKind::Logical, op_range, std::move(left), operand());
+      left->logical = op;
+    }
+    return left;
+  }
+
+  /// Return the operation `kind` at `op` on `left` and `right`
+  static Node<Expr> binary(ExprKind kind, Bytes op, Node<Expr> left,
+                           Node<Expr> right) {
+    auto e =
+        make_node<Expr>(Expr{.kind = kind,
+                             .range = {left->range.start, right->range.end},
+                             .op = op});
+    e->left = std::move(left);
+    e->right = std::move(right);
     return e;
   }
 
@@ -425,22 +686,44 @@ private:
     Node<Expr> right = sum();
     if (comparison_ahead())
       syntax("comparisons do not chain");
-    auto e =
-        make_node<Expr>(Expr{.kind = ExprKind::Compare,
-                             .range = {left->range.start, right->range.end},
-                             .comparison = *op,
-                             .op = op_range});
-    e->left = std::move(left);
-    e->right = std::move(right);
+    Node<Expr> e =
+        binary(ExprKind::Compare, op_range, std::move(left), std::move(right));
+    e->comparison = *op;
     return e;
   }
 
-  Node<Expr> sum() {
-    Node<Expr> e = unary();
-    if (at_punct("+") || at_punct("-") || at_punct("*") || at_punct("/") ||
-        at_punct("%"))
-      pending({"+", "arithmetic", "v1-029"}, peek().range);
-    return e;
+  /// Return the operator at the cursor among those of a product if
+  /// `product`, or else of a sum, if there is one
+  [[nodiscard]] std::optional<Arithmetic> arithmetic_ahead(bool product) const {
+    if (product) {
+      if (at_punct("*"))
+        return Arithmetic::Multiply;
+      if (at_punct("/"))
+        return Arithmetic::Divide;
+      if (at_punct("%"))
+        return Arithmetic::Remainder;
+      return std::nullopt;
+    }
+    if (at_punct("+"))
+      return Arithmetic::Add;
+    if (at_punct("-"))
+      return Arithmetic::Subtract;
+    return std::nullopt;
+  }
+
+  Node<Expr> sum() { return arithmetic(false); }
+
+  /// Parse a product of unary expressions if `product`, or else a sum of
+  /// products
+  Node<Expr> arithmetic(bool product) {
+    const auto operand = [&] { return product ? unary() : arithmetic(true); };
+    Node<Expr> left = operand();
+    while (const std::optional<Arithmetic> op = arithmetic_ahead(product)) {
+      const Bytes op_range = take().range;
+      left = binary(ExprKind::Arithmetic, op_range, std::move(left), operand());
+      left->arithmetic = *op;
+    }
+    return left;
   }
 
   Node<Expr> unary() {
@@ -450,9 +733,14 @@ private:
     if (!at_punct("-"))
       return atom();
     const Bytes minus = take().range;
-    if (peek().kind != TokenKind::Int)
-      pending({"-", "unary minus on an expression", "v1-029"}, minus);
-    return integer(take().range, minus.start, true);
+    if (peek().kind == TokenKind::Int)
+      return integer(take().range, minus.start, true);
+    Node<Expr> operand = unary();
+    auto e = make_node<Expr>(Expr{.kind = ExprKind::Negate,
+                                  .range = {minus.start, operand->range.end},
+                                  .op = minus});
+    e->left = std::move(operand);
+    return e;
   }
 
   /// Return the literal of the digits at `digits`, negated if `negative`,
@@ -489,8 +777,12 @@ private:
       pending({"", "a bigint literal", "v1-033"}, token.range);
     case TokenKind::Float:
       pending({"", "a float literal", "v1-032"}, token.range);
-    case TokenKind::String:
-      pending({"", "a string expression", "v1-032"}, token.range);
+    case TokenKind::String: {
+      Token &literal = take();
+      return make_node<Expr>(Expr{.kind = ExprKind::String,
+                                  .range = literal.range,
+                                  .text = std::move(literal.text)});
+    }
     case TokenKind::Punct:
       if (at_punct("(")) {
         take();
@@ -516,7 +808,9 @@ private:
     const std::string_view word = text(function);
     const Bytes name_range = function.range;
     take();
-    if (word != "distinct") {
+    const auto *known =
+        std::ranges::find(functions, word, &NamedFunction::name);
+    if (known == functions.end()) {
       if (const Pending *entry = find_pending(pending_functions, word))
         pending(*entry, name_range);
       throw source_error(ErrorCode::SourceName, "unknown function", spec_,
@@ -524,26 +818,35 @@ private:
     }
     if ((peek().kind == TokenKind::Name) && at_name("in", 1))
       pending({"", "an expression binder", "v1-031"}, peek().range);
-    auto e =
-        make_node<Expr>(Expr{.kind = ExprKind::Distinct, .op = name_range});
+    auto e = make_node<Expr>(Expr{
+        .kind = ExprKind::Call, .function = known->function, .op = name_range});
     e->left = expression();
     if (at_punct(","))
-      throw source_error(ErrorCode::SourceType, "`distinct` takes one array",
-                         spec_, name_range);
+      throw source_error(ErrorCode::SourceType,
+                         "the function takes one argument", spec_, name_range);
     e->range = {name_range.start, expect(")").range.end};
     return e;
   }
 
   Node<Expr> path() {
     auto e = make_node<Expr>(Expr{.kind = ExprKind::Path});
-    e->path.push_back(name());
-    while (at_punct(".")) {
-      take();
-      e->path.push_back(name());
+    e->head = name();
+    std::size_t end = e->head.range.end;
+    while ((at_punct(".") || at_punct("[")) && !peek().after_break) {
+      if (at_punct(".")) {
+        take();
+        Name field = name();
+        const Bytes range = field.range;
+        e->steps.push_back({.field = std::move(field), .range = range});
+      } else {
+        const std::size_t open = take().range.start;
+        Node<Expr> subscript = expression();
+        const Bytes range{open, expect("]").range.end};
+        e->steps.push_back({.subscript = std::move(subscript), .range = range});
+      }
+      end = e->steps.back().range.end;
     }
-    if (at_punct("["))
-      pending({"", "indexing", "v1-029"}, peek().range);
-    e->range = {e->path.front().range.start, e->path.back().range.end};
+    e->range = {e->head.range.start, end};
     return e;
   }
 
@@ -557,6 +860,10 @@ private:
 
 SpecSyntax parse_spec(const Text &spec) {
   return Parser(spec, tokenize(spec)).spec();
+}
+
+Node<Reader> parse_capture_reader(const Text &spec, Bytes range) {
+  return Parser(spec, tokenize(spec, range)).capture_reader();
 }
 
 } // namespace iris::detail

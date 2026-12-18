@@ -10,9 +10,9 @@
 namespace iris::detail {
 
 /*
- * The syntax tree of the reader specs this reader implements: the opening
- * job shop subset of Iris 1.0. The parser rejects every other valid form
- * with an error that names the task that owns it.
+ * The syntax tree of the reader specs this reader implements: the forms of
+ * steps 0 and 1 of docs/1.0-reader-cases.md. The parser rejects every other
+ * valid form with an error that names the task that owns it.
  */
 
 /// A name in a reader spec and where it is
@@ -31,12 +31,37 @@ enum class Comparison {
   GreaterEqual
 };
 
+/// An arithmetic operator
+enum class Arithmetic { Add, Subtract, Multiply, Divide, Remainder };
+
+/// A short-circuit logical operator
+enum class Logical { And, Or };
+
+/// A function of an array or string
+enum class Function { Size, Sum, Min, Max, Distinct };
+
 /// The kind of an expression
 enum class ExprKind {
-  Int,      ///< An integer literal
-  Path,     ///< A name followed by field names, such as `steps.machine`
-  Compare,  ///< A comparison of two integers
-  Distinct, ///< `distinct(xs)`
+  Int,        ///< An integer literal
+  String,     ///< A string literal
+  Path,       ///< A name followed by fields and subscripts, such as `xs[0].y`
+  Negate,     ///< `-e` on anything but an integer literal
+  Arithmetic, ///< An arithmetic operation on two integers
+  Compare,    ///< A comparison of two integers
+  Logical,    ///< `&&` or `||` on two booleans
+  Call,       ///< A function applied to one argument
+};
+
+struct Expr;
+
+/// A step of a path after its first name: a field name, or a subscript
+struct PathStep {
+  /// The field name, when there is no subscript
+  Name field{};
+  /// The subscript expression
+  Node<Expr> subscript{};
+  /// The field name, or the brackets around the subscript
+  Bytes range{};
 };
 
 /// An expression
@@ -46,73 +71,158 @@ struct Expr {
   Bytes range{};
   /// The value of an integer literal
   std::int64_t value = 0;
-  /// The components of a path
-  Seq<Name> path{};
-  /// The operator of a comparison
+  /// The decoded text of a string literal
+  String text{};
+  /// The first name of a path and the steps after it
+  Name head{};
+  Seq<PathStep> steps{};
+  /// The operator of an operation
   Comparison comparison = Comparison::Equal;
-  /// The operator of a comparison, or the function name of a call
+  Arithmetic arithmetic = Arithmetic::Add;
+  Logical logical = Logical::And;
+  /// The function of a call
+  Function function = Function::Size;
+  /// The operator of an operation, or the function name of a call
   Bytes op{};
-  /// The operands of a comparison, or the argument of a call in `left`
+  /// The operands of an operation, or the operand of a negation or the
+  /// argument of a call in `left`
   Node<Expr> left{};
   Node<Expr> right{};
 };
 
 struct Stmt;
+struct PatternPart;
 
 /// The kind of a reader
 enum class ReaderKind {
-  Int,    ///< `int`, or an integer range such as `0..<m`
-  Block,  ///< `{ ... }`
-  Repeat, ///< `[count] element`
-  Line,   ///< `line element`
+  Int,     ///< `int`, or an integer range such as `0..<m`
+  Word,    ///< `word`
+  Rest,    ///< `rest`
+  Raw,     ///< `raw`
+  Named,   ///< A reader named by `type`
+  Block,   ///< `{ ... }`
+  Repeat,  ///< `[...] element`
+  Line,    ///< `line element`
+  Pattern, ///< `line "pattern"`, a record of the captures
+};
+
+/// How a repetition decides its number of elements
+enum class RepeatForm {
+  Count,           ///< `[n]`: an evaluated count
+  CountRange,      ///< `[0..]`: a count read with an integer range
+  Open,            ///< `[]`: up to the end of the current input
+  UntilBlank,      ///< `[until blank]`
+  UntilBlankOrEof, ///< `[until blank or eof]`
+  UntilSentinel,   ///< `[until 0]`: up to a sentinel token
 };
 
 /// A reader
 struct Reader {
   ReaderKind kind{};
-  /// The scalar reader's span, the braces of a block, the brackets of a
-  /// repetition, or the `line` keyword
+  /// The scalar reader's span, the name of a named reader, the braces of a
+  /// block, the brackets of a repetition, or the `line` keyword of a line
+  /// or pattern
   Bytes range{};
-  /// The bounds of a range, each absent when open
+  /// The bounds of an integer range, each absent when open
   Node<Expr> lower{};
   Node<Expr> upper{};
   /// Whether the range excludes its upper bound
   bool exclusive = false;
+  /// The `subtract` keyword of an integer reader and its amount
+  Bytes subtract{};
+  Node<Expr> adjustment{};
+  /// The name of a named reader
+  Name name{};
   /// The statements of a block
   Seq<Node<Stmt>> body{};
-  /// The count of a repetition
+  /// How a repetition counts its elements
+  RepeatForm form = RepeatForm::Count;
+  /// The evaluated count of a repetition
   Node<Expr> count{};
+  /// The integer range that reads the count of a repetition
+  Node<Reader> count_reader{};
+  /// The `until` keyword of a delimited repetition
+  Bytes until{};
+  /// The integer or string literal that ends a sentinel list
+  Node<Expr> sentinel{};
+  /// The index name of `[n as i]`
+  std::optional<Name> index{};
   /// The element of a repetition or the reader of a line
   Node<Reader> element{};
+  /// The quoted string of a pattern and its parts
+  Bytes literal{};
+  Seq<PatternPart> parts{};
+};
+
+/// The kind of a part of a pattern
+enum class PatternPartKind {
+  Literal, ///< Text that must occur, decoded
+  Blank,   ///< A run of spaces and tabs
+  Capture, ///< `{name:reader}`
+};
+
+/// A part of a line pattern (spec/1.0/reading.md, patterns)
+struct PatternPart {
+  PatternPartKind kind{};
+  /// The decoded text of a literal
+  String text{};
+  /// Whether a blank run may be empty, beside a literal colon
+  bool optional = false;
+  /// The name of a capture, `_` to discard it, and its scalar reader
+  Name name{};
+  Node<Reader> reader{};
 };
 
 /// The kind of a statement
 enum class StmtKind {
-  Read,    ///< `name: reader`
-  Compute, ///< `name = expr`
-  Let,     ///< `let name = expr`
-  Check,   ///< `check expr "message"`
+  Read,           ///< `name: reader`, or `_: reader` to discard the result
+  Compute,        ///< `name = expr`
+  Let,            ///< `let name = expr`
+  Type,           ///< `type Name = reader`
+  Check,          ///< `check expr "message"`
+  Expect,         ///< `expect "literal"`
+  SkipBlankLines, ///< `skip blank lines`
+  LineOf,         ///< `line of "*"`
+  Line,           ///< `line { ... }` or `line "pattern"`, adding its fields
 };
 
 /// A statement
 struct Stmt {
   StmtKind kind{};
-  /// The declared name of a read, computed field or local binding
+  /// The declared name of a read, computed field, local binding or named
+  /// reader
   Name name{};
-  /// The reader of a read
+  /// The reader of a read or named reader, or the line of a line statement
   Node<Reader> reader{};
   /// The expression of a computed field, local binding or check
   Node<Expr> expr{};
-  /// The `check` keyword
+  /// The keyword of a check, `skip blank lines` or `line of`
   Bytes keyword{};
   /// The message of a check
   String message{};
+  /// The decoded literal of `expect` or `line of`, and its quoted string
+  String text{};
+  Bytes literal{};
+};
+
+/// The settings that shape the input (spec/1.0/reading.md, cursor)
+struct InputSettings {
+  /// The prefixes of comment lines
+  Seq<String> comments{};
+  /// The prefix of a line that ends the logical input
+  std::optional<String> stop{};
+  /// The scalars that separate tokens besides space and tab, each as UTF-8
+  Seq<String> separators{};
+  /// Whether every line boundary skips blank lines
+  bool ignore_blank_lines = false;
 };
 
 /// A parsed reader spec
 struct SpecSyntax {
   /// The format name of the `format` setting
   std::optional<String> format;
+  /// The other settings
+  InputSettings input;
   /// The statements of the outermost block
   Seq<Node<Stmt>> body;
 };
@@ -124,5 +234,10 @@ inline constexpr std::size_t max_nesting = 256;
 /// Parse the reader spec `spec`, which is valid UTF-8 without NUL. Throws
 /// Error for a source error and ResourceStop for too deep nesting.
 SpecSyntax parse_spec(const Text &spec);
+
+/// Parse the reader of a capture at `range` of `spec`, the text between the
+/// colon and the closing brace inside a pattern string. Throws Error for a
+/// source error.
+Node<Reader> parse_capture_reader(const Text &spec, Bytes range);
 
 } // namespace iris::detail

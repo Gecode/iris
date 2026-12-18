@@ -97,6 +97,8 @@ class CountingResource : public std::pmr::memory_resource {
 public:
   [[nodiscard]] std::size_t allocations() const { return allocations_; }
   [[nodiscard]] std::size_t outstanding() const { return outstanding_; }
+  /// The bytes of the largest allocation
+  [[nodiscard]] std::size_t largest() const { return largest_; }
 
 private:
   void *do_allocate(std::size_t bytes, std::size_t alignment) override {
@@ -105,6 +107,10 @@ private:
       throw std::bad_alloc();
     allocations_++;
     outstanding_ += bytes;
+    std::size_t largest = largest_;
+    while ((bytes > largest) &&
+           !largest_.compare_exchange_weak(largest, bytes)) {
+    }
     return p;
   }
   void do_deallocate(void *p, std::size_t bytes,
@@ -119,6 +125,7 @@ private:
 
   std::atomic<std::size_t> allocations_{0};
   std::atomic<std::size_t> outstanding_{0};
+  std::atomic<std::size_t> largest_{0};
 };
 
 int failures = 0;
@@ -173,6 +180,51 @@ void reads_with_resource() {
   check(forbidden_allocations == 0, "no global allocation");
   check(memory.allocations() > 0, "allocations from the resource");
   check(memory.outstanding() == 0, "all memory returned");
+}
+
+/// Read strings, discarded reads, patterns and delimited repetitions with
+/// `memory` as the only heap
+void reads_strings_with_resource() {
+  CountingResource memory;
+  {
+    const ForbidGlobalHeap forbid;
+    const iris::Spec spec = iris::Spec::parse(R"(comment "c"
+line "name : {name:word} {_:int}"
+_: [until "end"] word
+title: line rest
+groups: [until blank or eof] line [] int
+)",
+                                              "strings.iris", {}, memory);
+    const iris::Data data =
+        spec.read_text("c a comment line that is longer than a short string\n"
+                       "name : a-name-longer-than-a-short-string 7\n"
+                       "skipped words end\n"
+                       "  a title longer than a short string  \n"
+                       "1 2\n3\n",
+                       "strings");
+    check(data["name"].text() == "a-name-longer-than-a-short-string",
+          "a captured word");
+    check(data["title"].text() == "a title longer than a short string",
+          "the rest of a line");
+    check(data["groups"].size() == 2 && data["groups"][0].size() == 2,
+          "lines until the end");
+  }
+  check(forbidden_allocations == 0, "no global allocation for strings");
+  check(memory.outstanding() == 0, "all memory of strings returned");
+}
+
+/// A large declared count reserves nothing before its elements are read
+void allocates_no_declared_count() {
+  CountingResource memory;
+  const iris::Spec spec = iris::Spec::parse(
+      "n: 0..\nxs: [n] int\nys: [0..] word\n", "counts.iris", {}, memory);
+  const auto evaluated = spec.try_read_text("1000000000000 1 2", "counts");
+  check(!evaluated && evaluated.error().code() == iris::ErrorCode::InputMissing,
+        "an evaluated count larger than the input");
+  const auto read = spec.try_read_text("0 1000000000000 a b", "counts");
+  check(!read && read.error().code() == iris::ErrorCode::InputMissing,
+        "a read count larger than the input");
+  check(memory.largest() < 4096, "no allocation for the declared counts");
 }
 
 /// Accessing values allocates nothing, from the resource or elsewhere
@@ -442,6 +494,8 @@ int main() {
     // The library is the caller's, made before any allocation is forbidden
     static_cast<void>(libraries());
     run("reads_with_resource", reads_with_resource);
+    run("reads_strings_with_resource", reads_strings_with_resource);
+    run("allocates_no_declared_count", allocates_no_declared_count);
     run("accesses_without_allocating", accesses_without_allocating);
     run("reads_files_with_resource", reads_files_with_resource);
     run("returns_memory_on_errors", returns_memory_on_errors);

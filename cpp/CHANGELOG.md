@@ -24,6 +24,19 @@
   version with an `E-CALL-VERSION` document and exit status 1, and declines
   the operations and options of later tasks as misuse with exit status 2.
 
+- The 1.0 library reads DIMACS CNF and PSPLIB: the settings `comment`,
+  `stop`, `separators` and `ignore blank lines`; `word`, `rest`, `raw`,
+  `subtract` and discarded reads `_: reader`; line patterns, readers named
+  with `type`, `expect`, `skip blank lines`, `line of` and bare `line`
+  statements; repetitions with a read count, an open `[]`, a blank line or
+  a sentinel as delimiter, and an index `as i`; and string literals,
+  subscripts, checked arithmetic, `&&`, `||`, `size`, `sum`, `min` and
+  `max`. Strings are values of the new `iris::Kind::String`, and
+  `Value::text()` returns the UTF-8 text of one as a `std::string_view`
+  that stays valid while the `Data` lives; other accessors throw
+  `iris::AccessError` on a string, and `text()` on another kind. A
+  discarded read is checked like any other but has no field.
+
 - Reading a large input takes less memory at its peak: the 100 MB DIMACS
   file of the benchmark against Gecode peaks at 278 MiB rather than 531 MiB
   on macOS. Reading a file allocates its bytes once, sized by the file's

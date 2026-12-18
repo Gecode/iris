@@ -1,4 +1,4 @@
-#include "plan.hpp"
+#include "preparer.hpp"
 
 #include "text.hpp"
 
@@ -22,6 +22,10 @@ constexpr std::array<std::string_view, 32> reserved_names{
     "keyed",      "matrix", "choice",    "bigint",  "decimal", "one",
     "layouts",    "library"};
 
+/// The most schema nodes a reader spec may expand to; named readers expand
+/// once for each use
+constexpr std::size_t max_nodes = std::size_t{1} << 20;
+
 /// Test whether `name` is an identifier
 bool is_identifier(std::string_view name) {
   return !name.empty() && (is_letter(name[0]) || (name[0] == '_')) &&
@@ -33,40 +37,6 @@ bool is_reserved(std::string_view name) {
   return std::ranges::find(reserved_names, name) != reserved_names.end();
 }
 
-/// The type of an expression
-struct Type {
-  /// Whether it is a boolean; otherwise an integer or a node
-  bool boolean = false;
-  /// The schema node of a path, or no_node for an integer that is no field
-  std::size_t node = no_node;
-  /// The number of arrays a path crosses
-  std::size_t rank = 0;
-};
-
-/// A name bound in a scope
-struct Binding {
-  std::string_view name;
-  Type type;
-  std::size_t slot = 0;
-};
-
-/// The bindings of one block
-struct Scope {
-  Seq<Binding> bindings;
-};
-
-/// A library constant as the reader spec sees it
-struct Namespace {
-  std::string_view name;
-  std::span<const Library::Constant> constants;
-};
-
-/// A prepared expression and its type
-struct Typed {
-  Node<PlanExpr> expr{};
-  Type type{};
-};
-
 /// The intrinsic constants of the namespace `iris` that this reader has
 const std::array<Library::Constant, 2> &intrinsic_constants() {
   static const std::array<Library::Constant, 2> constants{{
@@ -76,377 +46,627 @@ const std::array<Library::Constant, 2> &intrinsic_constants() {
   return constants;
 }
 
-class Preparer {
-public:
-  Preparer(std::span<const Library> libraries, const Text &spec) : spec_(spec) {
-    check_libraries(libraries);
-  }
-
-  Plan plan(const SpecSyntax &syntax) {
-    Plan plan;
-    plan.format = syntax.format;
-    auto root = make_node<PlanReader>(PlanReader{.kind = ReaderKind::Block});
-    root->column = add_node(Kind::Record);
-    root->body = block(syntax.body, root->column, false, root->slots);
-    plan.root = std::move(root);
-    plan.kept = std::move(kept_);
-    plan.size = size_;
-    plan.schema = make_shared<const SchemaTable>(std::move(schema_));
-    return plan;
-  }
-
-private:
-  [[noreturn]] void fail(ErrorCode code, std::string_view message,
-                         Bytes range) const {
-    throw source_error(code, message, spec_, range);
-  }
-
-  /// Check the libraries in the order supplied
-  void check_libraries(std::span<const Library> libraries) {
-    for (const Library &library : libraries) {
-      const std::string_view name = library.name();
-      ErrorDetails none;
-      if (!is_identifier(name) || is_reserved(name))
-        throw make_error(ErrorCode::SourceLibrary,
-                         "a library namespace must be an identifier",
-                         std::move(none), spec_);
-      if (name == "iris")
-        throw make_error(ErrorCode::SourceLibrary,
-                         "the library namespace `iris` is reserved",
-                         std::move(none), spec_);
-      if (find_namespace(name) != nullptr)
-        throw make_error(ErrorCode::SourceLibrary,
-                         "two libraries have the same namespace",
-                         std::move(none), spec_);
-      const std::span<const Library::Constant> constants = library.constants();
-      for (std::size_t i = 0; i < constants.size(); i++) {
-        const std::string_view member = constants[i].name;
-        if (!is_identifier(member) || is_reserved(member))
-          throw make_error(ErrorCode::LibraryConstant,
-                           "a library constant must be named by an identifier",
-                           std::move(none), spec_);
-        if (std::ranges::any_of(constants.first(i), [&](const auto &c) {
-              return c.name == member;
-            }))
-          throw make_error(ErrorCode::LibraryConstant,
-                           "a library declares the constant twice",
-                           std::move(none), spec_);
-      }
-      namespaces_.push_back({.name = name, .constants = constants});
-    }
-    namespaces_.push_back({.name = "iris", .constants = intrinsic_constants()});
-  }
-
-  [[nodiscard]] const Namespace *find_namespace(std::string_view name) const {
-    const auto it = std::ranges::find(namespaces_, name, &Namespace::name);
-    return (it == namespaces_.end()) ? nullptr : &*it;
-  }
-
-  std::size_t add_node(Kind kind) {
-    schema_.nodes.push_back(SchemaNode{.kind = kind});
-    kept_.push_back(false);
-    return schema_.nodes.size() - 1;
-  }
-  SchemaNode &node(std::size_t i) { return schema_.nodes[i]; }
-
-  /// Prepare the statements of a block that writes the record `record`,
-  /// inside a bounded line if `in_line`, and count its bindings in `slots`
-  Seq<Node<PlanStmt>> block(const Seq<Node<Stmt>> &statements,
-                            std::size_t record, bool in_line,
-                            std::size_t &slots) {
-    scopes_.emplace_back();
-    Seq<Node<PlanStmt>> body;
-    for (const Node<Stmt> &statement : statements)
-      body.push_back(this->statement(*statement, record, in_line));
-    slots = scopes_.back().bindings.size();
-    scopes_.pop_back();
-    return body;
-  }
-
-  /// Check that `name` can be declared in the innermost scope
-  void declarable(const Name &name, bool read) const {
-    if (name.text == "_") {
-      if (read)
-        throw unsupported("a discarded read", "v1-029", spec_, name.range);
-      fail(ErrorCode::SourceName, "only a read can discard its result",
-           name.range);
-    }
-    if (is_reserved(name.text))
-      fail(ErrorCode::SourceName, "this name is reserved", name.range);
-    const Seq<Binding> &bindings = scopes_.back().bindings;
-    if (std::ranges::find(bindings, std::string_view(name.text),
-                          &Binding::name) != bindings.end())
-      fail(ErrorCode::SourceDuplicate, "the name is already declared here",
-           name.range);
-  }
-
-  /// Bind `name` with `type` in the innermost scope
-  void declare(const Name &name, Type type) {
-    Seq<Binding> &bindings = scopes_.back().bindings;
-    bindings.push_back(
-        {.name = name.text, .type = type, .slot = bindings.size()});
-  }
-
-  /// Add the field `name` with the node `child` to the record `record`
-  void add_field(std::size_t record, const Name &name, std::size_t child) {
-    node(record).names.emplace_back(name.text);
-    node(record).children.push_back(child);
-    node(child).parent = record;
-  }
-
-  Node<PlanStmt> statement(const Stmt &stmt, std::size_t record, bool in_line) {
-    size_++;
-    auto plan = make_node<PlanStmt>(
-        PlanStmt{.kind = stmt.kind, .name = stmt.name.text});
-    switch (stmt.kind) {
-    case StmtKind::Read: {
-      declarable(stmt.name, true);
-      plan->reader = reader(*stmt.reader, in_line);
-      const std::size_t column = plan->reader->column;
-      add_field(record, stmt.name, column);
-      declare(stmt.name, {.node = column});
-      break;
-    }
-    case StmtKind::Compute:
-    case StmtKind::Let: {
-      declarable(stmt.name, false);
-      Typed typed = expression(*stmt.expr);
-      plan->expr = std::move(typed.expr);
-      const Type type = typed.type;
-      if (!is_integer(type))
-        throw unsupported("a computed value that is not an integer", "v1-029",
-                          spec_, stmt.expr->range);
-      mark(*plan->expr);
-      if (stmt.kind == StmtKind::Compute) {
-        plan->column = add_node(Kind::Int);
-        kept_[plan->column] = true;
-        add_field(record, stmt.name, plan->column);
-        declare(stmt.name, {.node = plan->column});
-      } else {
-        declare(stmt.name, type);
-      }
-      break;
-    }
-    case StmtKind::Check: {
-      plan->keyword = stmt.keyword;
-      plan->message = stmt.message;
-      Typed typed = expression(*stmt.expr);
-      plan->expr = std::move(typed.expr);
-      if (!typed.type.boolean || (typed.type.rank > 0))
-        fail(ErrorCode::SourceType, "a check needs a boolean condition",
-             stmt.expr->range);
-      mark(*plan->expr);
-      break;
-    }
-    }
-    return plan;
-  }
-
-  Node<PlanReader> reader(const Reader &reader, bool in_line) {
-    size_++;
-    auto plan = make_node<PlanReader>(
-        PlanReader{.kind = reader.kind, .range = reader.range});
-    switch (reader.kind) {
-    case ReaderKind::Int:
-      if (reader.lower)
-        plan->lower = bound(*reader.lower, reader.range);
-      if (reader.upper)
-        plan->upper = bound(*reader.upper, reader.range);
-      plan->exclusive = reader.exclusive;
-      plan->column = add_node(Kind::Int);
-      break;
-    case ReaderKind::Block:
-      plan->column = add_node(Kind::Record);
-      plan->body = block(reader.body, plan->column, in_line, plan->slots);
-      break;
-    case ReaderKind::Repeat: {
-      Typed count = expression(*reader.count);
-      plan->count = std::move(count.expr);
-      if (!is_integer(count.type))
-        fail(ErrorCode::SourceType, "a count must be an integer",
-             reader.count->range);
-      plan->column = add_node(Kind::Array);
-      plan->element = this->reader(*reader.element, in_line);
-      node(plan->column).children.push_back(plan->element->column);
-      node(plan->element->column).parent = plan->column;
-      break;
-    }
-    case ReaderKind::Line:
-      if (in_line)
-        fail(ErrorCode::SourceContext,
-             "a line cannot start inside another line", reader.range);
-      plan->element = this->reader(*reader.element, true);
-      plan->column = plan->element->column;
-      break;
-    }
-    return plan;
-  }
-
-  /// Prepare a bound of the range reader at `range`
-  Node<PlanExpr> bound(const Expr &expr, Bytes range) {
-    Typed bound = expression(expr);
-    if (!is_integer(bound.type))
-      fail(ErrorCode::SourceType, "a bound must be an integer", range);
-    return std::move(bound.expr);
-  }
-
-  /// Test whether `type` is a single integer
-  [[nodiscard]] bool is_integer(const Type &type) const {
-    return !type.boolean && (type.rank == 0) &&
-           ((type.node == no_node) || (node(type.node).kind == Kind::Int));
-  }
-  [[nodiscard]] const SchemaNode &node(std::size_t i) const {
-    return schema_.nodes[i];
-  }
-
-  /// Keep the input locations of the scalars that `expr` selects
-  void mark(const PlanExpr &expr) {
-    if ((expr.kind == PlanExprKind::Path) && (expr.column != no_node))
-      kept_[expr.column] = true;
-    if (expr.left)
-      mark(*expr.left);
-    if (expr.right)
-      mark(*expr.right);
-  }
-
-  Typed expression(const Expr &expr) {
-    size_++;
-    switch (expr.kind) {
-    case ExprKind::Int:
-      return {.expr =
-                  make_node<PlanExpr>(PlanExpr{.kind = PlanExprKind::Literal,
-                                               .range = expr.range,
-                                               .value = expr.value})};
-    case ExprKind::Path:
-      return path(expr);
-    case ExprKind::Compare: {
-      auto plan = make_node<PlanExpr>(PlanExpr{.kind = PlanExprKind::Compare,
-                                               .range = expr.range,
-                                               .comparison = expr.comparison,
-                                               .op = expr.op});
-      Typed left = expression(*expr.left);
-      Typed right = expression(*expr.right);
-      plan->left = std::move(left.expr);
-      plan->right = std::move(right.expr);
-      if (!is_integer(left.type) || !is_integer(right.type))
-        fail(ErrorCode::SourceType, "a comparison needs two integers", expr.op);
-      return {.expr = std::move(plan), .type = {.boolean = true}};
-    }
-    case ExprKind::Distinct: {
-      auto plan = make_node<PlanExpr>(PlanExpr{
-          .kind = PlanExprKind::Distinct, .range = expr.range, .op = expr.op});
-      Typed arg = expression(*expr.left);
-      if (!distinct_argument(*arg.expr, arg.type))
-        fail(ErrorCode::SourceType, "`distinct` needs an array of integers",
-             expr.op);
-      plan->left = std::move(arg.expr);
-      return {.expr = std::move(plan), .type = {.boolean = true}};
-    }
-    }
-    std::unreachable();
-  }
-
-  /// Make `arg` select an array of integers and return whether it does
-  bool distinct_argument(PlanExpr &arg, Type &type) {
-    if ((arg.kind != PlanExprKind::Path) || type.boolean ||
-        (type.node == no_node))
-      return false;
-    if ((type.rank == 0) && (node(type.node).kind == Kind::Array)) {
-      arg.steps.push_back({.cross = true});
-      type.node = node(type.node).children.front();
-      type.rank = 1;
-    }
-    if ((type.rank != 1) || (node(type.node).kind != Kind::Int))
-      return false;
-    arg.column = type.node;
-    return true;
-  }
-
-  /// Return the binding of `name` in the innermost scope that has it, and
-  /// its level, or null
-  [[nodiscard]] std::pair<const Binding *, std::size_t>
-  lookup(std::string_view name) const {
-    for (std::size_t level = scopes_.size(); level-- > 0;) {
-      const Seq<Binding> &bindings = scopes_[level].bindings;
-      const auto it = std::ranges::find(bindings, name, &Binding::name);
-      if (it != bindings.end())
-        return {&*it, level};
-    }
-    return {nullptr, 0};
-  }
-
-  Typed path(const Expr &expr) {
-    const Seq<Name> &names = expr.path;
-    const auto [binding, level] = lookup(names.front().text);
-    if (binding == nullptr)
-      return qualified(expr);
-    auto plan = make_node<PlanExpr>(PlanExpr{.kind = PlanExprKind::Path,
-                                             .range = expr.range,
-                                             .level = level,
-                                             .slot = binding->slot});
-    Type type = binding->type;
-    for (std::size_t i = 1; i < names.size(); i++) {
-      if (type.node == no_node)
-        fail(ErrorCode::SourceType, "an integer has no fields", names[i].range);
-      while (node(type.node).kind == Kind::Array) {
-        plan->steps.push_back({.cross = true});
-        type.node = node(type.node).children.front();
-        type.rank++;
-      }
-      const SchemaNode &record = node(type.node);
-      if (record.kind != Kind::Record)
-        fail(ErrorCode::SourceType, "an integer has no fields", names[i].range);
-      const auto it = std::ranges::find(record.names, names[i].text);
-      if (it == record.names.end())
-        fail(ErrorCode::SourceName, "the record has no such field",
-             names[i].range);
-      const auto field = static_cast<std::size_t>(it - record.names.begin());
-      plan->steps.push_back({.field = field});
-      type.node = record.children[field];
-    }
-    if ((type.node != no_node) && (type.rank == 0) &&
-        (node(type.node).kind == Kind::Int))
-      plan->column = type.node;
-    return {.expr = std::move(plan), .type = type};
-  }
-
-  /// Resolve the path `expr`, whose first name is no binding, as a library
-  /// constant
-  Typed qualified(const Expr &expr) {
-    const Seq<Name> &names = expr.path;
-    if (names.size() == 1)
-      fail(ErrorCode::SourceName, "no such name is declared before this",
-           names.front().range);
-    const Namespace *library = find_namespace(names.front().text);
-    if (library == nullptr)
-      fail(ErrorCode::SourceLibrary, "no library has this namespace",
-           names.front().range);
-    const auto it =
-        std::ranges::find(library->constants, std::string_view(names[1].text),
-                          &Library::Constant::name);
-    if (it == library->constants.end()) {
-      if ((library->name == "iris") &&
-          ((names[1].text == "min_float") || (names[1].text == "max_float")))
-        throw unsupported("a float constant", "v1-032", spec_, names[1].range);
-      fail(ErrorCode::SourceLibrary, "the library has no such constant",
-           names[1].range);
-    }
-    if (names.size() > 2)
-      fail(ErrorCode::SourceType, "an integer has no fields", names[2].range);
-    return {.expr = make_node<PlanExpr>(PlanExpr{.kind = PlanExprKind::Literal,
-                                                 .range = expr.range,
-                                                 .value = it->value})};
-  }
-
-  const Text &spec_;
-  Seq<Namespace> namespaces_;
-  Seq<Scope> scopes_;
-  SchemaTable schema_;
-  Seq<bool> kept_;
-  std::size_t size_ = 0;
+/// Where a reader starts reading, and the keyword of the line it starts
+struct Start {
+  StartMode mode{};
+  Bytes keyword{};
 };
 
+std::optional<Start> start_of(const PlanReader &reader);
+
+/// Return where the statement `stmt` starts reading, if it reads
+std::optional<Start> start_of(const PlanStmt &stmt) {
+  switch (stmt.kind) {
+  case PlanStmtKind::Read:
+    return start_of(*stmt.reader);
+  case PlanStmtKind::Expect:
+    return Start{.mode = StartMode::Token};
+  case PlanStmtKind::SkipBlankLines:
+  case PlanStmtKind::LineOf:
+  case PlanStmtKind::LineBlock:
+  case PlanStmtKind::LinePattern:
+    return Start{.mode = StartMode::Line, .keyword = stmt.keyword};
+  case PlanStmtKind::Compute:
+  case PlanStmtKind::Let:
+  case PlanStmtKind::Check:
+    return std::nullopt;
+  }
+  return std::nullopt;
+}
+
+/// Return where `reader` starts reading, if it reads: at a token or at a
+/// line boundary (spec/1.0/reading.md, repetition)
+std::optional<Start> start_of(const PlanReader &reader) {
+  switch (reader.kind) {
+  case PlanReaderKind::Scalar:
+    return Start{.mode = StartMode::Token};
+  case PlanReaderKind::Repeat:
+    switch (reader.form) {
+    case RepeatForm::Count:
+    case RepeatForm::UntilBlank:
+    case RepeatForm::UntilBlankOrEof:
+      return start_of(*reader.element);
+    case RepeatForm::CountRange:
+    case RepeatForm::UntilSentinel:
+      return Start{.mode = StartMode::Token};
+    case RepeatForm::Open:
+      return Start{.mode = reader.start, .keyword = reader.start_keyword};
+    }
+    return std::nullopt;
+  case PlanReaderKind::Line:
+  case PlanReaderKind::Pattern:
+    return Start{.mode = StartMode::Line, .keyword = reader.range};
+  case PlanReaderKind::Block:
+    for (const Node<PlanStmt> &stmt : reader.body)
+      if (const std::optional<Start> start = start_of(*stmt))
+        return start;
+    return std::nullopt;
+  }
+  return std::nullopt;
+}
+
 } // namespace
+
+Preparer::Preparer(std::span<const Library> libraries, const Text &spec)
+    : spec_(spec) {
+  check_libraries(libraries);
+}
+
+Plan Preparer::plan(const SpecSyntax &syntax) {
+  input_ = syntax.input;
+  auto root = make_node<PlanReader>(PlanReader{.kind = PlanReaderKind::Block});
+  root->column = add_node(Kind::Record);
+  push_scope();
+  root->body =
+      statements(syntax.body, {.record = root->column}, LineContext::Unbounded);
+  pop_scope();
+  Plan plan;
+  plan.format = syntax.format;
+  plan.input = std::move(input_);
+  plan.root = std::move(root);
+  plan.kept = std::move(kept_);
+  plan.size = size_;
+  plan.schema = make_shared<const SchemaTable>(std::move(schema_));
+  return plan;
+}
+
+void Preparer::fail(ErrorCode code, std::string_view message,
+                    Bytes range) const {
+  throw source_error(code, message, spec_, range);
+}
+
+/*
+ * Libraries
+ */
+
+void Preparer::check_libraries(std::span<const Library> libraries) {
+  for (const Library &library : libraries) {
+    const std::string_view name = library.name();
+    ErrorDetails none;
+    if (!is_identifier(name) || is_reserved(name))
+      throw make_error(ErrorCode::SourceLibrary,
+                       "a library namespace must be an identifier",
+                       std::move(none), spec_);
+    if (name == "iris")
+      throw make_error(ErrorCode::SourceLibrary,
+                       "the library namespace `iris` is reserved",
+                       std::move(none), spec_);
+    if (find_namespace(name) != nullptr)
+      throw make_error(ErrorCode::SourceLibrary,
+                       "two libraries have the same namespace", std::move(none),
+                       spec_);
+    const std::span<const Library::Constant> constants = library.constants();
+    for (std::size_t i = 0; i < constants.size(); i++) {
+      const std::string_view member = constants[i].name;
+      if (!is_identifier(member) || is_reserved(member))
+        throw make_error(ErrorCode::LibraryConstant,
+                         "a library constant must be named by an identifier",
+                         std::move(none), spec_);
+      if (std::ranges::any_of(constants.first(i),
+                              [&](const auto &c) { return c.name == member; }))
+        throw make_error(ErrorCode::LibraryConstant,
+                         "a library declares the constant twice",
+                         std::move(none), spec_);
+    }
+    namespaces_.push_back({.name = name, .constants = constants});
+  }
+  namespaces_.push_back({.name = "iris", .constants = intrinsic_constants()});
+}
+
+const Namespace *Preparer::find_namespace(std::string_view name) const {
+  const auto it = std::ranges::find(namespaces_, name, &Namespace::name);
+  return (it == namespaces_.end()) ? nullptr : &*it;
+}
+
+/*
+ * Schema and scopes
+ */
+
+std::size_t Preparer::add_node(Kind kind) {
+  if (schema_.nodes.size() >= max_nodes)
+    throw ResourceStop("the reader spec expands to too many fields");
+  schema_.nodes.push_back(SchemaNode{.kind = kind});
+  kept_.push_back(false);
+  return schema_.nodes.size() - 1;
+}
+
+void Preparer::add_field(std::size_t record, std::string_view name,
+                         std::size_t child) {
+  schema_.nodes[record].names.emplace_back(name);
+  schema_.nodes[record].children.push_back(child);
+  schema_.nodes[child].parent = record;
+}
+
+const Entry *Preparer::lookup(std::string_view name, std::size_t &level) const {
+  for (std::size_t at = scopes_.size(); at-- > 0;) {
+    const Scope &scope = scopes_[at];
+    const std::size_t visible = std::min(scope.visible, scope.entries.size());
+    const auto entries = std::span(scope.entries).first(visible);
+    const auto it = std::ranges::find(entries, name, &Entry::name);
+    if (it != entries.end()) {
+      level = at;
+      return &*it;
+    }
+  }
+  return nullptr;
+}
+
+std::size_t Preparer::bind_value(std::string_view name, Type type) {
+  Scope &scope = scopes_.back();
+  const std::size_t slot = scope.values++;
+  scope.entries.push_back({.name = name, .type = type, .slot = slot});
+  return slot;
+}
+
+void Preparer::bindable(const Name &name) const {
+  if ((name.text == "_") || is_reserved(name.text))
+    fail(ErrorCode::SourceName, "this name is reserved", name.range);
+}
+
+void Preparer::declarable(const Name &name, const Target &target) const {
+  if (is_reserved(name.text))
+    fail(ErrorCode::SourceName, "this name is reserved", name.range);
+  const auto declares = [&](std::size_t level) {
+    return std::ranges::find(scopes_[level].entries,
+                             std::string_view(name.text),
+                             &Entry::name) != scopes_[level].entries.end();
+  };
+  const Seq<String> &fields = node(target.record).names;
+  const bool spliced = target.enclosing &&
+                       (declares(*target.enclosing) ||
+                        (std::ranges::find(fields, name.text) != fields.end()));
+  if (declares(level()) || spliced)
+    fail(ErrorCode::SourceDuplicate, "the name is already declared here",
+         name.range);
+}
+
+/*
+ * Statements
+ */
+
+Seq<Node<PlanStmt>> Preparer::statements(const Seq<Node<Stmt>> &body,
+                                         const Target &target,
+                                         LineContext context) {
+  Seq<Node<PlanStmt>> plans;
+  for (const Node<Stmt> &stmt : body)
+    if (Node<PlanStmt> plan = statement(*stmt, target, context))
+      plans.push_back(std::move(plan));
+  return plans;
+}
+
+Node<PlanStmt> Preparer::statement(const Stmt &stmt, const Target &target,
+                                   LineContext context) {
+  size_++;
+  switch (stmt.kind) {
+  case StmtKind::Read:
+    return read(stmt, target, context);
+  case StmtKind::Compute:
+  case StmtKind::Let:
+    return computed(stmt, target);
+  case StmtKind::Type:
+    define(stmt, target);
+    return nullptr;
+  case StmtKind::Check: {
+    auto plan = make_node<PlanStmt>(PlanStmt{.kind = PlanStmtKind::Check,
+                                             .keyword = stmt.keyword,
+                                             .message = stmt.message});
+    Typed typed = expression(*stmt.expr);
+    if (!typed.type.boolean)
+      fail(ErrorCode::SourceType, "a check needs a boolean condition",
+           stmt.expr->range);
+    plan->expr = std::move(typed.expr);
+    mark(*plan->expr);
+    return plan;
+  }
+  case StmtKind::Expect:
+    return make_node<PlanStmt>(PlanStmt{.kind = PlanStmtKind::Expect,
+                                        .keyword = stmt.keyword,
+                                        .text = stmt.text,
+                                        .literal = stmt.literal});
+  case StmtKind::SkipBlankLines:
+    line_boundary(stmt.keyword, context);
+    return make_node<PlanStmt>(PlanStmt{.kind = PlanStmtKind::SkipBlankLines,
+                                        .keyword = stmt.keyword});
+  case StmtKind::LineOf: {
+    line_boundary(stmt.keyword, context);
+    const std::string_view text = stmt.text;
+    if (text.empty() || (first_character(text).size() != text.size()) ||
+        (text == " ") || (text == "\t"))
+      fail(ErrorCode::SourcePattern,
+           "`line of` needs one character other than space or tab",
+           stmt.literal);
+    return make_node<PlanStmt>(PlanStmt{.kind = PlanStmtKind::LineOf,
+                                        .keyword = stmt.keyword,
+                                        .text = stmt.text,
+                                        .literal = stmt.literal});
+  }
+  case StmtKind::Line:
+    return line_statement(stmt, target, context);
+  }
+  std::unreachable();
+}
+
+/// Prepare `name: reader`, or `_: reader`, which reads into a field that
+/// the record does not list
+Node<PlanStmt> Preparer::read(const Stmt &stmt, const Target &target,
+                              LineContext context) {
+  const bool discarded = stmt.name.text == "_";
+  if (!discarded)
+    declarable(stmt.name, target);
+  auto plan = make_node<PlanStmt>(PlanStmt{.kind = PlanStmtKind::Read});
+  plan->reader = reader(*stmt.reader, context);
+  const std::size_t column = plan->reader->column;
+  if (discarded) {
+    schema_.nodes[column].parent = target.record;
+  } else {
+    plan->name = stmt.name.text;
+    add_field(target.record, stmt.name.text, column);
+    bind_value(stmt.name.text, {.node = column});
+  }
+  return plan;
+}
+
+/// Prepare a computed field `name = expr` or a binding `let name = expr`
+Node<PlanStmt> Preparer::computed(const Stmt &stmt, const Target &target) {
+  if (stmt.name.text == "_")
+    fail(ErrorCode::SourceName, "only a read can discard its result",
+         stmt.name.range);
+  declarable(stmt.name, target);
+  const bool field = stmt.kind == StmtKind::Compute;
+  auto plan = make_node<PlanStmt>(
+      PlanStmt{.kind = field ? PlanStmtKind::Compute : PlanStmtKind::Let,
+               .name = stmt.name.text});
+  Typed typed = expression(*stmt.expr);
+  const Type type = typed.type;
+  if (type.boolean)
+    throw unsupported("a computed boolean", "v1-033", spec_, stmt.expr->range);
+  if (!is_integer(type) && !is_string(type))
+    throw unsupported("a computed array or record", "v1-035", spec_,
+                      stmt.expr->range);
+  plan->expr = std::move(typed.expr);
+  mark(*plan->expr);
+  if (!field) {
+    bind_value(stmt.name.text, type);
+    return plan;
+  }
+  plan->column = add_node(is_integer(type) ? Kind::Int : Kind::String);
+  kept_[plan->column] = true;
+  add_field(target.record, stmt.name.text, plan->column);
+  bind_value(stmt.name.text, {.node = plan->column});
+  return plan;
+}
+
+/// Define the named reader `type Name = reader`, which sees what is visible
+/// here and not itself, and check it where it is defined
+void Preparer::define(const Stmt &stmt, const Target &target) {
+  declarable(stmt.name, target);
+  Definition definition{.reader = stmt.reader.get()};
+  for (const Scope &scope : scopes_)
+    definition.snapshot.push_back(
+        std::min(scope.visible, scope.entries.size()));
+  const std::size_t index = definitions_.size();
+  definitions_.push_back(std::move(definition));
+  scopes_.back().entries.push_back(
+      {.name = stmt.name.text, .definition = index});
+  // The check makes nodes that no field has
+  const std::size_t nodes = schema_.nodes.size();
+  static_cast<void>(expand(index, LineContext::Unknown));
+  schema_.nodes.resize(nodes);
+  kept_.resize(nodes);
+}
+
+/// Prepare `line { ... }` or `line "pattern"`, which add their fields to
+/// the enclosing record, in a scope of their own
+Node<PlanStmt> Preparer::line_statement(const Stmt &stmt, const Target &target,
+                                        LineContext context) {
+  line_boundary(stmt.keyword, context);
+  const Reader &line = *stmt.reader;
+  const std::size_t first = node(target.record).names.size();
+  const Target inner{.record = target.record, .enclosing = level()};
+  push_scope();
+  auto plan = make_node<PlanStmt>(PlanStmt{.keyword = stmt.keyword});
+  if (line.kind == ReaderKind::Pattern) {
+    plan->kind = PlanStmtKind::LinePattern;
+    plan->reader =
+        make_node<PlanReader>(PlanReader{.kind = PlanReaderKind::Pattern,
+                                         .range = line.range,
+                                         .literal = line.literal,
+                                         .parts = pattern(line, inner),
+                                         .column = target.record});
+  } else {
+    plan->kind = PlanStmtKind::LineBlock;
+    plan->body = statements(line.element->body, inner, LineContext::Bounded);
+  }
+  // The names of the schema move as it grows; those of the syntax do not
+  Seq<std::string_view> names;
+  const SchemaNode &record = node(target.record);
+  for (std::size_t i = first; i < record.names.size(); i++) {
+    std::size_t at = 0;
+    const Entry *entry = lookup(record.names[i], at);
+    plan->exports.push_back(entry->slot);
+    names.push_back(entry->name);
+  }
+  pop_scope();
+  for (std::size_t i = 0; i < names.size(); i++)
+    bind_value(names[i], {.node = node(target.record).children[first + i]});
+  return plan;
+}
+
+void Preparer::line_boundary(Bytes keyword, LineContext context) const {
+  if (context == LineContext::Bounded)
+    fail(ErrorCode::SourceContext,
+         "this starts a new line inside a bounded line", keyword);
+}
+
+/*
+ * Readers
+ */
+
+Node<PlanReader> Preparer::reader(const Reader &reader, LineContext context) {
+  size_++;
+  switch (reader.kind) {
+  case ReaderKind::Int:
+  case ReaderKind::Word:
+  case ReaderKind::Rest:
+  case ReaderKind::Raw:
+    return scalar(reader, context, true);
+  case ReaderKind::Named:
+    return named(reader, context);
+  case ReaderKind::Block: {
+    auto plan = make_node<PlanReader>(
+        PlanReader{.kind = PlanReaderKind::Block, .range = reader.range});
+    plan->column = add_node(Kind::Record);
+    push_scope();
+    plan->body = statements(reader.body, {.record = plan->column}, context);
+    pop_scope();
+    return plan;
+  }
+  case ReaderKind::Repeat:
+    return repeat(reader, context);
+  case ReaderKind::Line: {
+    line_boundary(reader.range, context);
+    auto plan = make_node<PlanReader>(
+        PlanReader{.kind = PlanReaderKind::Line, .range = reader.range});
+    plan->element = this->reader(*reader.element, LineContext::Bounded);
+    plan->column = plan->element->column;
+    return plan;
+  }
+  case ReaderKind::Pattern:
+    return pattern_reader(reader, context);
+  }
+  std::unreachable();
+}
+
+/// Prepare a scalar reader, which writes a column if `stored`
+Node<PlanReader> Preparer::scalar(const Reader &reader, LineContext context,
+                                  bool stored) {
+  auto plan = make_node<PlanReader>(
+      PlanReader{.kind = PlanReaderKind::Scalar, .range = reader.range});
+  Kind kind = Kind::String;
+  switch (reader.kind) {
+  case ReaderKind::Int: {
+    kind = Kind::Int;
+    plan->scalar = ScalarKind::Int;
+    const auto bound = [&](const Expr &expr) {
+      Typed typed = expression(expr);
+      if (!is_integer(typed.type))
+        fail(ErrorCode::SourceType, "a bound must be an integer", reader.range);
+      return std::move(typed.expr);
+    };
+    if (reader.lower)
+      plan->lower = bound(*reader.lower);
+    if (reader.upper)
+      plan->upper = bound(*reader.upper);
+    plan->exclusive = reader.exclusive;
+    if (reader.adjustment) {
+      Typed amount = expression(*reader.adjustment);
+      if (!is_integer(amount.type))
+        fail(ErrorCode::SourceType, "an adjustment must be an integer",
+             reader.adjustment->range);
+      plan->subtract = reader.subtract;
+      plan->adjustment = std::move(amount.expr);
+    }
+    break;
+  }
+  case ReaderKind::Word:
+    plan->scalar = ScalarKind::Word;
+    break;
+  default:
+    if (context == LineContext::Unbounded)
+      fail(ErrorCode::SourceContext, "this reader needs a bounded line",
+           reader.range);
+    plan->scalar =
+        (reader.kind == ReaderKind::Rest) ? ScalarKind::Rest : ScalarKind::Raw;
+    break;
+  }
+  if (stored)
+    plan->column = add_node(kind);
+  return plan;
+}
+
+/// Prepare a use of a named reader
+Node<PlanReader> Preparer::named(const Reader &reader, LineContext context) {
+  std::size_t at = 0;
+  const Entry *entry = lookup(reader.name.text, at);
+  if (entry == nullptr)
+    fail(ErrorCode::SourceName, "no reader of this name is declared before",
+         reader.range);
+  if (!entry->definition)
+    fail(ErrorCode::SourceType, "a value is not a reader", reader.range);
+  return expand(*entry->definition, context);
+}
+
+/// Prepare the named reader `definition` for a use in `context`, seeing
+/// only what it saw where it was defined
+Node<PlanReader> Preparer::expand(std::size_t definition, LineContext context) {
+  Seq<std::size_t> saved;
+  const Seq<std::size_t> &snapshot = definitions_[definition].snapshot;
+  for (std::size_t i = 0; i < scopes_.size(); i++) {
+    saved.push_back(scopes_[i].visible);
+    scopes_[i].visible = (i < snapshot.size()) ? snapshot[i] : 0;
+  }
+  Node<PlanReader> plan = reader(*definitions_[definition].reader, context);
+  for (std::size_t i = 0; i < saved.size(); i++)
+    scopes_[i].visible = saved[i];
+  return plan;
+}
+
+Node<PlanReader> Preparer::repeat(const Reader &reader, LineContext context) {
+  auto plan = make_node<PlanReader>(PlanReader{.kind = PlanReaderKind::Repeat,
+                                               .range = reader.range,
+                                               .form = reader.form});
+  if (reader.count) {
+    Typed count = expression(*reader.count);
+    if (!is_integer(count.type))
+      fail(ErrorCode::SourceType, "a count must be an integer",
+           reader.count->range);
+    plan->count = std::move(count.expr);
+  }
+  if (reader.count_reader)
+    plan->count_reader = scalar(*reader.count_reader, context, false);
+  plan->column = add_node(Kind::Array);
+  if (reader.index) {
+    bindable(*reader.index);
+    push_scope();
+    bind_value(reader.index->text, {});
+    plan->indexed = true;
+  }
+  plan->element = this->reader(*reader.element, context);
+  if (reader.index)
+    pop_scope();
+  schema_.nodes[plan->column].children.push_back(plan->element->column);
+  schema_.nodes[plan->element->column].parent = plan->column;
+  const PlanReader &element = *plan->element;
+  switch (reader.form) {
+  case RepeatForm::Count:
+  case RepeatForm::CountRange:
+    break;
+  case RepeatForm::Open: {
+    plan->delimiter = reader.range;
+    if ((element.kind == PlanReaderKind::Scalar) &&
+        ((element.scalar == ScalarKind::Rest) ||
+         (element.scalar == ScalarKind::Raw)))
+      fail(ErrorCode::SourceContext,
+           "an open repetition cannot read the whole line", element.range);
+    const std::optional<Start> start = start_of(element);
+    if (!start)
+      fail(ErrorCode::SourceContext,
+           "an open repetition needs an element that reads input",
+           reader.range);
+    plan->start = start->mode;
+    plan->start_keyword = start->keyword;
+    break;
+  }
+  case RepeatForm::UntilBlank:
+  case RepeatForm::UntilBlankOrEof:
+  case RepeatForm::UntilSentinel:
+    until(reader, *plan, context);
+    break;
+  }
+  return plan;
+}
+
+/// Check and prepare the `until` form of the repetition `reader`
+void Preparer::until(const Reader &reader, PlanReader &plan,
+                     LineContext context) const {
+  plan.delimiter = reader.until;
+  const PlanReader &element = *plan.element;
+  if (reader.form != RepeatForm::UntilSentinel) {
+    if (input_.ignore_blank_lines || (context == LineContext::Bounded))
+      fail(ErrorCode::SourceContext, "a blank line cannot delimit here",
+           reader.until);
+    const std::optional<Start> start = start_of(element);
+    if (!start || (start->mode != StartMode::Line))
+      fail(ErrorCode::SourceContext,
+           "a blank-delimited repetition reads whole lines", reader.until);
+    return;
+  }
+  const Expr &sentinel = *reader.sentinel;
+  const bool integer = sentinel.kind == ExprKind::Int;
+  const bool matches =
+      (element.kind == PlanReaderKind::Scalar) &&
+      (element.scalar == (integer ? ScalarKind::Int : ScalarKind::Word));
+  if (!matches)
+    fail(ErrorCode::SourceType,
+         "the sentinel does not match the element reader", element.range);
+  plan.sentinel = make_node<PlanExpr>(
+      PlanExpr{.kind = integer ? PlanExprKind::Int : PlanExprKind::String,
+               .range = sentinel.range,
+               .value = sentinel.value,
+               .text = sentinel.text});
+}
+
+/// Prepare the record of the captures of a line pattern
+Node<PlanReader> Preparer::pattern_reader(const Reader &reader,
+                                          LineContext context) {
+  line_boundary(reader.range, context);
+  auto plan = make_node<PlanReader>(PlanReader{.kind = PlanReaderKind::Pattern,
+                                               .range = reader.range,
+                                               .literal = reader.literal});
+  plan->column = add_node(Kind::Record);
+  push_scope();
+  plan->parts = pattern(reader, {.record = plan->column});
+  pop_scope();
+  return plan;
+}
+
+/// Prepare the parts of the pattern `reader`, whose captures declare fields
+/// of the record of `target` and bind them in the innermost scope
+Seq<PlanPatternPart> Preparer::pattern(const Reader &reader,
+                                       const Target &target) {
+  Seq<PlanPatternPart> parts;
+  for (const PatternPart &part : reader.parts) {
+    PlanPatternPart plan{
+        .kind = part.kind, .text = part.text, .optional = part.optional};
+    if (part.kind == PatternPartKind::Capture) {
+      const bool discarded = part.name.text == "_";
+      if (!discarded)
+        declarable(part.name, target);
+      plan.reader = this->reader(*part.reader, LineContext::Bounded);
+      const PlanReader &capture = *plan.reader;
+      if ((capture.kind != PlanReaderKind::Scalar) ||
+          (capture.scalar == ScalarKind::Raw))
+        fail(ErrorCode::SourceType,
+             "a capture reads one token or the rest of the line",
+             capture.range);
+      if (discarded) {
+        schema_.nodes[capture.column].parent = target.record;
+      } else {
+        plan.name = part.name.text;
+        add_field(target.record, part.name.text, capture.column);
+        bind_value(part.name.text, {.node = capture.column});
+      }
+    }
+    parts.push_back(std::move(plan));
+  }
+  for (std::size_t i = 0; i + 1 < parts.size(); i++)
+    if ((parts[i].kind == PatternPartKind::Capture) &&
+        (parts[i].reader->scalar == ScalarKind::Rest))
+      fail(ErrorCode::SourcePattern,
+           "only the last capture can read the rest of the line",
+           reader.literal);
+  return parts;
+}
 
 Plan prepare(const SpecSyntax &syntax, std::span<const Library> libraries,
              const Text &spec) {

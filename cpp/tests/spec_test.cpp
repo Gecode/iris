@@ -111,11 +111,55 @@ void reports_source_errors_before_reading() {
 }
 
 void names_the_task_of_later_forms() {
-  const iris::Error word = prepare_error("name: word\n");
-  check(word.code() == iris::ErrorCode::SourceSyntax, "a later reader");
-  check(word.message().contains("v1-029"), "names the task that brings it");
+  const iris::Error real = prepare_error("x: float\n");
+  check(real.code() == iris::ErrorCode::SourceSyntax, "a later reader");
+  check(real.message().contains("v1-032"), "names the task that brings it");
   const iris::Error sections = prepare_error("sections {}\n");
   check(sections.code() == iris::ErrorCode::SourceSyntax, "a later statement");
+}
+
+void locates_captures_inside_patterns() {
+  // The capture reader's span is its bytes inside the quoted string, after
+  // an escape that is longer than the character it stands for
+  const iris::Spec spec =
+      iris::Spec::parse("line \"\\u{41} {x:1..3}\"\n", "spec.iris");
+  check(spec.read_text("A 2\n")["x"].integer() == 2, "a capture");
+  const auto bounds = spec.try_read_text("A 5\n", "input.txt");
+  check(!bounds && bounds.error().code() == iris::ErrorCode::InputBounds,
+        "a capture outside its bounds");
+  if (!bounds) {
+    const iris::Error &error = bounds.error();
+    check(error.spec_span() && error.spec_span()->start == 16 &&
+              error.spec_span()->end == 20,
+          "the capture reader inside the string");
+    check(error.input_span() && error.input_span()->start == 2 &&
+              error.input_span()->end == 3,
+          "the captured token");
+    check(error.path() == iris::Path{"x"}, "the path of the capture");
+  }
+  const auto literal = spec.try_read_text("B 2\n", "input.txt");
+  check(!literal && literal.error().code() == iris::ErrorCode::InputLiteral &&
+            literal.error().spec_span() &&
+            literal.error().spec_span()->start == 5 &&
+            literal.error().spec_span()->end == 22,
+        "a line that does not match, at the whole pattern");
+}
+
+void reads_through_settings() {
+  // Comment lines and listed separators fall between the tokens of a
+  // repetition that wraps lines
+  const iris::Spec spec = iris::Spec::parse(
+      "comment \"c\"\nseparators \",\"\nxs: [3] int\n", "spec.iris");
+  const iris::Data data = spec.read_text("1,\nc 9 9\n  c\n 2 ,3\n");
+  check(data["xs"].size() == 3 && data["xs"][1].integer() == 2 &&
+            data["xs"][2].integer() == 3,
+        "tokens across comments and separators");
+  const auto trailing = spec.try_read_text("1,2,3\n4\n", "input.txt");
+  check(!trailing &&
+            trailing.error().code() == iris::ErrorCode::TrailingInput &&
+            trailing.error().input_span() &&
+            trailing.error().input_span()->start == 6,
+        "input after the repetition");
 }
 
 void reads_library_constants() {
@@ -276,6 +320,8 @@ int main() {
     prepares_format_name();
     reports_source_errors_before_reading();
     names_the_task_of_later_forms();
+    locates_captures_inside_patterns();
+    reads_through_settings();
     reads_library_constants();
     keeps_earlier_results();
     locates_read_errors();

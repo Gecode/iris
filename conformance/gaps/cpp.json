@@ -2,25 +2,10 @@
   "driver": "cpp",
   "language": "1.0",
   "cases": {
-    "conformance/cases/1.0/spec-examples/README--computed-total": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/README--container-lines": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--absent-key-index": {
       "reason": "The C++ driver transport does not accept this request yet: instance selectors need v1-034.",
       "task": "v1-034",
       "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--adjusted-sentinel": {
-      "reason": "The C++ reader does not have the reader work of step 2, QAPLIB and time windows, yet.",
-      "task": "v1-030",
-      "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--all-first-rejection": {
       "reason": "The C++ driver transport does not accept this request yet: read_all needs v1-034.",
@@ -107,16 +92,6 @@
       "task": "v1-033",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--blank-groups": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--blank-row": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--catalog-rejections": {
       "reason": "The C++ driver transport does not accept this request yet: catalog needs v1-034.",
       "task": "v1-034",
@@ -130,26 +105,6 @@
     "conformance/cases/1.0/spec-examples/cases--colour-text": {
       "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
       "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--comparison-anonymous-count": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--comparison-computed-field": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--comparison-eof-count": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--comparison-local-value": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--conditional-missing": {
@@ -167,29 +122,9 @@
       "task": "v1-032",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--count-does-not-bind": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--counted-instances-trailing": {
       "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
       "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--counts-empty": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--counts-negative": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--counts-short": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--decimal-overflow": {
@@ -227,20 +162,10 @@
       "task": "v1-033",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--empty-computed-string": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--empty-middle-offsets": {
       "reason": "The C++ driver transport does not accept this request yet: dzn needs v1-035.",
       "task": "v1-035",
       "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--empty-string-sum": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--empty-variant": {
       "reason": "The C++ reader does not have the reader work of step 5, WCNF and ordered choices, yet.",
@@ -312,11 +237,6 @@
       "task": "v1-031",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--format-psplib-short": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--format-qaplib-short": {
       "reason": "The C++ reader does not have the reader work of step 2, QAPLIB and time windows, yet.",
       "task": "v1-030",
@@ -337,21 +257,6 @@
       "task": "v1-030",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--groups-eof-last": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--groups-required-final-blank": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--groups-required-last": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--guarded-instance": {
       "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
       "task": "v1-034",
@@ -367,21 +272,6 @@
       "task": "v1-033",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--ignore-delimiter-blank": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--ignore-delimiter-blank-or-eof": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--ignore-empty-row": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--incomplete-header-check": {
       "reason": "The C++ reader does not have the reader work of step 3, Nonogram and DIMACS colouring, yet.",
       "task": "v1-031",
@@ -395,16 +285,6 @@
     "conformance/cases/1.0/spec-examples/cases--interval-reversed": {
       "reason": "The C++ reader does not have the reader work of step 5, WCNF and ordered choices, yet.",
       "task": "v1-033",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--intro-sentinel": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--intro-wire": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--keyed-duplicate-first": {
@@ -435,11 +315,6 @@
     "conformance/cases/1.0/spec-examples/cases--label-word": {
       "reason": "The C++ reader does not have the reader work of step 5, WCNF and ordered choices, yet.",
       "task": "v1-033",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--late-setting": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--lazy-default": {
@@ -547,11 +422,6 @@
       "task": "v1-030",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--minimum-remainder": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--mixed-bigint-add": {
       "reason": "The C++ reader does not have the reader work of step 5, WCNF and ordered choices, yet.",
       "task": "v1-033",
@@ -582,36 +452,6 @@
       "task": "v1-033",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--named-count-is-not-value": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--named-header-block": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--named-header-pattern": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--named-line": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--named-path": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--nested-named-line": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--nested-variant": {
       "reason": "The C++ reader does not have the reader work of step 5, WCNF and ordered choices, yet.",
       "task": "v1-033",
@@ -625,11 +465,6 @@
     "conformance/cases/1.0/spec-examples/cases--optional-rows": {
       "reason": "The C++ reader does not have the reader work of step 3, Nonogram and DIMACS colouring, yet.",
       "task": "v1-031",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--original-bom-crlf": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--packed-matrix": {
@@ -647,59 +482,14 @@
       "task": "v1-032",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--progress-row": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--raw-ignore-blanks": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--recursive-reader": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--rejected-tail-conversion": {
       "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
       "task": "v1-034",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--repeated-setting": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--round-overflow": {
       "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
       "task": "v1-032",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--row-token-location": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--rows-crlf": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--rows-empty": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--rows-final-lf": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--rows-one-blank": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--section-duplicate": {
@@ -727,36 +517,6 @@
       "task": "v1-034",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/cases--sentinel-bound": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--sentinel-bounded": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--sentinel-empty": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--sentinel-required": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--sentinel-trailing": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--settings-prefix": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--settled-late-comment": {
       "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
       "task": "v1-032",
@@ -780,11 +540,6 @@
     "conformance/cases/1.0/spec-examples/cases--single-index-keeps-optional": {
       "reason": "The C++ reader does not have the reader work of step 3, Nonogram and DIMACS colouring, yet.",
       "task": "v1-031",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--skip-blanks": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--sparse-absent-demand": {
@@ -862,11 +617,6 @@
       "task": "v1-034",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--unicode-scalar-escape": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--vocabulary-index": {
       "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
       "task": "v1-034",
@@ -897,11 +647,6 @@
       "task": "v1-033",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--wire-counts": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--zero-instances-all": {
       "reason": "The C++ driver transport does not accept this request yet: read_all needs v1-034.",
       "task": "v1-034",
@@ -927,21 +672,6 @@
       "task": "v1-031",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/errors--error-eval-division": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/errors--error-eval-empty": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/errors--error-eval-index": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/errors--error-eval-layout": {
       "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
       "task": "v1-032",
@@ -950,11 +680,6 @@
     "conformance/cases/1.0/spec-examples/errors--error-eval-nonfinite": {
       "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
       "task": "v1-032",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/errors--error-eval-overflow": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/errors--error-export-name": {
@@ -967,29 +692,14 @@
       "task": "v1-035",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/errors--error-input-literal": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/errors--error-input-overflow": {
       "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
       "task": "v1-032",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/errors--error-input-sentinel": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/errors--error-input-symbol": {
       "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
       "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/errors--error-input-utf8": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/errors--error-library-constant": {
@@ -1001,16 +711,6 @@
       "reason": "The C++ driver transport does not accept this request yet: library files need v1-035.",
       "task": "v1-035",
       "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/errors--error-no-progress": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/errors--error-source-pattern": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/errors--error-source-type": {
       "reason": "The C++ reader does not have the reader work of step 5, WCNF and ordered choices, yet.",
@@ -1037,11 +737,6 @@
       "task": "v1-031",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/errors--error-structure-terminator": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/errors--error-structure-unknown": {
       "reason": "The C++ reader does not have the reader work of step 5, WCNF and ordered choices, yet.",
       "task": "v1-033",
@@ -1050,11 +745,6 @@
     "conformance/cases/1.0/spec-examples/formats--format-binpack": {
       "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
       "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/formats--format-cnf": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/formats--format-col": {
@@ -1075,11 +765,6 @@
     "conformance/cases/1.0/spec-examples/formats--format-nonogram": {
       "reason": "The C++ reader does not have the reader work of step 3, Nonogram and DIMACS colouring, yet.",
       "task": "v1-031",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/formats--format-psplib": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/formats--format-qaplib": {
@@ -1130,16 +815,6 @@
     "conformance/cases/1.0/spec-examples/reading--colour-indices": {
       "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
       "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/reading--header-block": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/reading--header-pattern": {
-      "reason": "The C++ reader does not have the reader work of step 1, DIMACS CNF and PSPLIB, yet.",
-      "task": "v1-029",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/reading--ordered-label": {

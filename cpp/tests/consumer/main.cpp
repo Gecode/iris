@@ -1,5 +1,7 @@
 // Reads the opening job shop with the installed or fetched library, with the
-// count of jobs bounded by a constant of a library the host binds.
+// count of jobs bounded by a constant of a library the host binds, and the
+// DIMACS CNF and PSPLIB readers of spec/1.0/formats.md, whose clauses wrap
+// lines and whose successor rows are ragged.
 
 #include <iris/iris.hpp>
 
@@ -9,6 +11,8 @@
 #include <exception>
 #include <iostream>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 static_assert(iris::Spec::language_version() == "1.0");
@@ -44,8 +48,168 @@ jobs: [n] line {
     std::cerr << "unexpected data\n";
     return EXIT_FAILURE;
   }
+
+  const iris::Spec cnf = iris::Spec::parse(R"(format "dimacs-cnf"
+comment "c"
+stop "%"
+line "p cnf {vars:0..} {n:0..}"
+clauses: [n] [until 0] -vars..vars
+)",
+                                           "dimacs-cnf.iris");
+  const iris::Data formula =
+      cnf.read_text("c wrapped\np cnf 3 3\n1 -3\n2 0 0 3 0\n");
+  std::vector<std::vector<std::int64_t>> clauses;
+  for (const iris::Value clause : formula["clauses"]) {
+    clauses.emplace_back();
+    for (const iris::Value literal : clause)
+      clauses.back().push_back(literal.integer());
+  }
+  if ((cnf.name() != "dimacs-cnf") ||
+      (clauses !=
+       std::vector<std::vector<std::int64_t>>{{1, -3, 2}, {}, {3}})) {
+    std::cerr << "unexpected clauses\n";
+    return EXIT_FAILURE;
+  }
+  const iris::Spec psplib = iris::Spec::parse(R"(type Count = 0..
+line of "*"
+line "file with basedata : {basedata:word}"
+line "initial value random generator : {seed:int}"
+line of "*"
+line "projects : {_:1..1}"
+line "jobs (incl. supersource/sink ) : {jobs:Count}"
+check jobs >= 3 "project needs a job"
+line "horizon : {horizon:Count}"
+line "RESOURCES"
+line "- renewable : {renewable:Count} R"
+line "- nonrenewable : {nonrenewable:Count} N"
+line "- doubly constrained : {doubly:Count} D"
+let resources = renewable + nonrenewable + doubly
+line of "*"
+line "PROJECT INFORMATION:"
+line "pronr. #jobs rel.date duedate tardcost MPM-Time"
+line "{_:1..1} {actual:Count} {release:Count} {due:Count} {cost:Count} {mpm:Count}"
+check actual == jobs - 2 "wrong job count"
+line of "*"
+line "PRECEDENCE RELATIONS:"
+line "jobnr. #modes #successors successors"
+precedence: [jobs as i] line {
+  id: int
+  check id == i + 1 "wrong job number"
+  _: 1..1
+  successors: [0..<jobs] 2..jobs
+  check distinct(successors) "duplicate successor"
+}
+check size(precedence[jobs - 1].successors) == 0 "sink has successors"
+line of "*"
+type ResourceLabels = {
+  _: [renewable as i] { expect "R", k: int, check k == i + 1 "wrong R" }
+  _: [nonrenewable as i] { expect "N", k: int, check k == i + 1 "wrong N" }
+  _: [doubly as i] { expect "D", k: int, check k == i + 1 "wrong D" }
+}
+line "REQUESTS/DURATIONS:"
+line {
+  expect "jobnr."
+  expect "mode"
+  expect "duration"
+  _: ResourceLabels
+}
+line of "-"
+requests: [jobs as i] line {
+  id: int
+  check id == i + 1 "wrong job number"
+  _: 1..1
+  duration: Count
+  demand: [resources] Count
+}
+check requests[0].duration == 0 && requests[jobs - 1].duration == 0 "nonzero endpoint"
+line of "*"
+line "RESOURCEAVAILABILITIES:"
+_: line ResourceLabels
+capacity: line [resources] Count
+line of "*"
+)",
+                                              "psplib.iris");
+  const std::string project =
+      R"(************************************************************************
+file with basedata            : handmade1.bas
+initial value random generator: 4711
+************************************************************************
+projects                      :  1
+jobs (incl. supersource/sink ):  6
+horizon                       :  10
+RESOURCES
+  - renewable                 :  2   R
+  - nonrenewable              :  0   N
+  - doubly constrained        :  0   D
+************************************************************************
+PROJECT INFORMATION:
+pronr.  #jobs rel.date duedate tardcost  MPM-Time
+    1      4      0        7        3        7
+************************************************************************
+PRECEDENCE RELATIONS:
+jobnr.    #modes  #successors   successors
+   1        1          2           2   3
+   2        1          1           4
+   3        1          2           4   5
+   4        1          1           6
+   5        1          1           6
+)"
+      "   6        1          0        \n"
+      R"(************************************************************************
+REQUESTS/DURATIONS:
+jobnr. mode duration  R 1  R 2
+------------------------------------------------------------------------
+  1      1     0       0    0
+  2      1     3       2    1
+  3      1     2       1    3
+  4      1     4       3    0
+  5      1     1       2    2
+  6      1     0       0    0
+************************************************************************
+RESOURCEAVAILABILITIES:
+  R 1  R 2
+    4    4
+************************************************************************
+)";
+  const iris::Data schedule = psplib.read_text(project, "project.txt");
+  std::vector<std::vector<std::int64_t>> successors;
+  for (const iris::Value job : schedule["precedence"]) {
+    successors.emplace_back();
+    for (const iris::Value next : job["successors"])
+      successors.back().push_back(next.integer());
+  }
+  if (successors != std::vector<std::vector<std::int64_t>>{
+                        {2, 3}, {4}, {4, 5}, {6}, {6}, {}}) {
+    std::cerr << "unexpected successors\n";
+    return EXIT_FAILURE;
+  }
+  // The input of conformance case cases--format-psplib-short: job 3 without
+  // its second successor
+  std::string missing = project;
+  const std::string_view third_job =
+      "   3        1          2           4   5\n";
+  missing.erase(missing.find(third_job) + third_job.size() - 5, 4);
+  const auto shortened = psplib.try_read_text(missing, "short.txt");
+  const iris::Path successor{std::string("precedence"), std::size_t{2},
+                             std::string("successors"), std::size_t{1}};
+  if (shortened ||
+      (shortened.error().code() != iris::ErrorCode::InputMissing) ||
+      (shortened.error().path() != successor) ||
+      !shortened.error().input_span() ||
+      (shortened.error().input_span()->start != 905) ||
+      (shortened.error().input_span()->end != 905)) {
+    std::cerr << "unexpected short successors\n";
+    return EXIT_FAILURE;
+  }
+  const iris::Data named =
+      iris::Spec::parse("name: word\n").read_text("jobshop\n");
+  if (named["name"].text() != std::string_view("jobshop")) {
+    std::cerr << "unexpected word\n";
+    return EXIT_FAILURE;
+  }
   std::cout << "jobs " << (*data)["n"].integer() << ", total duration " << total
-            << '\n';
+            << ", clauses " << clauses.size() << ", jobs with successors "
+            << successors.size() << '\n';
   return EXIT_SUCCESS;
 } catch (const std::exception &error) {
   // An error preparing the spec, or a failed allocation

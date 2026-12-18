@@ -2,6 +2,8 @@
 
 #include "text.hpp"
 
+#include <algorithm>
+
 namespace iris::detail {
 
 namespace {
@@ -9,14 +11,29 @@ namespace {
 /// The byte order mark of UTF-8
 constexpr std::string_view bom = "\xef\xbb\xbf";
 
-/// Test whether `c` separates tokens
-constexpr bool is_separator(char c) { return (c == ' ') || (c == '\t'); }
+/// Test whether `c` is padding: a space or tab
+constexpr bool is_padding(char c) { return (c == ' ') || (c == '\t'); }
+
+/// Return the bytes of the UTF-8 sequence that the valid leading byte `c`
+/// starts
+constexpr std::size_t scalar_size(char c) {
+  const auto byte = static_cast<unsigned char>(c);
+  if (byte >= 0xf0)
+    return 4;
+  if (byte >= 0xe0)
+    return 3;
+  if (byte >= 0xc0)
+    return 2;
+  return 1;
+}
 
 } // namespace
 
-Cursor::Cursor(const Text &input, const Text &spec, Work &work)
-    : input_(input), spec_(spec), bytes_(input.bytes), work_(work),
-      offset_(bytes_.starts_with(bom) ? bom.size() : 0), first_(offset_) {}
+Cursor::Cursor(const Text &input, const Text &spec,
+               const InputSettings &settings, Work &work)
+    : input_(input), spec_(spec), settings_(settings), bytes_(input.bytes),
+      work_(work), offset_(bytes_.starts_with(bom) ? bom.size() : 0),
+      first_(offset_), end_(bytes_.size()) {}
 
 bool Cursor::at_line_start() const {
   return (offset_ == first_) || (bytes_[offset_ - 1] == '\n');
@@ -53,8 +70,51 @@ const Cursor::Line &Cursor::line_at(std::size_t at) {
   return line_;
 }
 
+std::size_t Cursor::separator(std::size_t at) const {
+  const char c = bytes_[at];
+  if (is_padding(c))
+    return 1;
+  if (settings_.separators.empty() || (c == '\r'))
+    return 0;
+  const std::string_view scalar = bytes_.substr(at, scalar_size(c));
+  return std::ranges::any_of(settings_.separators,
+                             [&](const String &listed) {
+                               return std::string_view(listed) == scalar;
+                             })
+             ? scalar.size()
+             : 0;
+}
+
+std::size_t Cursor::skip_padding(std::size_t at, std::size_t limit) const {
+  while ((at < limit) && is_padding(bytes_[at]))
+    at++;
+  return at;
+}
+
+void Cursor::settle() {
+  while (!bound_ && (offset_ < end_) && at_line_start()) {
+    work_.charge();
+    const Line line = line_at(offset_);
+    const std::size_t first = skip_padding(offset_, line.content_end);
+    const std::string_view text =
+        bytes_.substr(first, line.content_end - first);
+    if (settings_.stop && text.starts_with(*settings_.stop)) {
+      end_ = offset_;
+      break;
+    }
+    const bool comment =
+        std::ranges::any_of(settings_.comments, [&](const String &prefix) {
+          return text.starts_with(prefix);
+        });
+    if (!comment && !(settings_.ignore_blank_lines && text.empty()))
+      break;
+    offset_ = line.next;
+  }
+}
+
 std::optional<Bytes> Cursor::next_token() {
   while (true) {
+    settle();
     std::size_t limit = 0;
     if (bound_) {
       limit = *bound_;
@@ -63,17 +123,20 @@ std::optional<Bytes> Cursor::next_token() {
         return std::nullopt;
       limit = line_at(offset_).content_end;
     }
-    while ((offset_ < limit) && is_separator(bytes_[offset_])) {
+    while (offset_ < limit) {
+      const std::size_t size = separator(offset_);
+      if (size == 0)
+        break;
       work_.charge();
-      offset_++;
+      offset_ += size;
     }
     if (offset_ < limit) {
       std::size_t end = offset_;
-      while ((end < limit) && !is_separator(bytes_[end])) {
+      while ((end < limit) && (separator(end) == 0)) {
         work_.charge();
-        end++;
+        end += scalar_size(bytes_[end]);
       }
-      return Bytes{offset_, end};
+      return Bytes{.start = offset_, .end = end};
     }
     if (bound_)
       return std::nullopt;
@@ -86,7 +149,7 @@ std::optional<Bytes> Cursor::next_token() {
 }
 
 std::optional<Bytes> Cursor::finish_line() {
-  if (at_line_start() || at_end())
+  if (at_line_start() || (offset_ >= bytes_.size()))
     return std::nullopt;
   const Line line = line_at(offset_);
   const std::optional<std::size_t> outer = bound_;
@@ -99,6 +162,7 @@ std::optional<Bytes> Cursor::finish_line() {
 }
 
 bool Cursor::enter_line() {
+  settle();
   if (at_end())
     return false;
   bound_ = line_at(offset_).content_end;
@@ -108,10 +172,34 @@ bool Cursor::enter_line() {
 std::optional<Bytes> Cursor::leave_line() {
   const std::optional<Bytes> extra = next_token();
   if (!extra) {
-    offset_ = at_end() ? bytes_.size() : line_at(offset_).next;
+    offset_ =
+        (offset_ >= bytes_.size()) ? bytes_.size() : line_at(offset_).next;
     bound_.reset();
   }
   return extra;
+}
+
+Bytes Cursor::trimmed_rest() const {
+  const Bytes rest = rest_of_line();
+  const std::size_t start = skip_padding(rest.start, rest.end);
+  std::size_t end = rest.end;
+  while ((end > start) && is_padding(bytes_[end - 1]))
+    end--;
+  return {.start = start, .end = end};
+}
+
+bool Cursor::blank_line() {
+  const Line &line = line_at(offset_);
+  return skip_padding(offset_, line.content_end) == line.content_end;
+}
+
+void Cursor::skip_blank_lines() {
+  while (true) {
+    settle();
+    if (at_end() || !blank_line())
+      return;
+    skip_line();
+  }
 }
 
 void Cursor::validate_rest() {

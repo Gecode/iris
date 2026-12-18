@@ -4,8 +4,9 @@
 #         -DMODE=required|gaps [-DCASE_TIMEOUT=seconds] -P conformance.cmake
 #
 # MODE required runs the cases of the finished steps of
-# docs/1.0-reader-cases.md, the opening job shop, with the hand-written
-# cases in conformance/cases/1.0/read, and fails unless every one passes.
+# docs/1.0-reader-cases.md, the opening job shop and DIMACS CNF and
+# PSPLIB, with the hand-written cases in conformance/cases/1.0/read, and
+# fails unless every one passes.
 # MODE gaps runs every case in conformance/cases/1.0 and accounts for each
 # failure with conformance/gaps/cpp.json, which is development accounting,
 # not a conformance pass. RUNNER and RUNNER_KIND name the runner (see
@@ -48,8 +49,8 @@ endif()
 
 # The example IDs of the finished steps are the code spans of their section
 # of the reader-case table.
-set(required_steps 1)
-set(required_count 30)
+set(required_steps 2)
+set(required_count 101)
 file(READ "${REPOSITORY}/docs/1.0-reader-cases.md" table)
 string(FIND "${table}" "\n## 0. " start)
 math(EXPR next "${required_steps}")

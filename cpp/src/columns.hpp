@@ -10,21 +10,36 @@
 #include <memory>
 #include <memory_resource>
 #include <span>
+#include <string_view>
 
 namespace iris::detail {
 
 /**
  * The values of one schema node in the order they were read
  *
- * An integer column holds the integers. A record column counts its records:
- * record i has row i of each field column. An array column holds offsets
+ * An integer column holds the integers. A string column holds the bytes of
+ * its strings one after another and their offsets, starting with 0: string
+ * i is the bytes from offsets[i] to before offsets[i + 1]. A record column
+ * counts its records: record i has row i of each field column, a field
+ * that a discarded read writes included. An array column holds offsets
  * into its element column, starting with 0: array i has the elements from
  * row offsets[i] to before offsets[i + 1].
  */
 struct Column {
   Seq<std::int64_t> ints;
+  Seq<char> chars;
   Seq<std::size_t> offsets;
   std::size_t records = 0;
+
+  /// Append the string `text` to a string column
+  void push_text(std::string_view text) {
+    chars.insert(chars.end(), text.begin(), text.end());
+    offsets.push_back(chars.size());
+  }
+  /// Return string `row` of a string column
+  [[nodiscard]] std::string_view text(std::size_t row) const {
+    return {chars.data() + offsets[row], offsets[row + 1] - offsets[row]};
+  }
 };
 
 /// The columns of a read, one for each node of its schema

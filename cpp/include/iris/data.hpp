@@ -28,12 +28,13 @@ struct DataAccess;
 /// (spec/1.0/data.md). More kinds are to come.
 enum class Kind {
   Int,    ///< A signed 64-bit integer
+  String, ///< Text of Unicode scalar values, as UTF-8
   Record, ///< Named fields in declaration order
   Array,  ///< Elements of one schema, indexed from 0
 };
 
-/// Return the spelling of `kind` in canonical schemas: `int`, `record` or
-/// `array`
+/// Return the spelling of `kind` in canonical schemas: `int`, `string`,
+/// `record` or `array`
 IRIS_API std::string_view kind_name(Kind kind);
 
 /**
@@ -99,7 +100,7 @@ private:
 
 /**
  * A borrowed view of a schema: a record of named fields, an array of
- * elements, or an integer
+ * elements, an integer or a string
  *
  * It stays valid while the Spec or Data it came from, or a copy of it,
  * exists.
@@ -134,7 +135,8 @@ struct Field;
 class Fields;
 
 /**
- * A borrowed view of one value of a Data: an integer, a record or an array
+ * A borrowed view of one value of a Data: an integer, a string, a record or
+ * an array
  *
  * It stays valid while the Data, or a copy of it, exists, whatever happens
  * to the Spec that read it. An access that does not fit the kind of the
@@ -167,6 +169,9 @@ public:
   [[nodiscard]] IRIS_API Fields fields() const;
   /// Return an integer
   [[nodiscard]] IRIS_API std::int64_t integer() const;
+  /// Return the UTF-8 text of a string, which stays valid while the Data,
+  /// or a copy of it, exists
+  [[nodiscard]] IRIS_API std::string_view text() const;
   /// Return the values that the dotted field path `path` selects through
   /// every array below this value, such as `steps.duration`
   [[nodiscard]] IRIS_API Projection project(std::string_view path) const;

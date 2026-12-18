@@ -278,6 +278,9 @@ void append_schema(std::string &out, const Schema &schema) {
   case Kind::Int:
     out += "\"int\"";
     return;
+  case Kind::String:
+    out += "\"string\"";
+    return;
   case Kind::Array:
     out += "{\"array\":";
     append_schema(out, schema.element());
@@ -302,6 +305,9 @@ void append_value(std::string &out, const Value &value) {
   switch (value.kind()) {
   case Kind::Int:
     out += std::to_string(value.integer());
+    return;
+  case Kind::String:
+    out += quote_json(value.text());
     return;
   case Kind::Array: {
     out += '[';

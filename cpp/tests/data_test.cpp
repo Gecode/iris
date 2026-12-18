@@ -1,6 +1,6 @@
 // Tests of the public API for data: values, schemas and projections of the
-// opening job shop, the misuse that AccessError reports, and the driver's
-// JSON of data.
+// opening job shop, strings and discarded reads, the misuse that AccessError
+// reports, and the driver's JSON of data.
 
 #include <iris/iris.hpp>
 
@@ -173,6 +173,42 @@ void reports_misuse() {
         "element of a record schema");
 }
 
+/// A reader of strings, with a discarded read and a discarded capture
+constexpr std::string_view labels = R"(_: int
+name: word
+line "title {_:int} {title:rest}"
+length = size(name)
+)";
+
+void reads_strings_and_discards() {
+  const iris::Data data = iris::Spec::parse(labels, "labels.iris")
+                              .read_text("7 \xc3\xa9\ntitle 3  a b \n");
+  const iris::Value name = data["name"];
+  check(name.kind() == iris::Kind::String && name.text() == "\xc3\xa9",
+        "a word");
+  check(data["title"].text() == "a b",
+        "the rest of a line without its outer blanks");
+  check(data["length"].integer() == 1, "size counts Unicode scalar values");
+  const iris::Schema schema = data.schema();
+  check(schema.size() == 3 && schema.name(0) == "name" &&
+            schema.name(1) == "title" && schema.name(2) == "length",
+        "discarded reads have no field");
+  check(schema.field("name").kind() == iris::Kind::String, "string schema");
+  check(iris::kind_name(iris::Kind::String) == "string", "string kind name");
+  check(misuse([&] { static_cast<void>(name.integer()); }),
+        "integer of a string");
+  check(misuse([&] { static_cast<void>(name.size()); }), "size of a string");
+  check(misuse([&] { static_cast<void>(data["length"].text()); }),
+        "text of an int");
+  check(iris::driver::encode_data(data) ==
+            R"({"iris":"1.0","schema":{"record":[["name","string"],)"
+            R"(["title","string"],["length","int"]]},"data":{"name":")"
+            "\xc3\xa9"
+            R"(","title":"a b","length":1}})"
+            "\n",
+        "the driver's JSON of strings");
+}
+
 void outlives_the_spec_and_later_reads() {
   std::optional<iris::Data> kept;
   {
@@ -241,6 +277,7 @@ int main() {
     describes_the_schema();
     projects_columns();
     reports_misuse();
+    reads_strings_and_discards();
     outlives_the_spec_and_later_reads();
     encodes_json();
     reads_on_threads();

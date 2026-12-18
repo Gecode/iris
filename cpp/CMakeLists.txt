@@ -48,13 +48,17 @@ target_sources(iris
     src/data.cpp
     src/diagnostics.cpp
     src/error.cpp
+    src/evaluate.cpp
     src/excerpt.cpp
     src/execute.cpp
     src/lexer.cpp
     src/numbers.cpp
     src/params.cpp
     src/parser.cpp
+    src/pattern.cpp
     src/prepare.cpp
+    src/prepare_expressions.cpp
+    src/repeat.cpp
     src/spec.cpp
     src/text.cpp
   PUBLIC

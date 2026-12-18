@@ -26,28 +26,12 @@ std::optional<std::uint32_t> hex_digit(char c) {
   return std::nullopt;
 }
 
-/// Append the UTF-8 encoding of the scalar value `c` to `text`
-void append_scalar(String &text, std::uint32_t c) {
-  if (c < 0x80) {
-    text += static_cast<char>(c);
-  } else if (c < 0x800) {
-    text += static_cast<char>(0xc0 | (c >> 6));
-    text += static_cast<char>(0x80 | (c & 0x3f));
-  } else if (c < 0x10000) {
-    text += static_cast<char>(0xe0 | (c >> 12));
-    text += static_cast<char>(0x80 | ((c >> 6) & 0x3f));
-    text += static_cast<char>(0x80 | (c & 0x3f));
-  } else {
-    text += static_cast<char>(0xf0 | (c >> 18));
-    text += static_cast<char>(0x80 | ((c >> 12) & 0x3f));
-    text += static_cast<char>(0x80 | ((c >> 6) & 0x3f));
-    text += static_cast<char>(0x80 | (c & 0x3f));
-  }
-}
-
 class Lexer {
 public:
-  explicit Lexer(const Text &spec) : spec_(spec), bytes_(spec.bytes) {}
+  /// A lexer of the bytes at `range` of `spec`
+  Lexer(const Text &spec, Bytes range)
+      : spec_(spec), bytes_(spec.bytes.substr(0, range.end)), at_(range.start) {
+  }
 
   Seq<Token> tokens() {
     Seq<Token> tokens;
@@ -253,16 +237,40 @@ private:
     at_++;
     if ((value > 0x10ffff) || ((value >= 0xd800) && (value <= 0xdfff)))
       bad_string(start, at_, "the escape is not a Unicode scalar value");
-    append_scalar(text, value);
+    append_utf8(text, value);
   }
 
   const Text &spec_;
   std::string_view bytes_;
-  std::size_t at_ = 0;
+  std::size_t at_;
 };
 
 } // namespace
 
-Seq<Token> tokenize(const Text &spec) { return Lexer(spec).tokens(); }
+void append_utf8(String &text, std::uint32_t scalar) {
+  if (scalar < 0x80) {
+    text += static_cast<char>(scalar);
+  } else if (scalar < 0x800) {
+    text += static_cast<char>(0xc0 | (scalar >> 6));
+    text += static_cast<char>(0x80 | (scalar & 0x3f));
+  } else if (scalar < 0x10000) {
+    text += static_cast<char>(0xe0 | (scalar >> 12));
+    text += static_cast<char>(0x80 | ((scalar >> 6) & 0x3f));
+    text += static_cast<char>(0x80 | (scalar & 0x3f));
+  } else {
+    text += static_cast<char>(0xf0 | (scalar >> 18));
+    text += static_cast<char>(0x80 | ((scalar >> 12) & 0x3f));
+    text += static_cast<char>(0x80 | ((scalar >> 6) & 0x3f));
+    text += static_cast<char>(0x80 | (scalar & 0x3f));
+  }
+}
+
+Seq<Token> tokenize(const Text &spec) {
+  return Lexer(spec, {0, spec.bytes.size()}).tokens();
+}
+
+Seq<Token> tokenize(const Text &spec, Bytes range) {
+  return Lexer(spec, range).tokens();
+}
 
 } // namespace iris::detail

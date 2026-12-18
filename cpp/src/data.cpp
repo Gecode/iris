@@ -84,6 +84,8 @@ std::string_view kind_name(Kind kind) {
   switch (kind) {
   case Kind::Int:
     return "int";
+  case Kind::String:
+    return "string";
   case Kind::Record:
     return "record";
   case Kind::Array:
@@ -178,6 +180,7 @@ std::size_t Value::size() const {
     return offsets[row_ + 1] - offsets[row_];
   }
   case Kind::Int:
+  case Kind::String:
     break;
   }
   wrong_kind(node.kind, "a record or an array");
@@ -228,6 +231,14 @@ std::int64_t Value::integer() const {
   if (kind != Kind::Int)
     wrong_kind(kind, "an int");
   return columns.columns[column_].ints[row_];
+}
+
+std::string_view Value::text() const {
+  const detail::Columns &columns = columns_of(columns_);
+  const Kind kind = columns.node(column_).kind;
+  if (kind != Kind::String)
+    wrong_kind(kind, "a string");
+  return columns.columns[column_].text(row_);
 }
 
 Projection Value::project(std::string_view path) const {

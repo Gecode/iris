@@ -1,0 +1,135 @@
+#include "executor.hpp"
+
+#include <utility>
+
+namespace iris::detail {
+
+// Repetition (spec/1.0/reading.md, repetition): evaluated and read counts,
+// open repetition, blank-line delimiters and sentinels. Elements are
+// appended as they are read; no count reserves storage.
+
+std::size_t Executor::repeat(const PlanReader &reader) {
+  switch (reader.form) {
+  case RepeatForm::Count: {
+    const std::int64_t count = integer(*reader.count);
+    if (count < 0)
+      throw evaluation_error(ErrorCode::EvalCount, "the count is negative",
+                             reader.count->range);
+    for (std::size_t at = 0; std::cmp_less(at, count); at++)
+      element(reader, at);
+    break;
+  }
+  case RepeatForm::CountRange: {
+    const std::size_t count = read_count(*reader.count_reader);
+    for (std::size_t at = 0; at < count; at++)
+      element(reader, at);
+    break;
+  }
+  case RepeatForm::Open:
+    for (std::size_t at = 0; has_next(reader); at++) {
+      const std::size_t entry = cursor_.offset();
+      element(reader, at);
+      if (cursor_.offset() == entry) {
+        path_.emplace_back(at);
+        throw cursor_error(ErrorCode::NoProgress,
+                           "an element of an open repetition read no input",
+                           reader.delimiter);
+      }
+    }
+    break;
+  case RepeatForm::UntilBlank:
+  case RepeatForm::UntilBlankOrEof:
+    for (std::size_t at = 0; !blank_delimiter(reader); at++)
+      element(reader, at);
+    break;
+  case RepeatForm::UntilSentinel:
+    for (std::size_t at = 0; !sentinel(reader, at); at++) {
+    }
+    break;
+  }
+  Column &column = columns_.columns[reader.column];
+  column.offsets.push_back(columns_.size(reader.element->column));
+  return column.offsets.size() - 2;
+}
+
+void Executor::element(const PlanReader &reader, std::size_t at) {
+  work_.charge();
+  path_.emplace_back(at);
+  if (reader.indexed) {
+    push_frame();
+    bindings_.push_back({.integer = static_cast<std::int64_t>(at)});
+    static_cast<void>(this->reader(*reader.element));
+    pop_frame();
+  } else {
+    static_cast<void>(this->reader(*reader.element));
+  }
+  path_.pop_back();
+}
+
+std::size_t Executor::read_count(const PlanReader &reader) {
+  const Limits limits = this->limits(reader);
+  const Bytes bytes = token(reader);
+  const std::int64_t value =
+      check_integer(limits, parse_integer(reader.range, bytes), reader, bytes);
+  cursor_.consume(bytes.end);
+  note_read(bytes.start);
+  if (value < 0)
+    throw input_error(ErrorCode::InputBounds, "a count cannot be negative",
+                      reader.range, bytes);
+  return static_cast<std::size_t>(value);
+}
+
+bool Executor::has_next(const PlanReader &reader) {
+  work_.charge();
+  if (reader.start == StartMode::Token)
+    return cursor_.next_token().has_value();
+  finish_line(reader.start_keyword);
+  cursor_.settle();
+  return !cursor_.at_end();
+}
+
+bool Executor::blank_delimiter(const PlanReader &reader) {
+  work_.charge();
+  finish_line(reader.delimiter);
+  cursor_.settle();
+  if (cursor_.at_end()) {
+    if (reader.form == RepeatForm::UntilBlankOrEof)
+      return true;
+    throw cursor_error(ErrorCode::StructureTerminator, "expected a blank line",
+                       reader.delimiter);
+  }
+  if (cursor_.blank_line()) {
+    cursor_.skip_line();
+    return true;
+  }
+  return false;
+}
+
+bool Executor::sentinel(const PlanReader &reader, std::size_t at) {
+  work_.charge();
+  const std::optional<Bytes> token = cursor_.next_token();
+  if (!token)
+    throw cursor_error(ErrorCode::InputSentinel,
+                       "input ended before the sentinel", reader.delimiter);
+  const PlanReader &element = *reader.element;
+  const PlanExpr &sentinel = *reader.sentinel;
+  path_.emplace_back(at);
+  const Limits limits = this->limits(element);
+  bool ended = false;
+  if (element.scalar == ScalarKind::Int) {
+    const std::int64_t value = parse_integer(element.range, *token);
+    ended = value == sentinel.value;
+    if (!ended)
+      store_integer(element.column,
+                    check_integer(limits, value, element, *token), *token);
+  } else {
+    ended = input_text(*token) == std::string_view(sentinel.text);
+    if (!ended)
+      store_text(element.column, *token);
+  }
+  path_.pop_back();
+  cursor_.consume(token->end);
+  return ended;
+}
+
+} // namespace iris::detail

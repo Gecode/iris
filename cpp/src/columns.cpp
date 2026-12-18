@@ -9,7 +9,7 @@ namespace iris::detail {
 Columns::Columns(std::shared_ptr<const SchemaTable> table)
     : schema(std::move(table)), columns(schema->nodes.size()) {
   for (std::size_t i = 0; i < columns.size(); i++)
-    if (node(i).kind == Kind::Array)
+    if ((node(i).kind == Kind::Array) || (node(i).kind == Kind::String))
       columns[i].offsets.push_back(0);
 }
 
@@ -21,6 +21,7 @@ std::size_t Columns::size(std::size_t column) const {
   case Kind::Record:
     return values.records;
   case Kind::Array:
+  case Kind::String:
     return values.offsets.size() - 1;
   }
   return 0;
@@ -48,9 +49,11 @@ Path path_of(const Columns &columns, std::size_t column, std::size_t row) {
     const std::size_t parent = columns.node(column).parent;
     const SchemaNode &holder = columns.node(parent);
     if (holder.kind == Kind::Record) {
+      // A discarded read has no field and adds no name
       const auto at = std::ranges::find(holder.children, column);
-      path.emplace_back(std::string(holder.names[static_cast<std::size_t>(
-          at - holder.children.begin())]));
+      if (at != holder.children.end())
+        path.emplace_back(std::string(holder.names[static_cast<std::size_t>(
+            at - holder.children.begin())]));
     } else {
       const Seq<std::size_t> &offsets = columns.columns[parent].offsets;
       const auto array = static_cast<std::size_t>(

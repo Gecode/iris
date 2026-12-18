@@ -4,6 +4,7 @@
 #include "memory.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 
 namespace iris::detail {
@@ -39,5 +40,12 @@ struct Token {
  * for a malformed string.
  */
 Seq<Token> tokenize(const Text &spec);
+
+/// Return the tokens of the bytes at `range` of `spec`, with their offsets in
+/// `spec`, ending with an End token at the end of `range`
+Seq<Token> tokenize(const Text &spec, Bytes range);
+
+/// Append the UTF-8 encoding of the Unicode scalar value `scalar` to `text`
+void append_utf8(String &text, std::uint32_t scalar);
 
 } // namespace iris::detail
