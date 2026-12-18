@@ -4,39 +4,58 @@ Kotlin extensions for `dev.gecode:iris`, published as `dev.gecode:iris-kotlin`
 (JPMS module `dev.gecode.iris.kotlin`). `PLAN.md` §8.3 describes the module;
 milestone M4d builds it.
 
+The module reads Iris 1.0 through `dev.gecode:iris`, so it supports what the
+Java library reads: the opening subset of int fields, records, counted arrays,
+`line` readers, checks and projections.
+
 ```kotlin
+import dev.gecode.iris.IrisException
 import dev.gecode.iris.Spec
 import dev.gecode.iris.kotlin.*
 
-val spec = Spec.parse(source, "sat.iris")
-val data = spec.read(input, "sat.cnf", mapOf("instance" to "2").toParams())
-
-val vars = data["vars"].asLong()
-val literal = data["clause"][3][0].asLong()
-val same = data["clause"][3, 0]
-val clause: IntArray = data["clause"][3].toIntArray()
-val longest = data["clause"].asSequence().maxOf { it.size() }
-val literals = data["clause"].leaves().count()
+val spec = Spec.parse(source, "jobshop.iris")
+try {
+    val data = spec.read("2\n2 0 4 1 3\n0\n", "in.txt")
+    val machine = data["jobs"][0]["steps"][1]["machine"].asLong()  // 1
+    val durations = data["jobs"].project("steps", "duration")    // [[4,3],[]]
+    val first: IntArray = durations[0].toIntArray()
+    val empty = data["jobs"][1]["steps"].asArray().size()         // 0
+    val total = durations.leaves().sumOf { it.asLong() }
+} catch (failure: IrisException) {
+    failure.error().inputSpan()  // the failing token in the input
+    failure.error().path()       // such as jobs[0].steps[1].machine
+}
 ```
 
 | Extension | Result |
 |---|---|
-| `value[i, j, ...]` | What `Value.at` selects. A name and a single index need no extension: Kotlin calls the Java `get` methods as operators. |
-| `value.toIntArray()` | A new `IntArray`, or `ArithmeticException` for an integer that does not fit an `Int`, as `Value.ints` does. |
-| `value.toLongArray()` | A new `LongArray`. |
-| `value.toDoubleArray()` | A new `DoubleArray`. An integer becomes the nearest `Double`, as in `Value.doubles`, so one above 2^53 can change. |
+| `data[name]` | The top-level field `name` of `Data.root()`. |
+| `value[name]` | The field of a record. |
+| `value[i, j, ...]` | The element that the indices select through nested arrays. |
+| `value.asLong()` | The int. |
+| `value.asRecord()`, `value.asArray()` | The value as the Java `RecordValue` or `ArrayValue`, whose `names()`, `size()` and typed getters then apply. |
+| `value.project(names...)` | The Java projection of a record or an array: the field path selected through arrays, empty rows included, sharing the read's columns. |
+| `value.toIntArray()` | A new `IntArray` of an array of ints, or `ArithmeticException` for an int that does not fit an `Int`. |
+| `value.toLongArray()` | A new `LongArray` of an array of ints. |
 | `value.asSequence()` | The elements of an array, made as the sequence reaches them. |
-| `value.leaves()` | The single values at any depth, in row order. It keeps its place in a list rather than recursing, so a value of any number of dimensions works. |
-| `data.asSequence()` | The entries, in definition order. |
-| `map.toParams()` | `Params` in the map's iteration order. |
+| `value.leaves()` | The ints and records at any depth, in row order. It keeps its place in a list rather than recursing. |
+| `map.toParams()` | `Params` in the map's iteration order. A read refuses parameters until task v1-043. |
 
 Misuse throws what the Java API throws, never `IrisException`:
-`IllegalStateException` or `IndexOutOfBoundsException`.
+`IllegalStateException` for a value of another kind, `IllegalArgumentException`
+for a missing field and `IndexOutOfBoundsException` for a missing element.
+Each read makes its own data, so a later read of the same spec leaves retained
+values and views unchanged. `toDoubleArray`, `Data.asSequence`, floats, strings
+and absent values return with the complete data bindings of task v1-048.
+
+`JobShopTest` reads the opening job shop of `java/iris-consumer` through these
+extensions: nested records, the empty job, the projection, both opening
+failures with their spans and paths, and a later read.
 
 The Java API is `@NullMarked`, and the compiler runs with
 `-Xjspecify-annotations=strict`, so Kotlin sees results marked `@Nullable`, such
-as `Data.find`, as nullable, every other result as non-null, and a nullability
-mismatch as an error.
+as `IrisException.span`, as nullable, every other result as non-null, and a
+nullability mismatch as an error.
 `NullabilityTest` compiles snippets with the module's own compiler arguments to
 show this.
 
@@ -59,7 +78,13 @@ runtime class path.
 ## Spec builder
 
 `dev.gecode.iris.kotlin.build` is a type-safe builder over the Java builder
-`dev.gecode.iris.build`, with lambdas with receivers marked `@DslMarker`:
+`dev.gecode.iris.build`, with lambdas with receivers marked `@DslMarker`.
+The Java builder still prints Iris 0.1: its checks run, and `build()` and
+`irisSpec` then throw `UnsupportedOperationException` until builders write
+Iris 1.0 (task v1-046). The tests that build or read through it return with
+task v1-049, and `java/iris-views` and `java/iris-examples` with the tasks
+that `conformance/gaps/java-tests.json` names.
+This section describes the builder as it was for Iris 0.1:
 
 ```kotlin
 import dev.gecode.iris.kotlin.build.*

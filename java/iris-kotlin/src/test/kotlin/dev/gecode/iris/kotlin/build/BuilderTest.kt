@@ -1,16 +1,11 @@
 package dev.gecode.iris.kotlin.build
 
-import dev.gecode.iris.IrisException
-import dev.gecode.iris.Value
 import dev.gecode.iris.build.BuildException
-import dev.gecode.iris.build.DynField
 import dev.gecode.iris.build.FloatField
 import dev.gecode.iris.build.IntField
 import dev.gecode.iris.build.NumField
 import dev.gecode.iris.build.StringField
-import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -41,50 +36,6 @@ fun matrix(name: String, n: IntField<Long>): IntField<List<LongArray>> =
 
 class BuilderTest {
     private fun source(body: SpecScope.() -> Unit): String = irisBuilder(body = body).source()
-
-    /** The example of the README. */
-    @Test
-    fun theReadmeExampleReads() {
-        val (spec, handles) =
-            irisSpec("pairs") {
-                val n = read("n", atLeast(0))
-                val (a, b) = repeat(n) { read("a", int()) to read("b", int()) }
-                check(sum(a) le 100, "the a column is too large")
-                Triple(n, a, b)
-            }
-        val (n, a, b) = handles
-        val data = spec.read("2 1 2 3 4")
-        val first: LongArray = data[a]
-        assertEquals(2L, data[n])
-        assertArrayEquals(longArrayOf(1, 3), first)
-        assertArrayEquals(longArrayOf(2, 4), data[b])
-    }
-
-    @Test
-    fun blocksNestAndTypeTheirDefinitions() {
-        val built = irisSpec {
-            val n = read("n", atLeast(0))
-            val (row, flag) =
-                repeat(n) {
-                    val row: IntField<LongArray> = read("row", int())
-                    val flag =
-                        ifThen(n gt 1) {
-                            val flag: StringField<List<String>?> = read("flag", word())
-                            flag
-                        }
-                    row to flag
-                }
-            val deep: IntField<Value> =
-                repeat(1) { repeat(1) { repeat(1) { repeat(1) { read("deep", int()) } } } }
-            Triple(row, flag, deep)
-        }
-        val (row, flag, deep) = built.handles
-        val data = built.spec.read("2 1 x 0 y 5")
-        assertArrayEquals(longArrayOf(1, 0), data[row])
-        val flags: List<String>? = data[flag]
-        assertEquals(listOf("x", "y"), flags)
-        assertEquals(5, data[deep].at(0, 0, 0, 0).asLong())
-    }
 
     @Test
     fun everyBlockPrintsItsStatement() {
@@ -156,18 +107,6 @@ class BuilderTest {
         )
     }
 
-    @Test
-    fun aHelperCalledTwiceWithTwoNamesMakesTwoEntries() {
-        val built = irisSpec {
-            val n = read("n", atLeast(0))
-            matrix("a", n) to matrix("b", n)
-        }
-        val (a, b) = built.handles
-        val data = built.spec.read("2 1 2 3 4 5 6 7 8")
-        assertArrayEquals(longArrayOf(3, 4), data[a][1])
-        assertArrayEquals(longArrayOf(5, 6), data[b][0])
-    }
-
     /** Principle 3: a name-based definition of a declared name is a redefinition by mistake. */
     @Test
     fun aHelperCalledTwiceWithOneNameFailsAtTheHelpersLine() {
@@ -235,17 +174,6 @@ class BuilderTest {
     }
 
     @Test
-    fun aRedefinitionGoesThroughTheHandle() {
-        val built = irisBuilder {
-            val x = read("x", int())
-            read(x, float())
-            let(x, lit("s"))
-        }
-        assertEquals("x: int\nx: float\nlet x = \"s\"\n", built.source())
-        assertEquals("s", built.build().spec.read("1 2.5")["x"].asString())
-    }
-
-    @Test
     fun aHelpersStatementNamesTheHelpersLine() {
         val failure =
             assertThrows<BuildException> { irisBuilder { matrix("1a", read("n", int())) } }
@@ -276,18 +204,6 @@ class BuilderTest {
             }
         }
         assertNamesLine(line, assertThrows<BuildException> { builder.build() })
-    }
-
-    @Test
-    fun aFailedCheckNamesTheCallersLine() {
-        var line = 0
-        val spec = irisSpec {
-            val n = read("n", int())
-            line = next()
-            check(n gt 0)
-        }
-        val failure = assertThrows<IrisException> { spec.spec.read("0") }
-        assertTrue("(BuilderTest.kt:$line)" in failure.message.orEmpty(), failure.message)
     }
 
     @Test
@@ -323,112 +239,6 @@ class BuilderTest {
         }
         assertEquals("x: int\n", outer.source())
         assertEquals("y: int\n", outer.handles)
-    }
-
-    @Test
-    fun theDynamicFormsPrintAndRead() {
-        val built = irisBuilder {
-            val x = forwardInt("x")
-            read(x, int())
-            val again: DynField = read(x, float())
-            check(lit("1").dynamic() ne lit(1).dynamic())
-            val zz = undefined("zz")
-            check(!defined(zz))
-            val p = param("p")
-            val q: IntField<Long> = param("q", lit(2))
-            val ifEntry = dynamic("if")
-            ifThen(p eq "yes") { read("y", int()) }
-            elseReadIf(ifEntry, int())
-            val total = let("total", sum(listOf(q, lit(1))))
-            read(discard(), int())
-            list(int1("l"), int().until(0))
-            set(total, total + 1)
-            again to total
-        }
-        assertEquals(
-            """
-            x: int
-            x: float
-            check "1" != 1
-            check !defined(zz)
-            param p
-            param q = 2
-            if p == "yes" {
-              y: int
-            } else if: int
-            let total = sum(q, 1)
-            _: int
-            list l: int until 0
-            let total = total + 1
-
-            """
-                .trimIndent(),
-            built.source(),
-        )
-        val (spec, handles) = built.build()
-        val data =
-            spec.read(
-                "1 2.5 7 9 3 4 0",
-                "input",
-                mapOf("p" to "yes").let { dev.gecode.iris.Params.of(it) },
-            )
-        assertEquals(2.5, data[handles.first]?.asDouble())
-        assertNull(data.find("if"))
-    }
-
-    @Test
-    fun parametersWithHandleDefaultsAreScalars() {
-        data class Params(
-            val limit: IntField<Long>,
-            val number: NumField<Number>,
-            val label: StringField<String>,
-            val each: IntField<LongArray>,
-        )
-        val built = irisBuilder {
-            val n = read("n", int())
-            val x = read("x", num())
-            val w = read("w", word())
-            Params(
-                param("limit", n),
-                param("number", x),
-                param("label", w),
-                repeat(n) { param("each", n + 1) },
-            )
-        }
-        assertEquals(
-            """
-            n: int
-            x: num
-            w: word
-            param limit = n
-            param number = x
-            param label = w
-            repeat n {
-              param each = n + 1
-            }
-
-            """
-                .trimIndent(),
-            built.source(),
-        )
-        val (spec, handles) = built.build()
-        val data = spec.read("1 2.5 abc")
-        val limit: Long = data[handles.limit]
-        assertEquals(1L, limit)
-        assertEquals(2.5, data[handles.number])
-        assertEquals("abc", data[handles.label])
-        assertArrayEquals(longArrayOf(2), data[handles.each])
-        val given =
-            spec.read(
-                "1 2.5 abc",
-                "input",
-                dev.gecode.iris.Params.of(
-                    mapOf("limit" to "9", "number" to "7.25", "label" to "given")
-                ),
-            )
-        assertEquals(9L, given[handles.limit])
-        assertEquals(7.25, given[handles.number])
-        assertEquals("given", given[handles.label])
     }
 }
 

@@ -44,14 +44,15 @@ class NullabilityTest {
 
     @Test
     fun aCorrectUseCompilesWithoutMessages() {
-        val compilation = compile("public fun f(data: Data): Long? = data.find(\"a\")?.asLong()")
+        val compilation =
+            compile("public fun f(error: IrisException): Long? = error.span()?.start()")
         assertEquals(ExitCode.OK, compilation.exitCode, compilation.messages)
         assertEquals("", compilation.messages.trim())
     }
 
     @Test
     fun aNullableResultIsNotNonNull() {
-        val compilation = compile("public fun f(data: Data): Long = data.find(\"a\").asLong()")
+        val compilation = compile("public fun f(error: IrisException): Long = error.span().start()")
         assertEquals(ExitCode.COMPILATION_ERROR, compilation.exitCode, compilation.messages)
         assertTrue("nullable receiver" in compilation.messages, compilation.messages)
     }
@@ -68,8 +69,8 @@ class NullabilityTest {
         val compilation =
             compile(
                 """
-                public fun f(data: Data): Long? = data.get("a")?.asLong()
-                public fun g(data: Data): String? = data.entries().first()?.name()
+                public fun f(data: Data): String? = data.root().get("a")?.toString()
+                public fun g(data: Data): String? = data.root().names().first()?.trim()
                 """
             )
         val warnings = compilation.messages.lines().filter { "nnecessary safe call" in it }

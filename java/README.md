@@ -1,7 +1,8 @@
 # java
 
 The pure-Java library `dev.gecode:iris` (Java 27, module `dev.gecode.iris`),
-its conformance driver, and a consumer of its public API. `PLAN.md` §8.3
+its Kotlin extensions `dev.gecode:iris-kotlin`, its conformance driver, and a
+consumer of its public API. `PLAN.md` §8.3
 describes them; milestone M4d builds them.
 
 The library reads Iris 1.0 only. `Spec.languageVersion()` returns `"1.0"`.
@@ -61,8 +62,7 @@ Typed handles through `Data.get(Field)` wait for the same task.
 
 ## Iris 0.1 modules
 
-The Kotlin extensions, the annotation processor, the generated views, the
-builder round trips, the guide examples and the benchmarks still use the 0.1
+The annotation processor, the generated views, the builder round trips, the guide examples and the benchmarks still use the 0.1
 API. `settings.gradle.kts` leaves them out of the build, and
 [`conformance/gaps/java-tests.json`](../conformance/gaps/java-tests.json)
 lists them, and the removed test files and methods, with the task that ports
@@ -118,11 +118,12 @@ a project does.
 |---|---|
 | `iris/` | The library. `dev.gecode.iris` and the spec builder `dev.gecode.iris.build` are exported. `dev.gecode.iris.internal.syntax` holds the lexer and parser, `dev.gecode.iris.internal.prepare` turns a parsed spec into a read plan, and `dev.gecode.iris.internal.read` executes it into columns. |
 | `iris-driver/` | The conformance driver, which is not published. It reads 1.0 `parse` and `read` requests and answers `E-CALL-VERSION` for any other language version. A later form, a whole-file read, a selector, parameters, `catalog` and `dzn` exit with status 2 and name their task on standard error. The JVM decodes arguments in the locale's encoding before `main` runs. Outside a UTF-8 locale on Linux, the driver reads the `--params` bytes from `/proc/self/cmdline`, and the POSIX start script `bin/iris-driver` runs the JVM with `LC_CTYPE` as `C.UTF-8` when the locale's character map is ASCII (`src/launcher/locale.sh`), so paths spelled in UTF-8 open as the Rust driver opens them. |
+| `iris-kotlin/` | The Kotlin extensions, which read Iris 1.0 through `dev.gecode:iris`: paths, projections and bulk conversions of `Value`. Its `JobShopTest` reads the opening job shop of `iris-consumer` from Kotlin. Its spec builder still prints Iris 0.1 and refuses to build until task v1-046. See [iris-kotlin/README.md](iris-kotlin/README.md). |
 | `iris-consumer/` | A consumer of the public API, which is not published. `JobShop` reads the opening job shop reader into its own records, and its tests cover both routes through the data, empty rows, failures with their spans and a later read. Its tests run with a 64 MiB heap. |
 | `build-logic/` | The convention plugins `iris.java-conventions`, shared by the modules, `iris.kotlin-conventions`, `iris.kotlin-docs` for Dokka, and `iris.published` for the published modules: their POM metadata, sources and javadoc jars, signing and the Central Portal through the vanniktech Maven publish plugin. |
 | `gradle/libs.versions.toml` | The pinned versions. |
 | `CHANGELOG.md` | The changes of each release of the published modules. |
-| `detekt.yml` | The detekt configuration of the 0.1 Kotlin modules. |
+| `detekt.yml` | The detekt configuration of the Kotlin modules. |
 
 Iris 1.0 sets no nesting limit, so `Spec.parse` and `Spec.read` run on a shared
 pool of threads with 4 MiB stacks (`LargeStack`). Nesting deeper than that
@@ -146,6 +147,7 @@ fails rather than skips without `cargo`.
 ./gradlew conformance    # every draft case, through the installed driver
 ./gradlew :iris:javadoc  # the API reference, in iris/build/docs/javadoc
 ./gradlew :iris-consumer:test  # the opening job shop through the public API
+./gradlew :iris-kotlin:check   # the Kotlin extensions, with detekt, Dokka and their dependencies
 ./gradlew :iris:test --tests dev.gecode.iris.OpeningJobShopTest
 ./gradlew :iris:test --tests 'dev.gecode.iris.build.*'  # the spec builder's checks and text
 ```
@@ -249,7 +251,7 @@ and targets JVM 26; this affects only the build logic. Gradle may also print
 `Did not receive connection preamble within 10s` during a `--no-daemon` run,
 which is noise unless the build fails.
 
-The 0.1 module `iris-kotlin` has the same gap. Kotlin 2.4.21 has no JVM 27 target, so its
+The module `iris-kotlin` has the same gap. Kotlin 2.4.21 has no JVM 27 target, so its
 classes target JVM 26 (class file version 70), while `module-info.class` and
 `dev.gecode:iris` are version 71. The build turns off the Gradle plugin's check
 that the Java and Kotlin targets match. The module still needs Java 27, as

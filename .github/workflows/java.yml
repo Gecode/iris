@@ -40,8 +40,8 @@ concurrency:
 
 # ./gradlew build runs the style checks, every test, the development
 # accounting of the draft cases through the Rust runner, and the API
-# reference, so each job needs Rust. The live build covers iris, iris-driver
-# and iris-consumer, which read Iris 1.0; conformance/gaps/java-tests.json
+# reference, so each job needs Rust. The live build covers iris, iris-driver,
+# iris-consumer and iris-kotlin, which read Iris 1.0; conformance/gaps/java-tests.json
 # names the modules and tests that wait for their 1.0 ports. The historical
 # jobs run the saved Iris 0.1 build of every module.
 jobs:

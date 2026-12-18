@@ -11,6 +11,8 @@ dependencies {
     api(project(":iris"))
     api(libs.kotlin.stdlib)
     testImplementation(libs.kotlin.compiler)
+    // JobShopTest reads the opening job shop of the Java consumer through the Kotlin extensions.
+    testImplementation(project(":iris-consumer"))
 }
 
 // javac sees the module's Kotlin classes when it checks module-info.java, the module's only Java.

@@ -16,8 +16,14 @@
   handles refuse, until task v1-046.
 - The driver reads 1.0 `parse` and `read` requests, answers `E-CALL-VERSION`
   for any other language version, and refuses later forms with exit status 2.
-- `dev.gecode:iris-kotlin` and `dev.gecode:iris-processor` are left out of the
-  build until their 1.0 ports.
+- `dev.gecode:iris-kotlin` reads Iris 1.0 through `dev.gecode:iris`. Its
+  extensions follow paths with `data[name]`, `value[name]` and
+  `value[i, j, ...]`, and add `asLong`, `asRecord`, `asArray` and `project`
+  for every `Value`; `toIntArray`, `toLongArray`, `asSequence` and `leaves`
+  take arrays of the 1.0 values. `toDoubleArray` and `Data.asSequence` are
+  removed until the complete data bindings. The spec builder still prints
+  Iris 0.1 and refuses to build until builders write Iris 1.0.
+- `dev.gecode:iris-processor` is left out of the build until its 1.0 port.
 
 ## 0.1.0 (unpublished)
 

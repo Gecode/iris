@@ -98,6 +98,8 @@ internal constructor(
      * Checks the whole spec and parses its text, as [Builder.build].
      *
      * @throws dev.gecode.iris.build.BuildException if a check fails
+     * @throws UnsupportedOperationException after the checks pass, until spec builders write Iris
+     *   1.0 (task v1-046)
      */
     public fun build(): IrisSpec<H> = IrisSpec(builder.build(), handles)
 }
@@ -128,6 +130,8 @@ public fun <H> irisBuilder(format: String? = null, body: SpecScope.() -> H): Iri
  * Builds and checks a reader spec, as [irisBuilder] followed by [IrisBuilder.build].
  *
  * @throws dev.gecode.iris.build.BuildException if a check fails
+ * @throws UnsupportedOperationException after the checks pass, until spec builders write Iris 1.0
+ *   (task v1-046)
  */
 public fun <H> irisSpec(format: String? = null, body: SpecScope.() -> H): IrisSpec<H> =
     irisBuilder(format, body).build()
