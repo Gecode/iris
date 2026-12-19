@@ -79,3 +79,44 @@ fn choices_tag_tests_and_bigint_literals_have_their_own_nodes() {
     let parsed = parse(b"x = 1nx", "reader", LanguageVersion::SUPPORTED).unwrap();
     assert!(!parsed.diagnostics().is_empty());
 }
+
+#[test]
+fn instances_take_an_optional_count_and_key_path() {
+    for source in [
+        "instances { x: int }",
+        "instances 3 { x: int }",
+        "instances key name { name: word }",
+        "instances problems key shop.seed { shop: line \"{seed:int}\" }",
+        "instances (key) { x: int }",
+        "instances n key ids[0] { ids: [1] int }",
+        "x: line chars",
+        "x: line chars \".#\"",
+        "x: line chars \"01\" as indices from 1",
+    ] {
+        let parsed = parse(source.as_bytes(), "reader", LanguageVersion::SUPPORTED).unwrap();
+        assert_eq!(parsed.syntax().to_string(), source);
+        assert!(
+            parsed.diagnostics().is_empty(),
+            "{source} {:?}",
+            parsed.diagnostics()
+        );
+    }
+    for source in [
+        "instances key { x: int }",
+        "instances 3",
+        "x: line chars as indices from 1",
+    ] {
+        let parsed = parse(source.as_bytes(), "reader", LanguageVersion::SUPPORTED).unwrap();
+        assert_eq!(parsed.syntax().to_string(), source);
+        assert!(!parsed.diagnostics().is_empty(), "{source}");
+    }
+    // A parenthesized `key` is a count expression, not the key keyword.
+    let parsed = parse(
+        b"instances (key) { x: int }",
+        "reader",
+        LanguageVersion::SUPPORTED,
+    )
+    .unwrap();
+    let tree = support::tree(&parsed.syntax());
+    assert!(tree.contains("(Parenthesized"), "{tree}");
+}

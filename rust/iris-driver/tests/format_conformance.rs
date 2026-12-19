@@ -1,8 +1,8 @@
 //! Formatting keeps a reader spec's meaning (PLAN.md §8.12). For every draft
 //! case whose spec formats, the formatted spec at each tested width is
-//! idempotent and gives the case the same outcome: the same data, or an error
-//! with the same code, path and input span. Spec spans move, so they are not
-//! compared. The corpus grows by itself: a case joins it when the Rust reader
+//! idempotent and gives the case the same outcome: the same data, instances or
+//! catalog, or an error with the same code, path and input span. Spec spans
+//! move, so they are not compared, in a catalog's rejections either. The corpus grows by itself: a case joins it when the Rust reader
 //! passes it. Every case outside `conformance/gaps/rust.json` must be compared,
 //! unless it expects an error and the formatter refuses its syntax errors.
 use gecode_iris_cli::{CheckFailure, check_spec, protocol};
@@ -11,7 +11,7 @@ use gecode_iris_conformance::{
     case::{self, Case, Operation},
     gaps,
 };
-use gecode_iris_core::{Failure, Params, Spec};
+use gecode_iris_core::{Failure, InstanceKey, Params, ReadOptions, Selector, Spec};
 use gecode_iris_syntax::{FormatError, FormatOptions, LanguageVersion, format};
 use std::{ops::Range, path::PathBuf};
 
@@ -22,7 +22,7 @@ const WIDTHS: [usize; 3] = [40, 80, 100];
 enum Outcome {
     /// A parse accepted the spec.
     Checked,
-    /// A read produced this data.
+    /// A read, a read of every instance or a catalog produced this document.
     Read(serde_json::Value),
     Rejected {
         code: String,
@@ -122,8 +122,8 @@ fn format_spec(source: &[u8], line_width: usize) -> Result<String, FormatError> 
 }
 
 fn outcome(case: &Case, spec: &[u8]) -> Outcome {
-    if !case.libraries.is_empty() || case.selector.is_some() {
-        return Outcome::Unsupported("libraries and selectors".into());
+    if !case.libraries.is_empty() {
+        return Outcome::Unsupported("libraries".into());
     }
     match case.operation {
         Operation::Parse => match check_spec(spec, "reader") {
@@ -135,7 +135,7 @@ fn outcome(case: &Case, spec: &[u8]) -> Outcome {
             },
             Err(error) => Outcome::Unsupported(error.to_string()),
         },
-        Operation::Read => read(case, spec),
+        Operation::Read | Operation::ReadAll | Operation::Catalog => read(case, spec),
         other => Outcome::Unsupported(format!("operation {}", other.as_str())),
     }
 }
@@ -145,8 +145,26 @@ fn read(case: &Case, spec: &[u8]) -> Outcome {
         protocol::parse_params(text).expect("case params are valid")
     });
     let input = std::fs::read(case.input.as_ref().expect("a read case has input")).unwrap();
-    match Spec::parse(spec, "reader").and_then(|spec| spec.read(&input, "input", &params)) {
-        Ok(data) => Outcome::Read(serde_json::from_slice(&data.to_json().unwrap()).unwrap()),
+    let selector = case.selector.as_ref().map(|selector| match selector {
+        case::Selector::Index(index) => {
+            Selector::Index(u64::try_from(*index).expect("case indices are nonnegative"))
+        }
+        case::Selector::KeyInt(key) => Selector::Key(InstanceKey::Int(*key)),
+        case::Selector::KeyString(key) => Selector::Key(InstanceKey::String(key.clone())),
+    });
+    let options = ReadOptions::default();
+    let document = Spec::parse(spec, "reader").and_then(|spec| {
+        Ok(match (&case.operation, &selector) {
+            (Operation::ReadAll, _) => spec.read_all(&input, "input", &params)?.to_json(),
+            (Operation::Catalog, _) => catalog_without_spec_spans(&spec, &input, &params)?,
+            (_, Some(selector)) => spec
+                .read_instance(&input, "input", &params, selector, &options)?
+                .to_json(),
+            (_, None) => spec.read(&input, "input", &params)?.to_json(),
+        })
+    });
+    match document {
+        Ok(json) => Outcome::Read(serde_json::from_slice(&json.unwrap()).unwrap()),
         Err(Failure::Language(error)) => {
             let json: serde_json::Value =
                 serde_json::from_slice(&error.to_json().unwrap()).unwrap();
@@ -158,4 +176,21 @@ fn read(case: &Case, spec: &[u8]) -> Outcome {
         }
         Err(failure) => Outcome::Unsupported(format!("{failure:?}")),
     }
+}
+
+/// The catalog document with the spec span of each rejection removed, since
+/// formatting moves spec spans.
+fn catalog_without_spec_spans(
+    spec: &Spec,
+    input: &[u8],
+    params: &Params,
+) -> Result<Result<Vec<u8>, serde_json::Error>, Failure> {
+    let mut document: serde_json::Value =
+        serde_json::from_slice(&spec.catalog(input, "input", params)?.to_json().unwrap()).unwrap();
+    for entry in document["catalog"].as_array_mut().unwrap() {
+        if let Some(rejection) = entry["rejection"].as_object_mut() {
+            rejection.remove("spec_span");
+        }
+    }
+    Ok(serde_json::to_vec(&document))
 }

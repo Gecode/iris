@@ -166,7 +166,7 @@ fn spelling(pattern: &Pattern) -> Vec<Spelling> {
                 }
                 spelling.push(match &reader.base().kind {
                     ReaderKind::Int { .. } | ReaderKind::BigInt { .. } => Spelling::Integer,
-                    ReaderKind::OneOf(words) => {
+                    ReaderKind::OneOf { words, .. } => {
                         let mut words = words.clone();
                         words.sort();
                         Spelling::Words(words)

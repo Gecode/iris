@@ -12,8 +12,14 @@
   into `bool`. `Data.entries`, `Data.ints`, `Data.array`, the `Entry` type and
   float values are gone. `Error.path` holds field names and indices, and the
   new `Error.input_span` and `Error.spec_span` give byte ranges.
-  `Spec.catalog` and `Data.to_dzn` raise `NotImplementedError` until the
-  Rust reader supports them, and the spec builder still writes Iris 0.1.
+  `Data.to_dzn` raises `NotImplementedError` until the Rust reader supports
+  it, and the spec builder still writes Iris 0.1.
+- `Spec.catalog` returns a `Catalog` of `CatalogEntry` objects, each with
+  its `index`, `key` and `rejection`, a `gecode_iris.Error` or `None`, in
+  place of a `Data`. The new `Spec.read_all` returns every instance as an
+  `Instances` sequence of `Data`, `Spec.read` selects one instance with
+  `index=` or `key=`, and `Error.instance` names the instance an error was
+  found in.
 - `Data` reads `bigint` values and the variants of `choice` readers. A
   bigint copies into an exact `int` of any size, beyond Python's limit on
   converting long digit strings too. A variant copies into the `dict` of its

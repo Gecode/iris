@@ -146,6 +146,57 @@ impl<'a> Execution<'a> {
         self.store(column, value, bytes);
         Ok(())
     }
+    /// Read `chars` at `span` over the rest of the bounded line into the
+    /// array `column`: each Unicode scalar as a one-scalar string, checked
+    /// against the alphabet when there is one, or as the base plus its
+    /// position in the alphabet.
+    pub(super) fn characters(
+        &mut self,
+        span: TextRange,
+        alphabet: Option<&[char]>,
+        base: Option<i64>,
+        column: usize,
+    ) -> Result<(), Failure> {
+        let Column::Array { element, .. } = self.columns[column] else {
+            unreachable!("array column")
+        };
+        let entry = self.cursor.offset;
+        let line = self.cursor.rest_of_line();
+        // Lines are checked for UTF-8 before they are read.
+        let text = std::str::from_utf8(&self.cursor.bytes[line.clone()])
+            .unwrap_or_default()
+            .to_owned();
+        for (at, (offset, symbol)) in text.char_indices().enumerate() {
+            self.charge()?;
+            let start = line.start + offset;
+            let bytes = start..start + symbol.len_utf8();
+            let value = match alphabet.map(|alphabet| alphabet.iter().position(|c| *c == symbol)) {
+                Some(None) => {
+                    self.path.push(super::PathPart::Index(at));
+                    return Err(self.input_error(
+                        "E-INPUT-SYMBOL",
+                        "the character is not in the alphabet",
+                        span,
+                        bytes,
+                    ));
+                }
+                Some(Some(position)) if base.is_some() => {
+                    let position = i64::try_from(position).expect("an alphabet position");
+                    Scalar::Int(base.expect("an index base") + position)
+                }
+                _ => Scalar::String(symbol.to_string()),
+            };
+            self.store(element, value, bytes);
+        }
+        self.cursor.offset = line.end;
+        let end = self.columns[element].len();
+        let Column::Array { offsets, .. } = &mut self.columns[column] else {
+            unreachable!("array column")
+        };
+        offsets.push(end);
+        self.finish_collection(column, entry);
+        Ok(())
+    }
     /// The next token for the scalar `reader`, or a missing-item failure at
     /// its span.
     fn token(&mut self, reader: &Reader) -> Result<Range<usize>, Failure> {
@@ -153,7 +204,7 @@ impl<'a> Execution<'a> {
             R::Int { .. } | R::BigInt { .. } => "expected an integer",
             R::Float { .. } | R::Decimal { .. } => "expected a number",
             R::Layouts(_) => "expected a layout word",
-            R::OneOf(_) => "expected a listed word",
+            R::OneOf { .. } => "expected a listed word",
             _ => "expected a word",
         };
         match self.cursor.next_token()? {
@@ -216,17 +267,24 @@ impl<'a> Execution<'a> {
                 }
                 Scalar::String(word)
             }
-            R::OneOf(ref words) => {
+            R::OneOf {
+                ref words, base, ..
+            } => {
                 let word = text(&self.cursor, bytes.clone());
-                if !words.contains(&word) {
+                let Some(position) = words.iter().position(|listed| *listed == word) else {
                     return Err(self.input_error(
                         "E-INPUT-SYMBOL",
                         "the word is not in the vocabulary",
                         reader.span,
                         bytes,
                     ));
+                };
+                match base {
+                    Some(base) => {
+                        Scalar::Int(base + i64::try_from(position).expect("a vocabulary position"))
+                    }
+                    None => Scalar::String(word),
                 }
-                Scalar::String(word)
             }
             _ => Scalar::String(text(&self.cursor, bytes)),
         })
@@ -242,7 +300,7 @@ impl<'a> Execution<'a> {
             R::Int { .. } | R::BigInt { .. } => digits(unsigned),
             R::Decimal { .. } => decimal_spelling(unsigned),
             R::Float { .. } => float_spelling(unsigned),
-            R::OneOf(words) => words.contains(&text),
+            R::OneOf { words, .. } => words.contains(&text),
             R::Layouts(table) => table.order(&text).is_some(),
             _ => true,
         }

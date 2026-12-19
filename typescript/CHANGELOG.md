@@ -18,9 +18,14 @@
   `context` as a list of `Witness` values, in place of `inputLocation`,
   `specLocation`, `recordPath` and the context string.
 - The package writes `Data.toJSON()` from the copied record, so it no longer
-  calls into WebAssembly. `Spec.catalog` and `Data.toDzn` throw a
-  `DOMException` named `NotSupportedError` until the Rust reader supports
-  them, and the spec builder still writes Iris 0.1.
+  calls into WebAssembly. `Data.toDzn` throws a `DOMException` named
+  `NotSupportedError` until the Rust reader supports it, and the spec builder
+  still writes Iris 0.1.
+- `Spec.catalog` returns a `Catalog` of `CatalogEntry` objects, each with its
+  `index`, `key` and `rejection`, an `IrisError` or `null`, in place of a
+  `Data`. The new `Spec.readAll` returns every instance as `Instances`, and
+  `spec.read` selects one instance with `{ selector: { index } }` or
+  `{ selector: { key } }`.
 - `Data` reads `bigint` values and the variants of `choice` readers. A
   bigint copies into an integer as an int does, `number` unless
   `{ bigint: true }` is given, and `toJSON` writes it as a string of its

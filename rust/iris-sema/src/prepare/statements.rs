@@ -1,9 +1,9 @@
 //! Blocks and statements: declarations, checks, literals, line statements
 //! and the splicing of inline blocks and patterns into the enclosing record.
 use super::{
-    Block, Expression, ExpressionKind, Field, LayoutTable, LineContext, Reader, ReaderKind,
-    Resolver, Schema, Settings, Statement, Target, keyword,
-    readers::{layout_table, public},
+    Block, Expression, ExpressionKind, Field, Instances, LayoutTable, LineContext, Reader,
+    ReaderKind, Resolver, Schema, Settings, Statement, Target, keyword,
+    readers::{block_start, layout_table, public},
     scope::{Entry, Known},
     settings::Placement,
     span, tokens,
@@ -101,10 +101,14 @@ impl Resolver<'_> {
             ..NewFields::default()
         }
     }
-    pub(super) fn root(&mut self, node: &SyntaxNode) -> Result<(Settings, Block), Error> {
+    pub(super) fn root(
+        &mut self,
+        node: &SyntaxNode,
+    ) -> Result<(Settings, Block, Option<Instances>), Error> {
         self.scopes.push();
         let mut fields = self.new_fields();
         let mut statements = Vec::new();
+        let mut instances = None;
         let mut placement = Placement::default();
         for child in node.children() {
             if super::settings::is_setting(&child) {
@@ -112,6 +116,10 @@ impl Resolver<'_> {
                 continue;
             }
             placement.statement(&child);
+            if child.kind() == K::Instances {
+                instances = Some(self.instances(&child, &mut fields.target())?);
+                continue;
+            }
             statements.extend(self.statement(
                 &child,
                 &mut fields.target(),
@@ -119,7 +127,79 @@ impl Resolver<'_> {
             )?);
         }
         self.scopes.pop();
-        Ok((std::mem::take(&mut self.settings), fields.block(statements)))
+        Ok((
+            std::mem::take(&mut self.settings),
+            fields.block(statements),
+            instances,
+        ))
+    }
+    /// `instances [COUNT] [key PATH] { ... }`, whose body writes the root
+    /// record's fields after the prefix in a scope inside the prefix's.
+    fn instances(
+        &mut self,
+        node: &SyntaxNode,
+        target: &mut Fields<'_>,
+    ) -> Result<Instances, Error> {
+        let keyword = tokens(node)[0].text_range();
+        let key_keyword = super::keyword(node, "key");
+        let (mut count, mut key, mut body) = (None, None, None);
+        for child in node.children() {
+            if child.kind() == K::Block {
+                body = Some(child);
+            } else if key_keyword.is_some_and(|key| span(&child).start() > key.start()) {
+                key = Some(child);
+            } else {
+                count = Some(child);
+            }
+        }
+        let count = count
+            .map(|node| {
+                let count = self.expression(&node)?;
+                self.require(&count, &Schema::Int)?;
+                Ok::<_, Error>(count)
+            })
+            .transpose()?;
+        let body = body.expect("instances body");
+        let first_field = target.fields.len();
+        let kept = self.scopes.assumptions();
+        let ((statements, key), _) = self.splice(target, |resolver, inner| {
+            let statements = resolver.statements(&body, inner, LineContext::Unbounded)?;
+            // A rejected instance still yields its key, so the key relies on
+            // no tag that the body's checks establish.
+            resolver.scopes.forget(kept);
+            let key = key.map(|node| resolver.instance_key(&node)).transpose()?;
+            Ok((statements, key))
+        })?;
+        let start = match count {
+            Some(_) => None,
+            None => Some(block_start(&statements).ok_or_else(|| {
+                self.error(
+                    ErrorCode::Context,
+                    keyword,
+                    "instances without a count need a body that reads input",
+                )
+            })?),
+        };
+        Ok(Instances {
+            keyword,
+            count,
+            start,
+            statements,
+            first_field,
+            key,
+        })
+    }
+    /// The key path of `instances`: an int or a string, possibly absent.
+    fn instance_key(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
+        let key = self.expression(node)?;
+        if !matches!(key.schema.required(), Schema::Int | Schema::String) {
+            return Err(self.error(
+                ErrorCode::Type,
+                key.span,
+                "an instance key is an int or a string",
+            ));
+        }
+        Ok(key)
     }
     /// A block read as a record in its own scope.
     pub(super) fn record(

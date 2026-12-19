@@ -2,6 +2,7 @@ import { BoundSpec } from "./backend.js";
 import type { CallSites } from "./call-sites.js";
 import { Data } from "./data.js";
 import { IrisError } from "./errors.js";
+import { Catalog, Instances } from "./instances.js";
 
 /** Caller parameters: an object of strings, or name/value pairs applied in order. */
 export type Params = Readonly<Record<string, string>> | Iterable<readonly [string, string]>;
@@ -9,6 +10,22 @@ export type Params = Readonly<Record<string, string>> | Iterable<readonly [strin
 export interface ReadOptions {
   readonly params?: Params;
 }
+
+/**
+ * The instance a read selects: the one at an index counted from 0, or the
+ * one whose key is an int, given as a `number` or `bigint`, or a string.
+ */
+export type Selector =
+  | { readonly index: number | bigint }
+  | { readonly key: number | bigint | string };
+
+export interface SelectOptions extends ReadOptions {
+  /** Without a selector, the input must hold exactly one instance. */
+  readonly selector?: Selector;
+}
+
+const INT64_MIN = -(2n ** 63n);
+const INT64_MAX = 2n ** 63n - 1n;
 
 const utf8 = new TextEncoder();
 
@@ -45,14 +62,39 @@ export class Spec {
     return located(sites, () => new Spec(new BoundSpec(toBytes(text, "spec text"), origin), sites));
   }
 
-  /** Reads one instance from input text or bytes. */
-  read(input: Uint8Array | string, origin: string = "<input>", options: ReadOptions = {}): Data {
-    return this.#run("read", input, origin, options);
+  /**
+   * Reads one instance from input text or bytes: the one that
+   * `options.selector` selects, or else the only one. A selector that is
+   * neither form throws `TypeError`, and a negative index or a value outside
+   * the signed 64-bit range `RangeError`.
+   */
+  read(input: Uint8Array | string, origin: string = "<input>", options: SelectOptions = {}): Data {
+    const selector = options.selector === undefined ? undefined : selectorJSON(options.selector);
+    return this.#run(input, origin, options, (bound, bytes, at, params) =>
+      Data.fromTransfer(bound.read(bytes, at, params, selector)),
+    );
   }
 
-  /** Lists the instances in an input, with the same arguments as `read`. */
-  catalog(input: Uint8Array | string, origin: string = "<input>", options: ReadOptions = {}): Data {
-    return this.#run("catalog", input, origin, options);
+  /** Reads every instance of an input, with the same arguments as `read` but no selector. */
+  readAll(
+    input: Uint8Array | string,
+    origin: string = "<input>",
+    options: ReadOptions = {},
+  ): Instances {
+    return this.#run(input, origin, options, (bound, bytes, at, params) =>
+      Instances.fromFrame(bound.readAll(bytes, at, params)),
+    );
+  }
+
+  /** Lists the instances in an input, with the same arguments as `readAll`. */
+  catalog(
+    input: Uint8Array | string,
+    origin: string = "<input>",
+    options: ReadOptions = {},
+  ): Catalog {
+    return this.#run(input, origin, options, (bound, bytes, at, params) =>
+      Catalog.fromJSON(bound.catalog(bytes, at, params), this.#sites),
+    );
   }
 
   [Symbol.dispose](): void {
@@ -60,20 +102,20 @@ export class Spec {
     this.#bound = undefined;
   }
 
-  #run(
-    operation: "read" | "catalog",
+  #run<T>(
     input: Uint8Array | string,
     origin: string,
     options: ReadOptions,
-  ): Data {
+    operation: (bound: BoundSpec, bytes: Uint8Array, origin: string, params: string[]) => T,
+  ): T {
     if (this.#bound === undefined) {
       throw new TypeError("the spec has been disposed");
     }
     const bound = this.#bound;
     const params = flattenParams(options.params);
     const bytes = toBytes(input, "input");
-    const run = (): Data =>
-      Data.fromTransfer(bound[operation](bytes, checkedText(origin, "origin"), params));
+    const checkedOrigin = checkedText(origin, "origin");
+    const run = (): T => operation(bound, bytes, checkedOrigin, params);
     return this.#sites === null ? run() : located(this.#sites, run);
   }
 }
@@ -85,6 +127,39 @@ function located<T>(sites: CallSites, operation: () => T): T {
   } catch (error) {
     throw error instanceof IrisError ? error.locate(sites) : error;
   }
+}
+
+/** The selector JSON of rust/iris-js, with exact digits for every int. */
+function selectorJSON(selector: Selector): string {
+  if (typeof selector !== "object" || selector === null) {
+    throw new TypeError("a selector is an object with an index or a key");
+  }
+  const hasIndex = Object.hasOwn(selector, "index");
+  const hasKey = Object.hasOwn(selector, "key");
+  if (hasIndex === hasKey) {
+    throw new TypeError("a selector has exactly one of index and key");
+  }
+  const value: unknown = Reflect.get(selector, hasIndex ? "index" : "key");
+  if (hasKey && typeof value === "string") {
+    return JSON.stringify({ key_string: checkedText(value, "a key") });
+  }
+  const int =
+    typeof value === "bigint"
+      ? value
+      : typeof value === "number" && Number.isInteger(value)
+        ? BigInt(value)
+        : undefined;
+  if (int === undefined) {
+    throw new TypeError(hasIndex ? "an index is an integer" : "a key is an integer or a string");
+  }
+  if (int < (hasIndex ? 0n : INT64_MIN) || int > INT64_MAX) {
+    throw new RangeError(
+      hasIndex
+        ? "an index is between 0 and 2^63 - 1"
+        : "an int key is within the signed 64-bit range",
+    );
+  }
+  return `{"${hasIndex ? "index" : "key_int"}":${int.toString()}}`;
 }
 
 function toBytes(source: string | Uint8Array, name: string): Uint8Array {

@@ -40,7 +40,15 @@ def run_driver(*args: str) -> subprocess.CompletedProcess[bytes]:
         pytest.param(["--params"], id="missing option value"),
         pytest.param(["--format", "dzn"], id="format outside catalog"),
         pytest.param(["--params", '{"p": "1", "p": "2"}'], id="duplicate parameter"),
-        pytest.param(["--selector", '{"index": 0}'], id="selector"),
+        pytest.param(["--selector", "{}"], id="empty selector"),
+        pytest.param(["--selector", '{"index": 0, "key_int": 1}'], id="two selectors"),
+        pytest.param(["--selector", '{"index": -1}'], id="negative index"),
+        pytest.param(["--selector", '{"index": 9223372036854775808}'], id="index past int64"),
+        pytest.param(["--selector", '{"index": true}'], id="boolean index"),
+        pytest.param(["--selector", '{"key_int": "1"}'], id="string int key"),
+        pytest.param(["--selector", '{"key_string": 1}'], id="int string key"),
+        pytest.param(["--selector", '{"key": "a"}'], id="unknown selector"),
+        pytest.param(["--selector", "[0]"], id="selector array"),
         pytest.param(["--library", "lib.iris"], id="library"),
         pytest.param(["--params", '{"p": 1}'], id="non-string parameter"),
         pytest.param(["--params", '{"p": "\\ud800"}'], id="lone surrogate"),
@@ -67,7 +75,7 @@ def test_parse_accepts_an_empty_parameter_map(spec: str) -> None:
     [
         pytest.param([], id="no operation"),
         pytest.param(["check"], id="unknown operation"),
-        pytest.param(["read_all", "spec.iris", "input.txt"], id="read all"),
+        pytest.param(["read_all", "spec.iris"], id="read all without input"),
         pytest.param(["read"], id="missing spec"),
         pytest.param(["read", "spec.iris"], id="missing input"),
         pytest.param(["read", "spec.iris", "--params", "{}"], id="option as input"),
@@ -79,7 +87,7 @@ def test_missing_arguments_are_misuse(args: list[str]) -> None:
 
 
 @pytest.mark.parametrize("version", ["0.1", "99.0"])
-@pytest.mark.parametrize("operation", ["parse", "read", "catalog", "dzn"])
+@pytest.mark.parametrize("operation", ["parse", "read", "read_all", "catalog", "dzn"])
 def test_version_is_refused_before_opening_sources(version: str, operation: str) -> None:
     args = [operation, "missing-spec.iris"]
     if operation != "parse":
@@ -92,3 +100,36 @@ def test_version_is_refused_before_opening_sources(version: str, operation: str)
         "E-CALL-VERSION",
         "caller",
     )
+
+
+@pytest.mark.parametrize("operation", ["read_all", "catalog"])
+def test_only_read_and_dzn_take_a_selector(spec: str, instance: str, operation: str) -> None:
+    result = run_driver(operation, spec, instance, "--selector", '{"index": 0}')
+    assert (result.returncode, result.stdout) == (2, b"")
+
+
+@pytest.fixture
+def keyed(tmp_path: Path) -> tuple[str, str]:
+    spec = tmp_path / "keyed.iris"
+    spec.write_text("instances key name {\n  name: word\n  n: 0..\n}\n", newline="\n")
+    instances = tmp_path / "keyed.txt"
+    instances.write_text("a 1\nb 2\n", newline="\n")
+    return str(spec), str(instances)
+
+
+@pytest.mark.parametrize("selector", ['{"index": 1}', '{"key_string": "b"}'], ids=["index", "key"])
+def test_a_selector_picks_one_instance(keyed: tuple[str, str], selector: str) -> None:
+    result = run_driver("read", *keyed, "--selector", selector)
+    assert result.returncode == 0
+    assert json.loads(result.stdout)["data"] == {"name": "b", "n": 2}
+
+
+def test_read_all_and_catalog_answer_with_their_documents(keyed: tuple[str, str]) -> None:
+    every = run_driver("read_all", *keyed)
+    assert every.returncode == 0
+    assert json.loads(every.stdout)["data"] == [{"name": "a", "n": 1}, {"name": "b", "n": 2}]
+    catalog = run_driver("catalog", *keyed)
+    assert catalog.returncode == 0
+    assert [entry["key"]["value"] for entry in json.loads(catalog.stdout)["catalog"]] == ["a", "b"]
+    dzn = run_driver("catalog", *keyed, "--format", "dzn")
+    assert (dzn.returncode, dzn.stdout) == (2, b"")

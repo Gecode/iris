@@ -2,7 +2,8 @@
 // The other entry points load the WebAssembly module before re-exporting it.
 export { languageVersion } from "./backend.js";
 export { initialize, type ModuleSource } from "./loading.js";
-export { Spec, type Params, type ReadOptions } from "./spec.js";
+export { Spec, type Params, type ReadOptions, type SelectOptions, type Selector } from "./spec.js";
+export { Catalog, Instances, type CatalogEntry, type InstanceKey } from "./instances.js";
 export {
   Data,
   type BigIntRecordValue,

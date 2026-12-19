@@ -2,6 +2,7 @@
 import type { CallSite, CallSites } from "../call-sites.js";
 import type { Data } from "../data.js";
 import { IrisError } from "../errors.js";
+import type { Catalog } from "../instances.js";
 import { isHandle, type Handle, type HandleDepth, type Presence, type ViewOf } from "../handle.js";
 import { Spec, type Params } from "../spec.js";
 import { checkBindings } from "./check.js";
@@ -989,7 +990,7 @@ export class BuiltSpec<H> {
   }
 
   /** Lists the instances in an input. */
-  catalog(input: Uint8Array | string, params?: Params, origin?: string): Data {
+  catalog(input: Uint8Array | string, params?: Params, origin?: string): Catalog {
     return this.spec.catalog(input, origin, params === undefined ? {} : { params });
   }
 }

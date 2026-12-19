@@ -1,5 +1,5 @@
 use gecode_iris_cli::{CheckFailure, check_spec, protocol};
-use gecode_iris_core::{Failure, HostError, LanguageVersion, Params, ReadOptions, Spec};
+use gecode_iris_core::{Failure, HostError, LanguageVersion, Params, ReadOptions, Selector, Spec};
 use std::{
     ffi::OsString,
     io::{self, Write},
@@ -10,6 +10,7 @@ use std::{
 enum Operation {
     Parse,
     Read { input: PathBuf },
+    ReadAll { input: PathBuf },
     Catalog { input: PathBuf },
     Dzn { input: PathBuf },
 }
@@ -18,17 +19,25 @@ struct Request {
     operation: Operation,
     spec: PathBuf,
     params: Params,
+    selector: Option<Selector>,
     dzn: bool,
 }
 fn parse_request() -> Result<Request, String> {
     let mut args = std::env::args_os().skip(1);
-    let operation = args.next().ok_or("expected parse, read, catalog, or dzn")?;
-    if operation != "parse" && operation != "read" && operation != "catalog" && operation != "dzn" {
-        return Err("only parse, read, catalog, and dzn operations are supported".into());
+    let operation = args
+        .next()
+        .ok_or("expected parse, read, read_all, catalog, or dzn")?;
+    if !["parse", "read", "read_all", "catalog", "dzn"].contains(&operation.to_str().unwrap_or(""))
+    {
+        return Err("only parse, read, read_all, catalog, and dzn operations are supported".into());
     }
     let spec = required_path(&mut args, "a reader-spec path")?;
     let operation = if operation == "read" {
         Operation::Read {
+            input: required_path(&mut args, "an input path")?,
+        }
+    } else if operation == "read_all" {
+        Operation::ReadAll {
             input: required_path(&mut args, "an input path")?,
         }
     } else if operation == "catalog" {
@@ -46,7 +55,10 @@ fn parse_request() -> Result<Request, String> {
     let mut unsupported_version = false;
     let mut params_seen = false;
     let mut format_seen = false;
+    let mut selector_seen = false;
     let mut params = Params::new();
+    let mut selector = None;
+    let selects = matches!(operation, Operation::Read { .. } | Operation::Dzn { .. });
     let mut dzn = matches!(operation, Operation::Dzn { .. });
     while let Some(option) = args.next() {
         let option = option.to_str().ok_or("options must be Unicode")?;
@@ -54,6 +66,7 @@ fn parse_request() -> Result<Request, String> {
             "--version" => &mut version_seen,
             "--params" => &mut params_seen,
             "--format" if matches!(operation, Operation::Catalog { .. }) => &mut format_seen,
+            "--selector" if selects => &mut selector_seen,
             _ => return Err(format!("unexpected argument {option}")),
         };
         if *seen {
@@ -84,6 +97,12 @@ fn parse_request() -> Result<Request, String> {
                         .map_err(|e| format!("invalid params: {e}"))?;
                 }
             }
+            "--selector" => {
+                selector = Some(
+                    protocol::parse_selector(value)
+                        .map_err(|e| format!("invalid selector: {e}"))?,
+                );
+            }
             _ => {}
         }
     }
@@ -92,6 +111,7 @@ fn parse_request() -> Result<Request, String> {
         operation,
         spec,
         params,
+        selector,
         dzn,
     })
 }
@@ -109,32 +129,40 @@ fn read_document(request: &Request, bytes: &[u8]) -> Result<(u8, Vec<u8>), (u8, 
         return Err((2, "dzn export is not implemented yet (v1-027)".into()));
     }
     let input = match &request.operation {
-        Operation::Read { input } | Operation::Catalog { input } | Operation::Dzn { input } => {
-            input
-        }
+        Operation::Read { input }
+        | Operation::ReadAll { input }
+        | Operation::Catalog { input }
+        | Operation::Dzn { input } => input,
         Operation::Parse => unreachable!("read dispatch"),
     };
-    match Spec::parse(bytes, &request.spec.to_string_lossy()).and_then(|spec| {
-        match request.operation {
-            Operation::Catalog { .. } => spec.catalog_path(input, &request.params),
-            _ => {
-                let bytes = std::fs::read(input).map_err(|error| HostError::File {
-                    path: input.clone(),
-                    error,
-                })?;
-                spec.read_with_options(
-                    &bytes,
-                    &input.to_string_lossy(),
-                    &request.params,
-                    &ReadOptions {
-                        max_work: Some(10_000_000),
-                        cancellation: None,
-                    },
-                )
-            }
-        }
-    }) {
-        Ok(data) => Ok((0, data.to_json().map_err(|e| (3, e.to_string()))?)),
+    let options = ReadOptions {
+        max_work: Some(10_000_000),
+        cancellation: None,
+    };
+    let document = Spec::parse(bytes, &request.spec.to_string_lossy()).and_then(|spec| {
+        let bytes = std::fs::read(input).map_err(|error| HostError::File {
+            path: input.clone(),
+            error,
+        })?;
+        let origin = input.to_string_lossy();
+        let params = &request.params;
+        Ok(match (&request.operation, &request.selector) {
+            (Operation::Catalog { .. }, _) => spec
+                .catalog_with_options(&bytes, &origin, params, &options)?
+                .to_json(),
+            (Operation::ReadAll { .. }, _) => spec
+                .read_all_with_options(&bytes, &origin, params, &options)?
+                .to_json(),
+            (_, Some(selector)) => spec
+                .read_instance(&bytes, &origin, params, selector, &options)?
+                .to_json(),
+            (_, None) => spec
+                .read_with_options(&bytes, &origin, params, &options)?
+                .to_json(),
+        })
+    });
+    match document {
+        Ok(json) => Ok((0, json.map_err(|e| (3, e.to_string()))?)),
         Err(Failure::Language(error)) => Ok((1, error.to_json().map_err(|e| (3, e.to_string()))?)),
         Err(Failure::Host(error)) => Err((3, error.to_string())),
         Err(Failure::Unsupported(error)) => Err((2, error.to_string())),
@@ -158,9 +186,10 @@ fn run() -> Result<u8, (u8, String)> {
             ),
             Err(error) => return Err((3, error.to_string())),
         },
-        Operation::Read { .. } | Operation::Catalog { .. } | Operation::Dzn { .. } => {
-            read_document(&request, &bytes)?
-        }
+        Operation::Read { .. }
+        | Operation::ReadAll { .. }
+        | Operation::Catalog { .. }
+        | Operation::Dzn { .. } => read_document(&request, &bytes)?,
     };
     io::stdout()
         .lock()

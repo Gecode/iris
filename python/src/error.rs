@@ -74,6 +74,16 @@ fn language_error(
     error: &Error,
     call_sites: Option<&Py<PyAny>>,
 ) -> PyResult<PyErr> {
+    Ok(PyErr::from_value(error_object(py, error, call_sites)?))
+}
+
+/// The `gecode_iris.Error` for a language error, as an object rather than a
+/// raised exception, as a catalog entry carries its rejection.
+pub fn error_object<'py>(
+    py: Python<'py>,
+    error: &Error,
+    call_sites: Option<&Py<PyAny>>,
+) -> PyResult<Bound<'py, PyAny>> {
     static ERROR_TYPE: PyOnceLock<Py<PyType>> = PyOnceLock::new();
     let error_type = ERROR_TYPE.import(py, "gecode_iris._error", "Error")?;
     // Display, the canonical error document and the conformance projection
@@ -104,6 +114,7 @@ fn language_error(
     )?;
     fields.set_item("spec_location", python_location(py, error.spec_location())?)?;
     fields.set_item("context", error.context())?;
+    fields.set_item("instance", error.instance())?;
     fields.set_item("document", String::from_utf8_lossy(&document))?;
     let mut text = error.to_string();
     if let Some(site) = call_site(py, error, call_sites)? {
@@ -114,8 +125,7 @@ fn language_error(
         text.insert_str(at, &line);
         fields.set_item("call_site", site)?;
     }
-    let instance = error_type.call((text,), Some(&fields))?;
-    Ok(PyErr::from_value(instance))
+    error_type.call((text,), Some(&fields))
 }
 
 /// The path of the value an error is about, as a tuple of field names and

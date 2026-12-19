@@ -4,7 +4,7 @@ use super::{
     read::{parse_spec, with_input},
 };
 use clap::Args;
-use gecode_iris_core::Data;
+use gecode_iris_core::{Catalog, InstanceKey};
 use std::{
     io::{self, Write},
     path::PathBuf,
@@ -41,6 +41,11 @@ pub fn run(arguments: Arguments) -> u8 {
     }
 }
 fn list(arguments: &Arguments) -> Result<(), Failure> {
+    if arguments.dzn {
+        return Err(Failure::other(
+            "catalog dzn is not implemented yet (v1-027, v1-065)",
+        ));
+    }
     let stdin = &arguments.stdin;
     let (source, spec) = parse_spec(&arguments.spec, stdin)?;
     let params = arguments.params.params();
@@ -49,59 +54,31 @@ fn list(arguments: &Arguments) -> Result<(), Failure> {
         let catalog = with_input(&source, input, stdin, |bytes, origin| {
             spec.catalog(bytes, origin, &params)
         })?;
-        if arguments.dzn {
-            catalog.write_dzn(&mut out)?;
-        } else {
-            write_catalog(&mut out, &stdin.name(input), &catalog)?;
-        }
+        write_catalog(&mut out, &stdin.name(input), &catalog)?;
     }
     Ok(())
 }
-fn write_catalog(out: &mut impl Write, path: &str, catalog: &Data) -> io::Result<()> {
-    let entries = catalog.flat_entries().ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::Unsupported,
-            "record catalog listing is unavailable",
-        )
-    })?;
-    let count = catalog.int("instances").expect("catalog count");
+/// Prints the instance count, then one line for each instance with a key or
+/// a rejection: its zero-based index, its key and its rejection message.
+fn write_catalog(out: &mut impl Write, path: &str, catalog: &Catalog) -> io::Result<()> {
+    let count = catalog.len();
     writeln!(
         out,
         "{path}: {count} instance{}",
         if count == 1 { "" } else { "s" }
     )?;
-    let names = entries.iter().any(|e| e.name() == "name");
-    let failed = entries.iter().any(|e| e.name() == "failed");
-    if !names && !failed {
-        return Ok(());
-    }
-    for index in 0..count as usize {
-        let message = if failed {
-            catalog
-                .value("failed", &[index])
-                .expect("catalog failure")
-                .as_str()
-                .expect("string")
-        } else {
-            ""
-        };
-        if !names && message.is_empty() {
+    for entry in catalog.entries() {
+        if entry.key().is_none() && entry.rejection().is_none() {
             continue;
         }
-        write!(out, "  {}", index + 1)?;
-        if names {
-            write!(
-                out,
-                " {}",
-                catalog
-                    .value("name", &[index])
-                    .expect("catalog name")
-                    .as_str()
-                    .expect("string")
-            )?;
+        write!(out, "  {}", entry.index())?;
+        match entry.key() {
+            Some(InstanceKey::Int(key)) => write!(out, " {key}")?,
+            Some(InstanceKey::String(key)) => write!(out, " {key}")?,
+            None => {}
         }
-        if !message.is_empty() {
-            write!(out, " (failed: {message})")?;
+        if let Some(rejection) = entry.rejection() {
+            write!(out, " (rejected: {})", rejection.message())?;
         }
         writeln!(out)?;
     }

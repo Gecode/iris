@@ -76,7 +76,7 @@ fn the_package_reads_iris_1_0() {
 #[test]
 fn a_read_transfers_the_schema_then_one_column_per_node() {
     let handle = SpecHandle::parse(b"x: int\nok = x < 0\nw: word", "reader").unwrap();
-    let bytes = handle.read(b"-5 hi", "input", vec![]).unwrap();
+    let bytes = handle.read(b"-5 hi", "input", vec![], None).unwrap();
     let mut expected = Expected::default()
         .u32s(&[FORMAT_VERSION, RECORD, 3])
         .name("x")
@@ -96,7 +96,7 @@ fn a_read_transfers_the_schema_then_one_column_per_node() {
 #[test]
 fn arrays_carry_offsets_into_their_element_columns_including_an_empty_row() {
     let handle = SpecHandle::parse(OPENING, "spec.iris").unwrap();
-    let bytes = handle.read(TWO_JOBS, "input", vec![]).unwrap();
+    let bytes = handle.read(TWO_JOBS, "input", vec![], None).unwrap();
     let expected = Expected::default()
         .u32s(&[FORMAT_VERSION, RECORD, 2])
         .name("n")
@@ -124,7 +124,9 @@ fn arrays_carry_offsets_into_their_element_columns_including_an_empty_row() {
 #[test]
 fn matrices_carry_cell_offsets_and_shapes() {
     let handle = SpecHandle::parse(b"cells: matrix[2, 3] int", "reader").unwrap();
-    let bytes = handle.read(b"1 2 3\n4 5 6\n", "input", vec![]).unwrap();
+    let bytes = handle
+        .read(b"1 2 3\n4 5 6\n", "input", vec![], None)
+        .unwrap();
     let expected = Expected::default()
         .u32s(&[FORMAT_VERSION, RECORD, 1])
         .name("cells")
@@ -139,7 +141,9 @@ fn matrices_carry_cell_offsets_and_shapes() {
 fn floats_carry_their_bits_and_decimals_their_places_and_units() {
     let handle =
         SpecHandle::parse(b"x: float\ncost: matrix[1, 2] decimal places 1", "reader").unwrap();
-    let bytes = handle.read(b"-0.0\n36.6 2\n", "input", vec![]).unwrap();
+    let bytes = handle
+        .read(b"-0.0\n36.6 2\n", "input", vec![], None)
+        .unwrap();
     let expected = Expected::default()
         .u32s(&[FORMAT_VERSION, RECORD, 2])
         .name("x")
@@ -156,7 +160,7 @@ fn floats_carry_their_bits_and_decimals_their_places_and_units() {
 #[test]
 fn float_matrices_carry_their_cell_bits() {
     let handle = SpecHandle::parse(b"m: matrix[1, 2] float", "reader").unwrap();
-    let bytes = handle.read(b"-0.0 2.5\n", "input", vec![]).unwrap();
+    let bytes = handle.read(b"-0.0 2.5\n", "input", vec![], None).unwrap();
     let expected = Expected::default()
         .u32s(&[FORMAT_VERSION, RECORD, 1])
         .name("m")
@@ -171,7 +175,7 @@ fn float_matrices_carry_their_cell_bits() {
 fn bigints_carry_their_canonical_digits_as_strings() {
     let handle = SpecHandle::parse(b"x: bigint\nm: matrix[1, 2] bigint", "reader").unwrap();
     let bytes = handle
-        .read(b"-0\n18446744073709551616 -7\n", "input", vec![])
+        .read(b"-0\n18446744073709551616 -7\n", "input", vec![], None)
         .unwrap();
     let expected = Expected::default()
         .u32s(&[FORMAT_VERSION, RECORD, 2])
@@ -193,7 +197,7 @@ fn variants_carry_arm_indices_and_rows_then_each_arm_record_in_order() {
         "reader",
     )
     .unwrap();
-    let bytes = handle.read(b"4 h 5", "input", vec![]).unwrap();
+    let bytes = handle.read(b"4 h 5", "input", vec![], None).unwrap();
     let expected = Expected::default()
         .u32s(&[FORMAT_VERSION, RECORD, 1])
         .name("costs")
@@ -221,7 +225,7 @@ fn optional_values_carry_offsets_that_skip_an_absent_slot() {
         "reader",
     )
     .unwrap();
-    let bytes = handle.read(WEIGHTS, "input", vec![]).unwrap();
+    let bytes = handle.read(WEIGHTS, "input", vec![], None).unwrap();
     let expected = Expected::default()
         .u32s(&[FORMAT_VERSION, RECORD, 1])
         .name("weights")
@@ -240,7 +244,7 @@ fn a_default_fills_the_slot_that_would_be_absent() {
         "reader",
     )
     .unwrap();
-    let bytes = handle.read(WEIGHTS, "input", vec![]).unwrap();
+    let bytes = handle.read(WEIGHTS, "input", vec![], None).unwrap();
     let expected = Expected::default()
         .u32s(&[FORMAT_VERSION, RECORD, 1])
         .name("weights")
@@ -253,17 +257,21 @@ fn a_default_fills_the_slot_that_would_be_absent() {
 #[test]
 fn a_second_read_leaves_the_first_bytes_intact() {
     let handle = SpecHandle::parse(OPENING, "spec.iris").unwrap();
-    let first = handle.read(TWO_JOBS, "input", vec![]).unwrap();
+    let first = handle.read(TWO_JOBS, "input", vec![], None).unwrap();
     let copy = first.clone();
-    handle.read(b"1\n1 0 9\n", "input", vec![]).unwrap();
+    handle.read(b"1\n1 0 9\n", "input", vec![], None).unwrap();
     assert_eq!(first, copy);
-    assert_eq!(handle.read(TWO_JOBS, "input", vec![]).unwrap(), copy);
+    assert_eq!(handle.read(TWO_JOBS, "input", vec![], None).unwrap(), copy);
 }
 
 #[test]
 fn a_failed_check_is_a_language_envelope_with_its_document() {
     let handle = SpecHandle::parse(OPENING, "spec.iris").unwrap();
-    let failure = envelope(handle.read(b"1\n2 0 4 0 3\n", "input", vec![]).unwrap_err());
+    let failure = envelope(
+        handle
+            .read(b"1\n2 0 4 0 3\n", "input", vec![], None)
+            .unwrap_err(),
+    );
     assert_eq!(failure["kind"], "language");
     let document: serde_json::Value =
         serde_json::from_str(failure["document"].as_str().unwrap()).unwrap();
@@ -280,7 +288,7 @@ fn a_failed_check_is_a_language_envelope_with_its_document() {
 }
 
 #[test]
-fn preparation_errors_and_unfinished_operations_have_their_envelopes() {
+fn preparation_errors_have_their_envelopes() {
     let failure = envelope(
         SpecHandle::parse(b"rows: [0] { x: 0..<missing }", "reader")
             .err()
@@ -289,9 +297,84 @@ fn preparation_errors_and_unfinished_operations_have_their_envelopes() {
     assert_eq!(failure["kind"], "language");
     assert_eq!(failure["spec_origin"], "reader");
     assert_eq!(failure["input_origin"], serde_json::Value::Null);
-    let handle = SpecHandle::parse(OPENING, "spec.iris").unwrap();
-    let failure = envelope(handle.catalog(b"1\n0\n", "input", vec![]).unwrap_err());
-    assert_eq!(failure["kind"], "host");
-    assert_eq!(failure["category"], "unsupported");
-    assert!(failure["message"].as_str().unwrap().contains("v1-026"));
+}
+
+const KEYED: &[u8] =
+    b"instances key name {\n  name: word\n  n: 0..\n  check n > 0 \"n is zero\"\n}\n";
+const THREE: &[u8] = b"a 1\nb 0\nc 2\n";
+
+#[test]
+fn a_selector_picks_one_instance_by_index_or_key() {
+    let handle = SpecHandle::parse(KEYED, "spec.iris").unwrap();
+    let by_index = handle
+        .read(THREE, "input", vec![], Some(r#"{"index":2}"#.into()))
+        .unwrap();
+    let by_key = handle
+        .read(THREE, "input", vec![], Some(r#"{"key_string":"c"}"#.into()))
+        .unwrap();
+    assert_eq!(by_index, by_key);
+    let failure = envelope(handle.read(THREE, "input", vec![], None).unwrap_err());
+    let document: serde_json::Value =
+        serde_json::from_str(failure["document"].as_str().unwrap()).unwrap();
+    assert_eq!(document["code"], "E-CALL-SELECTION");
+    let failure = envelope(
+        handle
+            .read(THREE, "input", vec![], Some(r#"{"key_int":2}"#.into()))
+            .unwrap_err(),
+    );
+    assert!(
+        failure["document"]
+            .as_str()
+            .unwrap()
+            .contains("E-CALL-SELECTOR")
+    );
+    let failure = envelope(
+        handle
+            .read(THREE, "input", vec![], Some(r#"{"name":2}"#.into()))
+            .unwrap_err(),
+    );
+    assert_eq!(failure["category"], "internal");
+}
+
+#[test]
+fn read_all_frames_the_schema_and_one_transfer_per_instance() {
+    let handle = SpecHandle::parse(KEYED, "spec.iris").unwrap();
+    let bytes = handle.read_all(b"a 1\nc 2\n", "input", vec![]).unwrap();
+    let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+    assert_eq!(u32_at(0), 2);
+    let schema_length = u32_at(4);
+    let schema: serde_json::Value = serde_json::from_slice(&bytes[8..8 + schema_length]).unwrap();
+    assert_eq!(
+        schema,
+        serde_json::json!({"record": [["name", "string"], ["n", "int"]]})
+    );
+    let mut at = 8 + schema_length;
+    for selector in [r#"{"index":0}"#, r#"{"index":1}"#] {
+        let length = u32_at(at);
+        let selected = handle
+            .read(b"a 1\nc 2\n", "input", vec![], Some(selector.into()))
+            .unwrap();
+        assert_eq!(&bytes[at + 4..at + 4 + length], selected.as_slice());
+        at += 4 + length;
+    }
+    assert_eq!(at, bytes.len());
+    let empty = handle.read_all(b"", "input", vec![]).unwrap();
+    assert_eq!(empty[..4], [0, 0, 0, 0]);
+}
+
+#[test]
+fn a_catalog_carries_its_document_keys_and_rejection_envelopes() {
+    let handle = SpecHandle::parse(KEYED, "spec.iris").unwrap();
+    let catalog: serde_json::Value =
+        serde_json::from_str(&handle.catalog(THREE, "input", vec![]).unwrap()).unwrap();
+    let document: serde_json::Value =
+        serde_json::from_str(catalog["document"].as_str().unwrap()).unwrap();
+    assert_eq!(document["catalog"][1]["rejection"]["instance"], 1);
+    let entries = catalog["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[0]["key"], serde_json::json!({"string": "a"}));
+    assert_eq!(entries[0]["rejection"], serde_json::Value::Null);
+    assert_eq!(entries[1]["index"], 1);
+    assert_eq!(entries[1]["rejection"]["kind"], "language");
+    assert_eq!(entries[1]["rejection"]["input_origin"], "input");
 }

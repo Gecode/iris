@@ -512,9 +512,8 @@ impl Resolver<'_> {
         let source = self.expression(&children.next().expect("comprehension source"))?;
         let element = match source.schema.required() {
             Schema::Array(element) => (**element).clone(),
-            Schema::Matrix(_) => {
-                return Err(self.deferred(name_span, "a binder over matrix rows", "v1-027"));
-            }
+            // The binder ranges over the rows, each an array of cells.
+            Schema::Matrix(cell) => Schema::Array(cell.clone()),
             _ => return Err(self.error(ErrorCode::Type, name_span, "expected an array")),
         };
         self.scopes.push();

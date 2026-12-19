@@ -110,13 +110,40 @@ pub struct VariantArm {
 }
 #[derive(Debug, Clone)]
 pub struct Prepared {
+    /// The statements before `instances`, or of the whole reader spec
+    /// without it. Its fields are those of the result record: the prefix
+    /// fields followed by those of an instance.
     pub body: Block,
+    /// `instances`, which reads the rest of the file as instances sharing
+    /// the prefix.
+    pub instances: Option<Instances>,
     /// The schema of a successful read: the declared schema with the fields
     /// that successful checks guarantee made required.
     pub schema: Schema,
     /// The declared schema, in which execution stores the values it reads.
     pub storage: Schema,
     pub settings: Settings,
+}
+/// `instances [COUNT] [key PATH] { ... }`: the body read once per instance
+/// in a scope inside the prefix's, writing the result record's fields after
+/// the prefix fields.
+#[derive(Debug, Clone)]
+pub struct Instances {
+    /// The `instances` keyword, which locates a body that reads no input.
+    pub keyword: TextRange,
+    /// The int number of instances, evaluated after the prefix. Without it
+    /// instances follow while the input has a next item.
+    pub count: Option<Expression>,
+    /// How an uncounted body looks for its next instance.
+    pub start: Option<InputStart>,
+    pub statements: Vec<Statement>,
+    /// The first of the result record's fields that the body writes. The
+    /// prefix writes those before it.
+    pub first_field: usize,
+    /// The key path, resolved in the completed record without the facts of
+    /// the body's checks. Its schema is an int or a string, possibly
+    /// optional.
+    pub key: Option<Expression>,
 }
 /// The cursor settings of a reader spec.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -324,8 +351,20 @@ pub enum ReaderKind {
         upper: Option<Limit>,
     },
     Word,
-    /// `one of "a" | "b"`: a token equal to one of the listed words.
-    OneOf(Vec<String>),
+    /// `one of "a" | "b"`: a token equal to one of the listed words, as
+    /// its spelling, or with a base as the base plus its zero-based
+    /// position.
+    OneOf {
+        words: Vec<String>,
+        base: Option<i64>,
+    },
+    /// `chars [ALPHABET [as indices from BASE]]`: the rest of a bounded
+    /// line as an array of one-scalar strings, which an alphabet restricts,
+    /// or with a base as the base plus each scalar's position in it.
+    Chars {
+        alphabet: Option<Vec<char>>,
+        base: Option<i64>,
+    },
     /// The rest of a bounded line, without its outer padding.
     Rest,
     /// The rest of a bounded line, exactly.
@@ -736,11 +775,12 @@ pub fn prepare(parsed: &Parse) -> Result<Prepared, Error> {
         return Err(diagnostic.into());
     }
     let mut resolver = Resolver::new(parsed);
-    let (settings, body) = resolver.root(&parsed.syntax())?;
+    let (settings, body, instances) = resolver.root(&parsed.syntax())?;
     Ok(Prepared {
         schema: Schema::Record(body.public.clone()),
         storage: Schema::Record(body.fields.clone()),
         body,
+        instances,
         settings,
     })
 }

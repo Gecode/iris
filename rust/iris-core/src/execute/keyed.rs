@@ -83,10 +83,7 @@ impl<'a> Execution<'a> {
         rows: &HashMap<usize, usize>,
         key: Selection,
     ) -> Result<usize, Failure> {
-        let token = self.input(ValueLocation {
-            column: key.column,
-            row: key.row,
-        });
+        let token = self.input(ValueLocation::new(key.column, key.row));
         let Scalar::Int(value) = self.scalar_value(&Evaluated::Stored(key)) else {
             unreachable!("an int key")
         };

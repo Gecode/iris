@@ -109,6 +109,12 @@ def test_missing_file_raises_file_not_found(tmp_path: Path) -> None:
         iris.Spec.parse(ROW_SPEC).catalog(missing)
     assert str(missing) in str(raised.value)
     with pytest.raises(FileNotFoundError) as raised:
+        iris.Spec.parse(ROW_SPEC).read_all(missing)
+    assert str(missing) in str(raised.value)
+    with pytest.raises(FileNotFoundError) as raised:
+        iris.Spec.parse(ROW_SPEC).read(missing, index=0)
+    assert raised.value.filename == str(missing)
+    with pytest.raises(FileNotFoundError) as raised:
         iris.Spec.load(missing)
     assert str(missing) in str(raised.value)
 
@@ -116,7 +122,7 @@ def test_missing_file_raises_file_not_found(tmp_path: Path) -> None:
 def test_unreadable_file_names_its_path(tmp_path: Path) -> None:
     # A directory is unreadable as a file on every platform.
     spec = iris.Spec.parse(ROW_SPEC)
-    for call in (spec.read, spec.catalog, iris.Spec.load):
+    for call in (spec.read, spec.read_all, spec.catalog, iris.Spec.load):
         with pytest.raises(OSError) as raised:
             call(tmp_path)
         assert raised.value.filename == str(tmp_path)
@@ -124,9 +130,95 @@ def test_unreadable_file_names_its_path(tmp_path: Path) -> None:
         assert str(tmp_path) in str(raised.value)
 
 
-def test_catalog_is_not_implemented_yet() -> None:
-    with pytest.raises(NotImplementedError, match="v1-026"):
-        iris.Spec.parse(ROW_SPEC).catalog(b"3 10 20 30")
+KEYED_SPEC = 'instances key name {\n  name: word\n  n: 0..\n  check n > 0 "n is zero"\n}\n'
+THREE = b"a 1\nb 0\nc 2\n"
+
+
+def test_a_selector_picks_one_instance_by_index_or_key() -> None:
+    spec = iris.Spec.parse(KEYED_SPEC)
+    assert spec.read(THREE, index=2).to_dict() == {"name": "c", "n": 2}
+    assert spec.read(THREE, key="a").to_dict() == {"name": "a", "n": 1}
+    with pytest.raises(iris.Error) as raised:
+        spec.read(THREE, key="b")
+    assert (raised.value.code, raised.value.instance) == ("E-CHECK-FAILED", 1)
+    with pytest.raises(iris.Error) as raised:
+        spec.read(THREE)
+    assert raised.value.code == "E-CALL-SELECTION"
+
+
+def test_a_key_selector_must_have_the_key_type() -> None:
+    with pytest.raises(iris.Error) as raised:
+        iris.Spec.parse(KEYED_SPEC).read(THREE, key=1)
+    assert (raised.value.code, raised.value.instance) == ("E-CALL-SELECTOR", None)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "error"),
+    [
+        ({"index": 0, "key": "a"}, TypeError),
+        ({"index": True}, TypeError),
+        ({"index": "0"}, TypeError),
+        ({"key": False}, TypeError),
+        ({"key": 1.0}, TypeError),
+        ({"index": -1}, ValueError),
+        ({"index": 2**63}, ValueError),
+        ({"key": 2**63}, ValueError),
+    ],
+)
+def test_selector_arguments_are_checked(arguments: dict[str, Any], error: type[Exception]) -> None:
+    with pytest.raises(error):
+        iris.Spec.parse(KEYED_SPEC).read(THREE, **arguments)
+
+
+def test_read_all_returns_every_instance() -> None:
+    every = iris.Spec.parse("instances key name {\n  name: word\n  n: 0..\n}\n").read_all(THREE)
+    assert len(every) == 3
+    assert [item["name"] for item in every] == ["a", "b", "c"]
+    assert every[-1].to_dict() == {"name": "c", "n": 2}
+    with pytest.raises(IndexError):
+        every[3]
+    assert json.loads(every.to_json()) == {
+        "iris": "1.0",
+        "schema": {"array": {"record": [["name", "string"], ["n", "int"]]}},
+        "data": [{"name": "a", "n": 1}, {"name": "b", "n": 0}, {"name": "c", "n": 2}],
+    }
+
+
+def test_a_path_selects_its_instance_with_its_origin(tmp_path: Path) -> None:
+    path = tmp_path / "three.txt"
+    path.write_bytes(THREE)
+    spec = iris.Spec.parse(KEYED_SPEC)
+    assert spec.read(path, key="c")["n"] == 2
+    with pytest.raises(iris.Error) as raised:
+        spec.read(path, index=1)
+    assert raised.value.origin == str(path)
+
+
+def test_read_all_fails_on_a_rejected_instance() -> None:
+    with pytest.raises(iris.Error) as raised:
+        iris.Spec.parse(KEYED_SPEC).read_all(THREE)
+    assert (raised.value.code, raised.value.instance) == ("E-CHECK-FAILED", 1)
+
+
+def test_a_catalog_lists_keys_and_rejections() -> None:
+    catalog = iris.Spec.parse(KEYED_SPEC).catalog(THREE)
+    assert [(entry.index, entry.key) for entry in catalog] == [(0, "a"), (1, "b"), (2, "c")]
+    assert catalog[0].rejection is None
+    rejection = catalog[1].rejection
+    assert isinstance(rejection, iris.Error)
+    assert (rejection.code, rejection.message, rejection.instance) == (
+        "E-CHECK-FAILED",
+        "n is zero",
+        1,
+    )
+    assert rejection.input_span == range(6, 7)
+    document = json.loads(catalog.to_json())
+    assert document["catalog"][1]["rejection"] == json.loads(rejection.to_json())
+    assert document["catalog"][0] == {
+        "index": 0,
+        "key": {"type": "string", "value": "a"},
+        "rejection": None,
+    }
 
 
 @pytest.mark.parametrize(

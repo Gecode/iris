@@ -1,15 +1,21 @@
+mod binpack;
 mod cnf;
 mod col;
 mod cvrplib;
 mod generated;
+mod jobshop;
 mod nonogram;
 mod psplib;
 mod qaplib;
 mod sparse;
+mod sudoku;
+mod taillard;
 mod tsplib;
 mod tsptw;
 mod wcnf;
-use gecode_iris::{Failure, HostError, Params, PathElement, ReadOptions, Spec};
+use gecode_iris::{
+    Failure, HostError, InstanceKey, Params, PathElement, ReadOptions, Selector, Spec,
+};
 
 // DIMACS CNF and PSPLIB through generated views and borrowed projections.
 fn formats() {
@@ -314,12 +320,150 @@ fn choices() {
     );
 }
 
+// Job shop, Sudoku, bin packing and Taillard files through whole-file
+// operations: selection by index and key, read-all and the catalog, with
+// the original spans of each rejection.
+fn instances() {
+    let jobshop = Spec::parse(include_bytes!("jobshop.iris"), "jobshop").unwrap();
+    let all = jobshop
+        .read_all(include_bytes!("jobshop.txt"), "jobshop.txt", &Params::new())
+        .unwrap();
+    assert_eq!(all.len(), 1);
+    let root = jobshop::root(all.get(0).unwrap());
+    assert_eq!(
+        (root.name(), root.n_jobs(), root.n_machines()),
+        (None, 3, 3)
+    );
+    let first: Vec<(i64, i64)> = root
+        .jobs()
+        .next()
+        .unwrap()
+        .steps()
+        .map(|step| (step.machine(), step.duration()))
+        .collect();
+    assert_eq!(first, [(0, 3), (2, 2), (1, 4)]);
+    let Err(Failure::Language(error)) = jobshop.read(
+        include_bytes!("jobshop-duplicate.txt"),
+        "jobshop-duplicate.txt",
+        &Params::new(),
+    ) else {
+        panic!("a repeated machine rejects the instance");
+    };
+    assert_eq!(
+        (error.code.as_str(), error.instance()),
+        ("E-CHECK-FAILED", Some(0))
+    );
+    assert_eq!(error.input_span().unwrap().bytes, 34..35);
+
+    let sudoku = Spec::parse(include_bytes!("sudoku.iris"), "sudoku").unwrap();
+    let data = sudoku
+        .read(include_bytes!("sudoku.txt"), "sudoku.txt", &Params::new())
+        .unwrap();
+    let cells: Vec<Vec<i64>> = sudoku::root(&data).cells().map(Iterator::collect).collect();
+    assert_eq!(cells[1], [0, 4, 1, 0]);
+    let catalog = sudoku
+        .catalog(
+            include_bytes!("sudoku-box.txt"),
+            "sudoku-box.txt",
+            &Params::new(),
+        )
+        .unwrap();
+    let rejection = catalog.entries()[0].rejection().unwrap();
+    assert_eq!(rejection.message(), "wrong box area");
+    assert_eq!(rejection.input_span().unwrap().bytes, 7..8);
+    assert_eq!(rejection.path().unwrap(), [PathElement::Field("n".into())]);
+
+    let binpack = Spec::parse(include_bytes!("binpack.iris"), "binpack").unwrap();
+    let all = binpack
+        .read_all(include_bytes!("binpack.txt"), "binpack.txt", &Params::new())
+        .unwrap();
+    let problem = binpack::root(all.get(0).unwrap());
+    let sizes: Vec<i64> = problem.sizes().collect();
+    // Exact tenths: 36.60 would read as 366 too.
+    assert_eq!(sizes, [366, 254, 492, 375, 259, 254]);
+    assert_eq!(
+        sizes.iter().sum::<i64>(),
+        problem.best_bins() * problem.capacity()
+    );
+    assert_eq!(sizes.iter().sum::<i64>(), 2000);
+    let exact = binpack
+        .read(
+            b"1
+t
+100.0 1 1
+36.60
+",
+            "exact",
+            &Params::new(),
+        )
+        .unwrap();
+    assert_eq!(binpack::root(&exact).sizes().collect::<Vec<_>>(), [366]);
+
+    let taillard = Spec::parse(include_bytes!("taillard.iris"), "taillard").unwrap();
+    let data = taillard
+        .read(
+            include_bytes!("taillard.txt"),
+            "taillard.txt",
+            &Params::new(),
+        )
+        .unwrap();
+    let taillard::RootShop::Job(job) = taillard::root(&data).shop() else {
+        panic!("the job layout");
+    };
+    assert_eq!(job.order().row(1), Some([1, 2, 0].as_slice()));
+    let input = include_bytes!("taillard-catalog.txt");
+    let catalog = taillard
+        .catalog(input, "taillard-catalog.txt", &Params::new())
+        .unwrap();
+    let keys: Vec<_> = catalog.entries().iter().map(|e| e.key().cloned()).collect();
+    assert_eq!(
+        keys,
+        [1111, 3333, 5555].map(|seed| Some(InstanceKey::Int(seed)))
+    );
+    let spans: Vec<_> = catalog
+        .entries()
+        .iter()
+        .map(|entry| {
+            entry
+                .rejection()
+                .map(|r| r.input_span().unwrap().bytes.clone())
+        })
+        .collect();
+    assert_eq!(spans, [None, Some(377..378), Some(534..535)]);
+    let selected = taillard.read_instance(
+        input,
+        "taillard-catalog.txt",
+        &Params::new(),
+        &Selector::Key(InstanceKey::Int(3333)),
+        &ReadOptions::default(),
+    );
+    let Err(Failure::Language(error)) = selected else {
+        panic!("the selected instance is rejected");
+    };
+    assert_eq!(error.instance(), Some(1));
+    assert_eq!(error.input_span().unwrap().bytes, 377..378);
+    let first = taillard
+        .read_instance(
+            input,
+            "taillard-catalog.txt",
+            &Params::new(),
+            &Selector::Index(0),
+            &ReadOptions::default(),
+        )
+        .unwrap();
+    let taillard::RootShop::Job(job) = taillard::root(&first).shop() else {
+        panic!("the job layout");
+    };
+    assert_eq!((job.seed(), job.upper(), job.lower()), (1111, 9, 7));
+}
+
 fn main() {
     formats();
     matrices();
     sections();
     routing();
     choices();
+    instances();
     let source = include_bytes!("reader.iris");
     let spec = Spec::parse(source, "opening").unwrap();
     let first = spec
@@ -426,6 +570,6 @@ fn main() {
         Err(Failure::Language(_))
     ));
     println!(
-        "borrowed records, projection, ownership, empty arrays, limits, DIMACS CNF, PSPLIB, QAPLIB, TSPTW, Nonogram, DIMACS colouring, TSPLIB, CVRPLIB and WCNF passed"
+        "borrowed records, projection, ownership, empty arrays, limits, DIMACS CNF, PSPLIB, QAPLIB, TSPTW, Nonogram, DIMACS colouring, TSPLIB, CVRPLIB, WCNF, job shop, Sudoku, bin packing and Taillard passed"
     );
 }

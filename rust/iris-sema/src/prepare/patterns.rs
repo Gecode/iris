@@ -88,8 +88,10 @@ impl Resolver<'_> {
             reader.base().kind,
             ReaderKind::Int { .. }
                 | ReaderKind::BigInt { .. }
+                | ReaderKind::Float { .. }
+                | ReaderKind::Decimal { .. }
                 | ReaderKind::Word
-                | ReaderKind::OneOf(_)
+                | ReaderKind::OneOf { .. }
                 | ReaderKind::Rest
         ) {
             return Err(self.error(

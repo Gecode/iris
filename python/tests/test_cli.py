@@ -89,16 +89,16 @@ def test_read_error_format_json_prints_the_canonical_error() -> None:
     assert json.loads(result.stderr) == expected | {"message": "machine used twice"}
 
 
-@pytest.mark.skip(reason="v1-026: listing instances needs catalog")
 def test_list_names_the_instances() -> None:
-    result = iris(
-        "list", "formats/jobshop/jobshop.iris", "formats/jobshop/cases/or-library/input.txt"
+    catalog = "conformance/cases/1.0/spec-examples/cases--taillard-catalog-spans"
+    result = iris("list", f"{catalog}/spec.iris", f"{catalog}/input.bin")
+    listing = (
+        f"{catalog}/input.bin: 3 instances\n"
+        "  0 1111\n"
+        "  1 3333 (rejected: machine repeated)\n"
+        "  2 5555 (rejected: bounds reversed)\n"
     )
-    assert (result.returncode, result.stdout, result.stderr) == (
-        0,
-        b"formats/jobshop/cases/or-library/input.txt: 1 instance\n  1 handmade-or\n",
-        b"",
-    )
+    assert (result.returncode, result.stdout.decode(), result.stderr) == (0, listing, b"")
 
 
 def test_fmt_check_accepts_a_formatted_spec() -> None:

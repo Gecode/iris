@@ -68,6 +68,8 @@ pub(crate) struct Details {
     pub owner: Option<TextSize>,
     pub excerpt: Option<Excerpt>,
     pub call_site: Option<CallSite>,
+    /// The zero-based index of the instance being read.
+    pub instance: Option<u64>,
 }
 impl Error {
     pub(crate) fn new(code: ErrorCode, message: impl Into<String>) -> Self {
@@ -87,8 +89,14 @@ impl Error {
                 owner: None,
                 excerpt: None,
                 call_site: None,
+                instance: None,
             }),
         }
+    }
+    /// A caller error with no spans, path or instance, such as a selector
+    /// of the wrong type or a selection without one match.
+    pub(crate) fn caller(code: &'static str, message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::Registered(code), message)
     }
     pub fn from_spec(error: &gecode_iris_sema::Error) -> Self {
         let mut result = Self::new(ErrorCode::Spec(error.code), error.message.clone());
@@ -145,6 +153,11 @@ impl Error {
     /// the elements of the enclosing expression binders.
     pub fn context_witnesses(&self) -> &[ContextWitness] {
         &self.details.witnesses
+    }
+    /// The zero-based index of the instance whose reading failed, or
+    /// `None` outside `instances`.
+    pub fn instance(&self) -> Option<u64> {
+        self.details.instance
     }
     /// The fields and array indices locating this failure in the result.
     pub fn path(&self) -> Option<&[PathElement]> {

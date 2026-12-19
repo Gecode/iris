@@ -3,6 +3,7 @@ mod choice;
 mod copy;
 mod cursor;
 mod evaluate;
+mod instances;
 mod keyed;
 mod matrix;
 mod pattern;
@@ -27,11 +28,22 @@ use std::{collections::HashSet, ops::Range, rc::Rc, sync::Arc};
 /// The bigint digits that one unit of work pays for.
 const DIGITS_PER_UNIT: usize = 8;
 /// The column and row of a stored value, which give its path and, through
-/// its origin, its input.
+/// its origin, its input. With `matrix_row`, it locates that row of the
+/// matrix stored there, at the input of the row's first cell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ValueLocation {
     column: usize,
     row: usize,
+    matrix_row: Option<usize>,
+}
+impl ValueLocation {
+    fn new(column: usize, row: usize) -> Self {
+        Self {
+            column,
+            row,
+            matrix_row: None,
+        }
+    }
 }
 /// Where a stored value came from. Every column has one origin per row.
 #[derive(Debug, Clone)]
@@ -95,6 +107,9 @@ enum Evaluated {
     /// A present stored value, or a projection through an array.
     Stored(Selection),
     Int(i64),
+    /// The size of a collection, located at the collection when a check
+    /// compares it.
+    Size(i64, Option<ValueLocation>),
     BigInt(BigInt),
     /// A finite computed float.
     Float(f64),
@@ -106,6 +121,13 @@ enum Evaluated {
     /// An array computed by `flatten`, whose elements keep their own
     /// paths and inputs.
     Gathered(Rc<[Evaluated]>),
+    /// Row `index` of the matrix at `row` of the matrix column `column`, as
+    /// an expression binder sees it: an array of that row's cells.
+    MatrixRow {
+        column: usize,
+        row: usize,
+        index: usize,
+    },
 }
 /// Why a value is absent.
 #[derive(Debug, Clone)]
@@ -162,16 +184,26 @@ struct Execution<'a> {
     /// The scope levels of the expression binders being evaluated,
     /// innermost last.
     binders: Vec<usize>,
+    /// The zero-based index of the instance being read.
+    instance: Option<u64>,
+    /// The first failed check of the instance being read, which skips its
+    /// later checks.
+    rejection: Option<Error>,
 }
 
-pub(crate) fn read(
+pub(crate) use instances::{Collect, Outcome};
+
+/// Read the whole file and collect the instances or record that `collect`
+/// asks for, after validating all of it.
+pub(crate) fn run(
     prepared: &Prepared,
     source: &str,
     origin: &str,
     bytes: &[u8],
     input_origin: &str,
     options: &ReadOptions,
-) -> Result<RecordData, Failure> {
+    collect: Collect<'_>,
+) -> Result<Outcome, Failure> {
     let mut columns = Vec::new();
     Column::allocate(&prepared.storage, &mut columns);
     let origins = vec![Vec::new(); columns.len()];
@@ -187,26 +219,44 @@ pub(crate) fn read(
         seen: HashSet::new(),
         path: Vec::new(),
         binders: Vec::new(),
+        instance: None,
+        rejection: None,
     };
-    execution.record(&prepared.body.statements, 0)?;
-    if let Some(token) = execution.cursor.next_token()? {
-        return Err(execution.error(
-            "E-TRAILING-INPUT",
-            "input remains after the reader spec ends",
-            None,
-            Some(token),
-            None,
-        ));
+    match &prepared.instances {
+        None => {
+            execution.record(&prepared.body.statements, 0)?;
+            execution.exhaust()?;
+            let mut columns = execution.columns;
+            Column::relink(&mut columns, &prepared.storage, &prepared.schema, 0);
+            collect.single(RecordData {
+                schema: prepared.schema.clone(),
+                columns,
+            })
+        }
+        Some(instances) => {
+            let mut sink = instances::Sink::new(collect, prepared);
+            execution.instances(&prepared.body.statements, instances, &mut sink)?;
+            execution.exhaust()?;
+            sink.finish()
+        }
     }
-    execution.cursor.validate_rest()?;
-    let mut columns = execution.columns;
-    Column::relink(&mut columns, &prepared.storage, &prepared.schema, 0);
-    Ok(RecordData {
-        schema: prepared.schema.clone(),
-        columns,
-    })
 }
 impl<'a> Execution<'a> {
+    /// Fail unless only trailing separators, breaks and comment lines
+    /// remain, and validate the rest of the file.
+    fn exhaust(&mut self) -> Result<(), Failure> {
+        self.instance = None;
+        if let Some(token) = self.cursor.next_token()? {
+            return Err(self.error(
+                "E-TRAILING-INPUT",
+                "input remains after the reader spec ends",
+                None,
+                Some(token),
+                None,
+            ));
+        }
+        self.cursor.validate_rest()
+    }
     fn charge(&mut self) -> Result<(), Failure> {
         self.cursor.charge()
     }
@@ -262,6 +312,7 @@ impl<'a> Execution<'a> {
         location: Option<&ValueLocation>,
     ) -> Error {
         let mut error = Error::new(ErrorCode::Registered(code), message);
+        error.details.instance = self.instance;
         error.details.spec_span = span;
         if let Some(span) = span {
             let prefix = &self.source[..usize::from(span.start())];
@@ -283,7 +334,7 @@ impl<'a> Execution<'a> {
     }
     /// The failure of a check at `span`, located by `witness` and carrying
     /// its context.
-    fn check_failure(&self, message: &str, span: TextRange, witness: Option<&Witness>) -> Failure {
+    fn check_failure(&self, message: &str, span: TextRange, witness: Option<&Witness>) -> Error {
         let location = witness.map(|witness| witness.location);
         let mut error = self.located(
             "E-CHECK-FAILED",
@@ -308,7 +359,7 @@ impl<'a> Execution<'a> {
                 })
                 .collect();
         }
-        error.into()
+        error
     }
     fn value_path(&self, location: &ValueLocation) -> Vec<PathElement> {
         fn ancestors<'a>(
@@ -431,6 +482,7 @@ impl<'a> Execution<'a> {
                 .filter_map(PathPart::element),
         );
         path.reverse();
+        path.extend(location.matrix_row.map(PathElement::Index));
         path
     }
     fn record_field(&self, column: usize, slot: usize) -> usize {
@@ -511,6 +563,22 @@ impl<'a> Execution<'a> {
     /// The input that locates the value at `location`: its token, or a
     /// zero-width start for a collection.
     fn input(&self, location: ValueLocation) -> Option<Range<usize>> {
+        if let Some(index) = location.matrix_row {
+            let Column::Matrix {
+                shapes,
+                offsets,
+                element,
+            } = &self.columns[location.column]
+            else {
+                unreachable!("a matrix row's column")
+            };
+            let (_, columns) = shapes[location.row];
+            let at = (columns > 0)
+                .then(|| self.start(*element, offsets[location.row] + index * columns))
+                .flatten()
+                .or_else(|| self.start(location.column, location.row))?;
+            return Some(at..at);
+        }
         match self.origins[location.column].get(location.row)? {
             Origin::Token(bytes) => Some(bytes.clone()),
             Origin::Start(at) => Some(*at..*at),
@@ -556,13 +624,22 @@ impl<'a> Execution<'a> {
                     message,
                     span,
                 } => {
+                    // A rejected instance skips its later checks, but goes on
+                    // reading and computing.
+                    if self.rejection.is_some() {
+                        continue;
+                    }
                     let (passed, witness) = self.condition(expression)?;
                     if !passed {
                         let witness = match at {
                             Some(path) => self.explicit_location(path)?.map(Witness::new),
                             None => witness,
                         };
-                        return Err(self.check_failure(message, *span, witness.as_ref()));
+                        let failure = self.check_failure(message, *span, witness.as_ref());
+                        if self.instance.is_none() {
+                            return Err(failure.into());
+                        }
+                        self.rejection = Some(failure);
                     }
                 }
                 Statement::Expect { text, span } => self.expect(text, *span)?,
@@ -637,10 +714,7 @@ impl<'a> Execution<'a> {
     fn explicit_location(&mut self, path: &Expression) -> Result<Option<ValueLocation>, Failure> {
         let value = self.evaluate(path)?;
         Ok(self.location(&value).or(match value {
-            Evaluated::Stored(selected) => Some(ValueLocation {
-                column: selected.column,
-                row: selected.row,
-            }),
+            Evaluated::Stored(selected) => Some(ValueLocation::new(selected.column, selected.row)),
             _ => None,
         }))
     }
@@ -670,11 +744,14 @@ impl<'a> Execution<'a> {
             | R::Float { .. }
             | R::Decimal { .. }
             | R::Word
-            | R::OneOf(_)
+            | R::OneOf { .. }
             | R::Layouts(_)
             | R::Rest
             | R::Raw => {
                 self.scalar(reader, column)?;
+            }
+            R::Chars { alphabet, base } => {
+                self.characters(reader.span, alphabet.as_deref(), *base, column)?;
             }
             R::Conditional {
                 condition,

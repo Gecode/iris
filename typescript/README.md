@@ -174,9 +174,25 @@ policy.
 - `spec.read(input, origin = "<input>", { params })` reads one instance from a
   string or a `Uint8Array`. `params` is an object of strings or an iterable of
   `[name, value]` pairs, such as a `Map`; pairs are applied in order, and an
-  unknown name is the language error `E-CALL-PARAMETER`. `spec.catalog(...)`
-  takes the same arguments and throws a `DOMException` named
-  `NotSupportedError` until the Rust reader lists 1.0 instances (task v1-026).
+  unknown name is the language error `E-CALL-PARAMETER`.
+- For a spec with `instances`, `{ selector: { index } }` reads the instance
+  at an index counted from 0 and `{ selector: { key } }` the one whose key is
+  that int, a `number` or `bigint`, or that string; without a selector, the
+  input must hold exactly one instance. A malformed selector throws
+  `TypeError`, a negative index or a value outside the signed 64-bit range
+  `RangeError`, and a key of the wrong type is the language error
+  `E-CALL-SELECTOR`.
+- `spec.readAll(input, origin, { params })` returns `Instances`, every
+  instance as `Data` in input order, with `length`, `at(index)`, iteration
+  and `toJSON()` for the canonical document. A rejected instance fails the
+  whole call.
+- `spec.catalog(input, origin, { params })` returns a `Catalog` of
+  `CatalogEntry` objects in input order, without instance data. An entry has
+  `index`, `key`, an `InstanceKey` such as `{ type: "int", value: 7n }` or
+  `null`, and `rejection`, the instance's first failed check as an
+  `IrisError`, or `null`. `catalog.toJSON()` returns the canonical catalog
+  document. These shapes are the minimal 1.0 surface; task v1-054 settles
+  the final selection API.
 - A read gives `Data`, the root record. A `Path` is an array of field names
   and indices, such as `["jobs", 0, "steps", 1]`; a negative index counts from
   the end. `data.get(path)` returns the value that `path` selects, and

@@ -44,9 +44,8 @@ commands; its build checks that they still appear here.
 `LANGUAGE_VERSION: str`, exported by `gecode_iris`, reports `"1.0"` from the
 Rust reader. The package reads this one language. The conformance driver
 answers any other `--version` with the `E-CALL-VERSION` error document and
-exit 1, as the Rust driver does. Instance catalogs and dzn output of records
-wait for the Rust reader; until then they raise `NotImplementedError`. The
-spec builder in `gecode_iris.build` and the files that
+exit 1, as the Rust driver does. Dzn output of records waits for the Rust
+reader; until then it raises `NotImplementedError`. The spec builder in `gecode_iris.build` and the files that
 [`python-tests.json`](../conformance/gaps/python-tests.json) lists still use
 the 0.1 data API and wait for their tasks there.
 
@@ -60,6 +59,22 @@ the 0.1 data API and wait for their tasks there.
   `origin` applies only to bytes. `params` maps parameter names to string
   values; keys and values must be `str`, and anything else raises
   `TypeError`, with no conversion through `str()`.
+- For a spec with `instances`, `spec.read(source, index=2)` reads the
+  instance at a zero-based index and `spec.read(source, key="ta001")` the
+  one whose key is that `int` or `str`; without either, the input must hold
+  exactly one instance. Both at once, a `bool` or another type raise
+  `TypeError`, and a negative index or a value outside the signed 64-bit
+  range `ValueError`. A key of the wrong type is the language error
+  `E-CALL-SELECTOR`.
+- `spec.read_all(source, params=None, *, origin=None)` reads every instance
+  and returns an `Instances`, a sequence of `Data` in input order with
+  `instances.to_json()` for the canonical document. A rejected instance
+  fails the whole call.
+- `spec.catalog(source, params=None, *, origin=None)` returns a `Catalog`, a
+  sequence of `CatalogEntry` in input order, without instance data. An entry
+  has `index`, `key`, an `int`, a `str` or `None`, and `rejection`, the
+  instance's first failed check as a `gecode_iris.Error`, or `None`.
+  `catalog.to_json()` returns the canonical catalog document.
 - The result is a `Data`, the record of the spec's fields. `data["n"]`
   returns a field's value and `data["jobs", 0, "steps"]` the value at a path
   of field names and indices; a negative index counts from the end of its
@@ -100,7 +115,8 @@ the 0.1 data API and wait for their tasks there.
   the full diagnostic and `error.to_json()` the canonical error document.
   `call_site` is a `CallSite(filename, line, function)` for a spec built
   with `gecode_iris.build`, naming the code that added the failing statement,
-  and `None` otherwise. Errors pickle.
+  and `None` otherwise. `instance` is the zero-based index of the instance
+  an error was found in, or `None`. Errors pickle.
 - Host failures raise built-in exceptions and have no error code: `OSError`
   subclasses such as `FileNotFoundError` for file access, `ValueError` for a
   source too large to parse, `NotImplementedError` for an unimplemented

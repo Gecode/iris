@@ -4,6 +4,7 @@
 mod cli;
 mod data;
 mod error;
+mod instances;
 mod spec;
 
 use pyo3::prelude::*;
@@ -16,6 +17,9 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     module.add_class::<spec::PySpec>()?;
     module.add_class::<data::PyData>()?;
+    module.add_class::<instances::PyInstances>()?;
+    module.add_class::<instances::PyCatalog>()?;
+    module.add_class::<instances::PyCatalogEntry>()?;
     module.add_function(wrap_pyfunction!(cli::run_cli, module)?)?;
     Ok(())
 }

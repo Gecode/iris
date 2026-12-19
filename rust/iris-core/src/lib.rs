@@ -5,6 +5,7 @@ mod dzn;
 mod error;
 mod execute;
 pub mod handle;
+mod instances;
 mod json;
 pub mod record;
 pub mod summary;
@@ -18,6 +19,7 @@ pub use gecode_iris_sema::{BigInt, ParseBigIntError, TryFromBigIntError};
 pub use gecode_iris_syntax::LanguageVersion;
 use gecode_iris_syntax::{Parse, ParseError};
 pub use handle::Handle;
+pub use instances::{Catalog, CatalogEntry, InstanceKey, Instances, Selector};
 use std::{collections::HashMap, fmt, path::Path};
 pub use value::{AccessError, ColumnError, Data, Entry, Leaves, Value, ValueRef};
 
@@ -89,6 +91,8 @@ impl Spec {
         self.read_with_options(input, origin, params, &ReadOptions::default())
     }
 
+    /// Read the only instance of `input`, or the whole file as one record
+    /// when the reader spec has no `instances`.
     pub fn read_with_options(
         &self,
         input: &[u8],
@@ -96,25 +100,161 @@ impl Spec {
         params: &Params,
         options: &ReadOptions,
     ) -> Result<Data, Failure> {
+        self.selected(input, origin, params, None, options)
+    }
+
+    /// Read the instance of `input` that `selector` names, after validating
+    /// the whole file. A file without `instances` has one instance, at index
+    /// 0 and without a key. A key selector of the wrong type, or without a
+    /// key path to select by, fails with `E-CALL-SELECTOR` before any input
+    /// is read.
+    pub fn read_instance(
+        &self,
+        input: &[u8],
+        origin: &str,
+        params: &Params,
+        selector: &Selector,
+        options: &ReadOptions,
+    ) -> Result<Data, Failure> {
+        self.selected(input, origin, params, Some(selector), options)
+    }
+
+    fn selected(
+        &self,
+        input: &[u8],
+        origin: &str,
+        params: &Params,
+        selector: Option<&Selector>,
+        options: &ReadOptions,
+    ) -> Result<Data, Failure> {
+        match self.run(
+            input,
+            origin,
+            params,
+            options,
+            execute::Collect::Select(selector),
+        )? {
+            execute::Outcome::Selected(record) => Ok(Data::from_record(record)),
+            _ => unreachable!("a selection selects one record"),
+        }
+    }
+
+    /// Every instance of `input` in file order, each with the shared prefix
+    /// fields, after validating the whole file. A rejected instance fails the
+    /// operation with the first rejection.
+    pub fn read_all(
+        &self,
+        input: &[u8],
+        origin: &str,
+        params: &Params,
+    ) -> Result<Instances, Failure> {
+        self.read_all_with_options(input, origin, params, &ReadOptions::default())
+    }
+
+    pub fn read_all_with_options(
+        &self,
+        input: &[u8],
+        origin: &str,
+        params: &Params,
+        options: &ReadOptions,
+    ) -> Result<Instances, Failure> {
+        match self.run(input, origin, params, options, execute::Collect::All)? {
+            execute::Outcome::All(items) => Ok(Instances {
+                schema: self.schema().clone(),
+                items,
+            }),
+            _ => unreachable!("read-all reads every record"),
+        }
+    }
+
+    pub fn read_all_path(
+        &self,
+        path: impl AsRef<Path>,
+        params: &Params,
+    ) -> Result<Instances, Failure> {
+        let path = path.as_ref();
+        let bytes = read_file(path)?;
+        self.read_all(&bytes, &path.to_string_lossy(), params)
+    }
+
+    /// List the index, key and first failed check of every instance of
+    /// `input`, after validating the whole file.
+    pub fn catalog(&self, input: &[u8], origin: &str, params: &Params) -> Result<Catalog, Failure> {
+        self.catalog_with_options(input, origin, params, &ReadOptions::default())
+    }
+
+    pub fn catalog_with_options(
+        &self,
+        input: &[u8],
+        origin: &str,
+        params: &Params,
+        options: &ReadOptions,
+    ) -> Result<Catalog, Failure> {
+        match self.run(input, origin, params, options, execute::Collect::Catalog)? {
+            execute::Outcome::Catalog(entries) => Ok(Catalog { entries }),
+            _ => unreachable!("a catalog lists the instances"),
+        }
+    }
+
+    pub fn catalog_path(
+        &self,
+        path: impl AsRef<Path>,
+        params: &Params,
+    ) -> Result<Catalog, Failure> {
+        let path = path.as_ref();
+        let bytes = read_file(path)?;
+        self.catalog(&bytes, &path.to_string_lossy(), params)
+    }
+
+    pub fn read_path(&self, path: impl AsRef<Path>, params: &Params) -> Result<Data, Failure> {
+        let path = path.as_ref();
+        let bytes = read_file(path)?;
+        self.read(&bytes, &path.to_string_lossy(), params)
+    }
+
+    /// The key path's schema, an int or a string possibly optional, or
+    /// `None` when instances have no key.
+    pub fn key_schema(&self) -> Option<&record::Schema> {
+        self.prepared()
+            .instances
+            .as_ref()
+            .and_then(|instances| instances.key.as_ref())
+            .map(|key| &key.schema)
+    }
+
+    fn prepared(&self) -> &gecode_iris_sema::prepare::Prepared {
+        self.analysis
+            .prepared
+            .as_ref()
+            .expect("Spec contains a valid prepared reader")
+    }
+
+    /// Run a whole-file operation after admitting the caller's parameters
+    /// and selector.
+    fn run(
+        &self,
+        input: &[u8],
+        origin: &str,
+        params: &Params,
+        options: &ReadOptions,
+        collect: execute::Collect<'_>,
+    ) -> Result<execute::Outcome, Failure> {
         let result = (|| {
             let control = cancellation::Control::new(options);
             control.check()?;
             self.admit_params(params, &control)?;
-            let data = execute::read(
-                self.analysis
-                    .prepared
-                    .as_ref()
-                    .expect("Spec contains a valid prepared reader"),
+            if let execute::Collect::Select(Some(selector)) = collect {
+                self.admit_selector(selector)?;
+            }
+            execute::run(
+                self.prepared(),
                 &self.source,
                 self.parsed.origin(),
                 input,
                 origin,
                 options,
-            )?;
-            Ok(Data {
-                entries: Vec::new(),
-                record: Some(data),
-            })
+                collect,
+            )
         })();
         Self::finish_read(
             result.map_err(|failure| self.call_sites.locate(failure)),
@@ -122,7 +262,7 @@ impl Spec {
         )
     }
 
-    fn finish_read(result: Result<Data, Failure>, options: &ReadOptions) -> Result<Data, Failure> {
+    fn finish_read<T>(result: Result<T, Failure>, options: &ReadOptions) -> Result<T, Failure> {
         if matches!(result, Err(Failure::Language(_)))
             && options
                 .cancellation
@@ -134,26 +274,28 @@ impl Spec {
         result
     }
 
-    /// Execute every instance and return its count, usable names, and rejections.
-    pub fn catalog(&self, input: &[u8], origin: &str, params: &Params) -> Result<Data, Failure> {
-        let _ = (input, origin, params);
-        Err(Failure::Unsupported(UnsupportedFeature {
-            feature: "catalog",
-            task: "v1-026",
-            range: self.parsed.syntax().text_range(),
-        }))
-    }
-
-    pub fn catalog_path(&self, path: impl AsRef<Path>, params: &Params) -> Result<Data, Failure> {
-        let path = path.as_ref();
-        let bytes = read_file(path)?;
-        self.catalog(&bytes, &path.to_string_lossy(), params)
-    }
-
-    pub fn read_path(&self, path: impl AsRef<Path>, params: &Params) -> Result<Data, Failure> {
-        let path = path.as_ref();
-        let bytes = read_file(path)?;
-        self.read(&bytes, &path.to_string_lossy(), params)
+    /// Fail unless a key selector has the type of the declared key.
+    fn admit_selector(&self, selector: &Selector) -> Result<(), Failure> {
+        let Selector::Key(key) = selector else {
+            return Ok(());
+        };
+        let fits = matches!(
+            (key, self.key_schema().map(record::Schema::required)),
+            (InstanceKey::Int(_), Some(record::Schema::Int))
+                | (InstanceKey::String(_), Some(record::Schema::String))
+        );
+        if fits {
+            return Ok(());
+        }
+        Err(Error::caller(
+            "E-CALL-SELECTOR",
+            match (key, self.key_schema()) {
+                (_, None) => "the reader spec declares no instance key to select by",
+                (InstanceKey::Int(_), Some(_)) => "the instance key is a string, not an int",
+                (InstanceKey::String(_), Some(_)) => "the instance key is an int, not a string",
+            },
+        )
+        .into())
     }
 
     fn admit_params(

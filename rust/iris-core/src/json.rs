@@ -19,7 +19,12 @@ impl Data {
     }
 }
 impl Error {
+    /// The error document, without a final newline.
     pub fn to_json(&self) -> Result<Vec<u8>, serde_json::Error> {
+        serde_json::to_vec(&self.document())
+    }
+    /// The error document as a JSON value.
+    pub(crate) fn document(&self) -> serde_json::Value {
         let code = self.code.as_str();
         let class = if code.starts_with("E-SOURCE-") || code == "E-SPEC-UTF8" {
             "source"
@@ -62,7 +67,7 @@ impl Error {
                 })
             })
             .collect();
-        serde_json::to_vec(&serde_json::json!({
+        serde_json::json!({
             "iris": "1.0",
             "code": code,
             "class": class,
@@ -70,9 +75,9 @@ impl Error {
             "spec_span": spec_span,
             "input_span": input,
             "path": self.details.path,
-            "instance": null,
+            "instance": self.details.instance,
             "context": context,
-        }))
+        })
     }
 }
 /// The JSON of an input span at `location`.

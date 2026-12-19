@@ -9,8 +9,8 @@ gecode-iris-core.
 
 The crate adds no semantics. Parsing, reading and errors come from
 gecode-iris-core; the crate encodes the record of a read so that JavaScript can
-copy it, and the package writes the canonical JSON from that copy. Catalog and
-dzn wait for the Rust reader (tasks v1-026 and v1-027).
+copy it, and the package writes the canonical JSON from that copy. Dzn waits
+for the Rust reader (task v1-027).
 
 See [development checks](../../conformance/gaps/README.md) for active checks
 and unfinished cases.
@@ -18,10 +18,20 @@ and unfinished cases.
 ## Boundary contract
 
 - `SpecHandle.parse(source, origin)` parses and checks a reader spec once.
-- `read(input, origin, params)` returns the root record in the transfer
-  layout. `params` is a flat list of name/value pairs in caller order.
-  `catalog` takes the same arguments and fails as `unsupported` until the
-  reader lists 1.0 instances.
+- `read(input, origin, params, selector)` returns the root record in the
+  transfer layout. `params` is a flat list of name/value pairs in caller
+  order. `selector` is `{"index":N}`, `{"key_int":N}` or `{"key_string":S}`
+  as JSON text, or absent to require exactly one instance; a malformed one is
+  an `internal` failure.
+- `readAll(input, origin, params)` returns a frame of unsigned 32-bit
+  little-endian numbers and bytes: the instance count, the length and text of
+  the canonical schema JSON of one instance, then the length and transfer
+  bytes of each instance.
+- `catalog(input, origin, params)` returns JSON text
+  `{"document":D,"entries":[{"index":I,"key":K,"rejection":R}]}`, with the
+  canonical catalog document `D` as text, `K` as `{"int":"DIGITS"}`,
+  `{"string":S}` or `null`, and `R` as a language envelope, below, or
+  `null`.
 - A failure is thrown as a JSON envelope string:
   `{"kind":"language","document":D,"diagnostic":T,"statement":S,"spec_origin":O,"input_origin":I}`
   carries the canonical error document `D` as text, the error's display text

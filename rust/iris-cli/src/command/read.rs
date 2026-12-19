@@ -3,7 +3,7 @@ use super::{
     operand::Stdin,
 };
 use clap::Args;
-use gecode_iris_core::{Data, Params, Spec};
+use gecode_iris_core::{Params, Spec};
 use std::{
     io::{self, Write},
     path::{Path, PathBuf},
@@ -86,12 +86,12 @@ pub(super) fn parse_spec(path: &Path, stdin: &Stdin) -> Result<(Vec<u8>, Spec), 
 /// Applies `operation` to the bytes and name of the input operand `path`, and
 /// shows its failure with the excerpt of the reader spec that `spec_source`
 /// holds.
-pub(super) fn with_input(
+pub(super) fn with_input<T>(
     spec_source: &[u8],
     path: &Path,
     stdin: &Stdin,
-    operation: impl FnOnce(&[u8], &str) -> Result<Data, gecode_iris_core::Failure>,
-) -> Result<Data, Failure> {
+    operation: impl FnOnce(&[u8], &str) -> Result<T, gecode_iris_core::Failure>,
+) -> Result<T, Failure> {
     let bytes = stdin.read(path)?;
     operation(&bytes, &stdin.name(path)).map_err(|failure| Failure::with_spec(failure, spec_source))
 }

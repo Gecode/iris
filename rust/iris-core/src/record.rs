@@ -98,6 +98,28 @@ impl Column {
             len: 0,
         }
     }
+    /// Remove every value, leaving the column as allocated.
+    pub(crate) fn clear(&mut self) {
+        match self {
+            Self::Int(v) => v.clear(),
+            Self::BigInt(v) => v.clear(),
+            Self::Float(v) => v.clear(),
+            Self::Bool(v) => v.clear(),
+            Self::String(v) => v.clear(),
+            Self::Record { len, .. } => *len = 0,
+            Self::Variant { tags, rows, .. } => {
+                tags.clear();
+                rows.clear();
+            }
+            Self::Array { offsets, .. } | Self::Optional { offsets, .. } => offsets.truncate(1),
+            Self::Matrix {
+                shapes, offsets, ..
+            } => {
+                shapes.clear();
+                offsets.truncate(1);
+            }
+        }
+    }
     pub(crate) fn len(&self) -> usize {
         match self {
             Self::Int(v) => v.len(),
@@ -239,8 +261,11 @@ impl RecordData {
         self.root().to_json()
     }
     pub fn canonical(&self) -> Json {
-        let data = self.root().render(Encoding::Canonical);
-        json!({"iris":"1.0", "schema": schema_json(&self.schema), "data": data})
+        json!({"iris":"1.0", "schema": schema_json(&self.schema), "data": self.canonical_data()})
+    }
+    /// The canonical JSON of the root record alone, without the envelope.
+    pub(crate) fn canonical_data(&self) -> Json {
+        self.root().render(Encoding::Canonical)
     }
 }
 impl<'a> RecordRef<'a> {

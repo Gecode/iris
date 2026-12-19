@@ -4,6 +4,17 @@
 
 ### Breaking changes
 
+- gecode-iris-core reads `instances [count] [key path] { ... }` of Iris 1.0.
+  `Spec::catalog` and `Spec::catalog_path` return a `Catalog` of
+  `CatalogEntry` values, each with its zero-based `index`, its `key` (an
+  `InstanceKey`) and its first failed check as `rejection`, in place of a
+  `Data`. The new `Spec::read_instance` reads the instance a `Selector`
+  picks, by index or by typed key, and `Spec::read_all`,
+  `Spec::read_all_with_options` and `Spec::read_all_path` return every
+  instance as `Instances`. `Error::instance` names the instance an error was
+  found in. iris-driver takes `read_all` and `--selector`, and `iris list`
+  prints zero-based indices and keys.
+
 - `gecode_iris_cli::protocol::PARSE_SUCCESS` is replaced by `parse_success()`,
   which returns the same JSON bytes using the supported language version.
   Call the function instead of copying the constant.

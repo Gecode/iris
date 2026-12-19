@@ -28,10 +28,10 @@ impl Execution<'_> {
                 if offsets[selection.row + 1] > start {
                     self.resolve(Selection::new(*element, start))
                 } else {
-                    Evaluated::Absent(Absence::Optional(ValueLocation {
-                        column: selection.column,
-                        row: selection.row,
-                    }))
+                    Evaluated::Absent(Absence::Optional(ValueLocation::new(
+                        selection.column,
+                        selection.row,
+                    )))
                 }
             }
             Column::Bool(values) => Evaluated::Bool(
@@ -93,10 +93,7 @@ impl Execution<'_> {
                             rows[selected.row],
                         )),
                         None => Evaluated::Absent(Absence::Member {
-                            variant: ValueLocation {
-                                column: selected.column,
-                                row: selected.row,
-                            },
+                            variant: ValueLocation::new(selected.column, selected.row),
                             member: Arc::clone(member),
                         }),
                     }
@@ -127,19 +124,53 @@ impl Execution<'_> {
     /// The number of elements of a present array.
     pub(super) fn array_len(&self, array: &Evaluated) -> usize {
         match array {
-            Evaluated::Stored(selected) => {
-                let Column::Array { offsets, .. } = &self.columns[selected.column] else {
-                    unreachable!("resolved array")
-                };
-                offsets[selected.row + 1] - offsets[selected.row]
-            }
+            Evaluated::Stored(selected) => match &self.columns[selected.column] {
+                Column::Array { offsets, .. } => offsets[selected.row + 1] - offsets[selected.row],
+                Column::Matrix { shapes, .. } => shapes[selected.row].0,
+                _ => unreachable!("resolved array"),
+            },
             Evaluated::Gathered(elements) => elements.len(),
+            Evaluated::MatrixRow { column, row, .. } => {
+                let Column::Matrix { shapes, .. } = &self.columns[*column] else {
+                    unreachable!("a matrix row's column")
+                };
+                shapes[*row].1
+            }
             _ => unreachable!("prepared array"),
         }
     }
-    /// Element `index` of a present array, which must have it.
+    /// Element `index` of a present array, which must have it, or row
+    /// `index` of a present matrix.
     pub(super) fn element_of(&self, array: &Evaluated, index: usize) -> Evaluated {
         match array {
+            Evaluated::Stored(selected)
+                if matches!(self.columns[selected.column], Column::Matrix { .. }) =>
+            {
+                Evaluated::MatrixRow {
+                    column: selected.column,
+                    row: selected.row,
+                    index,
+                }
+            }
+            Evaluated::MatrixRow {
+                column,
+                row,
+                index: at,
+            } => {
+                let Column::Matrix {
+                    shapes,
+                    offsets,
+                    element,
+                } = &self.columns[*column]
+                else {
+                    unreachable!("a matrix row's column")
+                };
+                let (_, columns) = shapes[*row];
+                self.resolve(Selection::new(
+                    *element,
+                    offsets[*row] + at * columns + index,
+                ))
+            }
             Evaluated::Stored(selected) => {
                 let Column::Array { offsets, element } = &self.columns[selected.column] else {
                     unreachable!("resolved array")
@@ -174,7 +205,7 @@ impl Execution<'_> {
     /// The scalar a present scalar `value` holds.
     pub(super) fn scalar_value(&self, value: &Evaluated) -> Scalar {
         match value {
-            Evaluated::Int(value) => Scalar::Int(*value),
+            Evaluated::Int(value) | Evaluated::Size(value, _) => Scalar::Int(*value),
             Evaluated::BigInt(value) => Scalar::BigInt(value.clone()),
             Evaluated::Float(value) => Scalar::Float(*value),
             Evaluated::Bool(value, _) => Scalar::Bool(*value),
@@ -245,13 +276,21 @@ impl Execution<'_> {
         match self.origins[column].get(row)? {
             Origin::Value(location) => Some(*location),
             Origin::None => None,
-            Origin::Token(_) | Origin::Start(_) => Some(ValueLocation { column, row }),
+            Origin::Token(_) | Origin::Start(_) => Some(ValueLocation::new(column, row)),
         }
     }
     pub(super) fn location(&self, value: &Evaluated) -> Option<ValueLocation> {
         match value {
             Evaluated::Stored(selected) => self.location_at(selected.column, selected.row),
+            Evaluated::MatrixRow { column, row, index } => {
+                self.location_at(*column, *row)
+                    .map(|location| ValueLocation {
+                        matrix_row: Some(*index),
+                        ..location
+                    })
+            }
             Evaluated::Bool(_, witness) => witness.as_ref().map(|witness| witness.location),
+            Evaluated::Size(_, location) => *location,
             Evaluated::Absent(absence) => Some(absence.location()),
             _ => None,
         }
@@ -519,7 +558,10 @@ impl Execution<'_> {
                 let array = self.value(argument)?;
                 let span = argument.span;
                 match function {
-                    Function::Size => Ok(Evaluated::Int(self.array_len(&array) as i64)),
+                    Function::Size => {
+                        let location = self.location(&array).filter(|_| self.witnesses(argument));
+                        Ok(Evaluated::Size(self.array_len(&array) as i64, location))
+                    }
                     Function::Distinct => {
                         let (value, witness) = self.distinct(&array, span)?;
                         let witness = witness.filter(|_| self.witnesses(argument));

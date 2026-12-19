@@ -1,8 +1,9 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from os import PathLike
 from typing import Any, final
 
 from gecode_iris._data import PathStep, Value
+from gecode_iris._error import Error
 
 LANGUAGE_VERSION: str
 
@@ -31,8 +32,26 @@ class Spec:
         params: Mapping[str, str] | None = None,
         *,
         origin: str | None = None,
+        index: int | None = None,
+        key: int | str | None = None,
     ) -> Data:
-        """Read one instance from input bytes or from a path."""
+        """Read one instance from input bytes or from a path.
+
+        ``index`` selects the instance at a zero-based index and ``key`` the
+        one whose key is an ``int`` or a ``str``; without either, the input
+        must hold exactly one instance. Passing both raises ``TypeError``,
+        and a negative index ``ValueError``.
+        """
+
+    def read_all(
+        self,
+        source: bytes | bytearray | str | PathLike[str],
+        params: Mapping[str, str] | None = None,
+        *,
+        origin: str | None = None,
+    ) -> Instances:
+        """Read every instance of the input, with the same arguments as
+        ``read`` but no selector."""
 
     def catalog(
         self,
@@ -40,11 +59,53 @@ class Spec:
         params: Mapping[str, str] | None = None,
         *,
         origin: str | None = None,
-    ) -> Data:
-        """List the instances in the input, with the same arguments as ``read``.
+    ) -> Catalog:
+        """List the instances in the input, with the same arguments as
+        ``read_all``."""
 
-        Raises ``NotImplementedError`` until the reader lists instances.
-        """
+@final
+class Instances:
+    """Every instance of an input in input order, each a complete record
+    with the shared prefix fields."""
+
+    def __len__(self) -> int: ...
+    def __getitem__(self, index: int, /) -> Data:
+        """The item at an index, which counts from the end when negative."""
+
+    def __iter__(self) -> Iterator[Data]: ...
+    def to_json(self) -> str:
+        """The canonical JSON document of every instance, ending in a newline."""
+
+@final
+class Catalog:
+    """The instances of an input in input order, with their keys and first
+    failed checks. It holds no instance data."""
+
+    def __len__(self) -> int: ...
+    def __getitem__(self, index: int, /) -> CatalogEntry:
+        """The item at an index, which counts from the end when negative."""
+
+    def __iter__(self) -> Iterator[CatalogEntry]: ...
+    def to_json(self) -> str:
+        """The canonical JSON catalog document, ending in a newline."""
+
+@final
+class CatalogEntry:
+    """One instance of a ``Catalog``."""
+
+    @property
+    def index(self) -> int:
+        """The zero-based index of the instance in the input."""
+
+    @property
+    def key(self) -> int | str | None:
+        """The instance's key, or ``None`` without a key path or when the
+        key's optional value is absent."""
+
+    @property
+    def rejection(self) -> Error | None:
+        """The instance's first failed check, or ``None`` when every check
+        held."""
 
 @final
 class Data:

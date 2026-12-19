@@ -54,3 +54,28 @@ pub fn validate_parse_params(text: &str) -> Result<(), serde_json::Error> {
         ))
     }
 }
+
+/// The selector document of the driver protocol.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum SelectorDocument {
+    Index(u64),
+    KeyInt(i64),
+    KeyString(String),
+}
+/// A selector document: an object with exactly one of `index`, a
+/// nonnegative signed 64-bit int, `key_int`, an int, or `key_string`, a
+/// string.
+pub fn parse_selector(text: &str) -> Result<gecode_iris_core::Selector, serde_json::Error> {
+    use gecode_iris_core::{InstanceKey, Selector};
+    Ok(match serde_json::from_str(text)? {
+        SelectorDocument::Index(index) if i64::try_from(index).is_ok() => Selector::Index(index),
+        SelectorDocument::Index(_) => {
+            return Err(de::Error::custom(
+                "index is outside the signed 64-bit range",
+            ));
+        }
+        SelectorDocument::KeyInt(key) => Selector::Key(InstanceKey::Int(key)),
+        SelectorDocument::KeyString(key) => Selector::Key(InstanceKey::String(key)),
+    })
+}

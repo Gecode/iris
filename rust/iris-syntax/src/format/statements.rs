@@ -546,8 +546,11 @@ impl Layout<'_> {
                 }
                 K::Alphabet => {
                     self.wrap_header_expressions(&child, header.clone(), indent, groups);
+                    // `chars` alone has no alphabet to move.
                     let sig = self.significant(span.clone());
-                    self.move_single_argument(span.clone(), sig[1], indent);
+                    if let Some(&alphabet) = sig.get(1) {
+                        self.move_single_argument(span.clone(), alphabet, indent);
+                    }
                 }
                 K::AlphabetOption => {
                     let sig = self.significant(span.clone());

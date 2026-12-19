@@ -190,7 +190,6 @@ fn later_forms_are_rejected_with_their_owning_task() {
             "sections until eof { x: \"x\" float default 1.5 }",
             "v1-027",
         ),
-        ("x: one of \"a\" | \"b\" as indices from 0", "v1-026"),
         ("m: matrix[1, 1] int\nx = flatten(m)", "v1-027"),
     ] {
         let message = first_message(source).unwrap_or_default();
@@ -334,5 +333,72 @@ fn keyed_rows_and_layouts_check_their_parts() {
     assert_eq!(
         first_code("type P = layouts { \"F\" => full, \"F\" => lower by rows }"),
         Some("E-SOURCE-DUPLICATE")
+    );
+}
+
+#[test]
+fn instances_check_their_count_key_and_start() {
+    for (source, code) in [
+        ("instances 2 key name { name: word }", None),
+        ("n: int\ninstances n { id: int }", None),
+        (
+            "instances key shop.seed { shop: line \"{seed:int}\" }",
+            None,
+        ),
+        (
+            "instances key id { sections until eof { optional id: \"id\" word } }",
+            None,
+        ),
+        ("instances key k { k: float }", Some("E-SOURCE-TYPE")),
+        (
+            "instances key k { x: int\nk = x > 0 }",
+            Some("E-SOURCE-TYPE"),
+        ),
+        ("instances 1.5 { x: int }", Some("E-SOURCE-TYPE")),
+        ("instances key missing { x: int }", Some("E-SOURCE-NAME")),
+        ("x: int\ninstances { x: int }", Some("E-SOURCE-DUPLICATE")),
+        ("instances { n = 1 }", Some("E-SOURCE-CONTEXT")),
+        ("instances 0 { n = 1 }", None),
+    ] {
+        assert_eq!(first_code(source), code, "{source}");
+    }
+}
+
+#[test]
+fn characters_and_vocabulary_indices_check_their_alphabets() {
+    for (source, code) in [
+        ("x: line chars", None),
+        ("x: line chars \".#\" as indices from 1", None),
+        ("x: one of \"a\" | \"b\" as indices from 0", None),
+        ("x: chars", Some("E-SOURCE-CONTEXT")),
+        ("x: line [] chars", Some("E-SOURCE-CONTEXT")),
+        ("x: line chars \"\"", Some("E-SOURCE-TYPE")),
+        ("x: line chars \"aba\"", Some("E-SOURCE-DUPLICATE")),
+        (
+            "x: line chars \"ab\" as indices from 9223372036854775807",
+            Some("E-SOURCE-TYPE"),
+        ),
+        (
+            "x: one of \"a\" | \"b\" as indices from 9223372036854775807",
+            Some("E-SOURCE-TYPE"),
+        ),
+    ] {
+        assert_eq!(first_code(source), code, "{source}");
+    }
+}
+
+#[test]
+fn a_binder_ranges_over_matrix_rows() {
+    assert_eq!(
+        first_code("m: matrix[2, 2] int\ncheck all(r in m: distinct(r)) \"repeated\""),
+        None
+    );
+    assert_eq!(
+        first_code("m: matrix[2, 2] int\ntotal = sum(r in m: sum(r))"),
+        None
+    );
+    assert_eq!(
+        first_code("m: matrix[2, 2] int\ncheck all(r in m: r > 0) \"row\""),
+        Some("E-SOURCE-TYPE")
     );
 }

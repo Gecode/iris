@@ -262,7 +262,19 @@ impl Resolver<'_> {
         let fits = match (&value, &reader.base().kind) {
             (Constant::Int(_), ReaderKind::Int { .. })
             | (Constant::BigInt(_), ReaderKind::BigInt { .. }) => true,
-            (Constant::String(word), ReaderKind::OneOf(words)) => words.contains(word),
+            (Constant::String(word), ReaderKind::OneOf { words, base: None }) => {
+                words.contains(word)
+            }
+            (
+                Constant::Int(index),
+                ReaderKind::OneOf {
+                    words,
+                    base: Some(base),
+                },
+            ) => index
+                .checked_sub(*base)
+                .and_then(|at| usize::try_from(at).ok())
+                .is_some_and(|at| at < words.len()),
             (Constant::String(word), ReaderKind::Layouts(table)) => table.order(word).is_some(),
             (Constant::String(_), ReaderKind::Word | ReaderKind::Rest | ReaderKind::Raw) => true,
             _ => false,
@@ -394,10 +406,11 @@ fn reader_uses(reader: &Reader, uses: &mut Vec<Use>) {
             }
         }
         ReaderKind::Word
-        | ReaderKind::OneOf(_)
+        | ReaderKind::OneOf { .. }
         | ReaderKind::Layouts(_)
         | ReaderKind::Rest
-        | ReaderKind::Raw => {}
+        | ReaderKind::Raw
+        | ReaderKind::Chars { .. } => {}
         ReaderKind::Conditional {
             condition,
             then,

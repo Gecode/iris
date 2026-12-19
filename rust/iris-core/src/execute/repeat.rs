@@ -94,7 +94,7 @@ impl<'a> Execution<'a> {
         Ok(())
     }
     /// Whether the input has a next item for an element starting at `start`.
-    fn has_next(&mut self, start: InputStart) -> Result<bool, Failure> {
+    pub(super) fn has_next(&mut self, start: InputStart) -> Result<bool, Failure> {
         self.charge()?;
         match start {
             InputStart::Token => Ok(self.cursor.next_token()?.is_some()),

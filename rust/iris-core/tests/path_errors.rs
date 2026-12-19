@@ -82,3 +82,12 @@ fn catalog_path_names_a_directory() {
         spec().catalog_path(&path, &Params::new()).unwrap_err(),
     );
 }
+
+#[test]
+fn read_all_path_names_a_missing_file() {
+    let path = missing();
+    check(
+        &path,
+        spec().read_all_path(&path, &Params::new()).unwrap_err(),
+    );
+}

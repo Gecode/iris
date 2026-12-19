@@ -1,17 +1,22 @@
 // Type tests for the published declarations, checked by `npm run test:types`
 // and never run. Each @ts-expect-error line must report an error.
 import {
+  Catalog,
   Data,
+  Instances,
   initialize,
   IrisError,
   IrisInternalError,
   Spec,
   type BigIntRecordValue,
   type BigIntValue,
+  type CatalogEntry,
+  type InstanceKey,
   type ModuleSource,
   type Params,
   type Path,
   type RecordValue,
+  type Selector,
   type Span,
   type Value,
   type Witness,
@@ -23,8 +28,16 @@ export function validUsage(input: Uint8Array): void {
   using spec = Spec.parse("n: int\nrow: [n] int\n", "row.iris");
   const pairs: Params = [["instance", "2"]];
   const data: Data = spec.read(input, "input.txt", { params: { instance: "1" } });
-  spec.catalog("text", undefined, { params: pairs });
+  const catalog: Catalog = spec.catalog("text", undefined, { params: pairs });
+  const entries: CatalogEntry[] = [...catalog];
+  const key: InstanceKey | null | undefined = catalog.at(0)?.key;
+  const rejection: IrisError | null | undefined = catalog.at(0)?.rejection;
+  const every: Instances = spec.readAll("text");
+  const instances: Data[] = [...every];
+  const selectors: Selector[] = [{ index: 0 }, { index: 1n }, { key: "ta001" }, { key: 7n }];
+  spec.read("1 1", "input.txt", { selector: { key: 3 } });
   spec.read("1 1");
+  void [entries, key, rejection, instances, selectors, every.toJSON(), catalog.toJSON()];
   const present: boolean = data.has("row");
   const path: Path = ["jobs", 0, "steps", -1];
   const value: Value = data.get(path);
@@ -73,8 +86,12 @@ export function misuse(data: Data, error: IrisError): void {
   const spec = new Spec();
   // @ts-expect-error -- IrisError is never constructed by users
   const constructed = new IrisError("message");
-  // @ts-expect-error -- Data comes from read and catalog only
+  // @ts-expect-error -- Data comes from a read only
   const empty = new Data(new Uint8Array());
+  // @ts-expect-error -- readAll selects no instance
+  Spec.parse("").readAll("", "input.txt", { selector: { index: 0 } });
+  // @ts-expect-error -- a selector has an index or a key
+  Spec.parse("").read("", "input.txt", { selector: { name: "a" } });
   // @ts-expect-error -- spec text is a string or bytes
   Spec.parse(42);
   // @ts-expect-error -- initialize needs a source

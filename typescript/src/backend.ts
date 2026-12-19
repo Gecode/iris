@@ -37,12 +37,26 @@ export class BoundSpec {
     this.#handle = call(() => this.#parse());
   }
 
-  /** `params` holds name/value pairs, flattened in caller order. */
-  read(input: Uint8Array, origin: string, params: string[]): Uint8Array {
-    return call(() => this.#current().read(input, origin, params));
+  /**
+   * `params` holds name/value pairs, flattened in caller order, and
+   * `selector` the selector JSON of rust/iris-js, or `undefined`.
+   */
+  read(
+    input: Uint8Array,
+    origin: string,
+    params: string[],
+    selector: string | undefined,
+  ): Uint8Array {
+    return call(() => this.#current().read(input, origin, params, selector));
   }
 
-  catalog(input: Uint8Array, origin: string, params: string[]): Uint8Array {
+  /** The instance count, the schema and one transfer per instance, framed. */
+  readAll(input: Uint8Array, origin: string, params: string[]): Uint8Array {
+    return call(() => this.#current().readAll(input, origin, params));
+  }
+
+  /** The catalog document and its entries, with language envelopes as rejections. */
+  catalog(input: Uint8Array, origin: string, params: string[]): string {
     return call(() => this.#current().catalog(input, origin, params));
   }
 
@@ -165,7 +179,23 @@ function hostFailure(category: string, message: string): Error {
 }
 
 function failure(envelope: string): Error {
-  const parsed: unknown = JSON.parse(envelope);
+  return failureOf(JSON.parse(envelope), envelope);
+}
+
+/**
+ * The `IrisError` of a language envelope that a catalog entry carries as its
+ * rejection.
+ */
+export function rejection(envelope: unknown): IrisError {
+  const error = failureOf(envelope, JSON.stringify(envelope));
+  if (!(error instanceof IrisError)) {
+    throw new Error(`a rejection is not a language envelope: ${JSON.stringify(envelope)}`);
+  }
+  return error;
+}
+
+/** The error of a parsed envelope, whose text `envelope` names it in messages. */
+function failureOf(parsed: unknown, envelope: string): Error {
   const field = (name: string): string => {
     const value: unknown =
       typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, name) : undefined;

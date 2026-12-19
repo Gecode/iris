@@ -31,6 +31,10 @@ fn generated_views_compile_and_the_opening_client_retains_borrowed_data() {
         ("tsplib", "formats--format-tsplib"),
         ("cvrplib", "formats--format-cvrplib"),
         ("wcnf", "formats--format-wcnf"),
+        ("jobshop", "formats--format-jobshop"),
+        ("sudoku", "formats--format-sudoku"),
+        ("binpack", "formats--format-binpack"),
+        ("taillard", "formats--format-taillard"),
         ("sparse", "cases--sparse-flatten"),
     ] {
         let reader = fs::read(examples.join(case).join("spec.iris")).unwrap();
@@ -52,6 +56,9 @@ fn generated_views_compile_and_the_opening_client_retains_borrowed_data() {
         ("cases--format-tsptw-window", "tsptw-window.txt"),
         ("cases--format-tsplib-missing", "tsplib-missing.txt"),
         ("cases--format-cvrplib-depot", "cvrplib-depot.txt"),
+        ("cases--format-jobshop-duplicate", "jobshop-duplicate.txt"),
+        ("cases--format-sudoku-box", "sudoku-box.txt"),
+        ("cases--taillard-catalog-spans", "taillard-catalog.txt"),
     ] {
         fs::copy(examples.join(case).join("input.bin"), sources.join(input)).unwrap();
     }

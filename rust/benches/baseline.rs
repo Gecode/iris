@@ -16,23 +16,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     let source = fs::read(&args[0])?;
     let input = fs::read(&args[1])?;
-    let catalog = match args[2].as_str() {
-        "read" => false,
-        "catalog" => true,
+    match args[2].as_str() {
+        "read" => {}
+        // The 1.0 catalog is not record data; the saved 0.1 revision measures it.
+        "catalog" => return Err("the catalog workload runs at the saved 0.1 revision".into()),
         other => panic!("unknown operation {other}"),
-    };
+    }
     let phase = args[3].as_str();
     if phase == "cold" {
         let params = Params::new();
         measure(phase, args[4].parse()?, || {
             let prepared = Spec::parse(black_box(&source), "spec").unwrap();
-            if catalog {
-                prepared
-                    .catalog(black_box(&input), "input", &params)
-                    .unwrap()
-            } else {
-                prepared.read(black_box(&input), "input", &params).unwrap()
-            }
+            prepared.read(black_box(&input), "input", &params).unwrap()
         });
         return Ok(());
     }
@@ -44,13 +39,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let spec = Spec::parse(&source, "spec")?;
     let params = Params::new();
-    let read = || {
-        if catalog {
-            spec.catalog(black_box(&input), "input", &params)
-        } else {
-            spec.read(black_box(&input), "input", &params)
-        }
-    };
+    let read = || spec.read(black_box(&input), "input", &params);
     if phase == "validate" {
         return validate(read(), &args[4]);
     }

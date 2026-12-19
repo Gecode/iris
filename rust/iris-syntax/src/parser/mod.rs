@@ -523,12 +523,25 @@ impl Parser<'_> {
             }
             K::Instances => {
                 self.instances_seen = true;
+                self.instances_header()?;
                 self.block(false)
             }
             K::Sections => self.sections(),
             K::If => self.if_contents(),
             _ => unreachable!("statement kind is dispatched above"),
         }
+    }
+    /// The optional count atom and `key PATH` between `instances` and its
+    /// block. Only a bare `key` starts the key path, so `instances (key)`
+    /// counts with a value called key.
+    fn instances_header(&mut self) -> PResult {
+        if !self.at("{") && !self.at("key") {
+            self.postfix()?;
+        }
+        if self.eat("key") {
+            self.path()?;
+        }
+        Ok(())
     }
     /// `line of STRING`, a whole-line pattern, or a block read from one line.
     fn line_statement(&mut self) -> PResult {

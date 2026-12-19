@@ -1,12 +1,19 @@
-use crate::{data::PyData, error};
-use gecode_iris::{Data, Failure, Params, Spec};
+use crate::{
+    data::PyData,
+    error,
+    instances::{PyCatalog, PyInstances},
+};
+use gecode_iris::{Failure, HostError, InstanceKey, Params, ReadOptions, Selector, Spec};
 use pyo3::{
-    exceptions::PyTypeError,
+    exceptions::{PyTypeError, PyValueError},
     prelude::*,
     pybacked::{PyBackedBytes, PyBackedStr},
-    types::{PyMapping, PyString},
+    types::{PyBool, PyInt, PyMapping, PyString},
 };
-use std::path::{Path, PathBuf};
+use std::{
+    borrow::Cow,
+    path::{Path, PathBuf},
+};
 
 /// A parsed and checked reader spec.
 ///
@@ -32,7 +39,7 @@ enum SpecText {
     Bytes(PyBackedBytes),
 }
 
-/// The `source` argument of `read` and `catalog`: input bytes, or a path given
+/// The `source` argument of `read`, `read_all` and `catalog`: input bytes, or a path given
 /// as `str` or `os.PathLike`. A `str` is never input text.
 #[derive(FromPyObject)]
 enum SourceArgument {
@@ -47,12 +54,6 @@ enum Source {
         origin: String,
     },
     Path(PathBuf),
-}
-
-#[derive(Clone, Copy)]
-enum Operation {
-    Read,
-    Catalog,
 }
 
 #[pymethods]
@@ -95,19 +96,51 @@ impl PySpec {
         Self::checked(py, source.into(), path.to_string_lossy().into_owned(), None)
     }
 
-    /// Reads one instance from input bytes or from a path.
-    #[pyo3(signature = (source, params = None, *, origin = None))]
+    /// Reads one instance from input bytes or from a path: the one at the
+    /// zero-based `index`, the one whose key is `key`, or else the only one.
+    #[pyo3(signature = (source, params = None, *, origin = None, index = None, key = None))]
     fn read(
         &self,
         py: Python<'_>,
         source: SourceArgument,
         params: Option<&Bound<'_, PyAny>>,
         origin: Option<String>,
+        index: Option<&Bound<'_, PyAny>>,
+        key: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PyData> {
-        self.run(py, Operation::Read, source, params, origin)
+        let selector = selector(index, key)?;
+        let data =
+            self.run(
+                py,
+                source,
+                params,
+                origin,
+                |spec, input, origin, params| match &selector {
+                    Some(selector) => {
+                        spec.read_instance(input, origin, params, selector, &ReadOptions::default())
+                    }
+                    None => spec.read(input, origin, params),
+                },
+            )?;
+        PyData::new(data)
     }
 
-    /// Lists the instances in the input, with the same arguments as `read`.
+    /// Reads every instance of the input, with the same arguments as `read`
+    /// but no selector.
+    #[pyo3(signature = (source, params = None, *, origin = None))]
+    fn read_all(
+        &self,
+        py: Python<'_>,
+        source: SourceArgument,
+        params: Option<&Bound<'_, PyAny>>,
+        origin: Option<String>,
+    ) -> PyResult<PyInstances> {
+        self.run(py, source, params, origin, Spec::read_all)
+            .map(PyInstances::new)
+    }
+
+    /// Lists the instances in the input, with the same arguments as
+    /// `read_all`.
     #[pyo3(signature = (source, params = None, *, origin = None))]
     fn catalog(
         &self,
@@ -115,8 +148,9 @@ impl PySpec {
         source: SourceArgument,
         params: Option<&Bound<'_, PyAny>>,
         origin: Option<String>,
-    ) -> PyResult<PyData> {
-        self.run(py, Operation::Catalog, source, params, origin)
+    ) -> PyResult<PyCatalog> {
+        let catalog = self.run(py, source, params, origin, Spec::catalog)?;
+        PyCatalog::new(py, catalog, self.call_sites.as_ref())
     }
 }
 
@@ -138,28 +172,29 @@ impl PySpec {
         })
     }
 
-    fn run(
+    /// Runs `operation` on a freshly parsed spec and the input, without the
+    /// GIL.
+    fn run<T: Send>(
         &self,
         py: Python<'_>,
-        operation: Operation,
         source: SourceArgument,
         params: Option<&Bound<'_, PyAny>>,
         origin: Option<String>,
-    ) -> PyResult<PyData> {
+        operation: impl FnOnce(&Spec, &[u8], &str, &Params) -> Result<T, Failure> + Send,
+    ) -> PyResult<T> {
         let source = Source::new(source, origin)?;
         let params = params
             .map(params_from_mapping)
             .transpose()?
             .unwrap_or_default();
-        let data = py
-            .detach(|| {
-                let spec = Spec::parse(&self.source, &self.origin)?;
-                operation.apply(&spec, &source, &params)
-            })
-            .map_err(|failure| {
-                error::failure_to_err(py, failure, source.path(), self.call_sites.as_ref())
-            })?;
-        PyData::new(data)
+        py.detach(|| {
+            let spec = Spec::parse(&self.source, &self.origin)?;
+            let (input, origin) = source.input()?;
+            operation(&spec, &input, &origin, &params)
+        })
+        .map_err(|failure| {
+            error::failure_to_err(py, failure, source.path(), self.call_sites.as_ref())
+        })
     }
 }
 
@@ -177,6 +212,21 @@ impl Source {
         }
     }
 
+    /// The input bytes and their origin; a path is read now and is its own
+    /// origin, and a file that cannot be read fails with its path.
+    fn input(&self) -> Result<(Cow<'_, [u8]>, Cow<'_, str>), Failure> {
+        match self {
+            Self::Bytes { bytes, origin } => Ok((Cow::Borrowed(bytes), Cow::Borrowed(origin))),
+            Self::Path(path) => {
+                let bytes = std::fs::read(path).map_err(|error| HostError::File {
+                    path: path.clone(),
+                    error,
+                })?;
+                Ok((Cow::Owned(bytes), path.to_string_lossy()))
+            }
+        }
+    }
+
     fn path(&self) -> Option<&Path> {
         match self {
             Self::Bytes { .. } => None,
@@ -185,15 +235,51 @@ impl Source {
     }
 }
 
-impl Operation {
-    fn apply(self, spec: &Spec, source: &Source, params: &Params) -> Result<Data, Failure> {
-        match (self, source) {
-            (Self::Read, Source::Bytes { bytes, origin }) => spec.read(bytes, origin, params),
-            (Self::Read, Source::Path(path)) => spec.read_path(path, params),
-            (Self::Catalog, Source::Bytes { bytes, origin }) => spec.catalog(bytes, origin, params),
-            (Self::Catalog, Source::Path(path)) => spec.catalog_path(path, params),
+/// A selector from the `index` and `key` arguments of `read`: at most one,
+/// an index a nonnegative `int` and a key an `int` or a `str`, never a
+/// `bool`.
+fn selector(
+    index: Option<&Bound<'_, PyAny>>,
+    key: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Option<Selector>> {
+    let is_int = |value: &Bound<'_, PyAny>| {
+        value.is_instance_of::<PyInt>() && !value.is_instance_of::<PyBool>()
+    };
+    match (index, key) {
+        (None, None) => Ok(None),
+        (Some(_), Some(_)) => Err(PyTypeError::new_err(
+            "read takes an index or a key, not both",
+        )),
+        (Some(index), None) if is_int(index) => {
+            let at: i64 = index.extract().map_err(|_| out_of_range("index"))?;
+            u64::try_from(at)
+                .map(|at| Some(Selector::Index(at)))
+                .map_err(|_| PyValueError::new_err("an instance index must not be negative"))
         }
+        (Some(index), None) => Err(PyTypeError::new_err(format!(
+            "an instance index must be an int, not {}",
+            type_name(index)
+        ))),
+        (None, Some(key)) if is_int(key) => {
+            let value: i64 = key.extract().map_err(|_| out_of_range("key"))?;
+            Ok(Some(Selector::Key(InstanceKey::Int(value))))
+        }
+        (None, Some(key)) => match key.cast::<PyString>() {
+            Ok(text) => Ok(Some(Selector::Key(InstanceKey::String(
+                text.to_str()?.to_owned(),
+            )))),
+            Err(_) => Err(PyTypeError::new_err(format!(
+                "an instance key must be an int or a str, not {}",
+                type_name(key)
+            ))),
+        },
     }
+}
+
+fn out_of_range(what: &str) -> PyErr {
+    PyValueError::new_err(format!(
+        "an instance {what} must be within the signed 64-bit range"
+    ))
 }
 
 /// Parameter values are strings (Specification §9.1), so keys and values must

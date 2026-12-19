@@ -38,7 +38,10 @@ VERSION_REFUSAL = (
     )
     + "\n"
 )
-INPUT_OPERATIONS = ("read", "catalog", "dzn")
+INPUT_OPERATIONS = ("read", "read_all", "catalog", "dzn")
+# The operations that take --selector.
+SELECTING_OPERATIONS = ("read", "dzn")
+INT64_MAX = 2**63 - 1
 
 EXIT_SUCCESS = 0
 EXIT_LANGUAGE_ERROR = 1
@@ -58,6 +61,9 @@ class Request:
     input: str | None
     params: dict[str, str]
     dzn: bool
+    # The selector of Spec.read: an index or a key, at most one not None.
+    index: int | None
+    key: int | str | None
     # The language version the caller asks for.
     version: str
 
@@ -96,15 +102,19 @@ def success_document(request: Request, load: Callable[[str], iris.Spec]) -> str:
     if request.input is None:
         return PARSE_SUCCESS
     if request.operation == "catalog":
-        data = spec.catalog(request.input, params=request.params)
-    else:
-        data = spec.read(request.input, params=request.params)
+        catalog = spec.catalog(request.input, params=request.params)
+        if request.dzn:
+            raise NotImplementedError("catalog dzn is not implemented yet (v1-027)")
+        return catalog.to_json()
+    if request.operation == "read_all":
+        return spec.read_all(request.input, params=request.params).to_json()
+    data = spec.read(request.input, params=request.params, index=request.index, key=request.key)
     return data.to_dzn() if request.dzn else data.to_json()
 
 
 def parse_request(args: list[str]) -> Request:
     if not args or args[0] not in ("parse", *INPUT_OPERATIONS):
-        raise Misuse("expected parse, read, catalog, or dzn")
+        raise Misuse("expected parse, read, read_all, catalog, or dzn")
     operation, rest = args[0], args[1:]
     arity = 2 if operation in INPUT_OPERATIONS else 1
     paths = rest[:arity]
@@ -112,11 +122,14 @@ def parse_request(args: list[str]) -> Request:
         expected = "a reader-spec path and an input path" if arity == 2 else "a reader-spec path"
         raise Misuse(f"{operation} requires {expected}")
     allowed = {"--params", "--version"} | ({"--format"} if operation == "catalog" else set())
+    if operation in SELECTING_OPERATIONS:
+        allowed.add("--selector")
     options = parse_options(rest[arity:], allowed)
 
     params = parse_params(options.get("--params", "{}"))
     if operation == "parse" and params:
         raise Misuse("parse does not accept caller parameters")
+    selector = parse_selector(options["--selector"]) if "--selector" in options else Selector()
     output = options.get("--format", "json")
     if output not in ("json", "dzn"):
         raise Misuse("expected catalog format json or dzn")
@@ -126,6 +139,8 @@ def parse_request(args: list[str]) -> Request:
         input=paths[1] if arity == 2 else None,
         params=params,
         dzn=operation == "dzn" or output == "dzn",
+        index=selector.index,
+        key=selector.key,
         version=options.get("--version", SUPPORTED_VERSION),
     )
 
@@ -160,6 +175,44 @@ def parse_params(text: str) -> dict[str, str]:
         if not (is_utf8(name) and is_utf8(value)):
             raise Misuse("invalid params: parameters must be valid Unicode")
     return params
+
+
+@dataclass(frozen=True)
+class Selector:
+    """The instance a read selects: by index, by key, or the only one."""
+
+    index: int | None = None
+    key: int | str | None = None
+
+
+def parse_selector(text: str) -> Selector:
+    """Decode a selector object with exactly one of ``index``, a nonnegative
+    signed 64-bit int, ``key_int``, a signed 64-bit int, or ``key_string``, a
+    string."""
+    try:
+        selector = json.loads(text, object_pairs_hook=unique_selector_members)
+    except ValueError as error:
+        raise Misuse(f"invalid selector: {error}") from None
+    if not isinstance(selector, dict) or len(selector) != 1:
+        raise Misuse("invalid selector: expected exactly one of index, key_int or key_string")
+    ((name, value),) = selector.items()
+    is_int = isinstance(value, int) and not isinstance(value, bool)
+    if name == "index" and is_int and 0 <= value <= INT64_MAX:
+        return Selector(index=value)
+    if name == "key_int" and is_int and -INT64_MAX - 1 <= value <= INT64_MAX:
+        return Selector(key=value)
+    if name == "key_string" and isinstance(value, str) and is_utf8(value):
+        return Selector(key=value)
+    raise Misuse(f"invalid selector: {name!r} has the wrong type or range")
+
+
+def unique_selector_members(members: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for name, value in members:
+        if name in result:
+            raise Misuse("invalid selector: duplicate member")
+        result[name] = value
+    return result
 
 
 def unique_members(members: list[tuple[str, object]]) -> dict[str, object]:

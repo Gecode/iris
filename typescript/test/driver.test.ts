@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 const driver = fileURLToPath(new URL("conformance-driver.ts", import.meta.url));
 
 for (const version of ["0.1", "99.0"]) {
-  for (const operation of ["parse", "read", "catalog", "dzn"]) {
+  for (const operation of ["parse", "read", "read_all", "catalog", "dzn"]) {
     test(`${operation} refuses ${version} with a document before opening sources`, () => {
       const args = [driver, operation, "missing-spec.iris"];
       if (operation !== "parse") args.push("missing-input.txt");
@@ -35,4 +35,74 @@ test("parse accepts an explicit supported version with exact JSON", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+/** Runs the driver on a keyed spec of two instances, in a fresh directory. */
+function keyed(...options: string[]): ReturnType<typeof spawnSync> & { stdout: Buffer } {
+  const dir = mkdtempSync(join(tmpdir(), "iris-selector-"));
+  try {
+    const spec = join(dir, "spec.iris");
+    const input = join(dir, "input.txt");
+    writeFileSync(spec, "instances key name {\n  name: word\n  n: 0..\n}\n");
+    writeFileSync(input, "a 1\nb 2\n");
+    const [operation = "read", ...rest] = options;
+    return spawnSync(process.execPath, [driver, operation, spec, input, ...rest]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+for (const selector of ['{"index":1}', '{"key_string":"b"}']) {
+  test(`read selects one instance with ${selector}`, () => {
+    const result = keyed("read", "--selector", selector);
+    assert.equal(result.status, 0, String(result.stderr));
+    assert.deepEqual(JSON.parse(result.stdout.toString()).data, { name: "b", n: 2 });
+  });
+}
+
+for (const selector of [
+  "{}",
+  '{"index":0,"key_int":1}',
+  '{"index":-1}',
+  '{"index":9223372036854775808}',
+  '{"index":1.0}',
+  '{"index":true}',
+  '{"key_int":"1"}',
+  '{"key_string":1}',
+  '{"key":"a"}',
+  "[0]",
+]) {
+  test(`a malformed selector ${selector} is misuse`, () => {
+    const result = keyed("read", "--selector", selector);
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout.length, 0);
+  });
+}
+
+for (const operation of ["read_all", "catalog"]) {
+  test(`${operation} takes no selector`, () => {
+    const result = keyed(operation, "--selector", '{"index":0}');
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout.length, 0);
+  });
+}
+
+test("read_all and catalog print their documents, and catalog dzn is misuse", () => {
+  const every = keyed("read_all");
+  assert.equal(every.status, 0, String(every.stderr));
+  assert.deepEqual(JSON.parse(every.stdout.toString()).data, [
+    { name: "a", n: 1 },
+    { name: "b", n: 2 },
+  ]);
+  const catalog = keyed("catalog");
+  assert.equal(catalog.status, 0, String(catalog.stderr));
+  assert.deepEqual(
+    JSON.parse(catalog.stdout.toString()).catalog.map(
+      (entry: { key: { value: string } }) => entry.key.value,
+    ),
+    ["a", "b"],
+  );
+  const dzn = keyed("catalog", "--format", "dzn");
+  assert.equal(dzn.status, 2);
+  assert.equal(dzn.stdout.length, 0);
 });

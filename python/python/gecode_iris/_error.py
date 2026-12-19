@@ -48,7 +48,8 @@ class Error(Exception):
     and ``origin`` give the input location when there is one, and otherwise
     the reader spec location. Each of these is ``None`` when unknown.
     ``path`` is the path of the value the error is about, and
-    ``input_span`` and ``spec_span`` are the byte ranges the error selects.
+    ``input_span`` and ``spec_span`` are the byte ranges the error selects,
+    and ``instance`` is the index of the instance the error was found in.
 
     Host failures, such as a missing file, raise built-in exceptions
     instead and have no error code.
@@ -84,6 +85,9 @@ class Error(Exception):
     call_site: CallSite | None
     """Where the statement the error belongs to was called, for a spec built
     with ``gecode_iris.build``; ``None`` for a spec parsed from text."""
+    instance: int | None
+    """The zero-based index of the instance the error was found in, for an
+    error inside the body of ``instances``."""
 
     def __init__(
         self,
@@ -101,6 +105,7 @@ class Error(Exception):
         context: str | None = None,
         input_span: range | None = None,
         spec_span: range | None = None,
+        instance: int | None = None,
     ) -> None:
         super().__init__(text)
         self.code = code
@@ -115,6 +120,7 @@ class Error(Exception):
         self.context = context
         self.input_span = input_span
         self.spec_span = spec_span
+        self.instance = instance
         self._document = document
 
     def to_json(self) -> str:
@@ -125,5 +131,5 @@ class Error(Exception):
         text = self.args[0]
         fields = (self.code, self.message, self.line, self.column, self.path, self.origin)
         locations = (self.input_location, self.spec_location, self.context)
-        spans = (self.input_span, self.spec_span)
+        spans = (self.input_span, self.spec_span, self.instance)
         return type(self), (text, *fields, self._document, self.call_site, *locations, *spans)

@@ -7,7 +7,7 @@ use super::{
     tokens,
 };
 use crate::{Error, ErrorCode};
-use gecode_iris_syntax::{DecodedString, SyntaxKind as K, SyntaxNode, TextRange};
+use gecode_iris_syntax::{DecodedString, SyntaxKind as K, SyntaxNode, TextRange, TextSize};
 use std::sync::Arc;
 
 impl Resolver<'_> {
@@ -62,7 +62,11 @@ impl Resolver<'_> {
             },
             K::Range => self.range(&node, adjustment.as_ref())?,
             K::Decimal => self.decimal(&node)?,
-            K::Vocabulary => (self.vocabulary(&node)?, Schema::String),
+            K::Vocabulary => self.vocabulary(&node)?,
+            K::Alphabet => {
+                self.inside_line(reader_span, context)?;
+                self.characters(&node)?
+            }
             K::Layouts => (
                 ReaderKind::Layouts(Arc::new(self.layouts(&node)?)),
                 Schema::String,
@@ -400,11 +404,9 @@ impl Resolver<'_> {
             table,
         })
     }
-    /// `one of "a" | "b"`: distinct words read as text.
-    fn vocabulary(&self, node: &SyntaxNode) -> Result<ReaderKind, Error> {
-        if let Some(indices) = keyword(node, "as") {
-            return Err(self.deferred(indices, "reading a vocabulary as indices", "v1-026"));
-        }
+    /// `one of "a" | "b"`: distinct words read as text, or as the base
+    /// plus their zero-based positions.
+    fn vocabulary(&self, node: &SyntaxNode) -> Result<(ReaderKind, Schema), Error> {
         let labels = node
             .children()
             .find(|child| child.kind() == K::Labels)
@@ -424,7 +426,93 @@ impl Resolver<'_> {
             }
             words.push(word);
         }
-        Ok(ReaderKind::OneOf(words))
+        let base = self.index_base(node, words.len())?;
+        let schema = if base.is_some() {
+            Schema::Int
+        } else {
+            Schema::String
+        };
+        Ok((ReaderKind::OneOf { words, base }, schema))
+    }
+    /// `chars`, optionally restricted to the distinct scalars of an
+    /// alphabet and then optionally read as their indices.
+    fn characters(&self, node: &SyntaxNode) -> Result<(ReaderKind, Schema), Error> {
+        let Some(string) = tokens(node)
+            .into_iter()
+            .find(|token| token.kind() == K::String)
+        else {
+            return Ok((
+                ReaderKind::Chars {
+                    alphabet: None,
+                    base: None,
+                },
+                Schema::Array(Box::new(Schema::String)),
+            ));
+        };
+        let decoded = DecodedString::new(string.text());
+        let mut alphabet: Vec<char> = Vec::new();
+        for (at, symbol) in decoded.text.char_indices() {
+            if alphabet.contains(&symbol) {
+                // The repeated character's spelling inside the string.
+                let start = string.text_range().start();
+                let boundary =
+                    |offset: usize| start + TextSize::from(decoded.raw_boundaries[offset] as u32);
+                return Err(self.error(
+                    ErrorCode::NameConflict,
+                    TextRange::new(boundary(at), boundary(at + symbol.len_utf8())),
+                    "this character is already in the alphabet",
+                ));
+            }
+            alphabet.push(symbol);
+        }
+        if alphabet.is_empty() {
+            return Err(self.error(
+                ErrorCode::Type,
+                string.text_range(),
+                "an alphabet needs at least one character",
+            ));
+        }
+        let base = self.index_base(node, alphabet.len())?;
+        let element = if base.is_some() {
+            Schema::Int
+        } else {
+            Schema::String
+        };
+        Ok((
+            ReaderKind::Chars {
+                alphabet: Some(alphabet),
+                base,
+            },
+            Schema::Array(Box::new(element)),
+        ))
+    }
+    /// The base of `as indices from BASE` in `node`, if any, whose last
+    /// index for `symbols` symbols must be an int.
+    fn index_base(&self, node: &SyntaxNode, symbols: usize) -> Result<Option<i64>, Error> {
+        let Some(token) = tokens(node)
+            .into_iter()
+            .find(|token| token.kind() == K::Integer)
+        else {
+            return Ok(None);
+        };
+        let base = token.text().parse::<i64>().map_err(|_| {
+            self.error(
+                ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Number),
+                token.text_range(),
+                "integer is outside the signed 64-bit range",
+            )
+        })?;
+        let last = i64::try_from(symbols - 1)
+            .ok()
+            .and_then(|offset| base.checked_add(offset));
+        if last.is_none() {
+            return Err(self.error(
+                ErrorCode::Type,
+                token.text_range(),
+                "the last index is outside the signed 64-bit range",
+            ));
+        }
+        Ok(Some(base))
     }
     /// A named reader, expanded for this use in the view of its definition.
     fn named(
@@ -598,7 +686,10 @@ impl Resolver<'_> {
             (Some(count), _) => count,
             (None, Some(until)) => self.until(until, &element, context)?,
             (None, None) => {
-                if matches!(element.base().kind, ReaderKind::Raw | ReaderKind::Rest) {
+                if matches!(
+                    element.base().kind,
+                    ReaderKind::Raw | ReaderKind::Rest | ReaderKind::Chars { .. }
+                ) {
                     return Err(self.error(
                         ErrorCode::Context,
                         element.span,
@@ -777,10 +868,11 @@ pub(super) fn start(reader: &Reader) -> Option<InputStart> {
         | ReaderKind::Float { .. }
         | ReaderKind::Decimal { .. }
         | ReaderKind::Word
-        | ReaderKind::OneOf(_)
+        | ReaderKind::OneOf { .. }
         | ReaderKind::Layouts(_)
         | ReaderKind::Rest
-        | ReaderKind::Raw => Some(InputStart::Token),
+        | ReaderKind::Raw
+        | ReaderKind::Chars { .. } => Some(InputStart::Token),
         ReaderKind::Choice(choice) => Some(match choice.scope {
             ChoiceScope::Token => InputStart::Token,
             ChoiceScope::Line => InputStart::Line {
@@ -810,24 +902,22 @@ pub(super) fn start(reader: &Reader) -> Option<InputStart> {
         ReaderKind::Line { keyword, .. } | ReaderKind::Pattern { keyword, .. } => {
             Some(InputStart::Line { keyword: *keyword })
         }
-        ReaderKind::Record(block) => {
-            block
-                .statements
-                .iter()
-                .find_map(|statement| match statement {
-                    Statement::Read { reader, .. } | Statement::Inline { reader, .. } => {
-                        start(reader)
-                    }
-                    Statement::Expect { .. } => Some(InputStart::Token),
-                    Statement::LineOf { keyword, .. } | Statement::SkipBlankLines { keyword } => {
-                        Some(InputStart::Line { keyword: *keyword })
-                    }
-                    Statement::Sections(sections) => Some(InputStart::Line {
-                        keyword: sections.keyword,
-                    }),
-                    Statement::Compute { .. } | Statement::Check { .. } => None,
-                })
-        }
+        ReaderKind::Record(block) => block_start(&block.statements),
         ReaderKind::Named(inner) => start(inner),
     }
+}
+/// The first input operation of a block's `statements`, if they read any
+/// input.
+pub(super) fn block_start(statements: &[Statement]) -> Option<InputStart> {
+    statements.iter().find_map(|statement| match statement {
+        Statement::Read { reader, .. } | Statement::Inline { reader, .. } => start(reader),
+        Statement::Expect { .. } => Some(InputStart::Token),
+        Statement::LineOf { keyword, .. } | Statement::SkipBlankLines { keyword } => {
+            Some(InputStart::Line { keyword: *keyword })
+        }
+        Statement::Sections(sections) => Some(InputStart::Line {
+            keyword: sections.keyword,
+        }),
+        Statement::Compute { .. } | Statement::Check { .. } => None,
+    })
 }

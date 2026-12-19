@@ -301,6 +301,18 @@ fn readers_added_in_1_0_wrap_at_their_own_breaks() {
             100,
             "sections until eof {\n  w: \"n\" keyed 1..4 of 1.. default 1\n}\n",
         ),
+        (
+            "instances  problems  key  shop.seed {shop: line \"{seed:int}\"}",
+            100,
+            "instances problems key shop.seed {\n  shop: line \"{seed:int}\"\n}\n",
+        ),
+        ("instances{x:int}", 100, "instances {\n  x: int\n}\n"),
+        ("x: line  chars", 100, "x: line chars\n"),
+        (
+            "x: line chars \".#\"  as indices from 1",
+            100,
+            "x: line chars \".#\" as indices from 1\n",
+        ),
     ] {
         assert_eq!(checked(source, width), expected, "{source} at {width}");
     }

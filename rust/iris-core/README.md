@@ -38,9 +38,14 @@ TSP with time windows through generated matrix views, and Nonogram and
 DIMACS colouring through generated views with `Option` slots, and TSPLIB and
 CVRPLIB through generated views of float coordinates and packed matrices,
 and WCNF through a generated view whose variants are Rust enums.
-Library resource limits are optional host stops. Catalog, selection and
-`instances` remain assigned to task v1-026, and dzn, including bigints and
-variants, and the binder over matrix rows to task v1-027.
+It reads every instance of job shop and bin packing, a Sudoku rejection
+through the catalog, and Taillard keys and rejections with their spans.
+`Spec::read_instance` selects one instance by a zero-based index or a typed
+key, `Spec::read_all` returns every instance as `Instances`, and
+`Spec::catalog` lists each instance's index, key and first failed check as a
+`Catalog`; each streams the file once and holds one instance at a time.
+Library resource limits are optional host stops. Dzn, including bigints and
+variants, belongs to task v1-027.
 
 See [development checks](../../conformance/gaps/README.md) for active checks,
 unfinished cases and the saved 0.1 test run. The API descriptions and examples

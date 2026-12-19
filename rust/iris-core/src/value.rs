@@ -147,6 +147,12 @@ impl fmt::Display for ColumnError {
 impl std::error::Error for ColumnError {}
 
 impl Data {
+    pub(crate) fn from_record(record: crate::record::RecordData) -> Self {
+        Self {
+            record: Some(record),
+            entries: Vec::new(),
+        }
+    }
     pub fn record(&self) -> Option<&crate::record::RecordData> {
         self.record.as_ref()
     }

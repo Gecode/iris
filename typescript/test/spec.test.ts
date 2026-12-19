@@ -80,14 +80,109 @@ test("an unknown parameter is a caller error, reported in caller order", () => {
   assert.throws(() => spec.read("1 1", "in.txt", { params: { m: "1" } }), /'m'/);
 });
 
-test("catalog is not supported yet", () => {
+const KEYED = 'instances key name {\n  name: word\n  n: 0..\n  check n > 0 "n is zero"\n}\n';
+const THREE = "a 1\nb 0\nc 2\n";
+
+test("a selector picks one instance by index or key", () => {
+  const spec = Spec.parse(KEYED);
+  assert.deepEqual(spec.read(THREE, "in.txt", { selector: { index: 2 } }).toObject(), {
+    name: "c",
+    n: 2,
+  });
+  assert.deepEqual(spec.read(THREE, "in.txt", { selector: { index: 0n } }).get(["name"]), "a");
+  assert.deepEqual(spec.read(THREE, "in.txt", { selector: { key: "c" } }).get(["n"]), 2);
   assert.throws(
-    () => Spec.parse(ROW).catalog("1 1"),
+    () => spec.read(THREE, "in.txt", { selector: { key: "b" } }),
     (error: unknown) =>
-      error instanceof DOMException &&
-      error.name === "NotSupportedError" &&
-      error.message.includes("v1-026"),
+      error instanceof IrisError && error.code === "E-CHECK-FAILED" && error.instance === 1,
   );
+  assert.throws(
+    () => spec.read(THREE),
+    (error: unknown) => error instanceof IrisError && error.code === "E-CALL-SELECTION",
+  );
+  assert.throws(
+    () => spec.read(THREE, "in.txt", { selector: { key: 1 } }),
+    (error: unknown) => error instanceof IrisError && error.code === "E-CALL-SELECTOR",
+  );
+});
+
+test("selectors are checked before they reach the reader", () => {
+  const spec = Spec.parse(KEYED);
+  // Plain JavaScript can pass any selector, so the call skips the types.
+  const method: unknown = Reflect.get(spec, "read");
+  assert.ok(typeof method === "function");
+  const read = (selector: unknown): unknown =>
+    Reflect.apply(method, spec, [THREE, "in.txt", { selector }]);
+  for (const selector of [
+    {},
+    { index: 0, key: "a" },
+    { index: "0" },
+    { key: true },
+    { index: 0.5 },
+  ]) {
+    assert.throws(() => read(selector), TypeError, JSON.stringify(selector));
+  }
+  for (const selector of [{ index: -1 }, { index: 2n ** 63n }, { key: -(2n ** 63n) - 1n }]) {
+    assert.throws(() => read(selector), RangeError);
+  }
+  assert.throws(() => read({ key: "\ud800" }), TypeError);
+});
+
+test("readAll returns every instance and its document", () => {
+  const every = Spec.parse("instances key name {\n  name: word\n  n: 0..\n}\n").readAll(THREE);
+  assert.equal(every.length, 3);
+  assert.deepEqual(
+    [...every].map((data) => data.get(["name"])),
+    ["a", "b", "c"],
+  );
+  assert.deepEqual(every.at(-1)?.toObject(), { name: "c", n: 2 });
+  assert.equal(every.at(3), undefined);
+  assert.deepEqual(JSON.parse(every.toJSON()), {
+    iris: "1.0",
+    schema: {
+      array: {
+        record: [
+          ["name", "string"],
+          ["n", "int"],
+        ],
+      },
+    },
+    data: [
+      { name: "a", n: 1 },
+      { name: "b", n: 0 },
+      { name: "c", n: 2 },
+    ],
+  });
+  const none = Spec.parse("instances {\n  n: int\n}\n").readAll("");
+  assert.equal(none.length, 0);
+  assert.deepEqual(JSON.parse(none.toJSON()).data, []);
+  assert.throws(
+    () => Spec.parse(KEYED).readAll(THREE),
+    (error: unknown) => error instanceof IrisError && error.instance === 1,
+  );
+});
+
+test("a catalog lists keys and rejections", () => {
+  const catalog = Spec.parse(KEYED).catalog(THREE, "in.txt");
+  assert.equal(catalog.length, 3);
+  assert.deepEqual(
+    [...catalog].map(({ index, key }) => [index, key]),
+    [
+      [0, { type: "string", value: "a" }],
+      [1, { type: "string", value: "b" }],
+      [2, { type: "string", value: "c" }],
+    ],
+  );
+  assert.equal(catalog.at(0)?.rejection, null);
+  const rejection = catalog.at(1)?.rejection;
+  assert.ok(rejection instanceof IrisError);
+  assert.equal(rejection.code, "E-CHECK-FAILED");
+  assert.equal(rejection.instance, 1);
+  assert.deepEqual([rejection.inputSpan?.origin, rejection.inputSpan?.start], ["in.txt", 6]);
+  const document = JSON.parse(catalog.toJSON());
+  assert.deepEqual(document.catalog[1].rejection, JSON.parse(rejection.toJSON()));
+  const ints = Spec.parse("instances key id {\n  id: int\n}\n").catalog("9007199254740993\n");
+  assert.deepEqual(ints.at(0)?.key, { type: "int", value: 9007199254740993n });
 });
 
 test("throws TypeError after disposal, and disposal is idempotent", () => {
@@ -96,6 +191,7 @@ test("throws TypeError after disposal, and disposal is idempotent", () => {
   spec[Symbol.dispose]();
   assert.throws(() => spec.read("1 1"), TypeError);
   assert.throws(() => spec.catalog("1 1"), TypeError);
+  assert.throws(() => spec.readAll("1 1"), TypeError);
 });
 
 test("rejects ill-formed strings and non-string params with TypeError", () => {

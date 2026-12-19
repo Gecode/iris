@@ -601,8 +601,7 @@ fn dense_keys_cover_exactly_their_base_and_count() {
     }
 }
 
-/// The header choice of the Taillard reader, without its instances and
-/// the binder over matrix rows (v1-027).
+/// The header choice of the Taillard reader, without its instances.
 const TAILLARD_SHOP: &str = r#"type Count = 1..
 shop: choice {
   line "number of jobs, number of machines, initial seed, upper bound and lower bound :" => flow {
@@ -757,4 +756,39 @@ fn projections_cross_only_a_variant_with_one_arm() {
         .project(&["items", "v"])
         .unwrap();
     assert_eq!(projection.to_json().unwrap(), serde_json::json!([1, 2]));
+}
+
+#[test]
+fn a_binder_ranges_over_matrix_rows_with_their_paths() {
+    let spec = Spec::parse(
+        b"m: matrix[2, 3] int\ntotal = sum(r in m: sum(r))\n\
+          check all(r in m: distinct(r)) \"repeated\"",
+        "reader",
+    )
+    .unwrap();
+    let data = spec
+        .read(b"1 2 3\n4 5 6\n", "input", &Params::new())
+        .unwrap();
+    let root = data.record().unwrap().root();
+    assert_eq!(root.field("total").unwrap().as_int(), Ok(21));
+    let error = language_error(&spec, b"1 2 3\n4 6 6\n");
+    assert_eq!(error.code.as_str(), "E-CHECK-FAILED");
+    let document: serde_json::Value = serde_json::from_slice(&error.to_json().unwrap()).unwrap();
+    assert_eq!(document["path"], serde_json::json!(["m", 1, 2]));
+    assert_eq!(document["input_span"]["start"], 10);
+    assert_eq!(document["context"][0]["path"], serde_json::json!(["m", 1]));
+    assert_eq!(document["context"][0]["input_span"]["start"], 6);
+    assert_eq!(document["context"][0]["input_span"]["end"], 6);
+}
+
+#[test]
+fn a_compared_size_locates_its_collection() {
+    let spec = Spec::parse(b"xs: line [] int\ncheck size(xs) > 1 \"short\"", "reader").unwrap();
+    let error = language_error(&spec, b"7\n");
+    assert_eq!(error.code.as_str(), "E-CHECK-FAILED");
+    assert_eq!(
+        error.path(),
+        Some(&[gecode_iris_core::PathElement::Field("xs".into())][..])
+    );
+    assert_eq!(error.input_span().unwrap().bytes, 0..0);
 }

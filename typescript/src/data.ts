@@ -69,7 +69,7 @@ export interface ValueOptions {
 }
 
 /** The language version of the canonical documents that `toJSON` renders. */
-const DOCUMENT_VERSION = "1.0";
+export const DOCUMENT_VERSION = "1.0";
 
 /**
  * The data from one read: a root record whose fields hold the values that
@@ -165,6 +165,13 @@ export class Data {
     parts.push(',"data":');
     writeValue(this.#root, 0, parts);
     parts.push("}\n");
+    return parts.join("");
+  }
+
+  /** @internal The canonical JSON of the root record alone, without the document around it. */
+  dataJSON(): string {
+    const parts: string[] = [];
+    writeValue(this.#root, 0, parts);
     return parts.join("");
   }
 

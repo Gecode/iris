@@ -8,7 +8,7 @@
 //
 // test/format-builder-driver.ts runs `main` with another way to load a spec.
 import { readFileSync } from "node:fs";
-import { IrisError, languageVersion, Spec } from "gecode-iris";
+import { IrisError, languageVersion, Spec, type Selector } from "gecode-iris";
 
 const SUPPORTED_VERSION = languageVersion();
 const PARSE_SUCCESS = `{"iris":"${SUPPORTED_VERSION}","parsed":true}\n`;
@@ -25,7 +25,11 @@ const VERSION_REFUSAL = `${JSON.stringify({
   instance: null,
   context: [],
 })}\n`;
-const INPUT_OPERATIONS: ReadonlySet<string> = new Set(["read", "catalog", "dzn"]);
+const INPUT_OPERATIONS: ReadonlySet<string> = new Set(["read", "read_all", "catalog", "dzn"]);
+// The operations that take --selector.
+const SELECTING_OPERATIONS: ReadonlySet<string> = new Set(["read", "dzn"]);
+const INT64_MIN = -(2n ** 63n);
+const INT64_MAX = 2n ** 63n - 1n;
 
 const EXIT_LANGUAGE_ERROR = 1;
 export const EXIT_MISUSE = 2;
@@ -41,6 +45,8 @@ interface Request {
   readonly input: string | undefined;
   readonly params: readonly (readonly [string, string])[];
   readonly dzn: boolean;
+  /** The instance a read selects, or `undefined` for the only one. */
+  readonly selector: Selector | undefined;
   /** The language version the caller asks for. */
   readonly version: string;
 }
@@ -96,17 +102,28 @@ function successDocument(request: Request, load: SpecLoader): string {
   }
   const input = readFileSync(request.input);
   const options = { params: request.params };
-  const data =
-    request.operation === "catalog"
-      ? spec.catalog(input, request.input, options)
-      : spec.read(input, request.input, options);
+  if (request.operation === "catalog") {
+    const catalog = spec.catalog(input, request.input, options);
+    if (request.dzn) {
+      throw new DOMException("catalog dzn is not implemented yet (v1-027)", "NotSupportedError");
+    }
+    return catalog.toJSON();
+  }
+  if (request.operation === "read_all") {
+    return spec.readAll(input, request.input, options).toJSON();
+  }
+  const data = spec.read(
+    input,
+    request.input,
+    request.selector === undefined ? options : { ...options, selector: request.selector },
+  );
   return request.dzn ? data.toDzn() : data.toJSON();
 }
 
 function parseRequest(args: readonly string[]): Request {
   const [operation, ...rest] = args;
   if (operation === undefined || (operation !== "parse" && !INPUT_OPERATIONS.has(operation))) {
-    throw new Misuse("expected parse, read, catalog, or dzn");
+    throw new Misuse("expected parse, read, read_all, catalog, or dzn");
   }
   const arity = operation === "parse" ? 1 : 2;
   const paths = rest.slice(0, arity);
@@ -118,6 +135,7 @@ function parseRequest(args: readonly string[]): Request {
     "--params",
     "--version",
     ...(operation === "catalog" ? ["--format"] : []),
+    ...(SELECTING_OPERATIONS.has(operation) ? ["--selector"] : []),
   ]);
   const options = parseOptions(rest.slice(arity), allowed);
 
@@ -136,6 +154,9 @@ function parseRequest(args: readonly string[]): Request {
     input: arity === 2 ? input : undefined,
     params,
     dzn: operation === "dzn" || output === "dzn",
+    selector: options.has("--selector")
+      ? parseSelector(options.get("--selector") ?? "")
+      : undefined,
     version: options.get("--version") ?? SUPPORTED_VERSION,
   };
 }
@@ -207,10 +228,47 @@ function parseParams(text: string): [string, string][] {
   return pairs;
 }
 
+/**
+ * Decodes a selector object with exactly one of `index`, a nonnegative
+ * signed 64-bit int, `key_int`, a signed 64-bit int, or `key_string`, a
+ * string, keeping every digit of an int.
+ */
+function parseSelector(text: string): Selector {
+  try {
+    JSON.parse(text);
+  } catch (error) {
+    throw new Misuse(`invalid selector: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const tokens = new JsonTokens(text);
+  const name = tokens.accept("{") ? tokens.string() : undefined;
+  if (name === undefined || !tokens.accept(":")) {
+    throw new Misuse("invalid selector: expected exactly one of index, key_int or key_string");
+  }
+  let selector: Selector | undefined;
+  if (name === "key_string") {
+    const key = tokens.string();
+    selector = key !== undefined && key.isWellFormed() ? { key } : undefined;
+  } else if (name === "index" || name === "key_int") {
+    const value = tokens.integer();
+    const low = name === "index" ? 0n : INT64_MIN;
+    if (value !== undefined && value >= low && value <= INT64_MAX) {
+      selector = name === "index" ? { index: value } : { key: value };
+    }
+  }
+  if (selector === undefined) {
+    throw new Misuse(`invalid selector: '${name}' has the wrong type or range`);
+  }
+  if (!tokens.accept("}") || !tokens.atEnd()) {
+    throw new Misuse("invalid selector: expected exactly one of index, key_int or key_string");
+  }
+  return selector;
+}
+
 /** The tokens of JSON text that JSON.parse has accepted, read from the front. */
 class JsonTokens {
   static readonly #WHITESPACE = /[ \t\n\r]*/y;
   static readonly #STRING = /"(?:[^"\\]|\\.)*"/y;
+  static readonly #INTEGER = /-?(?:0|[1-9][0-9]*)(?![.eE0-9])/y;
   readonly #text: string;
   #position = 0;
 
@@ -240,6 +298,19 @@ class JsonTokens {
     this.#position = pattern.lastIndex;
     const decoded: unknown = JSON.parse(match[0]);
     return String(decoded);
+  }
+
+  /** Consumes the next token if it is an integer, without fraction or exponent. */
+  integer(): bigint | undefined {
+    this.#skipWhitespace();
+    const pattern = JsonTokens.#INTEGER;
+    pattern.lastIndex = this.#position;
+    const match = pattern.exec(this.#text);
+    if (match === null) {
+      return undefined;
+    }
+    this.#position = pattern.lastIndex;
+    return BigInt(match[0]);
   }
 
   atEnd(): boolean {

@@ -75,6 +75,12 @@ impl Parser<'_> {
             self.finish();
             return result;
         }
+        if self.at("chars") {
+            self.start(K::Alphabet);
+            let result = self.characters();
+            self.finish();
+            return result;
+        }
         if matches!(
             self.text(),
             "int" | "bigint" | "float" | "word" | "rest" | "raw"
@@ -297,6 +303,24 @@ impl Parser<'_> {
         if self.eat("as") {
             self.require_words(&["indices", "from"])?;
             self.require_kind(K::Integer)?;
+        }
+        Ok(())
+    }
+    /// `chars`, optionally with an alphabet string and then optionally
+    /// `as indices from INT`.
+    fn characters(&mut self) -> PResult {
+        self.bump();
+        if self.kind() == Some(K::String) {
+            self.bump();
+            if self.eat("as") {
+                self.require_words(&["indices", "from"])?;
+                self.require_kind(K::Integer)?;
+            }
+        } else if self.at("as") {
+            return self.fail(
+                C::Syntax,
+                "'chars' needs an alphabet string before 'as indices'",
+            );
         }
         Ok(())
     }

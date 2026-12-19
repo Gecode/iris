@@ -1,7 +1,7 @@
 //! The result of a read: a root record whose values are copied into Python
 //! objects on each access.
 use gecode_iris::{
-    AccessError, BigInt, Data,
+    AccessError, BigInt, Data, Instances,
     record::{Matrix, RecordRef, Schema},
 };
 use pyo3::{
@@ -10,6 +10,7 @@ use pyo3::{
     prelude::*,
     types::{PyDict, PyList, PyString, PyTuple},
 };
+use std::sync::Arc;
 
 /// The data from one read.
 ///
@@ -22,7 +23,14 @@ use pyo3::{
 /// The copies share nothing with the data, so they stay valid whatever is
 /// read next.
 #[pyclass(name = "Data", module = "gecode_iris", frozen)]
-pub struct PyData(Data);
+pub struct PyData(Held);
+
+/// The data of a `Data`: the result of one read, or one instance of a
+/// `read_all` that its instances share.
+enum Held {
+    Read(Data),
+    Instance(Arc<Instances>, usize),
+}
 
 #[pymethods]
 impl PyData {
@@ -79,7 +87,9 @@ impl PyData {
 
     /// The canonical JSON document, ending in a newline.
     fn to_json(&self, py: Python<'_>) -> PyResult<String> {
-        let document = py.detach(|| self.0.to_json()).map_err(rendering_error)?;
+        let document = py
+            .detach(|| self.data().to_json())
+            .map_err(rendering_error)?;
         String::from_utf8(document).map_err(rendering_error)
     }
 
@@ -87,7 +97,7 @@ impl PyData {
     ///
     /// Raises ``NotImplementedError`` until the reader exports records.
     fn to_dzn(&self, py: Python<'_>) -> PyResult<String> {
-        let document = py.detach(|| self.0.to_dzn()).map_err(|error| {
+        let document = py.detach(|| self.data().to_dzn()).map_err(|error| {
             if error.kind() == std::io::ErrorKind::Unsupported {
                 PyNotImplementedError::new_err(error.to_string())
             } else {
@@ -114,13 +124,27 @@ impl PyData {
         if data.record().is_none() {
             return Err(PyRuntimeError::new_err("a read result has no root record"));
         }
-        Ok(Self(data))
+        Ok(Self(Held::Read(data)))
+    }
+
+    /// Wraps instance `index` of `instances`, each of which is a record.
+    pub fn instance(instances: Arc<Instances>, index: usize) -> Self {
+        Self(Held::Instance(instances, index))
+    }
+
+    fn data(&self) -> &Data {
+        match &self.0 {
+            Held::Read(data) => data,
+            Held::Instance(instances, index) => instances
+                .get(*index)
+                .expect("a Data holds the index of one of its instances"),
+        }
     }
 
     fn root(&self) -> RecordRef<'_> {
-        self.0
+        self.data()
             .record()
-            .expect("PyData::new admits only data with a root record")
+            .expect("a Data holds only data with a root record")
             .root()
     }
 }
