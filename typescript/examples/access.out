@@ -2,3 +2,5 @@
 [[4,3],[]] { machine: 1, duration: 3 }
 true false
 {"iris":"1.0","schema":{"record":[["n","int"],["jobs",{"array":{"record":[["m","int"],["steps",{"array":{"record":[["machine","int"],["duration","int"]]}}]]}}]]},"data":{"n":2,"jobs":[{"m":2,"steps":[{"machine":0,"duration":4},{"machine":1,"duration":3}]},{"m":0,"steps":[]}]}}
+2n 2 2
+Int32Array(2) [ 4, 3 ] [ Uint32Array(3) [ 0, 2, 2 ] ]

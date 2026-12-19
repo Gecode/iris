@@ -14,3 +14,13 @@ export const inputPath: string = fileURLToPath(new URL("input.bin", caseDirector
 export const expected: unknown = JSON.parse(
   readFileSync(new URL("expected.json", caseDirectory), "utf8"),
 );
+
+/** What test/smoke/checked.js gives for the opening case. */
+export const expectedConversions: unknown = {
+  durations: [4, 3],
+  offsets: [[0, 2, 2]],
+  n: 2,
+  wide: "9007199254740993",
+  view: "bigint",
+  misfit: { path: ["x"], target: "number", value: "9007199254740993" },
+};

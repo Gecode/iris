@@ -1,11 +1,6 @@
 {
   "revision": "e32d9f308c9593116505843ef1f3cb432250cd56",
   "families": {
-    "typescript/examples/budget.ts": {
-      "task": "v1-054",
-      "reason": "The saved example exhausts a work budget. The owning task binds limits for 1.0 reads.",
-      "replacement": "typescript/examples/errors.ts"
-    },
     "typescript/examples/build-binpack.ts": {
       "task": "v1-063",
       "reason": "The saved builder writes a 0.1 format spec. Run it in the pinned historical checkout. The owning task ports the format builders to 1.0.",
@@ -70,16 +65,6 @@
       "task": "v1-063",
       "reason": "The saved builder writes a 0.1 format spec. Run it in the pinned historical checkout. The owning task ports the format builders to 1.0.",
       "replacement": "typescript/examples/read.ts"
-    },
-    "typescript/examples/files.ts": {
-      "task": "v1-054",
-      "reason": "The saved example lists and selects instances, which need catalog and instance selection. The owning task binds them after v1-026.",
-      "replacement": "typescript/examples/read.ts"
-    },
-    "typescript/examples/output.ts": {
-      "task": "v1-054",
-      "reason": "The saved example renders dzn through Data.toDzn, which Spec.dzn replaced. The owning task settles the dzn API and ports the example.",
-      "replacement": "typescript/examples/access.ts"
     },
     "typescript/examples/view.sh": {
       "task": "v1-055",

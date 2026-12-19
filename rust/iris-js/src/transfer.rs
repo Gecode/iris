@@ -43,6 +43,10 @@
 //! of index `tags[r]` and is row `rows[r]` of that arm's record column. The
 //! record columns of the arms follow the variant's column in arm order.
 //!
+//! [`encode_schema`] writes a schema alone, after the format version, as
+//! `FORMAT_VERSION schema`: the result schema of a spec, the key schema of
+//! its instances, and the instance schema of a `readAll` frame.
+//!
 //! `typescript/src/transfer.ts` decodes the same layout.
 use gecode_iris_core::{
     AccessError, BigInt, Data,
@@ -101,6 +105,14 @@ pub fn encode(data: &Data) -> Result<Vec<u8>, TransferError> {
     for column in &columns {
         column.values.write(&mut out)?;
     }
+    Ok(out.buffer)
+}
+
+/// Encodes `schema` alone, after the format version.
+pub fn encode_schema(schema: &Schema) -> Result<Vec<u8>, TransferError> {
+    let mut out = Writer::default();
+    out.u32(FORMAT_VERSION);
+    write_schema(schema, &mut out)?;
     Ok(out.buffer)
 }
 

@@ -1,14 +1,34 @@
 // Type tests for the published declarations, checked by `npm run test:types`
 // and never run. Each @ts-expect-error line must report an error.
 import {
+  ArrayView,
   Catalog,
+  Column,
   Data,
+  fields,
   Instances,
   initialize,
   IrisError,
   IrisInternalError,
+  Library,
+  MatrixView,
+  narrow,
+  NarrowingError,
+  RecordView,
+  ResourceStop,
+  schemaJSON,
+  schemaOf,
   Spec,
+  tag,
+  toPlain,
   type BigIntRecordValue,
+  type ErrorClass,
+  type LibraryValue,
+  type NarrowTarget,
+  type RecordSchema,
+  type Schema,
+  type StopReason,
+  type ViewValue,
   type BigIntValue,
   type CatalogEntry,
   type InstanceKey,
@@ -41,7 +61,7 @@ export function validUsage(input: Uint8Array): void {
   const present: boolean = data.has("row");
   const path: Path = ["jobs", 0, "steps", -1];
   const value: Value = data.get(path);
-  const tag: Value = data.get(["formula", "$tag"]);
+  const armTag: Value = data.get(["formula", "$tag"]);
   const exactValue: BigIntValue = data.get(["n"], { bigint: true });
   const projected: Value = data.project(["jobs", "steps", "duration"]);
   const exactProjected: BigIntValue = data.project(["jobs", "m"], { bigint: true });
@@ -49,7 +69,55 @@ export function validUsage(input: Uint8Array): void {
   const exactObject: BigIntRecordValue = data.toObject({ bigint: true });
   const field: Value | undefined = object["row"];
   const json: string = data.toJSON();
-  void [present, value, tag, exactValue, projected, exactProjected, field, exactObject, json];
+  void [present, value, armTag, exactValue, projected, exactProjected, field, exactObject, json];
+}
+
+export function viewsAndColumns(data: Data): void {
+  const root: RecordView = data.root;
+  const field: ViewValue | undefined = root["jobs"];
+  if (field instanceof ArrayView) {
+    const length: number = field.length;
+    const first: ViewValue | null | undefined = field.at(0);
+    const copies: Value[] = field.toArray();
+    const exact: BigIntValue[] = field.toArray({ bigint: true });
+    const column: Column = field.column(["steps", "duration"]);
+    void [length, first, copies, exact, column];
+  }
+  if (field instanceof MatrixView) {
+    const shape: readonly [number, number] = field.shape;
+    const cells: Int8Array = field.toTypedArray("int8");
+    const wide: BigUint64Array = field.toTypedArray("uint64");
+    const row: (bigint | number)[] | undefined = field.at(0);
+    void [shape, cells, wide, row];
+  }
+  const column = data.column(["jobs", "steps", "duration"]);
+  const values: BigInt64Array | Float64Array = column.toTypedArray();
+  const small: Uint16Array = column.toTypedArray("uint16", { fill: 0 });
+  const offsets: readonly Uint32Array[] = column.offsets;
+  const shape: readonly number[] | null = column.shape;
+  const nested: unknown[] = column.toArray({ bigint: true });
+  const n: number = narrow(root, "n", "int32");
+  const exact: bigint = narrow(root, ["jobs", 0, "m"], "int64");
+  const target: NarrowTarget = "number";
+  const names: readonly string[] = fields(root);
+  const arm: string | null = tag(root);
+  const schema: Schema = schemaOf(root);
+  const record: RecordSchema = data.schema;
+  const plain: RecordValue = toPlain(root);
+  const text: string = schemaJSON(record);
+  void [values, small, offsets, shape, nested, n, exact, target, names, arm, schema, plain, text];
+}
+
+export function librariesAndLimits(signal: AbortSignal): void {
+  const value: LibraryValue = { type: "int", value: 2n };
+  const library: Library = Library.fromConstants("Gecode", { max_int: value });
+  const parsed: Library = Library.parse("library Gecode\nlet max_int = 2\n", "gecode.iris-library");
+  const spec = Spec.parse("n: 0..Gecode.max_int", "n.iris", { libraries: [library, parsed] });
+  const libraries: readonly Library[] = spec.libraries;
+  const key: Schema | null = spec.keySchema;
+  spec.read("1", "input.txt", { maxWork: 1_000, signal });
+  spec.readAll("1", "input.txt", { maxWork: 2n ** 64n - 1n });
+  void [libraries, key];
 }
 
 export async function loading(bytes: Uint8Array, response: Response): Promise<void> {
@@ -73,6 +141,25 @@ export function errorFields(error: unknown): void {
     const context: readonly Witness[] = error.context;
     const text: string = error.diagnostic + error.toJSON() + error.message;
     void [code, where, path, instance, context, text];
+  }
+  if (error instanceof IrisError) {
+    const errorClass: ErrorClass = error.errorClass;
+    void errorClass;
+  }
+  if (error instanceof ResourceStop) {
+    const reason: StopReason = error.reason;
+    void reason;
+  }
+  if (error instanceof NarrowingError) {
+    const narrowing: [Path, bigint, NarrowTarget, bigint, bigint] = [
+      error.path,
+      error.value,
+      error.target,
+      error.min,
+      error.max,
+    ];
+    const range: RangeError = error;
+    void [narrowing, range];
   }
   if (error instanceof IrisInternalError) {
     const cause: unknown = error.cause;
@@ -105,12 +192,40 @@ export function misuse(data: Data, error: IrisError): void {
   // @ts-expect-error -- a projection names fields only
   data.project(["jobs", 0]);
   // @ts-expect-error -- bigint values are not numbers
-  const narrow: number = data.get(["n"], { bigint: true });
+  const unsafe: number = data.get(["n"], { bigint: true });
   // @ts-expect-error -- fields are readonly
   error.code = "E-OTHER";
   // @ts-expect-error -- paths are readonly
   error.path?.push(0);
   // @ts-expect-error -- spans are readonly
   if (error.inputSpan !== null) error.inputSpan.start = 0;
-  void [spec, constructed, empty, narrow];
+  void [spec, constructed, empty, unsafe];
+}
+
+export function viewAndLibraryMisuse(data: Data): void {
+  // @ts-expect-error -- views are read-only
+  data.root["n"] = 3n;
+  // @ts-expect-error -- views come from a read
+  const view = new RecordView();
+  // @ts-expect-error -- columns come from a read
+  const column = new Column();
+  // @ts-expect-error -- a column's path names fields only
+  data.column(["jobs", 0]);
+  // @ts-expect-error -- float32 is no narrowing target
+  narrow(data.root, "n", "float32");
+  // @ts-expect-error -- a small target gives a number
+  const exact: bigint = narrow(data.root, "n", "int32");
+  // @ts-expect-error -- library values are tagged with their type
+  Library.fromConstants("Gecode", { max_int: 2 });
+  // @ts-expect-error -- an int value is a bigint
+  Library.fromConstants("Gecode", { max_int: { type: "int", value: 2 } });
+  // @ts-expect-error -- libraries are Library objects, not [text, origin] pairs
+  Spec.parse("", "s", { libraries: [["library Gecode\n", "gecode"]] });
+  // @ts-expect-error -- a work budget is a number or a bigint
+  Spec.parse("").read("", "input.txt", { maxWork: "10" });
+  // @ts-expect-error -- a signal is an AbortSignal
+  Spec.parse("").read("", "input.txt", { signal: true });
+  // @ts-expect-error -- library constants are read-only
+  Library.parse("library A\n").constants.set("x", { type: "bool", value: true });
+  void [view, column, exact];
 }

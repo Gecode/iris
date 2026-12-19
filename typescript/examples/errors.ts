@@ -10,7 +10,13 @@ for (const name of ["opening-jobshop-duplicate", "opening-jobshop-missing-durati
     spec.read(readFileSync(inputPath), inputPath);
   } catch (error) {
     if (!(error instanceof IrisError)) throw error;
-    console.log(error.code, error.path, error.inputSpan?.start, error.inputSpan?.end);
+    console.log(
+      error.code,
+      error.errorClass,
+      error.path,
+      error.inputSpan?.start,
+      error.inputSpan?.end,
+    );
     console.log(error.diagnostic);
   }
 }

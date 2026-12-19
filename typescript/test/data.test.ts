@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { test } from "node:test";
 import { Worker } from "node:worker_threads";
-import { Spec, type Path } from "gecode-iris";
+import { NarrowingError, Spec, type Path } from "gecode-iris";
 
 const JOBSHOP = `n: 1..
 jobs: [n] line {
@@ -192,11 +192,18 @@ test("integers outside the safe range need bigint", () => {
   );
   assert.equal(wide.get(["a"]), Number.MAX_SAFE_INTEGER);
   assert.throws(() => wide.get(["b"]), {
-    name: "RangeError",
-    message:
-      "integer -9223372036854775808 is outside the safe range of number; use { bigint: true }",
+    name: "NarrowingError",
+    message: "b: -9223372036854775808 does not fit number (-9007199254740991 to 9007199254740991)",
+    path: ["b"],
+    value: -(2n ** 63n),
+    target: "number",
+    min: -9007199254740991n,
+    max: 9007199254740991n,
   });
-  assert.throws(() => wide.toObject(), RangeError);
+  assert.throws(
+    () => wide.toObject(),
+    (error: unknown) => error instanceof NarrowingError,
+  );
   assert.throws(() => wide.project([]), RangeError);
   assert.deepEqual(wide.toObject({ bigint: true }), {
     a: 9007199254740991n,

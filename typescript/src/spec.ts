@@ -1,21 +1,30 @@
 import { BoundSpec } from "./backend.js";
 import type { CallSites } from "./call-sites.js";
 import { Data } from "./data.js";
-import { IrisError } from "./errors.js";
+import { IrisError, ResourceStop } from "./errors.js";
 import { Catalog, Instances } from "./instances.js";
+import { Library } from "./library.js";
+import type { RecordSchema, Schema } from "./schema.js";
+import { checkedText, toBytes, utf8 } from "./text.js";
+import { decodeSchema } from "./transfer.js";
 
 /** Caller parameters: an object of strings, or name/value pairs applied in order. */
 export type Params = Readonly<Record<string, string>> | Iterable<readonly [string, string]>;
 
 export interface ReadOptions {
   readonly params?: Params;
+  /**
+   * The work budget: a nonnegative integer within 64 bits. An operation
+   * that spends it throws `ResourceStop` with the reason `"work"`.
+   */
+  readonly maxWork?: number | bigint;
+  /**
+   * A signal that is already aborted when the operation starts stops it
+   * with `ResourceStop` and the reason `"cancelled"`. A read runs to its end
+   * once it starts, since JavaScript cannot abort it while it runs.
+   */
+  readonly signal?: AbortSignal;
 }
-
-/**
- * A host library: its text or UTF-8 bytes, which declare one `library` and
- * its constants, and its origin.
- */
-export type Library = readonly [text: string | Uint8Array, origin: string];
 
 export interface ParseOptions {
   /** The libraries a spec's qualified names may use, registered in order. */
@@ -37,8 +46,7 @@ export interface SelectOptions extends ReadOptions {
 
 const INT64_MIN = -(2n ** 63n);
 const INT64_MAX = 2n ** 63n - 1n;
-
-const utf8 = new TextEncoder();
+const UINT64_MAX = 2n ** 64n - 1n;
 
 /**
  * A parsed and checked reader spec, read any number of times.
@@ -51,15 +59,26 @@ const utf8 = new TextEncoder();
 export class Spec {
   #bound: BoundSpec | undefined;
   readonly #sites: CallSites | null;
+  readonly #libraries: readonly Library[];
+  #schema: RecordSchema | undefined;
+  #keySchema: Schema | null | undefined;
 
-  private constructor(bound: BoundSpec, sites: CallSites | null = null) {
+  private constructor(
+    bound: BoundSpec,
+    libraries: readonly Library[],
+    sites: CallSites | null = null,
+  ) {
     this.#bound = bound;
+    this.#libraries = libraries;
     this.#sites = sites;
   }
 
   /**
-   * Parses and checks a reader spec given as text or UTF-8 bytes, after the
-   * libraries of `options.libraries`, each of which may fail first.
+   * Parses and checks a reader spec given as text or UTF-8 bytes. The
+   * libraries of `options.libraries` are registered in order before any
+   * name resolves; a missing, duplicated or reserved namespace and an
+   * unknown member throw `IrisError`, and a value that is not a `Library`
+   * throws `TypeError`.
    */
   static parse(
     text: string | Uint8Array,
@@ -69,8 +88,11 @@ export class Spec {
     // A copy, so the caller may reuse the bytes after parsing. The Uint8Array
     // constructor copies; a subclass's slice, such as Buffer's, may not.
     const source = text instanceof Uint8Array ? new Uint8Array(text) : toBytes(text, "spec text");
-    const libraries = libraryFrame(options.libraries);
-    return new Spec(new BoundSpec(source, checkedText(origin, "origin"), libraries));
+    const libraries = checkedLibraries(options.libraries);
+    return new Spec(
+      new BoundSpec(source, checkedText(origin, "origin"), libraryFrame(libraries)),
+      libraries,
+    );
   }
 
   /**
@@ -80,8 +102,35 @@ export class Spec {
   static parseBuilt(text: string, origin: string, sites: CallSites): Spec {
     return located(
       sites,
-      () => new Spec(new BoundSpec(toBytes(text, "spec text"), origin, new Uint8Array()), sites),
+      () =>
+        new Spec(new BoundSpec(toBytes(text, "spec text"), origin, new Uint8Array()), [], sites),
     );
+  }
+
+  /** The libraries the spec was parsed with, in order. */
+  get libraries(): readonly Library[] {
+    return this.#libraries;
+  }
+
+  /** The schema of the root record that a read gives. */
+  get schema(): RecordSchema {
+    if (this.#schema === undefined) {
+      const schema = decodeSchema(this.#live().schema());
+      if (schema.kind !== "record") {
+        throw new Error("the schema of a read is not a record");
+      }
+      this.#schema = schema;
+    }
+    return this.#schema;
+  }
+
+  /** The schema of the instance key, or `null` when the spec declares no key. */
+  get keySchema(): Schema | null {
+    if (this.#keySchema === undefined) {
+      const bytes = this.#live().keySchema();
+      this.#keySchema = bytes === undefined ? null : decodeSchema(bytes);
+    }
+    return this.#keySchema;
   }
 
   /**
@@ -92,8 +141,8 @@ export class Spec {
    */
   read(input: Uint8Array | string, origin: string = "<input>", options: SelectOptions = {}): Data {
     const selector = options.selector === undefined ? undefined : selectorJSON(options.selector);
-    return this.#run(input, origin, options, (bound, bytes, at, params) =>
-      Data.fromTransfer(bound.read(bytes, at, params, selector)),
+    return this.#run(input, origin, options, (bound, bytes, at, params, maxWork) =>
+      Data.fromTransfer(bound.read(bytes, at, params, selector, maxWork)),
     );
   }
 
@@ -104,8 +153,8 @@ export class Spec {
    */
   dzn(input: Uint8Array | string, origin: string = "<input>", options: SelectOptions = {}): string {
     const selector = options.selector === undefined ? undefined : selectorJSON(options.selector);
-    return this.#run(input, origin, options, (bound, bytes, at, params) =>
-      bound.dzn(bytes, at, params, selector),
+    return this.#run(input, origin, options, (bound, bytes, at, params, maxWork) =>
+      bound.dzn(bytes, at, params, selector, maxWork),
     );
   }
 
@@ -115,8 +164,8 @@ export class Spec {
     origin: string = "<input>",
     options: ReadOptions = {},
   ): Instances {
-    return this.#run(input, origin, options, (bound, bytes, at, params) =>
-      Instances.fromFrame(bound.readAll(bytes, at, params)),
+    return this.#run(input, origin, options, (bound, bytes, at, params, maxWork) =>
+      Instances.fromFrame(bound.readAll(bytes, at, params, maxWork)),
     );
   }
 
@@ -126,8 +175,8 @@ export class Spec {
     origin: string = "<input>",
     options: ReadOptions = {},
   ): Catalog {
-    return this.#run(input, origin, options, (bound, bytes, at, params) =>
-      Catalog.fromJSON(bound.catalog(bytes, at, params), this.#sites),
+    return this.#run(input, origin, options, (bound, bytes, at, params, maxWork) =>
+      Catalog.fromJSON(bound.catalog(bytes, at, params, maxWork), this.#sites),
     );
   }
 
@@ -140,17 +189,65 @@ export class Spec {
     input: Uint8Array | string,
     origin: string,
     options: ReadOptions,
-    operation: (bound: BoundSpec, bytes: Uint8Array, origin: string, params: string[]) => T,
+    operation: (
+      bound: BoundSpec,
+      bytes: Uint8Array,
+      origin: string,
+      params: string[],
+      maxWork: bigint | undefined,
+    ) => T,
   ): T {
+    const bound = this.#live();
+    if (typeof options !== "object" || options === null) {
+      throw new TypeError("options must be an object");
+    }
+    const params = flattenParams(options.params);
+    const maxWork = checkedMaxWork(options.maxWork);
+    const bytes = toBytes(input, "input");
+    const checkedOrigin = checkedText(origin, "origin");
+    checkSignal(options.signal);
+    const run = (): T => operation(bound, bytes, checkedOrigin, params, maxWork);
+    return this.#sites === null ? run() : located(this.#sites, run);
+  }
+
+  #live(): BoundSpec {
     if (this.#bound === undefined) {
       throw new TypeError("the spec has been disposed");
     }
-    const bound = this.#bound;
-    const params = flattenParams(options.params);
-    const bytes = toBytes(input, "input");
-    const checkedOrigin = checkedText(origin, "origin");
-    const run = (): T => operation(bound, bytes, checkedOrigin, params);
-    return this.#sites === null ? run() : located(this.#sites, run);
+    return this.#bound;
+  }
+}
+
+/** The work budget of `maxWork`, a nonnegative integer within 64 bits. */
+function checkedMaxWork(maxWork: unknown): bigint | undefined {
+  if (maxWork === undefined) {
+    return undefined;
+  }
+  const budget =
+    typeof maxWork === "bigint"
+      ? maxWork
+      : typeof maxWork === "number" && Number.isSafeInteger(maxWork)
+        ? BigInt(maxWork)
+        : undefined;
+  if (budget === undefined) {
+    throw new TypeError("maxWork must be a safe integer or a bigint");
+  }
+  if (budget < 0n || budget > UINT64_MAX) {
+    throw new RangeError("maxWork must be a nonnegative integer within 64 bits");
+  }
+  return budget;
+}
+
+/** Stops an operation whose signal is already aborted, before it starts. */
+function checkSignal(signal: unknown): void {
+  if (signal === undefined) {
+    return;
+  }
+  if (!(signal instanceof AbortSignal)) {
+    throw new TypeError("signal must be an AbortSignal");
+  }
+  if (signal.aborted) {
+    throw ResourceStop.create("cancelled", "reading cancelled by host");
   }
 }
 
@@ -196,46 +293,34 @@ function selectorJSON(selector: Selector): string {
   return `{"${hasIndex ? "index" : "key_int"}":${int.toString()}}`;
 }
 
-function toBytes(source: string | Uint8Array, name: string): Uint8Array {
-  if (source instanceof Uint8Array) {
-    return source;
+/** The libraries of `Spec.parse`, which must all be `Library` objects. */
+function checkedLibraries(libraries: Iterable<Library> | undefined): readonly Library[] {
+  if (libraries === undefined) {
+    return Object.freeze([]);
   }
-  return utf8.encode(checkedText(source, name));
-}
-
-/** Rejects lone surrogates, which UTF-8 would otherwise replace with U+FFFD. */
-function checkedText(text: unknown, name: string): string {
-  if (typeof text !== "string") {
-    throw new TypeError(`${name} must be a string`);
+  if (typeof libraries !== "object" || libraries === null || !(Symbol.iterator in libraries)) {
+    throw new TypeError("libraries must be an iterable of Library objects");
   }
-  if (!text.isWellFormed()) {
-    throw new TypeError(`${name} is not well-formed Unicode`);
+  const checked = [...libraries];
+  // The types promise libraries, but JavaScript callers may pass anything.
+  if (!checked.every((library: unknown) => library instanceof Library)) {
+    throw new TypeError(
+      "each library must be a Library from Library.parse or Library.fromConstants",
+    );
   }
-  return text;
+  return Object.freeze(checked);
 }
 
 /**
- * The library frame of rust/iris-js: each origin and text as UTF-8, after its
- * unsigned 32-bit little-endian length. Text bytes are copied into the frame.
+ * The library frame of rust/iris-js: each library's origin and portable
+ * declaration as UTF-8, after its unsigned 32-bit little-endian length. A
+ * typed table is the parse of its own declaration, so the module rebuilds
+ * the same library from it.
  */
-function libraryFrame(libraries: Iterable<Library> | undefined): Uint8Array {
-  if (libraries === undefined) {
-    return new Uint8Array();
-  }
-  if (typeof libraries !== "object" || libraries === null || !(Symbol.iterator in libraries)) {
-    throw new TypeError("libraries must be an iterable of [text, origin] pairs");
-  }
+function libraryFrame(libraries: readonly Library[]): Uint8Array {
   const chunks: Uint8Array[] = [];
   for (const library of libraries) {
-    if (!Array.isArray(library) || library.length !== 2) {
-      throw new TypeError("each library must be a [text, origin] pair");
-    }
-    const [text, origin]: unknown[] = library;
-    if (typeof text !== "string" && !(text instanceof Uint8Array)) {
-      throw new TypeError("library text must be a string or a Uint8Array");
-    }
-    chunks.push(toBytes(checkedText(origin, "a library origin"), "a library origin"));
-    chunks.push(toBytes(text, "library text"));
+    chunks.push(utf8.encode(library.origin), utf8.encode(library.declaration));
   }
   const frame = new Uint8Array(chunks.reduce((total, chunk) => total + 4 + chunk.length, 0));
   const view = new DataView(frame.buffer);

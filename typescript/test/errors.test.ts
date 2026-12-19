@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { IrisError, Spec } from "gecode-iris";
+import { IrisError, NarrowingError, ResourceStop, Spec } from "gecode-iris";
 
 const CASES = new URL("../../conformance/cases/1.0/spec-examples/", import.meta.url);
 const OPENING = new URL("README--opening-jobshop/", CASES);
@@ -81,4 +81,48 @@ test("a missing token has an empty span where it should be", () => {
   assert.equal(error.code, "E-INPUT-MISSING");
   assert.equal(error.inputSpan?.start, error.inputSpan?.end);
   assert.deepEqual(error.path, ["jobs", 0, "steps", 1, "machine"]);
+});
+
+test("each error has the class of its code", () => {
+  const cases: [() => unknown, string, string][] = [
+    [() => Spec.parse("x: nope"), "E-SOURCE-NAME", "source"],
+    [() => opening.read("1\n2 0 4\n"), "E-INPUT-MISSING", "input"],
+    [() => opening.read("1\n2 0 4 0 3\n"), "E-CHECK-FAILED", "check"],
+    [
+      () => Spec.parse("n: int").read("1", "<input>", { selector: { key: "a" } }),
+      "E-CALL-SELECTOR",
+      "caller",
+    ],
+    [
+      () => Spec.parse('xs: [0] choice { "a" => a { ys: [0] int } }').dzn(""),
+      "E-EXPORT-SCHEMA",
+      "export",
+    ],
+  ];
+  for (const [operation, code, errorClass] of cases) {
+    const error = irisError(operation);
+    assert.deepEqual([error.code, error.errorClass], [code, errorClass]);
+    assert.equal(JSON.parse(error.toJSON()).class, errorClass);
+  }
+});
+
+test("stops and narrowing failures are not language errors", () => {
+  let stop: unknown;
+  try {
+    Spec.parse("n: int").read("1", "<input>", { maxWork: 0 });
+  } catch (error) {
+    stop = error;
+  }
+  assert.ok(stop instanceof ResourceStop && !(stop instanceof IrisError));
+  assert.deepEqual([stop.name, stop.reason], ["ResourceStop", "work"]);
+  let narrowing: unknown;
+  try {
+    Spec.parse("n: bigint")
+      .read("1" + "0".repeat(30))
+      .get(["n"]);
+  } catch (error) {
+    narrowing = error;
+  }
+  assert.ok(narrowing instanceof NarrowingError && narrowing instanceof RangeError);
+  assert.ok(Object.isFrozen(narrowing.path));
 });

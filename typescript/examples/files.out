@@ -1,2 +1,6 @@
-{ instances: 1, name: [ 'handmade-or' ] }
-3 3
+0 1111n accepted
+1 3333n machine repeated
+2 5555n bounds reversed
+job [ [ 3, 4 ], [ 5, 2 ] ]
+1111
+E-CHECK-FAILED 1 machine repeated

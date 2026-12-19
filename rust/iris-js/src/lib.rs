@@ -3,17 +3,27 @@
 //! A [`SpecHandle`] parses a reader spec once and reads many inputs. A read
 //! returns its root record in the binary layout of [`transfer`], which
 //! JavaScript decodes into its own storage, so the result outlives the
-//! WebAssembly instance and every later read. `readAll` returns every
-//! instance as `count schema-length schema-json (length transfer)*`, with
-//! `u32` little-endian counts and lengths, the canonical JSON of the
-//! instance schema and one transfer per instance. `catalog` returns a JSON
-//! document `{"document":D,"entries":[{"index":I,"key":K,"rejection":R}]}`,
-//! where `D` is the canonical catalog document as text, `K` is `null`,
+//! WebAssembly instance and every later read. `schema` and `keySchema` give
+//! the result schema and the instance key's schema in the schema layout of
+//! [`transfer::encode_schema`]. `readAll` returns every instance as
+//! `count schema-length schema (length transfer)*`, with `u32` little-endian
+//! counts and lengths, the instance schema as `schema` gives it and one
+//! transfer per instance. `catalog` returns a JSON document
+//! `{"document":D,"entries":[{"index":I,"key":K,"rejection":R}]}`, where `D`
+//! is the canonical catalog document as text, `K` is `null`,
 //! `{"int":"DIGITS"}` or `{"string":S}`, and `R` is `null` or the language
 //! envelope below. `dzn` reads one instance as `read` does and returns the
-//! dzn text of the Specification's export. `parse` takes the host libraries
-//! as a frame of `(origin-length origin text-length text)*`, with `u32`
-//! little-endian lengths, registered in frame order.
+//! dzn text of the Specification's export; rendering continues the work
+//! budget of the read. `parse` takes the host libraries as a frame of
+//! `(origin-length origin text-length text)*`, with `u32` little-endian
+//! lengths, registered in frame order. [`library`] builds and parses the
+//! libraries themselves.
+//!
+//! `read`, `dzn`, `readAll` and `catalog` take an optional work budget,
+//! `max_work`, which gecode-iris-core charges as it reads. The package
+//! cannot cancel a call that is running, since a synchronous WebAssembly call
+//! sees no JavaScript event, so it checks its cancellation signal before the
+//! call.
 //!
 //! Every failure is a JSON envelope in the `Err` string, which JavaScript
 //! receives as a thrown string:
@@ -27,7 +37,11 @@
 //!   `O` and `I` the origins of the spec and the input, or `null` when the
 //!   error has no span there. The canonical document leaves its origins
 //!   `null`, so these give the spans their files;
-//! - `{"kind":"host","category":C,"message":M}`, where `C` is `size`,
+//! - `{"kind":"stop","reason":R,"message":M}`, a resource stop, where `R` is
+//!   `work` for a spent work budget, `cancelled` for a cancellation, or
+//!   `size` for a source, input or result beyond what the reader or the
+//!   transfer's 32-bit counts can hold. A stop leaves no partial result;
+//! - `{"kind":"host","category":C,"message":M}`, where `C` is
 //!   `unsupported` (a feature that a later task implements) or `internal`.
 //!
 //! The API is ordinary Rust on native targets, so it is tested without a
@@ -38,11 +52,11 @@
 //! package measures after each call. With the off-by-default `fault-injection`
 //! feature, the internal export `armTrap` lets the package's tests force the
 //! trap that a bug would cause; the published module never has it.
+pub mod library;
 pub mod transfer;
 
 use gecode_iris_core::{
     Data, Error, Failure, HostError, InstanceKey, Library, Params, ReadOptions, Selector, Spec,
-    record::schema_json,
 };
 use serde_json::json;
 #[cfg(target_arch = "wasm32")]
@@ -75,29 +89,34 @@ impl SpecHandle {
     /// Reads one instance. `params` holds name/value pairs, flattened in
     /// caller order. `selector` is `{"index":N}`, `{"key_int":N}` or
     /// `{"key_string":S}`, or absent to require exactly one instance.
+    /// `max_work` bounds the work of the read, or is absent for no bound.
     pub fn read(
         &self,
         input: &[u8],
         origin: &str,
         params: Vec<String>,
         selector: Option<String>,
+        max_work: Option<u64>,
     ) -> Result<Vec<u8>, String> {
         trap_if_armed();
-        encode(&self.select(input, origin, params, selector)?)
+        let options = read_options(max_work);
+        encode(&self.select(input, origin, params, selector, &options)?)
     }
 
     /// Reads one instance, with the same arguments as `read`, and renders
-    /// it as dzn text.
+    /// it as dzn text. Rendering continues the read's work budget.
     pub fn dzn(
         &self,
         input: &[u8],
         origin: &str,
         params: Vec<String>,
         selector: Option<String>,
+        max_work: Option<u64>,
     ) -> Result<String, String> {
         trap_if_armed();
-        self.select(input, origin, params, selector)?
-            .to_dzn_with_options(&ReadOptions::default())
+        let options = read_options(max_work);
+        self.select(input, origin, params, selector, &options)?
+            .to_dzn_with_options(&options)
             .map_err(failure_envelope)
     }
 
@@ -109,17 +128,18 @@ impl SpecHandle {
         input: &[u8],
         origin: &str,
         params: Vec<String>,
+        max_work: Option<u64>,
     ) -> Result<Vec<u8>, String> {
         trap_if_armed();
         let instances = self
             .spec
-            .read_all(input, origin, &to_params(params)?)
+            .read_all_with_options(input, origin, &to_params(params)?, &read_options(max_work))
             .map_err(failure_envelope)?;
-        let schema = schema_json(instances.schema()).to_string();
+        let schema = transfer::encode_schema(instances.schema()).map_err(transfer_failure)?;
         let mut out = Vec::new();
         push_length(&mut out, instances.len())?;
         push_length(&mut out, schema.len())?;
-        out.extend_from_slice(schema.as_bytes());
+        out.extend_from_slice(&schema);
         for data in &instances {
             let transfer = encode(data)?;
             push_length(&mut out, transfer.len())?;
@@ -129,16 +149,18 @@ impl SpecHandle {
     }
 
     /// Lists the instances of an input, with the same arguments as `read_all`.
+    /// Discarded instances count towards the work budget.
     pub fn catalog(
         &self,
         input: &[u8],
         origin: &str,
         params: Vec<String>,
+        max_work: Option<u64>,
     ) -> Result<String, String> {
         trap_if_armed();
         let catalog = self
             .spec
-            .catalog(input, origin, &to_params(params)?)
+            .catalog_with_options(input, origin, &to_params(params)?, &read_options(max_work))
             .map_err(failure_envelope)?;
         let document = catalog.to_json().map_err(internal)?;
         let entries: Vec<_> = catalog
@@ -159,6 +181,23 @@ impl SpecHandle {
         })
         .to_string())
     }
+
+    /// The schema of the record that a read returns, in the layout of
+    /// [`transfer::encode_schema`].
+    pub fn schema(&self) -> Result<Vec<u8>, String> {
+        transfer::encode_schema(self.spec.schema()).map_err(transfer_failure)
+    }
+
+    /// The schema of the instance key, an int or a string that may be
+    /// optional, or absent when instances have no key.
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = keySchema))]
+    pub fn key_schema(&self) -> Result<Option<Vec<u8>>, String> {
+        self.spec
+            .key_schema()
+            .map(transfer::encode_schema)
+            .transpose()
+            .map_err(transfer_failure)
+    }
 }
 
 impl SpecHandle {
@@ -169,19 +208,26 @@ impl SpecHandle {
         origin: &str,
         params: Vec<String>,
         selector: Option<String>,
+        options: &ReadOptions,
     ) -> Result<Data, String> {
         let params = to_params(params)?;
         match selector {
-            Some(text) => self.spec.read_instance(
-                input,
-                origin,
-                &params,
-                &to_selector(&text)?,
-                &ReadOptions::default(),
-            ),
-            None => self.spec.read(input, origin, &params),
+            Some(text) => {
+                self.spec
+                    .read_instance(input, origin, &params, &to_selector(&text)?, options)
+            }
+            None => self.spec.read_with_options(input, origin, &params, options),
         }
         .map_err(failure_envelope)
+    }
+}
+
+/// The options of an operation with the work budget `max_work`. The package
+/// checks cancellation before the call, so the reader gets no token.
+fn read_options(max_work: Option<u64>) -> ReadOptions {
+    ReadOptions {
+        max_work,
+        cancellation: None,
     }
 }
 
@@ -195,8 +241,8 @@ pub fn instance_memory() -> wasm_bindgen::JsValue {
 #[cfg(all(target_arch = "wasm32", feature = "fault-injection"))]
 static TRAP_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Internal, for the package's tests: the next `parse`, `read`, `catalog` or `dzn`
-/// traps with `unreachable`, as a panic does under `panic = "abort"`.
+/// Internal, for the package's tests: the next `parse`, `read`, `readAll`,
+/// `catalog` or `dzn` traps with `unreachable`, as a panic does under `panic = "abort"`.
 #[cfg(all(target_arch = "wasm32", feature = "fault-injection"))]
 #[wasm_bindgen(js_name = armTrap)]
 pub fn arm_trap() {
@@ -234,7 +280,7 @@ fn to_libraries(frame: &[u8]) -> Result<Vec<Library>, String> {
         let origin = std::str::from_utf8(origin).map_err(|_| malformed())?;
         let text = take_chunk(&mut rest).ok_or_else(malformed)?;
         let library = Library::parse(text, origin)
-            .map_err(|error| failure_envelope(Failure::Language(Error::from_spec(&error))))?;
+            .map_err(|error| failure_envelope(Error::from_spec(&error).into()))?;
         libraries.push(library);
     }
     Ok(libraries)
@@ -272,26 +318,35 @@ fn to_selector(text: &str) -> Result<Selector, String> {
 }
 
 fn push_length(out: &mut Vec<u8>, length: usize) -> Result<(), String> {
-    let length = u32::try_from(length)
-        .map_err(|_| host("size", &transfer::TransferError::TooLarge.to_string()))?;
+    let length =
+        u32::try_from(length).map_err(|_| transfer_failure(transfer::TransferError::TooLarge))?;
     out.extend_from_slice(&length.to_le_bytes());
     Ok(())
 }
 
 fn encode(data: &Data) -> Result<Vec<u8>, String> {
-    transfer::encode(data).map_err(|error| match error {
-        transfer::TransferError::TooLarge => host("size", &error.to_string()),
-        other => internal(other),
-    })
+    transfer::encode(data).map_err(transfer_failure)
 }
 
-fn failure_envelope(failure: Failure) -> String {
+/// A result beyond the transfer's 32-bit counts is a resource stop; other
+/// transfer errors are bugs.
+fn transfer_failure(error: transfer::TransferError) -> String {
+    match error {
+        transfer::TransferError::TooLarge => stop("size", &error.to_string()),
+        other => internal(other),
+    }
+}
+
+/// The envelope of a failure of gecode-iris-core.
+pub(crate) fn failure_envelope(failure: Failure) -> String {
     match failure {
         Failure::Language(error) => match language_envelope(&error) {
             Ok(envelope) => envelope.to_string(),
             Err(error) => error,
         },
-        Failure::Host(error @ HostError::SourceTooLarge { .. }) => host("size", &error.to_string()),
+        Failure::Host(error @ HostError::ResourceLimit) => stop("work", &error.to_string()),
+        Failure::Host(error @ HostError::Cancelled) => stop("cancelled", &error.to_string()),
+        Failure::Host(error @ HostError::SourceTooLarge { .. }) => stop("size", &error.to_string()),
         Failure::Unsupported(feature) => host("unsupported", &feature.to_string()),
         other => internal(other),
     }
@@ -312,10 +367,46 @@ fn language_envelope(error: &Error) -> Result<serde_json::Value, String> {
     }))
 }
 
-fn internal(error: impl std::fmt::Display) -> String {
+pub(crate) fn internal(error: impl std::fmt::Display) -> String {
     host("internal", &error.to_string())
 }
 
 fn host(category: &str, message: &str) -> String {
     json!({"kind": "host", "category": category, "message": message}).to_string()
+}
+
+fn stop(reason: &str, message: &str) -> String {
+    json!({"kind": "stop", "reason": reason, "message": message}).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn envelope(failure: &str) -> serde_json::Value {
+        serde_json::from_str(failure).unwrap()
+    }
+
+    #[test]
+    fn sizes_beyond_the_reader_or_the_transfer_are_size_stops() {
+        let Some(len) = usize::try_from(u32::MAX).unwrap().checked_add(1) else {
+            return;
+        };
+        let source = envelope(&failure_envelope(HostError::SourceTooLarge { len }.into()));
+        let frame = envelope(&push_length(&mut Vec::new(), len).unwrap_err());
+        let transfer = envelope(&transfer_failure(transfer::TransferError::TooLarge));
+        for stop in [source, frame, transfer] {
+            assert_eq!(stop["kind"], "stop");
+            assert_eq!(stop["reason"], "size");
+        }
+    }
+
+    #[test]
+    fn cancellation_is_a_cancelled_stop() {
+        let stop = envelope(&failure_envelope(HostError::Cancelled.into()));
+        assert_eq!(
+            (&stop["kind"], &stop["reason"]),
+            (&"stop".into(), &"cancelled".into())
+        );
+    }
 }

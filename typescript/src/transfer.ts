@@ -1,6 +1,6 @@
 // Decodes the binary layout documented in rust/iris-js/src/transfer.rs into
-// one column per schema node. Integer and offset arrays stay views of the
-// buffer; strings are decoded once.
+// the public Schema and one column per schema node. Integer and offset arrays
+// stay views of the buffer; strings are decoded once.
 
 const FORMAT_VERSION = 5;
 // Keeps a leading U+FEFF, which is part of the reader's string.
@@ -8,10 +8,12 @@ const utf8 = new TextDecoder("utf-8", { ignoreBOM: true });
 // Typed arrays use the platform's byte order, and the layout is little-endian.
 const littleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
+import type { RecordSchema, Schema } from "./schema.js";
+
 /** A field of a record column: its name and the column of its values. */
 export interface FieldColumn {
   readonly name: string;
-  readonly column: Column;
+  readonly column: ValueColumn;
 }
 
 /** An arm of a variant column: its tag and the record column of its values. */
@@ -21,57 +23,59 @@ export interface ArmColumn {
 }
 
 /**
- * The values of one schema node for every row, in document order. Row `r` of
- * a record is row `r` of each field, and row `r` of a variant is row
- * `rows[r]` of the record of arm `tags[r]`. Array row `r` holds the element rows
- * `offsets[r]` to `offsets[r + 1]`, and matrix row `r` the cells in that range
- * of its int, float or bigint column, with `shapes[2r]` rows of `shapes[2r + 1]`
- * columns. Optional row `r` is absent when that range is empty, and else
- * element row `offsets[r]`. An int column with `places` holds exact decimals
- * in units of `10 ** -places`, and a bigint column holds exact integers of
- * any size.
+ * The values of one schema node for every row, in document order, with the
+ * node's schema. Row `r` of a record is row `r` of each field, and row `r`
+ * of a variant is row `rows[r]` of the record of arm `tags[r]`. Array row
+ * `r` holds the element rows `offsets[r]` to `offsets[r + 1]`, and matrix
+ * row `r` the cells in that range of its int, float or bigint column, with
+ * `shapes[2r]` rows of `shapes[2r + 1]` columns. Optional row `r` is absent
+ * when that range is empty, and else element row `offsets[r]`. An int
+ * column whose schema has `places` holds exact decimals in units of
+ * `10 ** -places`, and a bigint column holds exact integers of any size.
  */
-export type Column =
-  | { readonly kind: "int"; readonly values: BigInt64Array; readonly places?: number }
-  | { readonly kind: "float"; readonly values: Float64Array }
-  | { readonly kind: "bool"; readonly values: Uint8Array }
-  | { readonly kind: "string"; readonly values: readonly string[] }
-  | { readonly kind: "bigint"; readonly values: readonly bigint[] }
-  | { readonly kind: "array"; readonly offsets: Uint32Array; readonly element: Column }
-  | { readonly kind: "optional"; readonly offsets: Uint32Array; readonly element: Column }
+export type ValueColumn =
+  | { readonly kind: "int"; readonly schema: Schema; readonly values: BigInt64Array }
+  | { readonly kind: "float"; readonly schema: Schema; readonly values: Float64Array }
+  | { readonly kind: "bool"; readonly schema: Schema; readonly values: Uint8Array }
+  | { readonly kind: "string"; readonly schema: Schema; readonly values: readonly string[] }
+  | { readonly kind: "bigint"; readonly schema: Schema; readonly values: readonly bigint[] }
+  | {
+      readonly kind: "array" | "optional";
+      readonly schema: Schema;
+      readonly offsets: Uint32Array;
+      readonly element: ValueColumn;
+    }
   | {
       readonly kind: "matrix";
+      readonly schema: Schema;
       readonly offsets: Uint32Array;
       readonly shapes: Uint32Array;
       readonly cells: CellColumn;
     }
-  | { readonly kind: "record"; readonly fields: readonly FieldColumn[] }
+  | {
+      readonly kind: "record";
+      readonly schema: RecordSchema;
+      readonly fields: readonly FieldColumn[];
+    }
   | {
       readonly kind: "variant";
+      readonly schema: Schema;
       readonly tags: Uint32Array;
       readonly rows: Uint32Array;
       readonly arms: readonly ArmColumn[];
     };
 
 /** The cells of the matrices of a matrix column. */
-export type CellColumn = Extract<Column, { readonly kind: "int" | "float" | "bigint" }>;
+export type CellColumn = Extract<ValueColumn, { readonly kind: "int" | "float" | "bigint" }>;
 
-/** The root record of a read. */
-export type RecordColumn = Extract<Column, { readonly kind: "record" }>;
+/** The root record of a read, or any other record column. */
+export type RecordColumn = Extract<ValueColumn, { readonly kind: "record" }>;
 
-/** The fields of a record node, each with its name. */
-type FieldNodes = readonly { readonly name: string; readonly schema: SchemaNode }[];
+/** A variant column. */
+export type VariantColumn = Extract<ValueColumn, { readonly kind: "variant" }>;
 
-/** A schema node before its values are known; the columns follow the whole schema. */
-type SchemaNode =
-  | { readonly kind: "int" | "float" | "bool" | "string" | "bigint" }
-  | { readonly kind: "decimal"; readonly places: number }
-  | { readonly kind: "array" | "matrix" | "optional"; readonly element: SchemaNode }
-  | { readonly kind: "record"; readonly fields: FieldNodes }
-  | {
-      readonly kind: "variant";
-      readonly arms: readonly { readonly tag: string; readonly fields: FieldNodes }[];
-    };
+/** A matrix column. */
+export type MatrixColumn = Extract<ValueColumn, { readonly kind: "matrix" }>;
 
 const SCHEMA_KINDS = [
   "int",
@@ -87,22 +91,23 @@ const SCHEMA_KINDS = [
   "variant",
 ] as const;
 
+/** Decodes the transfer of a read: its root record's columns. */
 export function decode(bytes: Uint8Array): RecordColumn {
-  if (!littleEndian) {
-    throw new Error("gecode-iris requires a little-endian platform");
-  }
   // Views need 8-byte alignment from the start of the ArrayBuffer.
-  const buffer = bytes.byteOffset % 8 === 0 ? bytes : bytes.slice();
-  const reader = new Reader(buffer);
-  const version = reader.u32();
-  if (version !== FORMAT_VERSION) {
-    throw new Error(`unknown transfer format ${version}`);
-  }
-  const root = reader.columns(reader.schema());
-  if (root.kind !== "record") {
+  const reader = new Reader(bytes.byteOffset % 8 === 0 ? bytes : bytes.slice());
+  const schema = reader.schema();
+  if (schema.kind !== "record") {
     throw new Error("the transferred data has no root record");
   }
-  return root;
+  return reader.record(schema);
+}
+
+/** Decodes a schema that rust/iris-js wrote alone, after the format version. */
+export function decodeSchema(bytes: Uint8Array): Schema {
+  const reader = new Reader(bytes);
+  const schema = reader.schema();
+  reader.end();
+  return schema;
 }
 
 class Reader {
@@ -110,9 +115,24 @@ class Reader {
   readonly #view: DataView;
   #position = 0;
 
+  /** Starts after the format version, which must be this package's. */
   constructor(bytes: Uint8Array) {
+    if (!littleEndian) {
+      throw new Error("gecode-iris requires a little-endian platform");
+    }
     this.#bytes = bytes;
     this.#view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const version = this.u32();
+    if (version !== FORMAT_VERSION) {
+      throw new Error(`unknown transfer format ${version}`);
+    }
+  }
+
+  /** Checks that every byte was read. */
+  end(): void {
+    if (this.#position !== this.#bytes.byteLength) {
+      throw new Error("trailing bytes in transfer buffer");
+    }
   }
 
   u32(): number {
@@ -121,93 +141,111 @@ class Reader {
     return value;
   }
 
-  /** A schema node and its descendants, in pre-order. */
-  schema(): SchemaNode {
+  /**
+   * A schema node and its descendants, in pre-order. Every node, list and
+   * pair is frozen as it is built, since the columns, views and JSON writer
+   * share the schema that callers see.
+   */
+  schema(): Schema {
     const kind = SCHEMA_KINDS[this.u32()];
     if (kind === undefined) {
       throw new Error("unknown schema node in transfer buffer");
     }
     switch (kind) {
       case "int":
+        return Object.freeze({ kind, places: null });
       case "float":
       case "bool":
       case "string":
       case "bigint":
-        return { kind };
+        return Object.freeze({ kind });
       case "decimal":
-        return { kind, places: this.u32() };
+        return Object.freeze({ kind: "int", places: this.u32() });
       case "array":
       case "matrix":
       case "optional":
-        return { kind, element: this.schema() };
+        return Object.freeze({ kind, element: this.schema() });
       case "variant":
-        return {
+        return Object.freeze({
           kind,
-          arms: Array.from({ length: this.u32() }, () => ({
-            tag: this.#string(),
-            fields: this.#fieldNodes(),
-          })),
-        };
+          arms: Object.freeze(
+            Array.from({ length: this.u32() }, () =>
+              Object.freeze([
+                this.#string(),
+                Object.freeze({ kind: "record", fields: this.#fields() }),
+              ] as const),
+            ),
+          ),
+        });
     }
-    return { kind, fields: this.#fieldNodes() };
+    return Object.freeze({ kind, fields: this.#fields() });
   }
 
   /** A field count, then each field's name and schema. */
-  #fieldNodes(): FieldNodes {
-    return Array.from({ length: this.u32() }, () => ({
-      name: this.#string(),
-      schema: this.schema(),
-    }));
+  #fields(): RecordSchema["fields"] {
+    return Object.freeze(
+      Array.from({ length: this.u32() }, () =>
+        Object.freeze([this.#string(), this.schema()] as const),
+      ),
+    );
   }
 
-  /** The columns of `node` and its descendants, in pre-order. */
-  columns(node: SchemaNode): Column {
-    switch (node.kind) {
+  /** The columns of `schema` and its descendants, in pre-order. */
+  columns(schema: Schema): ValueColumn {
+    switch (schema.kind) {
       case "int":
-        return { kind: "int", values: this.#ints() };
-      case "decimal":
-        return { kind: "int", values: this.#ints(), places: node.places };
+        return { kind: "int", schema, values: this.#ints() };
       case "float":
-        return { kind: "float", values: this.#floats() };
+        return { kind: "float", schema, values: this.#floats() };
       case "bool": {
         const values = this.#take(this.u32());
         this.#align(4);
-        return { kind: "bool", values };
+        return { kind: "bool", schema, values };
       }
       case "string":
-        return { kind: "string", values: this.#strings() };
+        return { kind: "string", schema, values: this.#strings() };
       case "bigint":
         // The canonical digits of each value, which BigInt reads exactly.
-        return { kind: "bigint", values: this.#strings().map((digits) => BigInt(digits)) };
+        return {
+          kind: "bigint",
+          schema,
+          values: this.#strings().map((digits) => BigInt(digits)),
+        };
       case "array":
       case "optional":
-        return { kind: node.kind, offsets: this.#offsets(), element: this.columns(node.element) };
+        return {
+          kind: schema.kind,
+          schema,
+          offsets: this.#offsets(),
+          element: this.columns(schema.element),
+        };
       case "matrix": {
         const offsets = this.#offsets();
         const shapes = this.#u32Array(2 * (offsets.length - 1));
-        const cells = this.columns(node.element);
+        const cells = this.columns(schema.element);
         if (cells.kind !== "int" && cells.kind !== "float" && cells.kind !== "bigint") {
           throw new Error("a transferred matrix does not hold numbers");
         }
-        return { kind: "matrix", offsets, shapes, cells };
+        return { kind: "matrix", schema, offsets, shapes, cells };
       }
       case "variant": {
         const count = this.u32();
         this.#align(8);
         const tags = this.#u32Array(count);
         const rows = this.#u32Array(count);
-        const arms = node.arms.map(({ tag, fields }) => ({ tag, record: this.#record(fields) }));
-        return { kind: "variant", tags, rows, arms };
+        const arms = schema.arms.map(([tag, record]) => ({ tag, record: this.record(record) }));
+        return { kind: "variant", schema, tags, rows, arms };
       }
     }
-    return this.#record(node.fields);
+    return this.record(schema);
   }
 
-  /** The columns of a record of `fields`, which has none of its own. */
-  #record(fields: FieldNodes): RecordColumn {
+  /** The columns of a record, which has none of its own. */
+  record(schema: RecordSchema): RecordColumn {
     return {
       kind: "record",
-      fields: fields.map(({ name, schema }) => ({ name, column: this.columns(schema) })),
+      schema,
+      fields: schema.fields.map(([name, field]) => ({ name, column: this.columns(field) })),
     };
   }
 

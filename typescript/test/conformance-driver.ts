@@ -9,7 +9,7 @@
 //
 // test/format-builder-driver.ts runs `main` with another way to load a spec.
 import { readFileSync } from "node:fs";
-import { IrisError, languageVersion, Spec, type Library, type Selector } from "gecode-iris";
+import { IrisError, languageVersion, Library, Spec, type Selector } from "gecode-iris";
 
 const SUPPORTED_VERSION = languageVersion();
 const PARSE_SUCCESS = `{"iris":"${SUPPORTED_VERSION}","parsed":true}\n`;
@@ -105,7 +105,7 @@ function successDocument(request: Request, load: SpecLoader): string {
       "NotSupportedError",
     );
   }
-  const libraries = request.libraries.map((path): Library => [readFileSync(path), path]);
+  const libraries = request.libraries.map((path) => Library.parse(readFileSync(path), path));
   const spec = load(request.spec, libraries);
   if (request.input === undefined) {
     return PARSE_SUCCESS;

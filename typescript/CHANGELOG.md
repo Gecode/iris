@@ -23,12 +23,13 @@
   one instance, with the options of `read`, and returns the dzn text of the
   Specification's export, rendered in Rust; a schema without a dzn form
   throws `E-EXPORT-SCHEMA`. The spec builder still writes Iris 0.1.
-- `Spec.parse` takes `{ libraries }`, an iterable of `[text, origin]` pairs,
-  each a portable library declaration registered in order before the spec's
-  names resolve, whose constants the spec uses through qualified names such
-  as `Gecode.max_int`.
-  `Spec.dzn` and `libraries` are the minimal surfaces of the conformance
-  driver; task v1-054 settles the final dzn and library APIs.
+- `Spec.parse` takes `{ libraries }`, an iterable of `Library` objects
+  registered in order before the spec's names resolve, whose constants the
+  spec uses through qualified names such as `Gecode.max_int`.
+  `Library.parse(text, origin)` reads a portable declaration, as
+  `iris read --library` does, and `Library.fromConstants(namespace,
+  constants)` builds a typed table from values tagged with their Iris type,
+  such as `{ type: "int", value: 300n }`. `spec.libraries` returns them.
 - `Spec.catalog` returns a `Catalog` of `CatalogEntry` objects, each with its
   `index`, `key` and `rejection`, an `IrisError` or `null`, in place of a
   `Data`. The new `Spec.readAll` returns every instance as `Instances`, and
@@ -42,6 +43,33 @@
   step `"$tag"` selects the tag, a field that only another arm declares
   throws `RangeError`, and a projection passes only through a variant of one
   arm.
+- An integer that does not fit `number` throws `NarrowingError`, a
+  `RangeError` with the exact `value`, the `target`, its `min` and `max` and
+  the `path` of the value from the root record, in place of a plain
+  `RangeError`. Its message shows the first and last 20 digits of a value
+  of more than 80, with the digit count.
+- A source, input or result too large for the reader or the transfer
+  format's 32-bit counts throws `ResourceStop` with the reason `"size"`, in
+  place of `RangeError`.
+- `IrisError` has `errorClass`, the class the Specification registers for
+  its code, such as `"check"`.
+- `read`, `readAll`, `catalog` and `dzn` take `maxWork`, a work budget, and
+  `signal`, an `AbortSignal` that the package checks on entry. A spent
+  budget or an aborted signal throws `ResourceStop` with the reason
+  `"work"` or `"cancelled"`, which is not an `IrisError`.
+- `data.root` is the root record as a read-only `RecordView`, whose fields
+  give ints, decimals and bigints as `bigint`, records and arms as
+  `RecordView`, arrays as `ArrayView` and matrices as `MatrixView`, without
+  copying. `fields`, `tag`, `schemaOf`, `toPlain` and `narrow` work on views.
+  Matrices of floats, decimals and bigints keep their shape, also with no
+  rows, and `MatrixView.toTypedArray` narrows the cells to a typed array.
+- `data.column(names)` and `ArrayView.column(names)` gather the leaves of a
+  projection into a `Column` of typed arrays with offsets, a shape when it
+  is regular and a mask of present leaves; `toTypedArray(target, { fill })`
+  narrows them, with the path of the first value that does not fit.
+- `data.schema`, `spec.schema`, `spec.keySchema` and `instances.schema` give
+  the schema as `Schema` objects, and `schemaJSON` writes one as the
+  canonical document does.
 
 - The views that `iris gen --lang typescript` prints give a required handle
   to an entry that an `if` defines on every path through it, such as `x`

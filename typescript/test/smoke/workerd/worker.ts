@@ -1,14 +1,17 @@
 // Reads the opening case at module scope in workerd. Wrangler bundles the package
 // with the workerd condition and imports the files as text modules. The
-// `/build` path answers with a reader spec built through gecode-iris/build
-// and the call site that its failed check names.
-import { Spec } from "gecode-iris";
+// `/checked` path answers with the checked conversions of checked.js, and the
+// `/build` path with a reader spec built through gecode-iris/build and the
+// call site that its failed check names.
+import * as iris from "gecode-iris";
 import { int, IrisError, spec as buildSpec, type CallSite } from "gecode-iris/build";
 import specText from "../../../../conformance/cases/1.0/spec-examples/README--opening-jobshop/spec.iris";
 import input from "../../../../conformance/cases/1.0/spec-examples/README--opening-jobshop/input.bin";
+import { checkedConversions } from "../checked.js";
 
-const spec = Spec.parse(specText, "spec.iris");
-const json = spec.read(input, "input.bin").toJSON();
+const data = iris.Spec.parse(specText, "spec.iris").read(input, "input.bin");
+const json = data.toJSON();
+const checkedJson = JSON.stringify(checkedConversions(iris, data));
 
 const built = buildSpec((b) => {
   const n = b.read("n", int);
@@ -27,7 +30,8 @@ const builtJson = JSON.stringify({ n: built.read("4"), site });
 
 export default {
   fetch(request: Request): Response {
-    const body = new URL(request.url).pathname === "/build" ? builtJson : json;
+    const path = new URL(request.url).pathname;
+    const body = path === "/build" ? builtJson : path === "/checked" ? checkedJson : json;
     return new Response(body, { headers: { "Content-Type": "application/json" } });
   },
 };

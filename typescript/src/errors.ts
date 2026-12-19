@@ -1,5 +1,6 @@
 import { formatCallSite, type CallSite, type CallSites } from "./call-sites.js";
-import type { Path, PathStep } from "./data.js";
+import type { NarrowTarget } from "./narrowing.js";
+import { pathText, type Path, type PathStep } from "./navigate.js";
 
 /** Separates the call site line from the summary of an earlier rejected instance. */
 const EARLIER_REJECTION = "\n  after an earlier error in the instance: ";
@@ -28,6 +29,32 @@ export interface Witness {
 }
 
 /**
+ * The class of a language error, which the Specification registers with its
+ * code: a problem in the reader spec or a library (`source`), in the call
+ * (`caller`), in the input's tokens (`input`) or structure (`structure`), a
+ * failed check (`check`), a failed evaluation (`evaluation`), or data
+ * without an export form (`export`).
+ */
+export type ErrorClass =
+  | "source"
+  | "caller"
+  | "input"
+  | "structure"
+  | "check"
+  | "evaluation"
+  | "export";
+
+const ERROR_CLASSES: ReadonlySet<string> = new Set([
+  "source",
+  "caller",
+  "input",
+  "structure",
+  "check",
+  "evaluation",
+  "export",
+]);
+
+/**
  * An Iris language error, from parsing a reader spec or from reading an input.
  *
  * The fields come from the canonical error document, which `toJSON()`
@@ -38,6 +65,8 @@ export class IrisError extends Error {
   override readonly name = "IrisError" as const;
   /** The stable error code, such as `E-CHECK-FAILED`. */
   readonly code: string;
+  /** The class that the Specification registers for the code, such as `"check"`. */
+  readonly errorClass: ErrorClass;
   /** The input bytes the error selects, for an error found while reading an input. */
   readonly inputSpan: Span | null;
   /** The reader spec bytes responsible for the error. */
@@ -75,6 +104,7 @@ export class IrisError extends Error {
   ) {
     super(fields.message);
     this.code = fields.code;
+    this.errorClass = fields.errorClass;
     this.inputSpan = fields.inputSpan;
     this.specSpan = fields.specSpan;
     this.path = fields.path;
@@ -134,6 +164,85 @@ export class IrisInternalError extends Error {
   override readonly name = "IrisInternalError" as const;
 }
 
+/** Why a resource stop ended an operation. */
+export type StopReason = "work" | "cancelled" | "size";
+
+/**
+ * An operation stopped at a resource limit: its work budget was spent
+ * (`"work"`), its signal was aborted (`"cancelled"`), or a source, input or
+ * result was too large to read or transfer (`"size"`). A stop is not a
+ * language error: it has no code, is not an `IrisError`, and leaves no
+ * partial result.
+ */
+export class ResourceStop extends Error {
+  override readonly name = "ResourceStop" as const;
+  readonly reason: StopReason;
+
+  private constructor(reason: StopReason, message: string) {
+    super(message);
+    this.reason = reason;
+  }
+
+  /** @internal */
+  static create(reason: StopReason, message: string): ResourceStop {
+    return new ResourceStop(reason, message);
+  }
+}
+
+/** Digits a message shows at each end of a long integer. */
+const SHOWN_DIGITS = 20;
+
+/**
+ * An int or bigint that does not fit the type it was converted to. `value`
+ * is exact; the message shows the first and last 20 digits of a value of
+ * more than 80, with the digit count. The data stays valid.
+ */
+export class NarrowingError extends RangeError {
+  override readonly name = "NarrowingError" as const;
+  /** The path of the value from the root record, with indices counted from 0. */
+  readonly path: Path;
+  readonly value: bigint;
+  readonly target: NarrowTarget;
+  /** The least value of the target. */
+  readonly min: bigint;
+  /** The greatest value of the target. */
+  readonly max: bigint;
+
+  private constructor(path: Path, value: bigint, target: NarrowTarget, min: bigint, max: bigint) {
+    super(`${pathText(path)}: ${abbreviated(value)} does not fit ${target} (${min} to ${max})`);
+    this.path = Object.freeze([...path]);
+    this.value = value;
+    this.target = target;
+    this.min = min;
+    this.max = max;
+  }
+
+  /** @internal */
+  static create(
+    path: Path,
+    value: bigint,
+    target: NarrowTarget,
+    min: bigint,
+    max: bigint,
+  ): NarrowingError {
+    return new NarrowingError(path, value, target, min, max);
+  }
+}
+
+/**
+ * The decimal text of `value`, with the middle of more than `4 *
+ * SHOWN_DIGITS` digits elided and the digit count given.
+ */
+function abbreviated(value: bigint): string {
+  const text = value.toString();
+  const sign = value < 0n ? "-" : "";
+  const digits = text.slice(sign.length);
+  if (digits.length <= 4 * SHOWN_DIGITS) {
+    return text;
+  }
+  return `${sign}${digits.slice(0, SHOWN_DIGITS)}…${digits.slice(-SHOWN_DIGITS)} (${digits.length} digits)`;
+}
+
 /**
  * The origins of the spec and the input, which the canonical document leaves
  * out of its spans.
@@ -145,6 +254,7 @@ export interface Origins {
 
 interface ErrorFields {
   readonly code: string;
+  readonly errorClass: ErrorClass;
   readonly message: string;
   readonly inputSpan: Span | null;
   readonly specSpan: Span | null;
@@ -160,6 +270,7 @@ function parseDocument(document: string, origins: Origins): ErrorFields {
   const instance = member(fields, "instance");
   return {
     code: requireString(member(fields, "code"), "code"),
+    errorClass: requireClass(member(fields, "class")),
     message: requireString(member(fields, "message"), "message"),
     inputSpan: parseSpan(member(fields, "input_span"), origins.input),
     specSpan: parseSpan(member(fields, "spec_span"), origins.spec),
@@ -225,6 +336,17 @@ function requireString(value: unknown, name: string): string {
     throw malformed(`${name} is not a string`);
   }
   return value;
+}
+
+function requireClass(value: unknown): ErrorClass {
+  if (typeof value !== "string" || !isErrorClass(value)) {
+    throw malformed("class is not a registered error class");
+  }
+  return value;
+}
+
+function isErrorClass(value: string): value is ErrorClass {
+  return ERROR_CLASSES.has(value);
 }
 
 function requireArray(value: unknown, name: string): unknown[] {

@@ -4,24 +4,28 @@ import { rejection } from "./backend.js";
 import type { CallSites } from "./call-sites.js";
 import { Data, DOCUMENT_VERSION } from "./data.js";
 import type { IrisError } from "./errors.js";
+import { schemaJSON, type RecordSchema } from "./schema.js";
+import { decodeSchema } from "./transfer.js";
 
 /**
  * Every instance of an input in input order, as `Spec.readAll` returns them,
  * each a complete record with the shared prefix fields.
  */
 export class Instances implements Iterable<Data> {
-  readonly #schema: string;
+  /** The schema of each instance's record, even when there is none. */
+  readonly schema: RecordSchema;
   readonly #items: readonly Data[];
 
-  private constructor(schema: string, items: readonly Data[]) {
-    this.#schema = schema;
+  private constructor(schema: RecordSchema, items: readonly Data[]) {
+    this.schema = schema;
     this.#items = items;
   }
 
   /**
    * @internal Decodes the frame of rust/iris-js: the instance count, the
-   * length and text of the schema JSON, then the length and transfer bytes of
-   * each instance, every number an unsigned 32-bit little-endian integer.
+   * length and bytes of the instance schema in the transfer layout, then the
+   * length and transfer bytes of each instance, every number an unsigned
+   * 32-bit little-endian integer.
    */
   static fromFrame(frame: Uint8Array): Instances {
     const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
@@ -37,7 +41,10 @@ export class Instances implements Iterable<Data> {
     };
     const count = view.getUint32(0, true);
     at = 4;
-    const schema = new TextDecoder().decode(take());
+    const schema = decodeSchema(take());
+    if (schema.kind !== "record") {
+      throw new Error("malformed instance frame");
+    }
     const items: Data[] = [];
     for (let index = 0; index < count; index++) {
       items.push(Data.fromTransfer(take()));
@@ -65,7 +72,7 @@ export class Instances implements Iterable<Data> {
   /** The canonical JSON document of every instance, ending in a newline. */
   toJSON(): string {
     const data = this.#items.map((item) => item.dataJSON()).join(",");
-    return `{"iris":"${DOCUMENT_VERSION}","schema":{"array":${this.#schema}},"data":[${data}]}\n`;
+    return `{"iris":"${DOCUMENT_VERSION}","schema":{"array":${schemaJSON(this.schema)}},"data":[${data}]}\n`;
   }
 }
 

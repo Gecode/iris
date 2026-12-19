@@ -6,9 +6,11 @@
 import {
   instanceMemory,
   languageVersion as languageVersionGlue,
+  libraryFromConstants as libraryFromConstantsGlue,
+  parseLibrary as parseLibraryGlue,
   SpecHandle,
 } from "../wasm/iris_js.js";
-import { IrisError, IrisInternalError } from "./errors.js";
+import { IrisError, IrisInternalError, ResourceStop, type StopReason } from "./errors.js";
 import { completeReplacement, instanceGeneration, isLoaded, replaceInstance } from "./loading.js";
 
 /**
@@ -33,9 +35,7 @@ export class BoundSpec {
    * `libraries` is the library frame of rust/iris-js.
    */
   constructor(source: Uint8Array, origin: string, libraries: Uint8Array) {
-    if (!isLoaded()) {
-      throw new Error("the WebAssembly module is not loaded; await initialize() first");
-    }
+    requireLoaded();
     this.#source = source;
     this.#origin = origin;
     this.#libraries = libraries;
@@ -43,31 +43,59 @@ export class BoundSpec {
   }
 
   /**
-   * `params` holds name/value pairs, flattened in caller order, and
-   * `selector` the selector JSON of rust/iris-js, or `undefined`.
+   * `params` holds name/value pairs, flattened in caller order, `selector`
+   * the selector JSON of rust/iris-js, or `undefined`, and `maxWork` the
+   * work budget, or `undefined` for none.
    */
   read(
     input: Uint8Array,
     origin: string,
     params: string[],
     selector: string | undefined,
+    maxWork: bigint | undefined,
   ): Uint8Array {
-    return call(() => this.#current().read(input, origin, params, selector));
+    return call(() => this.#current().read(input, origin, params, selector, maxWork));
   }
 
   /** The dzn text of one instance, with the arguments of `read`. */
-  dzn(input: Uint8Array, origin: string, params: string[], selector: string | undefined): string {
-    return call(() => this.#current().dzn(input, origin, params, selector));
+  dzn(
+    input: Uint8Array,
+    origin: string,
+    params: string[],
+    selector: string | undefined,
+    maxWork: bigint | undefined,
+  ): string {
+    return call(() => this.#current().dzn(input, origin, params, selector, maxWork));
   }
 
   /** The instance count, the schema and one transfer per instance, framed. */
-  readAll(input: Uint8Array, origin: string, params: string[]): Uint8Array {
-    return call(() => this.#current().readAll(input, origin, params));
+  readAll(
+    input: Uint8Array,
+    origin: string,
+    params: string[],
+    maxWork: bigint | undefined,
+  ): Uint8Array {
+    return call(() => this.#current().readAll(input, origin, params, maxWork));
   }
 
   /** The catalog document and its entries, with language envelopes as rejections. */
-  catalog(input: Uint8Array, origin: string, params: string[]): string {
-    return call(() => this.#current().catalog(input, origin, params));
+  catalog(
+    input: Uint8Array,
+    origin: string,
+    params: string[],
+    maxWork: bigint | undefined,
+  ): string {
+    return call(() => this.#current().catalog(input, origin, params, maxWork));
+  }
+
+  /** The schema of the root record of a read, in the transfer layout. */
+  schema(): Uint8Array {
+    return call(() => this.#current().schema());
+  }
+
+  /** The schema of the instance key in the transfer layout, or `undefined` without one. */
+  keySchema(): Uint8Array | undefined {
+    return call(() => this.#current().keySchema());
   }
 
   dispose(): void {
@@ -95,10 +123,31 @@ export class BoundSpec {
 
 /** The one language version this package reads. Requires initialization. */
 export function languageVersion(): string {
+  requireLoaded();
+  return call(() => languageVersionGlue());
+}
+
+/** The description JSON of the portable library declaration `text`. Requires initialization. */
+export function parseLibrary(text: string | Uint8Array, origin: string): string {
+  requireLoaded();
+  return call(() => parseLibraryGlue(typeof text === "string" ? utf8.encode(text) : text, origin));
+}
+
+/**
+ * The description JSON of the typed table `namespace` with the constants
+ * of the request JSON `constants`. Requires initialization.
+ */
+export function libraryFromConstants(namespace: string, constants: string): string {
+  requireLoaded();
+  return call(() => libraryFromConstantsGlue(namespace, constants));
+}
+
+const utf8 = new TextEncoder();
+
+function requireLoaded(): void {
   if (!isLoaded()) {
     throw new Error("the WebAssembly module is not loaded; await initialize() first");
   }
-  return call(() => languageVersionGlue());
 }
 
 /** The byte length of the live instance's memory. */
@@ -173,19 +222,17 @@ function statement(envelope: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
-/**
- * A failure that is not the language's: data too large for the transfer, an
- * operation that a later task implements, or a bug.
- */
+/** A failure that is neither the language's nor a stop: an unsupported operation, or a bug. */
 function hostFailure(category: string, message: string): Error {
-  switch (category) {
-    case "size":
-      return new RangeError(message);
-    case "unsupported":
-      return new DOMException(message, "NotSupportedError");
-    default:
-      return new Error(message);
-  }
+  return category === "unsupported"
+    ? new DOMException(message, "NotSupportedError")
+    : new Error(message);
+}
+
+const STOP_REASONS: ReadonlySet<string> = new Set<StopReason>(["work", "cancelled", "size"]);
+
+function isStopReason(reason: string): reason is StopReason {
+  return STOP_REASONS.has(reason);
 }
 
 function failure(envelope: string): Error {
@@ -227,6 +274,13 @@ function failureOf(parsed: unknown, envelope: string): Error {
       });
     case "host":
       return hostFailure(field("category"), field("message"));
+    case "stop": {
+      const reason = field("reason");
+      if (!isStopReason(reason)) {
+        throw new Error(`malformed failure envelope: ${envelope}`);
+      }
+      return ResourceStop.create(reason, field("message"));
+    }
     default:
       throw new Error(`malformed failure envelope: ${envelope}`);
   }

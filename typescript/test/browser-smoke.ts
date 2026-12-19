@@ -14,7 +14,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser } from "playwright";
-import { expected, inputPath, specPath } from "./smoke/opening.ts";
+import { expected, expectedConversions, inputPath, specPath } from "./smoke/opening.ts";
 
 const packageDirectory = fileURLToPath(new URL("..", import.meta.url));
 const SERVED_DIRECTORIES = ["/dist/", "/wasm/", "/test/smoke/"];
@@ -75,10 +75,12 @@ after(async () => {
 
 test("the browser entry parses at module scope after top-level await", async () => {
   assert.deepEqual(JSON.parse(await resultOf("/browser.html")), expected);
+  assert.deepEqual(JSON.parse(await resultOf("/browser.html", "checked")), expectedConversions);
 });
 
 test("the inline entry parses at module scope in a page", async () => {
   assert.deepEqual(JSON.parse(await resultOf("/inline.html")), expected);
+  assert.deepEqual(JSON.parse(await resultOf("/inline.html", "checked")), expectedConversions);
 });
 
 for (const path of ["/build.html", "/build-inline.html"]) {
@@ -95,15 +97,18 @@ test("a policy without 'wasm-unsafe-eval' blocks the module", async () => {
   await assert.rejects(resultOf("/without-wasm-unsafe-eval.html"), /Content Security Policy/);
 });
 
-/** Opens a page and returns the JSON it reads, or rejects with its first error. */
-async function resultOf(path: string): Promise<string> {
+/**
+ * Opens a page and returns the JSON it reads, or the other data attribute
+ * `field` that it sets before, or rejects with its first error.
+ */
+async function resultOf(path: string, field: string = "result"): Promise<string> {
   const page = await browser.newPage();
   try {
     const failure = new Promise<never>((_, reject) => page.on("pageerror", reject));
     await page.goto(origin + path);
     const result = page
       .waitForFunction(() => document.body.dataset["result"])
-      .then((handle) => handle.jsonValue());
+      .then(() => page.evaluate((name) => document.body.dataset[name], field));
     const json: unknown = await Promise.race([result, failure]);
     assert.equal(typeof json, "string");
     return String(json);

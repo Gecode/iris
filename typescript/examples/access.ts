@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { Spec } from "gecode-iris";
+import { ArrayView, Spec } from "gecode-iris";
 
 const opening = "conformance/cases/1.0/spec-examples/README--opening-jobshop";
 const spec = Spec.parse(readFileSync(`${opening}/spec.iris`), "spec.iris");
@@ -12,3 +12,10 @@ console.log(JSON.stringify(second.toObject()));
 console.log(JSON.stringify(durations), first.get(["jobs", 0, "steps", -1]));
 console.log(first.has("jobs"), first.has("machines"));
 process.stdout.write(first.toJSON());
+
+// The root view shares the data and gives ints as bigint; a column gathers
+// the leaves of a field across arrays.
+const jobs = first.root.jobs;
+if (jobs instanceof ArrayView) console.log(first.root.n, jobs.length, [...jobs].length);
+const column = first.column(["jobs", "steps", "duration"]);
+console.log(column.toTypedArray("int32"), column.offsets);

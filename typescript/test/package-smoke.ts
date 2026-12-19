@@ -144,6 +144,71 @@ console.log(JSON.stringify({ empty: data.get(["jobs", 1]), durations, errors }))
   });
 });
 
+test("a consumer of the packed package converts numbers checked and uses libraries and limits", () => {
+  writeFileSync(
+    join(consumer, "checked.ts"),
+    `import {
+  ArrayView,
+  Library,
+  NarrowingError,
+  ResourceStop,
+  Spec,
+  narrow,
+  type RecordView,
+} from "gecode-iris";
+
+const gecode = Library.fromConstants("Gecode", { max_int: { type: "int", value: 300n } });
+const spec = Spec.parse(
+  "n: 1..Gecode.max_int\\njobs: [n] line {\\n  m: 0..\\n  steps: [m] { machine: 0..<m, duration: 0.. }\\n}\\n",
+  "jobshop.iris",
+  { libraries: [gecode] },
+);
+const data = spec.read("2\\n2 0 4 1 300\\n0\\n", "jobs.txt", { maxWork: 1_000_000n });
+const jobs = data.root.jobs;
+if (!(jobs instanceof ArrayView)) throw new TypeError("jobs is an array");
+const first = jobs.at(0) as RecordView;
+const column = data.column(["jobs", "steps", "duration"]);
+const durations: Int16Array = column.toTypedArray("int16");
+let misfit: readonly (string | number)[] = [];
+try {
+  column.toTypedArray("int8");
+} catch (error) {
+  if (!(error instanceof NarrowingError)) throw error;
+  misfit = error.path;
+}
+let stop = "";
+try {
+  spec.read("1\\n0\\n", "jobs.txt", { maxWork: 1 });
+} catch (error) {
+  if (!(error instanceof ResourceStop)) throw error;
+  stop = error.reason;
+}
+const m: number = narrow(first, "m", "uint8");
+console.log(
+  JSON.stringify({
+    durations: Array.from(durations),
+    offsets: column.offsets.map((bounds) => Array.from(bounds)),
+    m,
+    view: typeof first.m,
+    misfit,
+    stop,
+    library: gecode.declaration,
+  }),
+);
+`,
+  );
+  run(process.execPath, [tsc, "-p", join(consumer, "tsconfig.json")], consumer);
+  assert.deepEqual(JSON.parse(run(process.execPath, ["checked.ts"], consumer)), {
+    durations: [4, 300],
+    offsets: [[0, 2, 2]],
+    m: 2,
+    view: "bigint",
+    misfit: ["jobs", 0, "steps", 1, "duration"],
+    stop: "work",
+    library: "library Gecode\nlet max_int = 300\n",
+  });
+});
+
 function packedFilename(packed: unknown): string {
   const filename: unknown = Array.isArray(packed)
     ? Reflect.get(Object(packed[0]), "filename")

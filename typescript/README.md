@@ -125,9 +125,9 @@ The export conditions of `gecode-iris` choose the entry point:
 The `inline` entry point embeds the module as base64 in
 `wasm/iris_js_inline.js` and compiles it synchronously, so it needs no file
 access, `fetch` or bundler support, and it works anywhere that compiles
-WebAssembly from bytes; workerd does not. The embedded module is 373,903
-bytes (365 KiB) raw and 164,488 bytes gzipped, a third more than the 280,411
-bytes (274 KiB) raw and 126,842 bytes gzipped of the `.wasm` file; `npm run
+WebAssembly from bytes; workerd does not. The embedded module is 829,167
+bytes (810 KiB) raw and 354,160 bytes gzipped, a third more than the 621,859
+bytes (607 KiB) raw and 269,803 bytes gzipped of the `.wasm` file; `npm run
 build` prints both. Chrome compiles modules up to 8 MB synchronously on the
 main thread, so the inline entry also works in a page.
 
@@ -170,14 +170,17 @@ policy.
 - `Spec.parse(text, origin = "<string>", { libraries })` parses and checks a
   reader spec. A string is encoded as UTF-8; a `Uint8Array` is used as given,
   so invalid UTF-8 throws `E-SPEC-UTF8`. `libraries` is an iterable of
-  `[text, origin]` pairs, each a host library whose constants qualified names
-  such as `Gecode.max_int` use, registered in order; a library that fails to
-  parse throws its `IrisError` first. This option is the minimal 1.0 surface;
-  task v1-054 settles the final library API.
-- `spec.read(input, origin = "<input>", { params })` reads one instance from a
-  string or a `Uint8Array`. `params` is an object of strings or an iterable of
-  `[name, value]` pairs, such as a `Map`; pairs are applied in order, and an
-  unknown name is the language error `E-CALL-PARAMETER`.
+  [`Library`](#libraries) objects, registered in order, whose constants
+  qualified names such as `Gecode.max_int` use. `spec.libraries` returns
+  them, `spec.schema` the `RecordSchema` of a read's root record, and
+  `spec.keySchema` the `Schema` of an instance key, or `null` for a spec
+  without `instances`.
+- `spec.read(input, origin = "<input>", { params, maxWork, signal })` reads
+  one instance from a string or a `Uint8Array`. `params` is an object of
+  strings or an iterable of `[name, value]` pairs, such as a `Map`; pairs are
+  applied in order, and an unknown name is the language error
+  `E-CALL-PARAMETER`. `maxWork` and `signal` are described in
+  [Work budgets and cancellation](#work-budgets-and-cancellation).
 - For a spec with `instances`, `{ selector: { index } }` reads the instance
   at an index counted from 0 and `{ selector: { key } }` the one whose key is
   that int, a `number` or `bigint`, or that string; without a selector, the
@@ -185,29 +188,29 @@ policy.
   `TypeError`, a negative index or a value outside the signed 64-bit range
   `RangeError`, and a key of the wrong type is the language error
   `E-CALL-SELECTOR`.
-- `spec.readAll(input, origin, { params })` returns `Instances`, every
-  instance as `Data` in input order, with `length`, `at(index)`, iteration
-  and `toJSON()` for the canonical document. A rejected instance fails the
-  whole call.
-- `spec.catalog(input, origin, { params })` returns a `Catalog` of
+- `spec.readAll(input, origin, options)` returns `Instances`, every
+  instance as `Data` in input order, with `length`, `at(index)`, iteration,
+  `schema` and `toJSON()` for the canonical document. A rejected instance
+  fails the whole call.
+- `spec.catalog(input, origin, options)` returns a `Catalog` of
   `CatalogEntry` objects in input order, without instance data. An entry has
   `index`, `key`, an `InstanceKey` such as `{ type: "int", value: 7n }` or
   `null`, and `rejection`, the instance's first failed check as an
   `IrisError`, or `null`. `catalog.toJSON()` returns the canonical catalog
-  document. These shapes are the minimal 1.0 surface; task v1-054 settles
-  the final selection API.
-- `spec.dzn(input, origin, { params, selector })` reads one instance as
-  `spec.read` does and returns the dzn text of the Specification's export,
-  which the WebAssembly module renders, since `Data` keeps no handle into
-  it. A schema without a dzn form throws `E-EXPORT-SCHEMA`, and colliding
-  names `E-EXPORT-NAME`. Task v1-054 settles where dzn output belongs.
-- A read gives `Data`, the root record. A `Path` is an array of field names
-  and indices, such as `["jobs", 0, "steps", 1]`; a negative index counts from
-  the end. `data.get(path)` returns the value that `path` selects, and
-  `data.get([])` the whole record. An index also selects a row of an int
-  matrix, and a second index a cell. A path that ends at an absent optional
-  value gives `null`, and a step past one throws `RangeError`.
-  `data.has(name)` tests for a field of the root record.
+  document.
+- `spec.dzn(input, origin, { params, selector, maxWork, signal })` reads one
+  instance as `spec.read` does and returns the dzn text of the
+  Specification's export. The WebAssembly module renders it, since `Data`
+  keeps no handle into the module. A schema without a dzn form throws
+  `E-EXPORT-SCHEMA`, and colliding names `E-EXPORT-NAME`.
+- A read gives `Data`, the root record, and `data.schema` its
+  `RecordSchema`. A `Path` is an array of field names and indices, such as
+  `["jobs", 0, "steps", 1]`; a negative index counts from the end.
+  `data.get(path)` returns a copy of the value that `path` selects, and
+  `data.get([])` the whole record. An index also selects a row of a matrix,
+  and a second index a cell. A path that ends at an absent optional value
+  gives `null`, and a step past one throws `RangeError`. `data.has(name)`
+  tests for a field of the root record.
 - `data.project(names)` follows field names through every array on the way
   and keeps one JavaScript array per Iris array, so
   `data.project(["jobs", "steps", "duration"])` gives `[[4, 3], []]` with the
@@ -216,34 +219,131 @@ policy.
   optional value, fails even beneath an empty array.
 - `data.toObject()` returns the root record. Values copy into `number`,
   `boolean`, `string`, arrays, and objects whose own properties are the
-  fields in declaration order, a field named `__proto__` included. An int
-  matrix copies into an array of rows. An absent optional value copies into
-  `null`, and an absent field has no property, as in the canonical JSON
-  document. A float copies into `number`, and an exact decimal into the
-  integer of its stored units. A `bigint` value copies into an integer as
-  an int does. A variant copies into the object of its selected arm's
-  record, with the arm's tag as the property `$tag` before the fields, so
-  `$tag` discriminates the arms. A path step `"$tag"` selects the tag, a
-  path to a field that only another arm declares throws `RangeError`, and
-  a projection passes only through a variant of one arm. With the option
+  fields in declaration order, a field named `__proto__` included. A matrix
+  copies into an array of rows. An absent optional value copies into `null`,
+  and an absent field has no property, as in the canonical JSON document. A
+  float copies into `number`, and an exact decimal into the integer of its
+  stored units. A `bigint` value copies into an integer as an int does. A
+  variant copies into the object of its selected arm's record, with the
+  arm's tag as the property `$tag` before the fields, so `$tag`
+  discriminates the arms. A path step `"$tag"` selects the tag, a path to a
+  field that only another arm declares throws `RangeError`, and a
+  projection passes only through a variant of one arm. With the option
   `{ bigint: true }`, `get`, `project` and `toObject` return integers and
   bigints as `bigint`.
+- `data.root` is the root record as a [view](#views), and
+  `data.column(names)` gathers the leaves of a projection at once into a
+  [column](#columns).
 - `data.toJSON()` returns the canonical JSON document of the Specification's
   data chapter, ending in a newline: the schema and the data, with matrices
   as `{"shape": [rows, columns], "rows": [...]}` and bigints as strings of
-  their digits. The package writes it from
-  the copied record, in schema order. `JSON.stringify(data)` calls `toJSON`
-  and so produces the document as one JSON string; write `data.toJSON()`
-  directly instead. Dzn text comes from `spec.dzn`.
-- Every accessor returns a copy, so changing a returned value never changes
-  the data, and a later read never changes data read before it.
+  their digits. The package writes it from the decoded columns, in schema
+  order. `JSON.stringify(data)` calls `toJSON` and so produces the document
+  as one JSON string; write `data.toJSON()` directly instead. Dzn text comes
+  from `spec.dzn`.
+- Every copying accessor returns a copy, so changing a returned value never
+  changes the data. Views and columns never change either, and a later read,
+  or disposing of the spec, never changes data read before it.
+- `schemaJSON(schema)` writes a schema as the canonical document writes it.
+  A `Schema` is a tagged object such as `{ kind: "array", element: ... }`,
+  `{ kind: "record", fields: [[name, schema], ...] }` or
+  `{ kind: "variant", arms: [[tag, record], ...] }`; a decimal is
+  `{ kind: "int", places }`.
+
+### Views
+
+`data.root` is a `RecordView`, a read-only object whose fields are getters
+on its prototype, in declaration order, so `data.root.jobs.at(0).steps`
+works without copying. Views share the decoded columns and copy nothing
+until asked. A view's values are `ViewValue`s: an int, decimal (in its
+stored units) or bigint is a `bigint`, a float a `number`, a bool or
+string itself, a record or the selected arm of a variant a `RecordView`, an
+array an `ArrayView`, and a matrix a `MatrixView`.
+
+- A `RecordView` of a variant's arm has the arm's tag as `$tag`. An absent
+  optional field is `undefined` and keeps its name in `fields(view)`; a
+  field that the record does not declare is `undefined` and not `in` it.
+  `tag(view)` returns the arm's tag or `null`, `schemaOf(view)` the schema
+  of a view's value, and `toPlain(view, options)` copies it as `data.get`
+  does.
+- An `ArrayView` has `length`, `at(index)`, which counts from the end when
+  negative and gives `undefined` past either end, iteration, `toArray()` and
+  `column(names)`. An absent optional element is `null`.
+- A `MatrixView` has `shape` (`[rows, columns]`, kept when there are no
+  rows), `strides` (`[columns, 1]` in cells), `length` (the rows),
+  `at(row)` and iteration (copies of rows), `cell(row, column)`, `toArray()`
+  and `toTypedArray(target)`.
+- `narrow(view, path, target)` gives the int or bigint at `path` from a view,
+  checked to fit `target`, as `number` or, for `int64` and `uint64`,
+  `bigint`.
+
+Setting a field or element fails, and throws `TypeError` in strict code.
+`util.inspect` in Node shows a view's values. A view's fields are getters on
+its prototype, not own properties, so `JSON.stringify` and `structuredClone`
+of a view give `{}`; copy it with `toPlain` first, or write the whole read
+with `data.toJSON()`. Schemas are frozen.
+
+### Columns
+
+`data.column(names)` and `arrayView.column(names)` gather the scalar leaves
+that a path of field names reaches through arrays, records and variants of
+one arm into a `Column`, which owns its arrays. `values` holds the leaves in
+document order: a `BigInt64Array` for ints and decimals, `bigint[]` for
+bigints, a `Float64Array` for floats, a `Uint8Array` of 0 and 1 for bools,
+or `string[]`, with a placeholder (zero, `false` or the empty string) for
+each absent leaf. `kind`, `places`, `rank` (the arrays on the path),
+`length` (the items of the outermost array) and `offsets` (one array of
+starts and a total per level below the outermost) describe them; `shape`
+and `strides` are given when every array of a level has the same length.
+`mask` marks present leaves with 1, or is `null` when all are present.
+`column.toArray()` nests the leaves as `data.project` does, and
+`column.toTypedArray(target, { fill })` narrows them into one typed array,
+with `fill` for each absent leaf.
 
 ### 64-bit integers
 
-Iris integers are signed 64-bit, and `bigint` values have any size. Without
-`{ bigint: true }`, `get`, `project` and `toObject` throw `RangeError` for a
-value beyond `Number.MAX_SAFE_INTEGER` (2^53 − 1) in magnitude, rather than
-round it. With it they are always exact.
+Iris ints are signed 64-bit, and `bigint` values have any size. The copying
+accessors, `get`, `project`, `toObject`, `toArray` and `toPlain`, give
+`number` by default and throw `NarrowingError` for a value beyond
+`Number.MAX_SAFE_INTEGER` (2^53 - 1) in magnitude, rather than round it;
+with `{ bigint: true }` they are always exact. Views give `bigint` always.
+
+`NarrowTarget` names the types a conversion narrows to: `int8`, `uint8`,
+`int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64` and `number`, each
+with its typed array (`Float64Array` for `number`). `toTypedArray` and
+`narrow` check every value against the target, and `toTypedArray` without a
+target gives a `BigInt64Array` of ints or a `Float64Array` of floats.
+
+`NarrowingError` is a `RangeError` and not an `IrisError`: the data stays
+valid. It has the exact `value` as a `bigint`, the `target`, its `min` and
+`max`, and the `path` of the value from the root record, also through
+views, columns and matrix cells. The message shows the first and last 20
+digits of a value of more than 80, with the digit count, such as
+`jobs[0].steps[1].duration: 9007199254740993 does not fit number
+(-9007199254740991 to 9007199254740991)`.
+
+### Libraries
+
+A `Library` is a namespace of typed constants for a spec's qualified names.
+`Library.parse(text, origin = "<library>")` reads a portable declaration, as
+`iris read --library` does, and `Library.fromConstants(namespace,
+constants)` builds the table from an object or from name/value pairs:
+
+```ts
+const gecode = Library.fromConstants("Gecode", {
+  max_int: { type: "int", value: 2147483646n },
+});
+const spec = Spec.parse(text, "jobshop.iris", { libraries: [gecode] });
+```
+
+A value is tagged with its Iris type: `{ type: "int", value }` and
+`{ type: "bigint", value }` with a `bigint`, `{ type: "float", value }`
+with a finite `number`, `{ type: "string", value }` and
+`{ type: "bool", value }`. A library has `namespace`, `origin`,
+`declaration`, its portable text, and `constants`, a read-only `Map` in
+declaration order; `library.equals(other)` compares them. An untagged value
+throws `TypeError`, an `int` outside 64 signed bits `RangeError`, and an
+invalid namespace, name or value an `IrisError`.
 
 ### Errors
 
@@ -269,7 +369,17 @@ from the canonical error document:
   `{ file, line, column, function }` of the builder call that wrote the
   responsible statement, or `null`; the diagnostic then ends with a
   `call site:` line;
+- `errorClass`, the class the Specification registers for the code:
+  `"source"`, `"caller"`, `"input"`, `"structure"`, `"check"`,
+  `"evaluation"` or `"export"`;
 - `toJSON()`, the canonical error document.
+
+A resource stop throws `ResourceStop`, which is not an `IrisError` and has no
+code. Its `reason` is `"work"` for a spent work budget, `"cancelled"` for an
+aborted signal, or `"size"` for a source, input or result too large for the
+reader or the transfer format's 32-bit counts. A stop leaves no partial
+result. A conversion that does not fit throws `NarrowingError`; see
+[64-bit integers](#64-bit-integers).
 
 Other failures use built-in errors. A path step that names no field or an
 index out of bounds throws `RangeError`, as does a projection off the
@@ -278,9 +388,8 @@ that is neither a name nor an integer throws `TypeError`. Each message names
 the path so far, such as `jobs[2]: index out of bounds`. A string with a lone
 surrogate, or a parameter that is not a string, throws `TypeError` instead of
 being changed to U+FFFD. Using a disposed spec throws `TypeError`. A host
-failure throws `RangeError` when the data exceeds the transfer format's 32-bit
-limits, a `DOMException` named `NotSupportedError` for an operation that a
-later task implements, and `Error` otherwise.
+failure throws a `DOMException` named `NotSupportedError` for an operation
+that the reader does not support, and `Error` otherwise.
 
 A trap in the WebAssembly module, which only a bug in the package can cause,
 throws `IrisInternalError`. It is a subclass of `Error`, not of `IrisError`, and
@@ -295,7 +404,9 @@ retried before the next call, which throws the failure if the retry fails too.
 ### Memory
 
 `Data` is copied out of WebAssembly memory into JavaScript columns, one per
-schema node, so it never needs to be freed and no later call touches it. Only `Spec` holds WebAssembly memory. It is released
+schema node, so it never needs to be freed and no later call touches it. Views
+and gathered columns share or copy those columns, never WebAssembly memory.
+Only `Spec` holds WebAssembly memory. It is released
 when the spec is garbage-collected; to release it earlier, dispose of the spec
 with `using` or `spec[Symbol.dispose]()`. Calling `free()` is never required.
 
@@ -314,12 +425,30 @@ fresh one, which releases the old memory. The threshold is
 invisible to callers: each `Spec` keeps its text and origin, and parses them
 again in the new instance before its next call.
 
-### Work budgets and deadlines
+### Work budgets and cancellation
 
-The package sets no limits on an Iris 1.0 read yet; task v1-054 binds them.
+The package sets no limits unless a call asks for them. Every reading call,
+`read`, `readAll`, `catalog` and `dzn`, takes two options under
+[ADR 0021](../docs/adr/0021-resource-limits.md):
 
-Calls into WebAssembly are synchronous and cannot be interrupted on their own
-thread. For a wall-clock deadline, read in a worker and terminate it when the
+- `maxWork`, a work budget given as a nonnegative `number` or `bigint`
+  within 64 bits, which the Rust reader spends on reading, checks, discarded
+  instances and rendering. An operation that spends it throws
+  `ResourceStop` with the reason `"work"`. A non-integer throws `TypeError`,
+  and a value outside the range `RangeError`.
+- `signal`, an `AbortSignal`. The package checks it once, on entry: a signal
+  that is already aborted throws `ResourceStop` with the reason
+  `"cancelled"` before any reading. Every call into WebAssembly is
+  synchronous and uninterruptible, so aborting the signal while a call runs
+  has no effect on that call; a `maxWork` budget bounds its length instead.
+
+```ts
+const signal = AbortSignal.timeout(1000);
+spec.read(input, "jobs.txt", { maxWork: 1_000_000, signal });
+```
+
+Calls into WebAssembly cannot be interrupted on their own thread. For a
+wall-clock deadline, read in a worker and terminate it when the
 deadline passes, as the playground does. In Node, use `node:worker_threads`:
 
 ```ts
@@ -467,7 +596,10 @@ and from `require()`, the inline entry, and the manual entry with
 while the inline entry installs its module before the pending bytes arrive.
 Each reads the opening job shop case of the Specification, in
 `conformance/cases/1.0/spec-examples/README--opening-jobshop`, and must print
-the case's expected JSON.
+the case's expected JSON, and then checked conversions from
+[`test/smoke/checked.js`](test/smoke/checked.js): `Int32Array` and
+`BigInt64Array` copies, a view's `bigint`, and the path of a value that does
+not fit `number`.
 [`test/resilience.test.ts`](test/resilience.test.ts) reads past the memory
 threshold with the published module and checks that specs parsed earlier and
 data read earlier keep working, that memory returns to a fresh instance's
@@ -493,8 +625,17 @@ The site's build checks that the guide shows every file in `examples/`.
 [`test/data.test.ts`](test/data.test.ts) checks paths, projections, copies,
 matrices, 64-bit integers, access errors, deep arrays on a small stack, and
 that a second read leaves the values of the first intact;
+[`test/views.test.ts`](test/views.test.ts) checks views of records, arms,
+arrays and matrices, empty matrix dimensions, schemas and retained views;
+[`test/columns.test.ts`](test/columns.test.ts) checks gathered columns,
+masks, ragged offsets and narrowing to every target with the path of the
+first misfit; [`test/libraries.test.ts`](test/libraries.test.ts) checks
+parsed and typed libraries and their misuse;
+[`test/limits.test.ts`](test/limits.test.ts) checks work budgets and
+cancellation on every reading call;
 [`test/errors.test.ts`](test/errors.test.ts) checks the fields of spec and
-read errors against the opening failure cases.
+read errors against the opening failure cases, the class of each code, and
+that stops and narrowing failures are not language errors.
 [`test/conformance.test.ts`](test/conformance.test.ts) runs the Iris 1.0
 suite in `conformance/cases/1.0` through the Rust conformance runner, through
 Cargo, with the Node driver. The opening job shop cases must pass, and the
@@ -508,7 +649,8 @@ runner on its first run.
 [`test/types/api.ts`](test/types/api.ts) and
 [`test/types/build.ts`](test/types/build.ts) against the published
 declarations in `dist/`; each `@ts-expect-error` line in those files must
-report an error. `api.ts` checks paths, values and error fields, and
+report an error. `api.ts` checks paths, values, views, columns, libraries,
+limits and error fields, and
 `build.ts` checks the types of handles and their data and rejects misuse of
 the builder.
 
@@ -516,8 +658,9 @@ the builder.
 tarball into a temporary consumer, type-checks an import of `gecode-iris`,
 `gecode-iris/inline`, `gecode-iris/manual` and the three `gecode-iris/build`
 entry points with `strict` on and `skipLibCheck` off, imports each in Node,
-reads the opening job shop, its projection and both opening errors, and
-builds and reads a reader spec through `gecode-iris/build`, whose failed
+reads the opening job shop, its projection and both opening errors,
+converts numbers checked and uses a library and a work budget, and builds
+and reads a reader spec through `gecode-iris/build`, whose failed
 check must name the consumer's line. It catches declarations and
 files that the repository has but the tarball lacks.
 
@@ -533,7 +676,7 @@ npm run test:workerd
 the pinned Playwright, with an import map that resolves `gecode-iris` to the
 `browser` export and then to the `inline` export. Each page sends a strict
 Content-Security-Policy with `'wasm-unsafe-eval'`; a third page omits it and
-must fail. Two more pages resolve `gecode-iris/build` to its `browser` and
+must fail. Each page also reports the checked conversions. Two more pages resolve `gecode-iris/build` to its `browser` and
 `inline` exports, build a reader spec in
 [`test/smoke/build-page.js`](test/smoke/build-page.js), and check that its
 failed check names that file's line. Set `BROWSER_CHANNEL=chrome` to use an installed Chrome instead of
@@ -542,14 +685,15 @@ Playwright's Chromium. `npm run test:workerd` serves
 Wrangler's `wrangler dev`, which bundles the package with the `workerd`
 condition and imports the case's files as text modules. The worker reads the
 case at module scope, and builds a reader spec through `gecode-iris/build`;
-the test fetches the case's JSON and, from `/build`, the built spec's read
+the test fetches the case's JSON, from `/checked` the checked conversions,
+and, from `/build`, the built spec's read
 and call site. The configuration turns
 Wrangler's usage metrics off.
 
 [`test/conformance-driver.ts`](test/conformance-driver.ts) speaks the
 [driver protocol](../conformance/README.md#four-driver-commands) through the
-public API, with `--library` passed to `Spec.parse` in order and `dzn`
-through `spec.dzn`. It refuses catalog dzn, which has no form in the
+public API, with each `--library` file read by `Library.parse` and passed
+to `Spec.parse` in order, and `dzn` through `spec.dzn`. It refuses catalog dzn, which has no form in the
 Specification yet, with exit status 2. From the repository
 root:
 
@@ -563,8 +707,7 @@ root:
 lists the files that still use the Iris 0.1 API: the spec builder's four
 `test/build-*.test.ts` files and `test/round-trip-runner.ts` (task v1-055),
 the format builders and `test/format-builders.test.ts` with
-`test/format-builder-driver.ts` (v1-063), the examples that need limits,
-catalog or dzn (v1-054), and the view command (v1-055). Each entry names its
+`test/format-builder-driver.ts` (v1-063), and the view command (v1-055). Each entry names its
 task and a live replacement. `npm test`, `npm run test:types` (through the
 `exclude` of `tsconfig.json` and `examples/tsconfig.json`) and `npm run lint`
 (through `ignorePatterns`) leave them out, and the saved revision
@@ -606,10 +749,15 @@ The Rust crate follows the workspace's rustfmt and Clippy settings.
   instance is never freed into the new one.
 - `src/transfer.ts` decodes the columnar layout documented in
   [`rust/iris-js/src/transfer.rs`](../rust/iris-js/src/transfer.rs) into one
-  column per schema node.
-- `src/spec.ts`, `src/data.ts` and `src/errors.ts` hold the classes. `Data`
-  follows paths and projections through the columns, copies values out of
-  them and writes the canonical JSON.
+  column per schema node, and `src/schema.ts` declares the schemas and
+  writes their JSON.
+- `src/spec.ts`, `src/data.ts`, `src/instances.ts`, `src/library.ts` and
+  `src/errors.ts` hold the classes. `src/navigate.ts` follows paths and
+  projections through the columns, `src/copy.ts` copies values out of them,
+  and `src/json.ts` writes the canonical JSON. `src/view.ts` holds the views,
+  `src/column.ts` gathers columns, and `src/narrowing.ts` checks narrowing
+  conversions and the paths of misfits. `src/text.ts` rejects text that is
+  not well-formed Unicode before it is encoded as UTF-8.
   `src/handle.ts` declares handles and the data types they give, and
   `src/call-sites.ts` the call sites that errors carry.
 - `src/build/` is the spec builder. `scope.ts` holds the scopes, their

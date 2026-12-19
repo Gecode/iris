@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { IrisError, languageVersion, Spec } from "gecode-iris";
+import { IrisError, languageVersion, Library, Spec } from "gecode-iris";
 
 const ROW = "n: int\nrow: [n] int\n";
 const OPENING = new URL(
@@ -193,11 +193,12 @@ function hasCode(code: string): (error: unknown) => boolean {
 }
 
 test("libraries are registered in order before the spec, and fail first", () => {
-  const small = ["library Gecode\nlet max_int = 2\n", "small.iris-library"] as const;
+  const small = Library.parse("library Gecode\nlet max_int = 2\n", "small.iris-library");
   const spec = Spec.parse(GECODE, "gecode.iris", { libraries: [small] });
+  assert.deepEqual(spec.libraries, [small]);
   assert.equal(spec.read("2").get(["n"]), 2);
   assert.throws(() => spec.read("3"), hasCode("E-INPUT-BOUNDS"));
-  const bytes = [new TextEncoder().encode("library Gecode\nlet max_int = 3\n"), "b"] as const;
+  const bytes = Library.parse(new TextEncoder().encode("library Gecode\nlet max_int = 3\n"), "b");
   assert.equal(
     Spec.parse(GECODE, "g", { libraries: [bytes] })
       .read("3")
@@ -210,14 +211,17 @@ test("libraries are registered in order before the spec, and fail first", () => 
   );
   assert.throws(() => Spec.parse(GECODE), hasCode("E-SOURCE-LIBRARY"));
   assert.throws(
-    () => Spec.parse("x: nope", "g", { libraries: [["library Gecode\nlet =\n", "broken"]] }),
+    () => Library.parse("library Gecode\nlet =\n", "broken"),
     (error: unknown) =>
       hasCode("E-LIBRARY-SYNTAX")(error) &&
       error instanceof IrisError &&
       error.specSpan?.origin === "broken",
   );
-  // @ts-expect-error -- a library is a [text, origin] pair.
-  assert.throws(() => Spec.parse(GECODE, "g", { libraries: [["library Gecode"]] }), TypeError);
+  assert.throws(
+    // @ts-expect-error -- a library is a Library, not a [text, origin] pair.
+    () => Spec.parse(GECODE, "g", { libraries: [["library Gecode\nlet max_int = 2\n", "g"]] }),
+    TypeError,
+  );
 });
 
 test("dzn reads the selected instance and renders it, or throws its export error", () => {

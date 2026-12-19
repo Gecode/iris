@@ -1,6 +1,6 @@
 // Workers smoke test: serves test/smoke/workerd in workerd with `wrangler dev`
-// and fetches what the worker read at module scope, through the workerd entry
-// and the builder's workerd entry.
+// and fetches what the worker read and converted at module scope, through the
+// workerd entry and the builder's workerd entry.
 //
 //   npm run test:workerd
 import assert from "node:assert/strict";
@@ -8,7 +8,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { expected } from "./smoke/opening.ts";
+import { expected, expectedConversions } from "./smoke/opening.ts";
 
 const wrangler = fileURLToPath(
   new URL("../node_modules/wrangler/bin/wrangler.js", import.meta.url),
@@ -33,6 +33,8 @@ test(
       const response = await fetch(url);
       assert.equal(response.status, 200);
       assert.deepEqual(await response.json(), expected);
+      const checked = await fetch(new URL("/checked", url));
+      assert.deepEqual(await checked.json(), expectedConversions, "numbers convert checked");
       const built = await fetch(new URL("/build", url));
       assert.equal(built.status, 200);
       const answer: unknown = await built.json();
