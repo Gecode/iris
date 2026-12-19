@@ -8,35 +8,33 @@ from __future__ import annotations
 import gecode_iris as iris
 import gecode_iris.build as ib
 
-data: iris.Data = iris.Spec.parse("n:int").read(b"1")
+data: iris.Data = iris.Spec.parse("n: int\n").read(b"1")
 b = ib.SpecBuilder()
-n = b.read("n", ib.int_)
-w = b.read("w", ib.word)
-row = b.read("row", ib.int_.dim(n))
+n = b.field("n").read(ib.int_)
+w = b.field("w").read(ib.word)
+row = b.field("row").each(n).read(ib.int_)
 
 text: str = data[n]  # error: an int handle reads an int
 count: int = data[row]  # error: an array handle reads a list
-b.read("x", int)  # error: a value type is an Iris type, not a Python class
-b.read(3, ib.int_)  # error: the target is a name or a handle
-b.list("xs", ib.int_)  # error: a list reads until a terminator
+b.field("x").read(int)  # error: a reader is an Iris reader, not a Python class
+b.field(3)  # error: the field's name is a str
 b.let("x", n + w)  # error: arithmetic needs numbers
-b.check(n > "a")  # error: an int compares with numbers
-b.check(n / 2 > 0)  # error: Iris division is div() or rem()
-b.check(n % 2 == 0)  # error: Iris remainder is rem()
-b.repeat("n")  # error: the count is an int expression
+b.check(n > "a", "m")  # error: an int compares with numbers
+b.check(n / 2 > 0, "m")  # error: Iris division is div()
+b.check(n % 2 == 0, "m")  # error: the Iris remainder is rem()
+b.field("xs").each("n")  # error: the count is an int expression
 b.line([n])  # error: a pattern is a tuple, not a list
-b.forward("f", int)  # error: the kind is a field type
-ib.declared("f", int)  # error: the kind is a field type
-b.set(n, 1, 2)  # error: set takes one value
-b.sections(until="END", stop=True)  # error: no such keyword
-ib.div(1.5, 2)  # error: div() takes ints
-with b.if_(n > 0) as then:
-    maybe = then.read("maybe", ib.int_)
-certain: int = data[maybe]  # error: a handle defined in an if may be absent
-with b.repeat(n) as rows:
-    cell = rows.read("cell", ib.int_)
-scalar: int = data[cell]  # error: a handle defined in a repeat reads a list
-rows.record_as("jobs")  # error: record_as takes a forward record
-missing = b.record  # error: the root scope has no record
-fields: ib.FloatField[float] = b.read("i", ib.int_)  # error: an int handle
+ib.declared("f", ib.IntField[int])  # error: the path is a tuple
+b.compute("c", n, as_=int)  # error: as_ names a handle type
+b.required(n + 1)  # error: required takes a handle
+b.sections("END")  # error: sections take ib.until or ib.eof
+b.field("m").read(ib.matrix(n, n, ib.word))  # error: matrix cells are numbers
+with b.field("v").choice() as v, v.token("a") as a:
+    maybe = a.field("x").read(ib.int_)
+certain: int = data[maybe]  # error: a field of a choice branch may be absent
+same: ib.IntField[int] = maybe  # error: a Maybe handle is not a Required one
+with b.field("jobs").each(n).block() as job:
+    cell = job.field("cell").read(ib.int_)
+scalar: int = data[cell]  # error: a field below an array reads a list
+fields: ib.FloatField[float] = b.field("i").read(ib.int_)  # error: an int handle
 spec: iris.Spec = b.source()  # error: source() returns the text

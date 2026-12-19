@@ -1,6 +1,7 @@
 //! Generate builder programs and typed views from Iris reader specs.
 mod lower;
 pub mod program;
+mod python;
 mod rust;
 mod typescript;
 pub mod view;
@@ -57,7 +58,7 @@ impl Language {
 
     /// Whether the live language has a view printer for this host.
     pub fn has_view(self) -> bool {
-        matches!(self, Self::Rust | Self::TypeScript)
+        matches!(self, Self::Rust | Self::Python | Self::TypeScript)
     }
 }
 
@@ -170,6 +171,7 @@ pub fn builder_code(
     let handles = view::handles(view.schema);
     let (handle_names, builder_program): (HandleNames, BuilderProgram) = match language {
         Language::Rust => (rust::handle_names, rust::builder_program),
+        Language::Python => (python::handle_names, python::builder_program),
         Language::TypeScript => (typescript::handle_names, typescript::builder_program),
         _ => return Err(ViewError::NoBuilder(language)),
     };
@@ -184,6 +186,7 @@ pub fn view_code(_: &Parse, analysis: &Analysis, language: Language) -> Result<S
     let view = view::view(analysis)?;
     match language {
         Language::Rust => Ok(rust_view_of(&view)?.render()),
+        Language::Python => python::view::view_module(&view::handles(view.schema)),
         Language::TypeScript => {
             let handles = view::handles(view.schema);
             let names = typescript::handle_names(&handles)?;

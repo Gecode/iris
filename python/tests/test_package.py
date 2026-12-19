@@ -4,10 +4,15 @@ from __future__ import annotations
 
 import ast
 import re
+import subprocess
+import sys
 from importlib.metadata import metadata
 from importlib.resources import files
+from importlib.util import find_spec
 from pathlib import Path
 from typing import NamedTuple
+
+import pytest
 
 CARGO_MANIFEST = Path(__file__).resolve().parents[1] / "Cargo.toml"
 
@@ -107,11 +112,14 @@ def builder_stub() -> BuilderStub:
             names.update(alias.name for alias in node.names if alias.asname == alias.name)
         if isinstance(node, ast.ClassDef):
             bases = [ast.unparse(base).split("[")[0] for base in node.bases]
-            members = {
-                member.name if isinstance(member, ast.FunctionDef) else ast.unparse(member.target)
-                for member in node.body
-                if isinstance(member, (ast.FunctionDef, ast.AnnAssign))
-            }
+            members: set[str] = set()
+            for member in node.body:
+                if isinstance(member, ast.FunctionDef):
+                    members.add(member.name)
+                elif isinstance(member, ast.AnnAssign):
+                    members.add(ast.unparse(member.target))
+                elif isinstance(member, ast.Assign):
+                    members.update(ast.unparse(target) for target in member.targets)
             public = {name for name in members if not name.startswith("_")}
             classes[node.name] = StubClass(bases, public)
     return BuilderStub({name for name in names if not name.startswith("_")}, classes)
@@ -149,3 +157,15 @@ def test_the_builder_stub_declares_the_members_of_each_class() -> None:
         runtime = {m for m in dir(cls) if not m.startswith("_") and m not in foreign}
         assert runtime <= below(name), name
         assert inherited(name) <= runtime | annotated, name
+
+
+@pytest.mark.skipif(find_spec("ruff") is None, reason="the stub check formats with ruff")
+def test_the_builder_stub_is_what_its_script_writes() -> None:
+    script = Path(__file__).resolve().parents[1] / "scripts/build-stub.py"
+    result = subprocess.run(
+        [sys.executable, "-I", str(script), "--check"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr

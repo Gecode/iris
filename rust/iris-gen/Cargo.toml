@@ -37,6 +37,14 @@ name = "rust_view"
 path = "tests/rust_view.rs"
 
 [[test]]
+name = "python_backend"
+path = "tests/python_backend.rs"
+
+[[test]]
+name = "python_view"
+path = "tests/python_view.rs"
+
+[[test]]
 name = "typescript_backend"
 path = "tests/typescript_backend.rs"
 

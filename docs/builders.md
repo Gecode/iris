@@ -91,7 +91,7 @@ encodes this as cheaply as it can:
 | C++ | A `std::size_t` template parameter: `Field<std::int64_t, 2>`. |
 | TypeScript | A depth parameter, `Field<"int", 2>`, mapped to the data type by conditional types. Keep the type-level arithmetic shallow for checker speed. |
 | Java, Kotlin | The data view type as the parameter, `IntField<List<long[]>>`, with one generic `get`. Java declares handles with factories that fix the depth (`int2`), and `build()` checks them. Kotlin scopes come in depth-specific receiver classes up to depth 3, and deeper fields read a `Value`. |
-| Python | The data view type as the parameter, `IntField[list[list[int]]]`, in the type stubs. Scopes come in depth-specific classes, `Scope0` to `Scope3`, and deeper fields get a dynamic handle. |
+| Python | The data view type as the parameter, `IntField[list[list[int]]]`, in the type stubs. Scopes come in depth-specific classes, `Scope0` to `Scope8`, and deeper fields get a dynamic handle. |
 
 A computed field takes the shape of its expression, which the block does
 not determine: `copy = xs.x` has the arrays of the projection, and a copy
@@ -246,7 +246,7 @@ there.
 | `== !=` | `eq()`, `ne()` | operators | operators | infix `eq`, `ne` | methods | methods |
 | `&& \|\| !` | `& \| !` | operators | `& \| ~` | infix `and`, `or`, `!` | methods | methods |
 | `x[i]` | `at()` | `[]` | `[]` | `at()` | `at()` | `at()` |
-| record field | `get()` | `get()` | `[]` | `[]` | `get()` | `get()` |
+| record field | `get()` | `get()` | `get()` | `[]` | `get()` | `get()` |
 
 Iris 1.0 has no exponent operator. A choice's `x is tag` is a method, as
 Rust's `x.is("tag")`, since no host operator means it.
@@ -331,9 +331,9 @@ diagnostics and generated examples, before choosing its stability tier and
 any opt-in mechanism. No language has a builder tier yet. Interfaces can
 change freely before publication. The published data and generated view guarantees
 apply independently of the builder, as [ADR 0025](adr/0025-public-contracts.md)
-specifies. The Rust and TypeScript sections below describe the 1.0
+specifies. The Rust, Python and TypeScript sections below describe the 1.0
 builders. The other sections describe the 0.1 builders until their tasks
-port them: C++ v1-045, Java v1-046, Kotlin v1-049 and Python v1-052.
+port them: C++ v1-045, Java v1-046 and Kotlin v1-049.
 
 ## The running example
 
@@ -619,57 +619,67 @@ auto end = s.forward<Field<std::string>>("_"); // only a store binds it
 
 ### Python
 
-`with` blocks match Python's own nesting, and names defined inside them
-remain visible afterwards. Type stubs carry the handle types, so that
-pyright and mypy know `data[machine]` is `list[list[int]]`. The builder is
-pure Python; `build()` parses the emitted text with the Rust parser and
+The Python builder reads Iris 1.0 and builds the job shop spec of the Rust
+section above. `with` blocks match Python's own nesting, and names defined
+inside them remain visible afterwards. Type stubs carry the handle types, so
+that pyright and mypy know `data[machine]` is `list[list[int]]`. The builder
+is pure Python; `build()` parses the emitted text with the Rust parser and
 keeps each statement's call site. Patterns are t-strings on Python 3.14 and
-later; on older versions the second arm is `(n_jobs, " ", n_machines)`.
-`python/examples/build_jobshop.py` runs this program with tuple patterns.
+later, `t"{n_jobs} {n_machines}"`, and tuples on every version.
+`python/tests/test_build_printing.py` checks the text of each statement.
 
 ```python
 from gecode_iris import build as ib
-from gecode_iris.build import gecode
 
-b = ib.SpecBuilder("jobshop")
+b = ib.SpecBuilder()
 b.comment("#", "+++")
+b.ignore_blank_lines()
 with b.instances() as i:
-    name = i.optional_capture("name", ib.word)
-    n_jobs = i.capture("n_jobs", ib.at_least(1))
-    n_machines = i.capture("n_machines", ib.at_least(1))
-    with i.sections(skip_other=True) as s:
-        s.arm(t"instance {name}", optional=True)
-        with s.arm(t"{n_jobs} {n_machines}", last=True) as a:
-            a.check(
-                n_jobs <= ib.div(ib.div(gecode.INT_MAX - 2, 2), n_machines),
-                "there are too many jobs and machines",
-            )
-            with a.repeat(n_jobs) as jobs:
-                jobs.as_name("jobs")  # error messages name the records
-                with jobs.repeat(n_machines) as steps:
-                    machine = steps.read("machine", ib.int_range(0, below=n_machines))
-                    duration = steps.read("duration", ib.at_least(0))
-    job = jobs.record
-    i.check(ib.distinct(job[machine]), MSG_DISTINCT)
-    i.check(ib.sum(job, lambda j: ib.sum(j[duration])) <= gecode.INT_MAX, MSG_TOTAL)
+    n_jobs = i.capture("n_jobs", ib.int_range(1))
+    n_machines = i.capture("n_machines", ib.int_range(1))
+    with i.sections(ib.until((n_jobs, " ", n_machines)), skip_other=True) as a:
+        name = a.arm("name", "instance").optional().read(ib.word)
+    with i.field("jobs").each(n_jobs).line().block() as job:
+        with job.field("steps").each(n_machines).block() as step:
+            machine = step.field("machine").read(ib.int_range(0, below=n_machines))
+            duration = step.field("duration").read(ib.int_range(0))
+        job.check(ib.distinct(machine), "a job uses a machine twice")
+    i.key(name)
 spec = b.build()  # raises ib.BuildError, naming the host line
 
-data = spec.read("jobshop1.txt", params={"instance": "la01"})
+data = spec.read("jobshop1.txt", key="la01")
 data[n_jobs]   # int
-data[machine]  # list[list[int]]; data.array(machine) gives numpy
+data[machine]  # list[list[int]]
 data[name]     # str | None
 ```
 
-The dynamic forms:
+A field reads as in Rust: `field("jobs")`, the prefixes `.each(n)`,
+`.line()` and the others, then `.read(reader)`, or `.block()`, `.pattern()`,
+`.keyed(...)` or `.choice()` entered with `with`. The scope a `with` gives is
+one of `Scope0` to `Scope8`, after the number of arrays above it, and a
+handle's type is what `data[handle]` returns: `ib.IntField[list[int]]` below
+one array, and `ib.IntField[int | None]` for a field that can be absent.
+Deeper than eight arrays, a handle is an `ib.DynField`, which reads `Any`. A
+block's record handle is `scope.record`. `required(handle)` asserts presence
+as in Rust, and `compute(name, expr, as_=ib.IntField[list[int]])` gives a
+computed field a handle type of its own. `build()` checks every handle against
+the success schema and raises `BuildError` with `kind` `"handle"` or
+`"presence"` at the call that made it. `let(name, expr)` returns an
+expression that is not a handle.
 
-```python
-x = b.forward("x", ib.IntField[int])
-b.read(x, ib.int_)  # the first definition binds it
-again = b.read(x, ib.float_)  # redefined: returns a DynField
-mixed = ib.lit("1").dynamic() == 1
-zz = b.undefined("zz")
-end = b.forward("end", ib.StrField[str | None])  # only a store binds it
-```
+Iris `/` and `%` are `ib.div()` and `ib.rem()`, `&& || !` are `& | ~`, and
+`x is tag` is `x.is_("tag")`. A record expression reads a field through
+`get(handle)`, or `member(name)` for one without a handle here. Operands of
+one type check statically; `.dynamic()` leaves the type to the language at
+`build()`, as in Rust. `ib.over(xs).filter(...).all(...)` builds a
+comprehension and `ib.library("Gecode", "max_int", ib.IntExpr)` a library
+constant, which `build(libraries=[...])` checks.
+
+`iris gen builder --lang python SPEC` prints a builder program for a 1.0
+spec: a frozen `Handles` dataclass with one field per handle, named as the
+view names them, a `builder()` function that returns the builder and its
+handles, and a main block that prints the text. The program targets Python
+3.10, with tuple patterns, and passes `ruff format`, `ruff check` and ty.
 
 ### Kotlin
 
@@ -1096,11 +1106,14 @@ absence. That is enough to generate the same handles a builder returns:
   the number of arrays the path crosses, and it is `Maybe` when the success
   schema marks the entry absent in some result, so `check present` and
   `required` make it required. Locals, parameters and binders are not in
-  results and get no handle. The other languages still print handles of
-  Iris 0.1 specs, by entry name, until their 1.0 tasks. Python prints one module-level handle per entry,
-  `machine = ib.declared("machine", ib.IntField[list[list[int]]])`, read as
-  `data[jobshop.machine]`; a declared handle reads data, but no builder
-  accepts it. C++ prints a header of `inline constexpr` handles in a
+  results and get no handle. Python reads Iris 1.0 too and prints one
+  module-level handle per entry with the same names, and `_` after a name
+  that Python has:
+  `jobs_steps_machine = ib.declared(("jobs", "steps", "machine"), ib.IntField[list[list[int]]])`,
+  read as `data[jobshop.jobs_steps_machine]`; a declared handle reads data,
+  but no builder accepts it. Two paths with one name, and the name `ib`,
+  are errors. C++, Java and Kotlin still print handles of Iris 0.1 specs,
+  by entry name, until their 1.0 tasks. C++ prints a header of `inline constexpr` handles in a
   namespace named after the spec's file, read as
   `data.get(jobshop::machine)`. Java prints a class of `public static
   final` handles named after the spec's file, read as
@@ -1159,8 +1172,8 @@ Each implementation's builder is tested in four ways:
    `iris gen builder --lang L SPEC`, prints builder code that reconstructs a
    reader spec. CI runs it on every reader spec in `conformance/cases/0.1`
    and `formats` that `iris check` accepts, 773 distinct files today, and
-   for Rust and TypeScript, which read Iris 1.0, on every distinct spec in
-   `conformance/cases/1.0` that `iris check` accepts. It runs the generated
+   for Rust, Python and TypeScript, which read Iris 1.0, on every distinct
+   spec in `conformance/cases/1.0` and `formats` that `iris check` accepts. It runs the generated
    programs in each language and compares their output with the original,
    as syntax trees. Whitespace, comments, redundant parentheses, and
    generated record names do not count as differences; for Iris 1.0,
@@ -1171,9 +1184,11 @@ Each implementation's builder is tested in four ways:
    the file and inline, beside the builder program, whose handles must
    agree, reads each case through the expansions and `Spec::parse`, which
    must agree, and compares the record views and every handle with untyped
-   access. The TypeScript round trip reads every case through the built
-   spec too, and compares the builder program's handles with those of the
-   spec's view.
+   access. The Python round trip runs every program in one process, reads
+   every case through the built spec and compares every builder and view
+   handle with untyped access. The TypeScript round trip reads every case
+   through the built spec too, and compares the builder program's handles
+   with those of the spec's view.
    Rust, Python, C++, Java, Kotlin and TypeScript have generators so far. The generated code
    must pass the language's own tools unchanged before it runs: rustfmt and
    Clippy for Rust; `ruff format`, `ruff check` and ty for Python;

@@ -6,7 +6,7 @@
 //! steps again from the root.
 use crate::{
     bulk::{self, PyColumn, Target},
-    data::{bigint, copy, scalar},
+    data::{PyData, bigint, copy, scalar},
     schema,
 };
 use gecode_iris::{
@@ -16,6 +16,7 @@ use gecode_iris::{
 use pyo3::{
     IntoPyObjectExt,
     exceptions::{PyAttributeError, PyIndexError, PyKeyError, PyRuntimeError, PyTypeError},
+    intern,
     prelude::*,
     types::{PyInt, PyList, PySlice, PyString, PyTuple},
 };
@@ -174,13 +175,23 @@ impl PyRecord {
     }
 
     /// The value at a field name, or at a path of names and indices given
-    /// as a tuple; `"$tag"` names the tag of a variant's selected arm.
+    /// as a tuple; `"$tag"` names the tag of a variant's selected arm. The
+    /// `Data` of a read also takes a handle of `gecode_iris.build`, which
+    /// reads its field.
     fn __getitem__<'py>(
-        &self,
-        py: Python<'py>,
+        slf: &Bound<'py, Self>,
         key: &Bound<'py, PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        item(py, &self.cursor, key)
+        let py = slf.py();
+        if slf.is_instance_of::<PyData>()
+            && !(key.is_instance_of::<PyString>()
+                || key.is_instance_of::<PyTuple>()
+                || key.is_instance_of::<PyInt>())
+            && let Ok(read) = key.getattr(intern!(py, "_iris_read"))
+        {
+            return read.call1((slf,));
+        }
+        item(py, &slf.get().cursor, key)
     }
 
     /// Whether the record has a present field with this name.
@@ -521,6 +532,65 @@ fn python_value<'py>(
         Schema::Array(_) => Ok(Bound::new(py, PyArray { cursor: cursor() })?.into_any()),
         Schema::Matrix(_) => Ok(Bound::new(py, PyMatrix { cursor: cursor() })?.into_any()),
         _ => scalar(py, value),
+    }
+}
+
+/// The values of the field at `path` of `data`, as a handle of
+/// `gecode_iris.build` reads them: one list for each array on the way and
+/// below the field, crossing the selected arm of each variant, with `None`
+/// where an optional value is absent or the selected arm lacks the next
+/// field. A record, matrix or array beneath no further path is a view, and a
+/// scalar a Python value. The handle checks `path` against the schema first.
+#[pyfunction]
+pub fn _handle_values<'py>(
+    data: &Bound<'py, PyData>,
+    path: Vec<String>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = data.py();
+    let cursor = &data.as_super().get().cursor;
+    gather(py, cursor, cursor.value(), Vec::new(), &path)
+}
+
+/// The values below the present `value`, which `steps` reach from the root.
+fn gather<'py>(
+    py: Python<'py>,
+    cursor: &Cursor,
+    value: RecordRef<'_>,
+    steps: Vec<Step>,
+    path: &[String],
+) -> PyResult<Bound<'py, PyAny>> {
+    match value.schema() {
+        Schema::Array(_) => {
+            let list = PyList::empty(py);
+            for index in 0..array_len(value) {
+                let child = value.index(index).map_err(internal_error)?;
+                let item = match present(child) {
+                    Some(child) => {
+                        let mut deeper = steps.clone();
+                        deeper.push(Step::Element(index));
+                        gather(py, cursor, child, deeper, path)?
+                    }
+                    None => py.None().into_bound(py),
+                };
+                list.append(item)?;
+            }
+            Ok(list.into_any())
+        }
+        _ => {
+            let Some((name, rest)) = path.split_first() else {
+                return python_value(py, value, || cursor.extended(&steps));
+            };
+            let found = field_position(value, name)
+                .and_then(|(position, child)| present(child).map(|child| (position, child)));
+            match found {
+                Some((position, child)) => {
+                    let mut deeper = steps;
+                    deeper.push(Step::Field(position));
+                    gather(py, cursor, child, deeper, rest)
+                }
+                None => Ok(py.None().into_bound(py)),
+            }
+        }
     }
 }
 

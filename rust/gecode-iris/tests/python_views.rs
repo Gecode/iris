@@ -1,27 +1,29 @@
-//! Generates a Python view of every format in `formats/`, plus specs that need
-//! dynamic handles or unusual identifiers, and holds them to what they promise:
+//! Generates a Python view of every corpus spec that `iris check` accepts,
+//! with its libraries, plus specs whose handles are dynamic, possibly absent,
+//! escaped or long, and holds the views to what they promise:
 //!
 //! - every view passes `ruff format --check`, `ruff check` and `ty check` as
 //!   generated, with the settings that generated builders promise;
-//! - pyright in strict mode and mypy with `--strict` accept the views and a file
-//!   that pins, with `assert_type`, the type of `data[handle]` for each handle;
+//! - pyright in strict mode and mypy with `--strict` accept the views and a
+//!   file that pins, with `assert_type`, the type of `data[handle]` for each
+//!   handle;
 //! - one Python program reads each case and compares what every handle gives
-//!   with untyped access, so a handle that promises the wrong value type or depth
-//!   fails, since `data[handle]` checks it.
+//!   with untyped access, so a handle that promises the wrong value type,
+//!   depth or presence fails, since `data[handle]` checks them.
 //!
-//! `IRIS_PYTHON` names an interpreter that has `gecode_iris`, ruff, ty, pyright,
-//! mypy and typing-extensions, such as `python/.venv/bin/python` after the
-//! `python/` setup in AGENTS.md.
-use gecode_iris_cli::check_spec;
-use gecode_iris_conformance::canonical::Outcome;
-use gecode_iris_conformance::case::{Case, Operation, discover};
-use gecode_iris_gen::{
-    Language,
-    view::{self, Access, Leaf, View},
-    view_code,
-};
+//! `IRIS_PYTHON` names an interpreter that has `gecode_iris`, ruff, ty,
+//! pyright and mypy, such as `python/.venv/bin/python` after the `python/`
+//! setup in AGENTS.md.
+mod python_reads;
+mod round_trip;
+
+use gecode_iris_cli::check_spec_with_libraries;
+use gecode_iris_gen::program::{Cell, Value};
+use gecode_iris_gen::view::{HandleSpec, handles, view};
+use gecode_iris_gen::{Language, view_code};
+use python_reads::{HELPERS, expect_success, reads, report};
+use round_trip::corpus;
 use std::{
-    collections::BTreeMap,
     ffi::OsString,
     fmt::Write as _,
     fs,
@@ -29,63 +31,81 @@ use std::{
     process::Command,
 };
 
-/// A view module and the handles it declares.
+/// A view module, the handles it declares, and what the runner reads
+/// through it.
 struct Module {
     name: String,
-    view: View,
+    handles: Vec<HandleSpec>,
+    spec: PathBuf,
+    libraries: Vec<PathBuf>,
+    reads: Vec<serde_json::Value>,
 }
 
-/// One read that the program compares.
-struct Read {
-    module: String,
-    spec: Vec<u8>,
-    input: Vec<u8>,
-    params: BTreeMap<String, String>,
+/// Specs beyond the corpus, each with the inputs it reads: variant arms that
+/// disagree, more arrays than a typed handle has, sections that may leave a
+/// field absent, names that Python has, and long names.
+fn extra_specs() -> Vec<(&'static str, String, Vec<String>)> {
+    let arms = "m: choice {\n  \"a\" => a { y: int }\n  \"b\" => b { y: float }\n}\n\
+                k: choice {\n  \"a\" => a { z: [1] int }\n  \"b\" => b { z: int }\n}\n";
+    let deep = format!("a: {}int\nb: {}int\n", "[1] ".repeat(9), "[1] ".repeat(8));
+    let sections = "kind: word\nsections until eof {\n  optional s: \"S\" [2] int\n  \
+                    required when kind == \"t\" t: \"T\" { v: float }\n}\n\
+                    check present(s) || kind == \"t\" \"s or t\"\n";
+    let names = [
+        "def", "None", "list", "str", "b", "l", "match", "case", "__init__", "e1", "declared",
+        "aB", "print", "await",
+    ];
+    let mut spellings: String = names.iter().map(|name| format!("{name}: int\n")).collect();
+    spellings.push_str("r: { lambda: int, Any: word }\n");
+    let spelled: String = (1..=names.len() + 1).map(|n| format!("{n} ")).collect();
+    vec![
+        (
+            "arms",
+            arms.to_owned(),
+            vec!["a 1 a 2\n".into(), "b 2.5 b 3\n".into()],
+        ),
+        ("deep", deep, vec!["1 2\n".into()]),
+        (
+            "sections",
+            sections.to_owned(),
+            vec!["x\nS 1 2\n".into(), "t\nT 2.5\n".into()],
+        ),
+        ("spellings", spellings, vec![format!("{spelled}w\n")]),
+        ("widths", widths(), vec![widths_input()]),
+    ]
 }
-
-/// Specs that are not formats, with an input. Each exercises a part of the
-/// handle list: a name without one shape, and names Python cannot spell or
-/// that would hide what the module itself uses, such as `int` and `ib`.
-const SPECS: &[(&str, &str, &str)] = &[
-    (
-        "redefined",
-        "x:int let x=\"s\" y:int y:float z:word",
-        "1 2 2.5 t",
-    ),
-    (
-        "open_shape",
-        "n:int param p a[1]:int param q=a repeat n {let r=a}",
-        "0 7",
-    ),
-    ("optional", "x:int if x {y:float} u:num", "0 2.5"),
-    (
-        "spellings",
-        "def:int None:int int:int list:int str:int float:int ib:int b:int l:int match:int \
-         type:int _:int __init__:int e1:int declared:int a_b:int aB:int",
-        "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17",
-    ),
-];
 
 /// Reaches beyond the widest identifier and past a full line of the string.
-const LONGEST_NAME: usize = 130;
+const LONGEST_NAME: usize = 100;
 
-/// A depth above the deepest typed handle, which only a dynamic handle reads.
-fn deep_spec() -> String {
-    "repeat 1 {".repeat(9) + "v:int" + &"}".repeat(9)
-}
-
-/// Names of every length around the widths where a declaration changes layout,
-/// for each kind of handle type, the widest among them.
-fn layout_spec() -> String {
-    let mut spec = String::from("c:int\n");
+/// Names of every length around the widths where a declaration changes
+/// layout, for each kind of handle type, the widest among them.
+fn widths() -> String {
+    let mut spec = String::from("c: int\n");
     for length in 1..=LONGEST_NAME {
         let name = "n".repeat(length);
         writeln!(spec, "{name}_i: int").unwrap();
-        writeln!(spec, "{name}_f[1][1][1]: float").unwrap();
-        writeln!(spec, "if c {{\n{name}_s: word\n}}").unwrap();
-        writeln!(spec, "if c {{\n{name}_d[1][1][1][1][1][1][1][1]: num\n}}").unwrap();
+        writeln!(spec, "{name}_f: [1] [1] [1] float").unwrap();
+        writeln!(spec, "{name}_d: {}int", "[1] ".repeat(9)).unwrap();
+        writeln!(spec, "sections until \"E{length}\" {{").unwrap();
+        writeln!(spec, "  optional {name}_s: \"S\" word").unwrap();
+        writeln!(
+            spec,
+            "  optional {name}_m: \"M\" {}float\n}}",
+            "[1] ".repeat(8)
+        )
+        .unwrap();
     }
     spec
+}
+
+/// An input of [`widths`].
+fn widths_input() -> String {
+    let mut input = String::from("1\n");
+    for length in 1..=LONGEST_NAME {
+        writeln!(input, "1 1.5 2\nS w\nM 2.5\nE{length}").unwrap();
+    }
+    input
 }
 
 #[test]
@@ -93,167 +113,125 @@ fn layout_spec() -> String {
 fn python_views_type_check_and_read_the_same_data_as_untyped_access() {
     let python = std::env::var_os("IRIS_PYTHON")
         .expect("IRIS_PYTHON names an interpreter with gecode_iris, ruff, ty, pyright and mypy");
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let project = Project::new(python);
     let mut modules = Vec::new();
-    let mut reads = Vec::new();
-    for (name, spec) in format_specs(&repo) {
-        modules.push(project.write_view(&name, &spec));
-        reads.extend(format_reads(&repo, &name, &spec));
-    }
-    assert_eq!(modules.len(), 13, "the format library has thirteen formats");
-    assert!(reads.len() >= 6, "too few cases: {}", reads.len());
-    for (name, spec, input) in SPECS {
-        modules.push(project.write_view(name, spec.as_bytes()));
-        let params = if *name == "open_shape" {
-            BTreeMap::from([("p".to_owned(), "1".to_owned())])
-        } else {
-            BTreeMap::new()
+    for spec in corpus() {
+        let Some(libraries) = spec.libraries() else {
+            continue;
         };
-        reads.push(Read {
-            module: (*name).to_owned(),
-            spec: spec.as_bytes().to_vec(),
-            input: input.as_bytes().to_vec(),
-            params,
+        let origin = spec.path.to_string_lossy();
+        let Ok(checked) = check_spec_with_libraries(&spec.bytes, &origin, &libraries) else {
+            continue;
+        };
+        let name = format!("view_{}", modules.len());
+        let code = view_code(&checked.parsed, &checked.analysis, Language::Python).unwrap();
+        fs::write(project.source(&name), code).unwrap();
+        modules.push(Module {
+            name,
+            handles: handles(view(&checked.analysis).unwrap().schema),
+            spec: spec.path.clone(),
+            libraries: spec.library_paths.clone(),
+            reads: reads(&spec.cases),
         });
     }
-    for (name, spec, input) in [
-        ("deep", deep_spec(), "1".to_owned()),
-        (
-            "widths",
-            layout_spec(),
-            format!("1 {}", "1 1.5 w 1.5 ".repeat(LONGEST_NAME)),
-        ),
-    ] {
-        modules.push(project.write_view(name, spec.as_bytes()));
-        reads.push(Read {
-            module: name.to_owned(),
-            spec: spec.into_bytes(),
-            input: input.into_bytes(),
-            params: BTreeMap::new(),
-        });
+    assert!(
+        modules.len() >= 130,
+        "too few accepted specs: {}",
+        modules.len()
+    );
+    for (name, text, inputs) in extra_specs() {
+        modules.push(project.write_extra(name, &text, &inputs));
     }
 
     project.check_style(&modules);
     project.write_typed_access(&modules);
     project.check_types(&modules);
-    let summary = project.compare(&reads);
-    println!("Python views: {} modules, {summary}", modules.len());
-    assert!(
-        summary.starts_with(&format!("{} reads", reads.len())),
-        "{summary}"
+    let (entries, differences) = project.compare(&modules);
+    let reads: usize = modules.iter().map(|module| module.reads.len()).sum();
+    println!(
+        "Python views: {} modules, {reads} reads, {entries} entries compared",
+        modules.len()
     );
-}
-
-/// Each `<format>/<format>.iris`, by format name.
-fn format_specs(repo: &Path) -> Vec<(String, Vec<u8>)> {
-    let mut specs = Vec::new();
-    for entry in fs::read_dir(repo.join("formats")).unwrap() {
-        let path = entry.unwrap().path();
-        if !path.is_dir() {
-            continue;
-        }
-        let name = path.file_name().unwrap().to_str().unwrap().to_owned();
-        let spec = fs::read(path.join(format!("{name}.iris"))).unwrap();
-        specs.push((name.replace('-', "_"), spec));
+    for difference in &differences {
+        println!("DIFF {difference}");
     }
-    specs.sort();
-    specs
+    assert!(differences.is_empty(), "{} differences", differences.len());
 }
 
-/// The reads of a format's cases that succeed.
-fn format_reads(repo: &Path, module: &str, spec: &[u8]) -> Vec<Read> {
-    let directory = repo.join("formats").join(module.replace('_', "-"));
-    let mut reads = Vec::new();
-    for path in discover(&[directory], None).unwrap() {
-        let case = Case::load(&path, "0.1").unwrap();
-        if case.operation != Operation::Read || !matches!(case.expected, Outcome::Data(_)) {
-            continue;
-        }
-        let params = case
-            .params
-            .as_deref()
-            .map_or_else(BTreeMap::new, |text| serde_json::from_str(text).unwrap());
-        reads.push(Read {
-            module: module.to_owned(),
-            spec: spec.to_vec(),
-            input: fs::read(case.input.unwrap()).unwrap(),
-            params,
-        });
-    }
-    reads
-}
-
-/// What `data[handle]` gives for a handle of `access`, as a type that
-/// `assert_type` compares.
-fn value_type(access: Access) -> String {
-    let Access::Typed {
-        value,
-        depth,
-        optional,
-    } = access
-    else {
-        return "iris.Value | None".into();
+/// What `data[handle]` gives for `handle`, as a type that `assert_type`
+/// compares: a list for each array, with `| None` at each position of a
+/// handle that is possibly absent.
+fn value_type(handle: &HandleSpec) -> String {
+    let leaf = match handle.value {
+        Value::Int | Value::BigInt => "int",
+        Value::Float => "float",
+        Value::Bool => "bool",
+        Value::Str => "str",
+        Value::Record => "iris.Record",
+        Value::Matrix(Cell::Float) => "iris.Matrix[float]",
+        Value::Matrix(_) => "iris.Matrix[int]",
+        Value::Dyn => return "Any".into(),
     };
-    // The printer gives a deeper entry a dynamic handle.
-    if depth > 8 {
-        return "iris.Value | None".into();
-    }
-    let leaf = match value {
-        Leaf::Int => "int",
-        Leaf::Float => "float",
-        Leaf::Str => "str",
-        Leaf::Num => "int | float",
+    let Some(depth) = handle.depth else {
+        return "Any".into();
     };
-    let nested = format!("{}{leaf}{}", "list[".repeat(depth), "]".repeat(depth));
-    if optional {
-        format!("{nested} | None")
-    } else {
-        nested
+    let maybe = |text: String| {
+        if handle.maybe {
+            format!("{text} | None")
+        } else {
+            text
+        }
+    };
+    let mut text = maybe(leaf.to_owned());
+    for _ in 0..depth {
+        text = maybe(format!("list[{text}]"));
     }
+    text
 }
 
-/// The identifiers of a generated module with the handles' access, by
-/// position: the printer declares one handle per entry, in order.
-fn declared_handles(source: &str, view: &View) -> Vec<(String, Access)> {
-    let identifiers: Vec<_> = source
+/// The identifiers of a generated module, in the order of its handles: each
+/// declaration starts a line with `identifier = `.
+fn identifiers(source: &str, handles: &[HandleSpec]) -> Vec<String> {
+    let identifiers: Vec<String> = source
         .lines()
-        .filter_map(|line| line.split_once(" = ib.declared("))
-        .map(|(identifier, _)| identifier.to_owned())
+        .filter_map(|line| line.split_once(" = "))
+        .map(|(identifier, _)| identifier)
+        .filter(|identifier| {
+            identifier
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_')
+        })
+        .map(str::to_owned)
         .collect();
-    assert_eq!(identifiers.len(), view.handles.len());
-    let accesses = view.handles.iter().map(|handle| handle.access);
-    identifiers.into_iter().zip(accesses).collect()
+    assert_eq!(identifiers.len(), handles.len(), "{source}");
+    identifiers
 }
 
-/// Imports each view named in the manifest and reads its cases, comparing
-/// every handle with untyped access, and checks that every entry has a handle.
-const COMPARE: &str = r#"import importlib
+/// Imports each view of the manifest after [`HELPERS`] and compares its
+/// handles with untyped access on each read of its spec.
+const COMPARE: &str = r#"
+import importlib
 import json
-import pathlib
 import sys
 
-import gecode_iris as iris
 import gecode_iris.build as ib
 
 root = pathlib.Path(sys.argv[1])
 sys.path.insert(0, str(root / "src"))
-compared = 0
-reads = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
-for number, read in enumerate(reads):
-    module = importlib.import_module(read["module"])
-    spec = iris.Spec.parse((root / f"reads/{number}.iris").read_bytes())
-    data = spec.read((root / f"reads/{number}.txt").read_bytes(), params=read["params"])
-    handles = [value for value in vars(module).values() if isinstance(value, ib.Field)]
-    names = {handle.name for handle in handles}
-    for entry in data.entries:
-        assert entry.name in names, f"{read['module']}: entry {entry.name!r} has no handle"
-    for handle in handles:
-        untyped = data[handle.name] if handle.name in data else None
-        typed = data[handle]
-        assert typed == untyped, f"{read['module']}.{handle.name}: {typed!r} != {untyped!r}"
-        compared += 1
-print(f"{len(reads)} reads, {compared} entries compared")
+entries = 0
+manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+for entry in manifest:
+    name = entry["module"]
+    libraries = [
+        iris.Library.parse(pathlib.Path(path).read_bytes(), path) for path in entry["libraries"]
+    ]
+    spec = iris.Spec.load(entry["spec"], libraries=libraries)
+    view = importlib.import_module(name)
+    pairs = sorted((key, value) for key, value in vars(view).items() if isinstance(value, ib.Field))
+    if len(pairs) != entry["handles"]:
+        print(f"DIFF {name}: {len(pairs)} handles, not {entry['handles']}")
+    entries += compare(spec, entry["reads"], pairs, name)
+print(f"ENTRIES {entries}")
 "#;
 
 /// A directory of generated views, outside the repository.
@@ -266,14 +244,14 @@ impl Project {
     fn new(python: OsString) -> Self {
         let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("python-views");
         // Files of an earlier run must not survive.
-        for directory in ["src", "reads"] {
+        for directory in ["src", "extra"] {
             let path = root.join(directory);
             if path.exists() {
                 fs::remove_dir_all(&path).unwrap();
             }
             fs::create_dir_all(path).unwrap();
         }
-        fs::write(root.join("compare.py"), COMPARE).unwrap();
+        fs::write(root.join("compare.py"), format!("{HELPERS}{COMPARE}")).unwrap();
         fs::write(
             root.join("pyrightconfig.json"),
             r#"{"typeCheckingMode": "strict", "pythonVersion": "3.10", "executionEnvironments": [{"root": "src"}]}"#,
@@ -286,38 +264,63 @@ impl Project {
         self.root.join("src").join(format!("{module}.py"))
     }
 
-    fn write_view(&self, name: &str, spec: &[u8]) -> Module {
-        let checked = check_spec(spec, name).unwrap();
+    /// The view of a spec beyond the corpus, with its inputs.
+    fn write_extra(&self, name: &str, text: &str, inputs: &[String]) -> Module {
+        let spec = self.root.join("extra").join(format!("{name}.iris"));
+        fs::write(&spec, text).unwrap();
+        let checked = check_spec_with_libraries(text.as_bytes(), name, &[])
+            .unwrap_or_else(|error| panic!("{name}: {error}\n{text}"));
         let code = view_code(&checked.parsed, &checked.analysis, Language::Python).unwrap();
         fs::write(self.source(name), code).unwrap();
+        let reads = inputs
+            .iter()
+            .enumerate()
+            .map(|(number, input)| {
+                let path = self.root.join("extra").join(format!("{name}_{number}.txt"));
+                fs::write(&path, input).unwrap();
+                serde_json::json!({
+                    "input": path,
+                    "params": {},
+                    "operation": "read",
+                    "selector": null,
+                })
+            })
+            .collect();
         Module {
             name: name.to_owned(),
-            view: view::view(&checked.analysis).unwrap(),
+            handles: handles(view(&checked.analysis).unwrap().schema),
+            spec,
+            libraries: Vec::new(),
+            reads,
         }
     }
 
     /// A module that pins the type of `data[handle]` for every handle.
     fn write_typed_access(&self, modules: &[Module]) {
         let mut text = String::from(
-            "from typing_extensions import assert_type\n\nimport gecode_iris as iris\n\n",
+            "from typing import Any\n\nfrom typing_extensions import assert_type\n\n\
+             import gecode_iris as iris\n\n",
         );
-        for module in modules {
+        // A module without handles has nothing to pin.
+        let modules: Vec<&Module> = modules
+            .iter()
+            .filter(|module| !module.handles.is_empty())
+            .collect();
+        for module in &modules {
             writeln!(text, "import {}", module.name).unwrap();
         }
-        for module in modules {
+        for module in &modules {
             let name = &module.name;
             writeln!(text, "\n\ndef check_{name}(data: iris.Data) -> None:").unwrap();
             let source = fs::read_to_string(self.source(name)).unwrap();
-            for (identifier, access) in declared_handles(&source, &module.view) {
-                let expected = value_type(access);
+            let identifiers = identifiers(&source, &module.handles);
+            for (identifier, handle) in identifiers.iter().zip(&module.handles) {
+                let expected = value_type(handle);
                 writeln!(
                     text,
                     "    assert_type(data[{name}.{identifier}], {expected})"
                 )
                 .unwrap();
-            }
-            if module.view.handles.is_empty() {
-                text.push_str("    pass\n");
             }
         }
         fs::write(self.source("typed_access"), text).unwrap();
@@ -336,9 +339,9 @@ impl Project {
         command
     }
 
-    /// Format, lint and type-check every view with the settings that generated
-    /// code promises: ruff's defaults for Python 3.10 with the repository's
-    /// extra rules, and ty for Python 3.10.
+    /// Format, lint and type-check every view with the settings that
+    /// generated code promises: ruff's defaults for Python 3.10 with the
+    /// repository's extra rules, and ty for Python 3.10.
     fn check_style(&self, modules: &[Module]) {
         let target = ["--isolated", "--target-version", "py310"];
         let mut format = self.python();
@@ -376,32 +379,25 @@ impl Project {
         expect_success(mypy, "mypy");
     }
 
-    /// Runs the comparison program and returns its summary.
-    fn compare(&self, reads: &[Read]) -> String {
-        let mut manifest = Vec::new();
-        for (number, read) in reads.iter().enumerate() {
-            fs::write(self.root.join(format!("reads/{number}.iris")), &read.spec).unwrap();
-            fs::write(self.root.join(format!("reads/{number}.txt")), &read.input).unwrap();
-            manifest.push(serde_json::json!({
-                "module": read.module,
-                "params": read.params,
-            }));
-        }
+    /// Runs the comparison program and returns the number of entries it
+    /// compared and the differences it found.
+    fn compare(&self, modules: &[Module]) -> (usize, Vec<String>) {
+        let manifest: Vec<_> = modules
+            .iter()
+            .map(|module| {
+                serde_json::json!({
+                    "module": module.name,
+                    "spec": module.spec,
+                    "libraries": module.libraries,
+                    "handles": module.handles.len(),
+                    "reads": module.reads,
+                })
+            })
+            .collect();
         let manifest = serde_json::to_string(&manifest).unwrap();
         fs::write(self.root.join("manifest.json"), manifest).unwrap();
         let mut run = self.python();
         run.args(["-I", "compare.py"]).arg(&self.root);
-        expect_success(run, "the comparison")
+        report(&expect_success(run, "the comparison"))
     }
-}
-
-fn expect_success(mut command: Command, name: &str) -> String {
-    let output = command.output().unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    assert!(
-        output.status.success(),
-        "{name} failed:\n{stdout}\n{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    stdout
 }

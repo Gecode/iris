@@ -1,84 +1,95 @@
-"""Build reader specs from Python code, with typed handles.
+# The overloads of a handle's depth overlap only in handles whose value is
+# None, which no field reads, so the type checkers' overlap reports are off.
+# mypy: disable-error-code="overload-overlap"
+# pyright: reportOverlappingOverload=false
 
-A :class:`SpecBuilder` is the root scope of a spec. Each statement is a method
-call, a block is a ``with`` statement, and every definition returns a handle
-that later statements use in expressions and that ``data[handle]`` reads from
-the data with the type it promises.
+"""Build Iris 1.0 reader specs in Python, with typed handles to their fields.
 
-A handle's type parameter is the value ``data[handle]`` gives: ``int`` for an
-integer, ``list[int]`` for an array or for an integer read in a repeat, and
-``int | None`` for an entry that may be absent. Scopes carry their depth in
-their class, ``Scope0`` to ``Scope3``, and their presence in their parameter:
-``Required`` when their statements always execute and ``None`` when they may
-not. Inside more than three repeats, ``ScopeN`` gives ``DynField`` handles.
+A ``SpecBuilder`` records statements that read like the text they print:
+``s.field("jobs").each(n).line().block()``, entered with ``with``, is
+``jobs: [n] line { ... }``. Each field statement returns a handle whose type
+says what ``data[handle]`` returns: ``IntField[list[int]]`` reads a
+``list[int]``, with one list for each array its path crosses, and
+``IntField[list[int | None] | None]`` one whose positions a successful read
+can leave absent.
 
-Python operators build Iris expressions, except for division, remainder and
-power, which are :func:`div`, :func:`rem` and :func:`pow`, and the logical
-operators, which are ``&``, ``|`` and ``~``. Line patterns are t-strings on
-Python 3.14 and later, and tuples of text and parts on every version.
+A block's class names its depth, ``Scope0`` to ``Scope8``, and its type
+argument its presence: ``Required`` when its fields have a value on every
+successful read and ``Maybe`` when they may not, as in a choice branch. Below
+more than eight arrays, ``ScopeN`` gives ``DynField`` handles.
 
-A mistake that a builder can find raises :class:`BuildError` at the call that
-made it, or from ``build()``, and names the caller's file and line. Errors
-while reading a built spec name the call site of their statement in
-:attr:`gecode_iris.Error.call_site`.
+Python operators build Iris expressions, except for division and remainder,
+which are ``div`` and ``rem``, and the logical operators, which are ``&``,
+``|`` and ``~``. ``bool()`` of an expression is an error. Line patterns are
+tuples of text and parts on every version, and t-strings on Python 3.14 and
+later.
+
+``build()`` raises ``BuildError`` at the call site of the first statement
+that failed, whether the builder found the mistake, the language rejected
+the text, or a handle does not fit its field. Errors while reading a built
+spec name the call site of their statement in ``Error.call_site``.
+
+This stub is written by ``scripts/build-stub.py``; edit that script and
+``scripts/build-stub.pyi.in``, not this file.
 """
 
-import builtins
+import enum
 import sys
-from collections.abc import Callable
-from typing import Any, Generic, Literal, NoReturn, Protocol, TypeAlias, TypeVar, overload
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from types import TracebackType
+from typing import Any, Generic, NoReturn, TypeAlias, TypeVar, overload
 
-from gecode_iris import CallSite as CallSite
-from gecode_iris import Error, Spec, Value
-from gecode_iris.build import gecode as gecode
+from typing_extensions import Self
+
+from gecode_iris._error import CallSite as CallSite
+from gecode_iris._native import Data, Library, Spec
+from gecode_iris._native import Matrix as Matrix
+from gecode_iris._native import Record as Record
+from gecode_iris.build._error import BuildError as BuildError
+from gecode_iris.build._error import BuildErrorKind as BuildErrorKind
 
 _T_co = TypeVar("_T_co", covariant=True)
-_N_co = TypeVar("_N_co", covariant=True)
-_S_co = TypeVar("_S_co", covariant=True)
 _R_co = TypeVar("_R_co", covariant=True)
-_O_co = TypeVar("_O_co", covariant=True)
-_I_co = TypeVar("_I_co", covariant=True)
-_U = TypeVar("_U")
-_I = TypeVar("_I")
+_C = TypeVar("_C", int, float)
+_O = TypeVar("_O")
+_P = TypeVar("_P")
+_A = TypeVar("_A")
+_B = TypeVar("_B")
+_E = TypeVar("_E", bound=Expr)
 _F = TypeVar("_F", bound=Field[Any])
-_C = TypeVar("_C", bound=Callable[..., Any])
+_Fn = TypeVar("_Fn", bound=Callable[..., Any])
 
 Required: TypeAlias = NoReturn
-"""The presence of a scope whose statements always execute: ``T | Required``
-is ``T``."""
+"""The presence of a handle whose field has a value on every successful read:
+``Scope0[Required]`` and ``int``, not ``int | None``."""
 
 Maybe: TypeAlias = None
-"""The presence of a scope whose statements may not execute."""
-
-BuildErrorKind: TypeAlias = Literal[
-    "scope", "provenance", "redefinition", "unprintable", "binding", "spec"
-]
-"""The value of ``BuildError.kind``: the builder check that failed, or
-``spec`` when the language rejected the emitted text."""
+"""The presence of a handle whose field a successful read can leave absent:
+``Scope0[Maybe]`` and ``int | None``."""
 
 # Expressions
 
-_Int: TypeAlias = int | IntExpr | DynExpr
-_Numeric: TypeAlias = int | float | IntExpr | FloatExpr | NumExpr | DynExpr
-_Operand: TypeAlias = int | float | str | Expr
-_Condition: TypeAlias = int | Expr
-
-class _Domain(Protocol[_I_co]):
-    """What a comprehension ranges over; its body gets ``_I_co``."""
-
-    def _iris_item(self, node: Any, /) -> _I_co: ...
+_Int: TypeAlias = IntExpr | DynExpr | int
+_BigInt: TypeAlias = BigIntExpr | DynExpr | int
+_Float: TypeAlias = FloatExpr | DynExpr | float
+_Str: TypeAlias = StrExpr | DynExpr | str
+_Bool: TypeAlias = BoolExpr | DynExpr | bool
+_Value: TypeAlias = Expr | int | float | str
 
 class Expr:
-    """An Iris expression. Operators build larger expressions; ``bool()`` is an
-    error, so that a comparison is never taken for a Python condition."""
+    """An Iris expression. Operators build larger expressions; ``bool()`` is
+    an error, so that a comparison is never taken for a Python condition."""
 
     def __bool__(self) -> NoReturn: ...
     def __hash__(self) -> int: ...
     def dynamic(self) -> DynExpr:
-        """This expression with no static type, accepted anywhere."""
+        """This expression with its value type left to the reader spec."""
 
 class IntExpr(Expr):
-    """An integer expression."""
+    """An expression of Iris type ``int``."""
+
+    def at(self, index: _Int) -> IntExpr:
+        """``self[index]``: an element of an array."""
 
     def __add__(self, other: _Int) -> IntExpr: ...
     def __radd__(self, other: int) -> IntExpr: ...
@@ -86,1363 +97,6462 @@ class IntExpr(Expr):
     def __rsub__(self, other: int) -> IntExpr: ...
     def __mul__(self, other: _Int) -> IntExpr: ...
     def __rmul__(self, other: int) -> IntExpr: ...
-    def __and__(self, other: _Int) -> IntExpr: ...
-    def __rand__(self, other: int) -> IntExpr: ...
-    def __or__(self, other: _Int) -> IntExpr: ...
-    def __ror__(self, other: int) -> IntExpr: ...
-    def __lt__(self, other: _Numeric) -> IntExpr: ...
-    def __le__(self, other: _Numeric) -> IntExpr: ...
-    def __gt__(self, other: _Numeric) -> IntExpr: ...
-    def __ge__(self, other: _Numeric) -> IntExpr: ...
-    def __eq__(self, other: _Numeric) -> IntExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
-    def __ne__(self, other: _Numeric) -> IntExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
     def __neg__(self) -> IntExpr: ...
-    def __invert__(self) -> IntExpr: ...
-    def _iris_item(self, node: Any, /) -> IntLookup: ...
+    def __lt__(self, other: _Int) -> BoolExpr: ...
+    def __le__(self, other: _Int) -> BoolExpr: ...
+    def __gt__(self, other: _Int) -> BoolExpr: ...
+    def __ge__(self, other: _Int) -> BoolExpr: ...
+    def __eq__(self, other: _Int) -> BoolExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
+    def __ne__(self, other: _Int) -> BoolExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
+
+class BigIntExpr(Expr):
+    """An expression of Iris type ``bigint``."""
+
+    def at(self, index: _Int) -> BigIntExpr:
+        """``self[index]``: an element of an array."""
+
+    def __add__(self, other: _BigInt) -> BigIntExpr: ...
+    def __radd__(self, other: int) -> BigIntExpr: ...
+    def __sub__(self, other: _BigInt) -> BigIntExpr: ...
+    def __rsub__(self, other: int) -> BigIntExpr: ...
+    def __neg__(self) -> BigIntExpr: ...
+    def __lt__(self, other: _BigInt) -> BoolExpr: ...
+    def __le__(self, other: _BigInt) -> BoolExpr: ...
+    def __gt__(self, other: _BigInt) -> BoolExpr: ...
+    def __ge__(self, other: _BigInt) -> BoolExpr: ...
+    def __eq__(self, other: _BigInt) -> BoolExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
+    def __ne__(self, other: _BigInt) -> BoolExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
 
 class FloatExpr(Expr):
-    """A float expression."""
+    """An expression of Iris type ``float``."""
 
-    def __lt__(self, other: _Numeric) -> IntExpr: ...
-    def __le__(self, other: _Numeric) -> IntExpr: ...
-    def __gt__(self, other: _Numeric) -> IntExpr: ...
-    def __ge__(self, other: _Numeric) -> IntExpr: ...
-    def __eq__(self, other: _Numeric) -> IntExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
-    def __ne__(self, other: _Numeric) -> IntExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
+    def at(self, index: _Int) -> FloatExpr:
+        """``self[index]``: an element of an array."""
+
+    def __add__(self, other: _Float) -> FloatExpr: ...
+    def __radd__(self, other: float) -> FloatExpr: ...
+    def __sub__(self, other: _Float) -> FloatExpr: ...
+    def __rsub__(self, other: float) -> FloatExpr: ...
+    def __mul__(self, other: _Float) -> FloatExpr: ...
+    def __rmul__(self, other: float) -> FloatExpr: ...
     def __neg__(self) -> FloatExpr: ...
-    def _iris_item(self, node: Any, /) -> FloatLookup: ...
+    def __lt__(self, other: _Float) -> BoolExpr: ...
+    def __le__(self, other: _Float) -> BoolExpr: ...
+    def __gt__(self, other: _Float) -> BoolExpr: ...
+    def __ge__(self, other: _Float) -> BoolExpr: ...
+    def __eq__(self, other: _Float) -> BoolExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
+    def __ne__(self, other: _Float) -> BoolExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
 
-class NumExpr(Expr):
-    """A ``num`` expression: an int or a float, decided by the data."""
+class BoolExpr(Expr):
+    """An expression of Iris type ``bool``. ``&``, ``|`` and ``~`` are
+    ``&&``, ``||`` and ``!``."""
 
-    def __lt__(self, other: _Numeric) -> IntExpr: ...
-    def __le__(self, other: _Numeric) -> IntExpr: ...
-    def __gt__(self, other: _Numeric) -> IntExpr: ...
-    def __ge__(self, other: _Numeric) -> IntExpr: ...
-    def __eq__(self, other: _Numeric) -> IntExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
-    def __ne__(self, other: _Numeric) -> IntExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
-    def __neg__(self) -> NumExpr: ...
-    def _iris_item(self, node: Any, /) -> NumLookup: ...
+    def at(self, index: _Int) -> BoolExpr:
+        """``self[index]``: an element of an array."""
+
+    def __and__(self, other: _Bool) -> BoolExpr: ...
+    def __rand__(self, other: bool) -> BoolExpr: ...
+    def __or__(self, other: _Bool) -> BoolExpr: ...
+    def __ror__(self, other: bool) -> BoolExpr: ...
+    def __invert__(self) -> BoolExpr: ...
+    def __eq__(self, other: _Bool) -> BoolExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
+    def __ne__(self, other: _Bool) -> BoolExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
 
 class StrExpr(Expr):
-    """A string expression."""
+    """An expression of Iris type ``string``."""
 
-    def __eq__(self, other: str | StrExpr | DynExpr) -> IntExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
-    def __ne__(self, other: str | StrExpr | DynExpr) -> IntExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
-    def _iris_item(self, node: Any, /) -> StrLookup: ...
+    def at(self, index: _Int) -> StrExpr:
+        """``self[index]``: an element of an array."""
 
-class _Fields:
-    """``field``: a member of the record an expression selects."""
+    def __lt__(self, other: _Str) -> BoolExpr: ...
+    def __le__(self, other: _Str) -> BoolExpr: ...
+    def __gt__(self, other: _Str) -> BoolExpr: ...
+    def __ge__(self, other: _Str) -> BoolExpr: ...
+    def __eq__(self, other: _Str) -> BoolExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
+    def __ne__(self, other: _Str) -> BoolExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
+
+class RecordExpr(Expr):
+    """A record or a variant, with fields and tags."""
+
+    def at(self, index: _Int) -> RecordExpr:
+        """``self[index]``: an element of an array."""
+
+    def is_(self, tag: str) -> BoolExpr:
+        """``self is tag``: whether a variant has the arm ``tag``."""
 
     @overload
-    def field(self, handle: IntField[Any]) -> IntLookup: ...
+    def get(self, field: IntField[Any]) -> IntExpr: ...
     @overload
-    def field(self, handle: FloatField[Any]) -> FloatLookup: ...
+    def get(self, field: BigIntField[Any]) -> BigIntExpr: ...
     @overload
-    def field(self, handle: NumField[Any]) -> NumLookup: ...
+    def get(self, field: FloatField[Any]) -> FloatExpr: ...
     @overload
-    def field(self, handle: StrField[Any]) -> StrLookup: ...
+    def get(self, field: BoolField[Any]) -> BoolExpr: ...
     @overload
-    def field(self, handle: DynField) -> DynExpr: ...
+    def get(self, field: StrField[Any]) -> StrExpr: ...
+    @overload
+    def get(self, field: RecordField[Any]) -> RecordExpr: ...
+    @overload
+    def get(self, field: MatrixField[Any] | DynField) -> DynExpr:
+        """``self.path``: the path from this record to ``field``'s
+        definition."""
 
-class DynExpr(_Fields, Expr):
-    """An expression with no static type, which every operator accepts."""
+    def member(self, name: str) -> DynExpr:
+        """``self.name``, for a field that has no handle here."""
 
-    def __add__(self, other: _Int) -> IntExpr: ...
-    def __radd__(self, other: int) -> IntExpr: ...
-    def __sub__(self, other: _Int) -> IntExpr: ...
-    def __rsub__(self, other: int) -> IntExpr: ...
-    def __mul__(self, other: _Int) -> IntExpr: ...
-    def __rmul__(self, other: int) -> IntExpr: ...
-    def __and__(self, other: _Int) -> IntExpr: ...
-    def __rand__(self, other: int) -> IntExpr: ...
-    def __or__(self, other: _Int) -> IntExpr: ...
-    def __ror__(self, other: int) -> IntExpr: ...
-    def __lt__(self, other: _Numeric) -> IntExpr: ...
-    def __le__(self, other: _Numeric) -> IntExpr: ...
-    def __gt__(self, other: _Numeric) -> IntExpr: ...
-    def __ge__(self, other: _Numeric) -> IntExpr: ...
-    def __eq__(self, other: _Operand) -> IntExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
-    def __ne__(self, other: _Operand) -> IntExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
+class DynExpr(Expr):
+    """An expression whose value type is left to the reader spec. It takes
+    the place of an expression of any type."""
+
+    def at(self, index: _Int) -> DynExpr:
+        """``self[index]``: an element of an array, or a row of a matrix."""
+
+    def is_(self, tag: str) -> BoolExpr:
+        """``self is tag``: whether a variant has the arm ``tag``."""
+
+    def get(self, field: Field[Any]) -> DynExpr:
+        """``self.path``: the path from this record to ``field``'s
+        definition."""
+
+    def member(self, name: str) -> DynExpr:
+        """``self.name``, for a field that has no handle here."""
+
+    def __add__(self, other: _Value) -> DynExpr: ...
+    def __radd__(self, other: float) -> DynExpr: ...
+    def __sub__(self, other: _Value) -> DynExpr: ...
+    def __rsub__(self, other: float) -> DynExpr: ...
+    def __mul__(self, other: _Value) -> DynExpr: ...
+    def __rmul__(self, other: float) -> DynExpr: ...
     def __neg__(self) -> DynExpr: ...
-    def __invert__(self) -> IntExpr: ...
-    def __getitem__(self, index: _Int) -> DynExpr: ...
-    def _iris_item(self, node: Any, /) -> DynExpr: ...
-
-class IntLookup(_Fields, IntExpr):
-    """An integer lookup, such as an index or a field: it may be an array."""
-
-    def __getitem__(self, index: _Int) -> IntLookup: ...
-
-class FloatLookup(_Fields, FloatExpr):
-    """A float lookup, which may be an array."""
-
-    def __getitem__(self, index: _Int) -> FloatLookup: ...
-
-class NumLookup(_Fields, NumExpr):
-    """A ``num`` lookup, which may be an array."""
-
-    def __getitem__(self, index: _Int) -> NumLookup: ...
-
-class StrLookup(_Fields, StrExpr):
-    """A string lookup, which may be an array."""
-
-    def __getitem__(self, index: _Int) -> StrLookup: ...
-
-class Field(Expr, Generic[_T_co]):
-    """A typed handle: the name of an entry. ``data[handle]`` reads its value,
-    of type ``_T_co``.
-
-    In the builder a handle is an expression; after reading it is a key.
-    """
-
-    @property
-    def name(self) -> str:
-        """The entry name."""
-
-    def _iris_key(self) -> tuple[str, str | None, int | None, bool]: ...
-
-class IntField(IntLookup, Field[_T_co]):
-    """A handle of an integer entry."""
-
-class FloatField(FloatLookup, Field[_T_co]):
-    """A handle of a float entry."""
-
-class NumField(NumLookup, Field[_T_co]):
-    """A handle of a ``num`` entry."""
-
-class StrField(StrLookup, Field[_T_co]):
-    """A handle of a string entry."""
-
-class DynField(DynExpr, Field[Value | None]):
-    """A handle whose value type or depth is open."""
-
-def declared(name: str, kind: type[_F]) -> _F:
-    """A handle for the entry ``name`` of a text spec, of the handle type
-    ``kind``, such as ``ib.IntField[list[int]]`` or ``ib.DynField``.
-
-    ``iris gen --lang python SPEC`` prints one per entry. The handle reads data
-    as a builder's handle does, but no builder accepts it, since it comes from
-    none."""
+    def __and__(self, other: _Bool) -> BoolExpr: ...
+    def __rand__(self, other: bool) -> BoolExpr: ...
+    def __or__(self, other: _Bool) -> BoolExpr: ...
+    def __ror__(self, other: bool) -> BoolExpr: ...
+    def __invert__(self) -> BoolExpr: ...
+    def __lt__(self, other: _Value) -> BoolExpr: ...
+    def __le__(self, other: _Value) -> BoolExpr: ...
+    def __gt__(self, other: _Value) -> BoolExpr: ...
+    def __ge__(self, other: _Value) -> BoolExpr: ...
+    def __eq__(self, other: _Value) -> BoolExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
+    def __ne__(self, other: _Value) -> BoolExpr: ...  # type: ignore[override]  # ty: ignore[invalid-method-override]
 
 @overload
-def lit(value: int) -> IntExpr: ...  # pyright: ignore[reportOverlappingOverload]
+def lit(value: bool) -> BoolExpr: ...  # pyright: ignore[reportOverlappingOverload]
+@overload
+def lit(value: int) -> IntExpr: ...
 @overload
 def lit(value: float) -> FloatExpr: ...
 @overload
-def lit(value: str) -> StrExpr: ...
-def div(left: _Int, right: _Int) -> IntExpr:
-    """``left / right``, Iris integer division."""
+def lit(value: str) -> StrExpr:
+    """A literal: ``lit(3)``, ``lit(1.5)``, ``lit("x")`` or ``lit(True)``."""
 
-def rem(left: _Int, right: _Int) -> IntExpr:
-    """``left % right``, the Iris remainder."""
+def big(digits: int | str) -> BigIntExpr:
+    """A bigint literal from an ``int`` or from its decimal digits, with an
+    optional leading ``-``. It prints with the ``n`` suffix."""
 
-def pow(base: _Int, exponent: _Int) -> IntExpr:
-    """``base ^ exponent``."""
+@overload
+def library(namespace: str, name: str) -> DynExpr: ...
+@overload
+def library(namespace: str, name: str, kind: type[_E]) -> _E:
+    """The constant ``name`` of the host library ``namespace``, as
+    ``namespace.name``, an expression of class ``kind``, such as
+    ``ib.IntExpr``. ``build(libraries=...)`` checks the constant's type."""
 
-# Records and comprehensions
+def name(text: str) -> DynExpr:
+    """A name written as given, for a binding that has no handle here, such
+    as a section arm that a condition names before its declaration."""
 
-class Record:
-    """The records of a repeat. ``record[field]`` is the field of the current
-    record, ``record.list`` all the records, and a comprehension over a record
-    gives its body one record at a time."""
+def size(value: Expr) -> IntExpr:
+    """``size(x)``: the number of elements, matrix rows or characters."""
+
+def distinct(value: Expr) -> BoolExpr:
+    """``distinct(x)``."""
+
+def present(value: Expr) -> BoolExpr:
+    """``present(x)``."""
+
+@overload
+def sum(value: IntExpr) -> IntExpr: ...
+@overload
+def sum(value: BigIntExpr) -> BigIntExpr: ...
+@overload
+def sum(value: FloatExpr) -> FloatExpr: ...
+@overload
+def sum(value: DynExpr) -> DynExpr:
+    """``sum(x)``."""
+
+@overload
+def min(value: IntExpr) -> IntExpr: ...
+@overload
+def min(value: BigIntExpr) -> BigIntExpr: ...
+@overload
+def min(value: FloatExpr) -> FloatExpr: ...
+@overload
+def min(value: StrExpr) -> StrExpr: ...
+@overload
+def min(value: DynExpr) -> DynExpr:
+    """``min(x)``."""
+
+@overload
+def max(value: IntExpr) -> IntExpr: ...
+@overload
+def max(value: BigIntExpr) -> BigIntExpr: ...
+@overload
+def max(value: FloatExpr) -> FloatExpr: ...
+@overload
+def max(value: StrExpr) -> StrExpr: ...
+@overload
+def max(value: DynExpr) -> DynExpr:
+    """``max(x)``."""
+
+@overload
+def flatten(value: IntExpr) -> IntExpr: ...
+@overload
+def flatten(value: BigIntExpr) -> BigIntExpr: ...
+@overload
+def flatten(value: FloatExpr) -> FloatExpr: ...
+@overload
+def flatten(value: BoolExpr) -> BoolExpr: ...
+@overload
+def flatten(value: StrExpr) -> StrExpr: ...
+@overload
+def flatten(value: RecordExpr) -> RecordExpr: ...
+@overload
+def flatten(value: DynExpr) -> DynExpr:
+    """``flatten(x)``."""
+
+def floor(value: _Float) -> IntExpr:
+    """``floor(x)``."""
+
+def ceil(value: _Float) -> IntExpr:
+    """``ceil(x)``."""
+
+def round(value: _Float) -> IntExpr:
+    """``round(x)``."""
+
+@overload
+def div(left: IntExpr | int, right: _Int) -> IntExpr: ...
+@overload
+def div(left: FloatExpr | float, right: _Float) -> FloatExpr: ...
+@overload
+def div(left: DynExpr, right: _Value) -> DynExpr:
+    """``left / right``: Iris division, which truncates for ints."""
+
+@overload
+def rem(left: IntExpr | int, right: _Int) -> IntExpr: ...
+@overload
+def rem(left: DynExpr, right: _Value) -> DynExpr:
+    """``left % right``: the Iris remainder."""
+
+class Over(Generic[_E]):
+    """A comprehension being written: ``f(x in domain where filter: body)``,
+    finished by ``all``, ``any`` or ``sum``. The functions it takes get the
+    binder, an expression of the domain's value type."""
+
+    def named(self, name: str) -> Over[_E]:
+        """Name the binder in the text. By default it gets a fresh name."""
+
+    def filter(self, predicate: Callable[[_E], _Bool]) -> Over[_E]:
+        """Keep only the elements for which ``predicate`` holds: ``where p``."""
+
+    def all(self, predicate: Callable[[_E], _Bool]) -> BoolExpr:
+        """``all(x in xs: p)``."""
+
+    def any(self, predicate: Callable[[_E], _Bool]) -> BoolExpr:
+        """``any(x in xs: p)``."""
 
     @overload
-    def __getitem__(self, handle: IntField[Any]) -> IntLookup: ...
+    def sum(self, body: Callable[[_E], IntExpr]) -> IntExpr: ...
     @overload
-    def __getitem__(self, handle: FloatField[Any]) -> FloatLookup: ...
+    def sum(self, body: Callable[[_E], BigIntExpr]) -> BigIntExpr: ...
     @overload
-    def __getitem__(self, handle: NumField[Any]) -> NumLookup: ...
+    def sum(self, body: Callable[[_E], FloatExpr]) -> FloatExpr: ...
     @overload
-    def __getitem__(self, handle: StrField[Any]) -> StrLookup: ...
-    @overload
-    def __getitem__(self, handle: DynField) -> DynExpr: ...
+    def sum(self, body: Callable[[_E], DynExpr]) -> DynExpr:
+        """``sum(x in xs: e)``."""
+
+@overload
+def over(domain: IntExpr) -> Over[IntExpr]: ...
+@overload
+def over(domain: BigIntExpr) -> Over[BigIntExpr]: ...
+@overload
+def over(domain: FloatExpr) -> Over[FloatExpr]: ...
+@overload
+def over(domain: BoolExpr) -> Over[BoolExpr]: ...
+@overload
+def over(domain: StrExpr) -> Over[StrExpr]: ...
+@overload
+def over(domain: RecordExpr) -> Over[RecordExpr]: ...
+@overload
+def over(domain: DynExpr) -> Over[DynExpr]:
+    """A comprehension over the elements of ``domain``."""
+
+# Handles
+
+class Field(Generic[_T_co]):
+    """A typed handle: the name of a result field. ``data[handle]`` reads its
+    value, of type ``_T_co``. In a builder a handle is also an expression."""
+
     @property
-    def list(self) -> RecordList:
-        """All the records of this repeat, printed as its ``as`` name."""
+    def path(self) -> tuple[str, ...]:
+        """The field names from the root record to the field."""
 
-    def records(self, inner: Record) -> RecordList:
-        """The records of the nested repeat ``inner`` in the current record."""
+    def _iris_read(self, data: Data, /) -> _T_co: ...
 
-    def _iris_item(self, node: Any, /) -> RecordExpr: ...
+class IntField(IntExpr, Field[_T_co]):
+    """A handle of an ``int`` or decimal field."""
 
-class RecordList:
-    """A list of records: all the records of a repeat, or a nested list.
-    ``records[i]`` selects one."""
+class BigIntField(BigIntExpr, Field[_T_co]):
+    """A handle of a ``bigint`` field."""
 
-    def __getitem__(self, index: _Int) -> RecordExpr: ...
-    def _iris_item(self, node: Any, /) -> RecordExpr: ...
+class FloatField(FloatExpr, Field[_T_co]):
+    """A handle of a ``float`` field."""
 
-class RecordExpr:
-    """One record: selected by index, or a comprehension's variable.
-    ``record[field]`` looks up one of its fields."""
+class BoolField(BoolExpr, Field[_T_co]):
+    """A handle of a ``bool`` field."""
 
-    @overload
-    def __getitem__(self, handle: IntField[Any]) -> IntLookup: ...
-    @overload
-    def __getitem__(self, handle: FloatField[Any]) -> FloatLookup: ...
-    @overload
-    def __getitem__(self, handle: NumField[Any]) -> NumLookup: ...
-    @overload
-    def __getitem__(self, handle: StrField[Any]) -> StrLookup: ...
-    @overload
-    def __getitem__(self, handle: DynField) -> DynExpr: ...
-    def at(self, index: _Int) -> RecordExpr:
-        """``self[index]``, for a record that is itself a list."""
+class StrField(StrExpr, Field[_T_co]):
+    """A handle of a ``string`` field."""
 
-    def records(self, inner: Record) -> RecordList:
-        """The records of the nested repeat ``inner`` in this record."""
+class RecordField(RecordExpr, Field[_T_co]):
+    """A handle of a record or variant field, which reads ``Record`` views."""
 
-class _Over(Generic[_I_co]):
-    def _iris_item(self, node: Any, /) -> _I_co: ...
+class MatrixField(DynExpr, Field[_T_co]):
+    """A handle of a matrix field, which reads ``Matrix`` views. In an
+    expression its value type is left to the reader spec."""
 
-def over(domain: _Domain[_I], name: str | None = None) -> _Over[_I]:
-    """``domain``, with its comprehension variable printed as ``name``."""
+class DynField(DynExpr, Field[Any]):
+    """A handle whose value type or depth is left to the data: variant arms
+    that disagree, or more than eight arrays."""
 
-def all(domain: _Domain[_I], body: Callable[[_I], _Condition]) -> IntExpr:
-    """``all(x in domain: body)``."""
+def declared(path: tuple[str, ...], kind: type[_F]) -> _F:
+    """A handle for the field at ``path`` of a text spec, of the handle type
+    ``kind``, such as ``ib.IntField[list[int]]`` or ``ib.DynField``.
 
-def any(domain: _Domain[_I], body: Callable[[_I], _Condition]) -> IntExpr:
-    """``any(x in domain: body)``."""
+    ``iris gen --lang python SPEC`` prints one for each field. It reads data
+    as a builder's handle does, but no builder accepts it, since it comes
+    from none."""
 
 @overload
-def sum(domain: _Domain[_I], body: Callable[[_I], _Condition], /) -> IntExpr:
-    """``sum(x in domain: body)``."""
-
+def maybe(
+    field: IntField[list[list[list[list[list[list[list[list[int]]]]]]]]], /
+) -> IntField[
+    list[
+        list[
+            list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+        ]
+        | None
+    ]
+    | None
+]: ...
 @overload
-def sum(*arguments: float | Expr) -> IntExpr:
-    """``sum(a, b, ...)``."""
+def maybe(
+    field: IntField[
+        list[
+            list[
+                list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ],
+    /,
+) -> IntField[
+    list[
+        list[
+            list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+        ]
+        | None
+    ]
+    | None
+]: ...
+@overload
+def maybe(
+    field: IntField[list[list[list[list[list[list[list[int]]]]]]]], /
+) -> IntField[
+    list[list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None]
+    | None
+]: ...
+@overload
+def maybe(
+    field: IntField[
+        list[
+            list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+        ]
+        | None
+    ],
+    /,
+) -> IntField[
+    list[list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None]
+    | None
+]: ...
+@overload
+def maybe(
+    field: IntField[list[list[list[list[list[list[int]]]]]]], /
+) -> IntField[
+    list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+]: ...
+@overload
+def maybe(
+    field: IntField[
+        list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+    ],
+    /,
+) -> IntField[
+    list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+]: ...
+@overload
+def maybe(
+    field: IntField[list[list[list[list[list[int]]]]]], /
+) -> IntField[list[list[list[list[list[int | None] | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: IntField[list[list[list[list[list[int | None] | None] | None] | None] | None] | None], /
+) -> IntField[list[list[list[list[list[int | None] | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: IntField[list[list[list[list[int]]]]], /
+) -> IntField[list[list[list[list[int | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: IntField[list[list[list[list[int | None] | None] | None] | None] | None], /
+) -> IntField[list[list[list[list[int | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: IntField[list[list[list[int]]]], /
+) -> IntField[list[list[list[int | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: IntField[list[list[list[int | None] | None] | None] | None], /
+) -> IntField[list[list[list[int | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: IntField[list[list[int]]], /
+) -> IntField[list[list[int | None] | None] | None]: ...
+@overload
+def maybe(
+    field: IntField[list[list[int | None] | None] | None], /
+) -> IntField[list[list[int | None] | None] | None]: ...
+@overload
+def maybe(field: IntField[list[int]], /) -> IntField[list[int | None] | None]: ...
+@overload
+def maybe(field: IntField[list[int | None] | None], /) -> IntField[list[int | None] | None]: ...
+@overload
+def maybe(field: IntField[int], /) -> IntField[int | None]: ...
+@overload
+def maybe(field: IntField[int | None], /) -> IntField[int | None]: ...
+@overload
+def maybe(
+    field: BigIntField[list[list[list[list[list[list[list[list[int]]]]]]]]], /
+) -> BigIntField[
+    list[
+        list[
+            list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+        ]
+        | None
+    ]
+    | None
+]: ...
+@overload
+def maybe(
+    field: BigIntField[
+        list[
+            list[
+                list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ],
+    /,
+) -> BigIntField[
+    list[
+        list[
+            list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+        ]
+        | None
+    ]
+    | None
+]: ...
+@overload
+def maybe(
+    field: BigIntField[list[list[list[list[list[list[list[int]]]]]]]], /
+) -> BigIntField[
+    list[list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None]
+    | None
+]: ...
+@overload
+def maybe(
+    field: BigIntField[
+        list[
+            list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+        ]
+        | None
+    ],
+    /,
+) -> BigIntField[
+    list[list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None]
+    | None
+]: ...
+@overload
+def maybe(
+    field: BigIntField[list[list[list[list[list[list[int]]]]]]], /
+) -> BigIntField[
+    list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+]: ...
+@overload
+def maybe(
+    field: BigIntField[
+        list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+    ],
+    /,
+) -> BigIntField[
+    list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+]: ...
+@overload
+def maybe(
+    field: BigIntField[list[list[list[list[list[int]]]]]], /
+) -> BigIntField[list[list[list[list[list[int | None] | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: BigIntField[list[list[list[list[list[int | None] | None] | None] | None] | None] | None],
+    /,
+) -> BigIntField[list[list[list[list[list[int | None] | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: BigIntField[list[list[list[list[int]]]]], /
+) -> BigIntField[list[list[list[list[int | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: BigIntField[list[list[list[list[int | None] | None] | None] | None] | None], /
+) -> BigIntField[list[list[list[list[int | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: BigIntField[list[list[list[int]]]], /
+) -> BigIntField[list[list[list[int | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: BigIntField[list[list[list[int | None] | None] | None] | None], /
+) -> BigIntField[list[list[list[int | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: BigIntField[list[list[int]]], /
+) -> BigIntField[list[list[int | None] | None] | None]: ...
+@overload
+def maybe(
+    field: BigIntField[list[list[int | None] | None] | None], /
+) -> BigIntField[list[list[int | None] | None] | None]: ...
+@overload
+def maybe(field: BigIntField[list[int]], /) -> BigIntField[list[int | None] | None]: ...
+@overload
+def maybe(
+    field: BigIntField[list[int | None] | None], /
+) -> BigIntField[list[int | None] | None]: ...
+@overload
+def maybe(field: BigIntField[int], /) -> BigIntField[int | None]: ...
+@overload
+def maybe(field: BigIntField[int | None], /) -> BigIntField[int | None]: ...
+@overload
+def maybe(
+    field: FloatField[list[list[list[list[list[list[list[list[float]]]]]]]]], /
+) -> FloatField[
+    list[
+        list[
+            list[list[list[list[list[list[float | None] | None] | None] | None] | None] | None]
+            | None
+        ]
+        | None
+    ]
+    | None
+]: ...
+@overload
+def maybe(
+    field: FloatField[
+        list[
+            list[
+                list[list[list[list[list[list[float | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ],
+    /,
+) -> FloatField[
+    list[
+        list[
+            list[list[list[list[list[list[float | None] | None] | None] | None] | None] | None]
+            | None
+        ]
+        | None
+    ]
+    | None
+]: ...
+@overload
+def maybe(
+    field: FloatField[list[list[list[list[list[list[list[float]]]]]]]], /
+) -> FloatField[
+    list[list[list[list[list[list[list[float | None] | None] | None] | None] | None] | None] | None]
+    | None
+]: ...
+@overload
+def maybe(
+    field: FloatField[
+        list[
+            list[list[list[list[list[list[float | None] | None] | None] | None] | None] | None]
+            | None
+        ]
+        | None
+    ],
+    /,
+) -> FloatField[
+    list[list[list[list[list[list[list[float | None] | None] | None] | None] | None] | None] | None]
+    | None
+]: ...
+@overload
+def maybe(
+    field: FloatField[list[list[list[list[list[list[float]]]]]]], /
+) -> FloatField[
+    list[list[list[list[list[list[float | None] | None] | None] | None] | None] | None] | None
+]: ...
+@overload
+def maybe(
+    field: FloatField[
+        list[list[list[list[list[list[float | None] | None] | None] | None] | None] | None] | None
+    ],
+    /,
+) -> FloatField[
+    list[list[list[list[list[list[float | None] | None] | None] | None] | None] | None] | None
+]: ...
+@overload
+def maybe(
+    field: FloatField[list[list[list[list[list[float]]]]]], /
+) -> FloatField[list[list[list[list[list[float | None] | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: FloatField[
+        list[list[list[list[list[float | None] | None] | None] | None] | None] | None
+    ],
+    /,
+) -> FloatField[list[list[list[list[list[float | None] | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: FloatField[list[list[list[list[float]]]]], /
+) -> FloatField[list[list[list[list[float | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: FloatField[list[list[list[list[float | None] | None] | None] | None] | None], /
+) -> FloatField[list[list[list[list[float | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: FloatField[list[list[list[float]]]], /
+) -> FloatField[list[list[list[float | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: FloatField[list[list[list[float | None] | None] | None] | None], /
+) -> FloatField[list[list[list[float | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: FloatField[list[list[float]]], /
+) -> FloatField[list[list[float | None] | None] | None]: ...
+@overload
+def maybe(
+    field: FloatField[list[list[float | None] | None] | None], /
+) -> FloatField[list[list[float | None] | None] | None]: ...
+@overload
+def maybe(field: FloatField[list[float]], /) -> FloatField[list[float | None] | None]: ...
+@overload
+def maybe(
+    field: FloatField[list[float | None] | None], /
+) -> FloatField[list[float | None] | None]: ...
+@overload
+def maybe(field: FloatField[float], /) -> FloatField[float | None]: ...
+@overload
+def maybe(field: FloatField[float | None], /) -> FloatField[float | None]: ...
+@overload
+def maybe(
+    field: BoolField[list[list[list[list[list[list[list[list[bool]]]]]]]]], /
+) -> BoolField[
+    list[
+        list[
+            list[list[list[list[list[list[bool | None] | None] | None] | None] | None] | None]
+            | None
+        ]
+        | None
+    ]
+    | None
+]: ...
+@overload
+def maybe(
+    field: BoolField[
+        list[
+            list[
+                list[list[list[list[list[list[bool | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ],
+    /,
+) -> BoolField[
+    list[
+        list[
+            list[list[list[list[list[list[bool | None] | None] | None] | None] | None] | None]
+            | None
+        ]
+        | None
+    ]
+    | None
+]: ...
+@overload
+def maybe(
+    field: BoolField[list[list[list[list[list[list[list[bool]]]]]]]], /
+) -> BoolField[
+    list[list[list[list[list[list[list[bool | None] | None] | None] | None] | None] | None] | None]
+    | None
+]: ...
+@overload
+def maybe(
+    field: BoolField[
+        list[
+            list[list[list[list[list[list[bool | None] | None] | None] | None] | None] | None]
+            | None
+        ]
+        | None
+    ],
+    /,
+) -> BoolField[
+    list[list[list[list[list[list[list[bool | None] | None] | None] | None] | None] | None] | None]
+    | None
+]: ...
+@overload
+def maybe(
+    field: BoolField[list[list[list[list[list[list[bool]]]]]]], /
+) -> BoolField[
+    list[list[list[list[list[list[bool | None] | None] | None] | None] | None] | None] | None
+]: ...
+@overload
+def maybe(
+    field: BoolField[
+        list[list[list[list[list[list[bool | None] | None] | None] | None] | None] | None] | None
+    ],
+    /,
+) -> BoolField[
+    list[list[list[list[list[list[bool | None] | None] | None] | None] | None] | None] | None
+]: ...
+@overload
+def maybe(
+    field: BoolField[list[list[list[list[list[bool]]]]]], /
+) -> BoolField[list[list[list[list[list[bool | None] | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: BoolField[list[list[list[list[list[bool | None] | None] | None] | None] | None] | None],
+    /,
+) -> BoolField[list[list[list[list[list[bool | None] | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: BoolField[list[list[list[list[bool]]]]], /
+) -> BoolField[list[list[list[list[bool | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: BoolField[list[list[list[list[bool | None] | None] | None] | None] | None], /
+) -> BoolField[list[list[list[list[bool | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: BoolField[list[list[list[bool]]]], /
+) -> BoolField[list[list[list[bool | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: BoolField[list[list[list[bool | None] | None] | None] | None], /
+) -> BoolField[list[list[list[bool | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: BoolField[list[list[bool]]], /
+) -> BoolField[list[list[bool | None] | None] | None]: ...
+@overload
+def maybe(
+    field: BoolField[list[list[bool | None] | None] | None], /
+) -> BoolField[list[list[bool | None] | None] | None]: ...
+@overload
+def maybe(field: BoolField[list[bool]], /) -> BoolField[list[bool | None] | None]: ...
+@overload
+def maybe(field: BoolField[list[bool | None] | None], /) -> BoolField[list[bool | None] | None]: ...
+@overload
+def maybe(field: BoolField[bool], /) -> BoolField[bool | None]: ...
+@overload
+def maybe(field: BoolField[bool | None], /) -> BoolField[bool | None]: ...
+@overload
+def maybe(
+    field: StrField[list[list[list[list[list[list[list[list[str]]]]]]]]], /
+) -> StrField[
+    list[
+        list[
+            list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None] | None
+        ]
+        | None
+    ]
+    | None
+]: ...
+@overload
+def maybe(
+    field: StrField[
+        list[
+            list[
+                list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ],
+    /,
+) -> StrField[
+    list[
+        list[
+            list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None] | None
+        ]
+        | None
+    ]
+    | None
+]: ...
+@overload
+def maybe(
+    field: StrField[list[list[list[list[list[list[list[str]]]]]]]], /
+) -> StrField[
+    list[list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None] | None]
+    | None
+]: ...
+@overload
+def maybe(
+    field: StrField[
+        list[
+            list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None] | None
+        ]
+        | None
+    ],
+    /,
+) -> StrField[
+    list[list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None] | None]
+    | None
+]: ...
+@overload
+def maybe(
+    field: StrField[list[list[list[list[list[list[str]]]]]]], /
+) -> StrField[
+    list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None] | None
+]: ...
+@overload
+def maybe(
+    field: StrField[
+        list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None] | None
+    ],
+    /,
+) -> StrField[
+    list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None] | None
+]: ...
+@overload
+def maybe(
+    field: StrField[list[list[list[list[list[str]]]]]], /
+) -> StrField[list[list[list[list[list[str | None] | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: StrField[list[list[list[list[list[str | None] | None] | None] | None] | None] | None], /
+) -> StrField[list[list[list[list[list[str | None] | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: StrField[list[list[list[list[str]]]]], /
+) -> StrField[list[list[list[list[str | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: StrField[list[list[list[list[str | None] | None] | None] | None] | None], /
+) -> StrField[list[list[list[list[str | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: StrField[list[list[list[str]]]], /
+) -> StrField[list[list[list[str | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: StrField[list[list[list[str | None] | None] | None] | None], /
+) -> StrField[list[list[list[str | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: StrField[list[list[str]]], /
+) -> StrField[list[list[str | None] | None] | None]: ...
+@overload
+def maybe(
+    field: StrField[list[list[str | None] | None] | None], /
+) -> StrField[list[list[str | None] | None] | None]: ...
+@overload
+def maybe(field: StrField[list[str]], /) -> StrField[list[str | None] | None]: ...
+@overload
+def maybe(field: StrField[list[str | None] | None], /) -> StrField[list[str | None] | None]: ...
+@overload
+def maybe(field: StrField[str], /) -> StrField[str | None]: ...
+@overload
+def maybe(field: StrField[str | None], /) -> StrField[str | None]: ...
+@overload
+def maybe(
+    field: RecordField[list[list[list[list[list[list[list[list[Record]]]]]]]]], /
+) -> RecordField[
+    list[
+        list[
+            list[list[list[list[list[list[Record | None] | None] | None] | None] | None] | None]
+            | None
+        ]
+        | None
+    ]
+    | None
+]: ...
+@overload
+def maybe(
+    field: RecordField[
+        list[
+            list[
+                list[list[list[list[list[list[Record | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ],
+    /,
+) -> RecordField[
+    list[
+        list[
+            list[list[list[list[list[list[Record | None] | None] | None] | None] | None] | None]
+            | None
+        ]
+        | None
+    ]
+    | None
+]: ...
+@overload
+def maybe(
+    field: RecordField[list[list[list[list[list[list[list[Record]]]]]]]], /
+) -> RecordField[
+    list[
+        list[list[list[list[list[list[Record | None] | None] | None] | None] | None] | None] | None
+    ]
+    | None
+]: ...
+@overload
+def maybe(
+    field: RecordField[
+        list[
+            list[list[list[list[list[list[Record | None] | None] | None] | None] | None] | None]
+            | None
+        ]
+        | None
+    ],
+    /,
+) -> RecordField[
+    list[
+        list[list[list[list[list[list[Record | None] | None] | None] | None] | None] | None] | None
+    ]
+    | None
+]: ...
+@overload
+def maybe(
+    field: RecordField[list[list[list[list[list[list[Record]]]]]]], /
+) -> RecordField[
+    list[list[list[list[list[list[Record | None] | None] | None] | None] | None] | None] | None
+]: ...
+@overload
+def maybe(
+    field: RecordField[
+        list[list[list[list[list[list[Record | None] | None] | None] | None] | None] | None] | None
+    ],
+    /,
+) -> RecordField[
+    list[list[list[list[list[list[Record | None] | None] | None] | None] | None] | None] | None
+]: ...
+@overload
+def maybe(
+    field: RecordField[list[list[list[list[list[Record]]]]]], /
+) -> RecordField[
+    list[list[list[list[list[Record | None] | None] | None] | None] | None] | None
+]: ...
+@overload
+def maybe(
+    field: RecordField[
+        list[list[list[list[list[Record | None] | None] | None] | None] | None] | None
+    ],
+    /,
+) -> RecordField[
+    list[list[list[list[list[Record | None] | None] | None] | None] | None] | None
+]: ...
+@overload
+def maybe(
+    field: RecordField[list[list[list[list[Record]]]]], /
+) -> RecordField[list[list[list[list[Record | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: RecordField[list[list[list[list[Record | None] | None] | None] | None] | None], /
+) -> RecordField[list[list[list[list[Record | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: RecordField[list[list[list[Record]]]], /
+) -> RecordField[list[list[list[Record | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: RecordField[list[list[list[Record | None] | None] | None] | None], /
+) -> RecordField[list[list[list[Record | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: RecordField[list[list[Record]]], /
+) -> RecordField[list[list[Record | None] | None] | None]: ...
+@overload
+def maybe(
+    field: RecordField[list[list[Record | None] | None] | None], /
+) -> RecordField[list[list[Record | None] | None] | None]: ...
+@overload
+def maybe(field: RecordField[list[Record]], /) -> RecordField[list[Record | None] | None]: ...
+@overload
+def maybe(
+    field: RecordField[list[Record | None] | None], /
+) -> RecordField[list[Record | None] | None]: ...
+@overload
+def maybe(field: RecordField[Record], /) -> RecordField[Record | None]: ...
+@overload
+def maybe(field: RecordField[Record | None], /) -> RecordField[Record | None]: ...
+@overload
+def maybe(
+    field: MatrixField[list[list[list[list[list[list[list[list[Matrix[_C]]]]]]]]]], /
+) -> MatrixField[
+    list[
+        list[
+            list[list[list[list[list[list[Matrix[_C] | None] | None] | None] | None] | None] | None]
+            | None
+        ]
+        | None
+    ]
+    | None
+]: ...
+@overload
+def maybe(
+    field: MatrixField[
+        list[
+            list[
+                list[
+                    list[list[list[list[list[Matrix[_C] | None] | None] | None] | None] | None]
+                    | None
+                ]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ],
+    /,
+) -> MatrixField[
+    list[
+        list[
+            list[list[list[list[list[list[Matrix[_C] | None] | None] | None] | None] | None] | None]
+            | None
+        ]
+        | None
+    ]
+    | None
+]: ...
+@overload
+def maybe(
+    field: MatrixField[list[list[list[list[list[list[list[Matrix[_C]]]]]]]]], /
+) -> MatrixField[
+    list[
+        list[list[list[list[list[list[Matrix[_C] | None] | None] | None] | None] | None] | None]
+        | None
+    ]
+    | None
+]: ...
+@overload
+def maybe(
+    field: MatrixField[
+        list[
+            list[list[list[list[list[list[Matrix[_C] | None] | None] | None] | None] | None] | None]
+            | None
+        ]
+        | None
+    ],
+    /,
+) -> MatrixField[
+    list[
+        list[list[list[list[list[list[Matrix[_C] | None] | None] | None] | None] | None] | None]
+        | None
+    ]
+    | None
+]: ...
+@overload
+def maybe(
+    field: MatrixField[list[list[list[list[list[list[Matrix[_C]]]]]]]], /
+) -> MatrixField[
+    list[list[list[list[list[list[Matrix[_C] | None] | None] | None] | None] | None] | None] | None
+]: ...
+@overload
+def maybe(
+    field: MatrixField[
+        list[list[list[list[list[list[Matrix[_C] | None] | None] | None] | None] | None] | None]
+        | None
+    ],
+    /,
+) -> MatrixField[
+    list[list[list[list[list[list[Matrix[_C] | None] | None] | None] | None] | None] | None] | None
+]: ...
+@overload
+def maybe(
+    field: MatrixField[list[list[list[list[list[Matrix[_C]]]]]]], /
+) -> MatrixField[
+    list[list[list[list[list[Matrix[_C] | None] | None] | None] | None] | None] | None
+]: ...
+@overload
+def maybe(
+    field: MatrixField[
+        list[list[list[list[list[Matrix[_C] | None] | None] | None] | None] | None] | None
+    ],
+    /,
+) -> MatrixField[
+    list[list[list[list[list[Matrix[_C] | None] | None] | None] | None] | None] | None
+]: ...
+@overload
+def maybe(
+    field: MatrixField[list[list[list[list[Matrix[_C]]]]]], /
+) -> MatrixField[list[list[list[list[Matrix[_C] | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: MatrixField[list[list[list[list[Matrix[_C] | None] | None] | None] | None] | None], /
+) -> MatrixField[list[list[list[list[Matrix[_C] | None] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: MatrixField[list[list[list[Matrix[_C]]]]], /
+) -> MatrixField[list[list[list[Matrix[_C] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: MatrixField[list[list[list[Matrix[_C] | None] | None] | None] | None], /
+) -> MatrixField[list[list[list[Matrix[_C] | None] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: MatrixField[list[list[Matrix[_C]]]], /
+) -> MatrixField[list[list[Matrix[_C] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: MatrixField[list[list[Matrix[_C] | None] | None] | None], /
+) -> MatrixField[list[list[Matrix[_C] | None] | None] | None]: ...
+@overload
+def maybe(
+    field: MatrixField[list[Matrix[_C]]], /
+) -> MatrixField[list[Matrix[_C] | None] | None]: ...
+@overload
+def maybe(
+    field: MatrixField[list[Matrix[_C] | None] | None], /
+) -> MatrixField[list[Matrix[_C] | None] | None]: ...
+@overload
+def maybe(field: MatrixField[Matrix[_C]], /) -> MatrixField[Matrix[_C] | None]: ...
+@overload
+def maybe(field: MatrixField[Matrix[_C] | None], /) -> MatrixField[Matrix[_C] | None]: ...
+@overload
+def maybe(field: DynField, /) -> DynField:
+    """The same handle as possibly absent."""
 
-def count(domain: _Domain[_I], body: Callable[[_I], _Condition] | None = None) -> IntExpr:
-    """``count(domain)``, or ``count(x in domain: body)`` given a function."""
+# Readers
 
-def size(domain: _Domain[Any]) -> IntExpr:
-    """``size(domain)``."""
+class Reader:
+    """A reader written without a block: a scalar, a matrix, ``raw``,
+    ``chars`` or a named reader. Its class names the value it reads."""
 
-def min(*arguments: float | Expr) -> IntExpr:
-    """``min(a, b, ...)``."""
+class IntReader(Reader):
+    """A reader of an ``int``, such as ``ib.int_`` or a range."""
 
-def max(*arguments: float | Expr) -> IntExpr:
-    """``max(a, b, ...)``."""
+    def subtract(self, k: _Int) -> IntReader:
+        """``subtract k``: the value read less ``k``."""
 
-def distinct(*arguments: float | Expr) -> IntExpr:
-    """``distinct(a, b, ...)``."""
+class Decimal(IntReader):
+    """``decimal places p``, with an optional bound."""
 
-def defined(name: Expr | Record | RecordList | RecordExpr) -> IntExpr:
-    """``defined(name)``: a handle, record, record list or comprehension
-    variable. ``defined(record)`` tests the record list."""
+    def lt(self, limit: _Int) -> IntReader:
+        """``decimal places p < x``."""
 
-# Types
+    def le(self, limit: _Int) -> IntReader:
+        """``decimal places p <= x``."""
 
-class Type(Generic[_U]):
-    """A reading type, whose parameter is the value it reads, with a list for
-    each dimension."""
+    def gt(self, limit: _Int) -> IntReader:
+        """``decimal places p > x``."""
 
-class IntType(Type[_U]):
-    """A type that reads integers."""
+    def ge(self, limit: _Int) -> IntReader:
+        """``decimal places p >= x``."""
 
-    def dim(self, size: _Int) -> IntType[list[_U]]:
-        """Add a dimension: ``x[size]: type``."""
+    def within(
+        self, low: _Int, high: _Int | None = None, *, below: _Int | None = None
+    ) -> IntReader:
+        """``decimal places p in low..high``, or ``in low..<below``."""
 
-    @overload
-    def dims(self, size: _Int, /) -> IntType[list[_U]]: ...
-    @overload
-    def dims(self, first: _Int, second: _Int, /) -> IntType[list[list[_U]]]: ...
-    @overload
-    def dims(self, first: _Int, second: _Int, third: _Int, /) -> IntType[list[list[list[_U]]]]: ...
-    @overload
-    def dims(self, *sizes: _Int) -> IntType[Any]: ...
-    def layout(self, layout: _Operand) -> IntType[_U]:
-        """``layout expression``: a matrix layout name such as ``"LOWER_COL"``."""
+class BigIntReader(Reader):
+    """A reader of a ``bigint``."""
 
-    def offset(self, offset: _Int) -> IntType[_U]:
-        """``offset expression``."""
+class FloatReader(Reader):
+    """A reader of a ``float``."""
 
-    def until(self, end: _Operand | Eol) -> ListReading[IntType[_U]]:
-        """A list of this type ending at ``end``: a sentinel, or ``ib.eol``."""
+class StrReader(Reader):
+    """A reader of a ``string``, such as ``ib.word``."""
 
-class FloatType(Type[_U]):
-    """A type that reads floats."""
+class OneOf(StrReader):
+    """``one of "a" | "b"``."""
 
-    def dim(self, size: _Int) -> FloatType[list[_U]]:
-        """Add a dimension: ``x[size]: type``."""
+    def as_indices_from(self, base: int) -> IntReader:
+        """``... as indices from b``: the position of the label, counting
+        from ``base``."""
 
-    @overload
-    def dims(self, size: _Int, /) -> FloatType[list[_U]]: ...
-    @overload
-    def dims(self, first: _Int, second: _Int, /) -> FloatType[list[list[_U]]]: ...
-    @overload
-    def dims(
-        self, first: _Int, second: _Int, third: _Int, /
-    ) -> FloatType[list[list[list[_U]]]]: ...
-    @overload
-    def dims(self, *sizes: _Int) -> FloatType[Any]: ...
-    def layout(self, layout: _Operand) -> FloatType[_U]:
-        """``layout expression``: a matrix layout name such as ``"LOWER_COL"``."""
+class RecordReader(Reader):
+    """A named reader of a record."""
 
-    def offset(self, offset: _Int) -> FloatType[_U]:
-        """``offset expression``."""
+class MatrixReader(Reader, Generic[_C]):
+    """``matrix[rows, columns] cell``, with its layout."""
 
-    def until(self, end: _Operand | Eol) -> ListReading[FloatType[_U]]:
-        """A list of this type ending at ``end``: a sentinel, or ``ib.eol``."""
+    def strict(self) -> MatrixReader[_C]:
+        """``strict``: each row on its own line."""
 
-class NumType(Type[_U]):
-    """A type that reads ints or floats, decided by the data."""
+    def wrapped(self) -> MatrixReader[_C]:
+        """``wrapped``: rows across lines."""
 
-    def dim(self, size: _Int) -> NumType[list[_U]]:
-        """Add a dimension: ``x[size]: type``."""
+    def layout(self, path: StrExpr | DynExpr) -> MatrixReader[_C]:
+        """``layout path``: the packing that a ``layouts`` field names."""
 
-    @overload
-    def dims(self, size: _Int, /) -> NumType[list[_U]]: ...
-    @overload
-    def dims(self, first: _Int, second: _Int, /) -> NumType[list[list[_U]]]: ...
-    @overload
-    def dims(self, first: _Int, second: _Int, third: _Int, /) -> NumType[list[list[list[_U]]]]: ...
-    @overload
-    def dims(self, *sizes: _Int) -> NumType[Any]: ...
-    def layout(self, layout: _Operand) -> NumType[_U]:
-        """``layout expression``: a matrix layout name such as ``"LOWER_COL"``."""
+class Array1(Reader, Generic[_R_co]):
+    """A reader that adds one array, such as ``chars``."""
 
-    def offset(self, offset: _Int) -> NumType[_U]:
-        """``offset expression``."""
+class Array2(Reader, Generic[_R_co]):
+    """A named reader that adds two arrays."""
 
-    def until(self, end: _Operand | Eol) -> ListReading[NumType[_U]]:
-        """A list of this type ending at ``end``: a sentinel, or ``ib.eol``."""
+class Chars(Array1[_R_co]):
+    """``chars``: one element per character of a line."""
 
-class StrType(Type[_U]):
-    """A type that reads strings."""
+    def as_indices_from(self, base: int) -> Array1[IntReader]:
+        """``... as indices from b``: each character's position in the
+        alphabet, counting from ``base``."""
 
-    def dim(self, size: _Int) -> StrType[list[_U]]:
-        """Add a dimension: ``x[size]: type``."""
+class DynReader(Reader):
+    """A named reader whose handle is a ``DynField``: one that adds more
+    than two arrays, or reads a value of no static type."""
 
-    @overload
-    def dims(self, size: _Int, /) -> StrType[list[_U]]: ...
-    @overload
-    def dims(self, first: _Int, second: _Int, /) -> StrType[list[list[_U]]]: ...
-    @overload
-    def dims(self, first: _Int, second: _Int, third: _Int, /) -> StrType[list[list[list[_U]]]]: ...
-    @overload
-    def dims(self, *sizes: _Int) -> StrType[Any]: ...
-    def layout(self, layout: _Operand) -> StrType[_U]:
-        """``layout expression``: a matrix layout name such as ``"LOWER_COL"``."""
-
-    def offset(self, offset: _Int) -> StrType[_U]:
-        """``offset expression``."""
-
-    def until(self, end: _Operand | Eol) -> ListReading[StrType[_U]]:
-        """A list of this type ending at ``end``: a sentinel, or ``ib.eol``."""
-
-class Alphabet(IntType[int]):
-    """``alphabet "symbols"``: reads each symbol as its index. ``blank``,
-    ``strip`` and ``base`` add options in call order."""
-
-    def blank(self, characters: str) -> Alphabet:
-        """``blank "characters"``."""
-
-    def strip(self, characters: str) -> Alphabet:
-        """``strip "characters"``."""
-
-    def base(self, value: int) -> Alphabet:
-        """``base value``."""
-
-def alphabet(
-    symbols: str,
-    *,
-    blank: str | None = None,
-    strip: str | None = None,
-    base: int | None = None,
-) -> Alphabet:
-    """``alphabet "symbols"``, with the options given, in this order."""
-
-class ListReading(Generic[_U]):
-    """The type and end of a ``list`` statement; the parameter is the type."""
-
-    def offset(self, offset: _Int) -> ListReading[_U]:
-        """``offset expression``, after the list's end."""
-
-class Eol:
-    """The end-of-line marker of a list."""
-
-eol: Eol
-"""``until eol``: a list that ends with its line."""
-int_: IntType[int]
+int_: IntReader
 """``int``."""
-float_: FloatType[float]
+float_: FloatReader
 """``float``."""
-num: NumType[int | float]
-"""``num``: an int or a float, decided by the data."""
-word: StrType[str]
-"""``word``: one token."""
-rest: StrType[str]
+bigint: BigIntReader
+"""``bigint``."""
+word: StrReader
+"""``word``."""
+rest: StrReader
 """``rest``: the rest of the line."""
+raw: StrReader
+"""``raw``: the line as it is."""
+chars: Chars[StrReader]
+"""``chars``: the characters of a line."""
+
+def chars_of(alphabet: str) -> Chars[StrReader]:
+    """``chars "abc"``: the characters of a line, each one of ``alphabet``."""
 
 def int_range(
-    lo: _Int | None = None, hi: _Int | None = None, *, below: _Int | None = None
-) -> IntType[int]:
-    """``lo..hi``, both included, or ``lo..<below``. Either end may be left
-    out, but not both."""
+    low: _Int | None = None, high: _Int | None = None, *, below: _Int | None = None
+) -> IntReader:
+    """An int in a range: ``low..high``, ``low..<below``, or open at either
+    end when that bound is ``None``."""
 
-def at_least(lo: _Int) -> IntType[int]:
-    """``lo..``, the integers from ``lo`` up."""
+def float_range(
+    low: _Float | None = None, high: _Float | None = None, *, below: _Float | None = None
+) -> FloatReader:
+    """A float in a range, as ``int_range`` writes it."""
+
+def bigint_range(
+    low: _BigInt | None = None, high: _BigInt | None = None, *, below: _BigInt | None = None
+) -> BigIntReader:
+    """A bigint in a range, as ``int_range`` writes it."""
+
+def decimal(places: int) -> Decimal:
+    """``decimal places p``: an exact decimal, read as an int in units of
+    ``10^-places``."""
+
+def one_of(*labels: str) -> OneOf:
+    """``one of "a" | "b"``: one of the labels, as a string."""
+
+class Packing(enum.Enum):
+    """A packing of a matrix layout, named as Iris writes it."""
+
+    FULL = "full"
+    LOWER_BY_ROWS = "lower by rows"
+    LOWER_BY_COLUMNS = "lower by columns"
+    LOWER_DIAGONAL_BY_ROWS = "lower diagonal by rows"
+    LOWER_DIAGONAL_BY_COLUMNS = "lower diagonal by columns"
+    UPPER_BY_ROWS = "upper by rows"
+    UPPER_BY_COLUMNS = "upper by columns"
+    UPPER_DIAGONAL_BY_ROWS = "upper diagonal by rows"
+    UPPER_DIAGONAL_BY_COLUMNS = "upper diagonal by columns"
+
+def layouts(packings: Mapping[str, Packing] | Iterable[tuple[str, Packing]]) -> StrReader:
+    """``layouts { "LABEL" => packing ... }``: a label naming a matrix
+    layout."""
+
+@overload
+def matrix(
+    rows: _Int,
+    columns: _Int,
+    cell: FloatReader,
+    *,
+    strict: bool = False,
+    wrapped: bool = False,
+    layout: StrExpr | DynExpr | None = None,
+) -> MatrixReader[float]: ...
+@overload
+def matrix(
+    rows: _Int,
+    columns: _Int,
+    cell: IntReader | BigIntReader,
+    *,
+    strict: bool = False,
+    wrapped: bool = False,
+    layout: StrExpr | DynExpr | None = None,
+) -> MatrixReader[int]:
+    """``matrix[rows, columns] cell``, with ``strict``, ``wrapped`` or a
+    ``layout`` path."""
 
 # Patterns
 
-class Part:
-    """A part of a pattern other than text or a capture handle."""
+class DiscardCapture:
+    """``{_:T}``: a capture that checks its text and keeps nothing."""
 
-class Discard:
-    """The discard ``_``: a target that reads without storing, and ``{_}`` in
-    a pattern."""
+def discard_capture(reader: IntReader | BigIntReader | FloatReader | StrReader) -> DiscardCapture:
+    """``{_:T}``: a capture that reads ``reader`` and keeps nothing."""
 
-def discard() -> Discard:
-    """``_``: read a value without storing it, or ``{_}`` in a pattern."""
-
-def bind(handle: Field[Any], ty: Type[Any] | None = None) -> Part:
-    """``{x:type}``, binding a forward or redefined handle; without a type,
-    ``{x}``, which reads a word."""
-
-def ref(handle: Field[Any]) -> Part:
-    """``{$x}``, matching the current value of ``x``."""
-
-def validate(ty: Type[Any]) -> Part:
-    """``{:type}``, which checks the text without storing it."""
-
-def blank() -> Part:
-    """``{}``, which matches a word without storing it."""
-
-def discard_as(ty: Type[Any]) -> Part:
-    """``{_:type}``, a discarded capture with a type."""
-
-rest_of_line: Part
-"""The trailing ``...`` of a pattern."""
-
-_PatternPart: TypeAlias = str | Field[Any] | Part | Discard
+_Part: TypeAlias = str | Field[Any] | DiscardCapture
 
 if sys.version_info >= (3, 14):
     from string.templatelib import Template
 
-    _Pattern: TypeAlias = str | tuple[_PatternPart, ...] | Template
+    _Pattern: TypeAlias = str | tuple[_Part, ...] | Template
 else:
-    _Pattern: TypeAlias = str | tuple[_PatternPart, ...]
+    _Pattern: TypeAlias = str | tuple[_Part, ...]
 
-# Errors and call sites
+class Until:
+    """Where ``sections`` stop."""
 
-class BuildError(Exception):
-    """Why a reader spec could not be built.
+def eof() -> Until:
+    """``until eof``."""
 
-    ``kind`` names the builder check that failed, or is ``"spec"`` when the
-    emitted text failed to parse; then ``error`` is the language error, which
-    is also the ``__cause__``. ``str(error)`` shows the language code and
-    message, the line of emitted text, and the call site.
-    """
+def until(pattern: _Pattern) -> Until:
+    """``until "pattern"``: a line matching a pattern, whose captures become
+    fields after the arms."""
 
-    kind: BuildErrorKind
-    """The check that failed: ``scope``, ``provenance``, ``redefinition``,
-    ``unprintable``, ``binding``, or ``spec`` for a language error."""
-    message: str
-    """The message of a builder check, without the call site. For a ``spec``
-    error it is the language diagnostic, with its location and excerpt, less
-    the call site line."""
-    call_site: CallSite | None
-    """The host code of the statement that failed."""
-    text: str | None
-    """The emitted text, when the language rejected it."""
-    error: Error | None
-    """The language error, when the emitted text was rejected."""
+def track_caller(function: _Fn) -> _Fn:
+    """Make a helper record its caller as the call site of its statements,
+    as Rust's ``#[track_caller]`` does."""
 
-    def __init__(
+# Blocks and statements
+
+class Scope(Generic[_O]):
+    """An open block: its statements become fields of one record. A block
+    from a reader is entered with ``with``."""
+
+    def __exit__(
         self,
-        kind: BuildErrorKind,
-        message: str,
-        call_site: CallSite | None,
-        text: str | None = None,
-        error: Error | None = None,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        traceback: TracebackType | None,
     ) -> None: ...
-    @classmethod
-    def from_error(cls, error: Error, text: str) -> BuildError:
-        """The error for emitted text that the language rejected."""
-
-    @property
-    def emitted_line(self) -> str | None:
-        """The line of emitted text that the language error points at."""
-
-def track_caller(function: _C) -> _C:
-    """Make a helper function report its caller's line as the call site of
-    the statements it writes, as builder methods do."""
-
-# Scopes and blocks
-
-class Block(Generic[_S_co]):
-    """The guard of a block statement: ``with`` gives the block's scope. A
-    guard that is never entered writes an empty block."""
-
-    def __enter__(self) -> _S_co: ...
-    def __exit__(self, *exception: object) -> None: ...
-
-class SectionsGuard(Block[Arms[_R_co, _O_co]], Generic[_R_co, _O_co]):
-    """The guard of ``sections``: clauses chain, and ``with`` gives the arms."""
-
-    def until(
-        self, *terminators: str, store: str | Field[Any] | Discard | None = None
-    ) -> SectionsGuard[_R_co, _O_co]:
-        """``until "text"...``, with ``store x`` keeping the terminator; to read
-        it, pass a handle from ``forward``."""
-
-    def skip_other(self) -> SectionsGuard[_R_co, _O_co]:
-        """``skip other``."""
-
-class Arms(Generic[_R_co, _O_co]):
-    """The block of a ``sections`` statement, which holds only arms: ``_R_co``
-    is the scope of a required arm and ``_O_co`` of an optional one."""
+    def discard(self) -> DiscardRead:
+        """``_: reader``: a read whose value is not kept."""
 
     @overload
-    def arm(
-        self, pattern: _Pattern, *, optional: Literal[False] = False, last: bool = False
-    ) -> ArmGuard[_R_co]: ...
+    def let(self, name: str, value: BoolExpr | bool) -> BoolExpr: ...  # pyright: ignore[reportOverlappingOverload]
     @overload
-    def arm(self, pattern: _Pattern, *, optional: bool, last: bool = False) -> ArmGuard[_O_co]: ...
+    def let(self, name: str, value: IntExpr | int) -> IntExpr: ...
+    @overload
+    def let(self, name: str, value: BigIntExpr) -> BigIntExpr: ...
+    @overload
+    def let(self, name: str, value: FloatExpr | float) -> FloatExpr: ...
+    @overload
+    def let(self, name: str, value: StrExpr | str) -> StrExpr: ...
+    @overload
+    def let(self, name: str, value: RecordExpr) -> RecordExpr: ...
+    @overload
+    def let(self, name: str, value: DynExpr) -> DynExpr:
+        """``let name = expr``: a value for later expressions, absent from the
+        result. It returns an expression, not a handle."""
 
-class ArmGuard(Generic[_S_co]):
-    """The guard of an arm: ``with`` gives the arm's block."""
+    @overload
+    def define_type(
+        self, name: str, body: Callable[[Read0[NoReturn]], IntField[int]]
+    ) -> IntReader: ...
+    @overload
+    def define_type(
+        self, name: str, body: Callable[[Read0[NoReturn]], IntField[list[int]]]
+    ) -> Array1[IntReader]: ...
+    @overload
+    def define_type(
+        self, name: str, body: Callable[[Read0[NoReturn]], IntField[list[list[int]]]]
+    ) -> Array2[IntReader]: ...
+    @overload
+    def define_type(
+        self, name: str, body: Callable[[Read0[NoReturn]], BigIntField[int]]
+    ) -> BigIntReader: ...
+    @overload
+    def define_type(
+        self, name: str, body: Callable[[Read0[NoReturn]], BigIntField[list[int]]]
+    ) -> Array1[BigIntReader]: ...
+    @overload
+    def define_type(
+        self, name: str, body: Callable[[Read0[NoReturn]], BigIntField[list[list[int]]]]
+    ) -> Array2[BigIntReader]: ...
+    @overload
+    def define_type(
+        self, name: str, body: Callable[[Read0[NoReturn]], FloatField[float]]
+    ) -> FloatReader: ...
+    @overload
+    def define_type(
+        self, name: str, body: Callable[[Read0[NoReturn]], FloatField[list[float]]]
+    ) -> Array1[FloatReader]: ...
+    @overload
+    def define_type(
+        self, name: str, body: Callable[[Read0[NoReturn]], FloatField[list[list[float]]]]
+    ) -> Array2[FloatReader]: ...
+    @overload
+    def define_type(
+        self, name: str, body: Callable[[Read0[NoReturn]], StrField[str]]
+    ) -> StrReader: ...
+    @overload
+    def define_type(
+        self, name: str, body: Callable[[Read0[NoReturn]], StrField[list[str]]]
+    ) -> Array1[StrReader]: ...
+    @overload
+    def define_type(
+        self, name: str, body: Callable[[Read0[NoReturn]], StrField[list[list[str]]]]
+    ) -> Array2[StrReader]: ...
+    @overload
+    def define_type(
+        self, name: str, body: Callable[[Read0[NoReturn]], RecordField[Record]]
+    ) -> RecordReader: ...
+    @overload
+    def define_type(
+        self, name: str, body: Callable[[Read0[NoReturn]], RecordField[list[Record]]]
+    ) -> Array1[RecordReader]: ...
+    @overload
+    def define_type(
+        self, name: str, body: Callable[[Read0[NoReturn]], RecordField[list[list[Record]]]]
+    ) -> Array2[RecordReader]: ...
+    @overload
+    def define_type(
+        self, name: str, body: Callable[[Read0[NoReturn]], MatrixField[Matrix[int]]]
+    ) -> MatrixReader[int]: ...
+    @overload
+    def define_type(
+        self, name: str, body: Callable[[Read0[NoReturn]], MatrixField[list[Matrix[int]]]]
+    ) -> Array1[MatrixReader[int]]: ...
+    @overload
+    def define_type(
+        self, name: str, body: Callable[[Read0[NoReturn]], MatrixField[list[list[Matrix[int]]]]]
+    ) -> Array2[MatrixReader[int]]: ...
+    @overload
+    def define_type(
+        self, name: str, body: Callable[[Read0[NoReturn]], MatrixField[Matrix[float]]]
+    ) -> MatrixReader[float]: ...
+    @overload
+    def define_type(
+        self, name: str, body: Callable[[Read0[NoReturn]], MatrixField[list[Matrix[float]]]]
+    ) -> Array1[MatrixReader[float]]: ...
+    @overload
+    def define_type(
+        self, name: str, body: Callable[[Read0[NoReturn]], MatrixField[list[list[Matrix[float]]]]]
+    ) -> Array2[MatrixReader[float]]: ...
+    @overload
+    def define_type(self, name: str, body: Callable[[Read0[NoReturn]], Field[Any]]) -> DynReader:
+        """``type Name = reader``: a reader used by its name later. ``body``
+        gets the reader to finish and returns its handle, whose value type
+        and arrays the named reader keeps; a named reader of more arrays, or
+        of a value of no static type, gives ``DynField`` handles."""
 
-    def __enter__(self) -> _S_co: ...
-    def __exit__(self, *exception: object) -> None: ...
+    def check(self, condition: _Bool, message: str) -> None:
+        """``check cond "message"``: fail the read with ``message`` unless
+        ``cond`` holds."""
 
-class Scope(Generic[_N_co]):
-    """An open block, with the statements whose types do not depend on its
-    depth. A scope accepts statements only while it is the innermost open
-    block."""
+    def check_at(self, condition: _Bool, at: Expr, message: str) -> None:
+        """``check cond at path "message"``: as ``check``, reported at the
+        field ``at``."""
 
-    def set(self, handle: Field[Any], value: _Operand) -> None:
-        """``let x = value`` through a handle, keeping its type.
+    def expect(self, text: str) -> None:
+        """``expect "text"``: the next token is ``text``."""
 
-        The value must have the handle's value type and, where both are known,
-        its depth. To change either, use ``let`` with the handle as the target,
-        which returns a ``DynField``.
-        """
-
-    def check(self, condition: _Condition, message: str | None = None) -> None:
-        """``check condition``, with an optional message for when it fails."""
-
-    def expect(self, *words: str) -> None:
-        """``expect "text"...``."""
+    def skip_blank_lines(self) -> None:
+        """``skip blank lines``."""
 
     def line(self, pattern: _Pattern) -> None:
-        """``line "pattern"``."""
+        """``line "pattern"``: one line, whose captures become fields of this
+        record."""
 
-    def find(self, pattern: _Pattern) -> None:
-        """``find "pattern"``."""
+    def line_of(self, text: str) -> None:
+        """``line of "*"``: a line of copies of one text."""
 
-    def skip_line(self) -> None:
-        """``skip line``."""
-
-    def skip_lines(self, count: _Int) -> None:
-        """``skip count lines``."""
-
-    def index(self, position: _Int) -> None:
-        """``index position``."""
+    def pattern(self, pattern: _Pattern) -> None:
+        """The pattern of a pattern reader or a choice branch."""
 
     @overload
-    def define_type(self, name: str, ty: IntType[_U]) -> IntType[_U]: ...
+    def required(
+        self,
+        field: IntField[
+            list[
+                list[
+                    list[
+                        list[list[list[list[list[int | None] | None] | None] | None] | None] | None
+                    ]
+                    | None
+                ]
+                | None
+            ]
+            | None
+        ],
+        /,
+    ) -> IntField[list[list[list[list[list[list[list[list[int]]]]]]]]]: ...
     @overload
-    def define_type(self, name: str, ty: FloatType[_U]) -> FloatType[_U]: ...
+    def required(
+        self,
+        field: IntField[
+            list[
+                list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ],
+        /,
+    ) -> IntField[list[list[list[list[list[list[list[int]]]]]]]]: ...
     @overload
-    def define_type(self, name: str, ty: NumType[_U]) -> NumType[_U]: ...
+    def required(
+        self,
+        field: IntField[
+            list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+        ],
+        /,
+    ) -> IntField[list[list[list[list[list[list[int]]]]]]]: ...
     @overload
-    def define_type(self, name: str, ty: StrType[_U]) -> StrType[_U]: ...
-    def forward(self, name: str, kind: type[_F]) -> _F:
-        """A handle for a name that a later statement defines, of the handle
-        type ``kind``, such as ``ib.IntField[list[int]]`` or ``ib.DynField``."""
+    def required(
+        self,
+        field: IntField[
+            list[list[list[list[list[int | None] | None] | None] | None] | None] | None
+        ],
+        /,
+    ) -> IntField[list[list[list[list[list[int]]]]]]: ...
+    @overload
+    def required(
+        self, field: IntField[list[list[list[list[int | None] | None] | None] | None] | None], /
+    ) -> IntField[list[list[list[list[int]]]]]: ...
+    @overload
+    def required(
+        self, field: IntField[list[list[list[int | None] | None] | None] | None], /
+    ) -> IntField[list[list[list[int]]]]: ...
+    @overload
+    def required(
+        self, field: IntField[list[list[int | None] | None] | None], /
+    ) -> IntField[list[list[int]]]: ...
+    @overload
+    def required(self, field: IntField[list[int | None] | None], /) -> IntField[list[int]]: ...
+    @overload
+    def required(self, field: IntField[int | None], /) -> IntField[int]: ...
+    @overload
+    def required(
+        self,
+        field: BigIntField[
+            list[
+                list[
+                    list[
+                        list[list[list[list[list[int | None] | None] | None] | None] | None] | None
+                    ]
+                    | None
+                ]
+                | None
+            ]
+            | None
+        ],
+        /,
+    ) -> BigIntField[list[list[list[list[list[list[list[list[int]]]]]]]]]: ...
+    @overload
+    def required(
+        self,
+        field: BigIntField[
+            list[
+                list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ],
+        /,
+    ) -> BigIntField[list[list[list[list[list[list[list[int]]]]]]]]: ...
+    @overload
+    def required(
+        self,
+        field: BigIntField[
+            list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+        ],
+        /,
+    ) -> BigIntField[list[list[list[list[list[list[int]]]]]]]: ...
+    @overload
+    def required(
+        self,
+        field: BigIntField[
+            list[list[list[list[list[int | None] | None] | None] | None] | None] | None
+        ],
+        /,
+    ) -> BigIntField[list[list[list[list[list[int]]]]]]: ...
+    @overload
+    def required(
+        self, field: BigIntField[list[list[list[list[int | None] | None] | None] | None] | None], /
+    ) -> BigIntField[list[list[list[list[int]]]]]: ...
+    @overload
+    def required(
+        self, field: BigIntField[list[list[list[int | None] | None] | None] | None], /
+    ) -> BigIntField[list[list[list[int]]]]: ...
+    @overload
+    def required(
+        self, field: BigIntField[list[list[int | None] | None] | None], /
+    ) -> BigIntField[list[list[int]]]: ...
+    @overload
+    def required(
+        self, field: BigIntField[list[int | None] | None], /
+    ) -> BigIntField[list[int]]: ...
+    @overload
+    def required(self, field: BigIntField[int | None], /) -> BigIntField[int]: ...
+    @overload
+    def required(
+        self,
+        field: FloatField[
+            list[
+                list[
+                    list[
+                        list[list[list[list[list[float | None] | None] | None] | None] | None]
+                        | None
+                    ]
+                    | None
+                ]
+                | None
+            ]
+            | None
+        ],
+        /,
+    ) -> FloatField[list[list[list[list[list[list[list[list[float]]]]]]]]]: ...
+    @overload
+    def required(
+        self,
+        field: FloatField[
+            list[
+                list[list[list[list[list[list[float | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ],
+        /,
+    ) -> FloatField[list[list[list[list[list[list[list[float]]]]]]]]: ...
+    @overload
+    def required(
+        self,
+        field: FloatField[
+            list[list[list[list[list[list[float | None] | None] | None] | None] | None] | None]
+            | None
+        ],
+        /,
+    ) -> FloatField[list[list[list[list[list[list[float]]]]]]]: ...
+    @overload
+    def required(
+        self,
+        field: FloatField[
+            list[list[list[list[list[float | None] | None] | None] | None] | None] | None
+        ],
+        /,
+    ) -> FloatField[list[list[list[list[list[float]]]]]]: ...
+    @overload
+    def required(
+        self, field: FloatField[list[list[list[list[float | None] | None] | None] | None] | None], /
+    ) -> FloatField[list[list[list[list[float]]]]]: ...
+    @overload
+    def required(
+        self, field: FloatField[list[list[list[float | None] | None] | None] | None], /
+    ) -> FloatField[list[list[list[float]]]]: ...
+    @overload
+    def required(
+        self, field: FloatField[list[list[float | None] | None] | None], /
+    ) -> FloatField[list[list[float]]]: ...
+    @overload
+    def required(
+        self, field: FloatField[list[float | None] | None], /
+    ) -> FloatField[list[float]]: ...
+    @overload
+    def required(self, field: FloatField[float | None], /) -> FloatField[float]: ...
+    @overload
+    def required(
+        self,
+        field: BoolField[
+            list[
+                list[
+                    list[
+                        list[list[list[list[list[bool | None] | None] | None] | None] | None] | None
+                    ]
+                    | None
+                ]
+                | None
+            ]
+            | None
+        ],
+        /,
+    ) -> BoolField[list[list[list[list[list[list[list[list[bool]]]]]]]]]: ...
+    @overload
+    def required(
+        self,
+        field: BoolField[
+            list[
+                list[list[list[list[list[list[bool | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ],
+        /,
+    ) -> BoolField[list[list[list[list[list[list[list[bool]]]]]]]]: ...
+    @overload
+    def required(
+        self,
+        field: BoolField[
+            list[list[list[list[list[list[bool | None] | None] | None] | None] | None] | None]
+            | None
+        ],
+        /,
+    ) -> BoolField[list[list[list[list[list[list[bool]]]]]]]: ...
+    @overload
+    def required(
+        self,
+        field: BoolField[
+            list[list[list[list[list[bool | None] | None] | None] | None] | None] | None
+        ],
+        /,
+    ) -> BoolField[list[list[list[list[list[bool]]]]]]: ...
+    @overload
+    def required(
+        self, field: BoolField[list[list[list[list[bool | None] | None] | None] | None] | None], /
+    ) -> BoolField[list[list[list[list[bool]]]]]: ...
+    @overload
+    def required(
+        self, field: BoolField[list[list[list[bool | None] | None] | None] | None], /
+    ) -> BoolField[list[list[list[bool]]]]: ...
+    @overload
+    def required(
+        self, field: BoolField[list[list[bool | None] | None] | None], /
+    ) -> BoolField[list[list[bool]]]: ...
+    @overload
+    def required(self, field: BoolField[list[bool | None] | None], /) -> BoolField[list[bool]]: ...
+    @overload
+    def required(self, field: BoolField[bool | None], /) -> BoolField[bool]: ...
+    @overload
+    def required(
+        self,
+        field: StrField[
+            list[
+                list[
+                    list[
+                        list[list[list[list[list[str | None] | None] | None] | None] | None] | None
+                    ]
+                    | None
+                ]
+                | None
+            ]
+            | None
+        ],
+        /,
+    ) -> StrField[list[list[list[list[list[list[list[list[str]]]]]]]]]: ...
+    @overload
+    def required(
+        self,
+        field: StrField[
+            list[
+                list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ],
+        /,
+    ) -> StrField[list[list[list[list[list[list[list[str]]]]]]]]: ...
+    @overload
+    def required(
+        self,
+        field: StrField[
+            list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None] | None
+        ],
+        /,
+    ) -> StrField[list[list[list[list[list[list[str]]]]]]]: ...
+    @overload
+    def required(
+        self,
+        field: StrField[
+            list[list[list[list[list[str | None] | None] | None] | None] | None] | None
+        ],
+        /,
+    ) -> StrField[list[list[list[list[list[str]]]]]]: ...
+    @overload
+    def required(
+        self, field: StrField[list[list[list[list[str | None] | None] | None] | None] | None], /
+    ) -> StrField[list[list[list[list[str]]]]]: ...
+    @overload
+    def required(
+        self, field: StrField[list[list[list[str | None] | None] | None] | None], /
+    ) -> StrField[list[list[list[str]]]]: ...
+    @overload
+    def required(
+        self, field: StrField[list[list[str | None] | None] | None], /
+    ) -> StrField[list[list[str]]]: ...
+    @overload
+    def required(self, field: StrField[list[str | None] | None], /) -> StrField[list[str]]: ...
+    @overload
+    def required(self, field: StrField[str | None], /) -> StrField[str]: ...
+    @overload
+    def required(
+        self,
+        field: RecordField[
+            list[
+                list[
+                    list[
+                        list[list[list[list[list[Record | None] | None] | None] | None] | None]
+                        | None
+                    ]
+                    | None
+                ]
+                | None
+            ]
+            | None
+        ],
+        /,
+    ) -> RecordField[list[list[list[list[list[list[list[list[Record]]]]]]]]]: ...
+    @overload
+    def required(
+        self,
+        field: RecordField[
+            list[
+                list[list[list[list[list[list[Record | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ],
+        /,
+    ) -> RecordField[list[list[list[list[list[list[list[Record]]]]]]]]: ...
+    @overload
+    def required(
+        self,
+        field: RecordField[
+            list[list[list[list[list[list[Record | None] | None] | None] | None] | None] | None]
+            | None
+        ],
+        /,
+    ) -> RecordField[list[list[list[list[list[list[Record]]]]]]]: ...
+    @overload
+    def required(
+        self,
+        field: RecordField[
+            list[list[list[list[list[Record | None] | None] | None] | None] | None] | None
+        ],
+        /,
+    ) -> RecordField[list[list[list[list[list[Record]]]]]]: ...
+    @overload
+    def required(
+        self,
+        field: RecordField[list[list[list[list[Record | None] | None] | None] | None] | None],
+        /,
+    ) -> RecordField[list[list[list[list[Record]]]]]: ...
+    @overload
+    def required(
+        self, field: RecordField[list[list[list[Record | None] | None] | None] | None], /
+    ) -> RecordField[list[list[list[Record]]]]: ...
+    @overload
+    def required(
+        self, field: RecordField[list[list[Record | None] | None] | None], /
+    ) -> RecordField[list[list[Record]]]: ...
+    @overload
+    def required(
+        self, field: RecordField[list[Record | None] | None], /
+    ) -> RecordField[list[Record]]: ...
+    @overload
+    def required(self, field: RecordField[Record | None], /) -> RecordField[Record]: ...
+    @overload
+    def required(
+        self,
+        field: MatrixField[
+            list[
+                list[
+                    list[
+                        list[list[list[list[list[Matrix[_C] | None] | None] | None] | None] | None]
+                        | None
+                    ]
+                    | None
+                ]
+                | None
+            ]
+            | None
+        ],
+        /,
+    ) -> MatrixField[list[list[list[list[list[list[list[list[Matrix[_C]]]]]]]]]]: ...
+    @overload
+    def required(
+        self,
+        field: MatrixField[
+            list[
+                list[
+                    list[list[list[list[list[Matrix[_C] | None] | None] | None] | None] | None]
+                    | None
+                ]
+                | None
+            ]
+            | None
+        ],
+        /,
+    ) -> MatrixField[list[list[list[list[list[list[list[Matrix[_C]]]]]]]]]: ...
+    @overload
+    def required(
+        self,
+        field: MatrixField[
+            list[list[list[list[list[list[Matrix[_C] | None] | None] | None] | None] | None] | None]
+            | None
+        ],
+        /,
+    ) -> MatrixField[list[list[list[list[list[list[Matrix[_C]]]]]]]]: ...
+    @overload
+    def required(
+        self,
+        field: MatrixField[
+            list[list[list[list[list[Matrix[_C] | None] | None] | None] | None] | None] | None
+        ],
+        /,
+    ) -> MatrixField[list[list[list[list[list[Matrix[_C]]]]]]]: ...
+    @overload
+    def required(
+        self,
+        field: MatrixField[list[list[list[list[Matrix[_C] | None] | None] | None] | None] | None],
+        /,
+    ) -> MatrixField[list[list[list[list[Matrix[_C]]]]]]: ...
+    @overload
+    def required(
+        self, field: MatrixField[list[list[list[Matrix[_C] | None] | None] | None] | None], /
+    ) -> MatrixField[list[list[list[Matrix[_C]]]]]: ...
+    @overload
+    def required(
+        self, field: MatrixField[list[list[Matrix[_C] | None] | None] | None], /
+    ) -> MatrixField[list[list[Matrix[_C]]]]: ...
+    @overload
+    def required(
+        self, field: MatrixField[list[Matrix[_C] | None] | None], /
+    ) -> MatrixField[list[Matrix[_C]]]: ...
+    @overload
+    def required(self, field: MatrixField[Matrix[_C] | None], /) -> MatrixField[Matrix[_C]]: ...
+    @overload
+    def required(self, field: DynField, /) -> DynField:
+        """The same handle, asserted to be present whenever a read succeeds.
+        ``build()`` checks the assertion against the reader spec's schema."""
 
-    def undefined(self, name: str) -> DynField:
-        """A handle for a name deliberately left undefined."""
+class Read(Generic[_O]):
+    """A field statement being written, left to right: ``name:``, then
+    prefixes such as ``.each(n)`` and ``.line()``, then the reader that
+    finishes it. Its class names the depth of the field so far."""
 
-    def forward_record(self, each: str, list: str) -> Record:
-        """The record of a repeat that comes later in the text, printed with
-        the names given here. Bind it with ``record_as``."""
+class DiscardRead:
+    """A read whose value is not kept, ``_: reader``. Its blocks give
+    ``DynField`` handles, which the result does not hold."""
 
-class _Nested(Scope[_N_co]):
+    def each(self, count: _Int) -> DiscardRead:
+        """``[n] reader``."""
+
+    def each_as(self, count: _Int) -> tuple[DiscardRead, IntExpr]:
+        """``[n as i] reader``."""
+
+    def count(
+        self, low: _Int | None = None, high: _Int | None = None, *, below: _Int | None = None
+    ) -> DiscardRead:
+        """``[low..high] reader``."""
+
+    def open(self) -> DiscardRead:
+        """``[] reader``."""
+
+    def until_blank(self) -> DiscardRead:
+        """``[until blank] reader``."""
+
+    def until_blank_or_eof(self) -> DiscardRead:
+        """``[until blank or eof] reader``."""
+
+    def until(self, sentinel: str) -> DiscardRead:
+        """``[until "END"] scalar``."""
+
+    def until_number(self, sentinel: int) -> DiscardRead:
+        """``[until -1] scalar``."""
+
+    def until_bigint(self, sentinel: int | str) -> DiscardRead:
+        """``[until 0n] scalar``."""
+
+    def line(self) -> DiscardRead:
+        """``line reader``."""
+
+    def read(self, reader: Reader) -> None:
+        """Finish with a reader written without a block."""
+
+    def block(self) -> ScopeN[None]:
+        """``{ ... }``, entered with ``with``."""
+
+    def pattern(self) -> ScopeN[None]:
+        """``line "pattern"``, entered with ``with``."""
+
+    def keyed(self, count: _Int, by: str, base: int) -> ScopeN[None]:
+        """``keyed n by NAME from b line { ... }``."""
+
+    def choice(self) -> ChoiceN[None]:
+        """``choice { ... }``."""
+
+    def if_(
+        self,
+        condition: _Bool,
+        then: Callable[[ReadN[None]], _A],
+        otherwise: Callable[[ReadN[None]], _B],
+    ) -> tuple[_A, _B]:
+        """``if cond then A else B``."""
+
+class Arms(Generic[_O]):
+    """The arms of a ``sections`` statement, entered with ``with``."""
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None: ...
+    def discard(self, *labels: str) -> DiscardArm:
+        """``_: "LABEL" | "ALIAS" ...``: an arm whose value is not kept."""
+
+class Arm(Generic[_O, _P]):
+    """One arm being written. Its class names the depth of its field so far."""
+
+class KeyedArm(Generic[_O]):
+    """A keyed arm being written."""
+
+class DiscardArm:
+    """An arm whose value is not kept, ``_: "LABEL" reader``. It defines no
+    field, so its readers return no handle."""
+
+    def optional(self) -> DiscardArm:
+        """``optional``: the section may be missing."""
+
+    def many(self) -> DiscardArm:
+        """``many``: any number of these sections, in order."""
+
+    def required_when(self, condition: _Bool) -> DiscardArm:
+        """``required when cond``."""
+
+    def read(self, reader: Reader) -> None:
+        """``_: "LABEL" reader``."""
+
+    def read_or(self, reader: Reader, default: _Value) -> None:
+        """``_: "LABEL" scalar default value``."""
+
+    def block(self) -> ScopeN[None]:
+        """``_: "LABEL" { ... }``, entered with ``with``."""
+
+class Choice(Generic[_O]):
+    """The branches of a ``choice``, entered with ``with``."""
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None: ...
+
+class Scope0(Scope[_O]):
+    """A block below 0 arrays. A handle it returns reads
+    ``T | _O``."""
+
+    def __enter__(self) -> Scope0[_O]: ...
     @property
-    def record(self) -> Record:
-        """The record of the nearest repeat."""
+    def record(self) -> RecordField[Record | _O]:
+        """The handle of the field whose record this block reads."""
 
-    def each_name(self, name: str) -> None:
-        """Print this repeat's ``each`` name as ``name``, which may be ``_``."""
-
-    def as_name(self, name: str) -> None:
-        """Print this repeat's ``as`` name as ``name``, which may be ``_``."""
-
-    def record_as(self, record: Record) -> None:
-        """Bind this repeat to a record from ``forward_record``."""
-
-class Scope0(Scope[_N_co]):
-    """A scope outside every repeat. ``_N`` is ``Required`` when its
-    statements always execute and ``None`` when they may not."""
+    def field(self, name: str) -> Read0[_O]:
+        """``name: reader``: a field, finished by its reader."""
 
     @overload
-    def read(self, target: str, ty: IntType[_U]) -> IntField[_U | _N_co]: ...
+    def compute(
+        self, name: str, value: IntExpr | int, *, as_: None = None
+    ) -> IntField[int | _O]: ...
     @overload
-    def read(self, target: str, ty: FloatType[_U]) -> FloatField[_U | _N_co]: ...
+    def compute(
+        self, name: str, value: BigIntExpr, *, as_: None = None
+    ) -> BigIntField[int | _O]: ...
     @overload
-    def read(self, target: str, ty: NumType[_U]) -> NumField[_U | _N_co]: ...
+    def compute(
+        self, name: str, value: FloatExpr | float, *, as_: None = None
+    ) -> FloatField[float | _O]: ...
     @overload
-    def read(self, target: str, ty: StrType[_U]) -> StrField[_U | _N_co]: ...
+    def compute(
+        self, name: str, value: BoolExpr | bool, *, as_: None = None
+    ) -> BoolField[bool | _O]: ...
     @overload
-    def read(self, target: Field[Any], ty: Type[Any]) -> DynField: ...
+    def compute(
+        self, name: str, value: StrExpr | str, *, as_: None = None
+    ) -> StrField[str | _O]: ...
     @overload
-    def read(self, target: Discard, ty: Type[Any]) -> None: ...
+    def compute(
+        self, name: str, value: RecordExpr, *, as_: None = None
+    ) -> RecordField[Record | _O]: ...
     @overload
-    def else_read_if(self, target: str, ty: IntType[_U]) -> IntField[_U | None]: ...
+    def compute(self, name: str, value: DynExpr, *, as_: None = None) -> DynField: ...
     @overload
-    def else_read_if(self, target: str, ty: FloatType[_U]) -> FloatField[_U | None]: ...
+    def compute(self, name: str, value: _Value, *, as_: type[_F]) -> _F:
+        """``name = expr``: a computed field. Its handle has the depth and
+        presence of the block, unless ``as_`` gives its handle type, such as
+        ``ib.IntField[list[int]]`` for a copy of the projection ``xs.x``.
+        ``build()`` checks the handle against the reader spec's schema."""
+
+    def line_block(self) -> Scope0[_O]:
+        """``line { ... }``: one line read by a block, entered with
+        ``with``, whose fields join this record."""
+
     @overload
-    def else_read_if(self, target: str, ty: NumType[_U]) -> NumField[_U | None]: ...
+    def capture(self, name: str, reader: IntReader) -> IntField[int | _O]: ...
     @overload
-    def else_read_if(self, target: str, ty: StrType[_U]) -> StrField[_U | None]: ...
+    def capture(self, name: str, reader: BigIntReader) -> BigIntField[int | _O]: ...
     @overload
-    def else_read_if(self, target: Field[Any], ty: Type[Any]) -> DynField: ...
+    def capture(self, name: str, reader: FloatReader) -> FloatField[float | _O]: ...
     @overload
-    def list(
-        self, target: str, reading: ListReading[IntType[_U]]
-    ) -> IntField[builtins.list[_U] | _N_co]: ...
+    def capture(self, name: str, reader: StrReader) -> StrField[str | _O]:
+        """A capture for a pattern of this block: a field of its record that
+        the pattern reads with the scalar ``reader``."""
+
+    def sections(self, until: Until, *, skip_other: bool = False) -> Arms0[_O]:
+        """``sections until ...``: sections in any order, each starting at
+        one of its arm's labels, written in a ``with`` block of arms.
+        ``skip_other`` skips sections whose label no arm has."""
+
+class Scope1(Scope[_O]):
+    """A block below 1 arrays. A handle it returns reads
+    ``list[T | _O] | _O``."""
+
+    def __enter__(self) -> Scope1[_O]: ...
+    @property
+    def record(self) -> RecordField[list[Record | _O] | _O]:
+        """The handle of the field whose record this block reads."""
+
+    def field(self, name: str) -> Read1[_O]:
+        """``name: reader``: a field, finished by its reader."""
+
     @overload
-    def list(
-        self, target: str, reading: ListReading[FloatType[_U]]
-    ) -> FloatField[builtins.list[_U] | _N_co]: ...
+    def compute(
+        self, name: str, value: IntExpr | int, *, as_: None = None
+    ) -> IntField[list[int | _O] | _O]: ...
     @overload
-    def list(
-        self, target: str, reading: ListReading[NumType[_U]]
-    ) -> NumField[builtins.list[_U] | _N_co]: ...
+    def compute(
+        self, name: str, value: BigIntExpr, *, as_: None = None
+    ) -> BigIntField[list[int | _O] | _O]: ...
     @overload
-    def list(
-        self, target: str, reading: ListReading[StrType[_U]]
-    ) -> StrField[builtins.list[_U] | _N_co]: ...
+    def compute(
+        self, name: str, value: FloatExpr | float, *, as_: None = None
+    ) -> FloatField[list[float | _O] | _O]: ...
     @overload
-    def list(self, target: Field[Any], reading: ListReading[Any]) -> DynField: ...
+    def compute(
+        self, name: str, value: BoolExpr | bool, *, as_: None = None
+    ) -> BoolField[list[bool | _O] | _O]: ...
     @overload
-    def list(self, target: Discard, reading: ListReading[Any]) -> None: ...
+    def compute(
+        self, name: str, value: StrExpr | str, *, as_: None = None
+    ) -> StrField[list[str | _O] | _O]: ...
     @overload
-    def let(self, target: str, value: IntField[_U]) -> IntField[_U | _N_co]: ...
+    def compute(
+        self, name: str, value: RecordExpr, *, as_: None = None
+    ) -> RecordField[list[Record | _O] | _O]: ...
     @overload
-    def let(self, target: str, value: IntLookup) -> IntField[Value | _N_co]: ...
+    def compute(self, name: str, value: DynExpr, *, as_: None = None) -> DynField: ...
     @overload
-    def let(self, target: str, value: int | IntExpr) -> IntField[int | _N_co]: ...
+    def compute(self, name: str, value: _Value, *, as_: type[_F]) -> _F:
+        """``name = expr``: a computed field. Its handle has the depth and
+        presence of the block, unless ``as_`` gives its handle type, such as
+        ``ib.IntField[list[int]]`` for a copy of the projection ``xs.x``.
+        ``build()`` checks the handle against the reader spec's schema."""
+
+    def line_block(self) -> Scope1[_O]:
+        """``line { ... }``: one line read by a block, entered with
+        ``with``, whose fields join this record."""
+
     @overload
-    def let(self, target: str, value: FloatField[_U]) -> FloatField[_U | _N_co]: ...
+    def capture(self, name: str, reader: IntReader) -> IntField[list[int | _O] | _O]: ...
     @overload
-    def let(self, target: str, value: FloatLookup) -> FloatField[Value | _N_co]: ...
+    def capture(self, name: str, reader: BigIntReader) -> BigIntField[list[int | _O] | _O]: ...
     @overload
-    def let(self, target: str, value: float | FloatExpr) -> FloatField[float | _N_co]: ...
+    def capture(self, name: str, reader: FloatReader) -> FloatField[list[float | _O] | _O]: ...
     @overload
-    def let(self, target: str, value: NumField[_U]) -> NumField[_U | _N_co]: ...
+    def capture(self, name: str, reader: StrReader) -> StrField[list[str | _O] | _O]:
+        """A capture for a pattern of this block: a field of its record that
+        the pattern reads with the scalar ``reader``."""
+
+    def sections(self, until: Until, *, skip_other: bool = False) -> Arms1[_O]:
+        """``sections until ...``: sections in any order, each starting at
+        one of its arm's labels, written in a ``with`` block of arms.
+        ``skip_other`` skips sections whose label no arm has."""
+
+class Scope2(Scope[_O]):
+    """A block below 2 arrays. A handle it returns reads
+    ``list[list[T | _O] | _O] | _O``."""
+
+    def __enter__(self) -> Scope2[_O]: ...
+    @property
+    def record(self) -> RecordField[list[list[Record | _O] | _O] | _O]:
+        """The handle of the field whose record this block reads."""
+
+    def field(self, name: str) -> Read2[_O]:
+        """``name: reader``: a field, finished by its reader."""
+
     @overload
-    def let(self, target: str, value: NumLookup) -> NumField[Value | _N_co]: ...
+    def compute(
+        self, name: str, value: IntExpr | int, *, as_: None = None
+    ) -> IntField[list[list[int | _O] | _O] | _O]: ...
     @overload
-    def let(self, target: str, value: NumExpr) -> NumField[int | float | _N_co]: ...
+    def compute(
+        self, name: str, value: BigIntExpr, *, as_: None = None
+    ) -> BigIntField[list[list[int | _O] | _O] | _O]: ...
     @overload
-    def let(self, target: str, value: StrField[_U]) -> StrField[_U | _N_co]: ...
+    def compute(
+        self, name: str, value: FloatExpr | float, *, as_: None = None
+    ) -> FloatField[list[list[float | _O] | _O] | _O]: ...
     @overload
-    def let(self, target: str, value: StrLookup) -> StrField[Value | _N_co]: ...
+    def compute(
+        self, name: str, value: BoolExpr | bool, *, as_: None = None
+    ) -> BoolField[list[list[bool | _O] | _O] | _O]: ...
     @overload
-    def let(self, target: str, value: str | StrExpr) -> StrField[str | _N_co]: ...
+    def compute(
+        self, name: str, value: StrExpr | str, *, as_: None = None
+    ) -> StrField[list[list[str | _O] | _O] | _O]: ...
     @overload
-    def let(self, target: str, value: DynExpr) -> DynField: ...
+    def compute(
+        self, name: str, value: RecordExpr, *, as_: None = None
+    ) -> RecordField[list[list[Record | _O] | _O] | _O]: ...
     @overload
-    def let(self, target: Field[Any], value: _Operand) -> DynField: ...
+    def compute(self, name: str, value: DynExpr, *, as_: None = None) -> DynField: ...
     @overload
-    def param(self, target: str | Field[Any]) -> DynField: ...
+    def compute(self, name: str, value: _Value, *, as_: type[_F]) -> _F:
+        """``name = expr``: a computed field. Its handle has the depth and
+        presence of the block, unless ``as_`` gives its handle type, such as
+        ``ib.IntField[list[int]]`` for a copy of the projection ``xs.x``.
+        ``build()`` checks the handle against the reader spec's schema."""
+
+    def line_block(self) -> Scope2[_O]:
+        """``line { ... }``: one line read by a block, entered with
+        ``with``, whose fields join this record."""
+
     @overload
-    def param(self, target: str, default: IntField[int | None]) -> IntField[int | _N_co]: ...
+    def capture(self, name: str, reader: IntReader) -> IntField[list[list[int | _O] | _O] | _O]: ...
     @overload
-    def param(self, target: str, default: IntLookup) -> IntField[Value | _N_co]: ...
+    def capture(
+        self, name: str, reader: BigIntReader
+    ) -> BigIntField[list[list[int | _O] | _O] | _O]: ...
     @overload
-    def param(self, target: str, default: int | IntExpr) -> IntField[int | _N_co]: ...
+    def capture(
+        self, name: str, reader: FloatReader
+    ) -> FloatField[list[list[float | _O] | _O] | _O]: ...
     @overload
-    def param(
-        self, target: str, default: FloatField[float | None]
-    ) -> FloatField[float | _N_co]: ...
+    def capture(self, name: str, reader: StrReader) -> StrField[list[list[str | _O] | _O] | _O]:
+        """A capture for a pattern of this block: a field of its record that
+        the pattern reads with the scalar ``reader``."""
+
+    def sections(self, until: Until, *, skip_other: bool = False) -> Arms2[_O]:
+        """``sections until ...``: sections in any order, each starting at
+        one of its arm's labels, written in a ``with`` block of arms.
+        ``skip_other`` skips sections whose label no arm has."""
+
+class Scope3(Scope[_O]):
+    """A block below 3 arrays. A handle it returns reads
+    ``list[list[list[T | _O] | _O] | _O] | _O``."""
+
+    def __enter__(self) -> Scope3[_O]: ...
+    @property
+    def record(self) -> RecordField[list[list[list[Record | _O] | _O] | _O] | _O]:
+        """The handle of the field whose record this block reads."""
+
+    def field(self, name: str) -> Read3[_O]:
+        """``name: reader``: a field, finished by its reader."""
+
     @overload
-    def param(self, target: str, default: FloatLookup) -> FloatField[Value | _N_co]: ...
+    def compute(
+        self, name: str, value: IntExpr | int, *, as_: None = None
+    ) -> IntField[list[list[list[int | _O] | _O] | _O] | _O]: ...
     @overload
-    def param(self, target: str, default: float | FloatExpr) -> FloatField[float | _N_co]: ...
+    def compute(
+        self, name: str, value: BigIntExpr, *, as_: None = None
+    ) -> BigIntField[list[list[list[int | _O] | _O] | _O] | _O]: ...
     @overload
-    def param(
-        self, target: str, default: NumField[int | float | None]
-    ) -> NumField[int | float | _N_co]: ...
+    def compute(
+        self, name: str, value: FloatExpr | float, *, as_: None = None
+    ) -> FloatField[list[list[list[float | _O] | _O] | _O] | _O]: ...
     @overload
-    def param(self, target: str, default: NumLookup) -> NumField[Value | _N_co]: ...
+    def compute(
+        self, name: str, value: BoolExpr | bool, *, as_: None = None
+    ) -> BoolField[list[list[list[bool | _O] | _O] | _O] | _O]: ...
     @overload
-    def param(self, target: str, default: NumExpr) -> NumField[int | float | _N_co]: ...
+    def compute(
+        self, name: str, value: StrExpr | str, *, as_: None = None
+    ) -> StrField[list[list[list[str | _O] | _O] | _O] | _O]: ...
     @overload
-    def param(self, target: str, default: StrField[str | None]) -> StrField[str | _N_co]: ...
+    def compute(
+        self, name: str, value: RecordExpr, *, as_: None = None
+    ) -> RecordField[list[list[list[Record | _O] | _O] | _O] | _O]: ...
     @overload
-    def param(self, target: str, default: StrLookup) -> StrField[Value | _N_co]: ...
+    def compute(self, name: str, value: DynExpr, *, as_: None = None) -> DynField: ...
     @overload
-    def param(self, target: str, default: str | StrExpr) -> StrField[str | _N_co]: ...
+    def compute(self, name: str, value: _Value, *, as_: type[_F]) -> _F:
+        """``name = expr``: a computed field. Its handle has the depth and
+        presence of the block, unless ``as_`` gives its handle type, such as
+        ``ib.IntField[list[int]]`` for a copy of the projection ``xs.x``.
+        ``build()`` checks the handle against the reader spec's schema."""
+
+    def line_block(self) -> Scope3[_O]:
+        """``line { ... }``: one line read by a block, entered with
+        ``with``, whose fields join this record."""
+
     @overload
-    def param(self, target: str, default: DynExpr) -> DynField: ...
+    def capture(
+        self, name: str, reader: IntReader
+    ) -> IntField[list[list[list[int | _O] | _O] | _O] | _O]: ...
     @overload
-    def param(self, target: Field[Any], default: _Operand) -> DynField: ...
+    def capture(
+        self, name: str, reader: BigIntReader
+    ) -> BigIntField[list[list[list[int | _O] | _O] | _O] | _O]: ...
     @overload
-    def capture(self, name: str, ty: None = None) -> StrField[str | _N_co]: ...
+    def capture(
+        self, name: str, reader: FloatReader
+    ) -> FloatField[list[list[list[float | _O] | _O] | _O] | _O]: ...
     @overload
-    def capture(self, name: str, ty: IntType[_U]) -> IntField[_U | _N_co]: ...
+    def capture(
+        self, name: str, reader: StrReader
+    ) -> StrField[list[list[list[str | _O] | _O] | _O] | _O]:
+        """A capture for a pattern of this block: a field of its record that
+        the pattern reads with the scalar ``reader``."""
+
+    def sections(self, until: Until, *, skip_other: bool = False) -> Arms3[_O]:
+        """``sections until ...``: sections in any order, each starting at
+        one of its arm's labels, written in a ``with`` block of arms.
+        ``skip_other`` skips sections whose label no arm has."""
+
+class Scope4(Scope[_O]):
+    """A block below 4 arrays. A handle it returns reads
+    ``list[list[list[list[T | _O] | _O] | _O] | _O] | _O``."""
+
+    def __enter__(self) -> Scope4[_O]: ...
+    @property
+    def record(self) -> RecordField[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O]:
+        """The handle of the field whose record this block reads."""
+
+    def field(self, name: str) -> Read4[_O]:
+        """``name: reader``: a field, finished by its reader."""
+
     @overload
-    def capture(self, name: str, ty: FloatType[_U]) -> FloatField[_U | _N_co]: ...
+    def compute(
+        self, name: str, value: IntExpr | int, *, as_: None = None
+    ) -> IntField[list[list[list[list[int | _O] | _O] | _O] | _O] | _O]: ...
     @overload
-    def capture(self, name: str, ty: NumType[_U]) -> NumField[_U | _N_co]: ...
+    def compute(
+        self, name: str, value: BigIntExpr, *, as_: None = None
+    ) -> BigIntField[list[list[list[list[int | _O] | _O] | _O] | _O] | _O]: ...
     @overload
-    def capture(self, name: str, ty: StrType[_U]) -> StrField[_U | _N_co]: ...
+    def compute(
+        self, name: str, value: FloatExpr | float, *, as_: None = None
+    ) -> FloatField[list[list[list[list[float | _O] | _O] | _O] | _O] | _O]: ...
     @overload
-    def optional_capture(self, name: str, ty: None = None) -> StrField[str | None]: ...
+    def compute(
+        self, name: str, value: BoolExpr | bool, *, as_: None = None
+    ) -> BoolField[list[list[list[list[bool | _O] | _O] | _O] | _O] | _O]: ...
     @overload
-    def optional_capture(self, name: str, ty: IntType[_U]) -> IntField[_U | None]: ...
+    def compute(
+        self, name: str, value: StrExpr | str, *, as_: None = None
+    ) -> StrField[list[list[list[list[str | _O] | _O] | _O] | _O] | _O]: ...
     @overload
-    def optional_capture(self, name: str, ty: FloatType[_U]) -> FloatField[_U | None]: ...
+    def compute(
+        self, name: str, value: RecordExpr, *, as_: None = None
+    ) -> RecordField[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O]: ...
     @overload
-    def optional_capture(self, name: str, ty: NumType[_U]) -> NumField[_U | None]: ...
+    def compute(self, name: str, value: DynExpr, *, as_: None = None) -> DynField: ...
     @overload
-    def optional_capture(self, name: str, ty: StrType[_U]) -> StrField[_U | None]: ...
-    def repeat(self, count: _Int) -> Block[Scope1[_N_co]]: ...
-    def repeat_until_eof(self) -> Block[Scope1[_N_co]]: ...
-    def repeat_until(
-        self, *terminators: str, store: str | Field[Any] | Discard | None = None
-    ) -> Block[Scope1[_N_co]]: ...
-    def sections(
+    def compute(self, name: str, value: _Value, *, as_: type[_F]) -> _F:
+        """``name = expr``: a computed field. Its handle has the depth and
+        presence of the block, unless ``as_`` gives its handle type, such as
+        ``ib.IntField[list[int]]`` for a copy of the projection ``xs.x``.
+        ``build()`` checks the handle against the reader spec's schema."""
+
+    def line_block(self) -> Scope4[_O]:
+        """``line { ... }``: one line read by a block, entered with
+        ``with``, whose fields join this record."""
+
+    @overload
+    def capture(
+        self, name: str, reader: IntReader
+    ) -> IntField[list[list[list[list[int | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def capture(
+        self, name: str, reader: BigIntReader
+    ) -> BigIntField[list[list[list[list[int | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def capture(
+        self, name: str, reader: FloatReader
+    ) -> FloatField[list[list[list[list[float | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def capture(
+        self, name: str, reader: StrReader
+    ) -> StrField[list[list[list[list[str | _O] | _O] | _O] | _O] | _O]:
+        """A capture for a pattern of this block: a field of its record that
+        the pattern reads with the scalar ``reader``."""
+
+    def sections(self, until: Until, *, skip_other: bool = False) -> Arms4[_O]:
+        """``sections until ...``: sections in any order, each starting at
+        one of its arm's labels, written in a ``with`` block of arms.
+        ``skip_other`` skips sections whose label no arm has."""
+
+class Scope5(Scope[_O]):
+    """A block below 5 arrays. A handle it returns reads
+    ``list[list[list[list[list[T | _O] | _O] | _O] | _O] | _O] | _O``."""
+
+    def __enter__(self) -> Scope5[_O]: ...
+    @property
+    def record(
         self,
-        *,
-        until: str | tuple[str, ...] = (),
-        skip_other: bool = False,
-        store: str | Field[Any] | Discard | None = None,
-    ) -> SectionsGuard[Scope0[_N_co], Scope0[None]]: ...
-    def if_(self, condition: _Condition) -> Block[Scope0[None]]: ...
-    def else_if(self, condition: _Condition) -> Block[Scope0[None]]: ...
-    def else_(self) -> Block[Scope0[None]]: ...
+    ) -> RecordField[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O]:
+        """The handle of the field whose record this block reads."""
 
-class Scope1(_Nested[_N_co]):
-    """A scope inside one repeat: its definitions are lists."""
+    def field(self, name: str) -> Read5[_O]:
+        """``name: reader``: a field, finished by its reader."""
 
     @overload
-    def read(self, target: str, ty: IntType[_U]) -> IntField[builtins.list[_U] | _N_co]: ...
+    def compute(
+        self, name: str, value: IntExpr | int, *, as_: None = None
+    ) -> IntField[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O]: ...
     @overload
-    def read(self, target: str, ty: FloatType[_U]) -> FloatField[builtins.list[_U] | _N_co]: ...
+    def compute(
+        self, name: str, value: BigIntExpr, *, as_: None = None
+    ) -> BigIntField[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O]: ...
     @overload
-    def read(self, target: str, ty: NumType[_U]) -> NumField[builtins.list[_U] | _N_co]: ...
+    def compute(
+        self, name: str, value: FloatExpr | float, *, as_: None = None
+    ) -> FloatField[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O]: ...
     @overload
-    def read(self, target: str, ty: StrType[_U]) -> StrField[builtins.list[_U] | _N_co]: ...
+    def compute(
+        self, name: str, value: BoolExpr | bool, *, as_: None = None
+    ) -> BoolField[list[list[list[list[list[bool | _O] | _O] | _O] | _O] | _O] | _O]: ...
     @overload
-    def read(self, target: Field[Any], ty: Type[Any]) -> DynField: ...
+    def compute(
+        self, name: str, value: StrExpr | str, *, as_: None = None
+    ) -> StrField[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O]: ...
     @overload
-    def read(self, target: Discard, ty: Type[Any]) -> None: ...
+    def compute(
+        self, name: str, value: RecordExpr, *, as_: None = None
+    ) -> RecordField[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O]: ...
     @overload
-    def else_read_if(self, target: str, ty: IntType[_U]) -> IntField[builtins.list[_U] | None]: ...
+    def compute(self, name: str, value: DynExpr, *, as_: None = None) -> DynField: ...
     @overload
-    def else_read_if(
-        self, target: str, ty: FloatType[_U]
-    ) -> FloatField[builtins.list[_U] | None]: ...
+    def compute(self, name: str, value: _Value, *, as_: type[_F]) -> _F:
+        """``name = expr``: a computed field. Its handle has the depth and
+        presence of the block, unless ``as_`` gives its handle type, such as
+        ``ib.IntField[list[int]]`` for a copy of the projection ``xs.x``.
+        ``build()`` checks the handle against the reader spec's schema."""
+
+    def line_block(self) -> Scope5[_O]:
+        """``line { ... }``: one line read by a block, entered with
+        ``with``, whose fields join this record."""
+
     @overload
-    def else_read_if(self, target: str, ty: NumType[_U]) -> NumField[builtins.list[_U] | None]: ...
+    def capture(
+        self, name: str, reader: IntReader
+    ) -> IntField[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O]: ...
     @overload
-    def else_read_if(self, target: str, ty: StrType[_U]) -> StrField[builtins.list[_U] | None]: ...
+    def capture(
+        self, name: str, reader: BigIntReader
+    ) -> BigIntField[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O]: ...
     @overload
-    def else_read_if(self, target: Field[Any], ty: Type[Any]) -> DynField: ...
+    def capture(
+        self, name: str, reader: FloatReader
+    ) -> FloatField[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O]: ...
     @overload
-    def list(
-        self, target: str, reading: ListReading[IntType[_U]]
-    ) -> IntField[builtins.list[builtins.list[_U]] | _N_co]: ...
-    @overload
-    def list(
-        self, target: str, reading: ListReading[FloatType[_U]]
-    ) -> FloatField[builtins.list[builtins.list[_U]] | _N_co]: ...
-    @overload
-    def list(
-        self, target: str, reading: ListReading[NumType[_U]]
-    ) -> NumField[builtins.list[builtins.list[_U]] | _N_co]: ...
-    @overload
-    def list(
-        self, target: str, reading: ListReading[StrType[_U]]
-    ) -> StrField[builtins.list[builtins.list[_U]] | _N_co]: ...
-    @overload
-    def list(self, target: Field[Any], reading: ListReading[Any]) -> DynField: ...
-    @overload
-    def list(self, target: Discard, reading: ListReading[Any]) -> None: ...
-    @overload
-    def let(self, target: str, value: IntLookup) -> IntField[Value | _N_co]: ...
-    @overload
-    def let(self, target: str, value: int | IntExpr) -> IntField[builtins.list[int] | _N_co]: ...
-    @overload
-    def let(self, target: str, value: FloatLookup) -> FloatField[Value | _N_co]: ...
-    @overload
-    def let(
-        self, target: str, value: float | FloatExpr
-    ) -> FloatField[builtins.list[float] | _N_co]: ...
-    @overload
-    def let(self, target: str, value: NumLookup) -> NumField[Value | _N_co]: ...
-    @overload
-    def let(self, target: str, value: NumExpr) -> NumField[builtins.list[int | float] | _N_co]: ...
-    @overload
-    def let(self, target: str, value: StrLookup) -> StrField[Value | _N_co]: ...
-    @overload
-    def let(self, target: str, value: str | StrExpr) -> StrField[builtins.list[str] | _N_co]: ...
-    @overload
-    def let(self, target: str, value: DynExpr) -> DynField: ...
-    @overload
-    def let(self, target: Field[Any], value: _Operand) -> DynField: ...
-    @overload
-    def param(self, target: str | Field[Any]) -> DynField: ...
-    @overload
-    def param(self, target: str, default: IntLookup) -> IntField[Value | _N_co]: ...
-    @overload
-    def param(
-        self, target: str, default: int | IntExpr
-    ) -> IntField[builtins.list[int] | _N_co]: ...
-    @overload
-    def param(self, target: str, default: FloatLookup) -> FloatField[Value | _N_co]: ...
-    @overload
-    def param(
-        self, target: str, default: float | FloatExpr
-    ) -> FloatField[builtins.list[float] | _N_co]: ...
-    @overload
-    def param(self, target: str, default: NumLookup) -> NumField[Value | _N_co]: ...
-    @overload
-    def param(
-        self, target: str, default: NumExpr
-    ) -> NumField[builtins.list[int | float] | _N_co]: ...
-    @overload
-    def param(self, target: str, default: StrLookup) -> StrField[Value | _N_co]: ...
-    @overload
-    def param(
-        self, target: str, default: str | StrExpr
-    ) -> StrField[builtins.list[str] | _N_co]: ...
-    @overload
-    def param(self, target: str, default: DynExpr) -> DynField: ...
-    @overload
-    def param(self, target: Field[Any], default: _Operand) -> DynField: ...
-    @overload
-    def capture(self, name: str, ty: None = None) -> StrField[builtins.list[str] | _N_co]: ...
-    @overload
-    def capture(self, name: str, ty: IntType[_U]) -> IntField[builtins.list[_U] | _N_co]: ...
-    @overload
-    def capture(self, name: str, ty: FloatType[_U]) -> FloatField[builtins.list[_U] | _N_co]: ...
-    @overload
-    def capture(self, name: str, ty: NumType[_U]) -> NumField[builtins.list[_U] | _N_co]: ...
-    @overload
-    def capture(self, name: str, ty: StrType[_U]) -> StrField[builtins.list[_U] | _N_co]: ...
-    @overload
-    def optional_capture(
-        self, name: str, ty: None = None
-    ) -> StrField[builtins.list[str] | None]: ...
-    @overload
-    def optional_capture(
-        self, name: str, ty: IntType[_U]
-    ) -> IntField[builtins.list[_U] | None]: ...
-    @overload
-    def optional_capture(
-        self, name: str, ty: FloatType[_U]
-    ) -> FloatField[builtins.list[_U] | None]: ...
-    @overload
-    def optional_capture(
-        self, name: str, ty: NumType[_U]
-    ) -> NumField[builtins.list[_U] | None]: ...
-    @overload
-    def optional_capture(
-        self, name: str, ty: StrType[_U]
-    ) -> StrField[builtins.list[_U] | None]: ...
-    def repeat(self, count: _Int) -> Block[Scope2[_N_co]]: ...
-    def repeat_until_eof(self) -> Block[Scope2[_N_co]]: ...
-    def repeat_until(
-        self, *terminators: str, store: str | Field[Any] | Discard | None = None
-    ) -> Block[Scope2[_N_co]]: ...
-    def sections(
+    def capture(
+        self, name: str, reader: StrReader
+    ) -> StrField[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O]:
+        """A capture for a pattern of this block: a field of its record that
+        the pattern reads with the scalar ``reader``."""
+
+    def sections(self, until: Until, *, skip_other: bool = False) -> Arms5[_O]:
+        """``sections until ...``: sections in any order, each starting at
+        one of its arm's labels, written in a ``with`` block of arms.
+        ``skip_other`` skips sections whose label no arm has."""
+
+class Scope6(Scope[_O]):
+    """A block below 6 arrays. A handle it returns reads
+    ``list[list[list[list[list[list[T | _O] | _O] | _O] | _O] | _O] | _O] | _O``."""
+
+    def __enter__(self) -> Scope6[_O]: ...
+    @property
+    def record(
         self,
-        *,
-        until: str | tuple[str, ...] = (),
-        skip_other: bool = False,
-        store: str | Field[Any] | Discard | None = None,
-    ) -> SectionsGuard[Scope1[_N_co], Scope1[None]]: ...
-    def if_(self, condition: _Condition) -> Block[Scope1[None]]: ...
-    def else_if(self, condition: _Condition) -> Block[Scope1[None]]: ...
-    def else_(self) -> Block[Scope1[None]]: ...
+    ) -> RecordField[list[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O] | _O]:
+        """The handle of the field whose record this block reads."""
 
-class Scope2(_Nested[_N_co]):
-    """A scope inside two repeats."""
+    def field(self, name: str) -> Read6[_O]:
+        """``name: reader``: a field, finished by its reader."""
 
     @overload
-    def read(
-        self, target: str, ty: IntType[_U]
-    ) -> IntField[builtins.list[builtins.list[_U]] | _N_co]: ...
+    def compute(
+        self, name: str, value: IntExpr | int, *, as_: None = None
+    ) -> IntField[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O]: ...
     @overload
-    def read(
-        self, target: str, ty: FloatType[_U]
-    ) -> FloatField[builtins.list[builtins.list[_U]] | _N_co]: ...
+    def compute(
+        self, name: str, value: BigIntExpr, *, as_: None = None
+    ) -> BigIntField[
+        list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
     @overload
-    def read(
-        self, target: str, ty: NumType[_U]
-    ) -> NumField[builtins.list[builtins.list[_U]] | _N_co]: ...
+    def compute(
+        self, name: str, value: FloatExpr | float, *, as_: None = None
+    ) -> FloatField[
+        list[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
     @overload
-    def read(
-        self, target: str, ty: StrType[_U]
-    ) -> StrField[builtins.list[builtins.list[_U]] | _N_co]: ...
+    def compute(
+        self, name: str, value: BoolExpr | bool, *, as_: None = None
+    ) -> BoolField[list[list[list[list[list[list[bool | _O] | _O] | _O] | _O] | _O] | _O] | _O]: ...
     @overload
-    def read(self, target: Field[Any], ty: Type[Any]) -> DynField: ...
+    def compute(
+        self, name: str, value: StrExpr | str, *, as_: None = None
+    ) -> StrField[list[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O] | _O]: ...
     @overload
-    def read(self, target: Discard, ty: Type[Any]) -> None: ...
+    def compute(
+        self, name: str, value: RecordExpr, *, as_: None = None
+    ) -> RecordField[
+        list[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
     @overload
-    def else_read_if(
-        self, target: str, ty: IntType[_U]
-    ) -> IntField[builtins.list[builtins.list[_U]] | None]: ...
+    def compute(self, name: str, value: DynExpr, *, as_: None = None) -> DynField: ...
     @overload
-    def else_read_if(
-        self, target: str, ty: FloatType[_U]
-    ) -> FloatField[builtins.list[builtins.list[_U]] | None]: ...
-    @overload
-    def else_read_if(
-        self, target: str, ty: NumType[_U]
-    ) -> NumField[builtins.list[builtins.list[_U]] | None]: ...
-    @overload
-    def else_read_if(
-        self, target: str, ty: StrType[_U]
-    ) -> StrField[builtins.list[builtins.list[_U]] | None]: ...
-    @overload
-    def else_read_if(self, target: Field[Any], ty: Type[Any]) -> DynField: ...
-    @overload
-    def list(
-        self, target: str, reading: ListReading[IntType[_U]]
-    ) -> IntField[builtins.list[builtins.list[builtins.list[_U]]] | _N_co]: ...
-    @overload
-    def list(
-        self, target: str, reading: ListReading[FloatType[_U]]
-    ) -> FloatField[builtins.list[builtins.list[builtins.list[_U]]] | _N_co]: ...
-    @overload
-    def list(
-        self, target: str, reading: ListReading[NumType[_U]]
-    ) -> NumField[builtins.list[builtins.list[builtins.list[_U]]] | _N_co]: ...
-    @overload
-    def list(
-        self, target: str, reading: ListReading[StrType[_U]]
-    ) -> StrField[builtins.list[builtins.list[builtins.list[_U]]] | _N_co]: ...
-    @overload
-    def list(self, target: Field[Any], reading: ListReading[Any]) -> DynField: ...
-    @overload
-    def list(self, target: Discard, reading: ListReading[Any]) -> None: ...
-    @overload
-    def let(self, target: str, value: IntLookup) -> IntField[Value | _N_co]: ...
-    @overload
-    def let(
-        self, target: str, value: int | IntExpr
-    ) -> IntField[builtins.list[builtins.list[int]] | _N_co]: ...
-    @overload
-    def let(self, target: str, value: FloatLookup) -> FloatField[Value | _N_co]: ...
-    @overload
-    def let(
-        self, target: str, value: float | FloatExpr
-    ) -> FloatField[builtins.list[builtins.list[float]] | _N_co]: ...
-    @overload
-    def let(self, target: str, value: NumLookup) -> NumField[Value | _N_co]: ...
-    @overload
-    def let(
-        self, target: str, value: NumExpr
-    ) -> NumField[builtins.list[builtins.list[int | float]] | _N_co]: ...
-    @overload
-    def let(self, target: str, value: StrLookup) -> StrField[Value | _N_co]: ...
-    @overload
-    def let(
-        self, target: str, value: str | StrExpr
-    ) -> StrField[builtins.list[builtins.list[str]] | _N_co]: ...
-    @overload
-    def let(self, target: str, value: DynExpr) -> DynField: ...
-    @overload
-    def let(self, target: Field[Any], value: _Operand) -> DynField: ...
-    @overload
-    def param(self, target: str | Field[Any]) -> DynField: ...
-    @overload
-    def param(self, target: str, default: IntLookup) -> IntField[Value | _N_co]: ...
-    @overload
-    def param(
-        self, target: str, default: int | IntExpr
-    ) -> IntField[builtins.list[builtins.list[int]] | _N_co]: ...
-    @overload
-    def param(self, target: str, default: FloatLookup) -> FloatField[Value | _N_co]: ...
-    @overload
-    def param(
-        self, target: str, default: float | FloatExpr
-    ) -> FloatField[builtins.list[builtins.list[float]] | _N_co]: ...
-    @overload
-    def param(self, target: str, default: NumLookup) -> NumField[Value | _N_co]: ...
-    @overload
-    def param(
-        self, target: str, default: NumExpr
-    ) -> NumField[builtins.list[builtins.list[int | float]] | _N_co]: ...
-    @overload
-    def param(self, target: str, default: StrLookup) -> StrField[Value | _N_co]: ...
-    @overload
-    def param(
-        self, target: str, default: str | StrExpr
-    ) -> StrField[builtins.list[builtins.list[str]] | _N_co]: ...
-    @overload
-    def param(self, target: str, default: DynExpr) -> DynField: ...
-    @overload
-    def param(self, target: Field[Any], default: _Operand) -> DynField: ...
+    def compute(self, name: str, value: _Value, *, as_: type[_F]) -> _F:
+        """``name = expr``: a computed field. Its handle has the depth and
+        presence of the block, unless ``as_`` gives its handle type, such as
+        ``ib.IntField[list[int]]`` for a copy of the projection ``xs.x``.
+        ``build()`` checks the handle against the reader spec's schema."""
+
+    def line_block(self) -> Scope6[_O]:
+        """``line { ... }``: one line read by a block, entered with
+        ``with``, whose fields join this record."""
+
     @overload
     def capture(
-        self, name: str, ty: None = None
-    ) -> StrField[builtins.list[builtins.list[str]] | _N_co]: ...
+        self, name: str, reader: IntReader
+    ) -> IntField[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O]: ...
     @overload
     def capture(
-        self, name: str, ty: IntType[_U]
-    ) -> IntField[builtins.list[builtins.list[_U]] | _N_co]: ...
+        self, name: str, reader: BigIntReader
+    ) -> BigIntField[
+        list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
     @overload
     def capture(
-        self, name: str, ty: FloatType[_U]
-    ) -> FloatField[builtins.list[builtins.list[_U]] | _N_co]: ...
+        self, name: str, reader: FloatReader
+    ) -> FloatField[
+        list[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
     @overload
     def capture(
-        self, name: str, ty: NumType[_U]
-    ) -> NumField[builtins.list[builtins.list[_U]] | _N_co]: ...
-    @overload
-    def capture(
-        self, name: str, ty: StrType[_U]
-    ) -> StrField[builtins.list[builtins.list[_U]] | _N_co]: ...
-    @overload
-    def optional_capture(
-        self, name: str, ty: None = None
-    ) -> StrField[builtins.list[builtins.list[str]] | None]: ...
-    @overload
-    def optional_capture(
-        self, name: str, ty: IntType[_U]
-    ) -> IntField[builtins.list[builtins.list[_U]] | None]: ...
-    @overload
-    def optional_capture(
-        self, name: str, ty: FloatType[_U]
-    ) -> FloatField[builtins.list[builtins.list[_U]] | None]: ...
-    @overload
-    def optional_capture(
-        self, name: str, ty: NumType[_U]
-    ) -> NumField[builtins.list[builtins.list[_U]] | None]: ...
-    @overload
-    def optional_capture(
-        self, name: str, ty: StrType[_U]
-    ) -> StrField[builtins.list[builtins.list[_U]] | None]: ...
-    def repeat(self, count: _Int) -> Block[Scope3[_N_co]]: ...
-    def repeat_until_eof(self) -> Block[Scope3[_N_co]]: ...
-    def repeat_until(
-        self, *terminators: str, store: str | Field[Any] | Discard | None = None
-    ) -> Block[Scope3[_N_co]]: ...
-    def sections(
+        self, name: str, reader: StrReader
+    ) -> StrField[list[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O] | _O]:
+        """A capture for a pattern of this block: a field of its record that
+        the pattern reads with the scalar ``reader``."""
+
+    def sections(self, until: Until, *, skip_other: bool = False) -> Arms6[_O]:
+        """``sections until ...``: sections in any order, each starting at
+        one of its arm's labels, written in a ``with`` block of arms.
+        ``skip_other`` skips sections whose label no arm has."""
+
+class Scope7(Scope[_O]):
+    """A block below 7 arrays. A handle it returns reads
+    ``list[list[list[list[list[list[list[T | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O``."""
+
+    def __enter__(self) -> Scope7[_O]: ...
+    @property
+    def record(
         self,
-        *,
-        until: str | tuple[str, ...] = (),
-        skip_other: bool = False,
-        store: str | Field[Any] | Discard | None = None,
-    ) -> SectionsGuard[Scope2[_N_co], Scope2[None]]: ...
-    def if_(self, condition: _Condition) -> Block[Scope2[None]]: ...
-    def else_if(self, condition: _Condition) -> Block[Scope2[None]]: ...
-    def else_(self) -> Block[Scope2[None]]: ...
+    ) -> RecordField[
+        list[list[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]:
+        """The handle of the field whose record this block reads."""
 
-class Scope3(_Nested[_N_co]):
-    """A scope inside three repeats, the deepest with typed handles."""
+    def field(self, name: str) -> Read7[_O]:
+        """``name: reader``: a field, finished by its reader."""
 
     @overload
-    def read(
-        self, target: str, ty: IntType[_U]
-    ) -> IntField[builtins.list[builtins.list[builtins.list[_U]]] | _N_co]: ...
+    def compute(
+        self, name: str, value: IntExpr | int, *, as_: None = None
+    ) -> IntField[
+        list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
     @overload
-    def read(
-        self, target: str, ty: FloatType[_U]
-    ) -> FloatField[builtins.list[builtins.list[builtins.list[_U]]] | _N_co]: ...
+    def compute(
+        self, name: str, value: BigIntExpr, *, as_: None = None
+    ) -> BigIntField[
+        list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
     @overload
-    def read(
-        self, target: str, ty: NumType[_U]
-    ) -> NumField[builtins.list[builtins.list[builtins.list[_U]]] | _N_co]: ...
+    def compute(
+        self, name: str, value: FloatExpr | float, *, as_: None = None
+    ) -> FloatField[
+        list[list[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
     @overload
-    def read(
-        self, target: str, ty: StrType[_U]
-    ) -> StrField[builtins.list[builtins.list[builtins.list[_U]]] | _N_co]: ...
+    def compute(
+        self, name: str, value: BoolExpr | bool, *, as_: None = None
+    ) -> BoolField[
+        list[list[list[list[list[list[list[bool | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
     @overload
-    def read(self, target: Field[Any], ty: Type[Any]) -> DynField: ...
+    def compute(
+        self, name: str, value: StrExpr | str, *, as_: None = None
+    ) -> StrField[
+        list[list[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
     @overload
-    def read(self, target: Discard, ty: Type[Any]) -> None: ...
+    def compute(
+        self, name: str, value: RecordExpr, *, as_: None = None
+    ) -> RecordField[
+        list[list[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
     @overload
-    def else_read_if(
-        self, target: str, ty: IntType[_U]
-    ) -> IntField[builtins.list[builtins.list[builtins.list[_U]]] | None]: ...
+    def compute(self, name: str, value: DynExpr, *, as_: None = None) -> DynField: ...
     @overload
-    def else_read_if(
-        self, target: str, ty: FloatType[_U]
-    ) -> FloatField[builtins.list[builtins.list[builtins.list[_U]]] | None]: ...
-    @overload
-    def else_read_if(
-        self, target: str, ty: NumType[_U]
-    ) -> NumField[builtins.list[builtins.list[builtins.list[_U]]] | None]: ...
-    @overload
-    def else_read_if(
-        self, target: str, ty: StrType[_U]
-    ) -> StrField[builtins.list[builtins.list[builtins.list[_U]]] | None]: ...
-    @overload
-    def else_read_if(self, target: Field[Any], ty: Type[Any]) -> DynField: ...
-    @overload
-    def list(
-        self, target: str, reading: ListReading[IntType[_U]]
-    ) -> IntField[builtins.list[builtins.list[builtins.list[builtins.list[_U]]]] | _N_co]: ...
-    @overload
-    def list(
-        self, target: str, reading: ListReading[FloatType[_U]]
-    ) -> FloatField[builtins.list[builtins.list[builtins.list[builtins.list[_U]]]] | _N_co]: ...
-    @overload
-    def list(
-        self, target: str, reading: ListReading[NumType[_U]]
-    ) -> NumField[builtins.list[builtins.list[builtins.list[builtins.list[_U]]]] | _N_co]: ...
-    @overload
-    def list(
-        self, target: str, reading: ListReading[StrType[_U]]
-    ) -> StrField[builtins.list[builtins.list[builtins.list[builtins.list[_U]]]] | _N_co]: ...
-    @overload
-    def list(self, target: Field[Any], reading: ListReading[Any]) -> DynField: ...
-    @overload
-    def list(self, target: Discard, reading: ListReading[Any]) -> None: ...
-    @overload
-    def let(self, target: str, value: IntLookup) -> IntField[Value | _N_co]: ...
-    @overload
-    def let(
-        self, target: str, value: int | IntExpr
-    ) -> IntField[builtins.list[builtins.list[builtins.list[int]]] | _N_co]: ...
-    @overload
-    def let(self, target: str, value: FloatLookup) -> FloatField[Value | _N_co]: ...
-    @overload
-    def let(
-        self, target: str, value: float | FloatExpr
-    ) -> FloatField[builtins.list[builtins.list[builtins.list[float]]] | _N_co]: ...
-    @overload
-    def let(self, target: str, value: NumLookup) -> NumField[Value | _N_co]: ...
-    @overload
-    def let(
-        self, target: str, value: NumExpr
-    ) -> NumField[builtins.list[builtins.list[builtins.list[int | float]]] | _N_co]: ...
-    @overload
-    def let(self, target: str, value: StrLookup) -> StrField[Value | _N_co]: ...
-    @overload
-    def let(
-        self, target: str, value: str | StrExpr
-    ) -> StrField[builtins.list[builtins.list[builtins.list[str]]] | _N_co]: ...
-    @overload
-    def let(self, target: str, value: DynExpr) -> DynField: ...
-    @overload
-    def let(self, target: Field[Any], value: _Operand) -> DynField: ...
-    @overload
-    def param(self, target: str | Field[Any]) -> DynField: ...
-    @overload
-    def param(self, target: str, default: IntLookup) -> IntField[Value | _N_co]: ...
-    @overload
-    def param(
-        self, target: str, default: int | IntExpr
-    ) -> IntField[builtins.list[builtins.list[builtins.list[int]]] | _N_co]: ...
-    @overload
-    def param(self, target: str, default: FloatLookup) -> FloatField[Value | _N_co]: ...
-    @overload
-    def param(
-        self, target: str, default: float | FloatExpr
-    ) -> FloatField[builtins.list[builtins.list[builtins.list[float]]] | _N_co]: ...
-    @overload
-    def param(self, target: str, default: NumLookup) -> NumField[Value | _N_co]: ...
-    @overload
-    def param(
-        self, target: str, default: NumExpr
-    ) -> NumField[builtins.list[builtins.list[builtins.list[int | float]]] | _N_co]: ...
-    @overload
-    def param(self, target: str, default: StrLookup) -> StrField[Value | _N_co]: ...
-    @overload
-    def param(
-        self, target: str, default: str | StrExpr
-    ) -> StrField[builtins.list[builtins.list[builtins.list[str]]] | _N_co]: ...
-    @overload
-    def param(self, target: str, default: DynExpr) -> DynField: ...
-    @overload
-    def param(self, target: Field[Any], default: _Operand) -> DynField: ...
+    def compute(self, name: str, value: _Value, *, as_: type[_F]) -> _F:
+        """``name = expr``: a computed field. Its handle has the depth and
+        presence of the block, unless ``as_`` gives its handle type, such as
+        ``ib.IntField[list[int]]`` for a copy of the projection ``xs.x``.
+        ``build()`` checks the handle against the reader spec's schema."""
+
+    def line_block(self) -> Scope7[_O]:
+        """``line { ... }``: one line read by a block, entered with
+        ``with``, whose fields join this record."""
+
     @overload
     def capture(
-        self, name: str, ty: None = None
-    ) -> StrField[builtins.list[builtins.list[builtins.list[str]]] | _N_co]: ...
+        self, name: str, reader: IntReader
+    ) -> IntField[
+        list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
     @overload
     def capture(
-        self, name: str, ty: IntType[_U]
-    ) -> IntField[builtins.list[builtins.list[builtins.list[_U]]] | _N_co]: ...
+        self, name: str, reader: BigIntReader
+    ) -> BigIntField[
+        list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
     @overload
     def capture(
-        self, name: str, ty: FloatType[_U]
-    ) -> FloatField[builtins.list[builtins.list[builtins.list[_U]]] | _N_co]: ...
+        self, name: str, reader: FloatReader
+    ) -> FloatField[
+        list[list[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
     @overload
     def capture(
-        self, name: str, ty: NumType[_U]
-    ) -> NumField[builtins.list[builtins.list[builtins.list[_U]]] | _N_co]: ...
-    @overload
-    def capture(
-        self, name: str, ty: StrType[_U]
-    ) -> StrField[builtins.list[builtins.list[builtins.list[_U]]] | _N_co]: ...
-    @overload
-    def optional_capture(
-        self, name: str, ty: None = None
-    ) -> StrField[builtins.list[builtins.list[builtins.list[str]]] | None]: ...
-    @overload
-    def optional_capture(
-        self, name: str, ty: IntType[_U]
-    ) -> IntField[builtins.list[builtins.list[builtins.list[_U]]] | None]: ...
-    @overload
-    def optional_capture(
-        self, name: str, ty: FloatType[_U]
-    ) -> FloatField[builtins.list[builtins.list[builtins.list[_U]]] | None]: ...
-    @overload
-    def optional_capture(
-        self, name: str, ty: NumType[_U]
-    ) -> NumField[builtins.list[builtins.list[builtins.list[_U]]] | None]: ...
-    @overload
-    def optional_capture(
-        self, name: str, ty: StrType[_U]
-    ) -> StrField[builtins.list[builtins.list[builtins.list[_U]]] | None]: ...
-    def repeat(self, count: _Int) -> Block[ScopeN[_N_co]]: ...
-    def repeat_until_eof(self) -> Block[ScopeN[_N_co]]: ...
-    def repeat_until(
-        self, *terminators: str, store: str | Field[Any] | Discard | None = None
-    ) -> Block[ScopeN[_N_co]]: ...
-    def sections(
+        self, name: str, reader: StrReader
+    ) -> StrField[
+        list[list[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]:
+        """A capture for a pattern of this block: a field of its record that
+        the pattern reads with the scalar ``reader``."""
+
+    def sections(self, until: Until, *, skip_other: bool = False) -> Arms7[_O]:
+        """``sections until ...``: sections in any order, each starting at
+        one of its arm's labels, written in a ``with`` block of arms.
+        ``skip_other`` skips sections whose label no arm has."""
+
+class Scope8(Scope[_O]):
+    """A block below 8 arrays. A handle it returns reads
+    ``list[list[list[list[list[list[list[list[T | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O``."""
+
+    def __enter__(self) -> Scope8[_O]: ...
+    @property
+    def record(
         self,
-        *,
-        until: str | tuple[str, ...] = (),
-        skip_other: bool = False,
-        store: str | Field[Any] | Discard | None = None,
-    ) -> SectionsGuard[Scope3[_N_co], Scope3[None]]: ...
-    def if_(self, condition: _Condition) -> Block[Scope3[None]]: ...
-    def else_if(self, condition: _Condition) -> Block[Scope3[None]]: ...
-    def else_(self) -> Block[Scope3[None]]: ...
+    ) -> RecordField[
+        list[
+            list[list[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+        ]
+        | _O
+    ]:
+        """The handle of the field whose record this block reads."""
 
-class ScopeN(_Nested[_N_co]):
-    """A scope inside more repeats than handles can type: its definitions
-    give ``DynField``, and dimensions still nest."""
+    def field(self, name: str) -> Read8[_O]:
+        """``name: reader``: a field, finished by its reader."""
 
     @overload
-    def read(self, target: str, ty: IntType[_U]) -> DynField: ...
+    def compute(
+        self, name: str, value: IntExpr | int, *, as_: None = None
+    ) -> IntField[
+        list[list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
     @overload
-    def read(self, target: str, ty: FloatType[_U]) -> DynField: ...
+    def compute(
+        self, name: str, value: BigIntExpr, *, as_: None = None
+    ) -> BigIntField[
+        list[list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
     @overload
-    def read(self, target: str, ty: NumType[_U]) -> DynField: ...
+    def compute(
+        self, name: str, value: FloatExpr | float, *, as_: None = None
+    ) -> FloatField[
+        list[
+            list[list[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+        ]
+        | _O
+    ]: ...
     @overload
-    def read(self, target: str, ty: StrType[_U]) -> DynField: ...
+    def compute(
+        self, name: str, value: BoolExpr | bool, *, as_: None = None
+    ) -> BoolField[
+        list[list[list[list[list[list[list[list[bool | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
     @overload
-    def read(self, target: Field[Any], ty: Type[Any]) -> DynField: ...
+    def compute(
+        self, name: str, value: StrExpr | str, *, as_: None = None
+    ) -> StrField[
+        list[list[list[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
     @overload
-    def read(self, target: Discard, ty: Type[Any]) -> None: ...
+    def compute(
+        self, name: str, value: RecordExpr, *, as_: None = None
+    ) -> RecordField[
+        list[
+            list[list[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+        ]
+        | _O
+    ]: ...
     @overload
-    def else_read_if(self, target: str, ty: IntType[_U]) -> DynField: ...
+    def compute(self, name: str, value: DynExpr, *, as_: None = None) -> DynField: ...
     @overload
-    def else_read_if(self, target: str, ty: FloatType[_U]) -> DynField: ...
+    def compute(self, name: str, value: _Value, *, as_: type[_F]) -> _F:
+        """``name = expr``: a computed field. Its handle has the depth and
+        presence of the block, unless ``as_`` gives its handle type, such as
+        ``ib.IntField[list[int]]`` for a copy of the projection ``xs.x``.
+        ``build()`` checks the handle against the reader spec's schema."""
+
+    def line_block(self) -> Scope8[_O]:
+        """``line { ... }``: one line read by a block, entered with
+        ``with``, whose fields join this record."""
+
     @overload
-    def else_read_if(self, target: str, ty: NumType[_U]) -> DynField: ...
+    def capture(
+        self, name: str, reader: IntReader
+    ) -> IntField[
+        list[list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
     @overload
-    def else_read_if(self, target: str, ty: StrType[_U]) -> DynField: ...
+    def capture(
+        self, name: str, reader: BigIntReader
+    ) -> BigIntField[
+        list[list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
     @overload
-    def else_read_if(self, target: Field[Any], ty: Type[Any]) -> DynField: ...
+    def capture(
+        self, name: str, reader: FloatReader
+    ) -> FloatField[
+        list[
+            list[list[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+        ]
+        | _O
+    ]: ...
     @overload
-    def list(self, target: str, reading: ListReading[IntType[_U]]) -> DynField: ...
+    def capture(
+        self, name: str, reader: StrReader
+    ) -> StrField[
+        list[list[list[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]:
+        """A capture for a pattern of this block: a field of its record that
+        the pattern reads with the scalar ``reader``."""
+
+    def sections(self, until: Until, *, skip_other: bool = False) -> Arms8[_O]:
+        """``sections until ...``: sections in any order, each starting at
+        one of its arm's labels, written in a ``with`` block of arms.
+        ``skip_other`` skips sections whose label no arm has."""
+
+class ScopeN(Scope[_O]):
+    """A block below more than 8 arrays. A handle it returns reads
+    ``Any``."""
+
+    def __enter__(self) -> ScopeN[_O]: ...
+    @property
+    def record(self) -> DynField:
+        """The handle of the field whose record this block reads."""
+
+    def field(self, name: str) -> ReadN[_O]:
+        """``name: reader``: a field, finished by its reader."""
+
     @overload
-    def list(self, target: str, reading: ListReading[FloatType[_U]]) -> DynField: ...
+    def compute(self, name: str, value: _Value, *, as_: None = None) -> DynField: ...
     @overload
-    def list(self, target: str, reading: ListReading[NumType[_U]]) -> DynField: ...
+    def compute(self, name: str, value: _Value, *, as_: type[_F]) -> _F:
+        """``name = expr``: a computed field. Its handle has the depth and
+        presence of the block, unless ``as_`` gives its handle type, such as
+        ``ib.IntField[list[int]]`` for a copy of the projection ``xs.x``.
+        ``build()`` checks the handle against the reader spec's schema."""
+
+    def line_block(self) -> ScopeN[_O]:
+        """``line { ... }``: one line read by a block, entered with
+        ``with``, whose fields join this record."""
+
+    def capture(self, name: str, reader: Reader) -> DynField:
+        """A capture for a pattern of this block: a field of its record that
+        the pattern reads with the scalar ``reader``."""
+
+    def sections(self, until: Until, *, skip_other: bool = False) -> ArmsN[_O]:
+        """``sections until ...``: sections in any order, each starting at
+        one of its arm's labels, written in a ``with`` block of arms.
+        ``skip_other`` skips sections whose label no arm has."""
+
+class Read0(Read[_O]):
+    """A field statement below 0 arrays."""
+
+    def each(self, count: _Int) -> Read1[_O]:
+        """``[n] reader``: exactly ``n`` elements."""
+
+    def each_as(self, count: _Int) -> tuple[Read1[_O], IntExpr]:
+        """``[n as i] reader``: exactly ``n`` elements, with the index ``i``,
+        an int expression, in reach of the element reader."""
+
+    def count(
+        self, low: _Int | None = None, high: _Int | None = None, *, below: _Int | None = None
+    ) -> Read1[_O]:
+        """``[low..high] reader``: as many elements as the range allows;
+        ``below`` is an exclusive end."""
+
+    def open(self) -> Read1[_O]:
+        """``[] reader``: elements until the reader no longer applies."""
+
+    def until_blank(self) -> Read1[_O]:
+        """``[until blank] reader``."""
+
+    def until_blank_or_eof(self) -> Read1[_O]:
+        """``[until blank or eof] reader``."""
+
+    def until(self, sentinel: str) -> Read1[_O]:
+        """``[until "END"] scalar``: scalars up to a sentinel token."""
+
+    def until_number(self, sentinel: int) -> Read1[_O]:
+        """``[until -1] scalar``: scalars up to a sentinel number."""
+
+    def until_bigint(self, sentinel: int | str) -> Read1[_O]:
+        """``[until 0n] scalar``, with a bigint sentinel."""
+
+    def line(self) -> Read0[_O]:
+        """``line reader``: the reader reads one whole line."""
+
     @overload
-    def list(self, target: str, reading: ListReading[StrType[_U]]) -> DynField: ...
+    def read(self, reader: IntReader) -> IntField[int | _O]: ...
     @overload
-    def list(self, target: Field[Any], reading: ListReading[Any]) -> DynField: ...
+    def read(self, reader: Array1[IntReader]) -> IntField[list[int | _O] | _O]: ...
     @overload
-    def list(self, target: Discard, reading: ListReading[Any]) -> None: ...
+    def read(self, reader: Array2[IntReader]) -> IntField[list[list[int | _O] | _O] | _O]: ...
     @overload
-    def let(self, target: str, value: int | IntExpr) -> DynField: ...
+    def read(self, reader: BigIntReader) -> BigIntField[int | _O]: ...
     @overload
-    def let(self, target: str, value: float | FloatExpr) -> DynField: ...
+    def read(self, reader: Array1[BigIntReader]) -> BigIntField[list[int | _O] | _O]: ...
     @overload
-    def let(self, target: str, value: NumExpr) -> DynField: ...
+    def read(self, reader: Array2[BigIntReader]) -> BigIntField[list[list[int | _O] | _O] | _O]: ...
     @overload
-    def let(self, target: str, value: str | StrExpr) -> DynField: ...
+    def read(self, reader: FloatReader) -> FloatField[float | _O]: ...
     @overload
-    def let(self, target: str, value: DynExpr) -> DynField: ...
+    def read(self, reader: Array1[FloatReader]) -> FloatField[list[float | _O] | _O]: ...
     @overload
-    def let(self, target: Field[Any], value: _Operand) -> DynField: ...
+    def read(self, reader: Array2[FloatReader]) -> FloatField[list[list[float | _O] | _O] | _O]: ...
     @overload
-    def param(self, target: str | Field[Any]) -> DynField: ...
+    def read(self, reader: StrReader) -> StrField[str | _O]: ...
     @overload
-    def param(self, target: str, default: int | IntExpr) -> DynField: ...
+    def read(self, reader: Array1[StrReader]) -> StrField[list[str | _O] | _O]: ...
     @overload
-    def param(self, target: str, default: float | FloatExpr) -> DynField: ...
+    def read(self, reader: Array2[StrReader]) -> StrField[list[list[str | _O] | _O] | _O]: ...
     @overload
-    def param(self, target: str, default: NumExpr) -> DynField: ...
+    def read(self, reader: RecordReader) -> RecordField[Record | _O]: ...
     @overload
-    def param(self, target: str, default: str | StrExpr) -> DynField: ...
+    def read(self, reader: Array1[RecordReader]) -> RecordField[list[Record | _O] | _O]: ...
     @overload
-    def param(self, target: str, default: DynExpr) -> DynField: ...
+    def read(
+        self, reader: Array2[RecordReader]
+    ) -> RecordField[list[list[Record | _O] | _O] | _O]: ...
     @overload
-    def param(self, target: Field[Any], default: _Operand) -> DynField: ...
+    def read(self, reader: MatrixReader[int]) -> MatrixField[Matrix[int] | _O]: ...
     @overload
-    def capture(self, name: str, ty: None = None) -> DynField: ...
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[list[Matrix[int] | _O] | _O]: ...
     @overload
-    def capture(self, name: str, ty: IntType[_U]) -> DynField: ...
+    def read(
+        self, reader: Array2[MatrixReader[int]]
+    ) -> MatrixField[list[list[Matrix[int] | _O] | _O] | _O]: ...
     @overload
-    def capture(self, name: str, ty: FloatType[_U]) -> DynField: ...
+    def read(self, reader: MatrixReader[float]) -> MatrixField[Matrix[float] | _O]: ...
     @overload
-    def capture(self, name: str, ty: NumType[_U]) -> DynField: ...
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[list[Matrix[float] | _O] | _O]: ...
     @overload
-    def capture(self, name: str, ty: StrType[_U]) -> DynField: ...
+    def read(
+        self, reader: Array2[MatrixReader[float]]
+    ) -> MatrixField[list[list[Matrix[float] | _O] | _O] | _O]: ...
     @overload
-    def optional_capture(self, name: str, ty: None = None) -> DynField: ...
-    @overload
-    def optional_capture(self, name: str, ty: IntType[_U]) -> DynField: ...
-    @overload
-    def optional_capture(self, name: str, ty: FloatType[_U]) -> DynField: ...
-    @overload
-    def optional_capture(self, name: str, ty: NumType[_U]) -> DynField: ...
-    @overload
-    def optional_capture(self, name: str, ty: StrType[_U]) -> DynField: ...
-    def repeat(self, count: _Int) -> Block[ScopeN[_N_co]]: ...
-    def repeat_until_eof(self) -> Block[ScopeN[_N_co]]: ...
-    def repeat_until(
-        self, *terminators: str, store: str | Field[Any] | Discard | None = None
-    ) -> Block[ScopeN[_N_co]]: ...
-    def sections(
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
+
+    def block(self) -> Scope0[_O]:
+        """``{ ... }``: a block of statements, one record, entered with
+        ``with``. Its ``record`` is the handle of this field."""
+
+    def pattern(self) -> Scope0[_O]:
+        """``line "pattern"``: one line matched against a pattern, whose
+        captures are the fields of the record. Give the pattern with
+        ``pattern`` in the block."""
+
+    def keyed(self, count: _Int, by: str, base: int) -> Scope1[_O]:
+        """``keyed n by NAME from b line { ... }``: ``n`` rows, placed by the
+        key field ``by`` counting from ``base``."""
+
+    def choice(self) -> Choice0[_O]:
+        """``choice { ... }``: the first branch that matches, entered with
+        ``with``."""
+
+    def if_(
         self,
-        *,
-        until: str | tuple[str, ...] = (),
-        skip_other: bool = False,
-        store: str | Field[Any] | Discard | None = None,
-    ) -> SectionsGuard[ScopeN[_N_co], ScopeN[None]]: ...
-    def if_(self, condition: _Condition) -> Block[ScopeN[None]]: ...
-    def else_if(self, condition: _Condition) -> Block[ScopeN[None]]: ...
-    def else_(self) -> Block[ScopeN[None]]: ...
+        condition: _Bool,
+        then: Callable[[Read0[_O]], _A],
+        otherwise: Callable[[Read0[_O]], _B],
+    ) -> tuple[_A, _B]:
+        """``if cond then A else B``. Each function finishes the same field
+        and returns its handle as that arm reads it."""
 
-class SpecBuilder(Scope0[Required]):
-    """Builds a reader spec. It is the root scope, with the settings and
-    statements that only the top level allows."""
+class Read1(Read[_O]):
+    """A field statement below 1 arrays."""
 
-    def __init__(self, format: str | None = None) -> None: ...
-    def format(self, name: str) -> None:
-        """``format name``, a name of this format."""
+    def each(self, count: _Int) -> Read2[_O]:
+        """``[n] reader``: exactly ``n`` elements."""
 
-    def comment(self, *markers: str) -> None:
-        """``comment "text"...``."""
+    def each_as(self, count: _Int) -> tuple[Read2[_O], IntExpr]:
+        """``[n as i] reader``: exactly ``n`` elements, with the index ``i``,
+        an int expression, in reach of the element reader."""
 
-    def stop(self, *markers: str) -> None:
-        """``stop "text"...``."""
+    def count(
+        self, low: _Int | None = None, high: _Int | None = None, *, below: _Int | None = None
+    ) -> Read2[_O]:
+        """``[low..high] reader``: as many elements as the range allows;
+        ``below`` is an exclusive end."""
 
-    def tokens(self, characters: str) -> None:
-        """``tokens "characters"``."""
+    def open(self) -> Read2[_O]:
+        """``[] reader``: elements until the reader no longer applies."""
 
-    def separators(self, characters: str) -> None:
-        """``separators "characters"``."""
+    def until_blank(self) -> Read2[_O]:
+        """``[until blank] reader``."""
 
-    def ignore_trailing(self) -> None:
-        """``ignore trailing``."""
+    def until_blank_or_eof(self) -> Read2[_O]:
+        """``[until blank or eof] reader``."""
 
-    def instances(self) -> Block[Scope0[Required]]:
-        """``instances { ... }``."""
+    def until(self, sentinel: str) -> Read2[_O]:
+        """``[until "END"] scalar``: scalars up to a sentinel token."""
+
+    def until_number(self, sentinel: int) -> Read2[_O]:
+        """``[until -1] scalar``: scalars up to a sentinel number."""
+
+    def until_bigint(self, sentinel: int | str) -> Read2[_O]:
+        """``[until 0n] scalar``, with a bigint sentinel."""
+
+    def line(self) -> Read1[_O]:
+        """``line reader``: the reader reads one whole line."""
+
+    @overload
+    def read(self, reader: IntReader) -> IntField[list[int | _O] | _O]: ...
+    @overload
+    def read(self, reader: Array1[IntReader]) -> IntField[list[list[int | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[IntReader]
+    ) -> IntField[list[list[list[int | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(self, reader: BigIntReader) -> BigIntField[list[int | _O] | _O]: ...
+    @overload
+    def read(self, reader: Array1[BigIntReader]) -> BigIntField[list[list[int | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[BigIntReader]
+    ) -> BigIntField[list[list[list[int | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(self, reader: FloatReader) -> FloatField[list[float | _O] | _O]: ...
+    @overload
+    def read(self, reader: Array1[FloatReader]) -> FloatField[list[list[float | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[FloatReader]
+    ) -> FloatField[list[list[list[float | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(self, reader: StrReader) -> StrField[list[str | _O] | _O]: ...
+    @overload
+    def read(self, reader: Array1[StrReader]) -> StrField[list[list[str | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[StrReader]
+    ) -> StrField[list[list[list[str | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(self, reader: RecordReader) -> RecordField[list[Record | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[RecordReader]
+    ) -> RecordField[list[list[Record | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[RecordReader]
+    ) -> RecordField[list[list[list[Record | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(self, reader: MatrixReader[int]) -> MatrixField[list[Matrix[int] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[list[list[Matrix[int] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[int]]
+    ) -> MatrixField[list[list[list[Matrix[int] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(self, reader: MatrixReader[float]) -> MatrixField[list[Matrix[float] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[list[list[Matrix[float] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[float]]
+    ) -> MatrixField[list[list[list[Matrix[float] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
+
+    def block(self) -> Scope1[_O]:
+        """``{ ... }``: a block of statements, one record, entered with
+        ``with``. Its ``record`` is the handle of this field."""
+
+    def pattern(self) -> Scope1[_O]:
+        """``line "pattern"``: one line matched against a pattern, whose
+        captures are the fields of the record. Give the pattern with
+        ``pattern`` in the block."""
+
+    def keyed(self, count: _Int, by: str, base: int) -> Scope2[_O]:
+        """``keyed n by NAME from b line { ... }``: ``n`` rows, placed by the
+        key field ``by`` counting from ``base``."""
+
+    def choice(self) -> Choice1[_O]:
+        """``choice { ... }``: the first branch that matches, entered with
+        ``with``."""
+
+    def if_(
+        self,
+        condition: _Bool,
+        then: Callable[[Read1[_O]], _A],
+        otherwise: Callable[[Read1[_O]], _B],
+    ) -> tuple[_A, _B]:
+        """``if cond then A else B``. Each function finishes the same field
+        and returns its handle as that arm reads it."""
+
+class Read2(Read[_O]):
+    """A field statement below 2 arrays."""
+
+    def each(self, count: _Int) -> Read3[_O]:
+        """``[n] reader``: exactly ``n`` elements."""
+
+    def each_as(self, count: _Int) -> tuple[Read3[_O], IntExpr]:
+        """``[n as i] reader``: exactly ``n`` elements, with the index ``i``,
+        an int expression, in reach of the element reader."""
+
+    def count(
+        self, low: _Int | None = None, high: _Int | None = None, *, below: _Int | None = None
+    ) -> Read3[_O]:
+        """``[low..high] reader``: as many elements as the range allows;
+        ``below`` is an exclusive end."""
+
+    def open(self) -> Read3[_O]:
+        """``[] reader``: elements until the reader no longer applies."""
+
+    def until_blank(self) -> Read3[_O]:
+        """``[until blank] reader``."""
+
+    def until_blank_or_eof(self) -> Read3[_O]:
+        """``[until blank or eof] reader``."""
+
+    def until(self, sentinel: str) -> Read3[_O]:
+        """``[until "END"] scalar``: scalars up to a sentinel token."""
+
+    def until_number(self, sentinel: int) -> Read3[_O]:
+        """``[until -1] scalar``: scalars up to a sentinel number."""
+
+    def until_bigint(self, sentinel: int | str) -> Read3[_O]:
+        """``[until 0n] scalar``, with a bigint sentinel."""
+
+    def line(self) -> Read2[_O]:
+        """``line reader``: the reader reads one whole line."""
+
+    @overload
+    def read(self, reader: IntReader) -> IntField[list[list[int | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[IntReader]
+    ) -> IntField[list[list[list[int | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[IntReader]
+    ) -> IntField[list[list[list[list[int | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(self, reader: BigIntReader) -> BigIntField[list[list[int | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[BigIntReader]
+    ) -> BigIntField[list[list[list[int | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[BigIntReader]
+    ) -> BigIntField[list[list[list[list[int | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(self, reader: FloatReader) -> FloatField[list[list[float | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[FloatReader]
+    ) -> FloatField[list[list[list[float | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[FloatReader]
+    ) -> FloatField[list[list[list[list[float | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(self, reader: StrReader) -> StrField[list[list[str | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[StrReader]
+    ) -> StrField[list[list[list[str | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[StrReader]
+    ) -> StrField[list[list[list[list[str | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(self, reader: RecordReader) -> RecordField[list[list[Record | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[RecordReader]
+    ) -> RecordField[list[list[list[Record | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[RecordReader]
+    ) -> RecordField[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[int]
+    ) -> MatrixField[list[list[Matrix[int] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[list[list[list[Matrix[int] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[int]]
+    ) -> MatrixField[list[list[list[list[Matrix[int] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[list[list[Matrix[float] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[list[list[list[Matrix[float] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[float]]
+    ) -> MatrixField[list[list[list[list[Matrix[float] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
+
+    def block(self) -> Scope2[_O]:
+        """``{ ... }``: a block of statements, one record, entered with
+        ``with``. Its ``record`` is the handle of this field."""
+
+    def pattern(self) -> Scope2[_O]:
+        """``line "pattern"``: one line matched against a pattern, whose
+        captures are the fields of the record. Give the pattern with
+        ``pattern`` in the block."""
+
+    def keyed(self, count: _Int, by: str, base: int) -> Scope3[_O]:
+        """``keyed n by NAME from b line { ... }``: ``n`` rows, placed by the
+        key field ``by`` counting from ``base``."""
+
+    def choice(self) -> Choice2[_O]:
+        """``choice { ... }``: the first branch that matches, entered with
+        ``with``."""
+
+    def if_(
+        self,
+        condition: _Bool,
+        then: Callable[[Read2[_O]], _A],
+        otherwise: Callable[[Read2[_O]], _B],
+    ) -> tuple[_A, _B]:
+        """``if cond then A else B``. Each function finishes the same field
+        and returns its handle as that arm reads it."""
+
+class Read3(Read[_O]):
+    """A field statement below 3 arrays."""
+
+    def each(self, count: _Int) -> Read4[_O]:
+        """``[n] reader``: exactly ``n`` elements."""
+
+    def each_as(self, count: _Int) -> tuple[Read4[_O], IntExpr]:
+        """``[n as i] reader``: exactly ``n`` elements, with the index ``i``,
+        an int expression, in reach of the element reader."""
+
+    def count(
+        self, low: _Int | None = None, high: _Int | None = None, *, below: _Int | None = None
+    ) -> Read4[_O]:
+        """``[low..high] reader``: as many elements as the range allows;
+        ``below`` is an exclusive end."""
+
+    def open(self) -> Read4[_O]:
+        """``[] reader``: elements until the reader no longer applies."""
+
+    def until_blank(self) -> Read4[_O]:
+        """``[until blank] reader``."""
+
+    def until_blank_or_eof(self) -> Read4[_O]:
+        """``[until blank or eof] reader``."""
+
+    def until(self, sentinel: str) -> Read4[_O]:
+        """``[until "END"] scalar``: scalars up to a sentinel token."""
+
+    def until_number(self, sentinel: int) -> Read4[_O]:
+        """``[until -1] scalar``: scalars up to a sentinel number."""
+
+    def until_bigint(self, sentinel: int | str) -> Read4[_O]:
+        """``[until 0n] scalar``, with a bigint sentinel."""
+
+    def line(self) -> Read3[_O]:
+        """``line reader``: the reader reads one whole line."""
+
+    @overload
+    def read(self, reader: IntReader) -> IntField[list[list[list[int | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[IntReader]
+    ) -> IntField[list[list[list[list[int | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[IntReader]
+    ) -> IntField[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: BigIntReader
+    ) -> BigIntField[list[list[list[int | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[BigIntReader]
+    ) -> BigIntField[list[list[list[list[int | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[BigIntReader]
+    ) -> BigIntField[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: FloatReader
+    ) -> FloatField[list[list[list[float | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[FloatReader]
+    ) -> FloatField[list[list[list[list[float | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[FloatReader]
+    ) -> FloatField[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(self, reader: StrReader) -> StrField[list[list[list[str | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[StrReader]
+    ) -> StrField[list[list[list[list[str | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[StrReader]
+    ) -> StrField[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: RecordReader
+    ) -> RecordField[list[list[list[Record | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[RecordReader]
+    ) -> RecordField[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[RecordReader]
+    ) -> RecordField[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[int]
+    ) -> MatrixField[list[list[list[Matrix[int] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[list[list[list[list[Matrix[int] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[int]]
+    ) -> MatrixField[list[list[list[list[list[Matrix[int] | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[list[list[list[Matrix[float] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[list[list[list[list[Matrix[float] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[float]]
+    ) -> MatrixField[list[list[list[list[list[Matrix[float] | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
+
+    def block(self) -> Scope3[_O]:
+        """``{ ... }``: a block of statements, one record, entered with
+        ``with``. Its ``record`` is the handle of this field."""
+
+    def pattern(self) -> Scope3[_O]:
+        """``line "pattern"``: one line matched against a pattern, whose
+        captures are the fields of the record. Give the pattern with
+        ``pattern`` in the block."""
+
+    def keyed(self, count: _Int, by: str, base: int) -> Scope4[_O]:
+        """``keyed n by NAME from b line { ... }``: ``n`` rows, placed by the
+        key field ``by`` counting from ``base``."""
+
+    def choice(self) -> Choice3[_O]:
+        """``choice { ... }``: the first branch that matches, entered with
+        ``with``."""
+
+    def if_(
+        self,
+        condition: _Bool,
+        then: Callable[[Read3[_O]], _A],
+        otherwise: Callable[[Read3[_O]], _B],
+    ) -> tuple[_A, _B]:
+        """``if cond then A else B``. Each function finishes the same field
+        and returns its handle as that arm reads it."""
+
+class Read4(Read[_O]):
+    """A field statement below 4 arrays."""
+
+    def each(self, count: _Int) -> Read5[_O]:
+        """``[n] reader``: exactly ``n`` elements."""
+
+    def each_as(self, count: _Int) -> tuple[Read5[_O], IntExpr]:
+        """``[n as i] reader``: exactly ``n`` elements, with the index ``i``,
+        an int expression, in reach of the element reader."""
+
+    def count(
+        self, low: _Int | None = None, high: _Int | None = None, *, below: _Int | None = None
+    ) -> Read5[_O]:
+        """``[low..high] reader``: as many elements as the range allows;
+        ``below`` is an exclusive end."""
+
+    def open(self) -> Read5[_O]:
+        """``[] reader``: elements until the reader no longer applies."""
+
+    def until_blank(self) -> Read5[_O]:
+        """``[until blank] reader``."""
+
+    def until_blank_or_eof(self) -> Read5[_O]:
+        """``[until blank or eof] reader``."""
+
+    def until(self, sentinel: str) -> Read5[_O]:
+        """``[until "END"] scalar``: scalars up to a sentinel token."""
+
+    def until_number(self, sentinel: int) -> Read5[_O]:
+        """``[until -1] scalar``: scalars up to a sentinel number."""
+
+    def until_bigint(self, sentinel: int | str) -> Read5[_O]:
+        """``[until 0n] scalar``, with a bigint sentinel."""
+
+    def line(self) -> Read4[_O]:
+        """``line reader``: the reader reads one whole line."""
+
+    @overload
+    def read(
+        self, reader: IntReader
+    ) -> IntField[list[list[list[list[int | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[IntReader]
+    ) -> IntField[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[IntReader]
+    ) -> IntField[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: BigIntReader
+    ) -> BigIntField[list[list[list[list[int | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[BigIntReader]
+    ) -> BigIntField[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[BigIntReader]
+    ) -> BigIntField[
+        list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: FloatReader
+    ) -> FloatField[list[list[list[list[float | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[FloatReader]
+    ) -> FloatField[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[FloatReader]
+    ) -> FloatField[
+        list[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: StrReader
+    ) -> StrField[list[list[list[list[str | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[StrReader]
+    ) -> StrField[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[StrReader]
+    ) -> StrField[list[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: RecordReader
+    ) -> RecordField[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[RecordReader]
+    ) -> RecordField[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[RecordReader]
+    ) -> RecordField[
+        list[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[int]
+    ) -> MatrixField[list[list[list[list[Matrix[int] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[list[list[list[list[list[Matrix[int] | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[int]]
+    ) -> MatrixField[
+        list[list[list[list[list[list[Matrix[int] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[list[list[list[list[Matrix[float] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[list[list[list[list[list[Matrix[float] | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[float]]
+    ) -> MatrixField[
+        list[list[list[list[list[list[Matrix[float] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
+
+    def block(self) -> Scope4[_O]:
+        """``{ ... }``: a block of statements, one record, entered with
+        ``with``. Its ``record`` is the handle of this field."""
+
+    def pattern(self) -> Scope4[_O]:
+        """``line "pattern"``: one line matched against a pattern, whose
+        captures are the fields of the record. Give the pattern with
+        ``pattern`` in the block."""
+
+    def keyed(self, count: _Int, by: str, base: int) -> Scope5[_O]:
+        """``keyed n by NAME from b line { ... }``: ``n`` rows, placed by the
+        key field ``by`` counting from ``base``."""
+
+    def choice(self) -> Choice4[_O]:
+        """``choice { ... }``: the first branch that matches, entered with
+        ``with``."""
+
+    def if_(
+        self,
+        condition: _Bool,
+        then: Callable[[Read4[_O]], _A],
+        otherwise: Callable[[Read4[_O]], _B],
+    ) -> tuple[_A, _B]:
+        """``if cond then A else B``. Each function finishes the same field
+        and returns its handle as that arm reads it."""
+
+class Read5(Read[_O]):
+    """A field statement below 5 arrays."""
+
+    def each(self, count: _Int) -> Read6[_O]:
+        """``[n] reader``: exactly ``n`` elements."""
+
+    def each_as(self, count: _Int) -> tuple[Read6[_O], IntExpr]:
+        """``[n as i] reader``: exactly ``n`` elements, with the index ``i``,
+        an int expression, in reach of the element reader."""
+
+    def count(
+        self, low: _Int | None = None, high: _Int | None = None, *, below: _Int | None = None
+    ) -> Read6[_O]:
+        """``[low..high] reader``: as many elements as the range allows;
+        ``below`` is an exclusive end."""
+
+    def open(self) -> Read6[_O]:
+        """``[] reader``: elements until the reader no longer applies."""
+
+    def until_blank(self) -> Read6[_O]:
+        """``[until blank] reader``."""
+
+    def until_blank_or_eof(self) -> Read6[_O]:
+        """``[until blank or eof] reader``."""
+
+    def until(self, sentinel: str) -> Read6[_O]:
+        """``[until "END"] scalar``: scalars up to a sentinel token."""
+
+    def until_number(self, sentinel: int) -> Read6[_O]:
+        """``[until -1] scalar``: scalars up to a sentinel number."""
+
+    def until_bigint(self, sentinel: int | str) -> Read6[_O]:
+        """``[until 0n] scalar``, with a bigint sentinel."""
+
+    def line(self) -> Read5[_O]:
+        """``line reader``: the reader reads one whole line."""
+
+    @overload
+    def read(
+        self, reader: IntReader
+    ) -> IntField[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[IntReader]
+    ) -> IntField[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[IntReader]
+    ) -> IntField[
+        list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: BigIntReader
+    ) -> BigIntField[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[BigIntReader]
+    ) -> BigIntField[
+        list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[BigIntReader]
+    ) -> BigIntField[
+        list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: FloatReader
+    ) -> FloatField[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[FloatReader]
+    ) -> FloatField[
+        list[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[FloatReader]
+    ) -> FloatField[
+        list[list[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: StrReader
+    ) -> StrField[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[StrReader]
+    ) -> StrField[list[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array2[StrReader]
+    ) -> StrField[
+        list[list[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: RecordReader
+    ) -> RecordField[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[RecordReader]
+    ) -> RecordField[
+        list[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[RecordReader]
+    ) -> RecordField[
+        list[list[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[int]
+    ) -> MatrixField[list[list[list[list[list[Matrix[int] | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[
+        list[list[list[list[list[list[Matrix[int] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[int]]
+    ) -> MatrixField[
+        list[list[list[list[list[list[list[Matrix[int] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[list[list[list[list[list[Matrix[float] | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[
+        list[list[list[list[list[list[Matrix[float] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[float]]
+    ) -> MatrixField[
+        list[list[list[list[list[list[list[Matrix[float] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
+
+    def block(self) -> Scope5[_O]:
+        """``{ ... }``: a block of statements, one record, entered with
+        ``with``. Its ``record`` is the handle of this field."""
+
+    def pattern(self) -> Scope5[_O]:
+        """``line "pattern"``: one line matched against a pattern, whose
+        captures are the fields of the record. Give the pattern with
+        ``pattern`` in the block."""
+
+    def keyed(self, count: _Int, by: str, base: int) -> Scope6[_O]:
+        """``keyed n by NAME from b line { ... }``: ``n`` rows, placed by the
+        key field ``by`` counting from ``base``."""
+
+    def choice(self) -> Choice5[_O]:
+        """``choice { ... }``: the first branch that matches, entered with
+        ``with``."""
+
+    def if_(
+        self,
+        condition: _Bool,
+        then: Callable[[Read5[_O]], _A],
+        otherwise: Callable[[Read5[_O]], _B],
+    ) -> tuple[_A, _B]:
+        """``if cond then A else B``. Each function finishes the same field
+        and returns its handle as that arm reads it."""
+
+class Read6(Read[_O]):
+    """A field statement below 6 arrays."""
+
+    def each(self, count: _Int) -> Read7[_O]:
+        """``[n] reader``: exactly ``n`` elements."""
+
+    def each_as(self, count: _Int) -> tuple[Read7[_O], IntExpr]:
+        """``[n as i] reader``: exactly ``n`` elements, with the index ``i``,
+        an int expression, in reach of the element reader."""
+
+    def count(
+        self, low: _Int | None = None, high: _Int | None = None, *, below: _Int | None = None
+    ) -> Read7[_O]:
+        """``[low..high] reader``: as many elements as the range allows;
+        ``below`` is an exclusive end."""
+
+    def open(self) -> Read7[_O]:
+        """``[] reader``: elements until the reader no longer applies."""
+
+    def until_blank(self) -> Read7[_O]:
+        """``[until blank] reader``."""
+
+    def until_blank_or_eof(self) -> Read7[_O]:
+        """``[until blank or eof] reader``."""
+
+    def until(self, sentinel: str) -> Read7[_O]:
+        """``[until "END"] scalar``: scalars up to a sentinel token."""
+
+    def until_number(self, sentinel: int) -> Read7[_O]:
+        """``[until -1] scalar``: scalars up to a sentinel number."""
+
+    def until_bigint(self, sentinel: int | str) -> Read7[_O]:
+        """``[until 0n] scalar``, with a bigint sentinel."""
+
+    def line(self) -> Read6[_O]:
+        """``line reader``: the reader reads one whole line."""
+
+    @overload
+    def read(
+        self, reader: IntReader
+    ) -> IntField[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[IntReader]
+    ) -> IntField[
+        list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[IntReader]
+    ) -> IntField[
+        list[list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: BigIntReader
+    ) -> BigIntField[
+        list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[BigIntReader]
+    ) -> BigIntField[
+        list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[BigIntReader]
+    ) -> BigIntField[
+        list[list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: FloatReader
+    ) -> FloatField[
+        list[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[FloatReader]
+    ) -> FloatField[
+        list[list[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[FloatReader]
+    ) -> FloatField[
+        list[
+            list[list[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+        ]
+        | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: StrReader
+    ) -> StrField[list[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read(
+        self, reader: Array1[StrReader]
+    ) -> StrField[
+        list[list[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[StrReader]
+    ) -> StrField[
+        list[list[list[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: RecordReader
+    ) -> RecordField[
+        list[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[RecordReader]
+    ) -> RecordField[
+        list[list[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[RecordReader]
+    ) -> RecordField[
+        list[
+            list[list[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+        ]
+        | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[int]
+    ) -> MatrixField[
+        list[list[list[list[list[list[Matrix[int] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[
+        list[list[list[list[list[list[list[Matrix[int] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[int]]
+    ) -> MatrixField[
+        list[
+            list[list[list[list[list[list[list[Matrix[int] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+            | _O
+        ]
+        | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[
+        list[list[list[list[list[list[Matrix[float] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[
+        list[list[list[list[list[list[list[Matrix[float] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[float]]
+    ) -> MatrixField[
+        list[
+            list[
+                list[list[list[list[list[list[Matrix[float] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+            ]
+            | _O
+        ]
+        | _O
+    ]: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
+
+    def block(self) -> Scope6[_O]:
+        """``{ ... }``: a block of statements, one record, entered with
+        ``with``. Its ``record`` is the handle of this field."""
+
+    def pattern(self) -> Scope6[_O]:
+        """``line "pattern"``: one line matched against a pattern, whose
+        captures are the fields of the record. Give the pattern with
+        ``pattern`` in the block."""
+
+    def keyed(self, count: _Int, by: str, base: int) -> Scope7[_O]:
+        """``keyed n by NAME from b line { ... }``: ``n`` rows, placed by the
+        key field ``by`` counting from ``base``."""
+
+    def choice(self) -> Choice6[_O]:
+        """``choice { ... }``: the first branch that matches, entered with
+        ``with``."""
+
+    def if_(
+        self,
+        condition: _Bool,
+        then: Callable[[Read6[_O]], _A],
+        otherwise: Callable[[Read6[_O]], _B],
+    ) -> tuple[_A, _B]:
+        """``if cond then A else B``. Each function finishes the same field
+        and returns its handle as that arm reads it."""
+
+class Read7(Read[_O]):
+    """A field statement below 7 arrays."""
+
+    def each(self, count: _Int) -> Read8[_O]:
+        """``[n] reader``: exactly ``n`` elements."""
+
+    def each_as(self, count: _Int) -> tuple[Read8[_O], IntExpr]:
+        """``[n as i] reader``: exactly ``n`` elements, with the index ``i``,
+        an int expression, in reach of the element reader."""
+
+    def count(
+        self, low: _Int | None = None, high: _Int | None = None, *, below: _Int | None = None
+    ) -> Read8[_O]:
+        """``[low..high] reader``: as many elements as the range allows;
+        ``below`` is an exclusive end."""
+
+    def open(self) -> Read8[_O]:
+        """``[] reader``: elements until the reader no longer applies."""
+
+    def until_blank(self) -> Read8[_O]:
+        """``[until blank] reader``."""
+
+    def until_blank_or_eof(self) -> Read8[_O]:
+        """``[until blank or eof] reader``."""
+
+    def until(self, sentinel: str) -> Read8[_O]:
+        """``[until "END"] scalar``: scalars up to a sentinel token."""
+
+    def until_number(self, sentinel: int) -> Read8[_O]:
+        """``[until -1] scalar``: scalars up to a sentinel number."""
+
+    def until_bigint(self, sentinel: int | str) -> Read8[_O]:
+        """``[until 0n] scalar``, with a bigint sentinel."""
+
+    def line(self) -> Read7[_O]:
+        """``line reader``: the reader reads one whole line."""
+
+    @overload
+    def read(
+        self, reader: IntReader
+    ) -> IntField[
+        list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[IntReader]
+    ) -> IntField[
+        list[list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
+    @overload
+    def read(self, reader: Array2[IntReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: BigIntReader
+    ) -> BigIntField[
+        list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[BigIntReader]
+    ) -> BigIntField[
+        list[list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
+    @overload
+    def read(self, reader: Array2[BigIntReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: FloatReader
+    ) -> FloatField[
+        list[list[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[FloatReader]
+    ) -> FloatField[
+        list[
+            list[list[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+        ]
+        | _O
+    ]: ...
+    @overload
+    def read(self, reader: Array2[FloatReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: StrReader
+    ) -> StrField[
+        list[list[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[StrReader]
+    ) -> StrField[
+        list[list[list[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
+    @overload
+    def read(self, reader: Array2[StrReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: RecordReader
+    ) -> RecordField[
+        list[list[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[RecordReader]
+    ) -> RecordField[
+        list[
+            list[list[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+        ]
+        | _O
+    ]: ...
+    @overload
+    def read(self, reader: Array2[RecordReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[int]
+    ) -> MatrixField[
+        list[list[list[list[list[list[list[Matrix[int] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[
+        list[
+            list[list[list[list[list[list[list[Matrix[int] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+            | _O
+        ]
+        | _O
+    ]: ...
+    @overload
+    def read(self, reader: Array2[MatrixReader[int]]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[
+        list[list[list[list[list[list[list[Matrix[float] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[
+        list[
+            list[
+                list[list[list[list[list[list[Matrix[float] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+            ]
+            | _O
+        ]
+        | _O
+    ]: ...
+    @overload
+    def read(self, reader: Array2[MatrixReader[float]]) -> DynField: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
+
+    def block(self) -> Scope7[_O]:
+        """``{ ... }``: a block of statements, one record, entered with
+        ``with``. Its ``record`` is the handle of this field."""
+
+    def pattern(self) -> Scope7[_O]:
+        """``line "pattern"``: one line matched against a pattern, whose
+        captures are the fields of the record. Give the pattern with
+        ``pattern`` in the block."""
+
+    def keyed(self, count: _Int, by: str, base: int) -> Scope8[_O]:
+        """``keyed n by NAME from b line { ... }``: ``n`` rows, placed by the
+        key field ``by`` counting from ``base``."""
+
+    def choice(self) -> Choice7[_O]:
+        """``choice { ... }``: the first branch that matches, entered with
+        ``with``."""
+
+    def if_(
+        self,
+        condition: _Bool,
+        then: Callable[[Read7[_O]], _A],
+        otherwise: Callable[[Read7[_O]], _B],
+    ) -> tuple[_A, _B]:
+        """``if cond then A else B``. Each function finishes the same field
+        and returns its handle as that arm reads it."""
+
+class Read8(Read[_O]):
+    """A field statement below 8 arrays."""
+
+    def each(self, count: _Int) -> ReadN[_O]:
+        """``[n] reader``: exactly ``n`` elements."""
+
+    def each_as(self, count: _Int) -> tuple[ReadN[_O], IntExpr]:
+        """``[n as i] reader``: exactly ``n`` elements, with the index ``i``,
+        an int expression, in reach of the element reader."""
+
+    def count(
+        self, low: _Int | None = None, high: _Int | None = None, *, below: _Int | None = None
+    ) -> ReadN[_O]:
+        """``[low..high] reader``: as many elements as the range allows;
+        ``below`` is an exclusive end."""
+
+    def open(self) -> ReadN[_O]:
+        """``[] reader``: elements until the reader no longer applies."""
+
+    def until_blank(self) -> ReadN[_O]:
+        """``[until blank] reader``."""
+
+    def until_blank_or_eof(self) -> ReadN[_O]:
+        """``[until blank or eof] reader``."""
+
+    def until(self, sentinel: str) -> ReadN[_O]:
+        """``[until "END"] scalar``: scalars up to a sentinel token."""
+
+    def until_number(self, sentinel: int) -> ReadN[_O]:
+        """``[until -1] scalar``: scalars up to a sentinel number."""
+
+    def until_bigint(self, sentinel: int | str) -> ReadN[_O]:
+        """``[until 0n] scalar``, with a bigint sentinel."""
+
+    def line(self) -> Read8[_O]:
+        """``line reader``: the reader reads one whole line."""
+
+    @overload
+    def read(
+        self, reader: IntReader
+    ) -> IntField[
+        list[list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
+    @overload
+    def read(self, reader: Array1[IntReader]) -> DynField: ...
+    @overload
+    def read(self, reader: Array2[IntReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: BigIntReader
+    ) -> BigIntField[
+        list[list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
+    @overload
+    def read(self, reader: Array1[BigIntReader]) -> DynField: ...
+    @overload
+    def read(self, reader: Array2[BigIntReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: FloatReader
+    ) -> FloatField[
+        list[
+            list[list[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+        ]
+        | _O
+    ]: ...
+    @overload
+    def read(self, reader: Array1[FloatReader]) -> DynField: ...
+    @overload
+    def read(self, reader: Array2[FloatReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: StrReader
+    ) -> StrField[
+        list[list[list[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
+    @overload
+    def read(self, reader: Array1[StrReader]) -> DynField: ...
+    @overload
+    def read(self, reader: Array2[StrReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: RecordReader
+    ) -> RecordField[
+        list[
+            list[list[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+        ]
+        | _O
+    ]: ...
+    @overload
+    def read(self, reader: Array1[RecordReader]) -> DynField: ...
+    @overload
+    def read(self, reader: Array2[RecordReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[int]
+    ) -> MatrixField[
+        list[
+            list[list[list[list[list[list[list[Matrix[int] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+            | _O
+        ]
+        | _O
+    ]: ...
+    @overload
+    def read(self, reader: Array1[MatrixReader[int]]) -> DynField: ...
+    @overload
+    def read(self, reader: Array2[MatrixReader[int]]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[
+        list[
+            list[
+                list[list[list[list[list[list[Matrix[float] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+            ]
+            | _O
+        ]
+        | _O
+    ]: ...
+    @overload
+    def read(self, reader: Array1[MatrixReader[float]]) -> DynField: ...
+    @overload
+    def read(self, reader: Array2[MatrixReader[float]]) -> DynField: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
+
+    def block(self) -> Scope8[_O]:
+        """``{ ... }``: a block of statements, one record, entered with
+        ``with``. Its ``record`` is the handle of this field."""
+
+    def pattern(self) -> Scope8[_O]:
+        """``line "pattern"``: one line matched against a pattern, whose
+        captures are the fields of the record. Give the pattern with
+        ``pattern`` in the block."""
+
+    def keyed(self, count: _Int, by: str, base: int) -> ScopeN[_O]:
+        """``keyed n by NAME from b line { ... }``: ``n`` rows, placed by the
+        key field ``by`` counting from ``base``."""
+
+    def choice(self) -> Choice8[_O]:
+        """``choice { ... }``: the first branch that matches, entered with
+        ``with``."""
+
+    def if_(
+        self,
+        condition: _Bool,
+        then: Callable[[Read8[_O]], _A],
+        otherwise: Callable[[Read8[_O]], _B],
+    ) -> tuple[_A, _B]:
+        """``if cond then A else B``. Each function finishes the same field
+        and returns its handle as that arm reads it."""
+
+class ReadN(Read[_O]):
+    """A field statement below more than 8 arrays."""
+
+    def each(self, count: _Int) -> ReadN[_O]:
+        """``[n] reader``: exactly ``n`` elements."""
+
+    def each_as(self, count: _Int) -> tuple[ReadN[_O], IntExpr]:
+        """``[n as i] reader``: exactly ``n`` elements, with the index ``i``,
+        an int expression, in reach of the element reader."""
+
+    def count(
+        self, low: _Int | None = None, high: _Int | None = None, *, below: _Int | None = None
+    ) -> ReadN[_O]:
+        """``[low..high] reader``: as many elements as the range allows;
+        ``below`` is an exclusive end."""
+
+    def open(self) -> ReadN[_O]:
+        """``[] reader``: elements until the reader no longer applies."""
+
+    def until_blank(self) -> ReadN[_O]:
+        """``[until blank] reader``."""
+
+    def until_blank_or_eof(self) -> ReadN[_O]:
+        """``[until blank or eof] reader``."""
+
+    def until(self, sentinel: str) -> ReadN[_O]:
+        """``[until "END"] scalar``: scalars up to a sentinel token."""
+
+    def until_number(self, sentinel: int) -> ReadN[_O]:
+        """``[until -1] scalar``: scalars up to a sentinel number."""
+
+    def until_bigint(self, sentinel: int | str) -> ReadN[_O]:
+        """``[until 0n] scalar``, with a bigint sentinel."""
+
+    def line(self) -> ReadN[_O]:
+        """``line reader``: the reader reads one whole line."""
+
+    def read(self, reader: Reader) -> DynField:
+        """Finish with a reader written without a block."""
+
+    def block(self) -> ScopeN[_O]:
+        """``{ ... }``: a block of statements, one record, entered with
+        ``with``. Its ``record`` is the handle of this field."""
+
+    def pattern(self) -> ScopeN[_O]:
+        """``line "pattern"``: one line matched against a pattern, whose
+        captures are the fields of the record. Give the pattern with
+        ``pattern`` in the block."""
+
+    def keyed(self, count: _Int, by: str, base: int) -> ScopeN[_O]:
+        """``keyed n by NAME from b line { ... }``: ``n`` rows, placed by the
+        key field ``by`` counting from ``base``."""
+
+    def choice(self) -> ChoiceN[_O]:
+        """``choice { ... }``: the first branch that matches, entered with
+        ``with``."""
+
+    def if_(
+        self,
+        condition: _Bool,
+        then: Callable[[ReadN[_O]], _A],
+        otherwise: Callable[[ReadN[_O]], _B],
+    ) -> tuple[_A, _B]:
+        """``if cond then A else B``. Each function finishes the same field
+        and returns its handle as that arm reads it."""
+
+class Arms0(Arms[_O]):
+    """The arms of a ``sections`` statement, entered with ``with``."""
+
+    def __enter__(self) -> Arms0[_O]: ...
+    def arm(self, name: str, *labels: str) -> Arm0[_O, _O]:
+        """``name: "LABEL" | "ALIAS" ...``: an arm, finished by its reader."""
+
+class Arms1(Arms[_O]):
+    """The arms of a ``sections`` statement, entered with ``with``."""
+
+    def __enter__(self) -> Arms1[_O]: ...
+    def arm(self, name: str, *labels: str) -> Arm1[_O, _O]:
+        """``name: "LABEL" | "ALIAS" ...``: an arm, finished by its reader."""
+
+class Arms2(Arms[_O]):
+    """The arms of a ``sections`` statement, entered with ``with``."""
+
+    def __enter__(self) -> Arms2[_O]: ...
+    def arm(self, name: str, *labels: str) -> Arm2[_O, _O]:
+        """``name: "LABEL" | "ALIAS" ...``: an arm, finished by its reader."""
+
+class Arms3(Arms[_O]):
+    """The arms of a ``sections`` statement, entered with ``with``."""
+
+    def __enter__(self) -> Arms3[_O]: ...
+    def arm(self, name: str, *labels: str) -> Arm3[_O, _O]:
+        """``name: "LABEL" | "ALIAS" ...``: an arm, finished by its reader."""
+
+class Arms4(Arms[_O]):
+    """The arms of a ``sections`` statement, entered with ``with``."""
+
+    def __enter__(self) -> Arms4[_O]: ...
+    def arm(self, name: str, *labels: str) -> Arm4[_O, _O]:
+        """``name: "LABEL" | "ALIAS" ...``: an arm, finished by its reader."""
+
+class Arms5(Arms[_O]):
+    """The arms of a ``sections`` statement, entered with ``with``."""
+
+    def __enter__(self) -> Arms5[_O]: ...
+    def arm(self, name: str, *labels: str) -> Arm5[_O, _O]:
+        """``name: "LABEL" | "ALIAS" ...``: an arm, finished by its reader."""
+
+class Arms6(Arms[_O]):
+    """The arms of a ``sections`` statement, entered with ``with``."""
+
+    def __enter__(self) -> Arms6[_O]: ...
+    def arm(self, name: str, *labels: str) -> Arm6[_O, _O]:
+        """``name: "LABEL" | "ALIAS" ...``: an arm, finished by its reader."""
+
+class Arms7(Arms[_O]):
+    """The arms of a ``sections`` statement, entered with ``with``."""
+
+    def __enter__(self) -> Arms7[_O]: ...
+    def arm(self, name: str, *labels: str) -> Arm7[_O, _O]:
+        """``name: "LABEL" | "ALIAS" ...``: an arm, finished by its reader."""
+
+class Arms8(Arms[_O]):
+    """The arms of a ``sections`` statement, entered with ``with``."""
+
+    def __enter__(self) -> Arms8[_O]: ...
+    def arm(self, name: str, *labels: str) -> Arm8[_O, _O]:
+        """``name: "LABEL" | "ALIAS" ...``: an arm, finished by its reader."""
+
+class ArmsN(Arms[_O]):
+    """The arms of a ``sections`` statement, entered with ``with``."""
+
+    def __enter__(self) -> ArmsN[_O]: ...
+    def arm(self, name: str, *labels: str) -> ArmN[_O, _O]:
+        """``name: "LABEL" | "ALIAS" ...``: an arm, finished by its reader."""
+
+class Arm0(Arm[_O, _P]):
+    """One arm being written; ``_O`` is the presence of the block and
+    ``_P`` of the arm."""
+
+    def optional(self) -> Arm0[_O, None]:
+        """``optional``: the section may be missing."""
+
+    def many(self) -> Arm1[_O, _P]:
+        """``many``: any number of these sections, in order."""
+
+    def required_when(self, condition: _Bool) -> Arm0[_O, None]:
+        """``required when cond``: the section must be present when ``cond``
+        holds, and may be missing otherwise."""
+
+    @overload
+    def read(self, reader: IntReader) -> IntField[int | _P]: ...
+    @overload
+    def read(self, reader: Array1[IntReader]) -> IntField[list[int | _P] | _P]: ...
+    @overload
+    def read(self, reader: Array2[IntReader]) -> IntField[list[list[int | _P] | _P] | _P]: ...
+    @overload
+    def read(self, reader: BigIntReader) -> BigIntField[int | _P]: ...
+    @overload
+    def read(self, reader: Array1[BigIntReader]) -> BigIntField[list[int | _P] | _P]: ...
+    @overload
+    def read(self, reader: Array2[BigIntReader]) -> BigIntField[list[list[int | _P] | _P] | _P]: ...
+    @overload
+    def read(self, reader: FloatReader) -> FloatField[float | _P]: ...
+    @overload
+    def read(self, reader: Array1[FloatReader]) -> FloatField[list[float | _P] | _P]: ...
+    @overload
+    def read(self, reader: Array2[FloatReader]) -> FloatField[list[list[float | _P] | _P] | _P]: ...
+    @overload
+    def read(self, reader: StrReader) -> StrField[str | _P]: ...
+    @overload
+    def read(self, reader: Array1[StrReader]) -> StrField[list[str | _P] | _P]: ...
+    @overload
+    def read(self, reader: Array2[StrReader]) -> StrField[list[list[str | _P] | _P] | _P]: ...
+    @overload
+    def read(self, reader: RecordReader) -> RecordField[Record | _P]: ...
+    @overload
+    def read(self, reader: Array1[RecordReader]) -> RecordField[list[Record | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[RecordReader]
+    ) -> RecordField[list[list[Record | _P] | _P] | _P]: ...
+    @overload
+    def read(self, reader: MatrixReader[int]) -> MatrixField[Matrix[int] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[list[Matrix[int] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[int]]
+    ) -> MatrixField[list[list[Matrix[int] | _P] | _P] | _P]: ...
+    @overload
+    def read(self, reader: MatrixReader[float]) -> MatrixField[Matrix[float] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[list[Matrix[float] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[float]]
+    ) -> MatrixField[list[list[Matrix[float] | _P] | _P] | _P]: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
+
+    @overload
+    def read_or(self, reader: IntReader, default: _Int) -> IntField[int | _O]: ...
+    @overload
+    def read_or(self, reader: BigIntReader, default: _BigInt) -> BigIntField[int | _O]: ...
+    @overload
+    def read_or(self, reader: FloatReader, default: _Float) -> FloatField[float | _O]: ...
+    @overload
+    def read_or(self, reader: StrReader, default: _Str) -> StrField[str | _O]:
+        """``name: "LABEL" scalar default value``: the value when the section
+        is missing."""
+
+    def block(self) -> Scope0[_P]:
+        """``name: "LABEL" { ... }``, entered with ``with``; ``record`` is
+        the arm's handle."""
+
+    def after(self) -> Read0[_P]:
+        """``name: after "LABEL" reader``: the section's reader, returned to
+        be finished, starts after its label line."""
+
+    def keyed(self, low: _Int, high: _Int) -> KeyedArm1[_O]:
+        """``name: "LABEL" keyed lo..hi of ...``: sections keyed by a number
+        in the label's line, one element per key."""
+
+class Arm1(Arm[_O, _P]):
+    """One arm being written; ``_O`` is the presence of the block and
+    ``_P`` of the arm."""
+
+    def optional(self) -> Arm1[_O, None]:
+        """``optional``: the section may be missing."""
+
+    def many(self) -> Arm2[_O, _P]:
+        """``many``: any number of these sections, in order."""
+
+    def required_when(self, condition: _Bool) -> Arm1[_O, None]:
+        """``required when cond``: the section must be present when ``cond``
+        holds, and may be missing otherwise."""
+
+    @overload
+    def read(self, reader: IntReader) -> IntField[list[int | _P] | _P]: ...
+    @overload
+    def read(self, reader: Array1[IntReader]) -> IntField[list[list[int | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[IntReader]
+    ) -> IntField[list[list[list[int | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(self, reader: BigIntReader) -> BigIntField[list[int | _P] | _P]: ...
+    @overload
+    def read(self, reader: Array1[BigIntReader]) -> BigIntField[list[list[int | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[BigIntReader]
+    ) -> BigIntField[list[list[list[int | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(self, reader: FloatReader) -> FloatField[list[float | _P] | _P]: ...
+    @overload
+    def read(self, reader: Array1[FloatReader]) -> FloatField[list[list[float | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[FloatReader]
+    ) -> FloatField[list[list[list[float | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(self, reader: StrReader) -> StrField[list[str | _P] | _P]: ...
+    @overload
+    def read(self, reader: Array1[StrReader]) -> StrField[list[list[str | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[StrReader]
+    ) -> StrField[list[list[list[str | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(self, reader: RecordReader) -> RecordField[list[Record | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[RecordReader]
+    ) -> RecordField[list[list[Record | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[RecordReader]
+    ) -> RecordField[list[list[list[Record | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(self, reader: MatrixReader[int]) -> MatrixField[list[Matrix[int] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[list[list[Matrix[int] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[int]]
+    ) -> MatrixField[list[list[list[Matrix[int] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(self, reader: MatrixReader[float]) -> MatrixField[list[Matrix[float] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[list[list[Matrix[float] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[float]]
+    ) -> MatrixField[list[list[list[Matrix[float] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
+
+    @overload
+    def read_or(self, reader: IntReader, default: _Int) -> IntField[list[int | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: BigIntReader, default: _BigInt
+    ) -> BigIntField[list[int | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: FloatReader, default: _Float
+    ) -> FloatField[list[float | _O] | _O]: ...
+    @overload
+    def read_or(self, reader: StrReader, default: _Str) -> StrField[list[str | _O] | _O]:
+        """``name: "LABEL" scalar default value``: the value when the section
+        is missing."""
+
+    def block(self) -> Scope1[_P]:
+        """``name: "LABEL" { ... }``, entered with ``with``; ``record`` is
+        the arm's handle."""
+
+    def after(self) -> Read1[_P]:
+        """``name: after "LABEL" reader``: the section's reader, returned to
+        be finished, starts after its label line."""
+
+    def keyed(self, low: _Int, high: _Int) -> KeyedArm2[_O]:
+        """``name: "LABEL" keyed lo..hi of ...``: sections keyed by a number
+        in the label's line, one element per key."""
+
+class Arm2(Arm[_O, _P]):
+    """One arm being written; ``_O`` is the presence of the block and
+    ``_P`` of the arm."""
+
+    def optional(self) -> Arm2[_O, None]:
+        """``optional``: the section may be missing."""
+
+    def many(self) -> Arm3[_O, _P]:
+        """``many``: any number of these sections, in order."""
+
+    def required_when(self, condition: _Bool) -> Arm2[_O, None]:
+        """``required when cond``: the section must be present when ``cond``
+        holds, and may be missing otherwise."""
+
+    @overload
+    def read(self, reader: IntReader) -> IntField[list[list[int | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[IntReader]
+    ) -> IntField[list[list[list[int | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[IntReader]
+    ) -> IntField[list[list[list[list[int | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(self, reader: BigIntReader) -> BigIntField[list[list[int | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[BigIntReader]
+    ) -> BigIntField[list[list[list[int | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[BigIntReader]
+    ) -> BigIntField[list[list[list[list[int | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(self, reader: FloatReader) -> FloatField[list[list[float | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[FloatReader]
+    ) -> FloatField[list[list[list[float | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[FloatReader]
+    ) -> FloatField[list[list[list[list[float | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(self, reader: StrReader) -> StrField[list[list[str | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[StrReader]
+    ) -> StrField[list[list[list[str | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[StrReader]
+    ) -> StrField[list[list[list[list[str | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(self, reader: RecordReader) -> RecordField[list[list[Record | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[RecordReader]
+    ) -> RecordField[list[list[list[Record | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[RecordReader]
+    ) -> RecordField[list[list[list[list[Record | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[int]
+    ) -> MatrixField[list[list[Matrix[int] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[list[list[list[Matrix[int] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[int]]
+    ) -> MatrixField[list[list[list[list[Matrix[int] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[list[list[Matrix[float] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[list[list[list[Matrix[float] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[float]]
+    ) -> MatrixField[list[list[list[list[Matrix[float] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
+
+    @overload
+    def read_or(
+        self, reader: IntReader, default: _Int
+    ) -> IntField[list[list[int | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: BigIntReader, default: _BigInt
+    ) -> BigIntField[list[list[int | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: FloatReader, default: _Float
+    ) -> FloatField[list[list[float | _O] | _O] | _O]: ...
+    @overload
+    def read_or(self, reader: StrReader, default: _Str) -> StrField[list[list[str | _O] | _O] | _O]:
+        """``name: "LABEL" scalar default value``: the value when the section
+        is missing."""
+
+    def block(self) -> Scope2[_P]:
+        """``name: "LABEL" { ... }``, entered with ``with``; ``record`` is
+        the arm's handle."""
+
+    def after(self) -> Read2[_P]:
+        """``name: after "LABEL" reader``: the section's reader, returned to
+        be finished, starts after its label line."""
+
+    def keyed(self, low: _Int, high: _Int) -> KeyedArm3[_O]:
+        """``name: "LABEL" keyed lo..hi of ...``: sections keyed by a number
+        in the label's line, one element per key."""
+
+class Arm3(Arm[_O, _P]):
+    """One arm being written; ``_O`` is the presence of the block and
+    ``_P`` of the arm."""
+
+    def optional(self) -> Arm3[_O, None]:
+        """``optional``: the section may be missing."""
+
+    def many(self) -> Arm4[_O, _P]:
+        """``many``: any number of these sections, in order."""
+
+    def required_when(self, condition: _Bool) -> Arm3[_O, None]:
+        """``required when cond``: the section must be present when ``cond``
+        holds, and may be missing otherwise."""
+
+    @overload
+    def read(self, reader: IntReader) -> IntField[list[list[list[int | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[IntReader]
+    ) -> IntField[list[list[list[list[int | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[IntReader]
+    ) -> IntField[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: BigIntReader
+    ) -> BigIntField[list[list[list[int | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[BigIntReader]
+    ) -> BigIntField[list[list[list[list[int | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[BigIntReader]
+    ) -> BigIntField[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: FloatReader
+    ) -> FloatField[list[list[list[float | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[FloatReader]
+    ) -> FloatField[list[list[list[list[float | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[FloatReader]
+    ) -> FloatField[list[list[list[list[list[float | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(self, reader: StrReader) -> StrField[list[list[list[str | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[StrReader]
+    ) -> StrField[list[list[list[list[str | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[StrReader]
+    ) -> StrField[list[list[list[list[list[str | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: RecordReader
+    ) -> RecordField[list[list[list[Record | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[RecordReader]
+    ) -> RecordField[list[list[list[list[Record | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[RecordReader]
+    ) -> RecordField[list[list[list[list[list[Record | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[int]
+    ) -> MatrixField[list[list[list[Matrix[int] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[list[list[list[list[Matrix[int] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[int]]
+    ) -> MatrixField[list[list[list[list[list[Matrix[int] | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[list[list[list[Matrix[float] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[list[list[list[list[Matrix[float] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[float]]
+    ) -> MatrixField[list[list[list[list[list[Matrix[float] | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
+
+    @overload
+    def read_or(
+        self, reader: IntReader, default: _Int
+    ) -> IntField[list[list[list[int | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: BigIntReader, default: _BigInt
+    ) -> BigIntField[list[list[list[int | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: FloatReader, default: _Float
+    ) -> FloatField[list[list[list[float | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: StrReader, default: _Str
+    ) -> StrField[list[list[list[str | _O] | _O] | _O] | _O]:
+        """``name: "LABEL" scalar default value``: the value when the section
+        is missing."""
+
+    def block(self) -> Scope3[_P]:
+        """``name: "LABEL" { ... }``, entered with ``with``; ``record`` is
+        the arm's handle."""
+
+    def after(self) -> Read3[_P]:
+        """``name: after "LABEL" reader``: the section's reader, returned to
+        be finished, starts after its label line."""
+
+    def keyed(self, low: _Int, high: _Int) -> KeyedArm4[_O]:
+        """``name: "LABEL" keyed lo..hi of ...``: sections keyed by a number
+        in the label's line, one element per key."""
+
+class Arm4(Arm[_O, _P]):
+    """One arm being written; ``_O`` is the presence of the block and
+    ``_P`` of the arm."""
+
+    def optional(self) -> Arm4[_O, None]:
+        """``optional``: the section may be missing."""
+
+    def many(self) -> Arm5[_O, _P]:
+        """``many``: any number of these sections, in order."""
+
+    def required_when(self, condition: _Bool) -> Arm4[_O, None]:
+        """``required when cond``: the section must be present when ``cond``
+        holds, and may be missing otherwise."""
+
+    @overload
+    def read(
+        self, reader: IntReader
+    ) -> IntField[list[list[list[list[int | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[IntReader]
+    ) -> IntField[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[IntReader]
+    ) -> IntField[list[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: BigIntReader
+    ) -> BigIntField[list[list[list[list[int | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[BigIntReader]
+    ) -> BigIntField[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[BigIntReader]
+    ) -> BigIntField[
+        list[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: FloatReader
+    ) -> FloatField[list[list[list[list[float | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[FloatReader]
+    ) -> FloatField[list[list[list[list[list[float | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[FloatReader]
+    ) -> FloatField[
+        list[list[list[list[list[list[float | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: StrReader
+    ) -> StrField[list[list[list[list[str | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[StrReader]
+    ) -> StrField[list[list[list[list[list[str | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[StrReader]
+    ) -> StrField[list[list[list[list[list[list[str | _P] | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: RecordReader
+    ) -> RecordField[list[list[list[list[Record | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[RecordReader]
+    ) -> RecordField[list[list[list[list[list[Record | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[RecordReader]
+    ) -> RecordField[
+        list[list[list[list[list[list[Record | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[int]
+    ) -> MatrixField[list[list[list[list[Matrix[int] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[list[list[list[list[list[Matrix[int] | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[int]]
+    ) -> MatrixField[
+        list[list[list[list[list[list[Matrix[int] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[list[list[list[list[Matrix[float] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[list[list[list[list[list[Matrix[float] | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[float]]
+    ) -> MatrixField[
+        list[list[list[list[list[list[Matrix[float] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
+
+    @overload
+    def read_or(
+        self, reader: IntReader, default: _Int
+    ) -> IntField[list[list[list[list[int | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: BigIntReader, default: _BigInt
+    ) -> BigIntField[list[list[list[list[int | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: FloatReader, default: _Float
+    ) -> FloatField[list[list[list[list[float | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: StrReader, default: _Str
+    ) -> StrField[list[list[list[list[str | _O] | _O] | _O] | _O] | _O]:
+        """``name: "LABEL" scalar default value``: the value when the section
+        is missing."""
+
+    def block(self) -> Scope4[_P]:
+        """``name: "LABEL" { ... }``, entered with ``with``; ``record`` is
+        the arm's handle."""
+
+    def after(self) -> Read4[_P]:
+        """``name: after "LABEL" reader``: the section's reader, returned to
+        be finished, starts after its label line."""
+
+    def keyed(self, low: _Int, high: _Int) -> KeyedArm5[_O]:
+        """``name: "LABEL" keyed lo..hi of ...``: sections keyed by a number
+        in the label's line, one element per key."""
+
+class Arm5(Arm[_O, _P]):
+    """One arm being written; ``_O`` is the presence of the block and
+    ``_P`` of the arm."""
+
+    def optional(self) -> Arm5[_O, None]:
+        """``optional``: the section may be missing."""
+
+    def many(self) -> Arm6[_O, _P]:
+        """``many``: any number of these sections, in order."""
+
+    def required_when(self, condition: _Bool) -> Arm5[_O, None]:
+        """``required when cond``: the section must be present when ``cond``
+        holds, and may be missing otherwise."""
+
+    @overload
+    def read(
+        self, reader: IntReader
+    ) -> IntField[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[IntReader]
+    ) -> IntField[list[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[IntReader]
+    ) -> IntField[
+        list[list[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: BigIntReader
+    ) -> BigIntField[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[BigIntReader]
+    ) -> BigIntField[
+        list[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[BigIntReader]
+    ) -> BigIntField[
+        list[list[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: FloatReader
+    ) -> FloatField[list[list[list[list[list[float | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[FloatReader]
+    ) -> FloatField[
+        list[list[list[list[list[list[float | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[FloatReader]
+    ) -> FloatField[
+        list[list[list[list[list[list[list[float | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: StrReader
+    ) -> StrField[list[list[list[list[list[str | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[StrReader]
+    ) -> StrField[list[list[list[list[list[list[str | _P] | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array2[StrReader]
+    ) -> StrField[
+        list[list[list[list[list[list[list[str | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: RecordReader
+    ) -> RecordField[list[list[list[list[list[Record | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[RecordReader]
+    ) -> RecordField[
+        list[list[list[list[list[list[Record | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[RecordReader]
+    ) -> RecordField[
+        list[list[list[list[list[list[list[Record | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[int]
+    ) -> MatrixField[list[list[list[list[list[Matrix[int] | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[
+        list[list[list[list[list[list[Matrix[int] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[int]]
+    ) -> MatrixField[
+        list[list[list[list[list[list[list[Matrix[int] | _P] | _P] | _P] | _P] | _P] | _P] | _P]
+        | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[list[list[list[list[list[Matrix[float] | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[
+        list[list[list[list[list[list[Matrix[float] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[float]]
+    ) -> MatrixField[
+        list[list[list[list[list[list[list[Matrix[float] | _P] | _P] | _P] | _P] | _P] | _P] | _P]
+        | _P
+    ]: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
+
+    @overload
+    def read_or(
+        self, reader: IntReader, default: _Int
+    ) -> IntField[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: BigIntReader, default: _BigInt
+    ) -> BigIntField[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: FloatReader, default: _Float
+    ) -> FloatField[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: StrReader, default: _Str
+    ) -> StrField[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O]:
+        """``name: "LABEL" scalar default value``: the value when the section
+        is missing."""
+
+    def block(self) -> Scope5[_P]:
+        """``name: "LABEL" { ... }``, entered with ``with``; ``record`` is
+        the arm's handle."""
+
+    def after(self) -> Read5[_P]:
+        """``name: after "LABEL" reader``: the section's reader, returned to
+        be finished, starts after its label line."""
+
+    def keyed(self, low: _Int, high: _Int) -> KeyedArm6[_O]:
+        """``name: "LABEL" keyed lo..hi of ...``: sections keyed by a number
+        in the label's line, one element per key."""
+
+class Arm6(Arm[_O, _P]):
+    """One arm being written; ``_O`` is the presence of the block and
+    ``_P`` of the arm."""
+
+    def optional(self) -> Arm6[_O, None]:
+        """``optional``: the section may be missing."""
+
+    def many(self) -> Arm7[_O, _P]:
+        """``many``: any number of these sections, in order."""
+
+    def required_when(self, condition: _Bool) -> Arm6[_O, None]:
+        """``required when cond``: the section must be present when ``cond``
+        holds, and may be missing otherwise."""
+
+    @overload
+    def read(
+        self, reader: IntReader
+    ) -> IntField[list[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[IntReader]
+    ) -> IntField[
+        list[list[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[IntReader]
+    ) -> IntField[
+        list[list[list[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P]
+        | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: BigIntReader
+    ) -> BigIntField[
+        list[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[BigIntReader]
+    ) -> BigIntField[
+        list[list[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[BigIntReader]
+    ) -> BigIntField[
+        list[list[list[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P]
+        | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: FloatReader
+    ) -> FloatField[
+        list[list[list[list[list[list[float | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[FloatReader]
+    ) -> FloatField[
+        list[list[list[list[list[list[list[float | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[FloatReader]
+    ) -> FloatField[
+        list[
+            list[list[list[list[list[list[list[float | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+        ]
+        | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: StrReader
+    ) -> StrField[list[list[list[list[list[list[str | _P] | _P] | _P] | _P] | _P] | _P] | _P]: ...
+    @overload
+    def read(
+        self, reader: Array1[StrReader]
+    ) -> StrField[
+        list[list[list[list[list[list[list[str | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[StrReader]
+    ) -> StrField[
+        list[list[list[list[list[list[list[list[str | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P]
+        | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: RecordReader
+    ) -> RecordField[
+        list[list[list[list[list[list[Record | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[RecordReader]
+    ) -> RecordField[
+        list[list[list[list[list[list[list[Record | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[RecordReader]
+    ) -> RecordField[
+        list[
+            list[list[list[list[list[list[list[Record | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+        ]
+        | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[int]
+    ) -> MatrixField[
+        list[list[list[list[list[list[Matrix[int] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[
+        list[list[list[list[list[list[list[Matrix[int] | _P] | _P] | _P] | _P] | _P] | _P] | _P]
+        | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[int]]
+    ) -> MatrixField[
+        list[
+            list[list[list[list[list[list[list[Matrix[int] | _P] | _P] | _P] | _P] | _P] | _P] | _P]
+            | _P
+        ]
+        | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[
+        list[list[list[list[list[list[Matrix[float] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[
+        list[list[list[list[list[list[list[Matrix[float] | _P] | _P] | _P] | _P] | _P] | _P] | _P]
+        | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[float]]
+    ) -> MatrixField[
+        list[
+            list[
+                list[list[list[list[list[list[Matrix[float] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+            ]
+            | _P
+        ]
+        | _P
+    ]: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
+
+    @overload
+    def read_or(
+        self, reader: IntReader, default: _Int
+    ) -> IntField[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: BigIntReader, default: _BigInt
+    ) -> BigIntField[
+        list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read_or(
+        self, reader: FloatReader, default: _Float
+    ) -> FloatField[
+        list[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read_or(
+        self, reader: StrReader, default: _Str
+    ) -> StrField[list[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O] | _O]:
+        """``name: "LABEL" scalar default value``: the value when the section
+        is missing."""
+
+    def block(self) -> Scope6[_P]:
+        """``name: "LABEL" { ... }``, entered with ``with``; ``record`` is
+        the arm's handle."""
+
+    def after(self) -> Read6[_P]:
+        """``name: after "LABEL" reader``: the section's reader, returned to
+        be finished, starts after its label line."""
+
+    def keyed(self, low: _Int, high: _Int) -> KeyedArm7[_O]:
+        """``name: "LABEL" keyed lo..hi of ...``: sections keyed by a number
+        in the label's line, one element per key."""
+
+class Arm7(Arm[_O, _P]):
+    """One arm being written; ``_O`` is the presence of the block and
+    ``_P`` of the arm."""
+
+    def optional(self) -> Arm7[_O, None]:
+        """``optional``: the section may be missing."""
+
+    def many(self) -> Arm8[_O, _P]:
+        """``many``: any number of these sections, in order."""
+
+    def required_when(self, condition: _Bool) -> Arm7[_O, None]:
+        """``required when cond``: the section must be present when ``cond``
+        holds, and may be missing otherwise."""
+
+    @overload
+    def read(
+        self, reader: IntReader
+    ) -> IntField[
+        list[list[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[IntReader]
+    ) -> IntField[
+        list[list[list[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P]
+        | _P
+    ]: ...
+    @overload
+    def read(self, reader: Array2[IntReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: BigIntReader
+    ) -> BigIntField[
+        list[list[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[BigIntReader]
+    ) -> BigIntField[
+        list[list[list[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P]
+        | _P
+    ]: ...
+    @overload
+    def read(self, reader: Array2[BigIntReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: FloatReader
+    ) -> FloatField[
+        list[list[list[list[list[list[list[float | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[FloatReader]
+    ) -> FloatField[
+        list[
+            list[list[list[list[list[list[list[float | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+        ]
+        | _P
+    ]: ...
+    @overload
+    def read(self, reader: Array2[FloatReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: StrReader
+    ) -> StrField[
+        list[list[list[list[list[list[list[str | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[StrReader]
+    ) -> StrField[
+        list[list[list[list[list[list[list[list[str | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P]
+        | _P
+    ]: ...
+    @overload
+    def read(self, reader: Array2[StrReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: RecordReader
+    ) -> RecordField[
+        list[list[list[list[list[list[list[Record | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[RecordReader]
+    ) -> RecordField[
+        list[
+            list[list[list[list[list[list[list[Record | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+        ]
+        | _P
+    ]: ...
+    @overload
+    def read(self, reader: Array2[RecordReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[int]
+    ) -> MatrixField[
+        list[list[list[list[list[list[list[Matrix[int] | _P] | _P] | _P] | _P] | _P] | _P] | _P]
+        | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[
+        list[
+            list[list[list[list[list[list[list[Matrix[int] | _P] | _P] | _P] | _P] | _P] | _P] | _P]
+            | _P
+        ]
+        | _P
+    ]: ...
+    @overload
+    def read(self, reader: Array2[MatrixReader[int]]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[
+        list[list[list[list[list[list[list[Matrix[float] | _P] | _P] | _P] | _P] | _P] | _P] | _P]
+        | _P
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[
+        list[
+            list[
+                list[list[list[list[list[list[Matrix[float] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+            ]
+            | _P
+        ]
+        | _P
+    ]: ...
+    @overload
+    def read(self, reader: Array2[MatrixReader[float]]) -> DynField: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
+
+    @overload
+    def read_or(
+        self, reader: IntReader, default: _Int
+    ) -> IntField[
+        list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read_or(
+        self, reader: BigIntReader, default: _BigInt
+    ) -> BigIntField[
+        list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read_or(
+        self, reader: FloatReader, default: _Float
+    ) -> FloatField[
+        list[list[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read_or(
+        self, reader: StrReader, default: _Str
+    ) -> StrField[
+        list[list[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]:
+        """``name: "LABEL" scalar default value``: the value when the section
+        is missing."""
+
+    def block(self) -> Scope7[_P]:
+        """``name: "LABEL" { ... }``, entered with ``with``; ``record`` is
+        the arm's handle."""
+
+    def after(self) -> Read7[_P]:
+        """``name: after "LABEL" reader``: the section's reader, returned to
+        be finished, starts after its label line."""
+
+    def keyed(self, low: _Int, high: _Int) -> KeyedArm8[_O]:
+        """``name: "LABEL" keyed lo..hi of ...``: sections keyed by a number
+        in the label's line, one element per key."""
+
+class Arm8(Arm[_O, _P]):
+    """One arm being written; ``_O`` is the presence of the block and
+    ``_P`` of the arm."""
+
+    def optional(self) -> Arm8[_O, None]:
+        """``optional``: the section may be missing."""
+
+    def many(self) -> ArmN[_O, _P]:
+        """``many``: any number of these sections, in order."""
+
+    def required_when(self, condition: _Bool) -> Arm8[_O, None]:
+        """``required when cond``: the section must be present when ``cond``
+        holds, and may be missing otherwise."""
+
+    @overload
+    def read(
+        self, reader: IntReader
+    ) -> IntField[
+        list[list[list[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P]
+        | _P
+    ]: ...
+    @overload
+    def read(self, reader: Array1[IntReader]) -> DynField: ...
+    @overload
+    def read(self, reader: Array2[IntReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: BigIntReader
+    ) -> BigIntField[
+        list[list[list[list[list[list[list[list[int | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P]
+        | _P
+    ]: ...
+    @overload
+    def read(self, reader: Array1[BigIntReader]) -> DynField: ...
+    @overload
+    def read(self, reader: Array2[BigIntReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: FloatReader
+    ) -> FloatField[
+        list[
+            list[list[list[list[list[list[list[float | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+        ]
+        | _P
+    ]: ...
+    @overload
+    def read(self, reader: Array1[FloatReader]) -> DynField: ...
+    @overload
+    def read(self, reader: Array2[FloatReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: StrReader
+    ) -> StrField[
+        list[list[list[list[list[list[list[list[str | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P]
+        | _P
+    ]: ...
+    @overload
+    def read(self, reader: Array1[StrReader]) -> DynField: ...
+    @overload
+    def read(self, reader: Array2[StrReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: RecordReader
+    ) -> RecordField[
+        list[
+            list[list[list[list[list[list[list[Record | _P] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+        ]
+        | _P
+    ]: ...
+    @overload
+    def read(self, reader: Array1[RecordReader]) -> DynField: ...
+    @overload
+    def read(self, reader: Array2[RecordReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[int]
+    ) -> MatrixField[
+        list[
+            list[list[list[list[list[list[list[Matrix[int] | _P] | _P] | _P] | _P] | _P] | _P] | _P]
+            | _P
+        ]
+        | _P
+    ]: ...
+    @overload
+    def read(self, reader: Array1[MatrixReader[int]]) -> DynField: ...
+    @overload
+    def read(self, reader: Array2[MatrixReader[int]]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[
+        list[
+            list[
+                list[list[list[list[list[list[Matrix[float] | _P] | _P] | _P] | _P] | _P] | _P] | _P
+            ]
+            | _P
+        ]
+        | _P
+    ]: ...
+    @overload
+    def read(self, reader: Array1[MatrixReader[float]]) -> DynField: ...
+    @overload
+    def read(self, reader: Array2[MatrixReader[float]]) -> DynField: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
+
+    @overload
+    def read_or(
+        self, reader: IntReader, default: _Int
+    ) -> IntField[
+        list[list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
+    @overload
+    def read_or(
+        self, reader: BigIntReader, default: _BigInt
+    ) -> BigIntField[
+        list[list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
+    @overload
+    def read_or(
+        self, reader: FloatReader, default: _Float
+    ) -> FloatField[
+        list[
+            list[list[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+        ]
+        | _O
+    ]: ...
+    @overload
+    def read_or(
+        self, reader: StrReader, default: _Str
+    ) -> StrField[
+        list[list[list[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]:
+        """``name: "LABEL" scalar default value``: the value when the section
+        is missing."""
+
+    def block(self) -> Scope8[_P]:
+        """``name: "LABEL" { ... }``, entered with ``with``; ``record`` is
+        the arm's handle."""
+
+    def after(self) -> Read8[_P]:
+        """``name: after "LABEL" reader``: the section's reader, returned to
+        be finished, starts after its label line."""
+
+    def keyed(self, low: _Int, high: _Int) -> KeyedArmN[_O]:
+        """``name: "LABEL" keyed lo..hi of ...``: sections keyed by a number
+        in the label's line, one element per key."""
+
+class ArmN(Arm[_O, _P]):
+    """One arm being written; ``_O`` is the presence of the block and
+    ``_P`` of the arm."""
+
+    def optional(self) -> ArmN[_O, None]:
+        """``optional``: the section may be missing."""
+
+    def many(self) -> ArmN[_O, _P]:
+        """``many``: any number of these sections, in order."""
+
+    def required_when(self, condition: _Bool) -> ArmN[_O, None]:
+        """``required when cond``: the section must be present when ``cond``
+        holds, and may be missing otherwise."""
+
+    def read(self, reader: Reader) -> DynField:
+        """Finish with a reader written without a block."""
+
+    def read_or(self, reader: Reader, default: Any) -> DynField:
+        """``name: "LABEL" scalar default value``: the value when the section
+        is missing."""
+
+    def block(self) -> ScopeN[_P]:
+        """``name: "LABEL" { ... }``, entered with ``with``; ``record`` is
+        the arm's handle."""
+
+    def after(self) -> ReadN[_P]:
+        """``name: after "LABEL" reader``: the section's reader, returned to
+        be finished, starts after its label line."""
+
+    def keyed(self, low: _Int, high: _Int) -> KeyedArmN[_O]:
+        """``name: "LABEL" keyed lo..hi of ...``: sections keyed by a number
+        in the label's line, one element per key."""
+
+class KeyedArm0(KeyedArm[_O]):
+    """A keyed arm being written: a slot without a section is absent
+    unless the arm has a default."""
+
+    @overload
+    def read(self, reader: IntReader) -> IntField[int | None]: ...
+    @overload
+    def read(self, reader: BigIntReader) -> BigIntField[int | None]: ...
+    @overload
+    def read(self, reader: FloatReader) -> FloatField[float | None]: ...
+    @overload
+    def read(self, reader: StrReader) -> StrField[str | None]:
+        """``... of scalar``."""
+
+    @overload
+    def read_or(self, reader: IntReader, default: _Int) -> IntField[int | _O]: ...
+    @overload
+    def read_or(self, reader: BigIntReader, default: _BigInt) -> BigIntField[int | _O]: ...
+    @overload
+    def read_or(self, reader: FloatReader, default: _Float) -> FloatField[float | _O]: ...
+    @overload
+    def read_or(self, reader: StrReader, default: _Str) -> StrField[str | _O]:
+        """``... of scalar default value``."""
+
+    def block(self) -> Scope0[None]:
+        """``... of { ... }``, entered with ``with``."""
+
+class KeyedArm1(KeyedArm[_O]):
+    """A keyed arm being written: a slot without a section is absent
+    unless the arm has a default."""
+
+    @overload
+    def read(self, reader: IntReader) -> IntField[list[int | None] | None]: ...
+    @overload
+    def read(self, reader: BigIntReader) -> BigIntField[list[int | None] | None]: ...
+    @overload
+    def read(self, reader: FloatReader) -> FloatField[list[float | None] | None]: ...
+    @overload
+    def read(self, reader: StrReader) -> StrField[list[str | None] | None]:
+        """``... of scalar``."""
+
+    @overload
+    def read_or(self, reader: IntReader, default: _Int) -> IntField[list[int | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: BigIntReader, default: _BigInt
+    ) -> BigIntField[list[int | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: FloatReader, default: _Float
+    ) -> FloatField[list[float | _O] | _O]: ...
+    @overload
+    def read_or(self, reader: StrReader, default: _Str) -> StrField[list[str | _O] | _O]:
+        """``... of scalar default value``."""
+
+    def block(self) -> Scope1[None]:
+        """``... of { ... }``, entered with ``with``."""
+
+class KeyedArm2(KeyedArm[_O]):
+    """A keyed arm being written: a slot without a section is absent
+    unless the arm has a default."""
+
+    @overload
+    def read(self, reader: IntReader) -> IntField[list[list[int | None] | None] | None]: ...
+    @overload
+    def read(self, reader: BigIntReader) -> BigIntField[list[list[int | None] | None] | None]: ...
+    @overload
+    def read(self, reader: FloatReader) -> FloatField[list[list[float | None] | None] | None]: ...
+    @overload
+    def read(self, reader: StrReader) -> StrField[list[list[str | None] | None] | None]:
+        """``... of scalar``."""
+
+    @overload
+    def read_or(
+        self, reader: IntReader, default: _Int
+    ) -> IntField[list[list[int | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: BigIntReader, default: _BigInt
+    ) -> BigIntField[list[list[int | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: FloatReader, default: _Float
+    ) -> FloatField[list[list[float | _O] | _O] | _O]: ...
+    @overload
+    def read_or(self, reader: StrReader, default: _Str) -> StrField[list[list[str | _O] | _O] | _O]:
+        """``... of scalar default value``."""
+
+    def block(self) -> Scope2[None]:
+        """``... of { ... }``, entered with ``with``."""
+
+class KeyedArm3(KeyedArm[_O]):
+    """A keyed arm being written: a slot without a section is absent
+    unless the arm has a default."""
+
+    @overload
+    def read(
+        self, reader: IntReader
+    ) -> IntField[list[list[list[int | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: BigIntReader
+    ) -> BigIntField[list[list[list[int | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: FloatReader
+    ) -> FloatField[list[list[list[float | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: StrReader
+    ) -> StrField[list[list[list[str | None] | None] | None] | None]:
+        """``... of scalar``."""
+
+    @overload
+    def read_or(
+        self, reader: IntReader, default: _Int
+    ) -> IntField[list[list[list[int | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: BigIntReader, default: _BigInt
+    ) -> BigIntField[list[list[list[int | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: FloatReader, default: _Float
+    ) -> FloatField[list[list[list[float | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: StrReader, default: _Str
+    ) -> StrField[list[list[list[str | _O] | _O] | _O] | _O]:
+        """``... of scalar default value``."""
+
+    def block(self) -> Scope3[None]:
+        """``... of { ... }``, entered with ``with``."""
+
+class KeyedArm4(KeyedArm[_O]):
+    """A keyed arm being written: a slot without a section is absent
+    unless the arm has a default."""
+
+    @overload
+    def read(
+        self, reader: IntReader
+    ) -> IntField[list[list[list[list[int | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: BigIntReader
+    ) -> BigIntField[list[list[list[list[int | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: FloatReader
+    ) -> FloatField[list[list[list[list[float | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: StrReader
+    ) -> StrField[list[list[list[list[str | None] | None] | None] | None] | None]:
+        """``... of scalar``."""
+
+    @overload
+    def read_or(
+        self, reader: IntReader, default: _Int
+    ) -> IntField[list[list[list[list[int | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: BigIntReader, default: _BigInt
+    ) -> BigIntField[list[list[list[list[int | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: FloatReader, default: _Float
+    ) -> FloatField[list[list[list[list[float | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: StrReader, default: _Str
+    ) -> StrField[list[list[list[list[str | _O] | _O] | _O] | _O] | _O]:
+        """``... of scalar default value``."""
+
+    def block(self) -> Scope4[None]:
+        """``... of { ... }``, entered with ``with``."""
+
+class KeyedArm5(KeyedArm[_O]):
+    """A keyed arm being written: a slot without a section is absent
+    unless the arm has a default."""
+
+    @overload
+    def read(
+        self, reader: IntReader
+    ) -> IntField[list[list[list[list[list[int | None] | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: BigIntReader
+    ) -> BigIntField[
+        list[list[list[list[list[int | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: FloatReader
+    ) -> FloatField[
+        list[list[list[list[list[float | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: StrReader
+    ) -> StrField[list[list[list[list[list[str | None] | None] | None] | None] | None] | None]:
+        """``... of scalar``."""
+
+    @overload
+    def read_or(
+        self, reader: IntReader, default: _Int
+    ) -> IntField[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: BigIntReader, default: _BigInt
+    ) -> BigIntField[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: FloatReader, default: _Float
+    ) -> FloatField[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: StrReader, default: _Str
+    ) -> StrField[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O]:
+        """``... of scalar default value``."""
+
+    def block(self) -> Scope5[None]:
+        """``... of { ... }``, entered with ``with``."""
+
+class KeyedArm6(KeyedArm[_O]):
+    """A keyed arm being written: a slot without a section is absent
+    unless the arm has a default."""
+
+    @overload
+    def read(
+        self, reader: IntReader
+    ) -> IntField[
+        list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: BigIntReader
+    ) -> BigIntField[
+        list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: FloatReader
+    ) -> FloatField[
+        list[list[list[list[list[list[float | None] | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: StrReader
+    ) -> StrField[
+        list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None] | None
+    ]:
+        """``... of scalar``."""
+
+    @overload
+    def read_or(
+        self, reader: IntReader, default: _Int
+    ) -> IntField[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O]: ...
+    @overload
+    def read_or(
+        self, reader: BigIntReader, default: _BigInt
+    ) -> BigIntField[
+        list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read_or(
+        self, reader: FloatReader, default: _Float
+    ) -> FloatField[
+        list[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read_or(
+        self, reader: StrReader, default: _Str
+    ) -> StrField[list[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O] | _O]:
+        """``... of scalar default value``."""
+
+    def block(self) -> Scope6[None]:
+        """``... of { ... }``, entered with ``with``."""
+
+class KeyedArm7(KeyedArm[_O]):
+    """A keyed arm being written: a slot without a section is absent
+    unless the arm has a default."""
+
+    @overload
+    def read(
+        self, reader: IntReader
+    ) -> IntField[
+        list[
+            list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: BigIntReader
+    ) -> BigIntField[
+        list[
+            list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: FloatReader
+    ) -> FloatField[
+        list[
+            list[list[list[list[list[list[float | None] | None] | None] | None] | None] | None]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: StrReader
+    ) -> StrField[
+        list[
+            list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None] | None
+        ]
+        | None
+    ]:
+        """``... of scalar``."""
+
+    @overload
+    def read_or(
+        self, reader: IntReader, default: _Int
+    ) -> IntField[
+        list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read_or(
+        self, reader: BigIntReader, default: _BigInt
+    ) -> BigIntField[
+        list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read_or(
+        self, reader: FloatReader, default: _Float
+    ) -> FloatField[
+        list[list[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]: ...
+    @overload
+    def read_or(
+        self, reader: StrReader, default: _Str
+    ) -> StrField[
+        list[list[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]:
+        """``... of scalar default value``."""
+
+    def block(self) -> Scope7[None]:
+        """``... of { ... }``, entered with ``with``."""
+
+class KeyedArm8(KeyedArm[_O]):
+    """A keyed arm being written: a slot without a section is absent
+    unless the arm has a default."""
+
+    @overload
+    def read(
+        self, reader: IntReader
+    ) -> IntField[
+        list[
+            list[
+                list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: BigIntReader
+    ) -> BigIntField[
+        list[
+            list[
+                list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: FloatReader
+    ) -> FloatField[
+        list[
+            list[
+                list[list[list[list[list[list[float | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: StrReader
+    ) -> StrField[
+        list[
+            list[
+                list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]:
+        """``... of scalar``."""
+
+    @overload
+    def read_or(
+        self, reader: IntReader, default: _Int
+    ) -> IntField[
+        list[list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
+    @overload
+    def read_or(
+        self, reader: BigIntReader, default: _BigInt
+    ) -> BigIntField[
+        list[list[list[list[list[list[list[list[int | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]: ...
+    @overload
+    def read_or(
+        self, reader: FloatReader, default: _Float
+    ) -> FloatField[
+        list[
+            list[list[list[list[list[list[list[float | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+        ]
+        | _O
+    ]: ...
+    @overload
+    def read_or(
+        self, reader: StrReader, default: _Str
+    ) -> StrField[
+        list[list[list[list[list[list[list[list[str | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O]
+        | _O
+    ]:
+        """``... of scalar default value``."""
+
+    def block(self) -> Scope8[None]:
+        """``... of { ... }``, entered with ``with``."""
+
+class KeyedArmN(KeyedArm[_O]):
+    """A keyed arm being written: a slot without a section is absent
+    unless the arm has a default."""
+
+    def read(self, reader: Reader) -> DynField:
+        """``... of scalar``."""
+
+    def read_or(self, reader: Reader, default: Any) -> DynField:
+        """``... of scalar default value``."""
+
+    def block(self) -> ScopeN[None]:
+        """``... of { ... }``, entered with ``with``."""
+
+class Choice0(Choice[_O]):
+    """The branches of a ``choice``, entered with ``with``."""
+
+    def __enter__(self) -> Choice0[_O]: ...
+    @property
+    def record(self) -> RecordField[Record | _O]:
+        """The handle of the variant field."""
+
+    def token(self, tag: str) -> Scope0[None]:
+        """``"pattern" => tag { ... }``: a branch that matches one token,
+        entered with ``with``. Give the pattern with ``pattern``."""
+
+    def line(self, tag: str) -> Scope0[None]:
+        """``line "pattern" => tag { ... }``: a branch that matches a whole
+        line."""
+
+    def otherwise(self, tag: str) -> Scope0[None]:
+        """``otherwise => tag { ... }``: the branch when no other matches."""
+
+class Choice1(Choice[_O]):
+    """The branches of a ``choice``, entered with ``with``."""
+
+    def __enter__(self) -> Choice1[_O]: ...
+    @property
+    def record(self) -> RecordField[list[Record | _O] | _O]:
+        """The handle of the variant field."""
+
+    def token(self, tag: str) -> Scope1[None]:
+        """``"pattern" => tag { ... }``: a branch that matches one token,
+        entered with ``with``. Give the pattern with ``pattern``."""
+
+    def line(self, tag: str) -> Scope1[None]:
+        """``line "pattern" => tag { ... }``: a branch that matches a whole
+        line."""
+
+    def otherwise(self, tag: str) -> Scope1[None]:
+        """``otherwise => tag { ... }``: the branch when no other matches."""
+
+class Choice2(Choice[_O]):
+    """The branches of a ``choice``, entered with ``with``."""
+
+    def __enter__(self) -> Choice2[_O]: ...
+    @property
+    def record(self) -> RecordField[list[list[Record | _O] | _O] | _O]:
+        """The handle of the variant field."""
+
+    def token(self, tag: str) -> Scope2[None]:
+        """``"pattern" => tag { ... }``: a branch that matches one token,
+        entered with ``with``. Give the pattern with ``pattern``."""
+
+    def line(self, tag: str) -> Scope2[None]:
+        """``line "pattern" => tag { ... }``: a branch that matches a whole
+        line."""
+
+    def otherwise(self, tag: str) -> Scope2[None]:
+        """``otherwise => tag { ... }``: the branch when no other matches."""
+
+class Choice3(Choice[_O]):
+    """The branches of a ``choice``, entered with ``with``."""
+
+    def __enter__(self) -> Choice3[_O]: ...
+    @property
+    def record(self) -> RecordField[list[list[list[Record | _O] | _O] | _O] | _O]:
+        """The handle of the variant field."""
+
+    def token(self, tag: str) -> Scope3[None]:
+        """``"pattern" => tag { ... }``: a branch that matches one token,
+        entered with ``with``. Give the pattern with ``pattern``."""
+
+    def line(self, tag: str) -> Scope3[None]:
+        """``line "pattern" => tag { ... }``: a branch that matches a whole
+        line."""
+
+    def otherwise(self, tag: str) -> Scope3[None]:
+        """``otherwise => tag { ... }``: the branch when no other matches."""
+
+class Choice4(Choice[_O]):
+    """The branches of a ``choice``, entered with ``with``."""
+
+    def __enter__(self) -> Choice4[_O]: ...
+    @property
+    def record(self) -> RecordField[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O]:
+        """The handle of the variant field."""
+
+    def token(self, tag: str) -> Scope4[None]:
+        """``"pattern" => tag { ... }``: a branch that matches one token,
+        entered with ``with``. Give the pattern with ``pattern``."""
+
+    def line(self, tag: str) -> Scope4[None]:
+        """``line "pattern" => tag { ... }``: a branch that matches a whole
+        line."""
+
+    def otherwise(self, tag: str) -> Scope4[None]:
+        """``otherwise => tag { ... }``: the branch when no other matches."""
+
+class Choice5(Choice[_O]):
+    """The branches of a ``choice``, entered with ``with``."""
+
+    def __enter__(self) -> Choice5[_O]: ...
+    @property
+    def record(
+        self,
+    ) -> RecordField[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O]:
+        """The handle of the variant field."""
+
+    def token(self, tag: str) -> Scope5[None]:
+        """``"pattern" => tag { ... }``: a branch that matches one token,
+        entered with ``with``. Give the pattern with ``pattern``."""
+
+    def line(self, tag: str) -> Scope5[None]:
+        """``line "pattern" => tag { ... }``: a branch that matches a whole
+        line."""
+
+    def otherwise(self, tag: str) -> Scope5[None]:
+        """``otherwise => tag { ... }``: the branch when no other matches."""
+
+class Choice6(Choice[_O]):
+    """The branches of a ``choice``, entered with ``with``."""
+
+    def __enter__(self) -> Choice6[_O]: ...
+    @property
+    def record(
+        self,
+    ) -> RecordField[list[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O] | _O]:
+        """The handle of the variant field."""
+
+    def token(self, tag: str) -> Scope6[None]:
+        """``"pattern" => tag { ... }``: a branch that matches one token,
+        entered with ``with``. Give the pattern with ``pattern``."""
+
+    def line(self, tag: str) -> Scope6[None]:
+        """``line "pattern" => tag { ... }``: a branch that matches a whole
+        line."""
+
+    def otherwise(self, tag: str) -> Scope6[None]:
+        """``otherwise => tag { ... }``: the branch when no other matches."""
+
+class Choice7(Choice[_O]):
+    """The branches of a ``choice``, entered with ``with``."""
+
+    def __enter__(self) -> Choice7[_O]: ...
+    @property
+    def record(
+        self,
+    ) -> RecordField[
+        list[list[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+    ]:
+        """The handle of the variant field."""
+
+    def token(self, tag: str) -> Scope7[None]:
+        """``"pattern" => tag { ... }``: a branch that matches one token,
+        entered with ``with``. Give the pattern with ``pattern``."""
+
+    def line(self, tag: str) -> Scope7[None]:
+        """``line "pattern" => tag { ... }``: a branch that matches a whole
+        line."""
+
+    def otherwise(self, tag: str) -> Scope7[None]:
+        """``otherwise => tag { ... }``: the branch when no other matches."""
+
+class Choice8(Choice[_O]):
+    """The branches of a ``choice``, entered with ``with``."""
+
+    def __enter__(self) -> Choice8[_O]: ...
+    @property
+    def record(
+        self,
+    ) -> RecordField[
+        list[
+            list[list[list[list[list[list[list[Record | _O] | _O] | _O] | _O] | _O] | _O] | _O] | _O
+        ]
+        | _O
+    ]:
+        """The handle of the variant field."""
+
+    def token(self, tag: str) -> Scope8[None]:
+        """``"pattern" => tag { ... }``: a branch that matches one token,
+        entered with ``with``. Give the pattern with ``pattern``."""
+
+    def line(self, tag: str) -> Scope8[None]:
+        """``line "pattern" => tag { ... }``: a branch that matches a whole
+        line."""
+
+    def otherwise(self, tag: str) -> Scope8[None]:
+        """``otherwise => tag { ... }``: the branch when no other matches."""
+
+class ChoiceN(Choice[_O]):
+    """The branches of a ``choice``, entered with ``with``."""
+
+    def __enter__(self) -> ChoiceN[_O]: ...
+    @property
+    def record(self) -> DynField:
+        """The handle of the variant field."""
+
+    def token(self, tag: str) -> ScopeN[None]:
+        """``"pattern" => tag { ... }``: a branch that matches one token,
+        entered with ``with``. Give the pattern with ``pattern``."""
+
+    def line(self, tag: str) -> ScopeN[None]:
+        """``line "pattern" => tag { ... }``: a branch that matches a whole
+        line."""
+
+    def otherwise(self, tag: str) -> ScopeN[None]:
+        """``otherwise => tag { ... }``: the branch when no other matches."""
+
+class Instances(Scope0[NoReturn]):
+    """The block of ``instances``, entered with ``with``, whose fields
+    belong to each instance."""
+
+    def __enter__(self) -> Self: ...
+    def count(self, count: _Int) -> None:
+        """``instances n { ... }``: exactly ``n`` instances."""
+
+    def key(self, key: Expr) -> None:
+        """``instances key path { ... }``: instances selected by the field
+        that the path ``key`` names."""
+
+class SpecBuilder(Scope0[NoReturn]):
+    """A reader spec being built. Its statements go to the root block; the
+    settings are its own methods. Errors of the built spec name
+    ``origin``."""
+
+    def __init__(self, origin: str = "builder") -> None: ...
+    def __enter__(self) -> NoReturn:
+        """A builder is open already; it needs no ``with``."""
+
+    def format(self, name: str) -> SpecBuilder:
+        """``format "name"``."""
+
+    def comment(self, *prefixes: str) -> SpecBuilder:
+        """``comment "#" "%"``: lines that start with one of ``prefixes`` are
+        comments."""
+
+    def stop(self, text: str) -> SpecBuilder:
+        """``stop "text"``: reading stops at a line that is ``text``."""
+
+    def ignore_blank_lines(self) -> SpecBuilder:
+        """``ignore blank lines``."""
+
+    def separators(self, characters: str) -> SpecBuilder:
+        """``separators ",;"``: extra characters that separate tokens."""
+
+    @overload
+    def param(self, name: str, reader: IntReader) -> IntExpr: ...
+    @overload
+    def param(self, name: str, reader: BigIntReader) -> BigIntExpr: ...
+    @overload
+    def param(self, name: str, reader: FloatReader) -> FloatExpr: ...
+    @overload
+    def param(self, name: str, reader: StrReader) -> StrExpr:
+        """``param name: scalar``: a value the caller sets for each read, as
+        an expression."""
+
+    @overload
+    def param_or(self, name: str, reader: IntReader, default: _Int) -> IntExpr: ...
+    @overload
+    def param_or(self, name: str, reader: BigIntReader, default: _BigInt) -> BigIntExpr: ...
+    @overload
+    def param_or(self, name: str, reader: FloatReader, default: _Float) -> FloatExpr: ...
+    @overload
+    def param_or(self, name: str, reader: StrReader, default: _Str) -> StrExpr:
+        """``param name: scalar = default``."""
+
+    def instances(self) -> Instances:
+        """``instances { ... }``: the input holds instances, each read by the
+        block, entered with ``with``. Set a count and a key with ``count``
+        and ``key``."""
 
     def source(self) -> str:
-        """The text this builder emits, without parsing it."""
+        """The text of the reader spec so far."""
 
-    def build(self) -> Spec:
-        """Print the text and parse it. The spec is an ordinary one, whose
-        errors while reading name the call site of their statement."""
+    def build(self, *, libraries: Sequence[Library] = ()) -> Spec:
+        """Check the builder, print the reader spec and parse it, with host
+        ``libraries`` for qualified names.
+
+        Raises ``BuildError`` at the call site of the first statement that
+        failed: a builder check, text the language rejects, or a handle that
+        does not fit its field in the schema."""

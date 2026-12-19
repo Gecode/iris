@@ -25,6 +25,14 @@ Constant: TypeAlias = bool | int | BigInt | float | str
 """A library constant: Iris ``bool``, ``int``, ``bigint``, ``float`` or
 ``string``."""
 
+_T_co = TypeVar("_T_co", covariant=True)
+
+class _Handle(Protocol[_T_co]):
+    """A handle of ``gecode_iris.build``, which reads its field of a
+    ``Data``."""
+
+    def _iris_read(self, data: Data, /) -> _T_co: ...
+
 class _DType(Protocol):
     """A numpy dtype, such as ``numpy.dtype("int32")``."""
 
@@ -124,7 +132,9 @@ class Spec:
         """
 
     @staticmethod
-    def _parse_built(text: str, origin: str, call_sites: Any) -> Spec: ...
+    def _parse_built(
+        text: str, origin: str, call_sites: Any, libraries: Iterable[Library] | None = None
+    ) -> Spec: ...
     @property
     def _call_sites(self) -> Any: ...
     @staticmethod
@@ -328,6 +338,22 @@ class Data(Record):
     def schema(self) -> Schema:
         """The schema of the record."""
 
+    @overload
+    def __getitem__(self, key: str | tuple[PathStep, ...], /) -> Value: ...
+    @overload
+    def __getitem__(self, key: _Handle[_T], /) -> _T:
+        """The field of a handle of ``gecode_iris.build``, such as
+        ``ib.IntField[list[int]]``, as its type says: one list for each
+        array its path crosses, and ``None`` at an absent position of a
+        ``Maybe`` handle.
+
+        The handle is checked against the schema first: ``KeyError`` for a
+        field the data lacks and ``TypeError`` for another value type or
+        depth. A handle that is not ``Maybe`` raises ``KeyError`` when the
+        field is absent. The lists are copies, as ``project`` makes them;
+        records and matrices in them are views.
+        """
+
 @final
 class Array(Generic[_T]):
     """A view of an array: a sequence of its elements, with ``None`` for an
@@ -495,5 +521,6 @@ def narrow(container: Record | Array[Any] | Matrix[Any], key: Key, target: Targe
     does not fit, and ``TypeError`` when the value is not an int.
     """
 
+def _handle_values(data: Data, path: Sequence[str], /) -> Any: ...
 def run_cli(argv: Sequence[str]) -> int:
     """Run the ``iris`` command line on ``argv``, program name first; return its exit status."""

@@ -6,14 +6,13 @@ import pytest
 import gecode_iris.build as ib
 
 
-def test_a_t_string_interpolates_captures_and_parts() -> None:
+def test_a_t_string_interpolates_captures_and_discarded_captures() -> None:
     b = ib.SpecBuilder()
     x = b.capture("x", ib.int_)
-    w = b.forward("w", ib.StrField[str])
-    b.line(t"x = {x}, {ib.blank()} {ib.discard()}")
-    b.line(t"w = {ib.bind(w, ib.word)} and {ib.ref(x)} {ib.rest_of_line}")
-    assert b.source() == 'line "x = {x:int}, {} {_}"\nline "w = {w:word} and {$x} ..."\n'
-    data = b.build().read(b"x = 1, a b\nw = hi and 1 tail\n")
+    w = b.capture("w", ib.word)
+    b.line(t"x = {x}, {ib.discard_capture(ib.word)} w = {w}")
+    assert b.source() == 'line "x = {x:int}, {_:word} w = {w:word}"\n'
+    data = b.build().read(b"x = 1, a w = hi\n")
     assert (data[x], data[w]) == (1, "hi")
 
 

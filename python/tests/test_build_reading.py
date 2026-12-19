@@ -1,0 +1,157 @@
+"""Typed reads through the handles a builder returns."""
+
+from typing import Any
+
+import pytest
+
+import gecode_iris as iris
+import gecode_iris.build as ib
+
+
+def read(b: ib.SpecBuilder, text: str) -> iris.Data:
+    return b.build().read(text.encode(), origin="input.txt")
+
+
+def test_the_opening_job_shop_reads_through_typed_handles() -> None:
+    b = ib.SpecBuilder()
+    n = b.field("n").read(ib.int_range(1))
+    with b.field("jobs").each(n).line().block() as job:
+        m = job.field("m").read(ib.int_range(0))
+        with job.field("steps").each(m).block() as step:
+            step.field("machine").read(ib.int_range(0, below=m))
+            duration = step.field("duration").read(ib.int_range(0))
+    data = read(b, "2\n2 0 4 1 3\n0\n")
+    assert data[n] == 2
+    assert data[m] == [2, 0]
+    assert data[duration] == [[4, 3], []]
+    jobs = data[job.record]
+    assert len(jobs) == 2
+    assert jobs[0].m == 2
+
+
+def test_scalars_of_each_value_type() -> None:
+    b = ib.SpecBuilder()
+    f = b.field("f").read(ib.float_)
+    w = b.field("w").read(ib.word)
+    g = b.field("g").read(ib.bigint)
+    n = b.field("n").read(ib.int_)
+    grid = b.field("grid").read(ib.matrix(n, n, ib.int_))
+    data = read(b, "1.5 abc 123456789012345678901234567890 2 1 2 3 4")
+    assert data[f] == 1.5
+    assert data[w] == "abc"
+    assert data[g] == 123456789012345678901234567890
+    matrix = data[grid]
+    assert matrix.shape == (2, 2)
+    assert matrix.to_list() == [[1, 2], [3, 4]]
+
+
+def shapes(b: ib.SpecBuilder) -> tuple[ib.RecordField[Any], Any, Any]:
+    """A choice of a circle with a radius and a square with a width."""
+    with b.field("shape").choice() as shape:
+        with shape.line("circle") as s:
+            r = s.capture("r", ib.int_)
+            s.pattern(("circle ", r))
+        with shape.line("square") as s:
+            w = s.capture("w", ib.int_)
+            s.pattern(("square ", w))
+    return shape.record, r, w
+
+
+def test_a_branch_field_is_maybe_and_can_be_asserted() -> None:
+    b = ib.SpecBuilder()
+    shape, r, w = shapes(b)
+    b.check(shape.is_("circle") | shape.is_("square"), "a shape")
+    data = read(b, "circle 3\n")
+    assert data[r] == 3
+    assert data[w] is None
+
+
+def test_computed_fields_read_through_the_handles_compute_as_gives_them() -> None:
+    b = ib.SpecBuilder()
+    with b.field("xs").each(2).block() as r:
+        x = r.field("x").read(ib.int_)
+    with b.sections(ib.eof()) as a:
+        o = a.arm("o", "O").optional().read(ib.int_)
+    copy = b.compute("copy", x, as_=ib.IntField[list[int]])
+    later = b.compute("later", o, as_=ib.IntField[int | None])
+    assert b.source() == (
+        'xs: [2] {\n  x: int\n}\nsections until eof {\n  optional o: "O" int\n}\n'
+        "copy = xs.x\nlater = o\n"
+    )
+    data = read(b, "1 2\nO 7\n")
+    assert data[copy] == [1, 2]
+    assert data[later] == 7
+    assert read(b, "1 2\n")[later] is None
+
+
+def test_a_named_type_with_arrays_reads_through_a_handle_of_their_depth() -> None:
+    b = ib.SpecBuilder()
+    row = b.define_type("Row", lambda r: r.each(2).read(ib.int_))
+    with b.field("rows").each(2).block() as r:
+        cells = r.field("cells").read(row)
+    assert cells._depth == 2
+    assert read(b, "1 2\n3 4\n")[cells] == [[1, 2], [3, 4]]
+
+
+def test_a_field_of_some_arms_reads_through_a_handle_that_fits_each_of_them() -> None:
+    b = ib.SpecBuilder()
+    _, r, w = shapes(b)
+    data = read(b, "square 4\n")
+    assert data[r] is None
+    assert data[w] == 4
+    with pytest.raises(KeyError, match="absent"):
+        data[ib.declared(("shape", "r"), ib.IntField[int])]
+    with pytest.raises(TypeError, match="value type"):
+        data[ib.declared(("shape", "r"), ib.FloatField[float | None])]
+
+
+def test_a_mismatched_handle_is_an_access_error() -> None:
+    b = ib.SpecBuilder()
+    n = b.field("n").read(ib.int_)
+    b.field("xs").each(n).read(ib.int_)
+    data = read(b, "2 5 6")
+    with pytest.raises(TypeError, match="value type"):
+        data[ib.declared(("n",), ib.FloatField[float])]
+    with pytest.raises(TypeError, match="depth"):
+        data[ib.declared(("xs",), ib.IntField[int])]
+    assert data[ib.declared(("xs",), ib.DynField)] == [5, 6]
+    assert data[ib.declared(("xs",), ib.IntField[list[int]])] == [5, 6]
+
+
+def test_reading_a_mismatched_handle_names_the_field() -> None:
+    b = ib.SpecBuilder()
+    b.field("n").read(ib.int_)
+    data = read(b, "2")
+    with pytest.raises(TypeError, match="field 'n' does not match its handle"):
+        data[ib.declared(("n",), ib.StrField[str])]
+
+
+def test_let_locals_are_absent_from_the_result() -> None:
+    b = ib.SpecBuilder()
+    n = b.field("n").read(ib.int_)
+    twice = b.let("twice", n * 2)
+    b.compute("more", twice + 1)
+    spec = b.build()
+    assert '"more"' in repr(spec.schema)
+    assert '"twice"' not in repr(spec.schema)
+    data = spec.read(b"4", origin="input.txt")
+    assert data[ib.declared(("more",), ib.IntField[int])] == 9
+
+
+def test_a_discarded_arm_reads_its_section_and_keeps_nothing() -> None:
+    b = ib.SpecBuilder()
+    with b.sections(ib.eof()) as a:
+        a.discard("TYPE").read(ib.word)
+        a.discard("NOTE").many().read(ib.word)
+        a.discard("W").read_or(ib.int_, 0)
+        with a.discard("BOX").optional().block() as s:
+            s.field("w").read(ib.int_)
+        size = a.arm("size", "SIZE").read(ib.int_)
+    assert b.source() == (
+        'sections until eof {\n  _: "TYPE" word\n  many _: "NOTE" word\n'
+        '  _: "W" int default 0\n  optional _: "BOX" {\n    w: int\n  }\n'
+        '  size: "SIZE" int\n}\n'
+    )
+    data = read(b, "TYPE x\nNOTE a\nNOTE b\nBOX 3\nSIZE 4\n")
+    assert data[size] == 4
+    assert repr(b.build().schema).endswith('{"record":[["size","int"]]}>')

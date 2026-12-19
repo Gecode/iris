@@ -231,84 +231,81 @@ microseconds.
 
 ## Spec builders
 
-The builder still writes Iris 0.1 and is not tested against the 1.0 reader;
-its 1.0 port is task v1-052 in
-[`python-tests.json`](../conformance/gaps/python-tests.json). This section
-describes the saved 0.1 builder.
-
-`gecode_iris.build`, imported as `ib` by convention, writes a reader spec
-from Python code. It follows the [builder design brief](../docs/builders.md)
-and the Rust `gecode_iris::build` module statement for statement:
-`b.source()` returns the emitted text, and `b.build()` parses it into an
-ordinary `Spec`. `examples/` holds a builder for each format of the format
-library, such as [`examples/build_jobshop.py`](examples/build_jobshop.py),
-which builds the job shop format and reads two of its cases.
+`gecode_iris.build`, imported as `ib` by convention, writes an Iris 1.0
+reader spec from Python code. It follows the
+[builder design brief](../docs/builders.md) and the Rust
+`gecode_iris::build` module statement for statement: `b.source()` returns
+the emitted text, and `b.build()` parses it into an ordinary `Spec`. The
+builder is pure Python; the format builders in `examples/` still use the
+0.1 builder and wait for task v1-062 in
+[`python-tests.json`](../conformance/gaps/python-tests.json).
 
 ```python
-import gecode_iris.build as ib
+from gecode_iris import build as ib
 
-b = ib.SpecBuilder("pairs")
-n = b.read("n", ib.at_least(0))
-with b.repeat(n) as pair:
-    left = pair.read("left", ib.int_)
-    right = pair.read("right", ib.int_)
+b = ib.SpecBuilder()
+n = b.field("n").read(ib.int_range(0))
+with b.field("pairs").each(n).block() as pair:
+    left = pair.field("left").read(ib.int_)
+    right = pair.field("right").read(ib.int_)
     pair.check(left <= right, "a pair is ordered")
 data = b.build().read(b"2  1 2  3 5")
 data[right]  # [2, 5], typed list[int]
 ```
 
-- Each statement is a method of a scope, and a block is a `with` statement:
-  `repeat`, `if_`, `sections` and `instances` return a guard whose `with`
-  gives the scope of the block's body. `else_if` and `else_` follow an `if_`
-  in the same scope.
-- Each definition returns a handle: `IntField[V]`, `FloatField[V]`,
-  `NumField[V]` or `StrField[V]`, where `V` is what `data[handle]` returns.
-  Each enclosing repeat and each dimension adds a `list[...]`, and a
-  definition that may not run, such as one inside an `if_` or an optional
-  section arm, adds `| None`. Scopes carry their depth in their class,
-  `Scope0` to `Scope3`; deeper than three repeats, `ScopeN` gives `DynField`
-  handles, whose value is `Value | None`.
+- A field is `field(name)`, the prefixes `.each(n)`, `.line()` and the
+  others, then `.read(reader)`, or a block entered with `with`:
+  `.block()`, `.pattern()`, `.keyed(...)` or `.choice()`. `instances()`,
+  `sections(...)` and the conditionals are blocks too.
+- The scope a `with` gives is one of `Scope0` to `Scope8`, after the number
+  of arrays above it. Each definition returns a handle, such as
+  `IntField[V]` or `StrField[V]`, where `V` is what `data[handle]`
+  returns: each array adds a `list[...]`, and a field that can be absent
+  adds `| None`. Deeper than eight arrays, a handle is a `DynField`, which
+  reads `Any`. A block's record handle is `scope.record`.
+- `required(handle)` asserts presence, and `compute(name, expr,
+  as_=ib.IntField[list[int]])` gives a computed field a handle type of its
+  own. `build()` checks every handle against the success schema.
 - Handles are expressions, and Python operators build Iris expressions.
-  Iris division truncates, so `/`, `//`, `%` and `**` raise `TypeError`
-  pointing to `ib.div`, `ib.rem` and `ib.pow`. `and`, `or` and `not` cannot
-  build expressions; use `&`, `|` and `~`. Since `==` builds an expression,
-  compare handles with `is`.
+  Iris `/` and `%` are `ib.div` and `ib.rem`, and `/`, `//`, `%` and `**`
+  raise `TypeError`. `and`, `or` and `not` cannot build expressions; use
+  `&`, `|` and `~`. `x is tag` is `x.is_("tag")`, and a record expression
+  reads a field through `get(handle)` or `member(name)`. Since `==` builds
+  an expression, compare handles with `is`.
 - A line pattern is a t-string on Python 3.14 and later, `t"{n} {m}"`, and a
-  tuple of text and parts on every version, `(n, " ", m)`. A capture handle
-  appears bare; `ib.bind(handle, ty)` binds a forward or defined handle.
-- `forward(name, ib.IntField[int])` declares a name before its definition,
-  with the handle type that its definitions must match. `set(handle, value)`
-  is `let` through a handle and keeps its type; `let(handle, value)` may
-  change the type and returns a `DynField`.
-- A statement that breaks a builder rule raises `ib.BuildError` at once:
-  a handle used outside its scope or from another builder, a name defined
-  twice, or text that cannot be printed. `b.build()` raises that error
-  again, checks that every capture and forward handle is bound where its
-  uses can see it, and wraps a language error from parsing the emitted text
-  in a `BuildError` of kind `"spec"`. `error.call_site` names the caller's
-  line. Frames inside `gecode_iris.build` and functions decorated with
+  tuple of text and parts on every version, `(n, " ", m)`.
+- A statement that breaks a builder rule is recorded, with a `kind` such
+  as `"scope"` or `"printable"`, and the builder goes on. `b.build()` raises
+  the first recorded failure as an `ib.BuildError`, and wraps a language
+  error of the emitted text in a `BuildError` of kind `"language"`.
+  `error.call_site` names the line of the statement that failed. Frames
+  inside `gecode_iris.build` and functions decorated with
   `@ib.track_caller` are skipped, so a helper that adds statements can
   report its caller.
-- `data[handle]`, `handle in data`, `data.ints(handle, ...)` and
-  `data.array(handle, ...)` read the entry the handle defined, and type
-  checkers see the type the handle promises.
 
 Type checkers read the handle types from the stub
-`python/gecode_iris/build/__init__.pyi`.
+`python/gecode_iris/build/__init__.pyi`, which
+`uv run --no-sync python -I scripts/build-stub.py` writes from
+`scripts/build-stub.pyi.in`; `tests/test_package.py` checks that it is
+current. `iris gen builder --lang python SPEC` prints a builder program
+for a spec, and `rust/gecode-iris`'s ignored `python_round_trip` test runs
+one for every spec in `conformance/cases/1.0` and `formats`; see
+[gecode-iris-gen](../rust/iris-gen/README.md#python-views) for its command.
 
 A text spec gets the same handles from `iris gen --lang python SPEC`, which
-prints a module with one handle per entry, made by `ib.declared(name, handle
-type)`:
+prints a module with one handle per entry of the result, named after its
+path and made by `ib.declared(path, handle type)`:
 
 ```python
-machine = ib.declared("machine", ib.IntField[list[list[int]]])
+jobs_steps_machine = ib.declared(("jobs", "steps", "machine"), ib.IntField[list[list[int]]])
 ```
 
-`data[jobshop.machine]` then reads and types the entry as a builder's handle
-does. A declared handle comes from no builder, so no builder accepts it.
-`rust/gecode-iris`'s ignored `python_views` test checks the generated views of
-every format with ruff, ty, pyright and mypy, and reads each case through them;
-see [gecode-iris-gen](../rust/iris-gen/README.md#views) for its command.
+`data[jobshop.jobs_steps_machine]` then reads and types the entry as a
+builder's handle does. A declared handle comes from no builder, so no
+builder accepts it. `rust/gecode-iris`'s ignored `python_views` test checks
+the generated views of every spec in `conformance/cases/1.0` and `formats`
+with ruff, ty, pyright and mypy, and reads each case through them; see
+[gecode-iris-gen](../rust/iris-gen/README.md#python-views) for its command.
 
 ## The `iris` command
 

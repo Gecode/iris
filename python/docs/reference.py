@@ -40,7 +40,6 @@ import gecode_iris._error
 import gecode_iris._native
 import gecode_iris._schema
 import gecode_iris.build
-import gecode_iris.build.gecode
 
 if sys.version_info >= (3, 11):
     from typing import get_overloads
@@ -419,8 +418,7 @@ def render() -> dict[str, object]:
         template_globals["appendix"] = "command"
         template_globals["command"] = pdoc.doc.Module(gecode_iris._cli)
         reference = page(package, all_modules)
-        template_globals["appendix"] = "gecode"
-        template_globals["gecode"] = pdoc.doc.Module(gecode_iris.build.gecode)
+        template_globals["appendix"] = None
         reference["build"] = page(builder, all_modules)
     return {"pdoc": pdoc.__version__, **reference}
 

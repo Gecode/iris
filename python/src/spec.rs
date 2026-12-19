@@ -88,15 +88,18 @@ impl PySpec {
     }
 
     /// Parses the text of a built spec, whose errors name the call sites that
-    /// `call_sites` maps statements to. `gecode_iris.build` calls this.
+    /// `call_sites` maps statements to, with `libraries` as for `parse`.
+    /// `gecode_iris.build` calls this.
     #[staticmethod]
+    #[pyo3(signature = (text, origin, call_sites, libraries = None))]
     fn _parse_built(
         py: Python<'_>,
         text: PyBackedStr,
         origin: String,
         call_sites: Py<PyAny>,
+        libraries: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
-        let libraries = PyTuple::empty(py);
+        let libraries = library_tuple(py, libraries)?;
         Self::checked(
             py,
             text.as_bytes().into(),

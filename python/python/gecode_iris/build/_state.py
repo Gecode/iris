@@ -1,539 +1,397 @@
-"""The statement stream: one flat list in text order, with blocks marked by
-openers and ``Close``, so that every pass is a loop over it."""
+"""What a builder has recorded: the text as tokens, and the definitions,
+records and lexical scopes that name its handles.
+
+A token is a tuple whose first item names it: ``("statement", site)``
+starts a statement, ``("text", text)`` is literal text, ``("expr", ops,
+level)`` an expression printed at a precedence level, ``("open",)`` and
+``("close",)`` a block, and ``("slot", index)`` tokens supplied later, such
+as a branch's pattern.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import itertools
 from dataclasses import dataclass, field
-from itertools import count
-from typing import Literal, NamedTuple, NoReturn, TypeAlias
+from typing import Any
 
 from gecode_iris._error import CallSite
-from gecode_iris.build._error import BuildError, BuildErrorKind
-from gecode_iris.build._ops import (
-    ListMemberOp,
-    MemberOp,
-    NameOp,
-    Ops,
-    RecordListOp,
-    RecordOp,
-    ValueTag,
-)
-from gecode_iris.build._pattern import (
-    BindPiece,
-    CapturePiece,
-    DiscardAsPiece,
-    Piece,
-    ReferencePiece,
-    ValidatePiece,
-)
-from gecode_iris.build._site import caller
-from gecode_iris.build._types import Declared, NamedSpec, RangeSpec
-
-NO_BUILDER = 0
-"""The owner of a handle that no builder made, such as a declared one."""
-
-_owners = count(NO_BUILDER + 1)
-
-
-def next_owner() -> int:
-    """A new builder id. It only compares handles; it is never printed."""
-    return next(_owners)
-
-
-class Definition(NamedTuple):
-    """What a definition defines: ``name`` is ``None`` for the discard ``_``.
-    ``levels`` counts the definition's own array levels, or is ``None`` when
-    they are open."""
-
-    name: str | None
-    value: ValueTag
-    levels: int | None
-
-
-@dataclass(slots=True)
-class Times:
-    count: Ops
-
-
-@dataclass(slots=True)
-class UntilEof:
-    pass
-
-
-@dataclass(slots=True)
-class Until:
-    terminators: tuple[str, ...]
-    store: Definition | None = None
-
-
-RepeatCount: TypeAlias = "Times | UntilEof | Until"
-
-
-@dataclass(slots=True)
-class SkipOther:
-    pass
-
-
-SectionClause: TypeAlias = "Until | SkipOther"
-
-
-@dataclass(slots=True)
-class Format:
-    name: str
-
-
-@dataclass(slots=True)
-class Strings:
-    """``comment``, ``stop``, ``tokens``, ``separators`` or ``expect`` with
-    its strings."""
-
-    keyword: Literal["comment", "stop", "tokens", "separators", "expect"]
-    strings: tuple[str, ...]
-
-
-@dataclass(slots=True)
-class IgnoreTrailing:
-    pass
-
-
-@dataclass(slots=True)
-class Param:
-    definition: Definition
-    default: Ops | None
-
-
-@dataclass(slots=True)
-class Declaration:
-    definition: Definition
-    declared: Declared
-
-
-@dataclass(slots=True)
-class ListStmt:
-    definition: Definition
-    declared: Declared
-    end: Ops | None
-    """The sentinel, or ``None`` for ``until eol``."""
-
-
-@dataclass(slots=True)
-class TypeDefinition:
-    name: str
-    declared: Declared
-
-
-@dataclass(slots=True)
-class Line:
-    keyword: Literal["line", "find"]
-    pieces: list[Piece]
-
-
-@dataclass(slots=True)
-class SkipLine:
-    pass
-
-
-@dataclass(slots=True)
-class SkipLines:
-    count: Ops
-
-
-@dataclass(slots=True)
-class Index:
-    position: Ops
-
-
-@dataclass(slots=True)
-class Let:
-    definition: Definition
-    value: Ops
-
-
-@dataclass(slots=True)
-class Check:
-    condition: Ops
-    message: str | None
-
-
-@dataclass(slots=True)
-class Repeat:
-    count: RepeatCount
-    record: int
-
-
-@dataclass(slots=True)
-class Sections:
-    clauses: list[SectionClause]
-
-
-@dataclass(slots=True)
-class Arm:
-    pieces: list[Piece]
-    optional: bool = False
-    last: bool = False
-    body: bool = False
-
-
-@dataclass(slots=True)
-class If:
-    condition: Ops
-
-
-@dataclass(slots=True)
-class ElseIf:
-    condition: Ops
-
-
-@dataclass(slots=True)
-class Else:
-    pass
-
-
-@dataclass(slots=True)
-class ElseDeclaration:
-    """``else if:type``, a declaration named ``if`` as the else branch."""
-
-    definition: Definition
-    declared: Declared
-
-
-@dataclass(slots=True)
-class Instances:
-    pass
-
-
-@dataclass(slots=True)
-class Close:
-    pass
-
-
-Stmt: TypeAlias = (
-    Format
-    | Strings
-    | IgnoreTrailing
-    | Param
-    | Declaration
-    | ListStmt
-    | TypeDefinition
-    | Line
-    | SkipLine
-    | SkipLines
-    | Index
-    | Let
-    | Check
-    | Repeat
-    | Sections
-    | Arm
-    | If
-    | ElseIf
-    | Else
-    | ElseDeclaration
-    | Instances
-    | Close
-)
-
-
-class NameMention(NamedTuple):
-    text: str
-    owner: int
-
-
-Mention: TypeAlias = "Ops | NameMention | NamedSpec"
-"""Something a statement mentions: an expression, a handle in a pattern, or
-a named type."""
-
-
-def declared_mentions(declared: Declared) -> Iterator[Mention]:
-    yield from declared.dimensions
-    ty = declared.ty
-    if isinstance(ty, NamedSpec):
-        yield ty
-    elif isinstance(ty, RangeSpec):
-        yield from (bound for bound in (ty.lower, ty.upper) if bound is not None)
-    yield from (option for option in (declared.layout, declared.offset) if option is not None)
-
-
-def _capture_declared(piece: Piece) -> Declared | None:
-    if isinstance(piece, (ValidatePiece, DiscardAsPiece)):
-        return piece.capture
-    if isinstance(piece, BindPiece):
-        return piece.capture
-    return None
-
-
-def pattern_mentions(pieces: list[Piece]) -> Iterator[Mention]:
-    for piece in pieces:
-        if isinstance(piece, (CapturePiece, BindPiece, ReferencePiece)):
-            yield NameMention(piece.name, piece.owner)
-        declared = _capture_declared(piece)
-        if declared is not None:
-            yield from declared_mentions(declared)
-
-
-def mentions(stmt: Stmt) -> Iterator[Mention]:
-    """Every expression, handle and named type a statement mentions."""
-    if isinstance(stmt, Param):
-        if stmt.default is not None:
-            yield stmt.default
-    elif isinstance(stmt, (Declaration, TypeDefinition, ElseDeclaration)):
-        yield from declared_mentions(stmt.declared)
-    elif isinstance(stmt, ListStmt):
-        yield from declared_mentions(stmt.declared)
-        if stmt.end is not None:
-            yield stmt.end
-    elif isinstance(stmt, (Line, Arm)):
-        yield from pattern_mentions(stmt.pieces)
-    elif isinstance(stmt, (If, ElseIf, Check)):
-        yield stmt.condition
-    elif isinstance(stmt, Let):
-        yield stmt.value
-    elif isinstance(stmt, SkipLines):
-        yield stmt.count
-    elif isinstance(stmt, Index):
-        yield stmt.position
-    elif isinstance(stmt, Repeat) and isinstance(stmt.count, Times):
-        yield stmt.count.count
-
-
-def expressions(stmt: Stmt) -> Iterator[Ops]:
-    """The expressions a statement mentions."""
-    return (mention for mention in mentions(stmt) if isinstance(mention, list))
-
-
-def opens_block(stmt: Stmt) -> bool:
-    """Whether a statement starts a block that ``Close`` ends."""
-    if isinstance(stmt, Arm):
-        return stmt.body
-    return isinstance(stmt, (Repeat, Sections, If, ElseIf, Else, Instances))
-
-
-def continues_if(stmt: Stmt) -> bool:
-    """Whether a statement continues the line of the preceding ``}``."""
-    return isinstance(stmt, (ElseIf, Else, ElseDeclaration))
-
-
-class Shape(NamedTuple):
-    """What a forward handle or capture promises about its definitions."""
-
-    value: ValueTag
-    levels: int | None
-    required: bool
-
-
-class Defined(NamedTuple):
-    pass
-
-
-class Forward(NamedTuple):
-    shape: Shape
-
-
-class Undefined(NamedTuple):
-    """From ``undefined``; nothing may define it."""
-
-
-class Capture(NamedTuple):
-    spec: Declared | None
-    shape: Shape
-
-
-NameState: TypeAlias = Defined | Forward | Undefined | Capture
-
-
-@dataclass(slots=True)
-class RecordInfo:
-    each: str | None = None
-    list: str | None = None
-    forward: CallSite | None = None
-    """Where ``forward_record`` made it, awaiting ``record_as``."""
-    bound: bool = False
-    link: int | None = None
-    """The forward record this repeat was bound to."""
-
-
-class DeclaredName(NamedTuple):
-    """A forward handle or capture, with the call that made it."""
-
-    name: str
-    site: CallSite
-
-
-class ClosedBlock(NamedTuple):
-    """The block that the last ``}`` closed, for ``else`` to continue."""
-
-    parent: int
-    opener: int
-    close: int
-
-
-ROOT_BLOCK = 0
-
-
-def is_identifier(name: str) -> bool:
-    return (
-        bool(name)
-        and name.isascii()
-        and (name[0].isalpha() or name[0] == "_")
-        and all(c.isalnum() or c == "_" for c in name)
-    )
+from gecode_iris.build._error import BuildErrorKind, Issue
+from gecode_iris.build._expr import Op, Ops
+
+Token = tuple[Any, ...]
+
+EXPR = 0
+"""Print at any precedence."""
+SUM = 1
+"""Print as a sum or tighter: a comparison operand or a range bound."""
+ATOM = 2
+"""Print as an atom: a literal, a path, a call or a parenthesized
+expression."""
+
+_builders = itertools.count()
 
 
 @dataclass
+class Definition:
+    name: str | None
+    """``None`` for an index, which is named when printed."""
+    kind: str
+    """``field``, ``local``, ``param``, ``type`` or ``index``."""
+    scope: int
+    record: int
+    """The record a field belongs to."""
+    site: CallSite
+    own: int | None = None
+    """The record a field opens, when it is a record or an array of them."""
+
+
+@dataclass
+class RecordNode:
+    parent: int | None
+    segment: str
+    """The field that opens this record, from its parent."""
+    detached: bool = False
+    """The body of a ``type``, whose paths start at the record itself."""
+
+
+@dataclass
+class LexicalScope:
+    parent: int | None
+    record: int
+    names: list[tuple[str, int]] = field(default_factory=list[tuple[str, int]])
+
+
+@dataclass
+class Returned:
+    """A handle of a result field that the builder returned, which
+    ``build()`` checks against the schema."""
+
+    path: tuple[str, ...]
+    site: CallSite
+    value: str
+    depth: int | None
+    maybe: bool
+
+
 class State:
-    """The builder's state, shared by its scopes and guards."""
+    """Everything one builder records."""
 
-    id: int = field(default_factory=next_owner)
-    stmts: list[Stmt] = field(default_factory=list)
-    sites: list[CallSite] = field(default_factory=list)
-    """The call site of each statement. A ``}`` has the call that entered its
-    block."""
-    open: list[int] = field(default_factory=lambda: [ROOT_BLOCK])
-    """The ids of the open blocks, innermost last."""
-    next_block: int = ROOT_BLOCK + 1
-    names: dict[str, NameState] = field(default_factory=dict)
-    declared: list[DeclaredName] = field(default_factory=list)
-    """Forward handles and captures in creation order, for reporting."""
-    types: set[str] = field(default_factory=set)
-    records: list[RecordInfo] = field(default_factory=list)
-    closed: ClosedBlock | None = None
-    issue: BuildError | None = None
+    def __init__(self) -> None:
+        self.id = next(_builders)
+        self.tokens: list[Token] = []
+        self.slots: list[list[Token] | None] = []
+        self.definitions: list[Definition] = []
+        self.records: list[RecordNode] = [RecordNode(None, "", detached=True)]
+        self.scopes: list[LexicalScope] = [LexicalScope(None, 0)]
+        self.open: list[int] = [0]
+        self.issues: list[Issue] = []
+        self.returned: list[Returned] = []
+        self.pending: list[tuple[int, int, CallSite]] = []
+        """Readers begun and not finished: their number, the scope that
+        owns them and their call sites."""
+        self.captures: list[list[Any]] = []
+        """Captures by definition: the scalar they read, and whether a
+        pattern holds them yet."""
+        self._next_reader = 0
 
-    def fail(self, kind: BuildErrorKind, message: str, site: CallSite | None = None) -> NoReturn:
-        """Report a failed check. The first one is kept, since the checks after
-        it may only be its consequences, and ``build()`` raises it again."""
-        error = BuildError(kind, message, site or caller())
-        if self.issue is None:
-            self.issue = error
-        raise error
+    def issue(
+        self, kind: BuildErrorKind, message: str, site: CallSite, other: CallSite | None = None
+    ) -> None:
+        self.issues.append(Issue(kind, message, site, other))
 
-    def open_block(self) -> int:
-        block = self.next_block
-        self.next_block += 1
-        self.open.append(block)
-        return block
-
-    def close_block(self, parent: int, opener: int, site: CallSite) -> None:
-        self.open.pop()
-        self.push_close(parent, opener, site)
-
-    def push_close(self, parent: int, opener: int, site: CallSite) -> None:
-        self.stmts.append(Close())
-        self.sites.append(site)
-        self.closed = ClosedBlock(parent, opener, len(self.stmts) - 1)
-
-    def check_innermost(self, block: int) -> None:
-        if self.open[-1] != block:
-            self.fail(
+    def check_open(self, scope: int, site: CallSite) -> None:
+        """Record a scope problem unless ``scope`` is the innermost open
+        scope and no reader of it is half written."""
+        if self.open[-1] != scope:
+            self.issue(
                 "scope",
-                "a statement went to a scope that is not the innermost open block; "
-                "use the scope of the `with` block it is in",
+                "this statement goes to a block that is not the innermost open one",
+                site,
             )
+        for _, owner, begun in reversed(self.pending):
+            if owner == scope:
+                self.issue(
+                    "scope",
+                    "this statement starts before the reader begun at the other call "
+                    "site is finished",
+                    site,
+                    begun,
+                )
+                self.pending = [entry for entry in self.pending if entry[1] != scope]
+                break
 
-    def is_last(self, index: int) -> bool:
-        return index + 1 == len(self.stmts)
+    def begin_reader(self, site: CallSite, scope: int) -> int:
+        self._next_reader += 1
+        self.pending.append((self._next_reader, scope, site))
+        return self._next_reader
 
-    def check_last(self, index: int) -> None:
-        """Check that a guard's statement at ``index`` is still the last one."""
-        if not self.is_last(index):
-            self.fail(
-                "scope",
-                "a guard was used after later statements; "
-                "finish a statement before starting the next one",
-            )
+    def finish_reader(self, reader: int) -> bool:
+        """Finish ``reader``; ``False`` when it was finished already."""
+        before = len(self.pending)
+        self.pending = [entry for entry in self.pending if entry[0] != reader]
+        return len(self.pending) != before
 
-    def reopen(self, index: int) -> None:
-        """Remove the ``}`` at ``index``, so that a block can take its body."""
-        self.check_last(index)
-        self.stmts.pop()
-        self.sites.pop()
+    def slot(self) -> int:
+        self.slots.append(None)
+        return len(self.slots) - 1
 
-    def check_owner(self, owner: int, what: str, name: str) -> None:
-        if owner != self.id:
-            self.fail("provenance", f"{what} `{name}` does not come from this builder")
-
-    def check_record(self, owner: int) -> None:
-        if owner != self.id:
-            self.fail("provenance", "a record handle does not come from this builder")
-
-    def check_mention(self, mention: Mention) -> None:
-        if isinstance(mention, NameMention):
-            self.check_owner(mention.owner, "the handle", mention.text)
-        elif isinstance(mention, NamedSpec):
-            self.check_owner(mention.owner, "the type", mention.name)
+    def fill(self, slot: int, tokens: list[Token], site: CallSite) -> None:
+        if self.slots[slot] is not None:
+            self.issue("scope", "this block already has its pattern", site)
         else:
-            for op in mention:
-                if isinstance(op, (NameOp, MemberOp)):
-                    self.check_owner(op.owner, "the handle", op.text)
-                elif isinstance(op, (RecordOp, RecordListOp, ListMemberOp)):
-                    self.check_record(op.owner)
+            self.slots[slot] = tokens
 
-    def check_capture(self, spec: Declared | None) -> None:
-        """Check the handles of a capture's type, which a pattern prints later."""
-        if spec is not None:
-            for mention in declared_mentions(spec):
-                self.check_mention(mention)
-
-    def push(self, block: int, stmt: Stmt, site: CallSite | None = None) -> int:
-        """Check the handles of ``stmt`` and append it to the block ``block``."""
-        self.check_innermost(block)
-        for mention in mentions(stmt):
-            self.check_mention(mention)
-        self.stmts.append(stmt)
-        self.sites.append(site or caller())
-        return len(self.stmts) - 1
-
-    def record_id(self, record: int) -> int:
-        """Follow a repeat's record to the forward record it was bound to."""
-        link = self.records[record].link if record < len(self.records) else None
-        return record if link is None else link
-
-    def new_record(self) -> int:
-        self.records.append(RecordInfo())
+    def record(self, parent: int, segment: str) -> int:
+        self.records.append(RecordNode(parent, segment))
         return len(self.records) - 1
 
-    def definition_name(self, name: str) -> str:
-        """Check the name of a definition. A declaration, list or capture named
-        ``_`` stores nothing, and ``let``, ``param`` and ``type`` reject ``_``,
-        so no definition gives a handle for it."""
-        if name == "_":
-            self.fail(
-                "unprintable",
-                "`_` names nothing here: use `ib.discard()` to read without storing, "
-                'or `forward("_", ib.StrField[str])` with `store` for the entry named `_`',
-            )
-        return self.spelled_name(name)
+    def detached_record(self, parent: int) -> int:
+        """The record of a type body: named from the enclosing block, with
+        paths that start at itself."""
+        record = self.record(parent, "")
+        self.records[record].detached = True
+        return record
 
-    def spelled_name(self, name: str) -> str:
-        """Check a name that may be ``_``: a repeat's ``each`` or ``as`` name, a
-        forward handle for ``store``, or a name left undefined."""
-        if not isinstance(name, str):
-            raise TypeError(f"a name is a str, not {type(name).__name__}")
-        if name.startswith("gecode."):
-            self.fail(
-                "unprintable",
-                f"a definition cannot be named `{name}`: the prefix `gecode.` is reserved",
-            )
-        if not is_identifier(name):
-            self.fail("unprintable", f"`{name}` is not an Iris name")
-        return name
+    def scope(self, parent: int, record: int) -> int:
+        self.scopes.append(LexicalScope(parent, record))
+        return len(self.scopes) - 1
 
-    def define_new(self, name: str) -> str:
-        name = self.definition_name(name)
-        if name in self.names:
-            self.fail(
-                "redefinition",
-                f"`{name}` is already defined; to redefine it, pass its handle "
-                "as the target, or use `set`",
-            )
-        self.names[name] = Defined()
-        return name
+    def define(self, scope: int, name: str | None, kind: str, site: CallSite) -> int:
+        record = self.scopes[scope].record
+        self.definitions.append(Definition(name, kind, scope, record, site))
+        definition = len(self.definitions) - 1
+        if name is not None:
+            self.scopes[scope].names.append((name, definition))
+        return definition
 
-    def declare(self, name: str, state: NameState) -> str:
-        """Declare a checked name for a forward handle, a capture, or
-        ``undefined``."""
-        if name in self.names:
-            self.fail("redefinition", f"`{name}` is already declared")
-        self.names[name] = state
-        self.declared.append(DeclaredName(name, caller()))
-        return name
+    def export(self, scope: int, definition: int) -> None:
+        """Also make ``definition`` visible by name in ``scope``, as the
+        fields of a ``line { ... }`` are in the enclosing block."""
+        name = self.definitions[definition].name
+        if name is not None:
+            self.scopes[scope].names.append((name, definition))
+
+    def origin(self, definition: int) -> tuple[str, int, int]:
+        return ("definition", self.id, definition)
+
+    def in_result(self, record: int) -> bool:
+        """Whether the fields of ``record`` are part of the result: neither
+        in the body of a type nor below a discarded read."""
+        node = self.records[record]
+        while node.parent is not None:
+            if node.detached or node.segment == "_":
+                return False
+            node = self.records[node.parent]
+        return True
+
+    def returned_handle(
+        self,
+        record: int,
+        path: tuple[str, ...],
+        site: CallSite,
+        value: str,
+        depth: int | None,
+        maybe: bool,
+    ) -> None:
+        """Keep the handle of the field at ``path``, defined in ``record``,
+        for ``build()`` to check when the field is part of the result."""
+        if self.in_result(record):
+            self.returned.append(Returned(path, site, value, depth, maybe))
+
+    def path(self, record: int, name: str) -> tuple[str, ...]:
+        """The result path of a field defined in ``record``."""
+        segments = [name]
+        node = record
+        while not self.records[node].detached:
+            segments.append(self.records[node].segment)
+            parent = self.records[node].parent
+            assert parent is not None, "the root is detached"
+            node = parent
+        return tuple(reversed(segments))
+
+    def _lookup(self, scope: int | None, name: str) -> int | None:
+        while scope is not None:
+            for found, definition in reversed(self.scopes[scope].names):
+                if found == name:
+                    return definition
+            scope = self.scopes[scope].parent
+        return None
+
+    def _ancestors(self, record: int) -> list[int]:
+        chain = [record]
+        parent = self.records[record].parent
+        while parent is not None:
+            chain.append(parent)
+            parent = self.records[parent].parent
+        return chain
+
+    def _definition(self, origin: Any, site: CallSite) -> int:
+        if origin[0] == "definition":
+            if origin[1] == self.id:
+                return int(origin[2])
+            raise _Failed(Issue("provenance", "this handle belongs to another builder", site))
+        raise _Failed(
+            Issue(
+                "provenance",
+                f"the declared field '{'.'.join(origin[1])}' is not a handle of this builder",
+                site,
+            )
+        )
+
+    def _name_from(self, scope: int, origin: Any, site: CallSite) -> Op:
+        """The operation that names ``origin`` from ``scope``."""
+        definition = self._definition(origin, site)
+        target = self.definitions[definition]
+        if target.name is None:
+            if self._reaches(scope, target.scope):
+                return ("index", definition)
+            raise _Failed(self._unreachable(definition, site))
+        if target.kind != "field":
+            found = self._lookup(scope, target.name)
+            if found == definition:
+                return ("path", target.name)
+            if found is not None:
+                raise _Failed(self._shadowed(target.name, found, site))
+            raise _Failed(self._unreachable(definition, site))
+        # Name a field from the nearest record that encloses both.
+        use_chain = self._ancestors(self.scopes[scope].record)
+        target_chain = self._ancestors(target.record)
+        common = next(i for i, record in enumerate(target_chain) if record in use_chain)
+        segments = [self.records[record].segment for record in reversed(target_chain[:common])]
+        segments.append(target.name)
+        first = segments[0]
+        if common == 0:
+            expected = definition
+        else:
+            opener = self._opener(target_chain[common - 1])
+            if opener is None:
+                return ("path", ".".join(segments))
+            expected = opener
+        found = self._lookup(scope, first)
+        if found is not None and (found == expected or self._same_field(found, expected)):
+            return ("path", ".".join(segments))
+        if found is not None:
+            raise _Failed(self._shadowed(first, found, site))
+        raise _Failed(self._unreachable(definition, site))
+
+    def _opener(self, record: int) -> int | None:
+        """The field that opens ``record``."""
+        for index, definition in enumerate(self.definitions):
+            if definition.own == record:
+                return index
+        return None
+
+    def _same_field(self, left: int, right: int) -> bool:
+        a, b = self.definitions[left], self.definitions[right]
+        return a.kind == "field" and a.name == b.name and a.record == b.record
+
+    def _reaches(self, scope: int | None, target: int) -> bool:
+        while scope is not None:
+            if scope == target:
+                return True
+            scope = self.scopes[scope].parent
+        return False
+
+    def _unreachable(self, definition: int, site: CallSite) -> Issue:
+        target = self.definitions[definition]
+        return Issue(
+            "reference",
+            f"'{target.name or 'the index'}' is out of reach here; it is defined at the "
+            "other call site",
+            site,
+            target.site,
+        )
+
+    def _shadowed(self, name: str, found: int, site: CallSite) -> Issue:
+        return Issue(
+            "reference",
+            f"'{name}' here names the definition at the other call site",
+            site,
+            self.definitions[found].site,
+        )
+
+    def _member_path(self, base: Any, target: Any, site: CallSite) -> str:
+        """The path from the record of ``base`` to the field ``target``."""
+        if target[0] == "declared":
+            path = target[1]
+            if base is not None and base[0] == "declared":
+                prefix = base[1]
+                if path[: len(prefix)] == prefix and len(path) > len(prefix):
+                    return ".".join(path[len(prefix) :])
+            return ".".join(path)
+        definition = self._definition(target, site)
+        found = self.definitions[definition]
+        chain = self._ancestors(found.record)
+        base_record = None
+        if base is not None and base[0] == "definition":
+            base_record = self.definitions[self._definition(base, site)].own
+        stop = chain.index(base_record) if base_record in chain else len(chain) - 1
+        segments = [self.records[record].segment for record in reversed(chain[:stop])]
+        segments.append(found.name or "_")
+        return ".".join(segments)
+
+    def resolve(self, scope: int, ops: Ops, site: CallSite) -> Ops:
+        """``ops`` with every handle named from ``scope``. Problems become
+        issues, and their handles print as ``_``."""
+        bases: list[Any] = []
+        resolved: list[Op] = []
+        for op in ops:
+            tag = op[0]
+            base = None
+            pops = 0
+            if tag == "ref":
+                base = op[1]
+            elif tag == "binder":
+                base = op[2]
+            elif tag == "at":
+                pops = 2
+            elif tag == "member_of":
+                pops, base = 1, op[1]
+            elif tag in ("unary", "is", "member", "call"):
+                pops = 1
+            elif tag == "binary":
+                pops = 2
+            elif tag == "comprehension":
+                pops = 3 if op[4] else 2
+            operand = bases[len(bases) - pops] if 0 < pops <= len(bases) else None
+            del bases[max(len(bases) - pops, 0) :]
+            try:
+                if tag == "ref":
+                    op = self._name_from(scope, op[1], site)
+                elif tag == "member_of":
+                    op = ("member", self._member_path(operand, op[1], site))
+            except _Failed as failed:
+                self.issues.append(failed.issue)
+                op = ("path", "_")
+            # An element keeps the base of its array.
+            bases.append(operand if tag == "at" else base)
+            resolved.append(op)
+        return tuple(resolved)
+
+    def bind_capture(self, origin: Any, site: CallSite) -> tuple[str, list[Token]] | None:
+        """Bind the capture ``origin`` into a pattern: its name and scalar."""
+        try:
+            definition = self._definition(origin, site)
+        except _Failed as failed:
+            self.issues.append(failed.issue)
+            return None
+        entry = next((entry for entry in self.captures if entry[0] == definition), None)
+        if entry is None:
+            self.issue("reference", "this handle is not a capture; make one with `capture`", site)
+            return None
+        if entry[2]:
+            self.issue(
+                "reference",
+                "this capture is already bound in another pattern",
+                site,
+                self.definitions[definition].site,
+            )
+            return None
+        entry[2] = True
+        return self.definitions[definition].name or "_", list(entry[1])
+
+
+class _Failed(Exception):
+    def __init__(self, issue: Issue) -> None:
+        super().__init__(issue.message)
+        self.issue = issue

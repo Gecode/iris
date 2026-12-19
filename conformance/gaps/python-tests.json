@@ -66,65 +66,10 @@
       "reason": "The saved builder writes a 0.1 format spec. Run it in the pinned historical checkout. The owning task ports the format builders to 1.0.",
       "replacement": "python/examples/read.py"
     },
-    "python/examples/view.sh": {
-      "task": "v1-052",
-      "reason": "The saved command prints 0.1 Python handles. The owning task generates Python interfaces for 1.0.",
-      "replacement": "python/examples/read.py"
-    },
-    "python/tests/test_build_access.py": {
-      "task": "v1-052",
-      "reason": "The saved source tests the 0.1 builder, whose specs the 1.0 reader rejects. Run it in the pinned historical checkout. The owning task ports the builder to 1.0.",
-      "replacement": "python/tests/test_data.py"
-    },
-    "python/tests/test_build_call_sites.py": {
-      "task": "v1-052",
-      "reason": "The saved source tests the 0.1 builder, whose specs the 1.0 reader rejects. Run it in the pinned historical checkout. The owning task ports the builder to 1.0.",
-      "replacement": "python/tests/test_data.py"
-    },
-    "python/tests/test_build_checks.py": {
-      "task": "v1-052",
-      "reason": "The saved source tests the 0.1 builder, whose specs the 1.0 reader rejects. Run it in the pinned historical checkout. The owning task ports the builder to 1.0.",
-      "replacement": "python/tests/test_data.py"
-    },
-    "python/tests/test_build_parity.py": {
-      "task": "v1-052",
-      "reason": "The saved source tests the 0.1 builder, whose specs the 1.0 reader rejects. Run it in the pinned historical checkout. The owning task ports the builder to 1.0.",
-      "replacement": "python/tests/test_data.py"
-    },
-    "python/tests/test_build_patterns.py": {
-      "task": "v1-052",
-      "reason": "The saved source tests the 0.1 builder, whose specs the 1.0 reader rejects. Run it in the pinned historical checkout. The owning task ports the builder to 1.0.",
-      "replacement": "python/tests/test_data.py"
-    },
-    "python/tests/test_build_printing.py": {
-      "task": "v1-052",
-      "reason": "The saved source tests the 0.1 builder, whose specs the 1.0 reader rejects. Run it in the pinned historical checkout. The owning task ports the builder to 1.0.",
-      "replacement": "python/tests/test_data.py"
-    },
-    "python/tests/test_build_tstrings.py": {
-      "task": "v1-052",
-      "reason": "The saved source tests the 0.1 builder, whose specs the 1.0 reader rejects. Run it in the pinned historical checkout. The owning task ports the builder to 1.0.",
-      "replacement": "python/tests/test_data.py"
-    },
     "python/tests/test_format_builders.py": {
       "task": "v1-062",
       "reason": "The saved builder writes a 0.1 format spec. Run it in the pinned historical checkout. The owning task ports the format builders to 1.0.",
       "replacement": "python/tests/test_conformance.py"
-    },
-    "python/tests/typecheck/build_misuse.py": {
-      "task": "v1-052",
-      "reason": "The saved source tests the 0.1 builder, whose specs the 1.0 reader rejects. Run it in the pinned historical checkout. The owning task ports the builder to 1.0.",
-      "replacement": "python/tests/typecheck/data_usage.py"
-    },
-    "python/tests/typecheck/build_tstrings.py": {
-      "task": "v1-052",
-      "reason": "The saved source tests the 0.1 builder, whose specs the 1.0 reader rejects. Run it in the pinned historical checkout. The owning task ports the builder to 1.0.",
-      "replacement": "python/tests/typecheck/data_usage.py"
-    },
-    "python/tests/typecheck/build_usage.py": {
-      "task": "v1-052",
-      "reason": "The saved source tests the 0.1 builder, whose specs the 1.0 reader rejects. Run it in the pinned historical checkout. The owning task ports the builder to 1.0.",
-      "replacement": "python/tests/typecheck/data_usage.py"
     }
   }
 }

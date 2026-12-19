@@ -38,18 +38,6 @@ whose constructor takes arguments shows it under the class's signature.
             {{ signature(command.get("main")) }}
             {{ docstring(command.get("main")) }}
         </section>
-    {% elif appendix == "gecode" %}
-        <section class="api-member">
-            <h2 id="gecode">gecode</h2>
-            {{ docstring(gecode) }}
-            {% for c in gecode.flattened_own_members if is_public(c) | trim %}
-                <section class="api-member">
-                    <h3 id="gecode.{{ c.qualname }}">gecode.{{ c.qualname }}</h3>
-                    {{ signature(c) }}
-                    {{ docstring(c) }}
-                </section>
-            {% endfor %}
-        </section>
     {% endif %}
 {% endblock %}
 {% macro signature(doc) %}

@@ -1,11 +1,6 @@
 {
   "revision": "e32d9f308c9593116505843ef1f3cb432250cd56",
   "families": {
-    "rust/gecode-iris/tests/python_round_trip.rs": {
-      "task": "v1-052",
-      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
-      "replacement": "opening_consumer"
-    },
     "rust/gecode-iris/tests/builder_round_trip_kotlin.rs": {
       "task": "v1-049",
       "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
@@ -21,11 +16,6 @@
       "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
       "replacement": "opening_consumer"
     },
-    "rust/gecode-iris/tests/python_views.rs": {
-      "task": "v1-052",
-      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
-      "replacement": "opening_consumer"
-    },
     "rust/gecode-iris/tests/cpp_views.rs": {
       "task": "v1-045",
       "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
@@ -36,11 +26,6 @@
       "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
       "replacement": "opening_consumer"
     },
-    "rust/iris-gen/tests/python_view.rs": {
-      "task": "v1-052",
-      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
-      "replacement": "record_views"
-    },
     "rust/iris-gen/tests/kotlin_view.rs": {
       "task": "v1-049",
       "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
@@ -48,11 +33,6 @@
     },
     "rust/iris-gen/tests/cpp_view.rs": {
       "task": "v1-045",
-      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
-      "replacement": "record_views"
-    },
-    "rust/iris-gen/tests/python_backend.rs": {
-      "task": "v1-052",
       "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
       "replacement": "record_views"
     },
@@ -94,6 +74,8 @@
       "tests/macro_errors.rs",
       "tests/macro_handles.rs",
       "tests/opening_consumer.rs",
+      "tests/python_round_trip.rs",
+      "tests/python_views.rs",
       "tests/typescript_views.rs",
       "tests/view_soundness.rs"
     ],
@@ -105,6 +87,8 @@
       "tests/reading.rs"
     ],
     "iris-gen": [
+      "tests/python_backend.rs",
+      "tests/python_view.rs",
       "tests/record_views.rs",
       "tests/rust_backend.rs",
       "tests/rust_layout.rs",

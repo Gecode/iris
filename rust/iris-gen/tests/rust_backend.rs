@@ -419,7 +419,10 @@ fn other_languages_name_the_task_of_their_builder() {
     let parsed = parse(b"x: int\n", "test.iris", LanguageVersion::V1_0).unwrap();
     let analysis = analyze(&parsed);
     for language in Language::ALL {
-        if !matches!(language, Language::Rust | Language::TypeScript) {
+        if !matches!(
+            language,
+            Language::Rust | Language::Python | Language::TypeScript
+        ) {
             let error = builder_code(&parsed, &analysis, *language).unwrap_err();
             assert!(error.to_string().contains("v1-0"), "{error}");
         }

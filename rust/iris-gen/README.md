@@ -4,9 +4,9 @@ Generates spec builder programs and typed views from Iris 1.0 reader specs, as
 described in [docs/builders.md](../../docs/builders.md). It belongs to the
 builder work of [PLAN.md §8.15](../../PLAN.md#815-spec-builders). It depends
 only on `gecode-iris-syntax` and `gecode-iris-sema`, and `iris gen builder` and
-`iris gen` are its commands. Rust and TypeScript have a builder backend and a
-view printer; the other languages answer `ViewError::NoBuilder` or `NoPrinter`,
-naming the task that ports them.
+`iris gen` are its commands. Rust, Python and TypeScript have a builder backend
+and a view printer; the other languages answer `ViewError::NoBuilder` or
+`NoPrinter`, naming the task that ports them.
 
 `builder_code` lowers a spec that `iris check` accepts into a `Program`, a flat
 list of events with expressions in postfix form, and renders it. Nothing in a
@@ -108,6 +108,87 @@ agree, runs them, compares what they print with the original through
 `compare --version 1.0`, which needs uv, and reads every case through the
 built spec as the case expects. It prints `compared C, skipped S, extra E,
 differences D`.
+
+## The Python backend
+
+The program is a complete module that imports `gecode_iris.build as ib`. A
+frozen `Handles` dataclass has one field per handle, named as the view names
+it, its `builder` function returns the `SpecBuilder` and the handles, and
+running the module prints the spec. Statements read like the text, as in Rust:
+`jobs: [n] line { ... }` is `with b.field("jobs").each(n).line().block() as
+jobs:`. The program targets Python 3.10, so line patterns are tuples, never
+t-strings. The output passes, unchanged, `ruff format --check`, `ruff check`
+with ruff's defaults and the B, I and UP rules (88 columns,
+`--target-version py310`), and `ty check`. It writes ruff's layout itself, so
+nothing has to run ruff on it.
+
+- Nested blocks with one statement each join into one `with` of several items,
+  as ruff's SIM117 asks. A merged `with` moves its statements out by one level,
+  so the program is laid out again until the merges stop changing.
+- Python allows 20 nested blocks in one function, and each item of a `with`
+  counts. A block deeper than 10 indentation levels becomes a function of its
+  own, such as `def block_1(s_9):`, beside the others in `builder`, which
+  takes the block's scope. The arms of an `if` and the body of a `type` are functions too,
+  as the builder takes them.
+- A comprehension body is a lambda when it needs no statement and fits on its
+  line, and otherwise a local function that takes the comprehension variable
+  and the binders it uses, so lambdas never nest.
+- An operand whose Python type would not take the operator goes through
+  `.dynamic()`, and a Python number or string on the left of an operator
+  through `ib.lit`.
+
+Locals follow the Rust backend's rules with Python's keywords, its soft
+keywords (`match`, `case`, `type`, `lazy` and `_`), the names in `builtins` of
+Python 3.10 and 3.15, and the program's names (`b`, `ib`, `builder`,
+`Handles`, numbered names such as `e1` and `block_2`, and E741's `l`, `O` and
+`I`): `b` is `b_2`. A local stops at 24 columns; the spelling in the spec stays
+whole in the string that the builder prints. A handle is named by its result
+path joined with `_`, in snake case, with a `_` after a name that Python has,
+such as `print_` or `l_`, and never with a numeric suffix: two
+paths of one identifier, such as a root field `a_b` and the field `b` of a
+record `a`, and the identifier `ib`, which a view module's handles sit beside,
+are a `ViewError::HandleName`. String literals are ASCII, with everything else
+as `\xNN`, `\uNNNN` or `\UNNNNNNNN`, for the same reason as in Rust.
+
+## Python views
+
+The Python printer writes a module that imports `gecode_iris.build as ib` and
+declares one handle per field of a result with `ib.declared(path, handle
+type)`, named as the builder program names its handles, such as
+`jobs_steps_machine = ib.declared(("jobs", "steps", "machine"),
+ib.IntField[list[list[int]]])`, with `| None` inside the brackets where the
+schema marks the field absent. A depth above 8 and a field without one value
+type and depth give `ib.DynField`. A declaration has the three layouts
+`ruff format` gives a call of two arguments. The output passes
+`ruff format --check`, `ruff check` with B, I and UP, and ty, and its handles
+type-check under pyright and mypy.
+
+`tests/python_backend.rs` checks the statements of each production, the
+identifiers and the layouts, and `tests/python_view.rs` the text of each
+handle type, the identifiers and the layouts of a view. With `IRIS_PYTHON`
+naming an interpreter with `gecode_iris` and its lint group installed, such
+as `python/.venv` after the `python/` setup in AGENTS.md, from `rust/`:
+
+```sh
+IRIS_PYTHON="$PWD/../python/.venv/bin/python" cargo test --locked -p gecode-iris --test python_round_trip -- --ignored --nocapture
+IRIS_PYTHON="$PWD/../python/.venv/bin/python" cargo test --locked -p gecode-iris --test python_views -- --ignored --nocapture
+```
+
+`python_round_trip` generates a builder for every distinct spec of
+`conformance/cases/1.0` and `formats` that `iris check` accepts, with its
+libraries, and for the layout and lint specs of `iris-gen/tests`, checks them
+with ruff and ty, and runs them in one Python process with the spec's view,
+whose handles must agree. It compares what they print with the original through
+`compare --version 1.0`, which needs uv, and reads every case through the built
+spec as the case expects, comparing every builder and view handle with untyped
+access. It prints `compared C, skipped S, extra E, differences D`, with the
+counts of case reads and handle entries. Specs at the nesting limits of the
+syntax only have their programs checked and run. `python_views` writes a view
+of every such spec and of specs that exercise dynamic, absent, escaped and long
+handles, checks them with ruff and ty, checks `data[handle]` of every handle
+with pyright and mypy in strict mode, and reads each case through its view,
+comparing every entry with untyped access. It prints `Python views: M modules,
+R reads, E entries compared`.
 
 ## The TypeScript backend
 
@@ -232,50 +313,6 @@ the checks that they share.
 The sections below describe the backends and printers of the other languages
 at revision `e32d9f308c9593116505843ef1f3cb432250cd56`, which their 1.0 tasks
 port. See [development checks](../../conformance/gaps/README.md).
-
-## The Python backend
-
-The program is a complete module that imports `gecode_iris.build as ib`. Its
-`builder` function returns the `SpecBuilder`, and running the module prints the
-spec. It targets Python 3.10 and the `gecode_iris.build` stubs, so blocks are
-`with` statements and line patterns are tuples, never t-strings. The output
-passes, unchanged, `ruff format --check`, `ruff check` with ruff's defaults and
-the B, I and UP rules (88 columns, `--target-version py310`), and `ty check`.
-It writes ruff's layout itself, so nothing has to run ruff on it.
-
-- Nested blocks with one statement each join into one `with` of several items,
-  as ruff's SIM117 asks.
-- Python allows 20 nested blocks in one function, and each item of a `with`
-  counts. A block deeper than 10 indentation levels or 16 `with` items becomes a
-  helper function, such as `def block_1(s17: ib.ScopeN[None]) -> None:`, at the top of
-  `builder`. Helpers see the variables of `builder` but not each other's, so a
-  helper takes each type of another helper that it uses as a parameter, such as
-  `a: ib.IntType[int]`, after its scope.
-- A comprehension body is a lambda when it needs no statement and fits on its
-  line, and otherwise a local function that takes the comprehension variable
-  and any outer variables it uses.
-- An operand that the stubs refuse goes through `.dynamic()`, and a Python
-  number or string on the left of an operator through `ib.lit`. `-(-x)` and a
-  comparison of a name with itself also get `.dynamic()`, which keeps B002 and
-  PLR0124 quiet without changing the spec.
-
-Identifiers follow the Rust backend's rules with Python's keywords, its soft
-keywords (`match`, `case`, `type` and `_`), the names in `builtins` of Python
-3.10 and 3.15, and the program's names (`b`, `ib`, `builder`, numbered names
-such as `e1` and `s2`, and E741's `l`, `O` and `I`). Python has one namespace for values and types, so
-`type b` binds `b_`. A name stops at 24 columns and a comprehension variable at
-12; the spelling in the spec stays whole in the string that the builder prints.
-String literals are ASCII, with everything else as `\xNN`, `\uNNNN` or
-`\UNNNNNNNN`, for the same reason as in Rust.
-
-The Python round trip needs an interpreter with `gecode_iris`, ruff and ty, such
-as `python/.venv` after the `python/` setup in AGENTS.md. It generates every
-builder, checks them with ruff and ty, runs them and compares the specs they
-print:
-
-```sh
-IRIS_PYTHON="$PWD/../python/.venv/bin/python" cargo test --locked -p gecode-iris --test python_round_trip -- --ignored --nocapture
-```
 
 ## The C++ backend
 
@@ -482,18 +519,6 @@ promise that `get` cannot fail on data that a read produces, so an entry is
 `Dynamic` unless its facts leave one value type and one depth. `Num` needs each
 definition to leave both int and float open, so `x:int x:float` is `Dynamic`.
 
-The Python printer writes a module that imports `gecode_iris.build as ib` and
-declares one handle per entry with `ib.declared(name, handle type)`, such as
-`machine = ib.declared("machine", ib.IntField[list[list[int]]])`, with
-`| None` inside the brackets for an entry that may be absent. It also maps a
-depth above 8 to `ib.DynField`, because the widest handle type one level deeper
-no longer fits on a line of its own. Identifiers follow the builder program's
-rules, including its reserved names and its 24-column cut, without a leading
-underscore, which would make a handle private to the module. A declaration has
-the three layouts `ruff format` gives a call of two arguments. The output
-passes `ruff format --check`, `ruff check` with B, I and UP, and ty, and its
-handles type-check under pyright and mypy.
-
 The C++ printer writes a header that includes `<iris/handle.hpp>` and declares
 one `inline constexpr` handle per entry, such as
 `inline constexpr iris::Field<std::int64_t, 2> machine{"machine"};`, in a
@@ -530,20 +555,6 @@ the standard library's types that it names, such as `kotlin.Long`, since a
 class of the same name in the user's package would take the place of a default
 import but not of an explicit one.
 
-`tests/python_view.rs` checks the Python text of each handle type, the
-identifiers and the layouts. With `IRIS_PYTHON` naming an interpreter with
-`gecode_iris` and its lint group installed, as for the Python round trip,
-
-```sh
-IRIS_PYTHON="$PWD/../python/.venv/bin/python" cargo test --locked -p gecode-iris --test python_views -- --ignored --nocapture
-```
-
-writes Python views of every format and of specs that exercise redefinitions,
-reserved names, depths and line widths, checks them with ruff and ty, checks
-`data[handle]` of every handle with pyright and mypy in strict mode, and reads
-each format case and a case of each spec through its view, comparing every
-entry with untyped access. It prints `Python views: M modules, R reads, E
-entries compared`.
 
 `tests/cpp_view.rs` checks the C++ text of each handle type, the namespace,
 the identifiers and the layouts. With CMake 3.28+ and a C++23 compiler,

@@ -74,6 +74,32 @@
   `column` and `origin` are unchanged. Errors, resource stops and narrowing
   errors pickle.
 
+- `gecode_iris.build` builds Iris 1.0 reader specs and follows the 1.0 Rust
+  builder statement for statement: `b.field("jobs").each(n).line().block()`,
+  entered with `with`, is `jobs: [n] line { ... }`, with `read`, `pattern`,
+  `keyed`, `choice`, `if_`, `sections(...)` with `arm` and `discard`,
+  `instances`, `let`, `compute`, `capture`, `check` and `required`. A
+  `with` gives `Scope0` to `Scope8`, after the arrays above it, or
+  `ScopeN`; a handle such as `IntField[list[int | None]]` is named by its
+  result path and typed by what `data[handle]` returns, and `build()`
+  checks every handle against the success schema, raising `BuildError` of
+  kind `"handle"` or `"presence"` at the call that made it. Expressions have
+  one value type; `.dynamic()` leaves it to `build()`. Iris `/` and `%` are
+  `ib.div` and `ib.rem`, `x is tag` is `x.is_("tag")`, a record field is
+  `get(handle)` or `member(name)`, `ib.over(...)` builds comprehensions and
+  `ib.library(...)` library constants. `data[handle]` raises `TypeError`
+  when the handle does not match the field and `KeyError` when the field is
+  absent. `ib.declared(path, handle type)` takes a result path, a tuple of
+  field names. The 0.1 statements, `forward`, `set`, `ib.bind`,
+  `data.ints(handle, ...)`, `data.array(handle, ...)` and the
+  `gecode_iris.build.gecode` module are gone. `iris gen builder --lang
+  python` and `iris gen --lang python` print 1.0 builders and views, whose
+  handles are named by their result paths, `jobs_steps_machine` for
+  `jobs.steps.machine`; two paths of one name, or the name `ib`, are an
+  error in place of a numeric suffix. To migrate, rewrite builders with the
+  1.0 statements, or generate them with `iris gen builder --lang python`,
+  and rename handles to their paths.
+
 - The views that `iris gen --lang python` prints give a required handle to an
   entry that an `if` defines on every path through it, such as `x` after
   `if !defined(x) {let x = 0}`, where the handle used to allow `None`.

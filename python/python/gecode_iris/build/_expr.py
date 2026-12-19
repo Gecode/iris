@@ -1,625 +1,416 @@
-"""Handles, expressions, records and the functions that combine them."""
+"""Expressions: postfix operations typed by their value type.
+
+An expression is a flat tuple of operations in postfix order, so building,
+printing and dropping one never recurses. Its class names its value type;
+whether a value is a scalar or an array is the language's business, which
+``build()`` checks.
+
+An operation is a tuple whose first item names it:
+
+- ``("int", value)``, ``("bigint", digits)``, ``("float", value)``,
+  ``("str", text)`` and ``("bool", value)`` are literals;
+- ``("ref", origin)`` is a field, local, parameter or index of a builder,
+  named where it is used, and ``("binder", id, domain)`` the binder of a
+  comprehension, with the origin of the field it ranges over;
+- ``("name", text)`` and ``("library", namespace, name)`` are written as
+  given;
+- ``("unary", symbol)``, ``("binary", symbol)``, ``("is", tag)``,
+  ``("member", path)``, ``("member_of", origin)``, ``("at",)`` and
+  ``("call", function)`` apply to the operands before them;
+- ``("comprehension", quantifier, binder, name, filter)`` pops its body, its
+  filter when there is one, then its domain;
+- ``("path", text)`` and ``("index", definition)`` are references resolved
+  where their statement was recorded.
+"""
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Callable
-from typing import Any, ClassVar, Generic, NoReturn, TypeVar, cast
+from typing import Any, Generic, NoReturn, TypeVar
 
-from gecode_iris.build._ops import (
-    INDEX,
-    BinaryOp,
-    Binding,
-    BindingOp,
-    CallOp,
-    ComprehensionOp,
-    FloatOp,
-    HostOp,
-    IntOp,
-    ListMemberOp,
-    MemberOp,
-    NameOp,
-    Node,
-    RecordListOp,
-    RecordOp,
-    StrOp,
-    UnaryOp,
-    ValueTag,
-)
+Op = tuple[Any, ...]
+Ops = tuple[Op, ...]
 
-_T = TypeVar("_T")
 _E = TypeVar("_E", bound="Expr")
 
-INT_MIN = -(2**63)
-INT_MAX = 2**63 - 1
-_INTEGRAL = frozenset({"int", "dyn"})
-_NUMERIC = frozenset({"int", "float", "num", "dyn"})
-
-_BOOL_HINT = (
-    "an Iris expression has no truth value in Python: use `&`, `|` and `~` for "
-    "`&&`, `||` and `!`, write each comparison in parentheses instead of chaining "
-    "them, and use `if_` for a conditional block"
-)
-_FORMAT_HINT = (
-    "an Iris expression cannot be formatted into a string: write a pattern as a "
-    "t-string on Python 3.14 or later, or as a tuple of text and parts"
-)
-
-
-def _hint(operator: str, function: str) -> NoReturn:
-    raise TypeError(f"`{operator}` is not Iris arithmetic here: use `ib.{function}(a, b)`")
+_binders = itertools.count()
 
 
 class Expr:
-    """An Iris expression. Operators build larger expressions; ``bool()`` is an
-    error, so that a comparison is never taken for a Python condition."""
+    """An Iris expression. Operators build larger expressions; ``bool()`` is
+    an error, so that a comparison is never taken for a Python condition."""
 
-    __slots__ = ("_node",)
-    _tag: ClassVar[ValueTag] = "dyn"
-    _open: ClassVar[bool] = False
-    """Whether the expression looks up a stored value, which may be an array."""
+    __slots__ = ("_ops",)
+    _kind = "dyn"
 
-    def __init__(self, node: Node) -> None:
-        self._node = node
-
-    def dynamic(self) -> DynExpr:
-        """This expression with no static type, accepted anywhere."""
-        return cast(DynExpr, _SCALARS["dyn"](self._node))
-
-    __hash__ = object.__hash__
+    def __init__(self, ops: Ops) -> None:
+        self._ops = ops
 
     def __bool__(self) -> NoReturn:
-        raise TypeError(_BOOL_HINT)
+        raise TypeError(
+            "an Iris expression has no truth value; use & | ~ for logic and "
+            "build() to evaluate the reader spec"
+        )
 
-    def __format__(self, spec: str) -> NoReturn:
-        raise TypeError(_FORMAT_HINT)
-
-    def __iter__(self) -> NoReturn:
-        raise TypeError("an Iris expression is not iterable: use a comprehension such as ib.sum")
+    __hash__ = object.__hash__
 
     def __repr__(self) -> str:
         return f"<{type(self).__name__}>"
 
+    def dynamic(self) -> DynExpr:
+        """This expression with its value type left to the reader spec."""
+        return DynExpr(self._ops)
+
+    def at(self, index: object) -> Any:
+        """``self[index]``: an element of an array, or a row of a matrix."""
+        return _of_kind(self._kind, self._ops + operand(index, "int") + (("at",),))
+
+    def _binary(self, other: object, symbol: str, kind: str | None) -> Any:
+        right = operand(other, self._kind)
+        return _of_kind(kind or self._kind, self._ops + right + (("binary", symbol),))
+
+    def _reflected(self, other: object, symbol: str) -> Any:
+        left = operand(other, self._kind)
+        return _of_kind(self._kind, left + self._ops + (("binary", symbol),))
+
     def __add__(self, other: object) -> Any:
-        return _binary(self, other, "+", _INTEGRAL)
+        return self._binary(other, "+", None)
 
     def __radd__(self, other: object) -> Any:
-        return _binary(other, self, "+", _INTEGRAL)
+        return self._reflected(other, "+")
 
     def __sub__(self, other: object) -> Any:
-        return _binary(self, other, "-", _INTEGRAL)
+        return self._binary(other, "-", None)
 
     def __rsub__(self, other: object) -> Any:
-        return _binary(other, self, "-", _INTEGRAL)
+        return self._reflected(other, "-")
 
     def __mul__(self, other: object) -> Any:
-        return _binary(self, other, "*", _INTEGRAL)
+        return self._binary(other, "*", None)
 
     def __rmul__(self, other: object) -> Any:
-        return _binary(other, self, "*", _INTEGRAL)
-
-    def __and__(self, other: object) -> Any:
-        return _binary(self, other, "&&", _INTEGRAL)
-
-    def __rand__(self, other: object) -> Any:
-        return _binary(other, self, "&&", _INTEGRAL)
-
-    def __or__(self, other: object) -> Any:
-        return _binary(self, other, "||", _INTEGRAL)
-
-    def __ror__(self, other: object) -> Any:
-        return _binary(other, self, "||", _INTEGRAL)
-
-    def __lt__(self, other: object) -> Any:
-        return _binary(self, other, "<", _NUMERIC)
-
-    def __le__(self, other: object) -> Any:
-        return _binary(self, other, "<=", _NUMERIC)
-
-    def __gt__(self, other: object) -> Any:
-        return _binary(self, other, ">", _NUMERIC)
-
-    def __ge__(self, other: object) -> Any:
-        return _binary(self, other, ">=", _NUMERIC)
-
-    def __eq__(self, other: object) -> Any:
-        return _equality(self, other, "==")
-
-    def __ne__(self, other: object) -> Any:
-        return _equality(self, other, "!=")
+        return self._reflected(other, "*")
 
     def __neg__(self) -> Any:
-        if self._tag not in _NUMERIC:
-            raise TypeError(f"unary `-` takes a number, not a {_describe(self)}")
-        return _SCALARS[self._tag](Node(UnaryOp("-"), (self._node,)))
+        return _of_kind(self._kind, (*self._ops, ("unary", "-")))
 
-    def __invert__(self) -> IntExpr:
-        if self._tag not in _INTEGRAL:
-            raise TypeError(f"`~` (Iris `!`) takes an int, not a {_describe(self)}")
-        return _int(Node(UnaryOp("!"), (self._node,)))
+    def __and__(self, other: object) -> Any:
+        return self._binary(other, "&&", "bool")
 
-    def __floordiv__(self, other: object) -> NoReturn:
-        _hint("//", "div")
+    def __rand__(self, other: object) -> Any:
+        return BoolExpr(operand(other, "bool") + self._ops + (("binary", "&&"),))
 
-    def __rfloordiv__(self, other: object) -> NoReturn:
-        _hint("//", "div")
+    def __or__(self, other: object) -> Any:
+        return self._binary(other, "||", "bool")
 
-    def __truediv__(self, other: object) -> NoReturn:
-        _hint("/", "div")
+    def __ror__(self, other: object) -> Any:
+        return BoolExpr(operand(other, "bool") + self._ops + (("binary", "||"),))
 
-    def __rtruediv__(self, other: object) -> NoReturn:
-        _hint("/", "div")
+    def __invert__(self) -> Any:
+        return BoolExpr((*self._ops, ("unary", "!")))
 
-    def __mod__(self, other: object) -> NoReturn:
-        _hint("%", "rem")
+    def __lt__(self, other: object) -> Any:
+        return self._binary(other, "<", "bool")
 
-    def __rmod__(self, other: object) -> NoReturn:
-        _hint("%", "rem")
+    def __le__(self, other: object) -> Any:
+        return self._binary(other, "<=", "bool")
 
-    def __pow__(self, other: object) -> NoReturn:
-        _hint("**", "pow")
+    def __gt__(self, other: object) -> Any:
+        return self._binary(other, ">", "bool")
 
-    def __rpow__(self, other: object) -> NoReturn:
-        _hint("**", "pow")
+    def __ge__(self, other: object) -> Any:
+        return self._binary(other, ">=", "bool")
 
-    def _iris_item(self, node: Node, /) -> Any:
-        """What a comprehension over this expression gives its body."""
-        return _LOOKUPS[self._tag](node)
+    def __eq__(self, other: object) -> Any:  # type: ignore[override]
+        return self._binary(other, "==", "bool")
 
-
-class _Indexable(Expr):
-    """An expression that can be indexed and have its fields looked up."""
-
-    __slots__ = ()
-
-    def __getitem__(self, index: object) -> Any:
-        return _LOOKUPS[self._tag](Node(INDEX, (self._node, _index(index)._node)))
-
-    def field(self, handle: Field[Any]) -> Any:
-        """``self.name``, the field ``handle`` of the record this selects."""
-        return _member(self._node, handle)
+    def __ne__(self, other: object) -> Any:  # type: ignore[override]
+        return self._binary(other, "!=", "bool")
 
 
 class IntExpr(Expr):
-    """An integer expression."""
+    """An expression of Iris type ``int``."""
 
     __slots__ = ()
-    _tag = "int"
+    _kind = "int"
 
 
-class IntLookup(_Indexable, IntExpr):
-    """An integer lookup, such as an index or a field: it may be an array."""
+class BigIntExpr(Expr):
+    """An expression of Iris type ``bigint``."""
 
     __slots__ = ()
-    _open = True
+    _kind = "bigint"
 
 
 class FloatExpr(Expr):
-    """A float expression."""
+    """An expression of Iris type ``float``."""
 
     __slots__ = ()
-    _tag = "float"
+    _kind = "float"
 
 
-class FloatLookup(_Indexable, FloatExpr):
-    """A float lookup, which may be an array."""
-
-    __slots__ = ()
-    _open = True
-
-
-class NumExpr(Expr):
-    """A ``num`` expression: an int or a float, decided by the data."""
+class BoolExpr(Expr):
+    """An expression of Iris type ``bool``."""
 
     __slots__ = ()
-    _tag = "num"
-
-
-class NumLookup(_Indexable, NumExpr):
-    """A ``num`` lookup, which may be an array."""
-
-    __slots__ = ()
-    _open = True
+    _kind = "bool"
 
 
 class StrExpr(Expr):
-    """A string expression."""
+    """An expression of Iris type ``string``."""
 
     __slots__ = ()
-    _tag = "str"
+    _kind = "str"
 
 
-class StrLookup(_Indexable, StrExpr):
-    """A string lookup, which may be an array."""
-
-    __slots__ = ()
-    _open = True
-
-
-class DynExpr(_Indexable):
-    """An expression with no static type, which every operator accepts."""
+class _Members(Expr):
+    """The members of a record, a variant and a value of no static type."""
 
     __slots__ = ()
-    _tag = "dyn"
-    _open = True
+
+    def is_(self, tag: str) -> BoolExpr:
+        """``self is tag``: whether a variant has the arm ``tag``."""
+        return BoolExpr((*self._ops, ("is", tag)))
+
+    def get(self, field: Any) -> Any:
+        """``self.path``: the path from this record to ``field``'s
+        definition."""
+        from gecode_iris.build._handle import Field
+
+        if not isinstance(field, Field):
+            raise TypeError(f"get takes a field handle, not {type(field).__name__}")
+        return _of_kind(_expression_kind(field._value), (*self._ops, ("member_of", field._origin)))
+
+    def member(self, name: str) -> DynExpr:
+        """``self.name``, for a field that has no handle here."""
+        return DynExpr((*self._ops, ("member", name)))
 
 
-class Field(_Indexable, Generic[_T]):
-    """A typed handle: the name of an entry. ``data[handle]`` reads its value.
+class RecordExpr(_Members):
+    """A record or a variant, with fields and tags."""
 
-    In the builder a handle is an expression; after reading it is a key.
-    """
-
-    __slots__ = ("_levels", "_name", "_owner", "_required")
-
-    def __init__(self, name: str, owner: int, levels: int | None, required: bool) -> None:
-        super().__init__(Node(NameOp(name, owner)))
-        self._name = name
-        self._owner = owner
-        self._levels = levels
-        self._required = required
-
-    @property
-    def name(self) -> str:
-        """The entry name."""
-        return self._name
-
-    def __repr__(self) -> str:
-        return f"<{type(self).__name__} {self._name}>"
-
-    def _iris_key(self) -> tuple[str, str | None, int | None, bool]:
-        """What the handle promises about its entry, for ``Data`` access."""
-        value_type = None if self._tag == "dyn" else _VALUE_TYPES[self._tag]
-        return (self._name, value_type, self._levels, self._required)
+    __slots__ = ()
+    _kind = "record"
 
 
-_VALUE_TYPES = {"int": "int", "float": "float", "num": "num", "str": "string"}
-
-
-class IntField(IntLookup, Field[_T]):
-    """A handle of an integer entry."""
+class DynExpr(_Members):
+    """An expression whose value type is left to the reader spec."""
 
     __slots__ = ()
 
 
-class FloatField(FloatLookup, Field[_T]):
-    """A handle of a float entry."""
-
-    __slots__ = ()
-
-
-class NumField(NumLookup, Field[_T]):
-    """A handle of a ``num`` entry."""
-
-    __slots__ = ()
-
-
-class StrField(StrLookup, Field[_T]):
-    """A handle of a string entry."""
-
-    __slots__ = ()
-
-
-class DynField(DynExpr, Field[Any]):
-    """A handle whose value type or depth is open."""
-
-    __slots__ = ()
-
-
-def _leaf(base: type[_E]) -> type[_E]:
-    """A subclass of ``base`` that no handle class inherits.
-
-    Python tries the reflected comparison first when the right operand's type
-    is a subclass of the left one's, so ``size(r) == machines`` would print as
-    ``machines == size(r)`` if expressions were instances of the classes that
-    handles extend. Built expressions are instances of these leaves instead.
-    """
-    namespace = {"__slots__": (), "__module__": base.__module__, "__qualname__": base.__qualname__}
-    return cast("type[_E]", type(base.__name__, (base,), namespace))
-
-
-_SCALARS: dict[ValueTag, type[Expr]] = {
-    "int": _leaf(IntExpr),
-    "float": _leaf(FloatExpr),
-    "num": _leaf(NumExpr),
-    "str": _leaf(StrExpr),
-    "dyn": _leaf(DynExpr),
-}
-_LOOKUPS: dict[ValueTag, type[Expr]] = {
-    "int": _leaf(IntLookup),
-    "float": _leaf(FloatLookup),
-    "num": _leaf(NumLookup),
-    "str": _leaf(StrLookup),
-    "dyn": _SCALARS["dyn"],
+_CLASSES: dict[str, type[Expr]] = {
+    "int": IntExpr,
+    "bigint": BigIntExpr,
+    "float": FloatExpr,
+    "bool": BoolExpr,
+    "str": StrExpr,
+    "record": RecordExpr,
+    "dyn": DynExpr,
 }
 
 
-def _int(node: Node) -> IntExpr:
-    return cast(IntExpr, _SCALARS["int"](node))
+def _of_kind(kind: str, ops: Ops) -> Any:
+    return _CLASSES[kind](ops)
 
 
-FIELDS: dict[ValueTag, type[Field[Any]]] = {
-    "int": IntField,
-    "float": FloatField,
-    "num": NumField,
-    "str": StrField,
-    "dyn": DynField,
-}
+def _expression_kind(value: str) -> str:
+    """The value type of a field in an expression: a matrix's is left to the
+    reader spec."""
+    return "dyn" if value.startswith("matrix") else value
 
 
-def field_tag(kind: type[Field[Any]]) -> ValueTag:
-    return kind._tag
-
-
-def _describe(expr: Expr) -> str:
-    return {"str": "string", "dyn": "dynamic value"}.get(expr._tag, expr._tag)
-
-
-def lit(value: float | str) -> Any:
-    """An Iris literal: an ``int`` in the 64-bit range, a ``float`` or a ``str``."""
+def operand(value: object, kind: str) -> Ops:
+    """The operations of ``value`` where an expression of ``kind`` is
+    expected: an expression as it is, and a Python literal of that type."""
+    if isinstance(value, Expr):
+        return value._ops
     if isinstance(value, bool):
-        raise TypeError("Iris has no bool literal: use 1 and 0")
+        return (("bool", value),)
     if isinstance(value, int):
-        if not INT_MIN <= value <= INT_MAX:
-            raise OverflowError(f"the integer {value} is outside the 64-bit range of Iris")
-        return _int(Node(IntOp(value)))
+        if kind == "float":
+            return (("float", float(value)),)
+        if kind == "bigint":
+            return (("bigint", str(value)),)
+        return (("int", value),)
     if isinstance(value, float):
-        return _SCALARS["float"](Node(FloatOp(value)))
+        return (("float", value),)
     if isinstance(value, str):
-        return _SCALARS["str"](Node(StrOp(value)))
-    raise TypeError(f"an Iris literal is an int, float or str, not {type(value).__name__}")
+        return (("str", value),)
+    raise TypeError(f"{type(value).__name__} is not an Iris expression")
 
 
-def operand(value: object) -> Expr:
-    """An expression, or a Python literal as one."""
+def kind_of(value: object) -> str:
+    """The value type of an expression or a Python literal."""
+    if isinstance(value, Expr):
+        return value._kind
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, int):
+        return "int"
+    if isinstance(value, float):
+        return "float"
+    if isinstance(value, str):
+        return "str"
+    raise TypeError(f"{type(value).__name__} is not an Iris expression")
+
+
+def expression(value: object) -> Expr:
+    """``value`` as an expression of its own value type."""
     if isinstance(value, Expr):
         return value
-    if isinstance(value, (int, float, str)):
-        return lit(value)
-    raise TypeError(
-        f"an Iris operand is an expression, handle, int, float or str, not {type(value).__name__}"
-    )
+    kind = kind_of(value)
+    return _of_kind(kind, operand(value, kind))
 
 
-def _optional_operand(value: object) -> Expr | None:
-    if isinstance(value, bool) or not isinstance(value, (Expr, int, float, str)):
-        return None
-    return operand(value)
+def lit(value: bool | float | str) -> Any:
+    """A literal: ``lit(3)``, ``lit(1.5)``, ``lit("x")`` or ``lit(True)``."""
+    if isinstance(value, Expr):
+        raise TypeError("lit takes a Python literal, not an expression")
+    return expression(value)
 
 
-def _binary(left: object, right: object, symbol: str, accepted: frozenset[str]) -> Any:
-    left_expr, right_expr = _optional_operand(left), _optional_operand(right)
-    if left_expr is None or right_expr is None:
-        return NotImplemented
-    if left_expr._tag not in accepted or right_expr._tag not in accepted:
-        return NotImplemented
-    return _int(Node(BinaryOp(symbol), (left_expr._node, right_expr._node)))
+def big(digits: int | str) -> BigIntExpr:
+    """A bigint literal from an ``int`` or from its decimal digits, with an
+    optional leading ``-``. It prints with the ``n`` suffix."""
+    return BigIntExpr((("bigint", str(digits)),))
 
 
-def _equatable(left: ValueTag, right: ValueTag) -> bool:
-    if "dyn" in (left, right):
-        return True
-    return (left == "str") == (right == "str")
+def library(namespace: str, name: str, kind: type[Expr] = DynExpr) -> Any:
+    """The constant ``name`` of the host library ``namespace``, as
+    ``namespace.name``, an expression of class ``kind``, such as
+    ``ib.IntExpr``. ``build()`` checks the constant's type."""
+    if not (isinstance(kind, type) and issubclass(kind, Expr)):
+        raise TypeError("library takes an expression class, such as ib.IntExpr")
+    return kind((("library", namespace, name),))
 
 
-def _equality(left: Expr, right: object, symbol: str) -> Any:
-    right_expr = _optional_operand(right)
-    if right_expr is None or not _equatable(left._tag, right_expr._tag):
-        return NotImplemented
-    return _int(Node(BinaryOp(symbol), (left._node, right_expr._node)))
+def name(text: str) -> DynExpr:
+    """A name written as given, for a binding that has no handle here, such
+    as a section arm that a condition names before its declaration."""
+    return DynExpr((("name", text),))
 
 
-def _integral(value: object, role: str) -> Expr:
-    expr = operand(value)
-    if expr._tag not in _INTEGRAL:
-        raise TypeError(f"{role} must be an int, not a {_describe(expr)}")
-    return expr
+def _call(function: str, value: object, kind: str | None) -> Any:
+    argument = expression(value)
+    return _of_kind(kind or argument._kind, (*argument._ops, ("call", function)))
 
 
-def _index(value: object) -> Expr:
-    return _integral(value, "an index")
+def size(value: object) -> IntExpr:
+    """``size(x)``: the number of elements, matrix rows or characters."""
+    return _call("size", value, "int")
 
 
-def _arithmetic(symbol: str, left: object, right: object) -> IntExpr:
-    left_expr = _integral(left, f"the left operand of `{symbol}`")
-    right_expr = _integral(right, f"the right operand of `{symbol}`")
-    return _int(Node(BinaryOp(symbol), (left_expr._node, right_expr._node)))
+def distinct(value: object) -> BoolExpr:
+    """``distinct(x)``."""
+    return _call("distinct", value, "bool")
 
 
-def div(left: object, right: object) -> IntExpr:
-    """Iris ``left / right``, integer division rounding toward zero."""
-    return _arithmetic("/", left, right)
+def present(value: object) -> BoolExpr:
+    """``present(x)``."""
+    return _call("present", value, "bool")
 
 
-def rem(left: object, right: object) -> IntExpr:
-    """Iris ``left % right``, the remainder with the sign of ``left``."""
-    return _arithmetic("%", left, right)
+def sum(value: object) -> Any:
+    """``sum(x)``."""
+    return _call("sum", value, None)
 
 
-def pow(base: object, exponent: object) -> IntExpr:
-    """Iris ``base ^ exponent``."""
-    return _arithmetic("^", base, exponent)
+def min(value: object) -> Any:
+    """``min(x)``."""
+    return _call("min", value, None)
 
 
-def _member(base: Node, handle: object) -> Any:
-    if not isinstance(handle, Field):
-        raise TypeError(f"a field is a handle, not {type(handle).__name__}")
-    return _LOOKUPS[handle._tag](Node(MemberOp(handle._name, handle._owner), (base,)))
+def max(value: object) -> Any:
+    """``max(x)``."""
+    return _call("max", value, None)
 
 
-class Record:
-    """The records of a repeat. ``record[field]`` is the field of the current
-    record, ``record.list`` all the records, and a comprehension over a record
-    gives its body one record at a time."""
-
-    __slots__ = ("_id", "_owner")
-
-    def __init__(self, record: int, owner: int) -> None:
-        self._id = record
-        self._owner = owner
-
-    def __getitem__(self, handle: Field[Any]) -> Any:
-        return _member(Node(RecordOp(self._id, self._owner)), handle)
-
-    @property
-    def list(self) -> RecordList:
-        """All the records of this repeat, printed as its ``as`` name."""
-        return RecordList(Node(RecordListOp(self._id, self._owner)))
-
-    def records(self, inner: Record) -> RecordList:
-        """The records of the nested repeat ``inner`` in the current record."""
-        return RecordList(
-            Node(ListMemberOp(inner._id, inner._owner), (Node(RecordOp(self._id, self._owner)),))
-        )
-
-    def _iris_item(self, node: Node, /) -> RecordExpr:
-        return RecordExpr(node)
-
-    def __repr__(self) -> str:
-        return "<Record>"
+def flatten(value: object) -> Any:
+    """``flatten(x)``."""
+    return _call("flatten", value, None)
 
 
-class RecordList:
-    """A list of records: all the records of a repeat, or a nested list.
-    ``records[i]`` selects one."""
-
-    __slots__ = ("_node",)
-
-    def __init__(self, node: Node) -> None:
-        self._node = node
-
-    def __getitem__(self, index: object) -> RecordExpr:
-        return RecordExpr(Node(INDEX, (self._node, _index(index)._node)))
-
-    def _iris_item(self, node: Node, /) -> RecordExpr:
-        return RecordExpr(node)
+def floor(value: object) -> IntExpr:
+    """``floor(x)``."""
+    return IntExpr((*operand(value, "float"), ("call", "floor")))
 
 
-class RecordExpr:
-    """One record: selected by index, or a comprehension's variable.
-    ``record[field]`` looks up one of its fields."""
-
-    __slots__ = ("_node",)
-
-    def __init__(self, node: Node) -> None:
-        self._node = node
-
-    def __getitem__(self, handle: Field[Any]) -> Any:
-        return _member(self._node, handle)
-
-    def at(self, index: object) -> RecordExpr:
-        """``self[index]``, for a record that is itself a list."""
-        return RecordExpr(Node(INDEX, (self._node, _index(index)._node)))
-
-    def records(self, inner: Record) -> RecordList:
-        """The records of the nested repeat ``inner`` in this record."""
-        return RecordList(Node(ListMemberOp(inner._id, inner._owner), (self._node,)))
+def ceil(value: object) -> IntExpr:
+    """``ceil(x)``."""
+    return IntExpr((*operand(value, "float"), ("call", "ceil")))
 
 
-class _Over:
-    """A domain whose comprehension variable has a chosen name."""
+def round(value: object) -> IntExpr:
+    """``round(x)``."""
+    return IntExpr((*operand(value, "float"), ("call", "round")))
 
-    __slots__ = ("_domain", "_name")
 
-    def __init__(self, domain: Any, name: str | None) -> None:
+def div(left: object, right: object) -> Any:
+    """``left / right``: Iris division, which truncates for ints."""
+    return expression(left)._binary(right, "/", None)
+
+
+def rem(left: object, right: object) -> Any:
+    """``left % right``: the Iris remainder."""
+    return expression(left)._binary(right, "%", None)
+
+
+class Over(Generic[_E]):
+    """A comprehension being written: ``f(x in domain where filter: body)``,
+    finished by ``all``, ``any`` or ``sum``. The functions it takes get the
+    binder, an expression of the domain's value type."""
+
+    __slots__ = ("_binder", "_domain", "_filter", "_kind", "_name")
+
+    def __init__(
+        self, domain: Ops, kind: str, binder: Op, name: str | None, filter: Ops | None
+    ) -> None:
         self._domain = domain
+        self._kind = kind
+        self._binder = binder
         self._name = name
+        self._filter = filter
 
-    def _iris_item(self, node: Node, /) -> Any:
-        return self._domain._iris_item(node)
+    def _item(self) -> Any:
+        return _of_kind(self._kind, (self._binder,))
 
+    def named(self, name: str) -> Over[_E]:
+        """Name the binder in the text. By default it gets a fresh name."""
+        return Over(self._domain, self._kind, self._binder, name, self._filter)
 
-def over(domain: Any, name: str | None = None) -> Any:
-    """``domain``, with its comprehension variable printed as ``name``."""
-    _domain_node(domain)
-    return _Over(domain, name)
+    def filter(self, predicate: Callable[[_E], object]) -> Over[_E]:
+        """Keep only the elements for which ``predicate`` holds: ``where p``."""
+        condition = operand(predicate(self._item()), "bool")
+        return Over(self._domain, self._kind, self._binder, self._name, condition)
 
+    def _finish(self, quantifier: str, body: Ops, kind: str) -> Any:
+        ops = self._domain
+        if self._filter is not None:
+            ops += self._filter
+        ops += body
+        ops += (
+            ("comprehension", quantifier, self._binder[1], self._name, self._filter is not None),
+        )
+        return _of_kind(kind, ops)
 
-def _domain_node(domain: object) -> Node:
-    if isinstance(domain, _Over):
-        return _domain_node(domain._domain)
-    if isinstance(domain, Record):
-        return domain.list._node
-    if isinstance(domain, (RecordList, Expr)):
-        return domain._node
-    raise TypeError(
-        f"a domain is an expression, a handle, a record or a record list, "
-        f"not {type(domain).__name__}"
-    )
+    def all(self, predicate: Callable[[_E], object]) -> BoolExpr:
+        """``all(x in xs: p)``."""
+        return self._finish("all", operand(predicate(self._item()), "bool"), "bool")
 
+    def any(self, predicate: Callable[[_E], object]) -> BoolExpr:
+        """``any(x in xs: p)``."""
+        return self._finish("any", operand(predicate(self._item()), "bool"), "bool")
 
-def _comprehension(function: str, domain: Any, body: Callable[[Any], object]) -> IntExpr:
-    node = _domain_node(domain)
-    name = domain._name if isinstance(domain, _Over) else None
-    binding = Binding()
-    result = operand(body(domain._iris_item(Node(BindingOp(binding)))))
-    return _int(Node(ComprehensionOp(function, binding, name), (node, result._node)))
-
-
-def _call(function: str, arguments: tuple[object, ...]) -> IntExpr:
-    nodes = tuple(operand(argument)._node for argument in arguments)
-    return _int(Node(CallOp(function, len(nodes)), nodes))
-
-
-def _is_body(value: object) -> bool:
-    return callable(value) and not isinstance(value, (Expr, Record, RecordList, RecordExpr))
+    def sum(self, body: Callable[[_E], object]) -> Any:
+        """``sum(x in xs: e)``."""
+        value = expression(body(self._item()))
+        return self._finish("sum", value._ops, value._kind)
 
 
-def all(domain: Any, body: Callable[[Any], object]) -> IntExpr:
-    """``all(x in domain: body)``."""
-    return _comprehension("all", domain, body)
-
-
-def any(domain: Any, body: Callable[[Any], object]) -> IntExpr:
-    """``any(x in domain: body)``."""
-    return _comprehension("any", domain, body)
-
-
-def sum(*arguments: Any) -> IntExpr:
-    """``sum(a, b, ...)``, or ``sum(x in domain: body)`` given a domain and a
-    function of its variable."""
-    if len(arguments) == 2 and _is_body(arguments[1]):
-        return _comprehension("sum", arguments[0], arguments[1])
-    return _call("sum", arguments)
-
-
-def count(domain: Any, body: Callable[[Any], object] | None = None) -> IntExpr:
-    """``count(domain)``, or ``count(x in domain: body)`` given a function."""
-    if body is not None:
-        return _comprehension("count", domain, body)
-    return _int(Node(CallOp("count", 1), (_domain_node(domain),)))
-
-
-def size(domain: Any) -> IntExpr:
-    """``size(domain)``."""
-    return _int(Node(CallOp("size", 1), (_domain_node(domain),)))
-
-
-def min(*arguments: object) -> IntExpr:
-    """``min(a, b, ...)``."""
-    return _call("min", arguments)
-
-
-def max(*arguments: object) -> IntExpr:
-    """``max(a, b, ...)``."""
-    return _call("max", arguments)
-
-
-def distinct(*arguments: object) -> IntExpr:
-    """``distinct(a, b, ...)``."""
-    return _call("distinct", arguments)
-
-
-def defined(name: object) -> IntExpr:
-    """``defined(name)``: a handle, record, record list or comprehension
-    variable. ``defined(record)`` tests the record list."""
-    if isinstance(name, Record):
-        node = name.list._node
-    elif isinstance(name, (Expr, RecordList, RecordExpr)):
-        node = name._node
-    else:
-        raise TypeError(f"`defined` takes a handle or a record, not {type(name).__name__}")
-    return _int(Node(CallOp("defined", 1), (node,)))
-
-
-def host(name: str) -> IntExpr:
-    return _int(Node(HostOp(name)))
+def over(domain: object) -> Over[Any]:
+    """A comprehension over the elements of ``domain``."""
+    value = expression(domain)
+    field = value._ops[0][1] if len(value._ops) == 1 and value._ops[0][0] == "ref" else None
+    return Over(value._ops, value._kind, ("binder", next(_binders), field), None, None)

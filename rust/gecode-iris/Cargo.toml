@@ -75,3 +75,11 @@ path = "tests/build_jobshop.rs"
 [[test]]
 name = "build_corpus"
 path = "tests/build_corpus.rs"
+
+[[test]]
+name = "python_round_trip"
+path = "tests/python_round_trip.rs"
+
+[[test]]
+name = "python_views"
+path = "tests/python_views.rs"

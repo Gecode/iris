@@ -2,8 +2,13 @@
 
 import gecode_iris.build as ib
 
-name = ib.declared("name", ib.StrField[str | None])
-n_jobs = ib.declared("n_jobs", ib.IntField[int])
-n_machines = ib.declared("n_machines", ib.IntField[int])
-machine = ib.declared("machine", ib.IntField[list[list[int]]])
-duration = ib.declared("duration", ib.IntField[list[list[int]]])
+n = ib.declared(("n",), ib.IntField[int])
+jobs = ib.declared(("jobs",), ib.RecordField[list[ib.Record]])
+jobs_m = ib.declared(("jobs", "m"), ib.IntField[list[int]])
+jobs_steps = ib.declared(("jobs", "steps"), ib.RecordField[list[list[ib.Record]]])
+jobs_steps_machine = ib.declared(
+    ("jobs", "steps", "machine"), ib.IntField[list[list[int]]]
+)
+jobs_steps_duration = ib.declared(
+    ("jobs", "steps", "duration"), ib.IntField[list[list[int]]]
+)

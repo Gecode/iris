@@ -36,6 +36,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(view::schema_of, module)?)?;
     module.add_function(wrap_pyfunction!(view::to_python, module)?)?;
     module.add_function(wrap_pyfunction!(view::narrow, module)?)?;
+    module.add_function(wrap_pyfunction!(view::_handle_values, module)?)?;
     module.add_function(wrap_pyfunction!(cli::run_cli, module)?)?;
     Ok(())
 }

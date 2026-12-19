@@ -177,3 +177,18 @@ def report(source: bytes) -> str | None:
                 print(where)
         return error.to_json()
     return None
+
+
+def handles(data: iris.Data) -> None:
+    import gecode_iris.build as ib
+
+    n = ib.declared(("n",), ib.IntField[int])
+    row = ib.declared(("row",), ib.IntField[list[int]])
+    maybe = ib.declared(("t", "v"), ib.FloatField[list[float | None] | None])
+    grid = ib.declared(("grid",), ib.MatrixField[iris.Matrix[int]])
+    anything = ib.declared(("x",), ib.DynField)
+    assert_type(data[n], int)
+    assert_type(data[row], list[int])
+    assert_type(data[maybe], list[float | None] | None)
+    assert_type(data[grid], iris.Matrix[int])
+    assert_type(data[anything], Any)
