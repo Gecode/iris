@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <memory_resource>
 #include <span>
@@ -83,6 +84,9 @@ struct Columns {
   Seq<Column> columns;
   /// The resource of the read, from which projections allocate
   std::pmr::memory_resource *memory = &Allocator<char>().memory();
+  /// The work left to the read when it handed these columns on, which
+  /// rendering them as dzn continues to charge
+  std::uint64_t work = std::numeric_limits<std::uint64_t>::max();
 };
 
 /// The owned result of a read

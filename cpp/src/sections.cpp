@@ -298,6 +298,8 @@ void Executor::settle(Reading &reading, std::size_t index) {
         resolve({.column = arm.column, .row = columns_.size(arm.column) - 1});
   } else if (fallback.integer) {
     static_cast<void>(default_integer(*arm.reader, fallback));
+  } else if (fallback.floating) {
+    static_cast<void>(default_float(*arm.reader, fallback));
   } else if (fallback.bigint) {
     check_bigint_default(*arm.reader, fallback);
   }
@@ -335,11 +337,25 @@ std::int64_t Executor::default_integer(const PlanReader &reader,
   return *adjusted;
 }
 
+double Executor::default_float(const PlanReader &reader,
+                               const DefaultValue &value) {
+  const PlanReader *scalar = &reader;
+  while (scalar->kind == PlanReaderKind::Line)
+    scalar = scalar->element.get();
+  if (!limits(*scalar).admits(value.number))
+    throw evaluation_error(ErrorCode::InputBounds,
+                           "the default is outside the declared range",
+                           value.range);
+  return value.number;
+}
+
 void Executor::push_default(std::size_t column, const PlanReader &reader,
                             const DefaultValue &value) {
   Column &values = columns_.columns[column];
   if (value.integer) {
     values.ints.push_back(default_integer(reader, value));
+  } else if (value.floating) {
+    values.floats.push_back(default_float(reader, value));
   } else {
     if (value.bigint)
       check_bigint_default(reader, value);
@@ -462,6 +478,9 @@ void Executor::finish_arm(Reading &reading, std::size_t index,
     const std::int64_t number = (fallback && fallback->integer)
                                     ? default_integer(*arm.reader, *fallback)
                                     : 0;
+    const double real = (fallback && fallback->floating)
+                            ? default_float(*arm.reader, *fallback)
+                            : 0.0;
     for (std::size_t slot = 0; slot < keys.size; slot++) {
       work_.charge();
       if (const auto row = keys.rows.find(slot); row != keys.rows.end()) {
@@ -471,6 +490,8 @@ void Executor::finish_arm(Reading &reading, std::size_t index,
         Column &values = columns_.columns[element];
         if (fallback->integer)
           values.ints.push_back(number);
+        else if (fallback->floating)
+          values.floats.push_back(real);
         else
           values.push_text(fallback->text);
         added(element, {});

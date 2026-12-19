@@ -1,6 +1,6 @@
 // The conformance driver of the C++ library: it answers the requests of the
-// conformance runner (conformance/README.md) for parse and read with the
-// reader spec in the request's spec file.
+// conformance runner (conformance/README.md) with the reader spec in the
+// request's spec file and the libraries in its library files.
 
 #include "driver.hpp"
 

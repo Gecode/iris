@@ -10,9 +10,7 @@
 namespace iris::detail {
 
 /*
- * The syntax tree of the reader specs this reader implements: the forms of
- * steps 0 to 6 of docs/1.0-reader-cases.md. The parser rejects every other
- * valid form with an error that names the task that owns it.
+ * The syntax tree of an Iris 1.0 reader spec
  */
 
 /// A name in a reader spec and where it is
@@ -219,6 +217,8 @@ struct Reader {
   /// or pattern, a matrix from `matrix` to its closing bracket, or the
   /// whole of a decimal, layouts, conditional or keyed reader
   Bytes range{};
+  /// The whole reader, from its first token to its last
+  Bytes extent{};
   /// The `if` of a conditional, the `keyed` of keyed rows or the `choice`
   /// of a choice
   Bytes keyword{};
@@ -266,6 +266,8 @@ struct Reader {
   /// The words of a vocabulary, or the symbols of the alphabet of `chars`,
   /// each with its spelling in the alphabet string
   Seq<Label> words{};
+  /// The `as` keyword of `as indices from INT`
+  Bytes index_keyword{};
   /// The base of `as indices from INT` of a vocabulary or alphabet, and its
   /// integer
   std::optional<std::int64_t> index_base{};
@@ -337,6 +339,7 @@ enum class StmtKind {
                   ///< "message"`
   Expect,         ///< `expect "literal"`
   SkipBlankLines, ///< `skip blank lines`
+  Param,          ///< `param name: reader`, or `param name: reader = expr`
   LineOf,         ///< `line of "*"`
   Line,           ///< `line { ... }` or `line "pattern"`, adding its fields
   Sections,       ///< `sections until ... { arms }`, adding the fields of
@@ -379,16 +382,18 @@ struct Arm {
 /// A statement
 struct Stmt {
   StmtKind kind{};
-  /// The declared name of a read, computed field, local binding or named
-  /// reader
+  /// The declared name of a read, computed field, local binding, named
+  /// reader or parameter
   Name name{};
-  /// The reader of a read or named reader, or the line of a line statement
+  /// The reader of a read, named reader or parameter, or the line of a
+  /// line statement
   Node<Reader> reader{};
-  /// The expression of a computed field, local binding or check
+  /// The expression of a computed field, local binding or check, or the
+  /// default of a parameter
   Node<Expr> expr{};
   /// The path after `at` that a failed check locates, if it names one
   Node<Expr> at{};
-  /// The keyword of a check, `skip blank lines` or `line of`
+  /// The keyword of a check, `skip blank lines`, `line of` or `param`
   Bytes keyword{};
   /// The message of a check
   String message{};

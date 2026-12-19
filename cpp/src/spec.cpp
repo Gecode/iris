@@ -10,6 +10,7 @@
 #include "syntax.hpp"
 #include "text.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -120,12 +121,16 @@ detail::String origin_of(const std::filesystem::path &path) {
       detail::Allocator<char>());
 }
 
-/// Throw E-CALL-PARAMETER if `params` has a value: the reader spec declares
-/// no parameters yet
-void check_params(const Params &params) {
-  if (params.size() > 0)
-    throw Error(ErrorCode::CallParameter,
-                "unknown parameter `" + std::string(params.name(0)) + '`');
+/// Throw E-CALL-PARAMETER for the first name of `params` that the reader
+/// spec of `plan` declares no parameter of
+void admit(const detail::Plan &plan, const Params &params) {
+  for (std::size_t i = 0; i < params.size(); i++) {
+    const std::string_view name = params.name(i);
+    if (std::ranges::find(plan.params, name) == plan.params.end())
+      throw Error(ErrorCode::CallParameter,
+                  "the reader spec has no parameter `" + std::string(name) +
+                      '`');
+  }
 }
 
 /// Throw E-CALL-SELECTOR unless the reader spec of `plan` has an instance
@@ -151,13 +156,13 @@ void admit(const detail::Plan &plan, const Selector &selector) {
 void run(const detail::SpecImpl &impl, std::string_view text,
          std::string_view origin, const Params &params,
          const Selector *selector, detail::Sink &sink) {
-  check_params(params);
+  admit(impl.plan, params);
   if (selector != nullptr)
     admit(impl.plan, *selector);
   // Input floats and float arithmetic round to nearest
   const detail::NearestRounding rounding;
   const detail::Text input{.origin = origin, .bytes = text};
-  detail::execute(impl.plan, impl.text(), input, sink);
+  detail::execute(impl.plan, impl.text(), input, params, sink);
 }
 
 /// Return what `operation` returns, or the Error it throws

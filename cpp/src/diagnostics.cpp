@@ -67,13 +67,4 @@ Error source_error(ErrorCode code, std::string_view message, const Text &spec,
   return make_error(code, message, {.spec_span = span_in(spec, range)}, spec);
 }
 
-Error unsupported(std::string_view what, std::string_view task,
-                  const Text &spec, Bytes range) {
-  std::string message(what);
-  message += " is not supported by this reader yet (";
-  message += task;
-  message += ')';
-  return source_error(ErrorCode::SourceSyntax, message, spec, range);
-}
-
 } // namespace iris::detail

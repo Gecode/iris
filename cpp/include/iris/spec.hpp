@@ -97,8 +97,9 @@ public:
 
   /// Read the input file at `path`, which must hold one instance, and
   /// return its record. A file with no or several instances is an
-  /// `E-CALL-SELECTION` error. The reader spec declares no parameters yet,
-  /// so any value in `params` is an `E-CALL-PARAMETER` error. Throws Error
+  /// `E-CALL-SELECTION` error. `params` supplies the values of the reader
+  /// spec's `param` declarations; an undeclared name, or a value its reader
+  /// rejects, is an `E-CALL-PARAMETER` error. Throws Error
   /// for every language error, and std::system_error if the file cannot be
   /// read.
   [[nodiscard]] IRIS_API Data read(const std::filesystem::path &path,

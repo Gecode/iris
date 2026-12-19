@@ -54,8 +54,9 @@ bool Limits::admits_bigint(std::string_view value) const {
   return true;
 }
 
-Executor::Executor(const Plan &plan, const Text &spec, const Text &input)
-    : plan_(plan), spec_(spec), input_(input),
+Executor::Executor(const Plan &plan, const Text &spec, const Text &input,
+                   const Params &params)
+    : plan_(plan), spec_(spec), input_(input), params_(params),
       work_(work_limit(plan, input.bytes.size())),
       cursor_(input, spec, plan.input, work_), columns_(plan.schema),
       origins_(columns_.columns.size()) {}
@@ -65,6 +66,7 @@ void Executor::run(Sink &sink) {
     // One instance, at index 0 without a key
     reader(*plan_.root);
     exhaust();
+    columns_.work = work_.remaining();
     sink.accept_whole(std::move(columns_));
     return;
   }
@@ -106,6 +108,7 @@ void Executor::instances(const PlanInstances &instances, Sink &sink) {
     }
     instance_.reset();
     finish_record(0, records_.back().start());
+    columns_.work = work_.remaining();
     sink.accept(index, std::move(key), std::exchange(rejection_, std::nullopt),
                 columns_);
     // Only the prefix stays for the next instance
@@ -209,6 +212,8 @@ void Executor::statements(const Seq<Node<PlanStmt>> &body) {
 
 void Executor::statement(const PlanStmt &statement) {
   work_.charge();
+  // No witness is pending between statements
+  subscripts_.clear();
   switch (statement.kind) {
   case PlanStmtKind::Read: {
     if (statement.name.empty()) {
@@ -242,15 +247,17 @@ void Executor::statement(const PlanStmt &statement) {
     // A rejected instance skips its later checks, but goes on reading
     if (rejection_)
       break;
-    const Evaluated value = this->value(*statement.expr);
+    Evaluated value = this->value(*statement.expr);
+    subscripted(value, 0);
     if (value.truth)
       break;
     // The location is evaluated only when the check fails, and has no
     // context
     Error failed =
         statement.at
-            ? check_failed(statement, location(evaluate(*statement.at)), {})
-            : check_failed(statement, value.witness, value.context);
+            ? check_failed(statement, location(evaluate(*statement.at)), {}, {})
+            : check_failed(statement, value.witness, value.context,
+                           value.subscripts);
     if (!instance_)
       throw failed;
     rejection_ = ErrorAccess::in_instance(failed, *instance_);
@@ -273,7 +280,90 @@ void Executor::statement(const PlanStmt &statement) {
   case PlanStmtKind::Sections:
     sections(statement);
     break;
+  case PlanStmtKind::Param: {
+    path_.emplace_back(std::string_view(statement.name));
+    Evaluated value = parameter(statement);
+    path_.pop_back();
+    bindings_.push_back(std::move(value));
+    break;
   }
+  }
+}
+
+/*
+ * Parameters
+ */
+
+Evaluated Executor::parameter(const PlanStmt &statement) {
+  const PlanReader &reader = *statement.reader;
+  Evaluated value;
+  if (const std::optional<std::string_view> text =
+          params_.get(statement.name)) {
+    if (!argument(reader, *text, value))
+      throw parameter_error(statement,
+                            "the argument does not fit the parameter");
+  } else if (statement.expr) {
+    value = this->value(*statement.expr);
+  } else {
+    throw parameter_error(statement, "the parameter needs an argument");
+  }
+  const Limits limits = this->limits(reader);
+  bool admitted = true;
+  switch (reader.scalar) {
+  case ScalarKind::Int:
+    admitted = limits.admits(value.integer);
+    break;
+  case ScalarKind::BigInt:
+    admitted = limits.admits_bigint(bigint_of(value));
+    break;
+  case ScalarKind::Float:
+    admitted = limits.admits(value.number);
+    break;
+  case ScalarKind::Vocabulary:
+    admitted =
+        std::ranges::find(reader.words, text_of(value)) != reader.words.end();
+    break;
+  default:
+    break;
+  }
+  if (!admitted)
+    throw parameter_error(statement, "the value is outside the declared range");
+  return value;
+}
+
+bool Executor::argument(const PlanReader &reader, std::string_view text,
+                        Evaluated &value) {
+  work_.charge(text.size());
+  if (text.empty() || find_invalid_utf8(text) ||
+      (text.find_first_of(" \t\n\r") != std::string_view::npos) ||
+      std::ranges::any_of(plan_.input.separators, [&](const String &separator) {
+        return text.contains(std::string_view(separator));
+      }))
+    return false;
+  switch (reader.scalar) {
+  case ScalarKind::Int: {
+    const std::optional<std::int64_t> integer = parse_int(text);
+    value.integer = integer.value_or(0);
+    return integer.has_value();
+  }
+  case ScalarKind::BigInt: {
+    std::optional<String> digits = parse_bigint(text);
+    if (digits)
+      value.digits = std::move(*digits);
+    return digits.has_value();
+  }
+  case ScalarKind::Float:
+    return read_float(text, value.number) == NumberRead::Value;
+  default:
+    value.text = text;
+    return true;
+  }
+}
+
+Error Executor::parameter_error(const PlanStmt &statement,
+                                std::string_view message) const {
+  return make_error(ErrorCode::CallParameter, message,
+                    {.spec_span = span_in(spec_, statement.keyword)}, spec_);
 }
 
 void Executor::line_statement(const PlanStmt &statement) {
@@ -714,8 +804,8 @@ void Executor::note_read(std::size_t start) {
 }
 
 void execute(const Plan &plan, const Text &spec, const Text &input,
-             Sink &sink) {
-  Executor(plan, spec, input).run(sink);
+             const Params &params, Sink &sink) {
+  Executor(plan, spec, input, params).run(sink);
 }
 
 } // namespace iris::detail

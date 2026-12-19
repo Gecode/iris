@@ -24,6 +24,8 @@ public:
       throw ResourceStop("the read exceeded the maximum of work");
     remaining_ -= steps;
   }
+  /// Return the steps of work left
+  [[nodiscard]] std::uint64_t remaining() const { return remaining_; }
 
 private:
   std::uint64_t remaining_;

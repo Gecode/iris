@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -48,11 +49,13 @@ struct Type {
   std::size_t node = no_node;
 };
 
-/// A prepared expression, its type and the presence facts it establishes
+/// A prepared expression, its type, the facts it establishes and, for a
+/// boolean, how facts decide it
 struct Typed {
   Node<PlanExpr> expr{};
   Type type{};
   Facts facts{};
+  std::shared_ptr<const Decision> decision{};
   /// The path it names directly through record fields, if it is one
   std::optional<FactPath> direct{};
 };
@@ -68,10 +71,11 @@ struct Entry {
   /// The record and field index of a value that is a field, or no_node
   std::size_t record = no_node;
   std::size_t field = 0;
-  /// The path a binding names directly, and the facts of a boolean one,
-  /// which later facts follow
+  /// The path a binding names directly, and the facts of a boolean one and
+  /// how facts decide it, which later facts follow
   std::optional<FactPath> alias{};
   std::optional<Facts> test{};
+  std::shared_ptr<const Decision> decision{};
   /// The layout table of a field that one layouts reader reads, which a
   /// matrix can name its cell order by
   std::optional<Seq<LayoutEntry>> layouts{};
@@ -92,11 +96,19 @@ struct Scope {
   /// The number of entries a lookup sees: all but while a named reader
   /// defined before some of them expands
   std::size_t visible = std::numeric_limits<std::size_t>::max();
-  /// The tag facts that hold in the rest of the scope, or until a logical
-  /// operand, filter or conditional reader that assumes them ends, and the
-  /// number of them a named reader sees as `visible` does
+  /// The tag and literal facts that hold in the rest of the scope, or until
+  /// a logical operand, filter or conditional reader that assumes them
+  /// ends, and the number of them a named reader sees as `visible` does
   Seq<FactPath> tags{};
   std::size_t visible_tags = std::numeric_limits<std::size_t>::max();
+};
+
+/// A `required when` field: how facts decide its condition, the record
+/// that has it and its node
+struct Requirement {
+  std::shared_ptr<const Decision> condition{};
+  std::size_t record = 0;
+  std::size_t node = 0;
 };
 
 /// A named reader and the entries and tag facts of each scope it sees
@@ -164,7 +176,6 @@ private:
   /// Return a kept column tree for the values of `type` inside its layers
   /// from `layer` on
   std::size_t type_node(const Type &type, std::size_t layer);
-  [[nodiscard]] bool copyable(const Type &type) const;
   /// Keep the input location of each value of `node` and of the elements
   /// of its arrays and matrices, which can locate a failed check
   void keep(std::size_t node);
@@ -182,6 +193,9 @@ private:
   /// innermost scope and return its entry
   Entry &declare_field(std::string_view name, std::size_t record,
                        std::size_t node);
+  /// Give the field `entry` the layout table of `reader`, which reads it,
+  /// if one layouts reader reads its values
+  void read_layouts(Entry &entry, const PlanReader &reader);
   [[nodiscard]] const Entry *entry_at(std::size_t level,
                                       std::size_t slot) const;
   void bindable(const Name &name) const;
@@ -208,6 +222,7 @@ private:
                       LineContext context);
   Node<PlanStmt> computed(const Stmt &stmt, const Target &target);
   Node<PlanStmt> check(const Stmt &stmt, const Target &target);
+  Node<PlanStmt> param(const Stmt &stmt, const Target &target);
   Node<PlanExpr> check_location(const Expr &expr);
   void define(const Stmt &stmt, const Target &target);
   Node<PlanStmt> line_statement(const Stmt &stmt, const Target &target,
@@ -254,6 +269,8 @@ private:
                           LineContext context);
   PlanArm arm(const Arm &arm, const Target &target, LineContext context);
   void keyed(const Arm &arm, PlanArm &plan);
+  /// Return the spelling of the number literal at `range`, with its sign
+  [[nodiscard]] String number_spelling(Bytes range) const;
   [[nodiscard]] DefaultValue default_value(const Arm &arm,
                                            const PlanReader &reader) const;
   void disjoint(const Seq<PlanArm> &arms) const;
@@ -286,6 +303,9 @@ private:
   /// Narrow the schema of the data by the facts that a passed check
   /// establishes about the fields of `target`
   void narrow(const Facts &facts, const Target &target);
+  /// Make each `required when` field of the record of `target` required
+  /// whose condition the visible facts and `guaranteed` decide true
+  void require_decided(const Seq<FactPath> &guaranteed, const Target &target);
 
   // Types (prepare_expressions.cpp)
   [[nodiscard]] Type node_type(std::size_t node) const;
@@ -298,6 +318,9 @@ private:
   [[nodiscard]] bool is_string(const Type &type) const;
   [[nodiscard]] bool is_kind(const Type &type, Kind kind) const;
   [[nodiscard]] std::optional<Type> element_type(const Type &type) const;
+  /// Return the type of the elements of an array, or of the rows of a
+  /// matrix, each an array of its cells
+  [[nodiscard]] std::optional<Type> rows_or_elements(const Type &type) const;
 
   const Text &spec_;
   InputSettings input_;
@@ -306,11 +329,17 @@ private:
   Seq<Definition> definitions_;
   SchemaTable schema_;
   Seq<bool> kept_;
+  /// The `required when` fields declared so far
+  Seq<Requirement> requirements_;
+  /// The columns that layouts readers read, each with its table
+  Seq<std::pair<std::size_t, Seq<LayoutEntry>>> layout_columns_;
   std::size_t size_ = 0;
   /// The uses of values while `sections` collect them, which they do when
   /// `collecting_` is not 0
   Seq<Use> uses_;
   std::size_t collecting_ = 0;
+  /// The names of the parameters
+  Seq<String> params_;
 };
 
 } // namespace iris::detail

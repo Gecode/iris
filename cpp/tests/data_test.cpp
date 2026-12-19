@@ -1,8 +1,8 @@
 // Tests of the public API for data: values, schemas and projections of the
 // opening job shop, strings and discarded reads, matrices, floats and
 // decimals, absent values, bigints and variants of WCNF and Taillard
-// headers, the misuse that AccessError reports, and the driver's JSON of
-// data.
+// headers, the misuse that AccessError reports, the driver's JSON of
+// data, and its dzn.
 
 #include <iris/iris.hpp>
 
@@ -678,6 +678,94 @@ void reads_on_threads() {
 
 } // namespace
 
+/// Return the error of exporting `data` as dzn, or an error that no check
+/// expects
+iris::Error export_error(const iris::Data &data) {
+  const auto dzn = data.try_dzn();
+  if (!dzn)
+    return dzn.error();
+  return {iris::ErrorCode::SourceSyntax, "no error"};
+}
+
+void spells_dzn() {
+  // Scalars: a bigint as quoted digits, an escaped string, a lowercase
+  // boolean, floats with a point before the exponent and a signed zero,
+  // and a float matrix as array2d
+  const iris::Data scalars =
+      iris::Spec::parse("b: bigint\ns: word\nt = 1 < 2\nf: float\n"
+                        "m: matrix[2,2] float\n")
+          .read_text("-123456789012345678901234567890 a\\b\"c -0.0 "
+                     "1e300 1e-5 2 0.1");
+  check(scalars.dzn() == "b = \"-123456789012345678901234567890\";\n"
+                         "s = \"a\\\\b\\\"c\";\n"
+                         "t = true;\n"
+                         "f = -0.0;\n"
+                         "m = array2d(1..2, 1..2, [1.0e+300, 1.0e-05, 2.0, "
+                         "0.1]);\n",
+        "scalar spellings");
+
+  // Nested arrays split into columns with offsets, and an empty middle
+  // level keeps its offsets
+  const iris::Data nested = iris::Spec::parse("xs: [2] { ys: line [] int }\n")
+                                .read_text("1 5\n6 7 8");
+  check(nested.dzn() == "xs_ys_offsets = [0, 2, 5];\n"
+                        "xs_ys_values = [1, 5, 6, 7, 8];\n",
+        "offsets and values");
+  const iris::Data empty =
+      iris::Spec::parse("n: int\nxs: [n] { ys: [1] { z: [1] int } }\n")
+          .read_text("0");
+  check(empty.dzn() == "n = 0;\nxs_ys_offsets = [0];\n"
+                       "xs_ys_z_offsets = [0];\nxs_ys_z_values = [];\n",
+        "offsets of empty levels");
+
+  // A simple choice is a record of its tag and the union of its payload
+  // fields, with <> for the fields its arm lacks
+  const iris::Data choices =
+      iris::Spec::parse("items: [2] choice {\n"
+                        "  \"n\" => number { x: int }\n"
+                        "  \"s\" => text { name: word, x: int }\n}\n")
+          .read_text("n 3 s a 4");
+  check(choices.dzn() == "items = [(tag: \"number\", x: 3, name: <>), "
+                         "(tag: \"text\", x: 4, name: \"a\")];\n",
+        "a simple choice");
+}
+
+void rejects_dzn_exports() {
+  // An empty record has no dzn form, and the path names it by its fields
+  const iris::Error schema =
+      export_error(iris::Spec::parse("e: {}\n").read_text(""));
+  check(schema.code() == iris::ErrorCode::ExportSchema &&
+            schema.error_class() == iris::ErrorClass::Export &&
+            schema.path() == iris::Path{"e"} && !schema.spec_span(),
+        "an empty record");
+  check(export_error(iris::Spec::parse("o: { p: [2] int }\n").read_text("5 6"))
+                .path() == iris::Path{"o"},
+        "an array in a record");
+  // A MiniZinc keyword, a generated name that collides, and a payload
+  // field named tag
+  check(export_error(iris::Spec::parse("var: int\n").read_text("1")).code() ==
+            iris::ErrorCode::ExportName,
+        "a keyword");
+  const iris::Error collision = export_error(
+      iris::Spec::parse("xs: [1] { ys: [1] int }\nxs_ys_offsets: int\n")
+          .read_text("1 2"));
+  check(collision.code() == iris::ErrorCode::ExportName &&
+            collision.path() == iris::Path{"xs_ys_offsets"},
+        "a generated name that collides");
+  check(export_error(
+            iris::Spec::parse("items: [0] choice { \"a\" => a { tag: int } }\n")
+                .read_text(""))
+                .code() == iris::ErrorCode::ExportName,
+        "a payload field named tag");
+  bool thrown = false;
+  try {
+    static_cast<void>(iris::Spec::parse("e: {}\n").read_text("").dzn());
+  } catch (const iris::Error &error) {
+    thrown = error.code() == iris::ErrorCode::ExportSchema;
+  }
+  check(thrown, "dzn throws");
+}
+
 int main() {
   try {
     reads_records_and_arrays();
@@ -697,6 +785,8 @@ int main() {
     reads_taillard_headers();
     encodes_variants_and_bigints();
     reads_on_threads();
+    spells_dzn();
+    rejects_dzn_exports();
   } catch (const std::exception &error) {
     std::cerr << "unexpected exception: " << error.what() << '\n';
     return EXIT_FAILURE;

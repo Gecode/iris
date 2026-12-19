@@ -6,6 +6,7 @@
 
 #include <iris/error.hpp>
 #include <iris/instances.hpp>
+#include <iris/params.hpp>
 
 #include <cstddef>
 #include <optional>
@@ -37,10 +38,12 @@ public:
   virtual void accept_whole(Columns columns) = 0;
 };
 
-/// Read `input` with `plan`, prepared from the reader spec `spec`, and hand
-/// each instance to `sink`, validating the whole input. Throws Error for
-/// every language error but a failed check of an instance, which is its
-/// rejection, and ResourceStop when the read exceeds the maximum of work.
-void execute(const Plan &plan, const Text &spec, const Text &input, Sink &sink);
+/// Read `input` with `plan`, prepared from the reader spec `spec`, with the
+/// arguments `params`, whose names the plan declares, and hand each instance
+/// to `sink`, validating the whole input. Throws Error for every language
+/// error but a failed check of an instance, which is its rejection, and
+/// ResourceStop when the read exceeds the maximum of work.
+void execute(const Plan &plan, const Text &spec, const Text &input,
+             const Params &params, Sink &sink);
 
 } // namespace iris::detail

@@ -1,14 +1,26 @@
 #include "preparer.hpp"
 
 #include <algorithm>
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
 #include <iterator>
+#include <memory>
+#include <optional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
+#include <variant>
 
 namespace iris::detail {
 
 namespace {
+
+/// The message of a `flatten` of another value
+constexpr const char *flatten_needs =
+    "flatten needs a matrix, or an array of optional values or of arrays";
 
 /// Return `type` without its outer optional layer: the type of the value
 /// that a use demands
@@ -26,14 +38,62 @@ void add_layer(Seq<Layer> &layers, Layer layer) {
     layers.push_back(layer);
 }
 
-/// Return the facts of a comparison, which demands its operands
-Facts compared(const Typed &left, const Typed &right) {
+/// Return the literal that `typed` is, if it is an int, bigint, string or
+/// boolean literal
+std::optional<FactLiteral> literal_of(const Typed &typed) {
+  const PlanExpr &expr = *typed.expr;
+  switch (expr.kind) {
+  case PlanExprKind::Int:
+    return FactLiteral{.operand = Operand::Int, .integer = expr.value};
+  case PlanExprKind::BigInt:
+    return FactLiteral{.operand = Operand::BigInt, .text = String(expr.text)};
+  case PlanExprKind::String:
+    return FactLiteral{.operand = Operand::String, .text = String(expr.text)};
+  case PlanExprKind::Bool:
+    return FactLiteral{.operand = Operand::Bool, .truth = expr.truth};
+  default:
+    return std::nullopt;
+  }
+}
+
+/// Return the facts of the comparison `left comparison right`, which
+/// demands its operands, and how facts decide it. Equality with a literal
+/// tells the value on each outcome.
+std::pair<Facts, std::shared_ptr<const Decision>>
+compared(Comparison comparison, const Typed &left, const Typed &right) {
   Facts facts;
   for (const Typed *operand : {&left, &right})
     if (operand->direct)
       facts.when_true.push_back(*operand->direct);
   facts.when_false = facts.when_true;
-  return facts;
+  const bool equal = comparison == Comparison::Equal;
+  if (!equal && (comparison != Comparison::NotEqual))
+    return {std::move(facts), nullptr};
+  // The direct path and the literal it is compared with, in either order
+  std::optional<FactLiteral> literal = literal_of(left);
+  const std::optional<FactLiteral> other = literal_of(right);
+  const std::optional<FactPath> *path = &right.direct;
+  if (literal.has_value() == other.has_value())
+    return {std::move(facts), nullptr};
+  if (!literal) {
+    literal = other;
+    path = &left.direct;
+  }
+  if (!path->has_value())
+    return {std::move(facts), nullptr};
+  FactPath same = **path;
+  same.steps.push_back({.kind = FactStepKind::Equal, .literal = *literal});
+  FactPath differs = **path;
+  differs.steps.push_back({.kind = FactStepKind::Unequal, .literal = *literal});
+  if (!equal)
+    std::swap(same, differs);
+  facts.when_true.push_back(std::move(same));
+  facts.when_false.push_back(std::move(differs));
+  return {std::move(facts),
+          make_shared<const Decision>(Decision{.kind = DecisionKind::Equal,
+                                               .truth = equal,
+                                               .path = **path,
+                                               .literal = *literal})};
 }
 
 } // namespace
@@ -107,6 +167,13 @@ std::optional<Type> Preparer::element_type(const Type &type) const {
   return node_type(node(value.node).children.front());
 }
 
+std::optional<Type> Preparer::rows_or_elements(const Type &type) const {
+  if (is_kind(type, Kind::Matrix))
+    return Type{.layers = {Layer::Array},
+                .node = node(demanded(type).node).children.front()};
+  return element_type(type);
+}
+
 Node<PlanExpr> Preparer::integer(const Expr &expr, Bytes range) {
   Typed typed = expression(expr);
   if (!is_integer(typed.type))
@@ -149,6 +216,22 @@ void Preparer::narrow(const Facts &facts, const Target &target) {
       require_present(schema_, node(entry->record).children[entry->field],
                       path.steps);
   }
+  require_decided(facts.when_true, target);
+}
+
+void Preparer::require_decided(const Seq<FactPath> &guaranteed,
+                               const Target &target) {
+  Seq<FactPath> known;
+  for (const Scope &scope : scopes_) {
+    const std::size_t visible = std::min(scope.visible_tags, scope.tags.size());
+    known.insert(known.end(), scope.tags.begin(),
+                 scope.tags.begin() + static_cast<std::ptrdiff_t>(visible));
+  }
+  known.insert(known.end(), guaranteed.begin(), guaranteed.end());
+  for (const Requirement &requirement : requirements_)
+    if ((requirement.record == target.record) &&
+        (decided(requirement.condition.get(), known) == true))
+      require_present(schema_, requirement.node, {});
 }
 
 /*
@@ -178,7 +261,10 @@ Typed Preparer::expression(const Expr &expr) {
   case ExprKind::Bool:
     plan->kind = PlanExprKind::Bool;
     plan->truth = expr.truth;
-    return {.expr = std::move(plan), .type = {.boolean = true}};
+    return {.expr = std::move(plan),
+            .type = {.boolean = true},
+            .decision = make_shared<const Decision>(
+                Decision{.kind = DecisionKind::Constant, .truth = expr.truth})};
   case ExprKind::Path:
     return path(expr);
   case ExprKind::Negate:
@@ -189,9 +275,14 @@ Typed Preparer::expression(const Expr &expr) {
     if (!is_boolean(operand.type))
       fail(ErrorCode::SourceType, "`!` needs a boolean", expr.left->range);
     plan->left = std::move(operand.expr);
+    std::shared_ptr<const Decision> decision;
+    if (operand.decision)
+      decision = make_shared<const Decision>(
+          Decision{.kind = DecisionKind::Not, .left = operand.decision});
     return {.expr = std::move(plan),
             .type = {.boolean = true},
-            .facts = negated(std::move(operand.facts))};
+            .facts = negated(std::move(operand.facts)),
+            .decision = std::move(decision)};
   }
   case ExprKind::Arithmetic:
     return arithmetic(expr);
@@ -266,10 +357,11 @@ Typed Preparer::operation(const Expr &expr) {
   // `a || b` only where it fails, so it sees the tags that establishes
   const std::size_t kept = assumptions();
   if (expr.kind == ExprKind::Logical)
-    assume(tag_facts(left.facts, expr.logical == Logical::And));
+    assume(assumed_facts(left.facts, expr.logical == Logical::And));
   Typed right = expression(*expr.right);
   forget(kept);
   Facts facts;
+  std::shared_ptr<const Decision> decision;
   if (expr.kind == ExprKind::Compare) {
     plan->kind = PlanExprKind::Compare;
     // Booleans have equality, and the other scalars an order too
@@ -281,7 +373,7 @@ Typed Preparer::operation(const Expr &expr) {
       fail(ErrorCode::SourceType, "a comparison needs two scalars of one type",
            expr.op);
     plan->operand = *operand;
-    facts = compared(left, right);
+    std::tie(facts, decision) = compared(expr.comparison, left, right);
   } else {
     plan->kind = PlanExprKind::Logical;
     if (!is_boolean(left.type) || !is_boolean(right.type))
@@ -290,12 +382,18 @@ Typed Preparer::operation(const Expr &expr) {
     facts = (expr.logical == Logical::And)
                 ? conjunction(left.facts, right.facts)
                 : disjunction(left.facts, right.facts);
+    decision = make_shared<const Decision>(
+        Decision{.kind = (expr.logical == Logical::And) ? DecisionKind::And
+                                                        : DecisionKind::Or,
+                 .left = left.decision,
+                 .right = right.decision});
   }
   plan->left = std::move(left.expr);
   plan->right = std::move(right.expr);
   return {.expr = std::move(plan),
           .type = {.boolean = true},
-          .facts = std::move(facts)};
+          .facts = std::move(facts),
+          .decision = std::move(decision)};
 }
 
 /// Prepare a call: a function of an array or string, `present`, `flatten`
@@ -311,8 +409,11 @@ Typed Preparer::call(const Expr &expr) {
         .kind = PlanExprKind::Present, .range = expr.range, .op = expr.op});
     plan->left = std::move(arg.expr);
     Typed typed{.expr = std::move(plan), .type = {.boolean = true}};
-    if (arg.direct)
+    if (arg.direct) {
+      typed.decision = make_shared<const Decision>(
+          Decision{.kind = DecisionKind::Present, .path = *arg.direct});
       typed.facts.when_true.push_back(std::move(*arg.direct));
+    }
     return typed;
   }
   case Function::Flatten:
@@ -350,8 +451,11 @@ Typed Preparer::aggregate(const Expr &expr, Typed arg) {
     plan->left = std::move(arg.expr);
     return {.expr = std::move(plan)};
   }
-  if (is_kind(arg.type, Kind::Matrix))
-    throw unsupported("a function of a matrix", "v1-035", spec_, expr.op);
+  // A matrix is its rows: `size` counts them
+  if ((expr.function == Function::Size) && is_kind(arg.type, Kind::Matrix)) {
+    plan->left = std::move(arg.expr);
+    return {.expr = std::move(plan)};
+  }
   const std::optional<Type> element = element_type(arg.type);
   if (!element)
     fail(ErrorCode::SourceType, "the function needs an array", expr.op);
@@ -394,14 +498,12 @@ Typed Preparer::aggregate(const Expr &expr, Typed arg) {
 }
 
 /// Prepare `flatten(a)`, which removes one layer from the elements of `a`:
-/// the absent ones of optional values, or the inner arrays
+/// the absent ones of optional values, or the inner arrays. A matrix is
+/// its rows, so its flattening is its cells in row order.
 Typed Preparer::flatten(const Expr &expr, Typed arg) {
-  if (is_kind(arg.type, Kind::Matrix))
-    throw unsupported("a function of a matrix", "v1-035", spec_, expr.op);
-  const std::optional<Type> element = element_type(arg.type);
+  const std::optional<Type> element = rows_or_elements(arg.type);
   if (!element)
-    fail(ErrorCode::SourceType,
-         "flatten needs an array of optional values or of arrays", expr.op);
+    fail(ErrorCode::SourceType, flatten_needs, expr.op);
   auto plan = make_node<PlanExpr>(PlanExpr{
       .kind = PlanExprKind::Flatten, .range = expr.range, .op = expr.op});
   Type type;
@@ -409,14 +511,11 @@ Typed Preparer::flatten(const Expr &expr, Typed arg) {
       (element->layers.front() == Layer::Optional)) {
     plan->layer = Layer::Optional;
     type = demanded(*element);
-  } else if (is_kind(*element, Kind::Matrix)) {
-    throw unsupported("a function of a matrix", "v1-035", spec_, expr.op);
   } else if (std::optional<Type> inner = element_type(*element)) {
     plan->layer = Layer::Array;
     type = std::move(*inner);
   } else {
-    fail(ErrorCode::SourceType,
-         "flatten needs an array of optional values or of arrays", expr.op);
+    fail(ErrorCode::SourceType, flatten_needs, expr.op);
   }
   type.layers.insert(type.layers.begin(), Layer::Array);
   plan->left = std::move(arg.expr);
@@ -430,10 +529,7 @@ Typed Preparer::flatten(const Expr &expr, Typed arg) {
 /// establishes.
 Typed Preparer::quantifier(const Expr &expr, const Name &binder) {
   Typed source = expression(*expr.left);
-  std::optional<Type> element = element_type(source.type);
-  if (is_kind(source.type, Kind::Matrix))
-    element = Type{.layers = {Layer::Array},
-                   .node = node(demanded(source.type).node).children.front()};
+  const std::optional<Type> element = rows_or_elements(source.type);
   if (!element)
     fail(ErrorCode::SourceType, "a quantifier needs an array",
          expr.left->range);
@@ -447,7 +543,7 @@ Typed Preparer::quantifier(const Expr &expr, const Name &binder) {
   bind_value(binder.text, *element);
   if (expr.filter) {
     Typed filter = condition(*expr.filter);
-    assume(tag_facts(filter.facts, true));
+    assume(assumed_facts(filter.facts, true));
     plan->filter = std::move(filter.expr);
   }
   const bool summation = expr.function == Function::Sum;
@@ -491,6 +587,8 @@ Typed Preparer::tag_test(const Expr &expr) {
   plan->left = std::move(operand.expr);
   Typed typed{.expr = std::move(plan), .type = {.boolean = true}};
   if (operand.direct) {
+    typed.decision = make_shared<const Decision>(Decision{
+        .kind = DecisionKind::Tag, .path = *operand.direct, .arm = arm});
     FactPath tagged = *operand.direct;
     tagged.steps.push_back({.kind = FactStepKind::Tag, .field = arm});
     typed.facts.when_true = {*operand.direct, std::move(tagged)};
@@ -516,8 +614,10 @@ Typed Preparer::path(const Expr &expr) {
   Typed typed{.type = entry->type,
               .direct = entry->alias.value_or(
                   FactPath{.level = level, .slot = entry->slot})};
-  if (entry->test && expr.steps.empty())
+  if (entry->test && expr.steps.empty()) {
     typed.facts = *entry->test;
+    typed.decision = entry->decision;
+  }
   Type &type = typed.type;
   // The values a path selects can locate a failure
   if (type.node != no_node)
@@ -525,9 +625,7 @@ Typed Preparer::path(const Expr &expr) {
   std::size_t end = expr.head.range.end;
   for (const PathStep &step : expr.steps) {
     if (step.subscript) {
-      if (is_kind(type, Kind::Matrix))
-        throw unsupported("indexing a matrix", "v1-035", spec_, step.range);
-      std::optional<Type> element = element_type(type);
+      std::optional<Type> element = rows_or_elements(type);
       if (!element)
         fail(ErrorCode::SourceType, "only an array can be indexed", step.range);
       plan->steps.push_back(
@@ -649,18 +747,38 @@ Typed Preparer::qualified(const Expr &expr) {
   const auto it =
       std::ranges::find(library->constants, std::string_view(member.text),
                         &Library::Constant::name);
-  if (it == library->constants.end()) {
-    if ((library->name == "iris") &&
-        ((member.text == "min_float") || (member.text == "max_float")))
-      throw unsupported("a float constant", "v1-035", spec_, member.range);
+  if (it == library->constants.end())
     fail(ErrorCode::SourceLibrary, "the library has no such constant",
          member.range);
-  }
   if (steps.size() > 1)
-    fail(ErrorCode::SourceType, "an integer has no fields", steps[1].range);
-  return {.expr = make_node<PlanExpr>(PlanExpr{.kind = PlanExprKind::Int,
-                                               .range = expr.range,
-                                               .value = it->value})};
+    fail(ErrorCode::SourceType, "a constant has no fields", steps[1].range);
+  auto plan = make_node<PlanExpr>(PlanExpr{.range = expr.range});
+  Type type;
+  std::visit(
+      [&]<class T>(const T &value) {
+        if constexpr (std::same_as<T, std::int64_t>) {
+          plan->kind = PlanExprKind::Int;
+          plan->value = value;
+        } else if constexpr (std::same_as<T, Library::BigInt>) {
+          plan->kind = PlanExprKind::BigInt;
+          plan->text = std::string_view(value.digits);
+          type.bigint = true;
+        } else if constexpr (std::same_as<T, double>) {
+          plan->kind = PlanExprKind::Float;
+          plan->number = value;
+          type.floating = true;
+        } else if constexpr (std::same_as<T, std::string>) {
+          plan->kind = PlanExprKind::String;
+          plan->text = std::string_view(value);
+          type.string = true;
+        } else {
+          plan->kind = PlanExprKind::Bool;
+          plan->truth = value;
+          type.boolean = true;
+        }
+      },
+      it->value);
+  return {.expr = std::move(plan), .type = std::move(type)};
 }
 
 } // namespace iris::detail

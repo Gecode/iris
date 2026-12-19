@@ -1,5 +1,6 @@
 #include "preparer.hpp"
 
+#include "libraries.hpp"
 #include "numbers.hpp"
 #include "text.hpp"
 
@@ -16,13 +17,13 @@ namespace {
 
 /// Names that a declaration may not bind and a library may not use
 /// (spec/1.0/reading.md, source)
-constexpr std::array<std::string_view, 32> reserved_names{
+constexpr std::array<std::string_view, 31> reserved_names{
     "true",       "false",  "until",     "line",    "int",     "float",
     "word",       "rest",   "format",    "comment", "stop",    "ignore",
     "separators", "param",  "instances", "let",     "type",    "check",
     "expect",     "skip",   "sections",  "if",      "raw",     "chars",
     "keyed",      "matrix", "choice",    "bigint",  "decimal", "one",
-    "layouts",    "library"};
+    "layouts"};
 
 /// The most schema nodes a reader spec may expand to; named readers expand
 /// once for each use
@@ -39,11 +40,14 @@ bool is_reserved(std::string_view name) {
   return std::ranges::find(reserved_names, name) != reserved_names.end();
 }
 
-/// The intrinsic constants of the namespace `iris` that this reader has
-const std::array<Library::Constant, 2> &intrinsic_constants() {
-  static const std::array<Library::Constant, 2> constants{{
+/// The intrinsic constants of the namespace `iris`: the signed 64-bit
+/// limits and the most negative and most positive finite floats
+const std::array<Library::Constant, 4> &intrinsic_constants() {
+  static const std::array<Library::Constant, 4> constants{{
       {.name = "min_int", .value = std::numeric_limits<std::int64_t>::min()},
       {.name = "max_int", .value = std::numeric_limits<std::int64_t>::max()},
+      {.name = "min_float", .value = std::numeric_limits<double>::lowest()},
+      {.name = "max_float", .value = std::numeric_limits<double>::max()},
   }};
   return constants;
 }
@@ -73,6 +77,7 @@ std::optional<Start> start_of(const PlanStmt &stmt) {
   case PlanStmtKind::Compute:
   case PlanStmtKind::Let:
   case PlanStmtKind::Check:
+  case PlanStmtKind::Param:
     return std::nullopt;
   }
   return std::nullopt;
@@ -180,6 +185,7 @@ Plan Preparer::plan(const SpecSyntax &syntax) {
   plan.root = std::move(root);
   plan.kept = std::move(kept_);
   plan.size = size_;
+  plan.params = std::move(params_);
   plan.schema = make_shared<const SchemaTable>(std::move(schema_));
   return plan;
 }
@@ -196,32 +202,23 @@ void Preparer::fail(ErrorCode code, std::string_view message,
 void Preparer::check_libraries(std::span<const Library> libraries) {
   for (const Library &library : libraries) {
     const std::string_view name = library.name();
-    ErrorDetails none;
     if (!is_identifier(name) || is_reserved(name))
-      throw make_error(ErrorCode::SourceLibrary,
-                       "a library namespace must be an identifier",
-                       std::move(none), spec_);
+      throw LibraryAccess::namespace_error(
+          library, ErrorCode::SourceLibrary,
+          "a library namespace must be an identifier");
     if (name == "iris")
-      throw make_error(ErrorCode::SourceLibrary,
-                       "the library namespace `iris` is reserved",
-                       std::move(none), spec_);
+      throw LibraryAccess::namespace_error(library, ErrorCode::SourceLibrary,
+                                           "the iris namespace is reserved");
     if (find_namespace(name) != nullptr)
-      throw make_error(ErrorCode::SourceLibrary,
-                       "two libraries have the same namespace", std::move(none),
-                       spec_);
+      throw LibraryAccess::namespace_error(
+          library, ErrorCode::SourceLibrary,
+          "an earlier library has this namespace");
+    LibraryAccess::check_constants(library);
     const std::span<const Library::Constant> constants = library.constants();
-    for (std::size_t i = 0; i < constants.size(); i++) {
-      const std::string_view member = constants[i].name;
-      if (!is_identifier(member) || is_reserved(member))
-        throw make_error(ErrorCode::LibraryConstant,
-                         "a library constant must be named by an identifier",
-                         std::move(none), spec_);
-      if (std::ranges::any_of(constants.first(i),
-                              [&](const auto &c) { return c.name == member; }))
-        throw make_error(ErrorCode::LibraryConstant,
-                         "a library declares the constant twice",
-                         std::move(none), spec_);
-    }
+    for (std::size_t i = 0; i < constants.size(); i++)
+      if (is_reserved(constants[i].name))
+        throw LibraryAccess::name_error(
+            library, i, "a library constant must be named by an identifier");
     namespaces_.push_back({.name = name, .constants = constants});
   }
   namespaces_.push_back({.name = "iris", .constants = intrinsic_constants()});
@@ -376,6 +373,14 @@ Entry &Preparer::declare_field(std::string_view name, std::size_t record,
   return entry;
 }
 
+void Preparer::read_layouts(Entry &entry, const PlanReader &reader) {
+  const Seq<LayoutEntry> *table = layout_table(reader);
+  if (table == nullptr)
+    return;
+  entry.layouts = *table;
+  layout_columns_.emplace_back(entry.type.node, *table);
+}
+
 const Entry *Preparer::entry_at(std::size_t level, std::size_t slot) const {
   for (const Entry &entry : scopes_[level].entries)
     if (!entry.definition && (entry.slot == slot))
@@ -501,8 +506,60 @@ Node<PlanStmt> Preparer::statement(const Stmt &stmt, const Target &target,
     return line_statement(stmt, target, context);
   case StmtKind::Sections:
     return sections(stmt, target, context);
+  case StmtKind::Param:
+    return param(stmt, target);
   }
   std::unreachable();
+}
+
+/// Prepare `param name: reader [= default]`, which binds a value but adds
+/// no field. Its reader converts one token to a fixed type, so that a
+/// textual and a typed argument agree: no adjustment, exact decimal or
+/// index mapping. The default sees the earlier parameters and the library
+/// constants, which alone come before it.
+Node<PlanStmt> Preparer::param(const Stmt &stmt, const Target &target) {
+  declarable(stmt.name, target);
+  auto plan = make_node<PlanStmt>(PlanStmt{.kind = PlanStmtKind::Param,
+                                           .name = stmt.name.text,
+                                           .keyword = stmt.name.range});
+  const Reader &declared = *stmt.reader;
+  plan->reader = reader(declared, LineContext::Unbounded);
+  const PlanReader &scalar = *plan->reader;
+  schema_.nodes[scalar.column].parent = target.record;
+  const auto context = [&](Bytes keyword, ReaderKind direct) {
+    fail(ErrorCode::SourceContext,
+         "a parameter has no adjustment, exact decimal or index mapping",
+         (declared.kind == direct) ? keyword : declared.range);
+  };
+  const bool token = (scalar.kind == PlanReaderKind::Scalar) &&
+                     (scalar.scalar != ScalarKind::Raw) &&
+                     (scalar.scalar != ScalarKind::Rest) &&
+                     (scalar.scalar != ScalarKind::Layouts);
+  if (!token)
+    fail(ErrorCode::SourceType, "a parameter reads one token scalar",
+         declared.extent);
+  if (scalar.adjustment)
+    context(scalar.subtract, ReaderKind::Int);
+  if (scalar.scalar == ScalarKind::Decimal)
+    context({.start = declared.range.start,
+             .end = declared.range.start + std::string_view("decimal").size()},
+            ReaderKind::Decimal);
+  if (scalar.index_base)
+    context(declared.index_keyword, ReaderKind::Vocabulary);
+  const Type type{.string = (scalar.scalar == ScalarKind::Word) ||
+                            (scalar.scalar == ScalarKind::Vocabulary),
+                  .floating = scalar.scalar == ScalarKind::Float,
+                  .bigint = scalar.scalar == ScalarKind::BigInt};
+  if (stmt.expr) {
+    Typed fallback = expression(*stmt.expr);
+    if (operand_of(fallback.type) != operand_of(type))
+      fail(ErrorCode::SourceType, "the default needs the parameter's type",
+           stmt.expr->range);
+    plan->expr = std::move(fallback.expr);
+  }
+  bind_value(stmt.name.text, type);
+  params_.emplace_back(stmt.name.text);
+  return plan;
 }
 
 /// Prepare `name: reader`, or `_: reader`, which reads into a field that
@@ -519,9 +576,8 @@ Node<PlanStmt> Preparer::read(const Stmt &stmt, const Target &target,
     schema_.nodes[column].parent = target.record;
   } else {
     plan->name = stmt.name.text;
-    Entry &entry = declare_field(stmt.name.text, target.record, column);
-    if (const Seq<LayoutEntry> *table = layout_table(*plan->reader))
-      entry.layouts = *table;
+    read_layouts(declare_field(stmt.name.text, target.record, column),
+                 *plan->reader);
   }
   return plan;
 }
@@ -541,42 +597,26 @@ Node<PlanStmt> Preparer::computed(const Stmt &stmt, const Target &target) {
   Typed typed = expression(*stmt.expr);
   const Type &type = typed.type;
   const bool boolean = is_boolean(type);
-  const bool scalar = boolean || is_integer(type) || is_bigint(type) ||
-                      is_float(type) || is_string(type);
-  if (!scalar && (!field || !copyable(type)))
-    throw unsupported("a computed array or record", "v1-035", spec_,
-                      stmt.expr->range);
   plan->expr = std::move(typed.expr);
   Entry *entry = nullptr;
   if (field) {
+    // A copy's values are located through the values it copies, whose
+    // origins must therefore be kept, its records' fields and its variants'
+    // arms included
+    if (type.node != no_node)
+      keep_tree(type.node);
     plan->column = type_node(type, 0);
     entry = &declare_field(stmt.name.text, target.record, plan->column);
   } else {
     bind_value(stmt.name.text, type);
     entry = &scopes_.back().entries.back();
   }
-  if (boolean)
+  if (boolean) {
     entry->test = std::move(typed.facts);
-  else
+    entry->decision = std::move(typed.decision);
+  } else
     entry->alias = std::move(typed.direct);
   return plan;
-}
-
-/// Return whether a computed field can copy a value of `type`: a scalar,
-/// or arrays of scalars, without records, variants or matrices
-bool Preparer::copyable(const Type &type) const {
-  if (type.node == no_node)
-    return true;
-  Seq<std::size_t> nodes{type.node};
-  while (!nodes.empty()) {
-    const SchemaNode &at = node(nodes.back());
-    nodes.pop_back();
-    if ((at.kind == Kind::Record) || (at.kind == Kind::Variant) ||
-        (at.kind == Kind::Matrix))
-      return false;
-    nodes.insert(nodes.end(), at.children.begin(), at.children.end());
-  }
-  return true;
 }
 
 /// Prepare `check condition "message"`, with the `at` path that locates
@@ -594,24 +634,21 @@ Node<PlanStmt> Preparer::check(const Stmt &stmt, const Target &target) {
          stmt.expr->range);
   plan->expr = std::move(typed.expr);
   narrow(typed.facts, target);
-  assume(tag_facts(typed.facts, true));
+  assume(assumed_facts(typed.facts, true));
   if (stmt.at)
     plan->at = check_location(*stmt.at);
   return plan;
 }
 
-/// Prepare the `at` path of a check, which must name an integer, bigint,
-/// float or string value, and keep the input locations of the values it
-/// can select
+/// Prepare the `at` path of a check, which must name a value, and keep the
+/// input locations of the values it can select: a scalar locates a failure
+/// at its token, and a collection or record at the zero-width start of its
+/// input
 Node<PlanExpr> Preparer::check_location(const Expr &expr) {
   Typed typed = expression(expr);
   if (typed.expr->kind != PlanExprKind::Path)
     fail(ErrorCode::SourceType, "a check location must name a value",
          expr.range);
-  if (!is_integer(typed.type) && !is_bigint(typed.type) &&
-      !is_float(typed.type) && !is_string(typed.type))
-    throw unsupported("a check location at a collection or record", "v1-035",
-                      spec_, expr.range);
   return std::move(typed.expr);
 }
 
@@ -1050,22 +1087,34 @@ Node<PlanReader> Preparer::matrix(const Reader &reader, LineContext context) {
   return plan;
 }
 
-/// Prepare `layout name`, which names a present string field that one
-/// layouts reader reads
+/// Prepare `layout path`, which names a present string that one layouts
+/// reader reads: a field or a binding of one, or a field of a record that
+/// a field holds, through its fields and elements
 void Preparer::layout(const Reader &reader, PlanReader &plan) {
   const Expr &selector = *reader.layout;
   Typed typed = expression(selector);
-  if ((typed.expr->kind != PlanExprKind::Path) || !typed.expr->steps.empty())
-    throw unsupported("a layout path through fields", "v1-035", spec_,
-                      selector.range);
   if (!typed.type.layers.empty() || !is_string(typed.type))
     fail(ErrorCode::SourceType, "a layout needs a present string",
          selector.range);
-  const Entry *entry = entry_at(typed.expr->level, typed.expr->slot);
-  if ((entry == nullptr) || !entry->layouts)
+  const Seq<LayoutEntry> *table = nullptr;
+  const Entry *entry = (typed.expr->kind == PlanExprKind::Path)
+                           ? entry_at(typed.expr->level, typed.expr->slot)
+                           : nullptr;
+  if ((entry != nullptr) && typed.expr->steps.empty()) {
+    if (entry->layouts)
+      table = &*entry->layouts;
+  } else if ((entry != nullptr) && (entry->record != no_node)) {
+    // A copy has columns of its own, which no layouts reader reads
+    const auto read =
+        std::ranges::find(layout_columns_, typed.type.node,
+                          &std::pair<std::size_t, Seq<LayoutEntry>>::first);
+    if (read != layout_columns_.end())
+      table = &read->second;
+  }
+  if (table == nullptr)
     fail(ErrorCode::SourceType,
          "a layout needs a field read by one layouts reader", selector.range);
-  plan.layouts = *entry->layouts;
+  plan.layouts = *table;
   plan.layout = std::move(typed.expr);
   plan.layout_keyword = reader.layout_keyword;
 }

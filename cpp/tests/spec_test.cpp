@@ -11,12 +11,14 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <optional>
 #include <source_location>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 namespace {
 
@@ -112,14 +114,77 @@ void reports_source_errors_before_reading() {
         "invalid UTF-8 at its sequence");
 }
 
-void names_the_task_of_later_forms() {
-  const iris::Error param = prepare_error("param n: int\n");
-  check(param.code() == iris::ErrorCode::SourceSyntax, "a later statement");
-  check(param.message().contains("v1-035"), "names the task that brings it");
-  const iris::Error library = prepare_error("library Gecode\n");
-  check(library.code() == iris::ErrorCode::SourceSyntax &&
-            library.message().contains("v1-035"),
-        "another later statement");
+void reads_parameters() {
+  // A parameter binds a value before the input: its default, or the
+  // caller's value converted by its reader
+  const iris::Spec spec = iris::Spec::parse(
+      "param k: 1..5 = 2\nparam z: float = 1.5\nparam b: bigint\n"
+      "xs: [k] int\nf = z\n",
+      "spec.iris");
+  const iris::Params big{{"b", "99999999999999999999"}};
+  const iris::Data data = spec.read_text("1 2", "<input>", big);
+  check(data["xs"].size() == 2 && data["f"].number() == 1.5, "defaults");
+  check(data.schema().size() == 2, "parameters add no fields");
+  const iris::Params three{{"k", "3"}, {"z", "2"}, {"b", "0"}};
+  const iris::Data given = spec.read_text("1 2 3", "<input>", three);
+  check(given["xs"].size() == 3 && given["f"].number() == 2.0,
+        "values that the caller gives");
+
+  // A value that its reader rejects, or a parameter without a default
+  // and a value, is a caller error at the parameter's name
+  const iris::Params seven{{"k", "7"}, {"b", "0"}};
+  const auto beyond = spec.try_read_text("", "<input>", seven);
+  check(!beyond && beyond.error().code() == iris::ErrorCode::CallParameter &&
+            beyond.error().error_class() == iris::ErrorClass::Caller &&
+            beyond.error().spec_span() &&
+            beyond.error().spec_span()->start == 6 &&
+            beyond.error().spec_span()->end == 7,
+        "a value beyond the bounds, at the name");
+  const auto unset = spec.try_read_text("1 2");
+  check(!unset && unset.error().code() == iris::ErrorCode::CallParameter &&
+            unset.error().spec_span() && unset.error().spec_span()->start == 45,
+        "a parameter without a default or a value");
+  const iris::Params unknown{{"q", "1"}};
+  const auto undeclared = spec.try_read_text("1 2", "<input>", unknown);
+  check(!undeclared &&
+            undeclared.error().code() == iris::ErrorCode::CallParameter &&
+            !undeclared.error().spec_span(),
+        "an undeclared name");
+
+  // A default is evaluated when it is needed, and fails at its expression
+  const iris::Spec division = iris::Spec::parse("param k: int = 1 / 0\n");
+  const auto divided = division.try_read_text("");
+  check(!divided && divided.error().code() == iris::ErrorCode::EvalDivision &&
+            divided.error().path() == iris::Path{"k"},
+        "a default that fails");
+  check(division.read_text("", "<input>", iris::Params{{"k", "4"}})
+                .schema()
+                .size() == 0,
+        "a given value leaves the default unevaluated");
+
+  // Parameters come first and read one token scalar, without an
+  // adjustment, exact decimal or index mapping
+  check(source_error_at(prepare_error("x: int\nparam k: int\n"),
+                        iris::ErrorCode::SourceContext, 7, 12),
+        "a parameter after a field");
+  check(source_error_at(prepare_error("param k: [2] int\n"),
+                        iris::ErrorCode::SourceType, 9, 16),
+        "a parameter of an array, at the whole reader");
+  check(source_error_at(prepare_error("param k: 1.. subtract 1\n"),
+                        iris::ErrorCode::SourceContext, 13, 21),
+        "an adjustment, at `subtract`");
+  check(source_error_at(prepare_error("param k: int = 1.5\n"),
+                        iris::ErrorCode::SourceType, 15, 18),
+        "a default of another type");
+
+  // `library` is no statement of a reader spec, and an ordinary name
+  check(prepare_error("library Gecode\n").code() ==
+            iris::ErrorCode::SourceSyntax,
+        "a library declaration in a reader spec");
+  check(
+      iris::Spec::parse("library: int\n").read_text("5")["library"].integer() ==
+          5,
+      "a field named library");
 }
 
 void checks_sections_before_reading() {
@@ -359,20 +424,31 @@ void checks_matrices_before_reading() {
       prepare_error("n: int\nx: matrix[n,n] int layout n\n");
   check(source_error_at(layout, iris::ErrorCode::SourceType, 33, 34),
         "a layout that is no layouts word, at its path");
-  const iris::Error nested =
-      prepare_error("type P = layouts { \"A\" => full }\nh: { p: P }\n"
-                    "x: matrix[1,1] int layout h.p\n");
-  check(source_error_at(nested, iris::ErrorCode::SourceSyntax, 71, 74) &&
-            nested.message().contains("v1-035"),
-        "a layout through fields names its task");
-  check(prepare_error("x: matrix[1,1] int\ny = x[0]\n")
-            .message()
-            .contains("v1-035"),
-        "indexing a matrix names its task");
-  check(prepare_error("x: matrix[1,1] int\ny = size(x)\n")
-            .message()
-            .contains("v1-035"),
-        "a function of a matrix names its task");
+  // A layout through fields names the word of a layouts reader
+  const iris::Data nested =
+      iris::Spec::parse("type P = layouts { \"A\" => full }\nh: { p: P }\n"
+                        "x: matrix[1,1] int layout h.p\n")
+          .read_text("A 7");
+  check(nested["x"].int_matrix().cells()[0] == 7, "a layout through fields");
+  check(
+      prepare_error("h: { p: word }\nx: matrix[1,1] int layout h.p\n").code() ==
+          iris::ErrorCode::SourceType,
+      "a layout through fields that no layouts reader reads");
+
+  // A matrix is indexed by row and cell, and its rows are its elements
+  const iris::Data rows =
+      iris::Spec::parse("m: matrix[2,3] int\nr = m[1]\nc = m[1][2]\n"
+                        "n = size(m)\nf = flatten(m)\nt = sum(f)\n"
+                        "q = all(row in m: size(row) == 3)\n")
+          .read_text("1 2 3\n4 5 6");
+  check(rows["r"].size() == 3 && rows["r"][0].integer() == 4, "a row");
+  check(rows["c"].integer() == 6, "a cell");
+  check(rows["n"].integer() == 2, "the size is the number of rows");
+  check(rows["f"].size() == 6 && rows["t"].integer() == 21, "flattened");
+  check(rows["q"].boolean(), "a quantifier over the rows");
+  check(source_error_at(prepare_error("m: matrix[1,1] int\ny = sum(m)\n"),
+                        iris::ErrorCode::SourceType, 23, 26),
+        "a sum of a matrix, at the function");
 }
 
 void checks_routing_readers_before_reading() {
@@ -395,13 +471,28 @@ void checks_routing_readers_before_reading() {
           prepare_error("xs: keyed 2 by id from 1 line { v: int, id: int }\n"),
           iris::ErrorCode::SourceType, 15, 17),
       "a keyed row that does not read its key first, at the key name");
-  const iris::Error real_default =
-      prepare_error("sections until eof { x: \"X\" float default 1.0 }\n");
-  check(real_default.code() == iris::ErrorCode::SourceSyntax &&
-            real_default.message().contains("v1-035"),
-        "a float default names its task");
-  check(prepare_error("y = iris.max_float\n").message().contains("v1-035"),
-        "a float constant names its task");
+  // Float and decimal defaults convert with the arm's reader
+  const iris::Data defaults =
+      iris::Spec::parse("sections until eof {\n  x: \"X\" float default 1.5\n"
+                        "  d: \"D\" decimal places 2 default 0.25\n}\n")
+          .read_text("");
+  check(defaults["x"].number() == 1.5 && defaults["d"].integer() == 25,
+        "float and decimal defaults");
+  check(source_error_at(prepare_error("sections until eof {\n"
+                                      "  d: \"D\" decimal places 1 default "
+                                      "0.25\n}\n"),
+                        iris::ErrorCode::SourceType, 55, 59),
+        "a default the arm's reader rejects, at the default");
+  check(source_error_at(prepare_error("sections until eof {\n"
+                                      "  f: \"F\" float default (1.5)\n}\n"),
+                        iris::ErrorCode::SourceType, 44, 49),
+        "a parenthesised float default, at its parentheses");
+  const iris::Data limits =
+      iris::Spec::parse("y = iris.max_float\nz = iris.min_float\n")
+          .read_text("");
+  check(limits["y"].number() == std::numeric_limits<double>::max() &&
+            limits["z"].number() == std::numeric_limits<double>::lowest(),
+        "the float limits of the iris namespace");
 }
 
 void reads_routing_readers() {
@@ -786,13 +877,125 @@ void evaluates_check_locations_on_failure() {
             failed.error().spec_span()->start == 37 &&
             failed.error().spec_span()->end == 40,
         "a failing check evaluates its location");
-  check(prepare_error("xs: [2] int\ncheck xs[0] < 1 at xs \"m\"\n")
-            .message()
-            .contains("v1-035"),
-        "a location at an array names its task");
+  const auto array = iris::Spec::parse("xs: [2] int\ncheck xs[0] < 1 at xs "
+                                       "\"m\"\n")
+                         .try_read_text("3 4");
+  check(!array && array.error().code() == iris::ErrorCode::CheckFailed &&
+            array.error().path() == iris::Path{"xs"} &&
+            array.error().input_span() &&
+            array.error().input_span()->start == 0 &&
+            array.error().input_span()->end == 0,
+        "a location at an array, at the start of its record");
   check(prepare_error("x: int\ncheck x < 1 at iris.max_int \"m\"\n").code() ==
             iris::ErrorCode::SourceType,
         "a location names a value");
+}
+
+void locates_witnesses() {
+  // The size of a string selects the string
+  const auto size = iris::Spec::parse("s: word\ncheck size(s) > 1 \"short\"\n")
+                        .try_read_text("x");
+  check(!size && size.error().path() == iris::Path{"s"} &&
+            size.error().input_span() &&
+            size.error().input_span()->start == 0 &&
+            size.error().input_span()->end == 1,
+        "the size of a string, at the string");
+  // A check of literals selects its record, at the record's start
+  const auto literal =
+      iris::Spec::parse("x: int\ncheck 1 > 2 \"never\"\n").try_read_text("5");
+  check(!literal && literal.error().path() == iris::Path{} &&
+            literal.error().input_span() &&
+            literal.error().input_span()->start == 0 &&
+            literal.error().input_span()->end == 0,
+        "a check of literals, at its record");
+  // Dynamic subscripts are the context of the witness
+  const auto cell = iris::Spec::parse("k: int\nj: int\nm: matrix[2,2] int\n"
+                                      "check m[k][j] > 0 \"positive\"\n")
+                        .try_read_text("1 0\n1 2\n0 4");
+  const std::vector<iris::Witness> subscripts{
+      {.path = {"k"},
+       .input_span = iris::Span{.origin = "<input>",
+                                .start = 0,
+                                .end = 1,
+                                .line = 1,
+                                .column = 1}},
+      {.path = {"j"},
+       .input_span = iris::Span{
+           .origin = "<input>", .start = 2, .end = 3, .line = 1, .column = 3}}};
+  check(!cell &&
+            cell.error().path() ==
+                iris::Path{"m", std::size_t{1}, std::size_t{0}} &&
+            cell.error().context() == subscripts,
+        "a cell with its subscripts as context");
+}
+
+void copies_and_narrows() {
+  // A computed field copies a record, and a later path reads through it
+  const iris::Data copied =
+      iris::Spec::parse("p: { a: int, b: [2] word }\nc = p\nd = c.b[1]\n")
+          .read_text("1 x y");
+  check(copied["c"]["a"].integer() == 1 && copied["d"].text() == "y",
+        "a copied record");
+  // A failure through a copy reports the value copied, at its token
+  const auto at_token = [](const std::expected<iris::Data, iris::Error> &read,
+                           const iris::Path &path, std::size_t start) {
+    return !read && (read.error().code() == iris::ErrorCode::CheckFailed) &&
+           (read.error().path() == path) && read.error().input_span() &&
+           (read.error().input_span()->start == start) &&
+           (read.error().input_span()->end == start + 1);
+  };
+  check(at_token(iris::Spec::parse("r: line { a: int, b: word }\nc = r\n"
+                                   "check c.a > 5 \"x\"\n")
+                     .try_read_text("1 x"),
+                 {"r", "a"}, 0),
+        "a copied record");
+  constexpr std::string_view rows = "rs: [2] line { a: int, b: word }\n";
+  check(at_token(iris::Spec::parse(std::string(rows) +
+                                   "c = rs[1]\ncheck c.a > 5 \"x\"\n")
+                     .try_read_text("7 x\n1 y"),
+                 {"rs", std::size_t{1}, "a"}, 4),
+        "a copied element");
+  check(at_token(iris::Spec::parse(std::string(rows) +
+                                   "c = rs\ncheck all(r in c: r.a > 5) "
+                                   "\"x\"\n")
+                     .try_read_text("7 x\n1 y"),
+                 {"rs", std::size_t{1}, "a"}, 4),
+        "a binder over a copied array");
+  check(at_token(iris::Spec::parse("r: line { a: int, b: word }\nc = r\n"
+                                   "d = c.a\ne = d\ncheck e > 5 \"x\"\n")
+                     .try_read_text("1 x"),
+                 {"r", "a"}, 0),
+        "chained copies");
+  check(at_token(iris::Spec::parse("items: [1] choice {\n"
+                                   "  \"n\" => number { x: int }\n"
+                                   "  \"s\" => text { name: word }\n}\n"
+                                   "c = items\n"
+                                   "check c[0] is number && c[0].x > 5 "
+                                   "\"x\"\n")
+                     .try_read_text("n 3"),
+                 {"items", std::size_t{0}, "x"}, 2),
+        "a copied variant");
+  // Flattening skips absent values
+  const iris::Data flat =
+      iris::Spec::parse("xs: [2] { sections until \"END\" { optional v: \"V\" "
+                        "int } }\nf = flatten(xs.v)\n")
+          .read_text("V 1\nEND\nEND");
+  check(flat["f"].size() == 1 && flat["f"][0].integer() == 1,
+        "flatten through absent values");
+  // A check that holds decides the condition of a required arm, which is
+  // then required in the schema
+  constexpr std::string_view required = "metric: word\n"
+                                        "sections until eof {\n"
+                                        "  required when metric == \"E\" w: "
+                                        "\"W\" [2] int\n}\n";
+  check(iris::Spec::parse(required).schema().field("w").optional(),
+        "an undecided condition leaves the arm optional");
+  check(!iris::Spec::parse(std::string(required) +
+                           "check metric == \"E\" \"explicit\"\n")
+             .schema()
+             .field("w")
+             .optional(),
+        "a check that decides the condition");
 }
 
 void locates_captures_inside_patterns() {
@@ -876,13 +1079,59 @@ void reads_library_constants() {
                          iris::Library("Gecode").constant("min_int", 0)};
   const iris::Error duplicate = prepare_error("n: int\n", twice);
   check(duplicate.code() == iris::ErrorCode::SourceLibrary &&
-            !duplicate.spec_span(),
-        "a namespace bound twice");
+            duplicate.spec_span() &&
+            duplicate.spec_span()->origin == twice[1].origin(),
+        "a namespace bound twice, in the second declaration");
   const std::array constants{
       iris::Library("Gecode").constant("max_int", 1).constant("max_int", 2)};
   check(prepare_error("n: int\n", constants).code() ==
             iris::ErrorCode::LibraryConstant,
         "a constant defined twice");
+
+  // Constants of every scalar type, and their portable declaration, which
+  // reads back as the same library
+  const iris::Library typed =
+      iris::Library("G")
+          .constant("a", 3)
+          .constant("b", -2.5)
+          .constant("s", "x\ty")
+          .bigint_constant("big", "-1234567890123456789012")
+          .constant("t", true);
+  const iris::Library copy = iris::Library::parse(typed.declaration(), "g.lib");
+  check(copy.name() == "G" && copy.origin() == "g.lib" &&
+            copy.constants().size() == typed.constants().size(),
+        "a declaration that reads back");
+  for (std::size_t i = 0; i < copy.constants().size(); i++)
+    check(copy.constants()[i].name == typed.constants()[i].name &&
+              copy.constants()[i].value == typed.constants()[i].value,
+          "a constant that reads back");
+  const std::array both{copy};
+  const iris::Data values =
+      iris::Spec::parse("param k: int = G.a\nx = k + 1\ny = G.b\nz = G.s\n"
+                        "w = G.big\nv = G.t\n",
+                        "spec.iris", both)
+          .read_text("");
+  check(values["x"].integer() == 4 && values["y"].number() == -2.5 &&
+            values["z"].text() == "x\ty" &&
+            values["w"].bigint() == "-1234567890123456789012" &&
+            values["v"].boolean(),
+        "typed constants");
+
+  // A malformed declaration fails in it
+  const auto syntax =
+      iris::Library::try_parse("library H\nlet a = 1e\n", "h.lib");
+  check(!syntax && syntax.error().code() == iris::ErrorCode::LibrarySyntax &&
+            syntax.error().spec_span() &&
+            syntax.error().spec_span()->origin == "h.lib" &&
+            syntax.error().spec_span()->start == 18 &&
+            syntax.error().spec_span()->end == 20,
+        "a malformed literal, in its declaration");
+
+  // A record shadows a library, whose members are then out of reach
+  check(
+      source_error_at(prepare_error("G: { a: int }\nx = G.a\ny = G.b\n", both),
+                      iris::ErrorCode::SourceName, 28, 29),
+      "a member that the shadowing record lacks");
 }
 
 void keeps_earlier_results() {
@@ -974,6 +1223,26 @@ void stops_at_the_work_limit() {
     big_stopped = true;
   }
   check(big_stopped, "a resource stop for long bigint arithmetic");
+  // An instance that no selection keeps still reads, and still stops
+  const iris::Spec instances =
+      iris::Spec::parse("n: int\ninstances n {\n  m: 0..\n  rows: [m] {}\n}\n");
+  constexpr std::string_view many = "2\n1000000000000000\n1\n";
+  const auto stops = [](auto read) {
+    try {
+      static_cast<void>(read());
+    } catch (const iris::ResourceStop &) {
+      return true;
+    }
+    return false;
+  };
+  check(stops([&] {
+          return instances.try_read_text(many, iris::Selector::index(1));
+        }),
+        "a resource stop in an instance before the selected one");
+  check(stops([&] { return instances.try_read_all_text(many); }),
+        "a resource stop in read_all");
+  check(stops([&] { return instances.try_catalog_text(many); }),
+        "a resource stop in a catalog");
 }
 
 /// Whether `call` throws std::system_error
@@ -1032,7 +1301,7 @@ int main() {
   try {
     prepares_format_name();
     reports_source_errors_before_reading();
-    names_the_task_of_later_forms();
+    reads_parameters();
     checks_instances_before_reading();
     checks_alphabets_before_reading();
     reads_alphabets_and_indices();
@@ -1054,6 +1323,8 @@ int main() {
     checks_routing_readers_before_reading();
     reads_routing_readers();
     evaluates_check_locations_on_failure();
+    locates_witnesses();
+    copies_and_narrows();
     locates_captures_inside_patterns();
     reads_through_settings();
     reads_library_constants();

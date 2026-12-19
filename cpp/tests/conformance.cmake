@@ -6,9 +6,9 @@
 # MODE required runs the cases of the finished steps of
 # docs/1.0-reader-cases.md, the opening job shop, DIMACS CNF and PSPLIB,
 # QAPLIB and time windows, Nonogram and DIMACS colouring, TSPLIB and
-# CVRPLIB, WCNF and ordered choices, and whole files and instances, with
-# the hand-written cases in conformance/cases/1.0/read, and fails unless
-# every one passes.
+# CVRPLIB, WCNF and ordered choices, whole files and instances, and
+# libraries, parameters and dzn, with the hand-written cases in
+# conformance/cases/1.0/read, and fails unless every one passes.
 # MODE gaps runs every case in conformance/cases/1.0 and accounts for each
 # failure with conformance/gaps/cpp.json, which is development accounting,
 # not a conformance pass. RUNNER and RUNNER_KIND name the runner (see
@@ -50,15 +50,20 @@ elseif(NOT MODE STREQUAL "required")
 endif()
 
 # The example IDs of the finished steps are the code spans of their section
-# of the reader-case table.
-set(required_steps 7)
-set(required_count 246)
+# of the reader-case table. The last step runs to the end of the table
+# when no later step follows it.
+set(required_steps 8)
+set(required_count 271)
 file(READ "${REPOSITORY}/docs/1.0-reader-cases.md" table)
 string(FIND "${table}" "\n## 0. " start)
-math(EXPR next "${required_steps}")
-string(FIND "${table}" "\n## ${next}. " end)
-if(start EQUAL -1 OR end EQUAL -1)
-  message(FATAL_ERROR "docs/1.0-reader-cases.md has no steps 0 to ${next}")
+math(EXPR last "${required_steps} - 1")
+string(FIND "${table}" "\n## ${last}. " last_start)
+string(FIND "${table}" "\n## ${required_steps}. " end)
+if(start EQUAL -1 OR last_start EQUAL -1)
+  message(FATAL_ERROR "docs/1.0-reader-cases.md has no steps 0 to ${last}")
+endif()
+if(end EQUAL -1)
+  string(LENGTH "${table}" end)
 endif()
 math(EXPR length "${end} - ${start}")
 string(SUBSTRING "${table}" ${start} ${length} steps)

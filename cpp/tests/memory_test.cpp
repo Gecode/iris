@@ -592,6 +592,42 @@ void reads_on_threads() {
   check(memory.allocations() > before, "threads allocate from the resource");
 }
 
+/// Read with parameters, narrow an optional field through a check and
+/// export the data as dzn with `memory` as the only heap
+void exports_dzn_with_resource() {
+  CountingResource memory;
+  {
+    const ForbidGlobalHeap forbid;
+    const iris::Spec spec = iris::Spec::parse(R"(param k: 1..Gecode.max_int = 2
+param label: word = "a-default-longer-than-a-short-string"
+metric: word
+items: [k] choice {
+  "n" => number { x: int }
+  "s" => text { name: word }
+}
+sections until eof {
+  required when metric == "E" w: "W" [k] int
+  x: "X" float default 1.5
+}
+check metric == "E" "explicit"
+name = label
+)",
+                                              "dzn.iris", libraries(), memory);
+    iris::Params params(memory);
+    params.set("k", "3");
+    const iris::Data data =
+        spec.read_text("E\nn 1 s a-name-longer-than-a-short-one n 2\nW 1 2 3\n",
+                       "dzn", params);
+    check(!data.schema().field("w").optional(), "a narrowed field");
+    const std::pmr::string dzn = data.dzn();
+    check(dzn.contains("w = [1, 2, 3];") &&
+              dzn.contains("name = \"a-default-longer-than-a-short-string\";"),
+          "the dzn text");
+  }
+  check(forbidden_allocations == 0, "no global allocation for dzn");
+  check(memory.outstanding() == 0, "all memory of dzn returned");
+}
+
 } // namespace
 
 // The replacements of the global allocation functions, named as the
@@ -734,6 +770,7 @@ int main() {
     run("returns_memory_on_errors", returns_memory_on_errors);
     run("uses_default_resource", uses_default_resource);
     run("reads_on_threads", reads_on_threads);
+    run("exports_dzn_with_resource", exports_dzn_with_resource);
     run("sets_params_safely", sets_params_safely);
     if constexpr (!moves_allocate)
       run("keeps_params_on_failure", keeps_params_on_failure);

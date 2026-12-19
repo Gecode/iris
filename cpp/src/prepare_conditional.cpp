@@ -22,11 +22,11 @@ Node<PlanReader> Preparer::conditional(const Reader &reader,
   Typed typed = condition(*reader.condition);
   plan->condition = std::move(typed.expr);
   const std::size_t kept = assumptions();
-  assume(tag_facts(typed.facts, true));
+  assume(assumed_facts(typed.facts, true));
   plan->element = this->reader(*reader.element, context);
   forget(kept);
   const std::size_t mark = schema_.nodes.size();
-  assume(tag_facts(typed.facts, false));
+  assume(assumed_facts(typed.facts, false));
   plan->otherwise = this->reader(*reader.otherwise, context);
   forget(kept);
   const std::size_t then = plan->element->column;

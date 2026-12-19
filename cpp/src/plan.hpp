@@ -315,6 +315,8 @@ enum class PlanStmtKind {
   LineBlock,      ///< Read a block bounded to one line into the record
   LinePattern,    ///< Match a line pattern into the record
   Sections,       ///< Read sections into the record
+  Param,          ///< Bind a parameter: the caller's argument, or else the
+                  ///< default
 };
 
 struct PlanSections;
@@ -325,13 +327,17 @@ struct PlanStmt {
   /// The name of a field or binding, for error paths; empty for a discarded
   /// read
   String name{};
-  /// The reader of a read, or the pattern of a line pattern
+  /// The reader of a read, the pattern of a line pattern, or the token
+  /// scalar reader of a parameter, which converts its argument and checks
+  /// its value
   Node<PlanReader> reader{};
-  /// The expression of a computed field, binding or check
+  /// The expression of a computed field, binding or check, or the default
+  /// of a parameter
   Node<PlanExpr> expr{};
   /// The path whose value a failed check locates, if the check names one
   Node<PlanExpr> at{};
-  /// The keyword of a check, `skip blank lines` or a line statement
+  /// The keyword of a check, `skip blank lines` or a line statement, or the
+  /// name of a parameter
   Bytes keyword{};
   /// The message of a check
   String message{};
@@ -387,9 +393,13 @@ struct PlanLabel {
 /// The literal of `default`: an integer, a bigint in its canonical text,
 /// or a string
 struct DefaultValue {
+  /// Whether it is an integer, a decimal in its units included, a bigint
+  /// or a float; otherwise it is a word
   bool integer = false;
   bool bigint = false;
+  bool floating = false;
   std::int64_t value = 0;
+  double number = 0.0;
   String text{};
   Bytes range{};
 };
@@ -482,6 +492,8 @@ struct Plan {
   Seq<bool> kept;
   /// The number of statements, readers and expressions
   std::size_t size = 0;
+  /// The names of the parameters, in declaration order
+  Seq<String> params;
 };
 
 /// Prepare the parsed reader spec `syntax` of `spec` with the host

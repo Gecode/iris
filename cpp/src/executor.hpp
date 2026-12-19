@@ -9,6 +9,7 @@
 #include "plan.hpp"
 
 #include <iris/instances.hpp>
+#include <iris/params.hpp>
 
 #include <compare>
 #include <cstddef>
@@ -77,10 +78,13 @@ struct Evaluated {
   std::string_view text{};
   /// The canonical text of a computed bigint
   String digits{};
-  /// The value that locates a failed boolean, and the elements of the
-  /// quantifiers around it that it was found in, outermost first
+  /// The value that locates a failed boolean, the elements of the
+  /// quantifiers around it that it was found in, outermost first, and the
+  /// input values that computed dynamic subscripts on its path, in
+  /// evaluation order
   std::optional<Cell> witness{};
   Seq<Cell> context{};
+  Seq<Cell> subscripts{};
   /// The element column of a projection, and the fields that each element
   /// selects after it
   std::size_t element = no_node;
@@ -171,7 +175,8 @@ struct Limits {
  */
 class Executor {
 public:
-  Executor(const Plan &plan, const Text &spec, const Text &input);
+  Executor(const Plan &plan, const Text &spec, const Text &input,
+           const Params &params);
 
   /// Read the whole input, handing each instance to `sink`
   void run(Sink &sink);
@@ -218,6 +223,16 @@ private:
   void pop_frame();
   void statements(const Seq<Node<PlanStmt>> &body);
   void statement(const PlanStmt &statement);
+  /// Return the value of the parameter `statement`: the caller's argument,
+  /// or else its default, within its bounds and vocabulary
+  Evaluated parameter(const PlanStmt &statement);
+  /// Convert the argument `text` as one complete token with the token
+  /// scalar `reader` into `value`, and return whether it converts
+  [[nodiscard]] bool argument(const PlanReader &reader, std::string_view text,
+                              Evaluated &value);
+  /// Return `E-CALL-PARAMETER` at the name of the parameter `statement`
+  [[nodiscard]] Error parameter_error(const PlanStmt &statement,
+                                      std::string_view message) const;
   /// Run a line block or pattern statement, which writes fields of the
   /// enclosing record, and bind its fields
   void line_statement(const PlanStmt &statement);
@@ -391,6 +406,9 @@ private:
   /// bounds
   void check_bigint_default(const PlanReader &reader,
                             const DefaultValue &value);
+  /// Return the float default of the scalar under `reader`, checked
+  /// against its bounds
+  double default_float(const PlanReader &reader, const DefaultValue &value);
   /// Append the default `value` of the scalar `reader` to `column`
   void push_default(std::size_t column, const PlanReader &reader,
                     const DefaultValue &value);
@@ -469,6 +487,10 @@ private:
   /// Add the location of the quantifier element `element` before the
   /// context of the failed `condition`
   void enclose(Evaluated &condition, const Evaluated &element) const;
+  /// Give the witness of `value`, if it has one, the subscripts evaluated
+  /// since `mark` after those it has, and forget every subscript since
+  /// `mark`
+  void subscripted(Evaluated &value, std::size_t mark);
   Evaluated distinct(const Evaluated &array, Operand operand, Bytes range);
   Evaluated flatten(const PlanExpr &expr);
   Evaluated quantifier(const PlanExpr &expr);
@@ -484,16 +506,19 @@ private:
   /// Return the path of the value at `cell`
   [[nodiscard]] Path value_path(Cell cell) const;
   /// Return the error of the failed check `statement` whose witness is
-  /// `witness`, or the current record without one
+  /// `witness`, with the quantifier elements `context` and the subscripts
+  /// `subscripts` as context, or the current record without one
   [[nodiscard]] Error check_failed(const PlanStmt &statement,
                                    std::optional<Cell> witness,
-                                   const Seq<Cell> &context) const;
+                                   const Seq<Cell> &context,
+                                   const Seq<Cell> &subscripts) const;
   /// Return the path and effective input of the value at `cell`
   [[nodiscard]] Witness witness_of(Cell cell) const;
 
   const Plan &plan_;
   const Text &spec_;
   const Text &input_;
+  const Params &params_;
   Work work_;
   Cursor cursor_;
   Columns columns_;
@@ -510,6 +535,9 @@ private:
   Seq<std::variant<std::string_view, std::size_t, Temporary>> path_;
   /// The captures of the pattern being matched
   Seq<Bytes> captures_;
+  /// The locations of the input values that computed dynamic subscripts
+  /// since the innermost pending witness began
+  Seq<Cell> subscripts_;
   /// Room for sorting the values of `distinct`: a key of each number, or
   /// each string
   Seq<std::pair<std::int64_t, std::size_t>> scratch_;

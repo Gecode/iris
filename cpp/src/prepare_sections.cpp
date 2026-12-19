@@ -3,6 +3,7 @@
 #include "numbers.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <string_view>
 #include <utility>
 
@@ -96,8 +97,12 @@ Node<PlanStmt> Preparer::sections(const Stmt &stmt, const Target &target,
     // The condition of `required when` is evaluated as the sections close,
     // so the arms it uses are no prerequisites
     Node<PlanExpr> required;
-    if (arm.modifier == ArmModifier::RequiredWhen)
-      required = condition(*arm.condition).expr;
+    std::shared_ptr<const Decision> decision;
+    if (arm.modifier == ArmModifier::RequiredWhen) {
+      Typed typed = condition(*arm.condition);
+      required = std::move(typed.expr);
+      decision = std::move(typed.decision);
+    }
     // Collect the uses of this arm, which an enclosing arm has too
     Seq<Use> outer = std::move(uses_);
     uses_.clear();
@@ -106,6 +111,10 @@ Node<PlanStmt> Preparer::sections(const Stmt &stmt, const Target &target,
     PlanArm prepared = this->arm(arm, target, context);
     collecting_--;
     prepared.condition = std::move(required);
+    if (decision && !prepared.name.empty())
+      requirements_.push_back({.condition = std::move(decision),
+                               .record = target.record,
+                               .node = prepared.column});
     Seq<Use> own = std::move(uses_);
     uses_ = std::move(outer);
     if (collecting_ > 0)
@@ -117,6 +126,9 @@ Node<PlanStmt> Preparer::sections(const Stmt &stmt, const Target &target,
   }
   disjoint(plan->arms);
   prerequisites(plan->arms, uses, slots);
+  // Facts that hold before the sections can decide a `required when`
+  // condition, guaranteeing its field once the sections close
+  require_decided({}, target);
   if (stmt.terminator) {
     const Reader &line = *stmt.terminator;
     plan->terminator = make_node<PlanReader>(
@@ -188,9 +200,8 @@ PlanArm Preparer::arm(const Arm &arm, const Target &target,
     }
   }
   plan.name = arm.name.text;
-  Entry &entry = declare_field(arm.name.text, target.record, plan.column);
-  if (const Seq<LayoutEntry> *table = layout_table(*plan.reader))
-    entry.layouts = *table;
+  read_layouts(declare_field(arm.name.text, target.record, plan.column),
+               *plan.reader);
   return plan;
 }
 
@@ -224,11 +235,31 @@ DefaultValue Preparer::default_value(const Arm &arm,
                                      const PlanReader &reader) const {
   const Expr &literal = *arm.default_value;
   const PlanReader *scalar = base_scalar(reader);
-  if ((scalar != nullptr) && ((scalar->scalar == ScalarKind::Float) ||
-                              (scalar->scalar == ScalarKind::Decimal)))
-    throw unsupported("a default of a float or decimal reader", "v1-035", spec_,
-                      literal.range);
   DefaultValue value{.range = arm.default_range};
+  if ((scalar != nullptr) && ((scalar->scalar == ScalarKind::Float) ||
+                              (scalar->scalar == ScalarKind::Decimal))) {
+    // A number literal converts as the reader converts its text. A
+    // parenthesised literal is no literal, and fails at its parentheses.
+    const bool bare = arm.default_range.start == literal.range.start;
+    bool fits = false;
+    if (bare && ((literal.kind == ExprKind::Int) ||
+                 (literal.kind == ExprKind::Float))) {
+      const String spelling = number_spelling(literal.range);
+      if (scalar->scalar == ScalarKind::Float) {
+        fits = read_float(spelling, value.number) == NumberRead::Value;
+        value.floating = true;
+      } else {
+        fits = read_decimal(spelling, scalar->places, value.value) ==
+               NumberRead::Value;
+        value.integer = true;
+      }
+    }
+    if (!fits)
+      fail(ErrorCode::SourceType,
+           "the default does not fit the arm's scalar reader",
+           bare ? literal.range : arm.default_range);
+    return value;
+  }
   // A parenthesised literal is no literal
   if (arm.default_range.start != literal.range.start) {
     fail(ErrorCode::SourceType, "expected an int, bigint or string literal",
@@ -281,6 +312,18 @@ DefaultValue Preparer::default_value(const Arm &arm,
     fail(ErrorCode::SourceType,
          "the default does not fit the arm's scalar reader", literal.range);
   return value;
+}
+
+String Preparer::number_spelling(Bytes range) const {
+  const std::string_view text =
+      spec_.bytes.substr(range.start, range.end - range.start);
+  if (!text.starts_with('-'))
+    return String(text);
+  // The sign and the number, without the space between them
+  String spelling("-");
+  const std::size_t digits = text.find_first_not_of(" \t", 1);
+  spelling += text.substr(digits);
+  return spelling;
 }
 
 /// Fail at the later of two labels that one line could match, except that

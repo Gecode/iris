@@ -32,23 +32,29 @@ with free, `strict` or `wrapped` rows and a full or packed `layout`;
 `expect`, `skip blank lines`, `line of` and bare `line` statements;
 `sections` until `eof` or a line pattern, with `skip other`, label
 aliases, `after` labels, `optional`, `many` and `required when` arms and
-`keyed` arms with a `default`; computed fields, `let` bindings and `check`
-statements, with an explicit location `at path`, and computed booleans;
+`keyed` arms with a `default`, also of floats and decimals; computed
+fields and `let` bindings of any value, records and arrays included, and
+`check` statements, with an explicit location `at path` of any value, and
+computed booleans;
 integer, bigint, float and string literals, `true`, `false`, names, field
 paths with subscripts and members of variants, checked integer, exact
 bigint and finite binary64 arithmetic, comparisons, `!`, `&&` and `||`,
-tag tests `v is tag`, binders over the rows of a matrix, `size`, `sum`, `min`, `max`, `distinct`, `floor`,
+tag tests `v is tag`, binders over the rows of a matrix, a matrix indexed
+by row and cell, `size`, `sum`, `min`, `max`, `distinct`, `floor`,
 `ceil`, `round`, `present`, `flatten`, `all` and `any` with a binder and a
-`where` filter, and `sum` over a binder, and the integer constants of host
-libraries, such as `Gecode.max_int`, and of the intrinsic `iris`
-namespace; and a last `instances [count] [key path] { ... }` statement,
-whose body the reader reads once per instance after the prefix. Preparing a reader spec that uses another form of the language
-fails with `E-SOURCE-SYNTAX`, whose message names the task that brings the
-form, so no valid reader spec is misread. The released 0.1.0 and the saved
-revision `e32d9f308c9593116505843ef1f3cb432250cd56` read Iris 0.1, with
-the spec builder, views, dzn and budgets that the 1.0 library
-does not have yet; [conformance/gaps](../conformance/gaps/README.md) lists
-the tasks that port them.
+`where` filter, and `sum` over a binder; checks and tests that hold, which
+narrow `required when` arms and the arms of variants; the int, bigint,
+float, string and boolean constants of host libraries, such as
+`Gecode.max_int`, and the integer and float limits of the intrinsic `iris`
+namespace; `param` declarations, which the caller sets; a last
+`instances [count] [key path] { ... }` statement, whose body the reader
+reads once per instance after the prefix; and the export of data as dzn.
+This is the whole of Iris 1.0: all 271 draft conformance cases pass. The
+released 0.1.0 and the saved revision
+`e32d9f308c9593116505843ef1f3cb432250cd56` read Iris 0.1, with the spec
+builder, views and caller budgets that the 1.0 library does not have yet;
+[conformance/gaps](../conformance/gaps/README.md) lists the tasks that port
+them.
 
 The library is released under the [MIT License](../LICENSE), like the rest
 of this repository.
@@ -158,8 +164,38 @@ value and the further values that explain a check. `what()` renders a
 diagnostic with an excerpt for people. A read that exceeds the
 implementation's maximum of work, or a reader spec that nests too deeply,
 throws `iris::ResourceStop`, which is not a language error and says nothing
-about the input. Parameters, library files and dzn belong to a later
-task: a read with a parameter fails with `E-CALL-PARAMETER`.
+about the input. The maximum covers parameter defaults, the instances that
+a selection discards, and rendering dzn, which continues from the work its
+read left.
+
+## Libraries, parameters and dzn
+
+An `iris::Library` is a namespace of constants that the host binds when it
+prepares a reader spec: ints, bigints, floats, strings and booleans, built
+with `constant` and `bigint_constant` or parsed from the portable
+declaration that `Library::declaration()` writes. A reader spec names them
+as `Gecode.max_int`; a local name shadows a namespace.
+
+```cpp
+const std::array libraries{
+    iris::Library::parse("library Shop\nlet max_jobs = 3\n", "shop.lib")};
+const iris::Spec spec = iris::Spec::parse(
+    "param jobs: 1..Shop.max_jobs = 1\ndurations: [jobs] line [] 0..\n",
+    "jobs.iris", libraries);
+const iris::Data data =
+    spec.read_text("4 3\n\n2\n", "jobs.txt", iris::Params{{"jobs", "3"}});
+std::pmr::string dzn = data.dzn(); // durations_offsets = [0, 2, 2, 3]; ...
+```
+
+A `param` declaration binds a value before the input is read: the
+caller's, converted by its one-token reader, or else its default, which is
+evaluated only when it is needed. An undeclared name, a value that its
+reader rejects or a missing value without a default fails with
+`E-CALL-PARAMETER` before the input is read. `Data::dzn()` writes the data
+as MiniZinc data, with nested arrays split into columns with shared
+offsets, and throws an `E-EXPORT-SCHEMA` or `E-EXPORT-NAME` error before it
+writes anything when the data has no dzn form; `try_dzn()` returns it. The
+text is allocated from the memory resource of the spec that read the data.
 
 ## Instances
 
@@ -441,8 +477,14 @@ keys that settle while reading, the preparation and read errors of
 decimals, float ranges, layouts, conditionals, keyed rows and `required
 when` sections, the preparation errors of choices, bigints, tag tests and
 members of variants, a committed branch that never tries the next one,
-computed booleans and a sum over a binder, and a prompt resource stop for
-long bigint arithmetic. `data-api`
+computed booleans and a sum over a binder, a prompt resource stop for
+long bigint arithmetic and in instances that a selection discards, typed
+library constants and their portable declaration, a record that shadows a
+library, parameters with their defaults, contexts and caller errors, the
+witnesses of sizes and literal checks with dynamic subscripts as context,
+a matrix indexed by row and cell, copied records, float and decimal
+defaults, and the narrowing of `required when` arms by a check.
+`data-api`
 checks the values, schemas and projections of the opening job shop,
 including the empty job and rows `[[4, 3], []]`, strings and discarded
 reads, matrices with and without rows, floats, decimals and packed float
@@ -453,21 +495,23 @@ and after a check establishes a tag, a bigint matrix, the Taillard headers
 in both matrix layouts with their strict rows, the misuse that
 `AccessError` reports, data that outlives its spec, reads on threads, and
 the driver's JSON against the opening case and the cases of WCNF and of
-empty and nested variants. `narrow` checks narrowing at
+empty and nested variants, and the dzn of scalars, offsets, empty levels
+and simple choices with its export errors. `narrow` checks narrowing at
 the bounds of 8-, 32- and 64-bit targets, negative values to unsigned
 types, empty spans and rows, the position of the first value that does not
 fit after an empty row, a copy into a memory resource, the caller's line
 and the read that stays intact. `driver-version` checks that the
 driver reads 1.0 whether or not it is requested, answers another version
-with an `E-CALL-VERSION` document, and declines the operations and options
-of later tasks as driver misuse naming the task. `front-end` checks the
+with an `E-CALL-VERSION` document, renders `dzn`, binds `--library`
+declarations with their errors, and declines `catalog --format dzn` as
+driver misuse naming its task. `front-end` checks the
 lexer's tokens and the parser's nesting limit through the internal headers.
 `excerpt` checks the excerpts of diagnostics. `memory` checks the
 allocation hook: it replaces the global `operator new` and checks that
 preparing, loading, reading and projecting with a counting resource
 allocate from it alone, also for strings, sections and the readers of
-TSPLIB, CVRPLIB and WCNF, on several threads and with
-the default resource, that a large declared count or matrix allocates
+TSPLIB, CVRPLIB and WCNF, parameters, narrowing and dzn, on several
+threads and with the default resource, that a large declared count or matrix allocates
 nothing before its elements, that accessing values allocates nothing, and that all of it is
 returned. `headers-compile-alone` compiles each public header by itself,
 and `headers-name-no-gecode` checks that none names Gecode.
@@ -483,8 +527,9 @@ with time windows with a window that fails its check, a Nonogram with label
 aliases, DIMACS colouring with defaulted weights and sparse weights with an
 absent value and a duplicate key, TSPLIB with float coordinates in key
 order, CVRPLIB with a packed matrix and a depot that has a demand, WCNF in
-both forms with its exact sum and flattened soft weights, and the Taillard
-headers in both layouts,
+both forms with its exact sum and flattened soft weights, the Taillard
+headers in both layouts, and a job shop bounded by a portable library and a
+parameter, exported as dzn,
 against it with `find_package(iris)`, and `consumer-fetch-content` builds
 and runs it with FetchContent of this source tree. `jobshop-consumer`
 builds and runs the project in `tests/jobshop-consumer` against the same
@@ -499,14 +544,18 @@ only narrowing rejects, the bound on the number of jobs, the error codes,
 paths and input spans of the opening failure inputs, and that results and
 views outlive their spec and later reads. `fuzz-replay-parse` and
 `fuzz-replay-read` run the two fuzz targets (see [Fuzzing](#fuzzing)) over
-every file in `conformance/cases/1.0`.
+every file in `conformance/cases/1.0`. When the configure step finds
+`IRIS_MINIZINC`, as a CMake variable or in the environment, naming a
+MiniZinc 2.11 executable, `dzn-minizinc` loads the driver's dzn of the
+offset, choice, bigint and float cases into small models, and checks that a
+name collision fails before any text is written.
 
 `conformance-required` runs the cases of the finished steps of the
 [reader-case table](../docs/1.0-reader-cases.md), the opening job shop,
 DIMACS CNF and PSPLIB, QAPLIB and time windows, Nonogram and DIMACS
-colouring, TSPLIB and CVRPLIB, WCNF and ordered choices, and whole files
-and instances, with the hand-written cases in
-`conformance/cases/1.0/read`: 246 cases, which
+colouring, TSPLIB and CVRPLIB, WCNF and ordered choices, whole files and
+instances, and libraries, parameters and dzn, with the hand-written cases
+in `conformance/cases/1.0/read`: 271 cases, which
 must all pass. `conformance-gaps` runs every case in `conformance/cases/1.0`
 with `--gaps ../conformance/gaps/cpp.json`, which accounts for each
 failure with the task that owns it and fails on an unlisted failure, a
@@ -523,13 +572,15 @@ To run the runner by hand, from the repository root:
 (cd rust && cargo run --locked -p gecode-iris-conformance -- run --driver "\"$PWD/../cpp/build/dev/iris-driver\"" --version 1.0 --gaps ../conformance/gaps/cpp.json ../conformance/cases/1.0)
 ```
 
-The driver implements `parse`, `read`, `read_all` and `catalog`, with
-`--selector` for `read` and `--format json` for `catalog`. It reads Iris
-1.0, and answers a request for another `--version` with an
-`E-CALL-VERSION` error document. A malformed selector, or an option of
-another operation, is driver misuse, with exit status 2. `dzn`,
-`catalog --format dzn` and `--library` (v1-035) are driver misuse too,
-with a message that names the task; a resource stop exits 3.
+The driver implements `parse`, `read`, `read_all`, `catalog` and `dzn`,
+with `--selector` for `read` and `dzn`, `--format json` for `catalog`,
+`--params` for the reads, and a repeatable `--library FILE`, whose portable
+declarations it binds in order. It reads Iris 1.0, and answers a request
+for another `--version` with an `E-CALL-VERSION` error document. A
+malformed selector, or an option of another operation, is driver misuse,
+with exit status 2. `catalog --format dzn` is driver misuse too, with a
+message that names its task, v1-065; a library file that cannot be read
+and a resource stop exit 3.
 
 `-DIRIS_BUILD_TESTS=OFF` builds the library alone, and
 `-DIRIS_CONFORMANCE_TESTS=OFF` drops the tests that need Cargo (see
@@ -739,8 +790,9 @@ GitHub release (see [Install and use](#install-and-use)).
 ## Layout
 
 - `include/iris/`: the public headers. `iris.hpp` includes `spec.hpp`, the
-  prepared spec; `library.hpp`, the constants a host binds; `data.hpp`,
-  the schema, values and projections of a result; `narrow.hpp`, checked
+  prepared spec; `library.hpp`, the constants a host binds and their
+  portable declaration; `data.hpp`, the schema, values and projections of a
+  result and its dzn; `narrow.hpp`, checked
   conversions to narrower integers; `params.hpp`; and
   `error.hpp`, the error registry, `Error` and `ResourceStop`. `export.hpp`
   holds the macros that mark the interface a shared library exports. None
@@ -751,19 +803,25 @@ GitHub release (see [Install and use](#install-and-use)).
   pkg-config file `iris.pc`.
 - `src/`: the library, in the order of a read. `text.cpp` checks UTF-8 and
   `lexer.cpp` splits a reader spec into tokens; `parser.cpp` parses them
-  into the syntax of `syntax.hpp`, with `pattern.cpp` for line patterns,
-  and rejects the forms of later tasks. `prepare.cpp`,
+  into the syntax of `syntax.hpp`, the whole of Iris 1.0, with
+  `pattern.cpp` for line patterns. `library.cpp` parses the portable
+  declaration of a library, and `libraries.hpp` gives the preparer the
+  constants of each library and where they are declared. `prepare.cpp`,
   `prepare_conditional.cpp`, `prepare_sections.cpp`, `prepare_choice.cpp`
   and `prepare_expressions.cpp` check the libraries, resolve names, check
-  types
-  and contexts and derive the schema and the plan of `plan.hpp`. The
+  types and contexts, prepare the parameters and derive the schema and the
+  plan of `plan.hpp`; `facts.cpp` holds the facts that checks and tests
+  establish, presence, tags and equality with literals, and decides the
+  conditions of `required when` arms through them. The
   executor of `executor.hpp` runs the plan over the input through the
-  cursor of `cursor.cpp`: `execute.cpp` the statements, records, lines and
-  scalars, `repeat.cpp` the repetitions, `matrix.cpp` the matrices, `keyed.cpp`
-  keyed rows and conditionals, `choice.cpp` the choices, `sections.cpp` the
-  sections and `evaluate.cpp` the expressions, with the exact arithmetic of
-  `bigint.cpp`. It stores the result in the columns of `columns.cpp`, which
-  `data.cpp` views. `diagnostics.cpp` and `excerpt.cpp` make errors and their
+  cursor of `cursor.cpp`: `execute.cpp` the parameters, statements,
+  records, lines and scalars, `repeat.cpp` the repetitions, `matrix.cpp`
+  the matrices, `keyed.cpp` keyed rows and conditionals, `choice.cpp` the
+  choices, `sections.cpp` the sections, `evaluate.cpp` the expressions,
+  with the exact arithmetic of `bigint.cpp`, and `copy.cpp` the copies of
+  computed fields. It stores the result in the columns of `columns.cpp`,
+  which `data.cpp` views and `instances.cpp` collects for `read_all` and
+  `catalog`; `dzn.cpp` plans and writes the dzn export of a result. `diagnostics.cpp` and `excerpt.cpp` make errors and their
   excerpts, and `error.cpp` holds the registry. `memory.hpp` holds the
   allocation hook: the allocator of the library's containers and the scope
   that selects its resource. `spec.cpp` holds the entry points, and
@@ -779,7 +837,8 @@ GitHub release (see [Install and use](#install-and-use)).
 - `tests/`: the API, narrowing, front-end, excerpt and memory tests;
   `conformance.cmake`, which runs the required cases and the development
   accounting, and `runner.cmake`, the runner command it uses;
-  `driver-version.cmake`; `no-gecode.cmake`; `exported-types.cmake`, which
+  `driver-version.cmake`; `dzn-minizinc.cmake`, which loads exported dzn
+into MiniZinc; `no-gecode.cmake`; `exported-types.cmake`, which
   checks the exception types a shared library exports; `consumer/`, a
   project that uses the library; and `consumer-install.cmake`, which
   installs the build, checks the license and `iris.pc`, and builds

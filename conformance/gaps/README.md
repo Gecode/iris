@@ -81,14 +81,14 @@ Formats and the migration ledger belong to v1-056 and v1-057.
 ## C++
 
 `cpp.json` accounts for the C++ driver in the same form, with `"driver":
-"cpp"`. The 246 cases of the opening job shop, DIMACS CNF and PSPLIB,
-QAPLIB and time windows, Nonogram and DIMACS colouring, TSPLIB and
-CVRPLIB, WCNF and ordered choices, and whole files and instances steps
-must pass without an entry; every other draft case names v1-035, the C++
-step task that brings it. A language entry is a case the reader does not
-handle yet. A transport entry is a request the driver declines as misuse,
-because it needs a library file or the `dzn` format. The runner
-does the accounting itself:
+"cpp"`. The C++ reader handles every step, so the file has no entries: all
+271 cases of the opening job shop, DIMACS CNF and PSPLIB, QAPLIB and time
+windows, Nonogram and DIMACS colouring, TSPLIB and CVRPLIB, WCNF and
+ordered choices, whole files and instances, and libraries, parameters and
+dzn steps must pass. A later draft case that the reader does not handle
+yet would be a language entry, and a request that the driver declines as
+misuse a transport entry, each naming its task. The runner does the
+accounting itself:
 
 ```sh
 (cd rust && cargo run --locked -p gecode-iris-conformance -- run --driver "\"$PWD/../cpp/build/dev/iris-driver\"" --version 1.0 --gaps ../conformance/gaps/cpp.json ../conformance/cases/1.0)
@@ -97,7 +97,7 @@ does the accounting itself:
 It prints each unfinished case and each problem, and fails on a listed
 pass, an unlisted failure, a stale or malformed entry, or a crash, timeout
 or malformed output. The `conformance-gaps` and `conformance-required`
-tests of `cpp/` run it and the 246 required cases.
+tests of `cpp/` run it and the 271 required cases.
 
 The C++ test families that use the 0.1 API, corpus or tools are not in the
 live tree. The C++ workflow's `historical` job runs the saved revision's
@@ -108,7 +108,7 @@ live tree. The C++ workflow's `historical` job runs the saved revision's
 | `build-api`, `build-call-sites`, `build-types`, `compile_fail`, `builder-round-trip`, `generated-views` | v1-045 |
 | `cpp/examples` and `format-builders` | v1-059 |
 | `cpp/tests/gecode_examples` and `gecode-example-views` | v1-079 |
-| `budget` | v1-035 |
-| `dzn-names` and `dzn-conformance` | v1-035 |
+| `budget` | Ported by v1-035 as the resource stops of `spec-api`, including instances that a selection discards; caller budgets belong to v1-004 |
+| `dzn-names` and `dzn-conformance` | Retired by v1-035: the `data-api` export-name tests replace `dzn-names`, since 1.0 builds no `Data` from entries, and the dzn conformance cases, with `dzn-minizinc`, replace `dzn-conformance` |
 | `catalog-conformance` | Covered by the live `conformance-required` and `conformance-gaps` tests, which run the 1.0 `catalog` cases through the runner (v1-034) |
 | `bench-summary` and the `bench` preset | v1-076 |

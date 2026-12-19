@@ -9,7 +9,8 @@
 // WCNF reader and Taillard headers, whose choices select variants and whose
 // weights are bigints, and the job shop, Sudoku, bin packing and Taillard
 // readers with instances, selected by key and by index, read whole and
-// catalogued.
+// catalogued, and a job shop bounded by a portable library declaration and
+// a parameter, exported as dzn.
 
 #include <iris/iris.hpp>
 
@@ -571,6 +572,26 @@ instances key seed {
   return true;
 }
 
+/// Read a job shop whose count is bounded by a constant of a portable
+/// library declaration, with as many jobs as a parameter asks for, and
+/// export it as dzn
+bool exports_dzn_as_expected() {
+  const std::array libraries{iris::Library::parse(
+      "library Gecode\nlet max_int = 100\n", "gecode.lib")};
+  const iris::Spec spec = iris::Spec::parse(R"(param jobs: 1..Gecode.max_int = 1
+durations: [jobs] line [] 0..
+)",
+                                            "jobs.iris", libraries);
+  const iris::Data data =
+      spec.read_text("4 3\n\n2\n", "jobs.txt", iris::Params{{"jobs", "3"}});
+  if (data.dzn() != "durations_offsets = [0, 2, 2, 3];\n"
+                    "durations_values = [4, 3, 2];\n") {
+    std::cerr << "unexpected dzn\n";
+    return false;
+  }
+  return true;
+}
+
 } // namespace
 
 int main() try {
@@ -759,7 +780,7 @@ RESOURCEAVAILABILITIES:
   }
   if (!reads_matrices_as_expected() || !reads_sections_as_expected() ||
       !reads_routing_as_expected() || !reads_choices_as_expected() ||
-      !reads_instances_as_expected())
+      !reads_instances_as_expected() || !exports_dzn_as_expected())
     return EXIT_FAILURE;
   const iris::Data named =
       iris::Spec::parse("name: word\n").read_text("jobshop\n");

@@ -50,6 +50,7 @@ target_sources(iris
     src/cursor.cpp
     src/data.cpp
     src/diagnostics.cpp
+    src/dzn.cpp
     src/error.cpp
     src/evaluate.cpp
     src/excerpt.cpp
@@ -57,6 +58,7 @@ target_sources(iris
     src/facts.cpp
     src/instances.cpp
     src/keyed.cpp
+    src/library.cpp
     src/lexer.cpp
     src/matrix.cpp
     src/narrow.cpp

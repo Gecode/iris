@@ -1,10 +1,11 @@
 // The protocol of the conformance runner (conformance/README.md) for parse,
-// read, read_all and catalog, which iris-driver answers. dzn, catalogs in
-// dzn and library files are driver misuse until their task lands.
+// read, read_all, catalog and dzn, with library files, which iris-driver
+// answers. A catalog in dzn is driver misuse until its task lands.
 
 #include "driver.hpp"
 #include "json.hpp"
 
+#include <iris/library.hpp>
 #include <iris/spec.hpp>
 
 #include <csignal>
@@ -31,12 +32,14 @@ namespace {
 
 using iris::driver::Misuse;
 
-enum class Operation { Parse, Read, ReadAll, Catalog };
+enum class Operation { Parse, Read, ReadAll, Catalog, Dzn };
 
 struct Request {
   Operation operation = Operation::Parse;
   std::string spec_path;
   std::string input_path;
+  /// The library files, in the order the request names them
+  std::vector<std::string> library_paths;
   iris::driver::ParamPairs params;
   /// The instance a read selects, if the request names one
   std::optional<iris::Selector> selector;
@@ -68,8 +71,16 @@ Response execute_request(const Request &request) {
                     "this package reads Iris " +
                         std::string(iris::Spec::language_version()) + ", not " +
                         request.version));
-  const auto spec = iris::Spec::try_parse(
-      iris::driver::read_binary_file(request.spec_path), request.spec_path);
+  const std::string text = iris::driver::read_binary_file(request.spec_path);
+  std::vector<iris::Library> libraries;
+  for (const std::string &path : request.library_paths) {
+    auto library =
+        iris::Library::try_parse(iris::driver::read_binary_file(path), path);
+    if (!library)
+      return error_response(library.error());
+    libraries.push_back(std::move(*library));
+  }
+  const auto spec = iris::Spec::try_parse(text, request.spec_path, libraries);
   if (!spec)
     return error_response(spec.error());
   if (request.operation == Operation::Parse)
@@ -101,6 +112,12 @@ Response execute_request(const Request &request) {
                        : spec->try_read_text(input, request.input_path, params);
   if (!data)
     return error_response(data.error());
+  if (request.operation == Operation::Dzn) {
+    const auto document = data->try_dzn();
+    if (!document)
+      return error_response(document.error());
+    return {.output = std::string(*document), .status = 0};
+  }
   return {.output = iris::driver::encode_data(*data), .status = 0};
 }
 
@@ -114,25 +131,25 @@ Operation parse_operation(std::string_view command) {
   if (command == "catalog")
     return Operation::Catalog;
   if (command == "dzn")
-    throw Misuse("dzn is not supported by this reader yet (v1-035)");
+    return Operation::Dzn;
   throw Misuse("unknown command: " + std::string(command));
 }
 
-/// Accept the catalog format `format`: json, as dzn is misuse until its
-/// task lands
+/// Accept the catalog format `format`: json, as dzn has no form in the
+/// Specification until its task lands
 void check_format(std::string_view format) {
   if (format == "dzn")
-    throw Misuse("catalogs in dzn are not supported by this reader yet "
-                 "(v1-035)");
+    throw Misuse("catalogs in dzn have no form in the Specification yet; "
+                 "their command line is task v1-065");
   if (format != "json")
     throw Misuse("expected catalog format json or dzn");
 }
 
 Request parse_request(int argc, char **argv) {
   if (argc < 3)
-    throw Misuse("usage: iris-driver parse|read|read_all|catalog SPEC "
-                 "[INPUT] [--params JSON] [--selector JSON] [--format json] "
-                 "[--version " +
+    throw Misuse("usage: iris-driver parse|read|read_all|catalog|dzn SPEC "
+                 "[INPUT] [--library FILE]... [--params JSON] "
+                 "[--selector JSON] [--format json] [--version " +
                  std::string(iris::Spec::language_version()) + "]");
   const std::vector<std::string_view> args(argv + 1, argv + argc);
   Request request;
@@ -149,12 +166,17 @@ Request parse_request(int argc, char **argv) {
   std::set<std::string_view> seen;
   while (next < args.size()) {
     const std::string_view option = args[next++];
-    if (option == "--library")
-      throw Misuse("library files are not supported by this reader yet "
-                   "(v1-035)");
+    if (option == "--library") {
+      if (next == args.size())
+        throw Misuse("missing option value: --library");
+      request.library_paths.emplace_back(args[next++]);
+      continue;
+    }
+    const bool selects = (request.operation == Operation::Read) ||
+                         (request.operation == Operation::Dzn);
     const bool known =
         (option == "--version") || (option == "--params") ||
-        ((option == "--selector") && (request.operation == Operation::Read)) ||
+        ((option == "--selector") && selects) ||
         ((option == "--format") && (request.operation == Operation::Catalog));
     if (!known)
       throw Misuse("unknown option or extra positional argument: " +

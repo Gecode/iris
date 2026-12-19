@@ -61,9 +61,4 @@ Error make_error(ErrorCode code, std::string_view message, ErrorDetails details,
 Error source_error(ErrorCode code, std::string_view message, const Text &spec,
                    Bytes range);
 
-/// Return the source error of a valid construct that the reader does not
-/// implement yet: it names `what` and the task `task` that owns it
-Error unsupported(std::string_view what, std::string_view task,
-                  const Text &spec, Bytes range);
-
 } // namespace iris::detail

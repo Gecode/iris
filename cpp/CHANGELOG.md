@@ -127,6 +127,33 @@
   a matrix, its size and flattening it are `E-SOURCE-SYNTAX` errors naming
   v1-035.
 
+- The 1.0 library reads the whole of Iris 1.0, and all 271 draft
+  conformance cases pass. `iris::Library` holds int, bigint, float, string
+  and boolean constants: `constant` takes a bool, an integer, a float or a
+  string, `bigint_constant` the digits of a bigint, `Library::parse` and
+  `try_parse` read a portable declaration `library NAME` with `let name =
+  literal` lines, and `declaration()` writes one. `iris.min_float` and
+  `iris.max_float` are the float limits, and `library` is an ordinary name.
+  `param name: reader [= default]` declarations bind the values that an
+  `iris::Params` gives, converted by their one-token reader, or their
+  defaults, which are evaluated only when needed; an undeclared name, a
+  value its reader rejects or a missing value is `E-CALL-PARAMETER`.
+  `Data::dzn()` and `try_dzn()` export a result as MiniZinc data, with
+  `E-EXPORT-SCHEMA` and `E-EXPORT-NAME` before any text; the text is
+  allocated from the memory resource of the spec that read the data.
+  Matrices are indexed by row and cell, and `size`, `flatten` and binders
+  take their rows; computed fields and `let` copy records and arrays; a
+  check location may name any value; a layout may be a field path;
+  `sections` defaults may be floats and decimals; checks and
+  tests that hold, also through `let` names and comparisons with literals,
+  make `required when` arms required. The size of a string or array in a
+  failed check now selects that value as the witness, and the dynamic
+  subscripts of the witness are the error's context. The work limit covers
+  parameter defaults, discarded instances and rendering dzn; caller budgets
+  belong to v1-004. The driver implements `dzn` with `--selector` and a
+  repeatable `--library FILE`; `catalog --format dzn` stays misuse, naming
+  v1-065.
+
 - `Value::project` and `Data::project` continue through the arrays after
   the last field of their path, as the Specification and Rust do, so
   `project("sizes").ints()` gives the integers of an array and

@@ -34,20 +34,6 @@ constexpr std::array<std::string_view, 8> option_words{
 constexpr std::array<std::string_view, 5> setting_words{
     "format", "comment", "stop", "ignore", "separators"};
 
-/// A reader, statement or setting keyword whose construct is still to come,
-/// and the task that owns it
-struct Pending {
-  std::string_view word;
-  std::string_view what;
-  std::string_view task;
-};
-
-/// Statements that start with a keyword and are still to come
-constexpr std::array<Pending, 2> pending_statements{{
-    {"param", "a parameter", "v1-035"},
-    {"library", "a library declaration", "v1-035"},
-}};
-
 /// A function and its name
 struct NamedFunction {
   std::string_view name;
@@ -69,14 +55,6 @@ constexpr std::array<NamedFunction, 12> functions{{
     {"ceil", Function::Ceil},
     {"round", Function::Round},
 }};
-
-/// Return the entry of `word` in `table`, or null
-template <std::size_t N>
-const Pending *find_pending(const std::array<Pending, N> &table,
-                            std::string_view word) {
-  const auto *it = std::ranges::find(table, word, &Pending::word);
-  return (it == table.end()) ? nullptr : it;
-}
 
 /// Counts the nesting of the construct being parsed
 class Depth {
@@ -127,7 +105,14 @@ public:
         setting(syntax, placement);
       } else {
         Node<Stmt> stmt = statement(false);
-        placement.started = placement.started || (stmt->kind != StmtKind::Type);
+        if ((stmt->kind == StmtKind::Param) && placement.started)
+          throw source_error(
+              ErrorCode::SourceContext,
+              "parameters come before the first executable statement", spec_,
+              stmt->keyword);
+        placement.started =
+            placement.started ||
+            ((stmt->kind != StmtKind::Type) && (stmt->kind != StmtKind::Param));
         syntax.body.push_back(std::move(stmt));
       }
       placement.preceded = true;
@@ -198,9 +183,6 @@ private:
 
   [[noreturn]] void syntax(std::string_view message) const {
     throw source_error(ErrorCode::SourceSyntax, message, spec_, peek().range);
-  }
-  [[noreturn]] void pending(const Pending &entry, Bytes range) const {
-    throw unsupported(entry.what, entry.task, spec_, range);
   }
   Token &expect(std::string_view p) {
     if (!at_punct(p))
@@ -346,6 +328,13 @@ private:
     const std::string_view word = text(first);
     if (word == "let")
       return let();
+    if (word == "param") {
+      if (in_block)
+        throw source_error(ErrorCode::SourceContext,
+                           "parameters belong at the top level", spec_,
+                           first.range);
+      return param();
+    }
     if (word == "check")
       return check();
     if (word == "type")
@@ -370,8 +359,6 @@ private:
       throw source_error(ErrorCode::SourceContext,
                          "a setting cannot occur inside a reader", spec_,
                          first.range);
-    if (const Pending *entry = find_pending(pending_statements, word))
-      pending(*entry, first.range);
     take();
     syntax("expected `:` or `=` after the name");
   }
@@ -383,6 +370,22 @@ private:
     auto stmt = make_node<Stmt>(
         Stmt{.kind = StmtKind::Let, .name = std::move(declared)});
     stmt->expr = expression();
+    return stmt;
+  }
+
+  /// Parse `param NAME: reader [= default]`
+  Node<Stmt> param() {
+    const Bytes keyword = take().range;
+    Name declared = name();
+    expect(":");
+    auto stmt = make_node<Stmt>(Stmt{.kind = StmtKind::Param,
+                                     .name = std::move(declared),
+                                     .keyword = keyword});
+    stmt->reader = reader();
+    if (at_punct("=")) {
+      take();
+      stmt->expr = expression();
+    }
     return stmt;
   }
 
@@ -543,7 +546,17 @@ private:
     return labels;
   }
 
+  /// Parse one reader and record its extent
   Node<Reader> reader() {
+    const std::size_t start = peek().range.start;
+    auto parsed = reader_body();
+    parsed->extent = {start,
+                      tokens_[std::min(at_, tokens_.size()) - 1].range.end};
+    return parsed;
+  }
+
+  /// Parse one reader of any form
+  Node<Reader> reader_body() {
     const Depth depth(depth_);
     const Token &first = peek();
     if (first.kind == TokenKind::Name) {
@@ -696,7 +709,7 @@ private:
   void index_base(Reader &reader) {
     if (!at_name("as") || peek().after_break)
       return;
-    take();
+    reader.index_keyword = take().range;
     expect_word("indices");
     expect_word("from");
     if (peek().kind != TokenKind::Int)

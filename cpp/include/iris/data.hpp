@@ -1,9 +1,11 @@
 #pragma once
 
+#include <iris/error.hpp>
 #include <iris/export.hpp>
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <iterator>
 #include <memory>
 #include <memory_resource>
@@ -540,6 +542,26 @@ public:
   [[nodiscard]] Projection project(std::string_view path) const {
     return root().project(path);
   }
+  /**
+   * Return the data as a dzn document for MiniZinc (spec/1.0/data.md, dzn)
+   *
+   * Each top-level field becomes one or more assignments, one per line,
+   * each ending in `;`. Scalars, records of scalars, simple choices and
+   * arrays of those keep their form, a matrix becomes `array2d`, and the
+   * records of nested arrays split into columns with shared `_offsets`. A
+   * bigint is a quoted string and an absent value is `<>`.
+   *
+   * The whole translation is checked before anything is written, so it
+   * fails with no output: with `E-EXPORT-SCHEMA` for a value outside the
+   * export subset and `E-EXPORT-NAME` for a name that is no MiniZinc
+   * identifier, is reserved or is already exported, each at the path of
+   * the field. Rendering continues the work of the read and throws
+   * ResourceStop when it runs out. The text is allocated from the memory
+   * resource of the spec that read the data.
+   */
+  [[nodiscard]] IRIS_API std::pmr::string dzn() const;
+  /// Return dzn(), or the language error it throws
+  [[nodiscard]] IRIS_API std::expected<std::pmr::string, Error> try_dzn() const;
 
 private:
   friend struct detail::DataAccess;

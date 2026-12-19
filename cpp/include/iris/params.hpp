@@ -76,8 +76,9 @@ class Spec;
  * the order they were first set
  *
  * A value is set by name as a string, or through a typed handle as a value
- * of the handle's type. The 1.0 reader declares no parameters yet, so a
- * read with any value fails with `E-CALL-PARAMETER`; v1-035 brings them.
+ * of the handle's type. A read converts each value with the reader of its
+ * `param` declaration; a name that the spec does not declare, or a value
+ * that its reader rejects, fails the read with `E-CALL-PARAMETER`.
  *
  * The values are allocated from the memory resource given at construction:
  * the default resource unless another is given, which must outlive the

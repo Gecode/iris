@@ -1,5 +1,5 @@
-# Check version requests, the whole-file operations and selectors, and the
-# operations the driver declines.
+# Check version requests, the whole-file operations and selectors, dzn,
+# libraries, and the operations the driver declines.
 cmake_minimum_required(VERSION 3.28)
 file(MAKE_DIRECTORY "${WORK}")
 set(spec "${WORK}/spec.iris")
@@ -15,6 +15,16 @@ function(check_run expected_status expected errors_pattern)
     RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE errors)
   if(NOT status STREQUAL expected_status OR NOT output STREQUAL expected OR
      NOT errors MATCHES "${errors_pattern}")
+    message(FATAL_ERROR "${ARGN}: status ${status}, stdout '${output}', stderr '${errors}'")
+  endif()
+endfunction()
+
+# Run the driver with ARGN and fail unless it answers with an error document
+# of `code` and exits with 1.
+function(check_error code)
+  execute_process(COMMAND "${DRIVER}" ${ARGN}
+    RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE errors)
+  if(NOT status STREQUAL "1" OR NOT output MATCHES "\"code\":\"${code}\"")
     message(FATAL_ERROR "${ARGN}: status ${status}, stdout '${output}', stderr '${errors}'")
   endif()
 endfunction()
@@ -61,8 +71,32 @@ check_run(2 "" "repeated option"
   read "${spec}" "${input}" --selector "{\"index\":0}" --selector "{\"index\":0}")
 check_run(2 "" "format json or dzn" catalog "${spec}" "${input}" --format xml)
 
-# The operations and options of later tasks are driver misuse, which names
-# the task.
-check_run(2 "" "v1-035" dzn "${spec}" "${input}")
-check_run(2 "" "v1-035" catalog "${spec}" "${input}" --format dzn)
-check_run(2 "" "v1-035" read "${spec}" "${input}" --library lib.json)
+# dzn renders the record of one instance, which a selector may name, and
+# an export error is an error document.
+check_run(0 "n = 5;\n" "^$" dzn "${spec}" "${input}")
+check_run(0 "n = 5;\n" "^$" dzn "${spec}" "${input}" --selector "{\"index\":0}")
+set(keyword "${WORK}/keyword.iris")
+file(WRITE "${keyword}" "var: int\n")
+check_run(1 "{\"iris\":\"1.0\",\"code\":\"E-EXPORT-NAME\",\"class\":\"export\",\"message\":\"'var' is not a nonreserved MiniZinc identifier\",\"spec_span\":null,\"input_span\":null,\"path\":[\"var\"],\"instance\":null,\"context\":[]}\n"
+  "E-EXPORT-NAME" dzn "${keyword}" "${input}")
+
+# Each --library declaration binds its namespace, in order; a malformed one
+# is an error document, an unreadable one a host failure.
+set(library "${WORK}/g.lib")
+set(constant "${WORK}/constant.iris")
+set(empty "${WORK}/empty.txt")
+file(WRITE "${library}" "library G\nlet a = 7\n")
+file(WRITE "${constant}" "x = G.a\n")
+file(WRITE "${empty}" "")
+check_run(0 "{\"iris\":\"1.0\",\"schema\":{\"record\":[[\"x\",\"int\"]]},\"data\":{\"x\":7}}\n"
+  "^$" read "${constant}" "${empty}" --library "${library}")
+check_run(0 "${parsed}" "^$" parse "${constant}" --library "${library}")
+check_error(E-SOURCE-LIBRARY parse "${constant}")
+check_error(E-SOURCE-LIBRARY
+  parse "${constant}" --library "${library}" --library "${library}")
+check_error(E-LIBRARY-SYNTAX parse "${constant}" --library "${spec}")
+check_run(3 "" "missing.lib" parse "${constant}" --library "${WORK}/missing.lib")
+check_run(2 "" "--library" parse "${constant}" --library)
+
+# Catalogs in dzn are driver misuse, which names the task that owns them.
+check_run(2 "" "v1-065" catalog "${spec}" "${input}" --format dzn)

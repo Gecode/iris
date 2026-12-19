@@ -10,6 +10,20 @@ add_test(NAME driver-version
     "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/driver-version"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/driver-version.cmake")
 
+# With IRIS_MINIZINC naming a MiniZinc 2.11 executable, dzn-minizinc loads
+# the driver's dzn of draft cases into small models.
+set(IRIS_MINIZINC "$ENV{IRIS_MINIZINC}" CACHE FILEPATH
+  "A MiniZinc 2.11 executable that loads exported dzn, or empty")
+if(IRIS_MINIZINC)
+  add_test(NAME dzn-minizinc
+    COMMAND "${CMAKE_COMMAND}"
+      "-DDRIVER=$<TARGET_FILE:iris-driver>"
+      "-DMINIZINC=${IRIS_MINIZINC}"
+      "-DREPOSITORY=${PROJECT_SOURCE_DIR}/.."
+      "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/dzn-minizinc"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/dzn-minizinc.cmake")
+endif()
+
 # The data test also checks the driver's JSON of data, so it builds that
 # too, and it renders on a thread of its own.
 find_package(Threads REQUIRED)

@@ -1,6 +1,8 @@
 #include "facts.hpp"
 
 #include <algorithm>
+#include <optional>
+#include <span>
 #include <utility>
 
 namespace iris::detail {
@@ -58,12 +60,75 @@ Facts lifted(const FactPath &source, const Facts &body, std::size_t level) {
   return facts;
 }
 
-Seq<FactPath> tag_facts(const Facts &facts, bool holds) {
-  Seq<FactPath> tags;
+Seq<FactPath> assumed_facts(const Facts &facts, bool holds) {
+  Seq<FactPath> assumed;
   for (const FactPath &path : holds ? facts.when_true : facts.when_false)
-    if (path.is_tag())
-      tags.push_back(path);
-  return tags;
+    if (path.is_assumed())
+      assumed.push_back(path);
+  return assumed;
+}
+
+namespace {
+
+/// Return the last step of the fact `fact` about the value at `path`, if
+/// it is one
+const FactStep *fact_about(const FactPath &fact, const FactPath &path) {
+  if ((fact.level != path.level) || (fact.slot != path.slot) ||
+      (fact.steps.size() != path.steps.size() + 1) ||
+      !std::ranges::equal(std::span(fact.steps).first(path.steps.size()),
+                          path.steps))
+    return nullptr;
+  return &fact.steps.back();
+}
+
+} // namespace
+
+std::optional<bool> decided(const Decision *decision,
+                            std::span<const FactPath> known) {
+  if (decision == nullptr)
+    return std::nullopt;
+  switch (decision->kind) {
+  case DecisionKind::Constant:
+    return decision->truth;
+  case DecisionKind::Not: {
+    const std::optional<bool> operand = decided(decision->left.get(), known);
+    return operand ? std::optional<bool>(!*operand) : std::nullopt;
+  }
+  case DecisionKind::And:
+  case DecisionKind::Or: {
+    const std::optional<bool> left = decided(decision->left.get(), known);
+    const std::optional<bool> right = decided(decision->right.get(), known);
+    const bool decisive = decision->kind == DecisionKind::Or;
+    if ((left == decisive) || (right == decisive))
+      return decisive;
+    if (left && right)
+      return !decisive;
+    return std::nullopt;
+  }
+  case DecisionKind::Present:
+    if (std::ranges::find(known, decision->path) != known.end())
+      return true;
+    return std::nullopt;
+  case DecisionKind::Tag:
+    for (const FactPath &fact : known)
+      if (const FactStep *step = fact_about(fact, decision->path);
+          (step != nullptr) && (step->kind == FactStepKind::Tag))
+        return step->field == decision->arm;
+    return std::nullopt;
+  case DecisionKind::Equal:
+    for (const FactPath &fact : known) {
+      const FactStep *step = fact_about(fact, decision->path);
+      if (step == nullptr)
+        continue;
+      if (step->kind == FactStepKind::Equal)
+        return (step->literal == decision->literal) == decision->truth;
+      if ((step->kind == FactStepKind::Unequal) &&
+          (step->literal == decision->literal))
+        return !decision->truth;
+    }
+    return std::nullopt;
+  }
+  return std::nullopt;
 }
 
 void require_present(SchemaTable &schema, std::size_t node,
@@ -101,6 +166,10 @@ void require_present(SchemaTable &schema, std::size_t node,
   case FactStepKind::Tag:
     if (at.kind == Kind::Variant)
       at.known_arm = step.field;
+    break;
+  case FactStepKind::Equal:
+  case FactStepKind::Unequal:
+    // A literal fact guarantees the scalar present, nothing more
     break;
   }
 }
