@@ -141,10 +141,22 @@ void projects_columns() {
   check(first.rank() == 1 &&
             to_vector(first.ints()) == std::vector<std::int64_t>{0, 1},
         "projection of one job");
+  // A projection goes on through the arrays of its last field
   const iris::Projection records = data.project("jobs.steps");
-  check(records.kind() == iris::Kind::Array && records.rank() == 1 &&
-            records[0].size() == 2,
-        "projection to arrays");
+  check(records.kind() == iris::Kind::Record && records.rank() == 2 &&
+            records.row(0).size() == 2 &&
+            records.row(0)[1]["duration"].integer() == 3,
+        "projection through trailing arrays");
+  const iris::Data arrays =
+      iris::Spec::parse("xs: [3] int\nrows: [2] [2] int\n")
+          .read_text("1 2 3 4 5 6 7");
+  check(to_vector(arrays.project("xs").ints()) ==
+            std::vector<std::int64_t>{1, 2, 3},
+        "the integers of an array field");
+  const iris::IntRows array_rows = arrays.project("rows").int_rows();
+  check(array_rows.size() == 2 &&
+            to_vector(array_rows[1]) == std::vector<std::int64_t>{6, 7},
+        "the rows of an array of arrays");
 }
 
 void reports_misuse() {
@@ -442,6 +454,41 @@ void encodes_json() {
         "the driver's JSON is the case's");
 }
 
+void encodes_instances_and_catalogs() {
+  const std::filesystem::path all_case =
+      "conformance/cases/1.0/spec-examples/cases--all-shared-fields";
+  const iris::Spec spec = iris::Spec::load(
+      std::filesystem::path(IRIS_REPOSITORY) / all_case / "spec.iris");
+  check(iris::driver::encode_instances(spec.read_all(
+            std::filesystem::path(IRIS_REPOSITORY) / all_case / "input.bin")) ==
+            repository_file(all_case / "expected.json"),
+        "the driver's JSON of instances is the case's");
+  const iris::Spec keyed =
+      iris::Spec::parse("instances key k {\n  k: word\n  v: int\n"
+                        "  check v > 0 \"positive\"\n}\n",
+                        "keyed.iris");
+  check(iris::driver::encode_catalog(keyed.catalog_text("a 1\nb 0\n", "in")) ==
+            "{\"iris\":\"1.0\",\"catalog\":[{\"index\":0,\"key\":{\"type\":"
+            "\"string\",\"value\":\"a\"},\"rejection\":null},{\"index\":1,"
+            "\"key\":{\"type\":\"string\",\"value\":\"b\"},\"rejection\":{"
+            "\"iris\":\"1.0\",\"code\":\"E-CHECK-FAILED\",\"class\":\"check\","
+            "\"message\":\"positive\",\"spec_span\":{\"origin\":\"keyed.iris\","
+            "\"start\":39,\"end\":44,\"line\":4,\"column\":3},\"input_span\":{"
+            "\"origin\":\"in\",\"start\":6,\"end\":7,\"line\":2,\"column\":3},"
+            "\"path\":[\"v\"],\"instance\":1,\"context\":[]}}]}\n",
+        "the driver's JSON of a catalog, with a rejection");
+  const iris::Spec ints = iris::Spec::parse("instances key k { k: int }\n");
+  check(iris::driver::encode_catalog(ints.catalog_text("-4")) ==
+            "{\"iris\":\"1.0\",\"catalog\":[{\"index\":0,\"key\":{\"type\":"
+            "\"int\",\"value\":-4},\"rejection\":null}]}\n",
+        "the driver's JSON of an int key");
+  check(iris::driver::encode_catalog(
+            iris::Spec::parse("x: int\n").catalog_text("1")) ==
+            "{\"iris\":\"1.0\",\"catalog\":[{\"index\":0,\"rejection\":"
+            "null}]}\n",
+        "the driver's JSON of a file without instances");
+}
+
 /// The WCNF reader of spec/1.0/formats.md, with `total` added to its
 /// legacy arm
 std::string wcnf_with_total() {
@@ -644,6 +691,7 @@ int main() {
     keeps_optional_through_projections();
     outlives_the_spec_and_later_reads();
     encodes_json();
+    encodes_instances_and_catalogs();
     reads_bigints_and_variants();
     reads_bigint_matrices();
     reads_taillard_headers();

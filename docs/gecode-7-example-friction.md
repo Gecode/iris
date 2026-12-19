@@ -162,7 +162,9 @@ The port's `SudokuInstance` keeps a flat view of the cells and reads field
 `read_puzzle` selects a puzzle by its number with
 `params.select_instance(k)` (l. 108–113); it used to set the parameter
 `instance` to the decimal text of the number, the same string that would
-select an instance named `2` (F3). `count_puzzles` reads the catalog entry
+select an instance named `2` (F3). The 1.0 library has no
+`select_instance`: a port selects with `iris::Selector::index(k)`, counted
+from 0. `count_puzzles` reads the catalog entry
 `instances` through the handle `iris::catalog::instances` (l. 115–119); it
 used to read it by its name, untyped (F5).
 
@@ -291,7 +293,10 @@ no more of the data.
   `or-library` case still selects `handmade-or` through the parameter in
   its `params.json`, which every port's test passes on as the conformance
   runner does. The rest of this entry describes the ports before the
-  change.
+  change. The 1.0 library removes these methods with the parameter
+  `instance` (task v1-034): `Spec::read` takes an `iris::Selector`, which
+  names an instance by its index, counted from 0, or by an int or string
+  key, so a number and a name can no longer be confused.
 - **Seen in:** [sudoku.hpp](https://github.com/Gecode/iris/blob/e32d9f308c9593116505843ef1f3cb432250cd56/cpp/tests/gecode_examples/sudoku.hpp)
   l. 112, `params.set("instance", std::to_string(k))`; the job-shop
   `or-library` case selects `handmade-or` the same way.
@@ -577,7 +582,8 @@ the friction it removes.
    tests cover numbers, number 0, names, and integer-like names (`2`, `+02`,
    `-3`, and `99999999999999999999`, which overflows and so is a name); the
    README is updated; the sudoku port and `from_gecode.cpp` use it, with
-   re-recorded `.out` files. Complexity: standard. AFK: yes.
+   re-recorded `.out` files. Complexity: standard. AFK: yes. The 1.0
+   library replaces these methods with `iris::Selector` (task v1-034).
 4. **T4: Parse NAME=VALUE assignments into Params** (F4). Outcome: a host
    passes one command-line assignment to `Params` in one call, with defined
    failures for a missing `=` and an empty name, and `from_gecode.cpp` stops

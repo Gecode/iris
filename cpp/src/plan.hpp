@@ -185,6 +185,8 @@ enum class PlanReaderKind {
   Keyed,       ///< Lines of records placed by their keys
   Choice,      ///< The arm of a variant whose branch first matches the next
                ///< token or line by spelling
+  Chars,       ///< The rest of a bounded line, an array of one element for
+               ///< each Unicode scalar value
 };
 
 /// What a scalar reader reads and how it converts it
@@ -197,7 +199,8 @@ enum class ScalarKind {
   Word,       ///< A token, as a string
   Rest,       ///< The rest of a bounded line, without its outer blanks
   Raw,        ///< The rest of a bounded line as it is
-  Vocabulary, ///< A token that must be one of the words, as a string
+  Vocabulary, ///< A token that must be one of the words, as a string or
+              ///< as the index base plus its position
 };
 
 /// Where an element of an open repetition starts reading, which decides
@@ -257,8 +260,12 @@ struct PlanReader {
   /// The quoted string and the parts of a pattern
   Bytes literal{};
   Seq<PlanPatternPart> parts{};
-  /// The words of a vocabulary
+  /// The words of a vocabulary, or the symbols of the alphabet of `chars`,
+  /// which has none when it reads every scalar
   Seq<String> words{};
+  /// The base that the first word or symbol reads as, when they read as
+  /// indices
+  std::optional<std::int64_t> index_base{};
   /// The words of a layouts reader, or the layouts that the selector of a
   /// matrix chooses from
   Seq<LayoutEntry> layouts{};
@@ -433,6 +440,29 @@ struct PlanSections {
   Seq<PlanArm> arms{};
 };
 
+/// The prepared `instances` statement (spec/1.0/reading.md, whole files and
+/// instances): its body is read once for each instance, in a scope inside
+/// the prefix's, and writes the fields after the prefix's
+struct PlanInstances {
+  /// The `instances` keyword
+  Bytes keyword{};
+  /// The count, evaluated after the prefix, or absent when the instances
+  /// go on while input remains
+  Node<PlanExpr> count{};
+  /// Where an uncounted body starts reading, which decides whether another
+  /// instance follows, and the keyword of the line it starts there
+  StartMode start = StartMode::Token;
+  Bytes start_keyword{};
+  Seq<Node<PlanStmt>> body{};
+  /// The first column of the body: its fields, their values and its
+  /// discarded reads, which each instance clears for the next
+  std::size_t first_column = 0;
+  /// The key of an instance, if it has one, an int or a string that may be
+  /// absent
+  Node<PlanExpr> key{};
+  Kind key_kind = Kind::Int;
+};
+
 /// A prepared reader spec: what reading executes, and the schema of what it
 /// writes
 struct Plan {
@@ -442,8 +472,11 @@ struct Plan {
   InputSettings input;
   /// The schema, which the data read with this plan share
   std::shared_ptr<const SchemaTable> schema;
-  /// The outermost block, which writes the root record
+  /// The outermost block, which writes the root record: all of it, or the
+  /// prefix before the instances
   Node<PlanReader> root;
+  /// The instances, if the reader spec reads them
+  std::optional<PlanInstances> instances;
   /// For each column, whether reading keeps the input location of each of
   /// its values, which a failed check can select
   Seq<bool> kept;

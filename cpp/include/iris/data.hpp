@@ -236,8 +236,9 @@ public:
   /// Return a matrix of bigints
   [[nodiscard]] IRIS_API BigIntMatrix bigint_matrix() const;
   /// Return the values that the dotted field path `path` selects through
-  /// every array below this value, such as `steps.duration`. It passes
-  /// through a variant that shows one arm.
+  /// every array below this value, such as `steps.duration`, and through
+  /// the arrays of the last field, so that `sizes` of an array of ints has
+  /// rank 1. It passes through a variant that shows one arm.
   [[nodiscard]] IRIS_API Projection project(std::string_view path) const;
 
   /// Return an iterator at the first element of an array
@@ -460,7 +461,9 @@ private:
  *
  * In a job shop, `jobs.steps.duration` has rank 2: one row of durations per
  * job, empty rows included, as `jobs[i].steps[j].duration` is element j of
- * row i. A projection borrows the data like Value; it copies no values.
+ * row i. A path ends in the elements of the arrays of its last field, so
+ * `jobs.steps` has rank 2 too, of the step records. A projection borrows
+ * the data like Value; it copies no values.
  *
  * A projection through an optional schema is optional: its values may be
  * absent, so it has no contiguous numbers, and ints(), floats() and

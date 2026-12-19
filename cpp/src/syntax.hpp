@@ -11,7 +11,7 @@ namespace iris::detail {
 
 /*
  * The syntax tree of the reader specs this reader implements: the forms of
- * steps 0 to 5 of docs/1.0-reader-cases.md. The parser rejects every other
+ * steps 0 to 6 of docs/1.0-reader-cases.md. The parser rejects every other
  * valid form with an error that names the task that owns it.
  */
 
@@ -157,6 +157,9 @@ enum class ReaderKind {
   Pattern,     ///< `line "pattern"`, a record of the captures
   Matrix,      ///< `matrix[r, c] element`, with a row boundary or a layout
   Vocabulary,  ///< `one of "a" | "b"`: one of the listed words, as a string
+               ///< or, with `as indices from INT`, as its position
+  Chars,       ///< `chars ["alphabet" [as indices from INT]]`: the rest of a
+               ///< bounded line, one Unicode scalar value per element
   Choice,      ///< `choice { "p" => tag { ... } ... }`: the arm of a variant
                ///< whose pattern first matches the next token or line
 };
@@ -256,11 +259,17 @@ struct Reader {
   /// The element of a repetition, the reader of a line or the cell reader
   /// of a matrix
   Node<Reader> element{};
-  /// The quoted string of a pattern and its parts
+  /// The quoted string of a pattern and its parts, or the alphabet string
+  /// of `chars`, if it has one
   Bytes literal{};
   Seq<PatternPart> parts{};
-  /// The words of a vocabulary
+  /// The words of a vocabulary, or the symbols of the alphabet of `chars`,
+  /// each with its spelling in the alphabet string
   Seq<Label> words{};
+  /// The base of `as indices from INT` of a vocabulary or alphabet, and its
+  /// integer
+  std::optional<std::int64_t> index_base{};
+  Bytes index_range{};
   /// The entries of a `layouts` reader
   Seq<LayoutEntry> layouts{};
   /// The path after `layout` that names the cell order of a matrix, and
@@ -406,14 +415,29 @@ struct InputSettings {
   bool ignore_blank_lines = false;
 };
 
+/// The `instances [COUNT] [key PATH] { ... }` statement that ends a reader
+/// spec (spec/1.0/reading.md, whole files and instances)
+struct InstanceBlock {
+  /// The `instances` keyword
+  Bytes keyword{};
+  /// The count, absent when the instances go on while input remains
+  Node<Expr> count{};
+  /// The path after `key`, if it has one
+  Node<Expr> key{};
+  /// The statements read once for each instance
+  Seq<Node<Stmt>> body{};
+};
+
 /// A parsed reader spec
 struct SpecSyntax {
   /// The format name of the `format` setting
   std::optional<String> format;
   /// The other settings
   InputSettings input;
-  /// The statements of the outermost block
+  /// The statements of the outermost block, which the instances follow
   Seq<Node<Stmt>> body;
+  /// The instances, if the reader spec reads them
+  std::optional<InstanceBlock> instances;
 };
 
 /// The deepest nesting of readers and expressions that a reader spec may

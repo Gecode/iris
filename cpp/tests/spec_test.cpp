@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <source_location>
 #include <span>
 #include <string>
@@ -112,13 +113,13 @@ void reports_source_errors_before_reading() {
 }
 
 void names_the_task_of_later_forms() {
-  const iris::Error chars = prepare_error("x: chars\n");
-  check(chars.code() == iris::ErrorCode::SourceSyntax, "a later reader");
-  check(chars.message().contains("v1-034"), "names the task that brings it");
-  const iris::Error instances = prepare_error("instances {}\n");
-  check(instances.code() == iris::ErrorCode::SourceSyntax &&
-            instances.message().contains("v1-034"),
-        "a later statement");
+  const iris::Error param = prepare_error("param n: int\n");
+  check(param.code() == iris::ErrorCode::SourceSyntax, "a later statement");
+  check(param.message().contains("v1-035"), "names the task that brings it");
+  const iris::Error library = prepare_error("library Gecode\n");
+  check(library.code() == iris::ErrorCode::SourceSyntax &&
+            library.message().contains("v1-035"),
+        "another later statement");
 }
 
 void checks_sections_before_reading() {
@@ -366,11 +367,11 @@ void checks_matrices_before_reading() {
         "a layout through fields names its task");
   check(prepare_error("x: matrix[1,1] int\ny = x[0]\n")
             .message()
-            .contains("v1-034"),
+            .contains("v1-035"),
         "indexing a matrix names its task");
   check(prepare_error("x: matrix[1,1] int\ny = size(x)\n")
             .message()
-            .contains("v1-034"),
+            .contains("v1-035"),
         "a function of a matrix names its task");
 }
 
@@ -479,6 +480,299 @@ void locates_matrix_failures() {
           extra.error().input_span()->start == 2 &&
           extra.error().path() == iris::Path{"x", std::size_t{0}},
       "an extra token before a wrapped row at `wrapped`");
+}
+
+void checks_instances_before_reading() {
+  check(source_error_at(prepare_error("instances { a: int }\nb: int\n"),
+                        iris::ErrorCode::SourceContext, 21, 22),
+        "a statement after the instances, at the statement");
+  check(source_error_at(prepare_error("a: { instances { b: int } }\n"),
+                        iris::ErrorCode::SourceContext, 15, 16),
+        "instances inside a block, after the keyword");
+  check(source_error_at(prepare_error("instances 3\n"),
+                        iris::ErrorCode::SourceSyntax, 12, 12),
+        "instances without a block");
+  check(source_error_at(prepare_error("instances 1.5 { a: int }\n"),
+                        iris::ErrorCode::SourceType, 10, 13),
+        "a count that is no integer, at the count");
+  check(source_error_at(prepare_error("instances { n = 1 }\n"),
+                        iris::ErrorCode::SourceContext, 0, 9),
+        "an uncounted body that reads nothing, at the keyword");
+  check(iris::Spec::parse("instances 0 { n = 1 }\n").read_all_text("").size() ==
+            0,
+        "a counted body may read nothing");
+  check(source_error_at(prepare_error("instances key f { f: float }\n"),
+                        iris::ErrorCode::SourceType, 14, 15),
+        "a float key, at the key");
+  check(source_error_at(prepare_error("instances key g { f: int }\n"),
+                        iris::ErrorCode::SourceName, 14, 15),
+        "an unknown key, at the key");
+  check(source_error_at(prepare_error("a: int\ninstances { a: int }\n"),
+                        iris::ErrorCode::SourceDuplicate, 19, 20),
+        "a field of the body that the prefix has");
+  check(!iris::Spec::parse("x: int\n").key_kind(), "no key");
+  check(iris::Spec::parse("instances key k { k: int }\n").key_kind() ==
+            iris::Kind::Int,
+        "an int key");
+  check(iris::Spec::parse("instances key k { k: word }\n").key_kind() ==
+            iris::Kind::String,
+        "a string key");
+}
+
+void checks_alphabets_before_reading() {
+  check(prepare_error("x: chars\n").code() == iris::ErrorCode::SourceContext,
+        "chars outside a line");
+  check(prepare_error("x: line [] chars\n").code() ==
+            iris::ErrorCode::SourceContext,
+        "chars in an element of a line");
+  check(source_error_at(prepare_error("x: line chars \"aba\"\n"),
+                        iris::ErrorCode::SourceDuplicate, 17, 18),
+        "a repeated character, at its second spelling");
+  check(source_error_at(prepare_error("x: line chars \"a\\u{62}\\u{62}\"\n"),
+                        iris::ErrorCode::SourceDuplicate, 22, 28),
+        "a repeated escape, at its spelling");
+  check(prepare_error("x: line chars \"\"\n").code() ==
+            iris::ErrorCode::SourceType,
+        "an empty alphabet");
+  check(prepare_error("x: line chars as indices from 1\n").code() ==
+            iris::ErrorCode::SourceSyntax,
+        "indices without an alphabet");
+  check(source_error_at(
+            prepare_error(
+                "x: line chars \"ab\" as indices from 9223372036854775807\n"),
+            iris::ErrorCode::SourceType, 35, 54),
+        "a last index outside the 64-bit range, at the base");
+  check(prepare_error("x: one of \"a\" | \"b\" as indices from "
+                      "99999999999999999999\n")
+                .code() == iris::ErrorCode::SourceNumber,
+        "a base outside the 64-bit range");
+}
+
+void reads_alphabets_and_indices() {
+  const iris::Spec spec = iris::Spec::parse(
+      "x: line chars \"ab\" as indices from 1\ny: line chars\n"
+      "z: line chars \"\\u{e9}b\"\nw: one of \"lo\" | \"hi\" as indices from "
+      "7\n");
+  const iris::Data data = spec.read_text("abba\n\xc3\xa9"
+                                         "x y\n\xc3\xa9"
+                                         "b\nhi\n");
+  check(data["x"].size() == 4 && data["x"][0].integer() == 1 &&
+            data["x"][1].integer() == 2,
+        "characters as indices");
+  check(data["y"].size() == 4 && data["y"][0].text() == "\xc3\xa9" &&
+            data["y"][2].text() == " ",
+        "every character, a space too");
+  check(data["z"][0].text() == "\xc3\xa9", "an escaped character");
+  check(data["w"].integer() == 8, "a word as its index");
+  check(spec.read_text("\n\n\nlo\n")["x"].size() == 0, "an empty line");
+  check(read_error_at(spec.try_read_text("abba\nx\n\xc3\xa9"
+                                         "c\nhi\n"),
+                      iris::ErrorCode::InputSymbol, 9, 10, 59, 74,
+                      iris::Path{"z", std::size_t{1}}),
+        "a character outside the alphabet, at the character");
+}
+
+void binds_matrix_rows() {
+  const iris::Spec spec =
+      iris::Spec::parse("m: matrix[2, 3] int\n"
+                        "check all(r in m: distinct(r)) \"dup\"\n"
+                        "t = sum(r in m: sum(r))\n");
+  check(spec.read_text("1 2 3\n4 5 6\n")["t"].integer() == 21,
+        "a sum over the rows");
+  const auto failed = spec.try_read_text("1 2 3\n4 5 5\n");
+  check(read_error_at(failed, iris::ErrorCode::CheckFailed, 10, 11, 20, 25,
+                      iris::Path{"m", std::size_t{1}, std::size_t{2}}),
+        "the repeated cell of a row");
+  const bool row_context = [&] {
+    if (failed || (failed.error().context().size() != 1))
+      return false;
+    const iris::Witness &row = failed.error().context()[0];
+    const std::optional<iris::Span> &span = row.input_span;
+    return (row.path == iris::Path{"m", std::size_t{1}}) && span &&
+           (span->start == 6) && (span->end == 6);
+  }();
+  check(row_context, "the row as context, at the start of its first cell");
+  check(prepare_error("m: matrix[1, 1] int\ncheck all(r in m: r > 0) \"x\"\n")
+                .code() == iris::ErrorCode::SourceType,
+        "a row is no scalar");
+}
+
+/// The instances of a file of named lines of values, each with at least
+/// three
+constexpr std::string_view named = R"(instances key name {
+  line "{name:word}"
+  values: line [] int
+  check size(values) > 2 "short"
+}
+)";
+
+/// Return the error of `read`, or an error that no check expects
+iris::Error error_of(const auto &read) {
+  if (!read)
+    return read.error();
+  return {iris::ErrorCode::SourceSyntax, "no error"};
+}
+
+/// Whether `error` is the caller error `code` with `message`
+bool caller_error(const iris::Error &error, iris::ErrorCode code,
+                  std::string_view message) {
+  return (error.code() == code) && (error.message() == message) &&
+         !error.spec_span() && !error.input_span() && !error.instance();
+}
+
+void selects_instances() {
+  const iris::Spec spec = iris::Spec::parse(named, "named.iris");
+  constexpr std::string_view input = "a\n1 2 3\nb\n1\nc\n4 5 6\na\n7 8 9\n";
+  check(caller_error(error_of(spec.try_read_text(input)),
+                     iris::ErrorCode::CallSelection,
+                     "the file has 4 instances, so a read needs a selector"),
+        "several instances need a selector");
+  const iris::Data c = spec.read_text(input, iris::Selector::key("c"));
+  check(c["name"].text() == "c" && c["values"][2].integer() == 6,
+        "the instance with a key");
+  check(
+      spec.read_text(input, iris::Selector::index(3))["values"][0].integer() ==
+          7,
+      "the instance at an index");
+  check(caller_error(
+            error_of(spec.try_read_text(input, iris::Selector::key("a"))),
+            iris::ErrorCode::CallSelection,
+            "2 instances have the key \"a\"; select one by index"),
+        "a key that two instances have");
+  check(caller_error(
+            error_of(spec.try_read_text(input, iris::Selector::index(9))),
+            iris::ErrorCode::CallSelection,
+            "the file has no instance at index 9"),
+        "an index past the instances");
+  check(caller_error(
+            error_of(spec.try_read_text(input, iris::Selector::key("z"))),
+            iris::ErrorCode::CallSelection, "no instance has the key \"z\""),
+        "a key that no instance has");
+  const iris::Error rejected =
+      error_of(spec.try_read_text(input, iris::Selector::key("b")));
+  check(rejected.code() == iris::ErrorCode::CheckFailed &&
+            rejected.instance() == 1 &&
+            rejected.path() == iris::Path{"values"} && rejected.input_span() &&
+            rejected.input_span()->start == 10,
+        "a selected instance that a check rejects");
+  // A key of the other kind fails before any input is read
+  check(
+      caller_error(error_of(spec.try_read_text("\xff", iris::Selector::key(1))),
+                   iris::ErrorCode::CallSelector,
+                   "the instance key is a string, not an int"),
+      "an int selector for a string key");
+  check(
+      caller_error(error_of(iris::Spec::parse("instances key k { k: int }")
+                                .try_read_text("1", iris::Selector::key("1"))),
+                   iris::ErrorCode::CallSelector,
+                   "the instance key is an int, not a string"),
+      "a string selector for an int key");
+  check(caller_error(error_of(iris::Spec::parse("x: int").try_read_text(
+                         "1", iris::Selector::key(1))),
+                     iris::ErrorCode::CallSelector,
+                     "the reader spec declares no instance key to select by"),
+        "a key selector without a key");
+}
+
+void reads_and_catalogs_all_instances() {
+  const iris::Spec spec = iris::Spec::parse(named, "named.iris");
+  const iris::Catalog catalog = spec.catalog_text("a\n1 2 3\nb\n1\nc\n4 5 6\n");
+  check(catalog.size() == 3, "an entry for each instance");
+  check(catalog[0].index() == 0 &&
+            catalog[0].key() == std::optional{iris::InstanceKey("a")} &&
+            !catalog[0].rejection(),
+        "a valid instance");
+  const std::optional<iris::Error> &rejection = catalog[1].rejection();
+  check(rejection && (rejection->instance() == 1), "a rejected instance");
+  std::size_t entries = 0;
+  for (const iris::CatalogEntry &entry : catalog)
+    entries += (entry.index() == entries) ? 1 : 0;
+  check(entries == 3, "entries in file order");
+  const auto all = spec.try_read_all_text("a\n1 2 3\nb\n1\nc\n4 5 6\n");
+  check(!all && all.error().instance() == 1, "read_all fails at a rejection");
+  const iris::Instances instances =
+      spec.read_all_text("a\n1 2 3\nc\n4 5 6 7\n");
+  check(instances.size() == 2 && instances[1]["values"].size() == 4 &&
+            instances.schema().kind() == iris::Kind::Record,
+        "the record of each instance");
+  // The records stay intact while the spec reads on
+  const iris::Instances later = spec.read_all_text("d\n9 9 9\n");
+  std::size_t names = 0;
+  for (const iris::Data &record : instances)
+    names += record["name"].text().size();
+  check(names == 2 && instances[0]["values"][0].integer() == 1 &&
+            later[0]["name"].text() == "d",
+        "records of two reads");
+  bool out_of_range = false;
+  try {
+    static_cast<void>(instances[2]);
+  } catch (const iris::AccessError &) {
+    out_of_range = true;
+  }
+  check(out_of_range, "an instance past the end");
+  bool wrong_kind = false;
+  try {
+    if (const std::optional<iris::InstanceKey> &key = catalog[0].key())
+      static_cast<void>(key->integer());
+  } catch (const iris::AccessError &) {
+    wrong_kind = true;
+  }
+  check(wrong_kind, "a string key is no int");
+}
+
+void orders_failures_of_whole_files() {
+  const iris::Spec spec =
+      iris::Spec::parse("n: int\ninstances n key id {\n  id: int\n  v: int\n"
+                        "  check v > 0 \"positive\"\n}\n");
+  // An input error after a rejection is the error of every operation
+  constexpr std::string_view broken = "3\n1 -1\n2 2\n3 x\n";
+  for (const iris::Error &error :
+       {error_of(spec.try_read_text(broken, iris::Selector::index(0))),
+        error_of(spec.try_read_all_text(broken)),
+        error_of(spec.try_catalog_text(broken))})
+    check(error.code() == iris::ErrorCode::InputToken &&
+              error.instance() == 2 && error.path() == iris::Path{"v"},
+          "a fatal error in an instance");
+  // Input after the counted instances belongs to none
+  const iris::Error trailing =
+      error_of(spec.try_read_text("1\n1 1\n2 2\n", iris::Selector::index(0)));
+  check(trailing.code() == iris::ErrorCode::TrailingInput &&
+            !trailing.instance(),
+        "trailing input before the selection");
+  check(error_of(spec.try_read_text("2\n1 1\n1 2\n", iris::Selector::key(1)))
+                .code() == iris::ErrorCode::CallSelection,
+        "a selection before the rejection");
+  const iris::Error negative = error_of(spec.try_catalog_text("-1\n"));
+  check(negative.code() == iris::ErrorCode::EvalCount && !negative.instance(),
+        "a negative count of instances");
+  check(caller_error(error_of(spec.try_read_text("0\n")),
+                     iris::ErrorCode::CallSelection,
+                     "the file has 0 instances, so a read needs a selector"),
+        "no instance to read");
+  check(spec.read_all_text("0\n").size() == 0 &&
+            spec.catalog_text("0\n").size() == 0,
+        "no instances to list");
+}
+
+void reads_a_file_as_one_instance() {
+  const iris::Spec spec = iris::Spec::parse("x: int\ncheck x > 0 \"neg\"\n");
+  check(spec.read_text("5", iris::Selector::index(0))["x"].integer() == 5,
+        "the instance at index 0");
+  check(
+      caller_error(error_of(spec.try_read_text("5", iris::Selector::index(1))),
+                   iris::ErrorCode::CallSelection,
+                   "the file has no instance at index 1"),
+      "no instance at index 1");
+  check(spec.read_all_text("5").size() == 1, "one record");
+  const iris::Catalog catalog = spec.catalog_text("5");
+  check(catalog.size() == 1 && catalog[0].index() == 0 && !catalog[0].key() &&
+            !catalog[0].rejection(),
+        "one entry");
+  // Without instances, a failed check fails every operation
+  check(error_of(spec.try_catalog_text("-5")).code() ==
+                iris::ErrorCode::CheckFailed &&
+            !error_of(spec.try_catalog_text("-5")).instance(),
+        "a failed check outside instances");
 }
 
 void evaluates_check_locations_on_failure() {
@@ -715,6 +1009,20 @@ void loads_and_reads_files() {
               iris::Spec::try_load(directory / "missing.iris");
         }),
         "a missing reader spec throws");
+  const std::filesystem::path named_path = directory / "named.iris";
+  const std::filesystem::path lines_path = directory / "lines.txt";
+  std::ofstream(named_path, std::ios::binary) << named;
+  std::ofstream(lines_path, std::ios::binary) << "a\n1 2 3\nb\n4 5 6\n";
+  const iris::Spec lines = iris::Spec::load(named_path);
+  check(
+      lines.read(lines_path, iris::Selector::key("b"))["values"][0].integer() ==
+              4 &&
+          lines.try_read(lines_path, iris::Selector::index(0)) &&
+          lines.read_all(lines_path).size() == 2 &&
+          lines.try_read_all(lines_path) &&
+          lines.catalog(lines_path).size() == 2 &&
+          lines.try_catalog(lines_path),
+      "the instances of a file");
   std::filesystem::remove_all(directory);
 }
 
@@ -725,6 +1033,14 @@ int main() {
     prepares_format_name();
     reports_source_errors_before_reading();
     names_the_task_of_later_forms();
+    checks_instances_before_reading();
+    checks_alphabets_before_reading();
+    reads_alphabets_and_indices();
+    binds_matrix_rows();
+    selects_instances();
+    reads_and_catalogs_all_instances();
+    orders_failures_of_whole_files();
+    reads_a_file_as_one_instance();
     checks_choices_before_reading();
     checks_bigints_before_reading();
     checks_tags_and_members_before_reading();

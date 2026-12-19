@@ -99,6 +99,8 @@ public:
   [[nodiscard]] std::size_t outstanding() const { return outstanding_; }
   /// The bytes of the largest allocation
   [[nodiscard]] std::size_t largest() const { return largest_; }
+  /// The most bytes handed out and not got back at once
+  [[nodiscard]] std::size_t peak() const { return peak_; }
 
 private:
   void *do_allocate(std::size_t bytes, std::size_t alignment) override {
@@ -106,10 +108,14 @@ private:
     if (p == nullptr)
       throw std::bad_alloc();
     allocations_++;
-    outstanding_ += bytes;
+    const std::size_t outstanding = outstanding_ += bytes;
     std::size_t largest = largest_;
     while ((bytes > largest) &&
            !largest_.compare_exchange_weak(largest, bytes)) {
+    }
+    std::size_t peak = peak_;
+    while ((outstanding > peak) &&
+           !peak_.compare_exchange_weak(peak, outstanding)) {
     }
     return p;
   }
@@ -126,6 +132,7 @@ private:
   std::atomic<std::size_t> allocations_{0};
   std::atomic<std::size_t> outstanding_{0};
   std::atomic<std::size_t> largest_{0};
+  std::atomic<std::size_t> peak_{0};
 };
 
 int failures = 0;
@@ -375,6 +382,77 @@ void allocates_no_declared_count() {
             far.error().path() == iris::Path{"points"},
         "a first key at the end of a large count, then no second row");
   check(memory.largest() < 4096, "no allocation for the declared counts");
+}
+
+/// The instances of a file of named lines of values
+constexpr std::string_view named_spec = R"(instances key name {
+  line "{name:word}"
+  values: line [] int
+}
+)";
+
+/// Return a file of `count` named instances of eight values each
+std::string named_instances(std::size_t count) {
+  std::string input;
+  for (std::size_t i = 0; i < count; i++)
+    input += "i" + std::to_string(i) + "\n1 2 3 4 5 6 7 8\n";
+  return input;
+}
+
+/// Return the most bytes that preparing the named spec and selecting
+/// `selector` from `input` hold at once
+std::size_t selection_peak(const std::string &input,
+                           const iris::Selector &selector) {
+  CountingResource memory;
+  {
+    const iris::Spec spec =
+        iris::Spec::parse(named_spec, "named.iris", {}, memory);
+    const iris::Data data = spec.read_text(input, selector, "named");
+    check(data["values"].size() == 8, "the selected instance");
+  }
+  check(memory.outstanding() == 0, "all memory of a selection returned");
+  return memory.peak();
+}
+
+/// Selecting one instance holds the prefix, the instance being read and
+/// the match, however many instances the file has
+void selects_in_bounded_memory() {
+  const std::string few = named_instances(10);
+  const std::string many = named_instances(20000);
+  const std::array selectors{iris::Selector::index(0),
+                             iris::Selector::key("i0"),
+                             iris::Selector::index(9)};
+  for (const iris::Selector &selector : selectors)
+    check(selection_peak(few, selector) == selection_peak(many, selector),
+          "the same peak for 10 and 20000 instances");
+  // A count of instances reserves nothing before they are read
+  CountingResource memory;
+  const iris::Spec counted = iris::Spec::parse(
+      "n: 0..\ninstances n { a: int }\n", "counted.iris", {}, memory);
+  const auto claimed = counted.try_catalog_text("1000000000000 1 2", "counted");
+  check(!claimed && claimed.error().code() == iris::ErrorCode::InputMissing &&
+            claimed.error().instance() == 2,
+        "a count of instances larger than the input");
+  check(memory.largest() < 4096, "no allocation for a count of instances");
+}
+
+/// Read every instance and catalog them with `memory` as the only heap
+void reads_instances_with_resource() {
+  CountingResource memory;
+  const std::string input = named_instances(3);
+  {
+    const ForbidGlobalHeap forbid;
+    const iris::Spec spec =
+        iris::Spec::parse(named_spec, "named.iris", {}, memory);
+    const iris::Instances all = spec.read_all_text(input, "named");
+    check(all.size() == 3 && all[2]["name"].text() == "i2", "every instance");
+    const iris::Catalog catalog = spec.catalog_text(input, "named");
+    check(catalog.size() == 3 &&
+              catalog[1].key() == std::optional{iris::InstanceKey("i1")},
+          "every key");
+  }
+  check(forbidden_allocations == 0, "no global allocation for instances");
+  check(memory.outstanding() == 0, "all memory of instances returned");
 }
 
 /// Accessing values allocates nothing, from the resource or elsewhere
@@ -650,6 +728,8 @@ int main() {
     run("reads_wcnf_with_resource", reads_wcnf_with_resource);
     run("allocates_no_declared_count", allocates_no_declared_count);
     run("accesses_without_allocating", accesses_without_allocating);
+    run("selects_in_bounded_memory", selects_in_bounded_memory);
+    run("reads_instances_with_resource", reads_instances_with_resource);
     run("reads_files_with_resource", reads_files_with_resource);
     run("returns_memory_on_errors", returns_memory_on_errors);
     run("uses_default_resource", uses_default_resource);

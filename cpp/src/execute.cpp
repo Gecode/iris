@@ -6,7 +6,9 @@
 #include "text.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -58,15 +60,98 @@ Executor::Executor(const Plan &plan, const Text &spec, const Text &input)
       cursor_(input, spec, plan.input, work_), columns_(plan.schema),
       origins_(columns_.columns.size()) {}
 
-Columns Executor::run() {
-  reader(*plan_.root);
+void Executor::run(Sink &sink) {
+  if (!plan_.instances) {
+    // One instance, at index 0 without a key
+    reader(*plan_.root);
+    exhaust();
+    sink.accept_whole(std::move(columns_));
+    return;
+  }
+  instances(*plan_.instances, sink);
+  exhaust();
+}
+
+/*
+ * Instances
+ */
+
+void Executor::instances(const PlanInstances &instances, Sink &sink) {
+  work_.charge();
+  push_frame();
+  records_.push_back({.entry = cursor_.offset()});
+  statements(plan_.root->body);
+  std::optional<std::uint64_t> count;
+  if (instances.count) {
+    const std::int64_t value = integer(*instances.count);
+    if (value < 0)
+      throw evaluation_error(ErrorCode::EvalCount, "count is negative",
+                             instances.count->range);
+    count = static_cast<std::uint64_t>(value);
+  }
+  for (std::size_t index = 0;; index++) {
+    work_.charge();
+    if (count ? (index >= *count)
+              : !has_next(instances.start, instances.start_keyword))
+      break;
+    // The record of an instance, the prefix's fields and its own, starts
+    // where the instance does
+    records_.back() = {.entry = cursor_.offset()};
+    instance_ = index;
+    std::optional<InstanceKey> key;
+    try {
+      key = instance(instances, !count);
+    } catch (const Error &error) {
+      throw ErrorAccess::in_instance(error, index);
+    }
+    instance_.reset();
+    finish_record(0, records_.back().start());
+    sink.accept(index, std::move(key), std::exchange(rejection_, std::nullopt),
+                columns_);
+    // Only the prefix stays for the next instance
+    columns_.columns[0].records = 0;
+    if (plan_.kept[0])
+      origins_[0].pop_back();
+    for (std::size_t column = instances.first_column;
+         column < columns_.columns.size(); column++) {
+      columns_.clear(column);
+      origins_[column].clear();
+    }
+  }
+  records_.pop_back();
+  pop_frame();
+}
+
+std::optional<InstanceKey> Executor::instance(const PlanInstances &instances,
+                                              bool uncounted) {
+  const std::size_t entry = cursor_.offset();
+  push_frame();
+  statements(instances.body);
+  if (uncounted && (cursor_.offset() == entry))
+    throw cursor_error(ErrorCode::NoProgress, "an instance read no input",
+                       instances.keyword);
+  std::optional<InstanceKey> key;
+  if (instances.key) {
+    const Evaluated value = evaluate(*instances.key);
+    if (!value.absent) {
+      if (instances.key_kind == Kind::Int)
+        key.emplace(value.integer);
+      else
+        key.emplace(text_of(value), Allocator<char>().memory());
+    }
+  }
+  pop_frame();
+  return key;
+}
+
+void Executor::exhaust() {
+  instance_.reset();
   if (const std::optional<Bytes> extra = cursor_.next_token())
     throw make_error(ErrorCode::TrailingInput,
                      "input remains after the reader spec ends",
                      {.input_span = span_in(input_, *extra), .path = Path{}},
                      spec_, &input_);
   cursor_.validate_rest();
-  return std::move(columns_);
 }
 
 /*
@@ -154,14 +239,22 @@ void Executor::statement(const PlanStmt &statement) {
     break;
   }
   case PlanStmtKind::Check: {
+    // A rejected instance skips its later checks, but goes on reading
+    if (rejection_)
+      break;
     const Evaluated value = this->value(*statement.expr);
     if (value.truth)
       break;
     // The location is evaluated only when the check fails, and has no
     // context
-    if (statement.at)
-      throw check_failed(statement, location(evaluate(*statement.at)), {});
-    throw check_failed(statement, value.witness, value.context);
+    Error failed =
+        statement.at
+            ? check_failed(statement, location(evaluate(*statement.at)), {})
+            : check_failed(statement, value.witness, value.context);
+    if (!instance_)
+      throw failed;
+    rejection_ = ErrorAccess::in_instance(failed, *instance_);
+    break;
   }
   case PlanStmtKind::Expect:
     expect(statement);
@@ -244,6 +337,8 @@ std::size_t Executor::reader(const PlanReader &reader) {
     return conditional(reader);
   case PlanReaderKind::Choice:
     return choice(reader);
+  case PlanReaderKind::Chars:
+    return chars(reader);
   case PlanReaderKind::Line: {
     begin_line(reader.range);
     const std::size_t row = this->reader(*reader.element);
@@ -370,6 +465,42 @@ std::size_t Executor::scalar(const PlanReader &reader) {
   return row;
 }
 
+std::size_t Executor::chars(const PlanReader &reader) {
+  const std::size_t entry = cursor_.offset();
+  const std::size_t element = columns_.node(reader.column).children.front();
+  // Lines are checked for UTF-8 before they are read
+  const Bytes line = cursor_.rest_of_line();
+  std::size_t at = 0;
+  for (std::size_t offset = line.start; offset < line.end; at++) {
+    work_.charge();
+    const std::size_t size =
+        decode_character(input_.bytes.substr(offset, line.end - offset)).size;
+    const Bytes symbol{.start = offset, .end = offset + size};
+    offset = symbol.end;
+    if (reader.words.empty()) {
+      store_text(element, symbol);
+      continue;
+    }
+    const auto found = std::ranges::find(reader.words, input_text(symbol));
+    if (found == reader.words.end()) {
+      path_.emplace_back(at);
+      throw input_error(ErrorCode::InputSymbol,
+                        "the character is not in the alphabet", reader.range,
+                        symbol);
+    }
+    if (reader.index_base)
+      store_integer(
+          element, *reader.index_base + (found - reader.words.begin()), symbol);
+    else
+      store_text(element, symbol);
+  }
+  cursor_.consume(line.end);
+  Column &column = columns_.columns[reader.column];
+  column.offsets.push_back(columns_.size(element));
+  finish_collection(reader.column, entry);
+  return column.offsets.size() - 2;
+}
+
 Limits Executor::limits(const PlanReader &reader) {
   // The bounds are evaluated from left to right
   const auto limit = [&](const PlanExpr &bound, bool exclusive) {
@@ -446,13 +577,18 @@ std::size_t Executor::store(const PlanReader &reader, const Limits &limits,
     bounded(limits.admits(value));
     return store_integer(reader.column, value, bytes);
   }
-  case ScalarKind::Vocabulary:
-    if (std::ranges::find(reader.words, input_text(bytes)) ==
-        reader.words.end())
+  case ScalarKind::Vocabulary: {
+    const auto found = std::ranges::find(reader.words, input_text(bytes));
+    if (found == reader.words.end())
       throw input_error(ErrorCode::InputSymbol,
                         "the word is not in the vocabulary", reader.range,
                         bytes);
+    if (reader.index_base)
+      return store_integer(reader.column,
+                           *reader.index_base + (found - reader.words.begin()),
+                           bytes);
     break;
+  }
   case ScalarKind::Layouts:
     if (std::ranges::find(reader.layouts, input_text(bytes),
                           &LayoutEntry::word) == reader.layouts.end())
@@ -577,8 +713,9 @@ void Executor::note_read(std::size_t start) {
     records_.back().first_token = start;
 }
 
-Columns execute(const Plan &plan, const Text &spec, const Text &input) {
-  return Executor(plan, spec, input).run();
+void execute(const Plan &plan, const Text &spec, const Text &input,
+             Sink &sink) {
+  Executor(plan, spec, input).run(sink);
 }
 
 } // namespace iris::detail

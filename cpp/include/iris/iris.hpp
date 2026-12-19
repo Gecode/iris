@@ -7,7 +7,10 @@
  * `#include <iris/iris.hpp>` declares all of it, in the namespace iris.
  *
  * - iris::Spec prepares a reader spec, with the constants of each
- *   iris::Library, and reads input with it.
+ *   iris::Library, and reads input with it: the record of one instance,
+ *   which an iris::Selector picks by index or iris::InstanceKey, the
+ *   iris::Instances of all of them, or a iris::Catalog of their indices,
+ *   keys and rejections.
  * - iris::Data owns the record a read produces. iris::Value views one of its
  *   values without copying it, iris::Projection the values a field path
  *   selects through arrays, and iris::Schema their shape.
@@ -23,6 +26,7 @@
 
 #include <iris/data.hpp>
 #include <iris/error.hpp>
+#include <iris/instances.hpp>
 #include <iris/library.hpp>
 #include <iris/narrow.hpp>
 #include <iris/params.hpp>

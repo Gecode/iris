@@ -199,6 +199,7 @@ private:
   known_tag(const FactPath &path) const;
 
   // Statements and readers
+  PlanInstances instances(const InstanceBlock &block, std::size_t root);
   Seq<Node<PlanStmt>> statements(const Seq<Node<Stmt>> &body,
                                  const Target &target, LineContext context);
   Node<PlanStmt> statement(const Stmt &stmt, const Target &target,
@@ -239,6 +240,9 @@ private:
   PlanBranch branch(const Branch &branch, const PlanReader &choice,
                     LineContext context);
   Node<PlanReader> vocabulary(const Reader &reader);
+  Node<PlanReader> chars(const Reader &reader, LineContext context);
+  [[nodiscard]] std::optional<std::int64_t> index_base(const Reader &reader,
+                                                       std::size_t count) const;
   /// Prepare the bounds of a numeric range of `plan`, which decide whether
   /// it reads ints, bigints or floats, and return the kind of its values
   Kind range(const Reader &reader, PlanReader &plan);

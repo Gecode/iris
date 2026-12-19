@@ -55,6 +55,7 @@ target_sources(iris
     src/excerpt.cpp
     src/execute.cpp
     src/facts.cpp
+    src/instances.cpp
     src/keyed.cpp
     src/lexer.cpp
     src/matrix.cpp
@@ -79,6 +80,7 @@ target_sources(iris
       include/iris/data.hpp
       include/iris/error.hpp
       include/iris/export.hpp
+      include/iris/instances.hpp
       include/iris/iris.hpp
       include/iris/library.hpp
       include/iris/narrow.hpp

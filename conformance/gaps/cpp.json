@@ -2,50 +2,10 @@
   "driver": "cpp",
   "language": "1.0",
   "cases": {
-    "conformance/cases/1.0/spec-examples/cases--absent-key-index": {
-      "reason": "The C++ driver transport does not accept this request yet: instance selectors need v1-034.",
-      "task": "v1-034",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--all-first-rejection": {
-      "reason": "The C++ driver transport does not accept this request yet: read_all needs v1-034.",
-      "task": "v1-034",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--all-shared-fields": {
-      "reason": "The C++ driver transport does not accept this request yet: read_all needs v1-034.",
-      "task": "v1-034",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--ambiguous-no-selector": {
-      "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
-      "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--ambiguous-string-key": {
-      "reason": "The C++ driver transport does not accept this request yet: instance selectors need v1-034.",
-      "task": "v1-034",
-      "kind": "transport"
-    },
     "conformance/cases/1.0/spec-examples/cases--bigint-dzn": {
       "reason": "The C++ driver transport does not accept this request yet: dzn needs v1-035.",
       "task": "v1-035",
       "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--catalog-rejections": {
-      "reason": "The C++ driver transport does not accept this request yet: catalog needs v1-034.",
-      "task": "v1-034",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--colour-text": {
-      "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
-      "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--counted-instances-trailing": {
-      "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
-      "task": "v1-034",
-      "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--default-division": {
       "reason": "The C++ reader does not have the reader work of step 7, Libraries, parameters and dzn, yet.",
@@ -57,50 +17,10 @@
       "task": "v1-035",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/cases--fatal-after-rejection-catalog": {
-      "reason": "The C++ driver transport does not accept this request yet: catalog needs v1-034.",
-      "task": "v1-034",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--fatal-after-rejection-read": {
-      "reason": "The C++ driver transport does not accept this request yet: instance selectors need v1-034.",
-      "task": "v1-034",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--fatal-after-rejection-read-all": {
-      "reason": "The C++ driver transport does not accept this request yet: read_all needs v1-034.",
-      "task": "v1-034",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--first-rejection-guard": {
-      "reason": "The C++ driver transport does not accept this request yet: read_all needs v1-034.",
-      "task": "v1-034",
-      "kind": "transport"
-    },
     "conformance/cases/1.0/spec-examples/cases--float-negative-zero-dzn": {
       "reason": "The C++ driver transport does not accept this request yet: dzn needs v1-035.",
       "task": "v1-035",
       "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--format-jobshop-duplicate": {
-      "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
-      "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--format-sudoku-box": {
-      "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
-      "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--guarded-instance": {
-      "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
-      "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--incomplete-instance-count": {
-      "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
-      "task": "v1-034",
-      "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--lazy-default": {
       "reason": "The C++ reader does not have the reader work of step 7, Libraries, parameters and dzn, yet.",
@@ -162,16 +82,6 @@
       "task": "v1-035",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/cases--rejected-tail-conversion": {
-      "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
-      "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--selected-before-rejection": {
-      "reason": "The C++ driver transport does not accept this request yet: instance selectors need v1-034.",
-      "task": "v1-034",
-      "kind": "transport"
-    },
     "conformance/cases/1.0/spec-examples/cases--simple-choice-dzn": {
       "reason": "The C++ driver transport does not accept this request yet: dzn needs v1-035.",
       "task": "v1-035",
@@ -182,55 +92,10 @@
       "task": "v1-035",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--taillard-catalog-spans": {
-      "reason": "The C++ driver transport does not accept this request yet: catalog needs v1-034.",
-      "task": "v1-034",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--taillard-selected-rejection": {
-      "reason": "The C++ driver transport does not accept this request yet: instance selectors need v1-034.",
-      "task": "v1-034",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--typed-key-b": {
-      "reason": "The C++ driver transport does not accept this request yet: instance selectors need v1-034.",
-      "task": "v1-034",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--unguarded-empty-min": {
-      "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
-      "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--unguarded-local-after-rejection": {
-      "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
-      "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--vocabulary-index": {
-      "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
-      "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--zero-instances-all": {
-      "reason": "The C++ driver transport does not accept this request yet: read_all needs v1-034.",
-      "task": "v1-034",
-      "kind": "transport"
-    },
     "conformance/cases/1.0/spec-examples/errors--error-call-parameter": {
       "reason": "The C++ reader does not have the reader work of step 7, Libraries, parameters and dzn, yet.",
       "task": "v1-035",
       "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/errors--error-call-selection": {
-      "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
-      "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/errors--error-call-selector": {
-      "reason": "The C++ driver transport does not accept this request yet: instance selectors need v1-034.",
-      "task": "v1-034",
-      "kind": "transport"
     },
     "conformance/cases/1.0/spec-examples/errors--error-export-name": {
       "reason": "The C++ driver transport does not accept this request yet: dzn needs v1-035.",
@@ -242,11 +107,6 @@
       "task": "v1-035",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/errors--error-input-symbol": {
-      "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
-      "task": "v1-034",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/errors--error-library-constant": {
       "reason": "The C++ driver transport does not accept this request yet: library files need v1-035.",
       "task": "v1-035",
@@ -257,45 +117,10 @@
       "task": "v1-035",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/formats--format-binpack": {
-      "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
-      "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/formats--format-jobshop": {
-      "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
-      "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/formats--format-sudoku": {
-      "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
-      "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/formats--format-taillard": {
-      "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
-      "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/operations--instance-read": {
-      "reason": "The C++ driver transport does not accept this request yet: instance selectors need v1-034.",
-      "task": "v1-034",
-      "kind": "transport"
-    },
     "conformance/cases/1.0/spec-examples/operations--library-limit": {
       "reason": "The C++ driver transport does not accept this request yet: library files need v1-035.",
       "task": "v1-035",
       "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/reading--colour-indices": {
-      "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
-      "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/reading--unicode-picture": {
-      "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
-      "task": "v1-034",
-      "kind": "language"
     }
   }
 }

@@ -27,7 +27,8 @@ std::size_t Executor::repeat(const PlanReader &reader) {
     break;
   }
   case RepeatForm::Open:
-    for (std::size_t at = 0; has_next(reader); at++) {
+    for (std::size_t at = 0; has_next(reader.start, reader.start_keyword);
+         at++) {
       const std::size_t before = cursor_.offset();
       element(reader, at);
       if (cursor_.offset() == before) {
@@ -81,11 +82,11 @@ std::size_t Executor::read_count(const PlanReader &reader) {
   return static_cast<std::size_t>(value);
 }
 
-bool Executor::has_next(const PlanReader &reader) {
+bool Executor::has_next(StartMode start, Bytes keyword) {
   work_.charge();
-  if (reader.start == StartMode::Token)
+  if (start == StartMode::Token)
     return cursor_.next_token().has_value();
-  finish_line(reader.start_keyword);
+  finish_line(keyword);
   cursor_.settle();
   return !cursor_.at_end();
 }

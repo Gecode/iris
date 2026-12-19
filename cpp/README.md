@@ -10,13 +10,15 @@ the work.
 
 `iris::Spec::language_version()` is `"1.0"`. The library reads the opening
 job shop, DIMACS CNF, PSPLIB, QAPLIB, TSP with time windows, Nonogram,
-DIMACS colouring, TSPLIB, CVRPLIB, WCNF and the Taillard headers of the
+DIMACS colouring, TSPLIB, CVRPLIB, WCNF, the Taillard headers, job shop
+instances, Sudoku, bin packing and Taillard catalogs of the
 [Specification](../spec/1.0/README.md): the settings `format`, `comment`,
 `stop`, `separators` and `ignore blank lines`; fields read with `int`,
 integer ranges such as `0..<m` with `subtract`, exact `bigint` and bigint
 ranges such as `1n..`, `float` and float ranges such as `-1e9..1e9`,
-`decimal places p`, `word`, `rest`, `raw`, the vocabulary reader
-`one of "a" | "b"` and the `layouts` table of matrix layouts, and
+`decimal places p`, `word`, `rest`, `raw`, `chars "alphabet"`, the
+vocabulary reader `one of "a" | "b"`, `as indices from n` on both, and the
+`layouts` table of matrix layouts, and
 discarded reads `_: reader`; blocks, `line` readers, line patterns such as
 `line "p cnf {vars:0..} {n:0..}"` and readers named with `type`;
 repetitions with a count, a read count `[0..]`, an open `[]`,
@@ -35,15 +37,16 @@ statements, with an explicit location `at path`, and computed booleans;
 integer, bigint, float and string literals, `true`, `false`, names, field
 paths with subscripts and members of variants, checked integer, exact
 bigint and finite binary64 arithmetic, comparisons, `!`, `&&` and `||`,
-tag tests `v is tag`, `size`, `sum`, `min`, `max`, `distinct`, `floor`,
+tag tests `v is tag`, binders over the rows of a matrix, `size`, `sum`, `min`, `max`, `distinct`, `floor`,
 `ceil`, `round`, `present`, `flatten`, `all` and `any` with a binder and a
 `where` filter, and `sum` over a binder, and the integer constants of host
 libraries, such as `Gecode.max_int`, and of the intrinsic `iris`
-namespace. Preparing a reader spec that uses another form of the language
+namespace; and a last `instances [count] [key path] { ... }` statement,
+whose body the reader reads once per instance after the prefix. Preparing a reader spec that uses another form of the language
 fails with `E-SOURCE-SYNTAX`, whose message names the task that brings the
 form, so no valid reader spec is misread. The released 0.1.0 and the saved
 revision `e32d9f308c9593116505843ef1f3cb432250cd56` read Iris 0.1, with
-the spec builder, views, catalogs, dzn and budgets that the 1.0 library
+the spec builder, views, dzn and budgets that the 1.0 library
 does not have yet; [conformance/gaps](../conformance/gaps/README.md) lists
 the tasks that port them.
 
@@ -65,8 +68,9 @@ for (const iris::Value job : data["jobs"])
   for (const iris::Value step : job["steps"])
     use(step["machine"].integer(), step["duration"].integer());
 
-// A projection selects one field through every array on its path, as
-// rows of integers that share the result's storage.
+// A projection selects one field through every array on its path, and
+// through the arrays after its last field, as rows of integers that share
+// the result's storage.
 iris::IntRows durations = data.project("jobs.steps.duration").int_rows();
 std::span<const std::int64_t> first = durations[0];
 
@@ -154,9 +158,44 @@ value and the further values that explain a check. `what()` renders a
 diagnostic with an excerpt for people. A read that exceeds the
 implementation's maximum of work, or a reader spec that nests too deeply,
 throws `iris::ResourceStop`, which is not a language error and says nothing
-about the input. Parameters, selectors, library files, catalogs and dzn
-belong to later tasks: a read with a parameter fails with
-`E-CALL-PARAMETER`.
+about the input. Parameters, library files and dzn belong to a later
+task: a read with a parameter fails with `E-CALL-PARAMETER`.
+
+## Instances
+
+A reader spec with an `instances` statement reads a file of several
+instances: the prefix before the statement once, and its body once for
+each instance, which has the fields of the prefix and its own. A reader
+spec without one reads a file as a single instance, at index 0 without a
+key. `read` returns the record of the only instance, or of the one an
+`iris::Selector` names by its index, counted from 0, or by its key, the
+int or string value of the path after `key`; `Spec::key_kind()` gives the
+kind of the key, if there is one. `read_all` returns the records of every
+instance as `iris::Instances`, and `catalog` returns an `iris::Catalog`
+with the index, key and first failed check of each, the rejection, while
+it reads the rest of the file. Selecting keeps one instance in memory at a
+time.
+
+```cpp
+// instances key name { ... }
+iris::Data ft06 = jobshop.read("shops.txt", iris::Selector::key("ft06"));
+iris::Data first = jobshop.read("shops.txt", iris::Selector::index(0));
+iris::Instances all = jobshop.read_all("shops.txt");
+for (const iris::Data shop : all)
+  use(shop["name"].text(), shop["jobs"].size());
+for (const iris::CatalogEntry &entry : jobshop.catalog("shops.txt"))
+  if (entry.rejection())
+    report(entry.index(), entry.rejection()->what());
+```
+
+A key selector of another kind than the key, or for a reader spec without
+one, fails with `E-CALL-SELECTOR` before any input is read. A file with
+several instances and no selector, an index past the last instance, a key
+that no instance has and a key that several have fail with
+`E-CALL-SELECTION`. A failed check in an instance fails `read` and
+`read_all`, after the rest of the file has been read, as `catalog` reports
+it. Every error from inside an instance has its index in
+`Error::instance()`.
 
 ## Allocation
 
@@ -465,8 +504,9 @@ every file in `conformance/cases/1.0`.
 `conformance-required` runs the cases of the finished steps of the
 [reader-case table](../docs/1.0-reader-cases.md), the opening job shop,
 DIMACS CNF and PSPLIB, QAPLIB and time windows, Nonogram and DIMACS
-colouring, TSPLIB and CVRPLIB, and WCNF and ordered choices, with the
-hand-written cases in `conformance/cases/1.0/read`: 211 cases, which
+colouring, TSPLIB and CVRPLIB, WCNF and ordered choices, and whole files
+and instances, with the hand-written cases in
+`conformance/cases/1.0/read`: 246 cases, which
 must all pass. `conformance-gaps` runs every case in `conformance/cases/1.0`
 with `--gaps ../conformance/gaps/cpp.json`, which accounts for each
 failure with the task that owns it and fails on an unlisted failure, a
@@ -483,11 +523,13 @@ To run the runner by hand, from the repository root:
 (cd rust && cargo run --locked -p gecode-iris-conformance -- run --driver "\"$PWD/../cpp/build/dev/iris-driver\"" --version 1.0 --gaps ../conformance/gaps/cpp.json ../conformance/cases/1.0)
 ```
 
-The driver implements `parse` and `read`. It reads Iris 1.0, and answers a
-request for another `--version` with an `E-CALL-VERSION` error document.
-`read_all`, `catalog`, `--selector` (v1-034), `dzn` and `--library`
-(v1-035) are driver misuse, with exit status 2 and a message that names
-the task; a resource stop exits 3.
+The driver implements `parse`, `read`, `read_all` and `catalog`, with
+`--selector` for `read` and `--format json` for `catalog`. It reads Iris
+1.0, and answers a request for another `--version` with an
+`E-CALL-VERSION` error document. A malformed selector, or an option of
+another operation, is driver misuse, with exit status 2. `dzn`,
+`catalog --format dzn` and `--library` (v1-035) are driver misuse too,
+with a message that names the task; a resource stop exits 3.
 
 `-DIRIS_BUILD_TESTS=OFF` builds the library alone, and
 `-DIRIS_CONFORMANCE_TESTS=OFF` drops the tests that need Cargo (see

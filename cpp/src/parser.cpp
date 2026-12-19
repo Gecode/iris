@@ -42,14 +42,8 @@ struct Pending {
   std::string_view task;
 };
 
-/// Readers that start with a keyword and are still to come
-constexpr std::array<Pending, 1> pending_readers{{
-    {"chars", "the `chars` reader", "v1-034"},
-}};
-
 /// Statements that start with a keyword and are still to come
-constexpr std::array<Pending, 3> pending_statements{{
-    {"instances", "an `instances` block", "v1-034"},
+constexpr std::array<Pending, 2> pending_statements{{
     {"param", "a parameter", "v1-035"},
     {"library", "a library declaration", "v1-035"},
 }};
@@ -122,7 +116,14 @@ public:
     SpecSyntax syntax;
     Placement placement;
     while (peek().kind != TokenKind::End) {
-      if (at_setting()) {
+      // Only a misplaced format, which says where it belongs, may follow
+      if (syntax.instances && !at_name("format"))
+        throw source_error(ErrorCode::SourceContext,
+                           "'instances' must be the last statement of the spec",
+                           spec_, peek().range);
+      if (at_name("instances") && !at_declaration()) {
+        syntax.instances = instances();
+      } else if (at_setting()) {
         setting(syntax, placement);
       } else {
         Node<Stmt> stmt = statement(false);
@@ -133,6 +134,23 @@ public:
       separator(false);
     }
     return syntax;
+  }
+
+  /// Parse `instances [COUNT] [key PATH] { ... }`. Only a bare `key`
+  /// starts the key path, so `instances (key)` counts with a value called
+  /// key.
+  InstanceBlock instances() {
+    InstanceBlock block{.keyword = take().range};
+    if (!at_punct("{") && !at_name("key"))
+      block.count = atom();
+    if (at_name("key")) {
+      take();
+      block.key = path();
+    }
+    if (!at_punct("{"))
+      syntax("expected the block of the instances");
+    block.body = std::move(this->block()->body);
+    return block;
   }
 
   /// Parse the reader of a capture, which takes all of the tokens
@@ -340,6 +358,13 @@ private:
       return line_statement();
     if (word == "sections")
       return sections();
+    if (word == "instances") {
+      // As the reference parser does, at the token after the keyword
+      take();
+      throw source_error(ErrorCode::SourceContext,
+                         "'instances' must be at the top level of the spec",
+                         spec_, peek().range);
+    }
     if (in_block &&
         (std::ranges::find(setting_words, word) != setting_words.end()))
       throw source_error(ErrorCode::SourceContext,
@@ -560,8 +585,8 @@ private:
         return matrix();
       if (word == "one")
         return vocabulary();
-      if (const Pending *entry = find_pending(pending_readers, word))
-        pending(*entry, first.range);
+      if (word == "chars")
+        return chars();
     }
     if (at_punct("{"))
       return block();
@@ -626,11 +651,59 @@ private:
     expect_word("of");
     auto reader = make_node<Reader>(
         Reader{.kind = ReaderKind::Vocabulary, .words = labels()});
-    reader->range = {start, reader->words.back().range.end};
-    if (at_name("as") && !peek().after_break)
-      pending({"as", "reading a vocabulary as indices", "v1-034"},
-              peek().range);
+    index_base(*reader);
+    reader->range = {start, taken_end()};
     return reader;
+  }
+
+  /// Parse `chars`, which an alphabet string may follow, and then
+  /// `as indices from INT`
+  Node<Reader> chars() {
+    const std::size_t start = take().range.start;
+    auto reader = make_node<Reader>(Reader{.kind = ReaderKind::Chars});
+    if (peek().kind == TokenKind::String) {
+      reader->literal = peek().range;
+      reader->words = symbols(take());
+      index_base(*reader);
+    } else if (at_name("as") && !peek().after_break) {
+      syntax("'chars' needs an alphabet string before 'as indices'");
+    }
+    reader->range = {start, taken_end()};
+    return reader;
+  }
+
+  /// Return the Unicode scalar values of the string `token`, each with its
+  /// spelling in the string, an escape or a character
+  [[nodiscard]] Seq<Label> symbols(const Token &token) const {
+    Seq<Label> symbols;
+    std::string_view text = token.text;
+    std::size_t at = token.range.start + 1;
+    while (!text.empty()) {
+      const std::string_view symbol = first_character(text);
+      std::size_t end = at + first_character(spec_.bytes.substr(at)).size();
+      if (spec_.bytes[at] == '\\')
+        end = (spec_.bytes[at + 1] == 'u') ? spec_.bytes.find('}', at) + 1
+                                           : at + 2;
+      symbols.push_back({.text = String(symbol), .range = {at, end}});
+      text.remove_prefix(symbol.size());
+      at = end;
+    }
+    return symbols;
+  }
+
+  /// Parse `as indices from INT` after a vocabulary or alphabet, if it
+  /// follows on the same line
+  void index_base(Reader &reader) {
+    if (!at_name("as") || peek().after_break)
+      return;
+    take();
+    expect_word("indices");
+    expect_word("from");
+    if (peek().kind != TokenKind::Int)
+      syntax("expected the integer the indices start from");
+    reader.index_range = take().range;
+    reader.index_base =
+        integer(reader.index_range, reader.index_range.start, false)->value;
   }
 
   /// Return the end of the last token taken

@@ -1,5 +1,6 @@
 #include "preparer.hpp"
 
+#include "numbers.hpp"
 #include "text.hpp"
 
 #include <algorithm>
@@ -54,6 +55,7 @@ struct Start {
 };
 
 std::optional<Start> start_of(const PlanReader &reader);
+std::optional<Start> start_of(const Seq<Node<PlanStmt>> &body);
 
 /// Return where the statement `stmt` starts reading, if it reads
 std::optional<Start> start_of(const PlanStmt &stmt) {
@@ -81,6 +83,7 @@ std::optional<Start> start_of(const PlanStmt &stmt) {
 std::optional<Start> start_of(const PlanReader &reader) {
   switch (reader.kind) {
   case PlanReaderKind::Scalar:
+  case PlanReaderKind::Chars:
     return Start{.mode = StartMode::Token};
   case PlanReaderKind::Repeat:
     switch (reader.form) {
@@ -119,11 +122,16 @@ std::optional<Start> start_of(const PlanReader &reader) {
     return then;
   }
   case PlanReaderKind::Block:
-    for (const Node<PlanStmt> &stmt : reader.body)
-      if (const std::optional<Start> start = start_of(*stmt))
-        return start;
-    return std::nullopt;
+    return start_of(reader.body);
   }
+  return std::nullopt;
+}
+
+/// Return where the statements `body` start reading, if they read
+std::optional<Start> start_of(const Seq<Node<PlanStmt>> &body) {
+  for (const Node<PlanStmt> &stmt : body)
+    if (const std::optional<Start> start = start_of(*stmt))
+      return start;
   return std::nullopt;
 }
 
@@ -163,8 +171,10 @@ Plan Preparer::plan(const SpecSyntax &syntax) {
   push_scope();
   root->body =
       statements(syntax.body, {.record = root->column}, LineContext::Unbounded);
-  pop_scope();
   Plan plan;
+  if (syntax.instances)
+    plan.instances = instances(*syntax.instances, root->column);
+  pop_scope();
   plan.format = syntax.format;
   plan.input = std::move(input_);
   plan.root = std::move(root);
@@ -398,6 +408,48 @@ void Preparer::declarable(const Name &name, const Target &target) const {
 /*
  * Statements
  */
+
+/// Prepare `instances [COUNT] [key PATH] { ... }` after the prefix, whose
+/// body writes the fields of the root record `root` after the prefix's, in
+/// a scope inside the prefix's
+PlanInstances Preparer::instances(const InstanceBlock &block,
+                                  std::size_t root) {
+  size_++;
+  PlanInstances plan{.keyword = block.keyword};
+  if (block.count) {
+    Typed count = expression(*block.count);
+    if (!is_integer(count.type))
+      fail(ErrorCode::SourceType, "a count must be an integer",
+           block.count->range);
+    plan.count = std::move(count.expr);
+  }
+  plan.first_column = schema_.nodes.size();
+  const Target target{.record = root, .enclosing = level()};
+  push_scope();
+  plan.body = statements(block.body, target, LineContext::Unbounded);
+  if (block.key) {
+    // A rejected instance still has its key, which therefore relies on no
+    // tag that the checks of the body establish
+    forget(0);
+    Typed key = expression(*block.key);
+    if (!is_integer(key.type) && !is_string(key.type))
+      fail(ErrorCode::SourceType, "an instance key is an int or a string",
+           block.key->range);
+    plan.key_kind = is_integer(key.type) ? Kind::Int : Kind::String;
+    plan.key = std::move(key.expr);
+  }
+  pop_scope();
+  if (!plan.count) {
+    const std::optional<Start> start = start_of(plan.body);
+    if (!start)
+      fail(ErrorCode::SourceContext,
+           "instances without a count need a body that reads input",
+           block.keyword);
+    plan.start = start->mode;
+    plan.start_keyword = start->keyword;
+  }
+  return plan;
+}
 
 Seq<Node<PlanStmt>> Preparer::statements(const Seq<Node<Stmt>> &body,
                                          const Target &target,
@@ -676,6 +728,8 @@ Node<PlanReader> Preparer::reader(const Reader &reader, LineContext context) {
     return pattern_reader(reader, context);
   case ReaderKind::Vocabulary:
     return vocabulary(reader);
+  case ReaderKind::Chars:
+    return chars(reader, context);
   case ReaderKind::Choice:
     return choice(reader, context);
   }
@@ -683,7 +737,8 @@ Node<PlanReader> Preparer::reader(const Reader &reader, LineContext context) {
 }
 
 /// Prepare `one of "a" | "b"`, which reads a token that is one of the
-/// words, as a string
+/// words, as a string or, after `as indices from INT`, as the base plus its
+/// position
 Node<PlanReader> Preparer::vocabulary(const Reader &reader) {
   auto plan =
       make_node<PlanReader>(PlanReader{.kind = PlanReaderKind::Scalar,
@@ -695,8 +750,48 @@ Node<PlanReader> Preparer::vocabulary(const Reader &reader) {
            word.range);
     plan->words.push_back(word.text);
   }
-  plan->column = add_node(Kind::String);
+  plan->index_base = index_base(reader, plan->words.size());
+  plan->column = add_node(plan->index_base ? Kind::Int : Kind::String);
   return plan;
+}
+
+/// Prepare `chars`, which reads the rest of a bounded line as an array of
+/// one-scalar strings; an alphabet admits only its symbols and may read
+/// them as indices
+Node<PlanReader> Preparer::chars(const Reader &reader, LineContext context) {
+  if (context == LineContext::Unbounded)
+    fail(ErrorCode::SourceContext, "this reader needs a bounded line",
+         reader.range);
+  auto plan = make_node<PlanReader>(
+      PlanReader{.kind = PlanReaderKind::Chars, .range = reader.range});
+  for (const Label &symbol : reader.words) {
+    if (std::ranges::find(plan->words, symbol.text) != plan->words.end())
+      fail(ErrorCode::SourceDuplicate,
+           "this character is already in the alphabet", symbol.range);
+    plan->words.push_back(symbol.text);
+  }
+  const bool alphabet = reader.literal.end > reader.literal.start;
+  if (alphabet && plan->words.empty())
+    fail(ErrorCode::SourceType, "an alphabet needs at least one character",
+         reader.literal);
+  plan->index_base = index_base(reader, plan->words.size());
+  plan->column = add_node(Kind::Array);
+  add_element(plan->column,
+              add_node(plan->index_base ? Kind::Int : Kind::String));
+  return plan;
+}
+
+/// Return the base of `as indices from INT` of `reader`, if it has one,
+/// whose last index for `count` words or symbols must be an int
+std::optional<std::int64_t> Preparer::index_base(const Reader &reader,
+                                                 std::size_t count) const {
+  if (!reader.index_base)
+    return std::nullopt;
+  if (!checked_add(*reader.index_base, static_cast<std::int64_t>(count - 1)))
+    fail(ErrorCode::SourceType,
+         "the last index is outside the signed 64-bit range",
+         reader.index_range);
+  return reader.index_base;
 }
 
 /// Prepare a scalar reader, which writes a column if `stored`
@@ -899,9 +994,10 @@ Node<PlanReader> Preparer::repeat(const Reader &reader, LineContext context) {
     break;
   case RepeatForm::Open: {
     plan->delimiter = reader.range;
-    if ((element.kind == PlanReaderKind::Scalar) &&
-        ((element.scalar == ScalarKind::Rest) ||
-         (element.scalar == ScalarKind::Raw)))
+    if ((element.kind == PlanReaderKind::Chars) ||
+        ((element.kind == PlanReaderKind::Scalar) &&
+         ((element.scalar == ScalarKind::Rest) ||
+          (element.scalar == ScalarKind::Raw))))
       fail(ErrorCode::SourceContext,
            "an open repetition cannot read the whole line", element.range);
     const std::optional<Start> start = start_of(element);

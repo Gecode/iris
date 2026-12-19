@@ -4,8 +4,11 @@
 #include "columns.hpp"
 #include "cursor.hpp"
 #include "diagnostics.hpp"
+#include "execute.hpp"
 #include "memory.hpp"
 #include "plan.hpp"
+
+#include <iris/instances.hpp>
 
 #include <compare>
 #include <cstddef>
@@ -20,10 +23,12 @@
 
 namespace iris::detail {
 
-/// A value in a column
+/// A value in a column, or a row of the matrix at `row` of a matrix
+/// column, which no column holds on its own
 struct Cell {
   std::size_t column{};
   std::size_t row{};
+  std::optional<std::size_t> matrix_row{};
 
   friend bool operator==(const Cell &, const Cell &) = default;
 };
@@ -157,8 +162,10 @@ struct Limits {
  * read them; no count reserves storage. Each scope level of the plan has a
  * frame of bindings while it is read: a block, the index of an element, a
  * pattern, the inside of a line statement and the binder of a quantifier.
- * Statements, repetition, matrices, keyed rows and conditionals, choices,
- * sections, copies and expressions are in execute.cpp, repeat.cpp,
+ * A reader spec with instances reads its prefix once and then the body of
+ * `instances` for each instance, which the next one clears after the sink
+ * has taken it. Statements, repetition, matrices, keyed rows and conditionals,
+ * choices, sections, copies and expressions are in execute.cpp, repeat.cpp,
  * matrix.cpp, keyed.cpp, choice.cpp, sections.cpp, copy.cpp and
  * evaluate.cpp.
  */
@@ -166,8 +173,8 @@ class Executor {
 public:
   Executor(const Plan &plan, const Text &spec, const Text &input);
 
-  /// Read the whole input and return the columns of the result
-  Columns run();
+  /// Read the whole input, handing each instance to `sink`
+  void run(Sink &sink);
 
 private:
   /*
@@ -186,6 +193,20 @@ private:
   /// Return the error `code` of evaluating the expression at `range`
   [[nodiscard]] Error evaluation_error(ErrorCode code, std::string_view message,
                                        Bytes range) const;
+
+  /*
+   * Instances (execute.cpp)
+   */
+
+  /// Read the prefix and then each instance, handing each to `sink`
+  void instances(const PlanInstances &instances, Sink &sink);
+  /// Read the body of one instance in a scope of its own and return its
+  /// key; an `uncounted` body must read input
+  std::optional<InstanceKey> instance(const PlanInstances &instances,
+                                      bool uncounted);
+  /// Fail unless only separators, breaks and comment lines remain, then
+  /// validate the rest of the input
+  void exhaust();
 
   /*
    * Statements, records and lines (execute.cpp)
@@ -222,6 +243,9 @@ private:
    */
 
   std::size_t scalar(const PlanReader &reader);
+  /// Read the rest of the bounded line as an array of its Unicode scalar
+  /// values and return its row
+  std::size_t chars(const PlanReader &reader);
   Limits limits(const PlanReader &reader);
   /// Return the next token for the scalar `reader`
   Bytes token(const PlanReader &reader);
@@ -268,8 +292,10 @@ private:
   void element(const PlanReader &reader, std::size_t at);
   /// Read the count of a repetition with the integer reader `reader`
   std::size_t read_count(const PlanReader &reader);
-  /// Return whether an open repetition has a next element
-  bool has_next(const PlanReader &reader);
+  /// Return whether another element or instance follows, which starts
+  /// reading as `start` says; a line start finishes the line used before
+  /// it, failing at `keyword`
+  bool has_next(StartMode start, Bytes keyword);
   /// Return whether a blank line, or the end when allowed, ends the
   /// repetition `reader`, consuming the blank line
   bool blank_delimiter(const PlanReader &reader);
@@ -488,6 +514,10 @@ private:
   /// each string
   Seq<std::pair<std::int64_t, std::size_t>> scratch_;
   Seq<std::pair<std::string_view, std::size_t>> texts_;
+  /// The index of the instance being read, and its first failed check,
+  /// after which it skips its checks
+  std::optional<std::size_t> instance_{};
+  std::optional<Error> rejection_{};
 };
 
 } // namespace iris::detail

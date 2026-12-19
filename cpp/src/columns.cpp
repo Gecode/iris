@@ -6,14 +6,37 @@
 
 namespace iris::detail {
 
+namespace {
+
+/// Return whether a column of `kind` holds offsets, which start with 0
+bool has_offsets(Kind kind) {
+  return (kind == Kind::Array) || (kind == Kind::Matrix) ||
+         (kind == Kind::String) || (kind == Kind::BigInt);
+}
+
+} // namespace
+
 Columns::Columns(std::shared_ptr<const SchemaTable> table)
     : schema(std::move(table)), columns(schema->nodes.size()) {
-  for (std::size_t i = 0; i < columns.size(); i++) {
-    const Kind kind = node(i).kind;
-    if ((kind == Kind::Array) || (kind == Kind::Matrix) ||
-        (kind == Kind::String) || (kind == Kind::BigInt))
+  for (std::size_t i = 0; i < columns.size(); i++)
+    if (has_offsets(node(i).kind))
       columns[i].offsets.push_back(0);
-  }
+}
+
+void Columns::clear(std::size_t column) {
+  Column &values = columns[column];
+  values.ints.clear();
+  values.floats.clear();
+  values.chars.clear();
+  values.offsets.clear();
+  values.shapes.clear();
+  values.records = 0;
+  values.tags.clear();
+  values.rows.clear();
+  values.owners.clear();
+  values.present.clear();
+  if (has_offsets(node(column).kind))
+    values.offsets.push_back(0);
 }
 
 std::size_t Columns::size(std::size_t column) const {
@@ -71,11 +94,19 @@ Path path_of(const Columns &columns, std::size_t column, std::size_t row,
       // An arm adds no part: the path of its record is the variant's
       row = columns.columns[column].owners[row];
     } else {
-      // An array: no expression selects a matrix cell before v1-034
+      // An array, or a matrix whose cells are in row order; the parts are
+      // added last first
       const Seq<std::size_t> &offsets = columns.columns[parent].offsets;
       const auto array = static_cast<std::size_t>(
           std::ranges::upper_bound(offsets, row) - offsets.begin() - 1);
-      path.emplace_back(row - offsets[array]);
+      const std::size_t index = row - offsets[array];
+      if (holder.kind == Kind::Matrix) {
+        const std::size_t width = columns.columns[parent].shapes[array].columns;
+        path.emplace_back(index % width);
+        path.emplace_back(index / width);
+      } else {
+        path.emplace_back(index);
+      }
       row = array;
     }
     column = parent;

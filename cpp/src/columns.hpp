@@ -72,6 +72,8 @@ struct Columns {
 
   /// Return the number of values in column `column`
   [[nodiscard]] std::size_t size(std::size_t column) const;
+  /// Remove the values of column `column`, keeping its storage
+  void clear(std::size_t column);
   /// Return the node of column `column`
   [[nodiscard]] const SchemaNode &node(std::size_t column) const {
     return schema->nodes[column];

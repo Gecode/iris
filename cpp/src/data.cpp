@@ -506,6 +506,12 @@ Projection Value::project(std::string_view path) const {
     at.field(columns, field_index(node, name));
     start = dot + 1;
   }
+  // The projection goes on through the arrays after the last field
+  while (columns.node(at.column).kind == Kind::Array) {
+    const std::span<const std::size_t> divides = at.cross(columns);
+    if (!divides.empty())
+      levels.push_back(divides);
+  }
   return detail::DataAccess::projection(columns_, at, std::move(levels));
 }
 

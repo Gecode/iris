@@ -344,8 +344,12 @@ std::size_t Executor::size_of(const Evaluated &array) const {
   if (array.gathered)
     return array.gathered->size();
   const Cell cell = array.cell();
-  const Seq<std::size_t> &offsets = columns_.columns[cell.column].offsets;
-  return offsets[cell.row + 1] - offsets[cell.row];
+  const Column &values = columns_.columns[cell.column];
+  // The elements of a matrix are its rows, and those of a row its cells
+  if (columns_.node(cell.column).kind == Kind::Matrix)
+    return cell.matrix_row ? values.shapes[cell.row].columns
+                           : values.shapes[cell.row].rows;
+  return values.offsets[cell.row + 1] - values.offsets[cell.row];
 }
 
 Evaluated Executor::element_of(const Evaluated &array,
@@ -353,6 +357,16 @@ Evaluated Executor::element_of(const Evaluated &array,
   if (array.gathered)
     return (*array.gathered)[index];
   const Cell cell = array.cell();
+  if (columns_.node(cell.column).kind == Kind::Matrix) {
+    if (!cell.matrix_row)
+      return {.stored = Cell{
+                  .column = cell.column, .row = cell.row, .matrix_row = index}};
+    const Column &values = columns_.columns[cell.column];
+    const std::size_t width = values.shapes[cell.row].columns;
+    return resolve(
+        {.column = columns_.node(cell.column).children.front(),
+         .row = values.offsets[cell.row] + (*cell.matrix_row * width) + index});
+  }
   const std::size_t element = (array.element == no_node)
                                   ? columns_.node(cell.column).children.front()
                                   : array.element;
@@ -372,6 +386,14 @@ std::optional<Cell> Executor::location(const Evaluated &value) const {
 }
 
 std::optional<Cell> Executor::location_at(Cell cell) const {
+  if (cell.matrix_row) {
+    // A row is located in its matrix
+    std::optional<Cell> matrix =
+        location_at({.column = cell.column, .row = cell.row});
+    if (matrix)
+      matrix->matrix_row = cell.matrix_row;
+    return matrix;
+  }
   if (!plan_.kept[cell.column] || (cell.row >= origins_[cell.column].size()))
     return cell;
   const Origin &origin = origins_[cell.column][cell.row];
@@ -552,8 +574,13 @@ Evaluated Executor::aggregate(const PlanExpr &expr) {
   const Bytes range = expr.left->range;
   const std::size_t size = size_of(array);
   switch (expr.function) {
-  case Function::Size:
-    return {.integer = static_cast<std::int64_t>(size)};
+  case Function::Size: {
+    // A size is located by its array
+    Evaluated counted{.integer = static_cast<std::int64_t>(size)};
+    if (witnesses(*expr.left))
+      counted.witness = location(array);
+    return counted;
+  }
   case Function::Sum: {
     // Added in order from zero, a float one rounded at each step
     Evaluated sum = zero(expr.operand);
@@ -784,13 +811,32 @@ Path Executor::value_path(Cell cell) const {
     for (PathElement &element :
          path_of(columns_, cell.column, cell.row, temporary->root))
       path.push_back(std::move(element));
+    if (cell.matrix_row)
+      path.emplace_back(*cell.matrix_row);
     return path;
   }
-  return path_of(columns_, cell.column, cell.row);
+  Path path = path_of(columns_, cell.column, cell.row);
+  if (cell.matrix_row)
+    path.emplace_back(*cell.matrix_row);
+  return path;
 }
 
 Witness Executor::witness_of(Cell cell) const {
   Witness witness{.path = value_path(cell), .input_span = std::nullopt};
+  if (cell.matrix_row) {
+    // A row starts at its first cell, and an empty one at its matrix
+    const Column &values = columns_.columns[cell.column];
+    const std::size_t width = values.shapes[cell.row].columns;
+    const std::optional<std::size_t> at =
+        (width > 0)
+            ? start({.column = columns_.node(cell.column).children.front(),
+                     .row =
+                         values.offsets[cell.row] + (*cell.matrix_row * width)})
+            : start({.column = cell.column, .row = cell.row});
+    if (at)
+      witness.input_span = span_in(input_, {.start = *at, .end = *at});
+    return witness;
+  }
   while (plan_.kept[cell.column] && (cell.row < origins_[cell.column].size())) {
     const Origin &origin = origins_[cell.column][cell.row];
     if (origin.kind == OriginKind::Value) {

@@ -1,5 +1,7 @@
 #include "preparer.hpp"
 
+#include "numbers.hpp"
+
 #include <algorithm>
 #include <string_view>
 #include <utility>
@@ -254,8 +256,16 @@ DefaultValue Preparer::default_value(const Arm &arm,
       fits = value.bigint;
       break;
     case ScalarKind::Vocabulary:
-      fits = word && (std::ranges::find(scalar->words, value.text) !=
-                      scalar->words.end());
+      if (scalar->index_base) {
+        // An index of one of the words
+        const std::optional<std::int64_t> at =
+            checked_sub(value.value, *scalar->index_base);
+        fits = value.integer && at && (*at >= 0) &&
+               std::cmp_less(*at, scalar->words.size());
+      } else {
+        fits = word && (std::ranges::find(scalar->words, value.text) !=
+                        scalar->words.end());
+      }
       break;
     case ScalarKind::Layouts:
       fits = word &&

@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <variant>
 
 namespace iris::driver {
@@ -116,12 +117,15 @@ std::optional<std::uint32_t> hex_digit(char c) {
   return std::nullopt;
 }
 
-/// Parser for the flat string map that the driver protocol allows
-class ParamsParser {
+/// Parser for the JSON documents of the driver's options: the flat string
+/// map of parameters and the selector object. Anything else fails with the
+/// misuse `failure`.
+class OptionParser {
 public:
-  explicit ParamsParser(std::string_view json) : text_(json) {}
+  OptionParser(std::string_view json, std::string_view failure)
+      : text_(json), failure_(failure) {}
 
-  ParamPairs parse() {
+  ParamPairs params() {
     if (!valid_utf8(text_))
       fail();
     expect('{');
@@ -138,19 +142,72 @@ public:
       } while (take(','));
       expect('}');
     }
-    whitespace();
-    if (pos_ != text_.size())
-      fail();
+    end();
     return pairs;
+  }
+
+  /// Return the selector of an object with exactly one member: `index`, a
+  /// nonnegative signed 64-bit integer, `key_int`, a signed 64-bit
+  /// integer, or `key_string`, a string
+  Selector selector() {
+    if (!valid_utf8(text_))
+      fail();
+    expect('{');
+    const std::string name = string();
+    expect(':');
+    std::optional<Selector> selector;
+    if (name == "key_string") {
+      selector = Selector::key(std::string_view(string()));
+    } else {
+      const std::int64_t value = integer();
+      if (name == "key_int")
+        selector = Selector::key(value);
+      else if ((name == "index") && (value >= 0) &&
+               std::in_range<std::size_t>(value))
+        selector = Selector::index(static_cast<std::size_t>(value));
+      else
+        fail();
+    }
+    expect('}');
+    end();
+    return std::move(*selector);
   }
 
 private:
   std::string_view text_;
+  std::string_view failure_;
   std::size_t pos_ = 0;
 
-  [[noreturn]] static void fail() {
-    throw Misuse("params must be one JSON object with unique string keys and "
-                 "string values");
+  [[noreturn]] void fail() const { throw Misuse(std::string(failure_)); }
+  /// Fail unless only whitespace remains
+  void end() {
+    whitespace();
+    if (pos_ != text_.size())
+      fail();
+  }
+  /// Return a JSON integer: a number without a fraction or exponent, in
+  /// the signed 64-bit range
+  std::int64_t integer() {
+    whitespace();
+    const std::size_t start = pos_;
+    if ((pos_ < text_.size()) && (text_[pos_] == '-'))
+      ++pos_;
+    const std::size_t digits = pos_;
+    while ((pos_ < text_.size()) && (text_[pos_] >= '0') &&
+           (text_[pos_] <= '9'))
+      ++pos_;
+    if ((pos_ == digits) || ((text_[digits] == '0') && (pos_ > digits + 1)))
+      fail();
+    if ((pos_ < text_.size()) &&
+        ((text_[pos_] == '.') || (text_[pos_] == 'e') || (text_[pos_] == 'E')))
+      fail();
+    std::int64_t value = 0;
+    const char *first = text_.data() + start;
+    const char *last = text_.data() + pos_;
+    const auto [end, error] = std::from_chars(first, last, value);
+    if ((error != std::errc()) || (end != last))
+      fail();
+    return value;
   }
   void whitespace() {
     while ((pos_ < text_.size()) &&
@@ -491,8 +548,59 @@ std::string encode_data(const Data &data) {
   return out + "}\n";
 }
 
+std::string encode_instances(const Instances &instances) {
+  std::string out = "{\"iris\":" + quote_json(Spec::language_version()) +
+                    R"(,"schema":{"array":)";
+  append_schema(out, instances.schema());
+  out += "},\"data\":[";
+  bool first = true;
+  for (const Data &record : instances) {
+    if (!first)
+      out += ',';
+    first = false;
+    append_value(out, record.root());
+  }
+  return out + "]}\n";
+}
+
+std::string encode_catalog(const Catalog &catalog) {
+  std::string out =
+      "{\"iris\":" + quote_json(Spec::language_version()) + ",\"catalog\":[";
+  bool first = true;
+  for (const CatalogEntry &entry : catalog) {
+    if (!first)
+      out += ',';
+    first = false;
+    out += "{\"index\":" + std::to_string(entry.index());
+    if (const std::optional<InstanceKey> &key = entry.key()) {
+      if (key->kind() == Kind::Int)
+        out += R"(,"key":{"type":"int","value":)" +
+               std::to_string(key->integer()) + '}';
+      else
+        out += R"(,"key":{"type":"string","value":)" + quote_json(key->text()) +
+               '}';
+    }
+    out += ",\"rejection\":";
+    if (const std::optional<Error> &rejection = entry.rejection())
+      append_error(out, *rejection);
+    else
+      out += "null";
+    out += '}';
+  }
+  return out + "]}\n";
+}
+
 ParamPairs decode_params(std::string_view json) {
-  return ParamsParser(json).parse();
+  return OptionParser(json, "params must be one JSON object with unique "
+                            "string keys and string values")
+      .params();
+}
+
+Selector decode_selector(std::string_view json) {
+  return OptionParser(json,
+                      "a selector must be one JSON object with exactly one "
+                      "of index, key_int and key_string")
+      .selector();
 }
 
 std::string quote_json(std::string_view text) {
@@ -517,17 +625,22 @@ std::string quote_json(std::string_view text) {
 }
 
 std::string encode_error(const Error &error) {
-  std::string out =
-      "{\"iris\":" + quote_json(Spec::language_version()) +
-      ",\"code\":" + quote_json(code_name(error.code())) +
-      ",\"class\":" + quote_json(class_name(error.error_class())) +
-      ",\"message\":" + quote_json(repair_utf8(error.message())) +
-      ",\"spec_span\":" + encode_span(error.spec_span()) +
-      ",\"input_span\":" + encode_span(error.input_span()) +
-      ",\"path\":" + (error.path() ? encode_path(*error.path()) : "null") +
-      ",\"instance\":" +
-      (error.instance() ? std::to_string(*error.instance()) : "null") +
-      ",\"context\":[";
+  std::string out;
+  append_error(out, error);
+  return out + '\n';
+}
+
+void append_error(std::string &out, const Error &error) {
+  out += "{\"iris\":" + quote_json(Spec::language_version()) +
+         ",\"code\":" + quote_json(code_name(error.code())) +
+         ",\"class\":" + quote_json(class_name(error.error_class())) +
+         ",\"message\":" + quote_json(repair_utf8(error.message())) +
+         ",\"spec_span\":" + encode_span(error.spec_span()) +
+         ",\"input_span\":" + encode_span(error.input_span()) +
+         ",\"path\":" + (error.path() ? encode_path(*error.path()) : "null") +
+         ",\"instance\":" +
+         (error.instance() ? std::to_string(*error.instance()) : "null") +
+         ",\"context\":[";
   for (std::size_t i = 0; i < error.context().size(); ++i) {
     const Witness &witness = error.context()[i];
     if (i > 0)
@@ -535,7 +648,7 @@ std::string encode_error(const Error &error) {
     out += "{\"path\":" + encode_path(witness.path) +
            ",\"input_span\":" + encode_span(witness.input_span) + '}';
   }
-  return out + "]}\n";
+  out += "]}";
 }
 
 } // namespace iris::driver

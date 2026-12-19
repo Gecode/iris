@@ -81,14 +81,13 @@ Formats and the migration ledger belong to v1-056 and v1-057.
 ## C++
 
 `cpp.json` accounts for the C++ driver in the same form, with `"driver":
-"cpp"`. The 211 cases of the opening job shop, DIMACS CNF and PSPLIB,
+"cpp"`. The 246 cases of the opening job shop, DIMACS CNF and PSPLIB,
 QAPLIB and time windows, Nonogram and DIMACS colouring, TSPLIB and
-CVRPLIB, and WCNF and ordered choices steps must pass without an entry;
-every other draft case names the C++ step task that brings it, v1-034 or
-v1-035. A language
-entry is a case the reader does not handle yet. A transport entry is a
-request the driver declines as misuse, because it needs a selector, a
-library file, or the `read_all`, `catalog` or `dzn` operation. The runner
+CVRPLIB, WCNF and ordered choices, and whole files and instances steps
+must pass without an entry; every other draft case names v1-035, the C++
+step task that brings it. A language entry is a case the reader does not
+handle yet. A transport entry is a request the driver declines as misuse,
+because it needs a library file or the `dzn` format. The runner
 does the accounting itself:
 
 ```sh
@@ -98,7 +97,7 @@ does the accounting itself:
 It prints each unfinished case and each problem, and fails on a listed
 pass, an unlisted failure, a stale or malformed entry, or a crash, timeout
 or malformed output. The `conformance-gaps` and `conformance-required`
-tests of `cpp/` run it and the 211 required cases.
+tests of `cpp/` run it and the 246 required cases.
 
 The C++ test families that use the 0.1 API, corpus or tools are not in the
 live tree. The C++ workflow's `historical` job runs the saved revision's
@@ -111,5 +110,5 @@ live tree. The C++ workflow's `historical` job runs the saved revision's
 | `cpp/tests/gecode_examples` and `gecode-example-views` | v1-079 |
 | `budget` | v1-035 |
 | `dzn-names` and `dzn-conformance` | v1-035 |
-| `catalog-conformance` | v1-034 |
+| `catalog-conformance` | Covered by the live `conformance-required` and `conformance-gaps` tests, which run the 1.0 `catalog` cases through the runner (v1-034) |
 | `bench-summary` and the `bench` preset | v1-076 |

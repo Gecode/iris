@@ -351,7 +351,7 @@ Typed Preparer::aggregate(const Expr &expr, Typed arg) {
     return {.expr = std::move(plan)};
   }
   if (is_kind(arg.type, Kind::Matrix))
-    throw unsupported("a function of a matrix", "v1-034", spec_, expr.op);
+    throw unsupported("a function of a matrix", "v1-035", spec_, expr.op);
   const std::optional<Type> element = element_type(arg.type);
   if (!element)
     fail(ErrorCode::SourceType, "the function needs an array", expr.op);
@@ -397,7 +397,7 @@ Typed Preparer::aggregate(const Expr &expr, Typed arg) {
 /// the absent ones of optional values, or the inner arrays
 Typed Preparer::flatten(const Expr &expr, Typed arg) {
   if (is_kind(arg.type, Kind::Matrix))
-    throw unsupported("a function of a matrix", "v1-034", spec_, expr.op);
+    throw unsupported("a function of a matrix", "v1-035", spec_, expr.op);
   const std::optional<Type> element = element_type(arg.type);
   if (!element)
     fail(ErrorCode::SourceType,
@@ -410,7 +410,7 @@ Typed Preparer::flatten(const Expr &expr, Typed arg) {
     plan->layer = Layer::Optional;
     type = demanded(*element);
   } else if (is_kind(*element, Kind::Matrix)) {
-    throw unsupported("a function of a matrix", "v1-034", spec_, expr.op);
+    throw unsupported("a function of a matrix", "v1-035", spec_, expr.op);
   } else if (std::optional<Type> inner = element_type(*element)) {
     plan->layer = Layer::Array;
     type = std::move(*inner);
@@ -425,13 +425,15 @@ Typed Preparer::flatten(const Expr &expr, Typed arg) {
 
 /// Prepare `all(x in a [where p]: q)` or the same with `any`, or the sum
 /// `sum(x in a [where p]: e)` of a number, which binds `binder` x to each
-/// element of a in a scope of its own. The condition or term sees the tags
-/// that the filter establishes.
+/// element of a in a scope of its own, or to each row of a matrix a as an
+/// array of its cells. The condition or term sees the tags that the filter
+/// establishes.
 Typed Preparer::quantifier(const Expr &expr, const Name &binder) {
   Typed source = expression(*expr.left);
+  std::optional<Type> element = element_type(source.type);
   if (is_kind(source.type, Kind::Matrix))
-    throw unsupported("a function of a matrix", "v1-034", spec_, expr.op);
-  const std::optional<Type> element = element_type(source.type);
+    element = Type{.layers = {Layer::Array},
+                   .node = node(demanded(source.type).node).children.front()};
   if (!element)
     fail(ErrorCode::SourceType, "a quantifier needs an array",
          expr.left->range);
@@ -524,7 +526,7 @@ Typed Preparer::path(const Expr &expr) {
   for (const PathStep &step : expr.steps) {
     if (step.subscript) {
       if (is_kind(type, Kind::Matrix))
-        throw unsupported("indexing a matrix", "v1-034", spec_, step.range);
+        throw unsupported("indexing a matrix", "v1-035", spec_, step.range);
       std::optional<Type> element = element_type(type);
       if (!element)
         fail(ErrorCode::SourceType, "only an array can be indexed", step.range);

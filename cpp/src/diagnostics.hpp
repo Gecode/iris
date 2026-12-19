@@ -32,6 +32,15 @@ struct ErrorAccess {
                     const std::string &diagnostic) {
     return {code, std::move(message), std::move(details), diagnostic};
   }
+  /// Return `error` as an error of the instance `instance`, unless it
+  /// already names one, with the same diagnostic
+  static Error in_instance(const Error &error, std::size_t instance) {
+    ErrorDetails details = error.details_;
+    if (!details.instance)
+      details.instance = instance;
+    return {error.code(), std::string(error.message()), std::move(details),
+            std::string(error.what())};
+  }
 };
 
 /**

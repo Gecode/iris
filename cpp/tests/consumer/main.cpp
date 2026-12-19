@@ -7,7 +7,9 @@
 // keyed rows, with and without a default, whose coordinates are floats, and
 // whose packed matrix, keyed demands and depots are read and checked, and the
 // WCNF reader and Taillard headers, whose choices select variants and whose
-// weights are bigints.
+// weights are bigints, and the job shop, Sudoku, bin packing and Taillard
+// readers with instances, selected by key and by index, read whole and
+// catalogued.
 
 #include <iris/iris.hpp>
 
@@ -17,6 +19,7 @@
 #include <cstdlib>
 #include <exception>
 #include <iostream>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -446,6 +449,128 @@ check shop.lower <= shop.upper "bounds reversed"
   return true;
 }
 
+/// Read job shop instances by key and by index, Sudoku cells, bin packing
+/// in tenths, a Taillard catalog with rejections and repeated seeds, and an
+/// empty row of characters, and report what is unexpected on the standard
+/// error. Return whether everything is as expected.
+bool reads_instances_as_expected() {
+  const iris::Spec jobshop = iris::Spec::parse(R"(comment "#" "+++"
+ignore blank lines
+instances key name {
+  sections until "{n_jobs:1..} {n_machines:1..}" skip other {
+    optional name: "instance" word
+  }
+  jobs: [n_jobs] line {
+    steps: [n_machines] {
+      machine: 0..<n_machines
+      duration: 0..
+    }
+    check distinct(steps.machine) "a job uses a machine twice"
+  }
+}
+)",
+                                               "jobshop.iris");
+  const std::string_view shops = "+++\ninstance ft01\n+++\n2 2\n0 3 1 2\n"
+                                 "1 4 0 1\n+++\ninstance ft02\n+++\n1 2\n"
+                                 "1 5 0 6\n";
+  const iris::Data by_key =
+      jobshop.read_text(shops, iris::Selector::key("ft02"), "shops.txt");
+  const iris::Data by_index =
+      jobshop.read_text(shops, iris::Selector::index(0), "shops.txt");
+  const iris::IntRows durations =
+      by_key.project("jobs.steps.duration").int_rows();
+  if ((jobshop.key_kind() != std::optional<iris::Kind>{iris::Kind::String}) ||
+      (by_key["name"].text() != std::string_view("ft02")) ||
+      (durations.size() != 1) || (durations[0][1] != 6) ||
+      (by_index["name"].text() != std::string_view("ft01")) ||
+      (by_index["jobs"].size() != 2)) {
+    std::cerr << "unexpected job shop instances\n";
+    return false;
+  }
+
+  const iris::Spec sudoku = iris::Spec::parse(R"(type Size = 1..36
+instances {
+  line "# size={n:Size} box={width:Size}x{height:Size}"
+  check width * height == n "wrong box area"
+  cells: [n] line chars ".123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0" as indices from 0
+  check all(row in cells: size(row) == n) "wrong row width"
+}
+)",
+                                              "sudoku.iris");
+  // Views stay valid while the Data they come from exists
+  const iris::Data puzzle = sudoku.read_text(
+      "# size=4 box=2x2\n1..4\n.41.\n.14.\n4..1\n", "sudoku.txt");
+  const iris::IntRows cells = puzzle.project("cells").int_rows();
+  if ((cells.size() != 4) ||
+      (std::vector<std::int64_t>(cells[1].begin(), cells[1].end()) !=
+       std::vector<std::int64_t>{0, 4, 1, 0})) {
+    std::cerr << "unexpected Sudoku cells\n";
+    return false;
+  }
+
+  const iris::Spec binpack = iris::Spec::parse(R"(type Count = 1..
+type Tenths = decimal places 1 > 0
+problems: line Count
+instances problems key name {
+  name: line word
+  line "{capacity:Tenths} {n:Count} {best_bins:Count}"
+  sizes: [n] line Tenths
+  check sum(sizes) <= best_bins * capacity "too much for the stated bins"
+}
+)",
+                                               "binpack.iris");
+  const iris::Instances problems = binpack.read_all_text(
+      "1\n u4_00\n 100.0 4 2\n36.60\n63.4\n50\n50.0\n", "binpack.txt");
+  const iris::Value sizes = problems[0]["sizes"];
+  std::int64_t tenths = 0;
+  for (const std::int64_t size : problems[0].project("sizes").ints())
+    tenths += size;
+  if ((problems.size() != 1) || (sizes[0].integer() != 366) ||
+      (problems.schema().field("sizes").element().places() !=
+       std::optional<int>{1}) ||
+      (tenths != 2000)) {
+    std::cerr << "unexpected bin packing instances\n";
+    return false;
+  }
+
+  const iris::Spec taillard = iris::Spec::parse(R"(type Count = 1..
+instances key seed {
+  line "{jobs:Count} {machines:Count} {seed:int} {upper:int} {lower:int}"
+  durations: matrix[machines, jobs] 0.. strict
+  check lower <= upper "bounds reversed"
+}
+)",
+                                                "taillard.iris");
+  const iris::Catalog catalog = taillard.catalog_text(
+      "2 1 7 9 8\n 1 2\n2 1 7 5 6\n 3 4\n1 1 3 4 4\n 5\n", "taillard.txt");
+  const auto rejected =
+      taillard.try_read_text("2 1 7 9 8\n 1 2\n2 1 7 5 6\n 3 4\n",
+                             iris::Selector::key(7), "taillard.txt");
+  if (catalog.size() != 3) {
+    std::cerr << "unexpected Taillard catalog size\n";
+    return false;
+  }
+  const std::optional<iris::Error> &bounds = catalog[1].rejection();
+  if ((catalog[1].key() != std::optional{iris::InstanceKey(7)}) ||
+      catalog[0].rejection() || !bounds ||
+      (bounds->instance() != std::optional<std::size_t>{1}) ||
+      catalog[2].rejection() || rejected ||
+      (rejected.error().code() != iris::ErrorCode::CallSelection)) {
+    std::cerr << "unexpected Taillard catalog\n";
+    return false;
+  }
+
+  const iris::Data lines =
+      iris::Spec::parse("rows: [3] line chars \"ab\" as indices from 1\n")
+          .read_text("ab\n\nba\n");
+  const iris::IntRows rows = lines.project("rows").int_rows();
+  if ((rows.size() != 3) || !rows[1].empty() || (rows[2][0] != 2)) {
+    std::cerr << "unexpected empty row\n";
+    return false;
+  }
+  return true;
+}
+
 } // namespace
 
 int main() try {
@@ -633,7 +758,8 @@ RESOURCEAVAILABILITIES:
     return EXIT_FAILURE;
   }
   if (!reads_matrices_as_expected() || !reads_sections_as_expected() ||
-      !reads_routing_as_expected() || !reads_choices_as_expected())
+      !reads_routing_as_expected() || !reads_choices_as_expected() ||
+      !reads_instances_as_expected())
     return EXIT_FAILURE;
   const iris::Data named =
       iris::Spec::parse("name: word\n").read_text("jobshop\n");

@@ -1,5 +1,6 @@
 #include <iris/spec.hpp>
 
+#include "collect.hpp"
 #include "columns.hpp"
 #include "diagnostics.hpp"
 #include "execute.hpp"
@@ -127,6 +128,49 @@ void check_params(const Params &params) {
                 "unknown parameter `" + std::string(params.name(0)) + '`');
 }
 
+/// Throw E-CALL-SELECTOR unless the reader spec of `plan` has an instance
+/// key of the kind of the key `selector` selects by, if it selects by one
+void admit(const detail::Plan &plan, const Selector &selector) {
+  const InstanceKey *key = selector.instance_key();
+  if (key == nullptr)
+    return;
+  if (!plan.instances || !plan.instances->key)
+    throw Error(ErrorCode::CallSelector,
+                "the reader spec declares no instance key to select by");
+  if (key->kind() == plan.instances->key_kind)
+    return;
+  throw Error(ErrorCode::CallSelector,
+              (key->kind() == Kind::Int)
+                  ? "the instance key is a string, not an int"
+                  : "the instance key is an int, not a string");
+}
+
+/// Read the input `text` from `origin` with the spec `impl`, handing each
+/// instance to `sink`, once the call is admitted: `params`, and `selector`
+/// if there is one
+void run(const detail::SpecImpl &impl, std::string_view text,
+         std::string_view origin, const Params &params,
+         const Selector *selector, detail::Sink &sink) {
+  check_params(params);
+  if (selector != nullptr)
+    admit(impl.plan, *selector);
+  // Input floats and float arithmetic round to nearest
+  const detail::NearestRounding rounding;
+  const detail::Text input{.origin = origin, .bytes = text};
+  detail::execute(impl.plan, impl.text(), input, sink);
+}
+
+/// Return what `operation` returns, or the Error it throws
+template <class Operation>
+auto attempt(Operation operation)
+    -> std::expected<decltype(operation()), Error> {
+  try {
+    return operation();
+  } catch (const Error &error) {
+    return std::unexpected(error);
+  }
+}
+
 } // namespace
 
 Spec::Spec(std::shared_ptr<const detail::SpecImpl> impl)
@@ -183,21 +227,38 @@ Schema Spec::schema() const {
   return detail::DataAccess::schema(impl_->plan.schema.get(), 0);
 }
 
+std::optional<Kind> Spec::key_kind() const {
+  const std::optional<detail::PlanInstances> &instances = impl_->plan.instances;
+  if (!instances || !instances->key)
+    return std::nullopt;
+  return instances->key_kind;
+}
+
 Data Spec::read(const std::filesystem::path &path, const Params &params) const {
   const detail::MemoryScope scope(*impl_->memory);
   return read_text(read_file(path), origin_of(path), params);
 }
 
+Data Spec::read(const std::filesystem::path &path, const Selector &selector,
+                const Params &params) const {
+  const detail::MemoryScope scope(*impl_->memory);
+  return read_text(read_file(path), selector, origin_of(path), params);
+}
+
 Data Spec::read_text(std::string_view text, std::string_view origin,
                      const Params &params) const {
   const detail::MemoryScope scope(*impl_->memory);
-  check_params(params);
-  // Input floats and float arithmetic round to nearest
-  const detail::NearestRounding rounding;
-  const detail::Text input{.origin = origin, .bytes = text};
-  detail::Columns columns = detail::execute(impl_->plan, impl_->text(), input);
-  return detail::DataAccess::data(
-      detail::make_shared<const detail::DataImpl>(std::move(columns)));
+  detail::SelectingSink sink(nullptr);
+  run(*impl_, text, origin, params, nullptr, sink);
+  return sink.finish();
+}
+
+Data Spec::read_text(std::string_view text, const Selector &selector,
+                     std::string_view origin, const Params &params) const {
+  const detail::MemoryScope scope(*impl_->memory);
+  detail::SelectingSink sink(&selector);
+  run(*impl_, text, origin, params, &selector, sink);
+  return sink.finish();
 }
 
 std::expected<Data, Error> Spec::try_read(const std::filesystem::path &path,
@@ -206,14 +267,78 @@ std::expected<Data, Error> Spec::try_read(const std::filesystem::path &path,
   return try_read_text(read_file(path), origin_of(path), params);
 }
 
+std::expected<Data, Error> Spec::try_read(const std::filesystem::path &path,
+                                          const Selector &selector,
+                                          const Params &params) const {
+  const detail::MemoryScope scope(*impl_->memory);
+  return try_read_text(read_file(path), selector, origin_of(path), params);
+}
+
 std::expected<Data, Error> Spec::try_read_text(std::string_view text,
                                                std::string_view origin,
                                                const Params &params) const {
-  try {
-    return read_text(text, origin, params);
-  } catch (const Error &error) {
-    return std::unexpected(error);
-  }
+  return attempt([&] { return read_text(text, origin, params); });
+}
+
+std::expected<Data, Error> Spec::try_read_text(std::string_view text,
+                                               const Selector &selector,
+                                               std::string_view origin,
+                                               const Params &params) const {
+  return attempt([&] { return read_text(text, selector, origin, params); });
+}
+
+Instances Spec::read_all(const std::filesystem::path &path,
+                         const Params &params) const {
+  const detail::MemoryScope scope(*impl_->memory);
+  return read_all_text(read_file(path), origin_of(path), params);
+}
+
+Instances Spec::read_all_text(std::string_view text, std::string_view origin,
+                              const Params &params) const {
+  const detail::MemoryScope scope(*impl_->memory);
+  detail::CollectingSink sink(impl_->plan.schema);
+  run(*impl_, text, origin, params, nullptr, sink);
+  return sink.finish();
+}
+
+std::expected<Instances, Error>
+Spec::try_read_all(const std::filesystem::path &path,
+                   const Params &params) const {
+  const detail::MemoryScope scope(*impl_->memory);
+  return try_read_all_text(read_file(path), origin_of(path), params);
+}
+
+std::expected<Instances, Error>
+Spec::try_read_all_text(std::string_view text, std::string_view origin,
+                        const Params &params) const {
+  return attempt([&] { return read_all_text(text, origin, params); });
+}
+
+Catalog Spec::catalog(const std::filesystem::path &path,
+                      const Params &params) const {
+  const detail::MemoryScope scope(*impl_->memory);
+  return catalog_text(read_file(path), origin_of(path), params);
+}
+
+Catalog Spec::catalog_text(std::string_view text, std::string_view origin,
+                           const Params &params) const {
+  const detail::MemoryScope scope(*impl_->memory);
+  detail::CatalogingSink sink;
+  run(*impl_, text, origin, params, nullptr, sink);
+  return sink.finish();
+}
+
+std::expected<Catalog, Error>
+Spec::try_catalog(const std::filesystem::path &path,
+                  const Params &params) const {
+  const detail::MemoryScope scope(*impl_->memory);
+  return try_catalog_text(read_file(path), origin_of(path), params);
+}
+
+std::expected<Catalog, Error>
+Spec::try_catalog_text(std::string_view text, std::string_view origin,
+                       const Params &params) const {
+  return attempt([&] { return catalog_text(text, origin, params); });
 }
 
 } // namespace iris

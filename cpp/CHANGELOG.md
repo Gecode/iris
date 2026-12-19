@@ -17,9 +17,9 @@
   The 0.1 features the 1.0 library does not have yet are removed, with the
   tasks that bring them back: the spec builder `<iris/build.hpp>`, typed
   handles `<iris/handle.hpp>` and generated views (v1-045), the examples and
-  format builders (v1-059), the ports of Gecode's examples (v1-079),
-  catalogs, instances and selectors (v1-034), dzn, parameters, library
-  declarations and budgets (v1-035), and the benchmark preset (v1-076).
+  format builders (v1-059), the ports of Gecode's examples (v1-079), dzn,
+  parameters, library declarations and budgets (v1-035), and the benchmark
+  preset (v1-076).
   The driver reads 1.0 when `--version` is 1.0 or omitted, answers another
   version with an `E-CALL-VERSION` document and exit status 1, and declines
   the operations and options of later tasks as misuse with exit status 2.
@@ -104,6 +104,38 @@
   literal, as in Rust, though no conformance case reads one yet. `distinct`
   takes every scalar type, as the Specification says, where Rust's takes
   ints.
+
+- The 1.0 library reads files of several instances, such as job shop
+  instances, Sudoku, bin packing and Taillard catalogs: a last
+  `instances [count] [key path] { ... }` statement, whose prefix is read
+  once and whose body is read for each instance; the `chars "alphabet"`
+  reader, which reads the rest of a line as characters of the alphabet;
+  `as indices from n` on `chars` and vocabularies; and binders over the
+  rows of a matrix. `Spec::read`, `read_text` and their `try_` forms take
+  an optional `iris::Selector`, which names an instance by its index or
+  by its int or string `iris::InstanceKey`, and `Spec::key_kind()` gives
+  the kind of the key. `Spec::read_all` returns the records of every
+  instance as `iris::Instances`, and `Spec::catalog` an `iris::Catalog` of
+  `iris::CatalogEntry` values with the index, key and rejection of each.
+  A read without a selector of a file with several instances, or a
+  selector that names no instance or several, is `E-CALL-SELECTION`, and
+  a key selector that does not fit the key is `E-CALL-SELECTOR`, reported
+  before any input is read. `Error::instance()` gives the index of the
+  instance an error comes from. Selection keeps one instance in memory at
+  a time. The driver implements `read_all`, `catalog --format json` and
+  `read --selector`, and declines a malformed selector as misuse. Indexing
+  a matrix, its size and flattening it are `E-SOURCE-SYNTAX` errors naming
+  v1-035.
+
+- `Value::project` and `Data::project` continue through the arrays after
+  the last field of their path, as the Specification and Rust do, so
+  `project("sizes").ints()` gives the integers of an array and
+  `project("cells").int_rows()` the rows of an array of arrays. A path
+  that ends at an array of records now has one more rank.
+
+- Remove `iris::Params::select_instance` and `select_instance_named`, which
+  set the 0.1 parameter `instance`; every parameter is `E-CALL-PARAMETER`
+  in 1.0. Select an instance with an `iris::Selector` instead.
 
 - Convert the integers of a 1.0 result to a narrower host type with
   `<iris/narrow.hpp>`: `iris::narrow<int>(value)` converts one integer, and
