@@ -1,3 +1,7 @@
-title = "A triplet instance with sizes written with one decimal"
-source = "hand-written:design-011"
+operation = "read"
+title = "A triplet instance with sizes in tenths that fill its two bins exactly"
+section = "spec/1.0/formats.md#bin-packing"
+source = "spec:spec/1.0/cases.md#check-the-proposed-changes-against-the-library"
 tags = ["formats", "binpack"]
+carried_from = "formats/binpack/triplets"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

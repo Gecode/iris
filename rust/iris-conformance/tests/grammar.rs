@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
-use gecode_iris_conformance::grammar::check_grammar;
+use gecode_iris_conformance::grammar::{check_grammar, check_grammar_for_version};
 use serde_json::json;
 use tempfile::TempDir;
 
@@ -131,13 +131,23 @@ fn loading_io_zero_selection_and_cli_errors_exit_two() {
 }
 
 #[test]
-fn repository_cases_and_formats_agree_with_the_formal_grammar() {
+fn repository_cases_agree_with_the_formal_grammar() {
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let report = check_grammar(&[
-        repository.join("conformance/cases/0.1"),
+    let report = check_grammar(&[repository.join("conformance/cases/0.1")]).unwrap();
+    assert_eq!(report.exit_code(), 0, "{}", report.render());
+    assert!(report.valid > 0 && report.invalid > 0);
+    assert_eq!(report.valid, report.accepted);
+    assert_eq!(report.invalid, report.rejected);
+}
+
+#[test]
+fn draft_cases_and_formats_agree_with_the_formal_grammar() {
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let roots = [
+        repository.join("conformance/cases/1.0"),
         repository.join("formats"),
-    ])
-    .unwrap();
+    ];
+    let report = check_grammar_for_version(&roots, "1.0", None).unwrap();
     assert_eq!(report.exit_code(), 0, "{}", report.render());
     assert!(report.valid > 0 && report.invalid > 0);
     assert_eq!(report.valid, report.accepted);

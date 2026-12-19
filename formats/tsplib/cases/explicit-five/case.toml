@@ -1,3 +1,7 @@
+operation = "read"
 title = "Five cities with an explicit full distance matrix"
-source = "gecode:examples/tsp.cpp:instance_spec"
+section = "spec/1.0/formats.md#tsplib"
+source = "spec:spec/1.0/cases.md#check-the-proposed-changes-against-the-library"
 tags = ["formats", "tsplib"]
+carried_from = "formats/tsplib/explicit-five"
+change = "spec/1.0/appendix-a-from-0.1.md#sections-keys-and-matrices"

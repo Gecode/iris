@@ -28,8 +28,8 @@ import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Runs the Iris 1.0 cases through the Rust runner with the Java driver, and accounts for each case
- * that does not pass yet.
+ * Runs the Iris 1.0 cases and the format library through the Rust runner with the Java driver, and
+ * accounts for each case that does not pass yet.
  *
  * <p>This is development accounting, not a conformance pass: {@code conformance/gaps/java.json}
  * names every unfinished case with the task that owns it. The cases of the opening job shop must
@@ -37,7 +37,9 @@ import org.jspecify.annotations.Nullable;
  * name its entry's task. Crashes, timeouts, host failures and malformed output always fail.
  */
 final class ConformanceSuite {
-  static final String ROOT = "conformance/cases/1.0";
+  /** The 1.0 suite and the format library, which runs with it. */
+  static final List<String> ROOTS = List.of("conformance/cases/1.0", "formats");
+
   static final String GAPS = "conformance/gaps/java.json";
   static final String READER_CASES = "docs/1.0-reader-cases.md";
 
@@ -60,6 +62,8 @@ final class ConformanceSuite {
           "section",
           "source",
           "tags",
+          "carried_from",
+          "change",
           "libraries",
           "selector",
           "requested_version");
@@ -140,7 +144,10 @@ final class ConformanceSuite {
    * @return the summary line
    */
   String requireAccounted() throws IOException, InterruptedException, ExecutionException {
-    List<Path> cases = discover(repository.resolve(ROOT));
+    List<Path> cases = new ArrayList<>();
+    for (String root : ROOTS) {
+      cases.addAll(discover(repository.resolve(root)));
+    }
     Map<String, Gap> gaps = gaps(Files.readString(repository.resolve(GAPS), UTF_8));
     Set<String> required = required(Files.readString(repository.resolve(READER_CASES), UTF_8));
     Map<Path, Outcome> reported = run(cases);

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Write the seed corpora for the parse, format and read fuzz targets.
 
-Seeds come from every case in conformance/cases/1.0.
+Seeds come from every case in conformance/cases/1.0 and the format library
+in formats/.
 The parse and format corpora hold each reader spec.
 The read corpus holds each spec followed by a NUL byte and the case input,
 the split that the read target expects. It leaves out specs that contain NUL.
@@ -17,7 +18,7 @@ from pathlib import Path
 
 FUZZ_DIR = Path(__file__).resolve().parent
 REPOSITORY = FUZZ_DIR.parents[1]
-CASE_ROOT = REPOSITORY / "conformance/cases/1.0"
+CASE_ROOTS = [REPOSITORY / "conformance/cases/1.0", REPOSITORY / "formats"]
 SPEC_NAMES = ["spec.iris", "spec.bin"]
 INPUT_NAMES = ["input.txt", "input.bin"]
 
@@ -25,7 +26,7 @@ INPUT_NAMES = ["input.txt", "input.bin"]
 def main() -> None:
     spec_seeds: set[bytes] = set()
     read_seeds: set[bytes] = set()
-    for manifest in sorted(CASE_ROOT.rglob("case.toml")):
+    for manifest in sorted(m for root in CASE_ROOTS for m in root.rglob("case.toml")):
         case = manifest.parent
         spec = first_existing(case, SPEC_NAMES)
         if spec is None:

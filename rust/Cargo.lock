@@ -386,6 +386,7 @@ name = "gecode-iris-core"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "gecode-iris-conformance",
  "gecode-iris-sema",
  "gecode-iris-syntax",
  "ryu",

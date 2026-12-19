@@ -1,53 +1,69 @@
-format psplib
-
-line "*..."
+type Count = 0..
+line of "*"
 line "file with basedata : {basedata:word}"
 line "initial value random generator : {seed:int}"
-line "*..."
-line "projects : {:1..1}"
-line "jobs (incl. supersource/sink ) : {n_jobs:3..}"
-line "horizon : {horizon:0..}"
+line of "*"
+line "projects : {_:1..1}"
+line "jobs (incl. supersource/sink ) : {jobs:Count}"
+check jobs >= 3 "project needs a job"
+line "horizon : {horizon:Count}"
 line "RESOURCES"
-line "- renewable : {n_renewable:0..} R"
-line "- nonrenewable : {n_nonrenewable:0..} N"
-line "- doubly constrained : {n_doubly:0..} D"
-line "*..."
+line "- renewable : {renewable:Count} R"
+line "- nonrenewable : {nonrenewable:Count} N"
+line "- doubly constrained : {doubly:Count} D"
+let resources = renewable + nonrenewable + doubly
+line of "*"
 line "PROJECT INFORMATION:"
 line "pronr. #jobs rel.date duedate tardcost MPM-Time"
-line "{:1..1} {n_project_jobs:int} {release_date:0..} {due_date:0..} {tardiness_cost:0..} {mpm_time:0..}"
-check n_project_jobs == n_jobs - 2
-  "#jobs must be the number of jobs without the supersource and the supersink"
-
-line "*..."
+line "{_:1..1} {actual:Count} {release:Count} {due:Count} {cost:Count} {mpm:Count}"
+check actual == jobs - 2 "wrong job count"
+line of "*"
 line "PRECEDENCE RELATIONS:"
 line "jobnr. #modes #successors successors"
-repeat n_jobs as jobs {
-  each job
-  index 1
+precedence: [jobs as i] line {
+  id: int
+  check id == i + 1 "wrong job number"
   _: 1..1
-  n_successors: 0..n_jobs - 1
-  successor[n_successors]: 2..n_jobs
+  successors: [0..<jobs] 2..jobs
+  check distinct(successors) "duplicate successor"
 }
-check distinct(job.successor) "a job lists a successor twice"
-check jobs[n_jobs - 1].n_successors == 0 "the supersink must have no successors"
-
-line "*..."
+check size(precedence[jobs - 1].successors) == 0 "sink has successors"
+line of "*"
+type ResourceLabels = {
+  _: [renewable as i] {
+    expect "R",
+    k: int,
+    check k == i + 1 "wrong R"
+  }
+  _: [nonrenewable as i] {
+    expect "N",
+    k: int,
+    check k == i + 1 "wrong N"
+  }
+  _: [doubly as i] {
+    expect "D",
+    k: int,
+    check k == i + 1 "wrong D"
+  }
+}
 line "REQUESTS/DURATIONS:"
-line "jobnr. mode duration ..."
-line "-..."
-let n_resources = n_renewable + n_nonrenewable + n_doubly
-repeat n_jobs as requests {
-  index 1
-  _: 1..1
-  duration: 0..
-  request[n_resources]: 0..
+line {
+  expect "jobnr."
+  expect "mode"
+  expect "duration"
+  _: ResourceLabels
 }
-check requests[0].duration == 0 && requests[n_jobs - 1].duration == 0
-  "the supersource and the supersink must have duration 0"
-check sum(d in duration: d) <= gecode.int_max "the total duration is too large"
-
-line "*..."
+line of "-"
+requests: [jobs as i] line {
+  id: int
+  check id == i + 1 "wrong job number"
+  _: 1..1
+  duration: Count
+  demand: [resources] Count
+}
+check requests[0].duration == 0 && requests[jobs - 1].duration == 0 "nonzero endpoint"
+line of "*"
 line "RESOURCEAVAILABILITIES:"
-line "..."
-capacity[n_resources]: 0..
-line "*..."
+_: line ResourceLabels
+capacity: line [resources] Count
+line of "*"

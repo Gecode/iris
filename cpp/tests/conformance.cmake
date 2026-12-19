@@ -9,8 +9,9 @@
 # CVRPLIB, WCNF and ordered choices, whole files and instances, and
 # libraries, parameters and dzn, with the hand-written cases in
 # conformance/cases/1.0/read, and fails unless every one passes.
-# MODE gaps runs every case in conformance/cases/1.0 and accounts for each
-# failure with conformance/gaps/cpp.json, which is development accounting,
+# MODE gaps runs every case in conformance/cases/1.0 and the format library
+# in formats/ and accounts for each failure with conformance/gaps/cpp.json,
+# which is development accounting,
 # not a conformance pass. RUNNER and RUNNER_KIND name the runner (see
 # runner.cmake).
 cmake_minimum_required(VERSION 3.28)
@@ -35,6 +36,7 @@ set(root "${REPOSITORY}/conformance/cases/1.0")
 if(MODE STREQUAL "gaps")
   execute_process(
     COMMAND ${runner_command} --gaps "${REPOSITORY}/conformance/gaps/cpp.json" "${root}"
+            "${REPOSITORY}/formats"
     WORKING_DIRECTORY "${runner_directory}"
     RESULT_VARIABLE exit_status
     OUTPUT_VARIABLE output

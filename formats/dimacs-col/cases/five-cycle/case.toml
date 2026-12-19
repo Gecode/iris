@@ -1,3 +1,7 @@
+operation = "read"
 title = "A five-cycle with a chord, each edge once and a comment among the edges"
-source = "hand-written:design-010"
+section = "spec/1.0/formats.md#dimacs-graph-colouring"
+source = "spec:spec/1.0/cases.md#check-the-proposed-changes-against-the-library"
 tags = ["formats", "dimacs-col"]
+carried_from = "formats/dimacs-col/five-cycle"
+change = "spec/1.0/appendix-a-from-0.1.md#sections-keys-and-matrices"

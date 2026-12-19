@@ -74,12 +74,12 @@ pub fn check_grammar_for_version(
     let defaults;
     let roots = if roots.is_empty() {
         defaults = if version == "0.1" {
+            vec![repository.join("conformance/cases/0.1")]
+        } else {
             vec![
-                repository.join("conformance/cases/0.1"),
+                repository.join("conformance/cases").join(version),
                 repository.join("formats"),
             ]
-        } else {
-            vec![repository.join("conformance/cases").join(version)]
         };
         &defaults
     } else {

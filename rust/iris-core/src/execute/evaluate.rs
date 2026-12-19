@@ -795,26 +795,28 @@ impl Execution<'_> {
         }
     }
     /// The witness of a comparison of `operands`, whose subscripts lie
-    /// between consecutive `bounds`: the first operand with a location, or
-    /// inside a binder the first direct path that depends on it, with the
-    /// subscripts of that operand alone.
+    /// between consecutive `bounds`, with the subscripts of that operand
+    /// alone. Inside a binder it is the first direct path that depends on
+    /// the binder. Outside one it is the first direct path with a location,
+    /// and otherwise the first operand with a location.
     fn compared(
         &self,
         operands: [(&Expression, &Evaluated); 2],
         bounds: [usize; 3],
     ) -> Option<Witness> {
         let inside = !self.binders.is_empty();
-        operands
+        let paths = operands
             .into_iter()
             .enumerate()
             .filter(|(_, (operand, _))| {
-                !inside || (direct_path(operand) && self.witnesses(operand))
-            })
-            .find_map(|(at, (_, value))| {
-                let mut witness = Witness::new(self.location(value)?);
-                witness.subscripts = self.subscripts[bounds[at]..bounds[at + 1]].to_vec();
-                Some(witness)
-            })
+                direct_path(operand) && (!inside || self.witnesses(operand))
+            });
+        let others = operands.into_iter().enumerate().filter(|_| !inside);
+        paths.chain(others).find_map(|(at, (_, value))| {
+            let mut witness = Witness::new(self.location(value)?);
+            witness.subscripts = self.subscripts[bounds[at]..bounds[at + 1]].to_vec();
+            Some(witness)
+        })
     }
     /// `left operator right` on two numbers of one type, failing at `span`.
     /// Exact bigint arithmetic is charged by the digits it handles.

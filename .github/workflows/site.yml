@@ -83,11 +83,11 @@ jobs:
         with:
           # npm run check:releases compares the guides with the release tags.
           fetch-depth: 0
-      # The site still shows the Iris 0.1 CLI, playground, C++ guide, Python
-      # guide and API reference, and TypeScript guide.
+      # The site still shows the Iris 0.1 CLI, playground, format pages, C++
+      # guide, Python guide and API reference, and TypeScript guide.
       - uses: ./.github/actions/rust-0.1
         with:
-          paths: rust cpp python typescript
+          paths: rust cpp python typescript formats
       # The Java library reads Iris 1.0; the Java guide and API references
       # stay on 0.1 until the site moves to 1.0.
       - uses: ./.github/actions/java-0.1
@@ -143,6 +143,10 @@ jobs:
       - name: Install browser for playground checks
         run: npx --no-install playwright install --with-deps chromium
       - run: npm run check:browser
+      # The case counts in documents follow the Iris 1.0 format library.
+      - name: Restore the format library
+        working-directory: .
+        run: git restore --source=HEAD --staged --worktree -- formats
       - name: Check repository conventions
         working-directory: .
         run: scripts/check-repo.sh

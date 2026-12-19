@@ -1186,6 +1186,266 @@
       "reason": "Sections, keyed data and presence checks need step 3.",
       "task": "v1-039",
       "kind": "language"
+    },
+    "formats/binpack/cases/catalog": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "formats/binpack/cases/missing-item": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/binpack/cases/oversized-item": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "formats/binpack/cases/triplets": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/binpack/cases/uniform-by-name": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "formats/cvrplib/cases/depot-demand": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/cvrplib/cases/explicit-four": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/cvrplib/cases/over-capacity": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/cvrplib/cases/six-nodes": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/cvrplib/cases/unterminated-depots": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/dimacs-cnf/cases/clause-across-lines": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/dimacs-cnf/cases/literal-out-of-range": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/dimacs-cnf/cases/three-variables": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/dimacs-col/cases/both-directions-weights": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/dimacs-col/cases/five-cycle": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/dimacs-col/cases/node-out-of-range": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/dimacs-col/cases/repeated-node-line": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/dimacs-col/cases/too-few-edges": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/jobshop/cases/duplicate-machine": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "formats/jobshop/cases/jsplib": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/jobshop/cases/or-library": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "formats/nonogram/cases/columns-alias": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/nonogram/cases/five-by-five": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/nonogram/cases/row-too-wide": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/nonogram/cases/width-and-columns": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/psplib/cases/four-jobs": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/psplib/cases/missing-successor": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/psplib/cases/nonrenewable": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/psplib/cases/unknown-successor": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/psplib/cases/wrong-job-count": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/qaplib/cases/one-row-per-line": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-038",
+      "kind": "language"
+    },
+    "formats/qaplib/cases/short-row": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-038",
+      "kind": "language"
+    },
+    "formats/qaplib/cases/size-too-small": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-038",
+      "kind": "language"
+    },
+    "formats/qaplib/cases/wrapped-rows": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-038",
+      "kind": "language"
+    },
+    "formats/sudoku/cases/bad-box-size": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/sudoku/cases/four-by-four": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/taillard/cases/flow-shop-second": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "formats/taillard/cases/job-shop": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/taillard/cases/job-shop-catalog": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "formats/taillard/cases/repeated-machine": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "formats/taillard/cases/seed-selector": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "formats/tsplib/cases/euc-2d-five": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/tsplib/cases/explicit-five": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/tsplib/cases/missing-weights": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/tsptw/cases/reversed-window": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/tsptw/cases/three-nodes": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/wcnf/cases/hard-and-soft": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/wcnf/cases/p-line-top": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/wcnf/cases/soft-weights-reach-top": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/wcnf/cases/top-beyond-64-bits": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "formats/wcnf/cases/unknown-variant": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "formats/wcnf/cases/weight-beyond-64-bits": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
     }
   }
 }

@@ -1,3 +1,7 @@
-title = "A p wcnf line with top in the 2021 variant"
-source = "hand-written:design-007"
+operation = "read"
+title = "A p wcnf line with top in the 2021 form"
+section = "spec/1.0/formats.md#wcnf"
+source = "spec:spec/1.0/cases.md#check-the-proposed-changes-against-the-library"
 tags = ["formats", "wcnf"]
+carried_from = "formats/wcnf/p-line-top"
+change = "spec/1.0/appendix-a-from-0.1.md#settings-patterns-and-choices"

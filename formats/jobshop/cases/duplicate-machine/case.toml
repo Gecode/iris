@@ -1,3 +1,8 @@
+operation = "read"
 title = "A job uses machine zero twice"
-source = "gecode:examples/job-shop.cpp:instance_spec"
+section = "spec/1.0/formats.md#job-shop"
+source = "spec:spec/1.0/cases.md#check-the-proposed-changes-against-the-library"
 tags = ["formats", "jobshop"]
+selector = { key_string = "handmade-invalid" }
+carried_from = "formats/jobshop/duplicate-machine"
+change = "spec/1.0/appendix-a-from-0.1.md#checks-use-ordinary-values-and-explicit-quantifiers"

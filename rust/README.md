@@ -115,7 +115,7 @@ cargo test --locked -p gecode-iris --test builder_round_trip -- --nocapture
 ```
 
 The round trip generates a builder for every `.iris` file under the corpus
-roots of `gecode-iris/tests/round_trip/mod.rs` (`conformance/cases/1.0`) that
+roots of `gecode-iris/tests/round_trip/mod.rs` (`conformance/cases/1.0` and `formats`) that
 `iris check` accepts, compiles and lints the programs as one project with each
 spec's view and `iris!` expansions, runs them, and compares each printed spec
 with its original. It reads every case through the expansions, the record views
@@ -303,13 +303,15 @@ Run the full Rust driver suite with the standalone runner after the workspace bu
 
 ```sh
 cargo run --locked -p gecode-iris-conformance -- run --driver "\"$PWD/target/debug/iris-driver\"" ../conformance/cases/0.1
-cargo run --locked -p gecode-iris-conformance -- run --driver "\"$PWD/target/debug/iris-driver\"" ../formats
+cargo run --locked -p gecode-iris-conformance -- run --version 1.0 --driver "\"$PWD/target/debug/iris-driver\"" ../formats
 ```
 
-The [conformance workflow](../.github/workflows/conformance.yml) runs both roots
-against Rust and the pinned Gecode adapter on every push and pull request, on
-Ubuntu and macOS, and against Rust alone on Windows, where it also runs the
-workspace tests. The workspace build supplies both the runner and `iris-driver`;
+The format library reads Iris 1.0. The
+[conformance workflow](../.github/workflows/conformance.yml) runs it against
+Rust on every push and pull request, and its historical job runs the 0.1
+suite with the saved revision's formats against the saved Rust driver and
+the pinned Gecode adapter, on Ubuntu and macOS, and against Rust alone on
+Windows, where it also runs the workspace tests. The workspace build supplies both the runner and `iris-driver`;
 Rust uses no driver ID or exemptions.
 
 Driver IDs select precise known-failure annotations and are independent of the
@@ -424,8 +426,8 @@ doubling DIMACS, uneven-job and catalog workloads, phase timings and process
 memory measurements. It records the 0.1 source revision and how to rebuild it
 after the reader has been replaced.
 
-Run `cargo bench` to benchmark every `formats/*/cases/*/input.txt`, including
-rejected inputs and case parameters. The Criterion suite parses reader specs and
+Run `cargo bench` to benchmark every case of the 1.0 format library, including
+rejected inputs, parameters, selectors and catalogs. The Criterion suite parses reader specs and
 loads inputs before timing; each iteration reads and drops its result. Input-byte
 throughput tracks small-input regressions. Criterion is a dev-dependency only.
 
@@ -439,7 +441,10 @@ construction, summary rendering and process teardown.
 The end-to-end acceptance comparison uses the [fixed-seed DIMACS
 generator](benches/generate-dimacs.py), ordinary release binaries, buffered input,
 and Hyperfine medians after two warm-ups and ten measured runs. Compare canonical
-JSON before timing. From the repository root (with Hyperfine on `PATH`):
+JSON before timing. The comparison reads the Iris 0.1 DIMACS reader, so run it
+from a checkout of the saved revision `e32d9f308c9593116505843ef1f3cb432250cd56`
+named in [gaps](../conformance/gaps/README.md). From the root of that checkout
+(with Hyperfine on `PATH`):
 
 ```sh
 bench_dir=/tmp/iris-performance

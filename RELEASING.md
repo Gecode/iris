@@ -371,11 +371,13 @@ Suite versions follow [ADR 0020 §5](docs/adr/0020-conformance-cases-and-error-c
 They are independent of package versions: `MAJOR.MINOR` names the language
 and PATCH counts suite releases. The archive builder currently supports the
 frozen 0.1 suite only. Choose a commit whose `conformance/cases/0.1/suite.toml`
-and `formats/suite.toml` both name the requested version; once formats move to
-1.0, use the archived 0.1 commit rather than the live tree.
+and `formats/suite.toml` both name the requested version. The format library
+now reads 1.0, so use the saved revision
+`e32d9f308c9593116505843ef1f3cb432250cd56` rather than the live tree.
 
 Rehearse the [archive build and verification](scripts/README.md#build-the-conformance-suite-archive)
-locally before publication. Build the runner and Rust driver, then:
+locally before publication. In a checkout of that revision, build the runner
+and Rust driver, then:
 
 ```sh
 suite_dist=$(mktemp -d)

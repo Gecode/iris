@@ -1,4 +1,7 @@
 operation = "catalog"
-title = "A catalog of three job shop instances, two of them invalid"
-source = "hand-written:design-008"
+title = "A catalog of three job shop instances, two of them rejected"
+section = "spec/1.0/formats.md#taillard"
+source = "spec:spec/1.0/cases.md#check-the-proposed-changes-against-the-library"
 tags = ["formats", "taillard"]
+carried_from = "formats/taillard/job-shop-catalog"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

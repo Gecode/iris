@@ -44,6 +44,18 @@ The Specification check compares prose, examples and grammar with their sources,
 requires every chapter link and heading anchor, and checks every registered
 error anchor and every error code the language server can link to.
 Build first: checks do not silently rebuild. They do not crawl external sites.
+
+The site still shows Iris 0.1, while `formats/` reads Iris 1.0. CI builds it
+with `rust`, `cpp`, `python`, `typescript` and `formats` restored from the
+saved revision `e32d9f308c9593116505843ef1f3cb432250cd56` (the Rust 0.1 action in
+`.github/workflows/site.yml`). Until the site moves to 1.0, restore at least
+the 0.1 format library for local runs: `npm run check:conformance` compares
+`conformance/results` with the 0.1 cases and that library, and fails with
+`formats/suite.toml: expected a 0.1 suite` on the live one. From the
+repository root, `git restore --source=e32d9f308c9593116505843ef1f3cb432250cd56 -- formats` restores it, and
+`git restore -- formats` followed by `git clean -f -- formats` returns to the
+live library (the second removes the 0.1 files that the 1.0 library dropped,
+and any other untracked file there).
 The contrast table includes both themes, the rail, terminal, and syntax
 highlighting;
 original logo colours are reported as decorative, not used as a text palette.

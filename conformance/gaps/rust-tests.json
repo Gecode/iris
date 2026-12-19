@@ -133,6 +133,7 @@
       "tests/conformance_command.rs",
       "tests/development_gaps.rs",
       "tests/format_conformance.rs",
+      "tests/format_library.rs",
       "tests/parse_conformance.rs",
       "tests/read_conformance.rs",
       "tests/test_inventory.rs"

@@ -46,9 +46,9 @@ impl CorpusSpec {
     }
 }
 
-/// The roots of the corpus, from the repository root. Task v1-056 adds
-/// `formats` when the formats read Iris 1.0.
-pub const CORPUS_ROOTS: &[&str] = &["conformance/cases/1.0"];
+/// The roots of the corpus, from the repository root: the 1.0 cases and the
+/// format library.
+pub const CORPUS_ROOTS: &[&str] = &["conformance/cases/1.0", "formats"];
 
 /// Every distinct spec under [`CORPUS_ROOTS`], without the cases that
 /// request another language version: the same bytes with the same library

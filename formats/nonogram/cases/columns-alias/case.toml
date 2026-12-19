@@ -1,0 +1,5 @@
+operation = "read"
+title = "The columns alias supplies the width"
+section = "spec/1.0/formats.md#nonogram"
+source = "spec:spec/1.0/cases.md#check-the-proposed-changes-against-the-library"
+tags = ["formats", "nonogram"]

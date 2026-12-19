@@ -1,3 +1,7 @@
-title = "A successor beyond the last job"
-source = "hand-written:design-005"
+operation = "read"
+title = "A successor outside the jobs"
+section = "spec/1.0/formats.md#psplib"
+source = "spec:spec/1.0/cases.md#check-the-proposed-changes-against-the-library"
 tags = ["formats", "psplib"]
+carried_from = "formats/psplib/unknown-successor"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

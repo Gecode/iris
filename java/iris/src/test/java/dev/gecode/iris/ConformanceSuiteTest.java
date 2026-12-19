@@ -121,6 +121,10 @@ class ConformanceSuiteTest {
   void readsWhetherACaseAsksForARefusedForm() {
     assertEquals(false, ConformanceSuite.transportForm("operation = \"parse\" # a comment\n"));
     assertEquals(false, ConformanceSuite.transportForm("source = \"s\"\noperation = \"read\"\n"));
+    assertEquals(
+        false,
+        ConformanceSuite.transportForm(
+            "operation = \"read\"\ncarried_from = \"formats/f/c\"\nchange = \"spec/1.0/a.md#b\"\n"));
     assertEquals(true, ConformanceSuite.transportForm("operation=\"dzn\"\n[input]\nx = 1\n"));
     assertEquals(true, ConformanceSuite.transportForm("operation = \"read_all\"\n"));
     assertEquals(

@@ -40,8 +40,10 @@ test('only primary grammar rejection codes are skipped, regardless of operation'
   const formatPath = 'formats/example/cases/rejected/spec.iris';
   const formatError = join(root, dirname(formatPath), 'error.json');
   await mkdir(dirname(formatError), { recursive: true });
-  await writeFile(formatError, JSON.stringify({ code: 'E-SPEC-SYNTAX' }));
+  await writeFile(formatError, JSON.stringify({ code: 'E-SOURCE-SYNTAX' }));
   assert.equal(await isGrammarNegative(root, formatPath), true, 'format case');
+  await writeFile(formatError, JSON.stringify({ code: 'E-SPEC-SYNTAX' }));
+  assert.equal(await isGrammarNegative(root, formatPath), false, 'format cases are Iris 1.0');
 
   const draftPath = 'conformance/cases/1.0/example/spec.iris';
   const draftError = join(root, dirname(draftPath), 'error.json');

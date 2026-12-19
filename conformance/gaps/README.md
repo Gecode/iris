@@ -39,8 +39,8 @@ requests. `typescript/test/inventory.test.ts` checks that the skipped files
 are exactly the listed ones.
 
 `java.json` names the unfinished cases of the Java driver in the same way.
-`./gradlew conformance` in `java/` executes every draft case through the Rust
-runner. The 28 opening cases of `docs/1.0-reader-cases.md` and the 2 in
+`./gradlew conformance` in `java/` executes every draft and format case
+through the Rust runner. The 28 opening cases of `docs/1.0-reader-cases.md` and the 2 in
 `read/` must pass without an entry. The driver refuses a later form with exit
 status 2 and names the task in its standard error. Each entry's task is that
 named task, so it follows the first feature the case needs rather than its
@@ -62,8 +62,9 @@ the two hand-written opening failures remain separate from the archive.
 Jobs for components that still consume 0.1 keep their current sources and
 tests. After checkout, the [Rust 0.1 action](../../.github/actions/rust-0.1/action.yml)
 selects only the saved `rust/` directory in that job, or the directories
-its `paths` input names, such as `rust cpp python typescript` for the site's
-C++, Python and TypeScript guides and the Python API reference. Remove the
+its `paths` input names, such as `rust cpp python typescript formats` for
+the site's C++, Python and TypeScript guides, its format pages and the Python
+API reference. Remove the
 action from each job when the component switches to 1.0. This includes the
 site's playground and the JetBrains format test.
 
@@ -77,12 +78,18 @@ Kotlin round trips.
 Historical differential runs use the saved Rust driver with other 0.1
 drivers. The comparison of the native 1.0 drivers on generated inputs
 belongs to v1-075.
-Formats and the migration ledger belong to v1-056 and v1-057.
+
+The [format library](../../formats/README.md) reads Iris 1.0, and its 52
+cases belong to the 1.0 selection with the draft cases. Each driver's gap
+file accounts for them too, and the Rust, C++, Python and TypeScript runs
+require them all to pass. The ledger `conformance/cases/1.0/from-0.1.toml`
+accounts for the 49 format cases of the saved revision, which
+`scripts/check-format-ledger.sh` checks. The ledger of the rest of the 0.1
+corpus belongs to v1-057.
 The Rust corpus tests of `gecode-iris`, the builder round trip and
 `view_soundness`, read the roots in `CORPUS_ROOTS` of
-`rust/gecode-iris/tests/round_trip/mod.rs`, which is only
-`conformance/cases/1.0` so far; v1-056 adds `formats` there when the formats
-read Iris 1.0.
+`rust/gecode-iris/tests/round_trip/mod.rs`: `conformance/cases/1.0` and
+`formats`.
 
 ## C++
 
@@ -103,7 +110,8 @@ accounting itself:
 It prints each unfinished case and each problem, and fails on a listed
 pass, an unlisted failure, a stale or malformed entry, or a crash, timeout
 or malformed output. The `conformance-gaps` and `conformance-required`
-tests of `cpp/` run it and the 271 required cases.
+tests of `cpp/` run it and the 271 required cases; `conformance-gaps` runs
+the format cases too.
 
 The C++ test families that use the 0.1 API, corpus or tools are not in the
 live tree. The C++ workflow's `historical` job runs the saved revision's

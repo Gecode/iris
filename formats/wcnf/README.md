@@ -1,11 +1,15 @@
 # WCNF
 
-[wcnf.iris](wcnf.iris) reads weighted MaxSAT instances (`.wcnf`) in either
-variant of the MaxSAT Evaluations, chosen by the parameter `variant`. Data
-contains the zero-terminated `clause` array and a `hard` flag per clause;
-the 2021 variant adds `vars`, `clauses`, `top` and the integer `weight` of
-each clause, and the 2022 variant adds `weight_text`, the first token of
-each clause as text.
+[wcnf.iris](wcnf.iris) is the reader of the
+[WCNF](../../spec/1.0/formats.md#wcnf) section of the Specification. It
+reads weighted MaxSAT instances (`.wcnf`) in both layouts of the MaxSAT
+Evaluations, and the first token chooses the layout. Data is `formula`, a
+variant. A file that starts with `p` is `legacy`: `vars`, `n`, `top` and
+the `clauses` records with `weight`, `literals` and the computed flag
+`hard`, which is true for a weight equal to `top`. Any other file is
+`current`: the `clauses` records with `cost`, a variant that is `hard` or
+`soft` with a `weight`, and `literals`. Weights and `top` are `bigint`
+values; the literals of a clause end with `0`, which is not stored.
 
 The format is described in the rules of each evaluation. The
 [2021 rules](https://maxsat-evaluations.github.io/2021/rules.html) give
@@ -20,87 +24,52 @@ declared by "h" instead of a weight". Both state that "Weights must be
 greater than or equal to 1, and smaller than 2^63" and that "The sum of the
 weights must be less than 2^64-1", and both mark the end of a clause with
 `0`. Neither page states a comment syntax as a rule; their examples use
-lines that start with `c`, and the reader spec skips those, as the
+lines that start with `c`, and the reader skips those, as the
 [DIMACS CNF](../dimacs-cnf/) one does. The pages say nothing about clauses
-spanning lines, empty clauses or a p line without `top`; the reader spec
-reads clauses across lines, as DIMACS CNF does, accepts an empty clause
-and requires `top`. Neither page states a licence for the benchmark
-instances, so none was copied. The reader spec was written for this
-repository; it does not come from Gecode, and it keeps the names `vars`,
-`clauses` and `clause` of the dimacs-cnf reader spec.
+spanning lines, empty clauses or a p line without `top`; the reader reads
+clauses across lines, as DIMACS CNF does, accepts an empty clause and
+requires `top`. Neither page states a licence for the benchmark instances,
+so none was copied. The reader was written for this repository; it does
+not come from Gecode.
 
-`variant` defaults to `2022`: the file is a sequence of clauses up to the
-end of the input, each starting with `h` or a weight. With `2021`, the file
-starts with the p line, `top` is at least 1, every weight is in `1..top`,
-a weight equal to `top` marks a hard clause, and a check requires the soft
-weights to sum to less than `top`. Literals are bounded by `vars` in 2021
-and by `gecode.int_max` in 2022, which has no variable count. Any other
-`variant` fails a check.
+The reader uses token boundaries throughout, including the legacy prefix.
+Every weight is at least 1 and below 2^63. In the legacy layout a weight
+is at most `top`, literals are bounded by `vars`, the soft weights sum to
+less than `top`, and all weights sum to less than 2^64 - 1; in the current
+layout the soft weights do. The legacy rules bound every actual weight,
+including a hard one, so a larger `top` can occur only without a hard
+clause. No numeric sentinel stands for hard in the current data.
 
 - [hard-and-soft](cases/hard-and-soft/) has two hard and three soft
-  clauses in the 2022 variant, with comment lines between them.
-- [p-line-top](cases/p-line-top/) has four clauses in the 2021 variant,
-  with `top` 10.
-- [weight-beyond-64-bits](cases/weight-beyond-64-bits/) gives a soft
-  clause the weight 2^63 in the 2022 variant, which the rules forbid. The
-  reference keeps it as the text `9223372036854775808`.
+  clauses in the current layout, with comment lines between them; the soft
+  weights total 11.
+- [p-line-top](cases/p-line-top/) has four clauses in the legacy layout,
+  with `top` 10 and soft weights totalling 9.
 - [top-beyond-64-bits](cases/top-beyond-64-bits/) has `top` 2^64 - 1 in
-  the 2021 variant and two soft weights of 2^63 - 1, which the rules
-  allow. It has no hard clause, as a hard clause weighs `top`, more than
-  the rules let a weight be. The reference reports `E-LINE-MATCH` for the
-  p line.
+  the legacy layout and two soft weights of 2^63 - 1, which the rules
+  allow, so it passes with a sum of 18446744073709551614. It has no hard
+  clause, as a hard clause weighs `top`, more than the rules let a weight
+  be.
+- [weight-beyond-64-bits](cases/weight-beyond-64-bits/) gives a soft
+  clause the weight 2^63 in the current layout, which the rules forbid. It
+  fails with `E-INPUT-BOUNDS` at the weight token.
 - [soft-weights-reach-top](cases/soft-weights-reach-top/) has soft
-  weights 5 and 3 with `top` 8. The reference reports `E-CHECK-FAILED`.
-- [unknown-variant](cases/unknown-variant/) sets `variant` to `2020`. The
-  reference reports `E-CHECK-FAILED`.
+  weights 5 and 3 with `top` 8. It fails with `E-CHECK-FAILED` at the `8`.
+- [unknown-variant](cases/unknown-variant/) passes the former parameter
+  `variant`, which the reader does not declare. It fails with
+  `E-CALL-PARAMETER`.
 
-These are hand-made samples under the repository's MIT license. Their
-expected results come from the Rust implementation and agree with the pinned
-Gecode reference, as the [library README](../README.md) describes.
+These are hand-made samples under the repository's MIT license, and their
+expectations follow from the Specification, as the
+[library README](../README.md) describes.
 
-## What Iris 0.1 makes awkward
+## From Iris 0.1
 
-The 2021 variant reads like the dimacs-cnf reader spec with a weight in
-front of each clause. The rest is recorded in
-[Iris 1.0 ideas](../../docs/1.0-ideas.md):
-
-- The variants differ in whether a `p wcnf` line comes first, but a reader
-  spec cannot test a line without consuming it, so the caller must name the
-  variant. A wrong guess fails at the p line or at the first clause, and
-  the data has other names in each variant
-  ([variants told apart by an optional line](../../docs/1.0-ideas.md#tell-format-variants-apart-by-an-optional-first-line)).
-- The first token of a 2022 clause is `h` or a weight. Only `word` reads
-  both, so the weight is kept as text and no check can require it to be a
-  positive integer, or reject `0` or `x`
-  ([variant types](../../docs/1.0-ideas.md#add-variant-types-for-values-with-several-forms)).
-- `top` may be 2^64 - 1, beyond a 64-bit integer. The p line then fails
-  with `E-LINE-MATCH`, which names the pattern and not the number that is
-  too large, and soft weights whose sum exceeds 2^63 - 1 make the check on
-  `top` fail with `E-INTEGER-OVERFLOW` instead of its message. Nor can
-  the reader spec check the rules' bound of 2^64 - 1 on the sum of the
-  weights, which read literally counts each hard clause's weight `top` in
-  2021: `top` 2^63 - 1 with three hard clauses is accepted
-  ([big integers](../../docs/1.0-ideas.md#support-big-integers-as-a-separate-type)).
-- The sum of the soft weights is written
-  `sum(w in weight: (w < top) * w)`, multiplying by a comparison, because
-  a comprehension has no filter
-  ([check quantifiers](../../docs/1.0-ideas.md#make-check-quantifiers-explicit-and-rules-reusable)).
-
-With those proposals, the reader spec could read like this sketch, which is
-not Iris 0.1:
-
-```text
-optional line "p wcnf {vars:0..} {clauses:0..} {top:bigint 1..}"
-type weight = bigint 1..<2^63
-clause: array until eof of record {
-  cost: if defined(top) { weight } else { variant { hard "h" | soft weight } }
-  literals: list int until 0
-}
-check defined(top) => size(clause) == clauses
-check defined(top) => all c in clause: c.cost <= top
-check defined(top) => sum(c in clause where c.cost < top: c.cost) < top
-```
-
-The variant is then found from the file, a 2022 weight is a checked
-number, and `top` and the sum of the soft weights are read and compared
-without overflow.
+The Iris 0.1 reader chose the layout through the parameter `variant`, read
+the current layout's weights as text and could not read a `top` beyond 64
+bits. In Iris 1.0 the first token chooses the layout, hard clauses are a
+variant arm, and weights and sums are exact
+([settings, patterns and choices](../../spec/1.0/appendix-a-from-0.1.md#settings-patterns-and-choices),
+[exact numbers](../../spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic)).
+The 0.1 reader and its cases are at the saved revision, as the
+[library README](../README.md#the-iris-01-library) describes.

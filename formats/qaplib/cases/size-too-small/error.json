@@ -1,1 +1,1 @@
-{"code":"E-TRAILING-INPUT","message":"unexpected input after the end of the spec","input_location":{"origin":"formats/qaplib/cases/size-too-small/input.txt","line":5,"column":5},"spec_location":null,"context":null,"record_path":null}
+{"iris":"1.0","code":"E-INPUT-LINE-EXTRA","class":"input","message":"","spec_span":{"origin":null,"start":27,"end":34,"line":2,"column":21},"input_span":{"origin":null,"start":7,"end":8,"line":3,"column":5},"path":["a",0],"instance":null,"context":[]}

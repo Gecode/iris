@@ -18,6 +18,10 @@ relative links in tracked `.md` files, and the case counts that documents state.
 `scripts/case-counts.py` counts the cases in `conformance/cases/0.1` and
 `formats/` by the discovery rule of the [conformance README](../conformance/README.md#case-files-and-discovery),
 compares them with each count claim it lists, and prints each wrong one.
+The 0.1 claims include the 49 format cases of the saved revision
+`e32d9f308c9593116505843ef1f3cb432250cd56`, which the script keeps as
+constants and checks against the ledger `conformance/cases/1.0/from-0.1.toml`;
+the claims about the format library count the live 1.0 `formats/`.
 It counts the cases of each porting batch in
 [conformance/PORTING.md](../conformance/PORTING.md) from that document's
 mapping table, by outcome, operation and area, and the rule rows of
@@ -254,7 +258,9 @@ python3 -I scripts/check-conformance-dist.py OUTDIR/iris-conformance-VERSION.tar
 
 `REV` defaults to `HEAD` and resolves once to a commit. The builder reads raw
 Git blobs, never working-tree payloads, and requires both `suite.toml` files
-in that commit to declare Iris 0.1 and VERSION. It packages the frozen core
+in that commit to declare Iris 0.1 and VERSION. Since `formats/` reads Iris
+1.0, that is a commit up to `e32d9f308c9593116505843ef1f3cb432250cd56`; the
+historical conformance workflow runs these scripts there. It packages the frozen core
 and format cases, resolves file symlinks within that revision, and includes
 the three 0.1 schemas, case format, driver protocol and licences. The root
 manifest records the source commit, suite version, total and operation counts.
@@ -275,7 +281,9 @@ DRIVER is a shell-quoted command beginning with an absolute executable path.
 local Git; standalone consumers need only the extracted suite and a 0.x CLI.
 The CLI command is `iris conformance DRIVER cases`, with positional DRIVER.
 
-Local dry run, without tags or uploads:
+Local dry run, without tags or uploads, in a checkout of the saved revision
+`e32d9f308c9593116505843ef1f3cb432250cd56`. The checker runs the cases with that checkout's 0.1 driver; the live
+Rust driver reads Iris 1.0 and fails them with `E-CALL-VERSION`:
 
 ```sh
 (cd rust && cargo build --locked -p gecode-iris-conformance -p iris-driver)
@@ -297,6 +305,25 @@ Check the scripts with Ruff 0.17.3 (`format --check --line-length 100` and
 The conformance workflow runs these checks and verifies the archive with
 Rust and Gecode, retaining the existing live-root checks.
 [RELEASING.md](../RELEASING.md#conformance-suite) describes the tag workflow.
+
+## Check the format ledger
+
+The ledger `conformance/cases/1.0/from-0.1.toml` accounts for each format
+case of the saved 0.1 revision. Until the rest of the 0.1 corpus has its
+entries, check it against that revision's format library alone. From
+anywhere in the checkout, with Git and Cargo:
+
+```sh
+scripts/check-format-ledger.sh [REV]
+```
+
+`REV` defaults to `e32d9f308c9593116505843ef1f3cb432250cd56` and must be in
+local Git. The script extracts that revision's `formats/` with `git archive`,
+pairs it with that revision's 0.1 manifest and no core cases, and runs
+`iris-conformance check-ledger` against `conformance/cases/1.0` and the live
+`formats/`, by the rules of the
+[accounting contract](../conformance/README.md#accounting-for-the-01-corpus).
+The conformance workflow runs it on Linux.
 
 ## Benchmark the C++ library against Gecode
 

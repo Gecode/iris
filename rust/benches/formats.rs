@@ -1,70 +1,79 @@
 //! Small-input execution regressions; CLI performance acceptance is separate.
+//! Each case of the format library runs its operation with its selector and
+//! parameters, as the conformance runner's case loader reads them.
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use gecode_iris_core::{Params, Spec};
-use std::{
-    fs,
-    hint::black_box,
-    path::{Path, PathBuf},
-};
+use gecode_iris_conformance::case::{self, Case, Operation};
+use gecode_iris_core::{InstanceKey, Params, ReadOptions, Selector, Spec};
+use std::{fs, hint::black_box, path::Path};
 
-fn directories(path: &Path) -> Vec<PathBuf> {
-    let mut paths: Vec<_> = fs::read_dir(path)
-        .expect("format directory")
-        .map(|entry| entry.expect("directory entry").path())
-        .filter(|path| path.is_dir())
-        .collect();
-    paths.sort();
-    paths
+fn params(case: &Case) -> Params {
+    let mut params = Params::new();
+    if let Some(text) = &case.params {
+        let values: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(text).expect("case parameters");
+        for (name, value) in values {
+            params.set(name, value.as_str().expect("string parameter"));
+        }
+    }
+    params
+}
+
+fn selector(case: &Case) -> Option<Selector> {
+    case.selector.as_ref().map(|selector| match selector {
+        case::Selector::Index(index) => Selector::Index(u64::try_from(*index).expect("index")),
+        case::Selector::KeyInt(key) => Selector::Key(InstanceKey::Int(*key)),
+        case::Selector::KeyString(key) => Selector::Key(InstanceKey::String(key.clone())),
+    })
+}
+
+/// Runs the case's operation and tells whether it succeeded.
+fn run(spec: &Spec, case: &Case, input: &[u8], params: &Params) -> bool {
+    match (&case.operation, selector(case)) {
+        (Operation::Catalog, _) => spec.catalog(input, "input.txt", params).is_ok(),
+        (Operation::ReadAll, _) => spec.read_all(input, "input.txt", params).is_ok(),
+        (_, Some(selector)) => spec
+            .read_instance(
+                input,
+                "input.txt",
+                params,
+                &selector,
+                &ReadOptions::default(),
+            )
+            .is_ok(),
+        (_, None) => spec.read(input, "input.txt", params).is_ok(),
+    }
 }
 
 fn formats(criterion: &mut Criterion) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../formats");
     let mut group = criterion.benchmark_group("formats");
-    for format in directories(&root) {
-        let name = format.file_name().unwrap().to_str().unwrap();
-        let spec_path = format.join(format!("{name}.iris"));
+    for path in case::discover_for_version(&[root], "1.0", None).expect("format cases") {
+        let case = Case::load(&path, "1.0").expect("format case");
         let spec = Spec::parse(
-            &fs::read(&spec_path).expect("reader spec"),
-            spec_path.to_str().unwrap(),
+            &fs::read(&case.spec).expect("reader spec"),
+            case.spec.to_str().unwrap(),
         )
         .expect("valid reader spec");
-        for case in directories(&format.join("cases")) {
-            let input = case.join("input.txt");
-            if !input.is_file() {
-                continue;
-            }
-            let bytes = fs::read(&input).expect("input");
-            let mut params = Params::new();
-            let params_path = case.join("params.json");
-            if params_path.is_file() {
-                let values: serde_json::Map<String, serde_json::Value> =
-                    serde_json::from_slice(&fs::read(params_path).unwrap())
-                        .expect("case parameters");
-                for (name, value) in values {
-                    params.set(name, value.as_str().expect("string parameter"));
-                }
-            }
-            let result = spec.read(&bytes, "input.txt", &params);
-            assert_eq!(
-                result.is_ok(),
-                case.join("expected.json").is_file(),
-                "{}",
-                case.display()
-            );
-            if !case.join("expected.json").is_file() {
-                assert!(case.join("error.json").is_file());
-            }
-            group.throughput(Throughput::Bytes(bytes.len() as u64));
-            group.bench_with_input(
-                BenchmarkId::new(name, case.file_name().unwrap().to_str().unwrap()),
-                &bytes,
-                |bencher, bytes| {
-                    bencher.iter(|| {
-                        black_box(spec.read(black_box(bytes), "input.txt", black_box(&params)))
-                    })
-                },
-            );
-        }
+        let bytes = fs::read(case.input.as_ref().expect("input")).expect("input");
+        let params = params(&case);
+        assert_eq!(
+            run(&spec, &case, &bytes, &params),
+            case.expected.error_code().is_none(),
+            "{}",
+            path.display()
+        );
+        let format = path.ancestors().nth(2).unwrap().file_name().unwrap();
+        group.throughput(Throughput::Bytes(bytes.len() as u64));
+        group.bench_with_input(
+            BenchmarkId::new(
+                format.to_str().unwrap(),
+                path.file_name().unwrap().to_str().unwrap(),
+            ),
+            &bytes,
+            |bencher, bytes| {
+                bencher.iter(|| black_box(run(&spec, &case, black_box(bytes), black_box(&params))))
+            },
+        );
     }
     group.finish();
 }

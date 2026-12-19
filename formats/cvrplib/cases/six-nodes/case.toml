@@ -1,3 +1,7 @@
+operation = "read"
 title = "Six nodes with Euclidean coordinates"
-source = "hand-written:design-006"
+section = "spec/1.0/formats.md#cvrplib"
+source = "spec:spec/1.0/cases.md#check-the-proposed-changes-against-the-library"
 tags = ["formats", "cvrplib"]
+carried_from = "formats/cvrplib/six-nodes"
+change = "spec/1.0/appendix-a-from-0.1.md#sections-keys-and-matrices"

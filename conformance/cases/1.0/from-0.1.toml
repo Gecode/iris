@@ -1,0 +1,199 @@
+# Accounting for the 0.1 corpus in the 1.0 suite (ADR 0020 §3).
+# The 49 format cases are rewritten for the 1.0 format library. The
+# cases of conformance/cases/0.1 are accounted for by task v1-057.
+
+[[case]]
+source = "formats/binpack/catalog"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/binpack/missing-item"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/binpack/oversized-item"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/binpack/triplets"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/binpack/uniform-by-name"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/cvrplib/depot-demand"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/cvrplib/explicit-four"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/cvrplib/over-capacity"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/cvrplib/six-nodes"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/cvrplib/unterminated-depots"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/dimacs-cnf/literal-out-of-range"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/dimacs-cnf/three-variables"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/dimacs-col/both-directions-weights"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/dimacs-col/five-cycle"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/dimacs-col/node-out-of-range"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/dimacs-col/repeated-node-line"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/dimacs-col/too-few-edges"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/jobshop/duplicate-machine"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/jobshop/jsplib"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/jobshop/or-library"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/nonogram/five-by-five"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/nonogram/row-too-wide"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/psplib/four-jobs"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/psplib/missing-successor"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/psplib/nonrenewable"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/psplib/unknown-successor"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/psplib/wrong-job-count"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/qaplib/one-row-per-line"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/qaplib/short-row"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/qaplib/size-too-small"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/qaplib/wrapped-rows"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/sudoku/bad-box-size"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/sudoku/four-by-four"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/taillard/flow-shop-second"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/taillard/job-shop"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/taillard/job-shop-catalog"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/taillard/repeated-machine"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/taillard/seed-selector"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/tsplib/euc-2d-five"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/tsplib/explicit-five"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/tsplib/missing-weights"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/tsptw/reversed-window"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/tsptw/three-nodes"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/wcnf/hard-and-soft"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/wcnf/p-line-top"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/wcnf/soft-weights-reach-top"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/wcnf/top-beyond-64-bits"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/wcnf/unknown-variant"
+disposition = "rewritten"
+
+[[case]]
+source = "formats/wcnf/weight-beyond-64-bits"
+disposition = "rewritten"

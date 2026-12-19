@@ -9,10 +9,12 @@ on:
     paths: &paths
       - 'cpp/**'
       # ctest's conformance tests run every case in conformance/cases/1.0
-      # and account for the failures with conformance/gaps/cpp.json; the
+      # and formats and account for the failures with
+      # conformance/gaps/cpp.json, and its fuzz replay reads both; the
       # required cases are the finished steps of the reader-case table. The
       # historical jobs check out the saved revision, which does not change.
       - 'conformance/**'
+      - 'formats/**'
       - 'docs/1.0-reader-cases.md'
       # ctest builds and runs the conformance runner in rust/, so every crate
       # it depends on counts. It builds neither iris-js nor iris-wasm. Of

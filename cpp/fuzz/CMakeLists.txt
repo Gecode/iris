@@ -23,9 +23,11 @@ foreach(target IN ITEMS parse read)
     target_sources(${executable} PRIVATE replay.cpp)
     # A libFuzzer executable given a directory fuzzes it, so only the replay
     # builds get these tests.
+    # The cases are the 1.0 suite and the format library.
     if(IRIS_BUILD_TESTS AND EXISTS "${PROJECT_SOURCE_DIR}/../conformance/cases/1.0")
       add_test(NAME fuzz-replay-${target}
-        COMMAND ${executable} "${PROJECT_SOURCE_DIR}/../conformance/cases/1.0")
+        COMMAND ${executable} "${PROJECT_SOURCE_DIR}/../conformance/cases/1.0"
+                "${PROJECT_SOURCE_DIR}/../formats")
     endif()
   endif()
 endforeach()

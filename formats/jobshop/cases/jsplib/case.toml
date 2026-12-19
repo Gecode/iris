@@ -1,3 +1,7 @@
-title = "Three-job instance with JSPLIB comments"
-source = "gecode:examples/job-shop.cpp:instance_spec"
+operation = "read"
+title = "Three-job instance with JSPLIB comments and no name"
+section = "spec/1.0/formats.md#job-shop"
+source = "spec:spec/1.0/cases.md#check-the-proposed-changes-against-the-library"
 tags = ["formats", "jobshop"]
+carried_from = "formats/jobshop/jsplib"
+change = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"

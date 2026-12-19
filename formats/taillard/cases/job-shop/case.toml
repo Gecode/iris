@@ -1,3 +1,7 @@
+operation = "read"
 title = "A job shop instance with machines numbered from 1"
-source = "hand-written:design-008"
+section = "spec/1.0/formats.md#taillard"
+source = "spec:spec/1.0/cases.md#check-the-proposed-changes-against-the-library"
 tags = ["formats", "taillard"]
+carried_from = "formats/taillard/job-shop"
+change = "spec/1.0/appendix-a-from-0.1.md#settings-patterns-and-choices"

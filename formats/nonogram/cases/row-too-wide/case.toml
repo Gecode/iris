@@ -1,3 +1,7 @@
-title = "A row clue is wider than the board"
-source = "gecode:examples/nonogram.cpp:instance_spec"
+operation = "read"
+title = "A row clue wider than the board"
+section = "spec/1.0/formats.md#nonogram"
+source = "spec:spec/1.0/cases.md#check-the-proposed-changes-against-the-library"
 tags = ["formats", "nonogram"]
+carried_from = "formats/nonogram/row-too-wide"
+change = "spec/1.0/appendix-a-from-0.1.md#checks-use-ordinary-values-and-explicit-quantifiers"

@@ -1,0 +1,5 @@
+operation = "read"
+title = "A clause that crosses a line and an empty clause"
+section = "spec/1.0/formats.md#dimacs-cnf"
+source = "spec:spec/1.0/cases.md#check-the-proposed-changes-against-the-library"
+tags = ["formats", "dimacs-cnf"]

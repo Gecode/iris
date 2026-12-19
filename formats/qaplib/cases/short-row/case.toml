@@ -1,3 +1,7 @@
-title = "A row of A that lacks a value"
-source = "hand-written:design-009"
+operation = "read"
+title = "A row of A that lacks a value takes one from the next line"
+section = "spec/1.0/formats.md#qaplib"
+source = "spec:spec/1.0/cases.md#check-the-proposed-changes-against-the-library"
 tags = ["formats", "qaplib"]
+carried_from = "formats/qaplib/short-row"
+change = "spec/1.0/appendix-a-from-0.1.md#physical-lines-are-explicit-boundaries"

@@ -1,18 +1,21 @@
 # Bin packing (OR-Library)
 
-[binpack.iris](binpack.iris) reads the one-dimensional bin packing files of
-J. E. Beasley's OR-Library, binpack1 to binpack8. A file starts with the
-number of problems and then holds the problems one after another; the
-reader spec reads one problem per pass of an `instances` block, so a
-caller selects a problem by its ordinal or by its identifier, and the
-catalog lists the identifiers.
+[binpack.iris](binpack.iris) is the reader of the
+[bin packing](../../spec/1.0/formats.md#bin-packing) section of the
+Specification. It reads the one-dimensional bin packing files of J. E.
+Beasley's OR-Library, binpack1 to binpack8. A file starts with the number of
+problems and then holds exactly that many problems, one after another. Each
+problem is an instance keyed by its identifier, so a caller selects a
+problem by its index or by its identifier, and the catalog lists the
+identifiers.
 
 Data for a problem contains `problems`, the count at the head of the file,
-and `name`, `capacity`, `n_items`, `best_bins` and `size`. `name` is the
+and `name`, `capacity`, `n`, `best_bins` and `sizes`. `name` is the
 problem's identifier, such as `u120_00`; `best_bins` is the number of bins
-in the best known solution; `size` holds one size per item. `capacity` and
-`size` are `int` in the uniform files and `float` in the triplet files,
-which write them with one decimal.
+in the best known solution; `sizes` holds one size per item. `capacity` and
+the sizes are exact decimals with one place, so the uniform files, which
+write integers, and the triplet files, which write one decimal, give values
+in the same unit, tenths; the schema records `places = 1`.
 
 The format is described on OR-Library's
 [bin packing page](https://people.brunel.ac.uk/~mastjjb/jeb/orlib/binpackinfo.html):
@@ -50,11 +53,12 @@ each other on this:
   others end with one. No file has a carriage return, a tab, a blank line
   or a comment.
 
-The reader spec reads all 160 problems of the eight files; the Rust
-implementation and the pinned Gecode reference return the same catalog for
-each file and the same data for its first and last problem. In every
-uniform problem the sizes sum to at most `best_bins` times the capacity,
-and in every triplet problem they sum to exactly that, counted in decimal.
+The Iris 0.1 reader of the saved revision read all 160 problems of the
+eight files, and the Rust implementation and the pinned Gecode reference
+returned the same catalog for each file and the same data for its first and
+last problem. In every uniform problem the sizes sum to at most `best_bins`
+times the capacity, and in every triplet problem they sum to exactly that,
+counted in decimal.
 
 OR-Library's [legal page](https://people.brunel.ac.uk/~mastjjb/jeb/orlib/legal.html)
 says that all of its material is freely available and that the MIT licence
@@ -66,72 +70,42 @@ Beasley's notice covers contributed data, and a real problem has at least
 layout above, mirroring the spacing of the real files. The reader spec was
 written for this repository; it does not come from Gecode.
 
-The identifier line is read as a word capture, the header line as three
-captures, and each size as a line of its own. The reader spec checks that
-the problem count is positive, that there is at least one item, that
-`best_bins` is between 1 and the number of items, and that every size is
-positive and fits in a bin. A missing size line makes the next
-identifier line fail the size pattern. An extra one is read as the next
-identifier, since any word is one, so the identifier line after it fails
-the header pattern. Both report `E-LINE-MATCH`.
+The reader checks that the problem count is positive, that there is at
+least one item, that `best_bins` is at most the number of items, that every
+size is positive and fits in a bin, and that the sizes fit in `best_bins`
+bins. The sum is exact, so it holds in the triplet files too. Each size is
+on a line of its own, so a missing size line makes the next identifier
+fail as a size, and an extra one fails as the next identifier's line.
 
 - [uniform-by-name](cases/uniform-by-name/) has two uniform problems with
-  eight items. Its `params.json` selects the second by its identifier,
-  `u8_01`.
+  eight items. Its selector picks the second by its identifier, `u8_01`.
 - [triplets](cases/triplets/) has one triplet problem with six items
-  written with one decimal, read without a selector. Like binpack1, the
-  file has no line feed after the last size.
+  written with one decimal, read without a selector: capacity 1000 and
+  sizes totalling 2000, in tenths. Like binpack1, the file has no line feed
+  after the last size.
 - [catalog](cases/catalog/) catalogs three uniform problems whose header
   lines have no leading space, as in binpack4. The second has an item of
-  size 160, so the catalog lists the three identifiers and one failure
-  summary.
+  size 160, so the catalog lists the three identifiers and rejects the
+  second with `E-CHECK-FAILED` at `sizes[1]`.
 - [oversized-item](cases/oversized-item/) selects that second problem by
-  its identifier. The reference reports `E-CHECK-FAILED` at the size's line.
+  its identifier and fails the same check at the size's line.
 - [missing-item](cases/missing-item/) has a first problem that promises
-  four items and gives three, so the next identifier line, ` u4_01 `, fails
-  the size pattern with `E-LINE-MATCH`.
+  four items and gives three, so the next identifier, `u4_01`, fails as
+  `sizes[3]` with `E-INPUT-TOKEN`.
 
-These are hand-made samples under the repository's MIT license. Their
-expected results come from the Rust implementation and agree with the pinned
-Gecode reference, as the [library README](../README.md) describes.
+These are hand-made samples under the repository's MIT license, and their
+expectations follow from the Specification, as the
+[library README](../README.md) describes.
 
-## What Iris 0.1 makes awkward
+## From Iris 0.1
 
-Unlike [Taillard](../taillard/), the identifier is a word that does not
-look like an integer, so a selector such as `u120_00` selects by name.
-The rest is recorded in [Iris 1.0 ideas](../../docs/1.0-ideas.md):
-
-- `capacity` and `size` are `num`, the only use of `num` in the library,
-  so a host gets integers from a uniform file and floats from a triplet
-  file through the same reader spec. There is no range for `num` or
-  `float`, so "positive and at most the capacity" is a check rather than
-  the read's type
-  ([enumerations and bounded numeric types](../../docs/1.0-ideas.md#add-enumerations-and-bounded-numeric-types)).
-- The check that all items fit in the best known number of bins,
-  `sum(size) <= best_bins * capacity`, holds in every file, but the reader
-  spec cannot state it: in a triplet file `sum` and `*` reject floats, so
-  the check would fail every triplet file with `E-FUNCTION-TYPE`. Float
-  arithmetic would not be enough either: summed in binary64, the sizes of
-  37 of the 80 triplet problems exceed `best_bins` times the capacity,
-  though in decimal they equal it ([exact decimal reads](../../docs/1.0-ideas.md#read-decimal-fractions-exactly)).
-- The file states its problem count, but an `instances` block reads
-  instances until the end of the input, so the reader spec reads the count
-  and cannot check it against the problems that follow
-  ([instances as an array of records](../../docs/1.0-ideas.md#type-parameters-and-make-instances-an-array-of-records)).
-
-With those proposals, the reader spec could read like this sketch, which is
-not Iris 0.1:
-
-```text
-line "{problems: int 1..}"
-instances count problems key name: array of {
-  line "{name: word}"
-  line "{capacity: decimal 0<..} {n_items: int 1..} {best_bins: int 1..n_items}"
-  size[n_items]: decimal 0<..capacity per line
-  check sum(size) <= best_bins * capacity "the items do not fit in the best known number of bins"
-}
-```
-
-The count then bounds the instances, an identifier is a declared key, a
-size reads as an exact decimal whose range is its type, and the sum is
-exact in both classes.
+The Iris 0.1 reader read `num` values, so a host got integers from a
+uniform file and floats from a triplet file, and could not state the
+capacity check, which fails in binary floating point. It read instances
+until the end of the input and could not check the problem count. In
+Iris 1.0 sizes are exact decimals with a range, the count bounds the
+instances, and the identifier is a declared key
+([exact numbers](../../spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic),
+[complete files](../../spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files)).
+The 0.1 reader and its cases are at the saved revision, as the
+[library README](../README.md#the-iris-01-library) describes.

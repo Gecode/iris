@@ -1,1 +1,0 @@
-{"code":"E-INSTANCE-NOT-FOUND","message":"there is no instance '5678' (the file has 2 instances)","input_location":{"origin":"formats/taillard/cases/seed-selector/input.txt","line":11,"column":1},"spec_location":{"origin":"formats/taillard/cases/seed-selector/spec.iris","line":5,"column":null},"context":null,"record_path":null}

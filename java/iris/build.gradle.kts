@@ -39,7 +39,7 @@ tasks.withType<Test>().configureEach {
       CommandLineArgumentProvider { listOf("-Diris.errorprone=${nullawayCheck.asPath}") }
   )
   inputs.dir(installedDriver).withPathSensitivity(PathSensitivity.RELATIVE)
-  for (path in listOf("conformance/cases/1.0", "rust/iris-conformance")) {
+  for (path in listOf("conformance/cases/1.0", "formats", "rust/iris-conformance")) {
     inputs.dir(repository.resolve(path)).withPathSensitivity(PathSensitivity.RELATIVE)
   }
   val files =
@@ -62,7 +62,7 @@ tasks.test { filter { excludeTestsMatching(conformanceTests) } }
 val conformance =
     tasks.register<Test>("conformance") {
       description =
-          "Runs every Iris 1.0 case through the Java driver and checks the development accounting."
+          "Runs every Iris 1.0 and format case through the Java driver and checks the development accounting."
       group = LifecycleBasePlugin.VERIFICATION_GROUP
       testClassesDirs = sourceSets.test.get().output.classesDirs
       classpath = sourceSets.test.get().runtimeClasspath

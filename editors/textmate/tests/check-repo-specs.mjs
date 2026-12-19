@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import oniguruma from 'vscode-oniguruma';
 import textmate from 'vscode-textmate';
-import { isGrammarNegative } from './grammar-negative.mjs';
+import { isDraftCase, isGrammarNegative } from './grammar-negative.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const trackedPaths = execFileSync('git', ['ls-files', '-z', '--', '*.iris'], {
@@ -57,7 +57,7 @@ for (const path of paths) {
     continue;
   }
   tokenized++;
-  const isDraft = path.startsWith('conformance/cases/1.0/')
+  const isDraft = isDraftCase(path)
     || path.startsWith('editors/textmate/tests/corpus/1.0/')
     || path === 'editors/textmate/tests/assertions/scopes-1.0.iris';
   const version = isDraft ? '1.0' : '0.1';

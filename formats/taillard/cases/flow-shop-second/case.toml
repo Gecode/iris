@@ -1,3 +1,8 @@
-title = "The second of two flow shop instances"
-source = "hand-written:design-008"
+operation = "read"
+title = "The second of two flow shop instances, selected by index"
+section = "spec/1.0/formats.md#taillard"
+source = "spec:spec/1.0/cases.md#check-the-proposed-changes-against-the-library"
 tags = ["formats", "taillard"]
+selector = { index = 1 }
+carried_from = "formats/taillard/flow-shop-second"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

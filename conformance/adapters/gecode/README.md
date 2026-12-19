@@ -50,8 +50,8 @@ order, commas, whitespace, and numeric text.
 
 ## Archived 0.1 inputs
 
-The adapter remains a 0.1 driver after the live packages and `formats/` move
-to 1.0. Keep `iris-conformance-0.1.0.tar.gz` and its `.sha256` from the
+The adapter remains a 0.1 driver now that `formats/` reads Iris 1.0, and
+after the live packages move to 1.0. Keep `iris-conformance-0.1.0.tar.gz` and its `.sha256` from the
 `conformance-v0.1.0` release, or build them from a 0.1 commit with the
 [archive scripts](../../../scripts/README.md#build-the-conformance-suite-archive).
 Verify the checksum before extracting. From the extracted suite directory,
@@ -62,7 +62,7 @@ iris conformance "\"$adapter\"" --driver-id gecode-6.5.0-599f977b7855 cases
 ```
 
 Use these archived cases, including their dereferenced format reader specs,
-instead of a later live `formats/` tree. On Linux, pass the same `--skip`
+instead of the live `formats/` tree. On Linux, pass the same `--skip`
 patterns from [libstdcxx-skips.txt](libstdcxx-skips.txt) as CI. These platform
 skips remain separate from the documented language differences. On macOS,
 the complete archived suite has no skips.

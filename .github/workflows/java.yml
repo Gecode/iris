@@ -8,9 +8,11 @@ on:
       - '**'
     paths: &paths
       - 'java/**'
-      # ./gradlew conformance runs every draft case and checks the gap files
-      # against the reader-case table and the error registry.
+      # ./gradlew conformance runs every draft case and the format library
+      # and checks the gap files against the reader-case table and the error
+      # registry.
       - 'conformance/**'
+      - 'formats/**'
       - 'docs/1.0-reader-cases.md'
       - 'spec/1.0/errors.md'
       # Gradle runs the conformance runner through Cargo, so every crate it

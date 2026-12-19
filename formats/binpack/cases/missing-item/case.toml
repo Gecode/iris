@@ -1,3 +1,7 @@
-title = "The first instance has one item fewer than its count"
-source = "hand-written:design-011"
+operation = "read"
+title = "The first instance has one item fewer than its count, so the next name is read as a size"
+section = "spec/1.0/formats.md#bin-packing"
+source = "spec:spec/1.0/cases.md#check-the-proposed-changes-against-the-library"
 tags = ["formats", "binpack"]
+carried_from = "formats/binpack/missing-item"
+change = "spec/1.0/appendix-a-from-0.1.md#physical-lines-are-explicit-boundaries"

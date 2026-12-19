@@ -1,4 +1,7 @@
 operation = "catalog"
-title = "A catalog of three uniform instances, one with an item larger than the bin"
-source = "hand-written:design-011"
+title = "A catalog of three uniform instances, the second rejected for an item larger than the bin"
+section = "spec/1.0/formats.md#bin-packing"
+source = "spec:spec/1.0/cases.md#check-the-proposed-changes-against-the-library"
 tags = ["formats", "binpack"]
+carried_from = "formats/binpack/catalog"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

@@ -1,5 +1,6 @@
 //! Validates every conformance case in `conformance/cases` and
-//! `formats/*/cases` against the schemas in `spec/schema`: `case.toml`
+//! `formats/*/cases` against the schemas of its suite's language in
+//! `spec/schema`: `case.toml`
 //! against `case.schema.json`, `params.json` against its `params`
 //! definition, and each JSON expectation, primary or alternate, against the
 //! data, error or parse-success schema of its kind.
@@ -12,7 +13,7 @@ use std::cmp::Ordering;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use gecode_iris_conformance::case::{Case, discover};
+use gecode_iris_conformance::case::{Case, discover_for_version};
 use serde_json::{Value, json};
 
 fn repository() -> PathBuf {
@@ -138,36 +139,31 @@ fn check_case(schemas: &Schemas, case: &Path) -> Vec<String> {
 
 #[test]
 fn every_case_matches_the_case_schema() {
-    let schemas = Schemas::load();
-    let roots = [
-        repository().join("conformance/cases"),
-        repository().join("formats"),
+    // Each selection is discovered with its version, so every root's
+    // `suite.toml` must declare the language whose schemas check its cases.
+    let selections = [
+        ("0.1", vec![repository().join("conformance/cases/0.1")]),
+        (
+            "1.0",
+            vec![
+                repository().join("conformance/cases/1.0"),
+                repository().join("formats"),
+            ],
+        ),
     ];
-    let draft = Schemas::load_version("1.0");
-    let cases = discover(&roots, None).unwrap();
+    let mut count = 0;
     let mut problems = Vec::new();
-    for case in &cases {
-        for problem in check_case(
-            if case.starts_with(
-                repository()
-                    .join("conformance/cases/1.0")
-                    .canonicalize()
-                    .unwrap(),
-            ) {
-                &draft
-            } else {
-                &schemas
-            },
-            case,
-        ) {
-            problems.push(format!("{}: {problem}", case.display()));
+    for (version, roots) in selections {
+        let schemas = Schemas::load_version(version);
+        let cases = discover_for_version(&roots, version, None).unwrap();
+        count += cases.len();
+        for case in &cases {
+            for problem in check_case(&schemas, case) {
+                problems.push(format!("{}: {problem}", case.display()));
+            }
         }
     }
-    println!(
-        "Case schema: cases={} problems={}",
-        cases.len(),
-        problems.len()
-    );
+    println!("Case schema: cases={count} problems={}", problems.len());
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 

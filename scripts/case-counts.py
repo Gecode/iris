@@ -1,9 +1,12 @@
 """Check the conformance case counts that documents state.
 
-Counts the cases in conformance/cases/0.1 and formats/ by the discovery rule
-of conformance/README.md, the cases of each porting batch from the mapping
-table of conformance/PORTING.md, and the rule rows of conformance/COVERAGE.md.
-Compares them with each count claim below.
+Counts the cases in conformance/cases/0.1 by the discovery rule of
+conformance/README.md, the cases of each porting batch from the mapping table
+of conformance/PORTING.md, the rule rows of conformance/COVERAGE.md, and the
+1.0 format library in formats/. The 0.1 format library is archived at the
+saved revision, so its counts are constants that the ledger
+conformance/cases/1.0/from-0.1.toml confirms. Compares them with each count
+claim below.
 Prints one line per wrong or missing claim and exits 1 if there is one.
 
 Usage: python3 -I scripts/case-counts.py [--print]
@@ -21,6 +24,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CONFORMANCE = ROOT / "conformance" / "cases" / "0.1"
 FORMATS = ROOT / "formats"
+LEDGER = ROOT / "conformance" / "cases" / "1.0" / "from-0.1.toml"
+# The 0.1 format library of the saved revision, by operation as in OPERATIONS:
+# 47 reads and 2 catalogs in thirteen formats.
+ARCHIVED_FORMAT_CASES = (49, 0, 47, 2, 0)
+ARCHIVED_FORMATS = 13
 CASE_MARKERS = ("spec.iris", "spec.bin", "case.toml")
 OPERATIONS = ("parse", "read", "catalog", "dzn")
 NUMBER_WORDS = [
@@ -181,15 +189,34 @@ def expand(name: str) -> list[str]:
     return [f"{prefix}{index}" for index in range(first, last + 1)]
 
 
+def archived_format_sources() -> list[str]:
+    """The format cases of the saved revision that the ledger accounts for."""
+    ledger = tomllib.loads(LEDGER.read_text("utf-8"))
+    return [
+        entry["source"]
+        for entry in ledger.get("case", [])
+        if entry["source"].startswith("formats/")
+    ]
+
+
+def archived_totals(conformance: list[Case]) -> tuple[int, ...]:
+    """The 0.1 suite with its format library, by operation."""
+    return tuple(
+        a + b
+        for a, b in zip(by_operation(conformance), ARCHIVED_FORMAT_CASES, strict=True)
+    )
+
+
 def claims() -> list[Claim]:
     conformance = discover(CONFORMANCE)
-    every_case = conformance + discover(FORMATS)
-    totals = by_operation(every_case)
+    live_formats = discover(FORMATS)
+    totals = archived_totals(conformance)
     by_area = Counter(
         case.path.relative_to(CONFORMANCE).parts[0] for case in conformance
     )
-    annotations = sum(case.known_failures for case in every_case)
-    dzn_output = sum(case.output == "dzn" for case in every_case)
+    # The archived format cases have no known-failure annotations or dzn output.
+    annotations = sum(case.known_failures for case in conformance)
+    dzn_output = sum(case.output == "dzn" for case in conformance)
     batches = ported_batches()
     sizes = tuple(len(batch) for batch in batches)
     kinds, linked = coverage_rows()
@@ -273,12 +300,17 @@ def claims() -> list[Claim]:
             "docs/adr/0020-conformance-cases-and-error-codes-across-versions.md",
             rf"suite has {number} cases in `conformance/cases/0\.1`, and {word} "
             rf"formats in `formats/` have {number} more",
-            (len(conformance), formats, len(every_case) - len(conformance)),
+            (len(conformance), ARCHIVED_FORMATS, ARCHIVED_FORMAT_CASES[0]),
         ),
         Claim(
             "docs/adr/0020-conformance-cases-and-error-codes-across-versions.md",
             rf"Every one of the {number} 0\.1 cases",
-            (len(every_case),),
+            (totals[0],),
+        ),
+        Claim(
+            "formats/README.md",
+            rf"{word} formats with {number} conformance cases",
+            (formats, len(live_formats)),
         ),
         Claim(
             "rust/iris-cli/README.md",
@@ -379,13 +411,28 @@ def wrong_claims(claim: Claim) -> list[str]:
     return problems
 
 
+def ledger_problems() -> list[str]:
+    """The ways in which the ledger disagrees with the archived constants."""
+    sources = archived_format_sources()
+    names = {source.split("/")[1] for source in sources}
+    if (len(sources), len(names)) == (ARCHIVED_FORMAT_CASES[0], ARCHIVED_FORMATS):
+        return []
+    return [
+        f"{LEDGER.relative_to(ROOT)}: {len(sources)} format cases in {len(names)} "
+        f"formats, but the archived library has {ARCHIVED_FORMAT_CASES[0]} in "
+        f"{ARCHIVED_FORMATS}"
+    ]
+
+
 def main() -> int:
     if sys.argv[1:] == ["--print"]:
         conformance = discover(CONFORMANCE)
         print("conformance/cases/0.1:", by_operation(conformance))
-        print("with formats:", by_operation(conformance + discover(FORMATS)))
+        print("with the archived formats:", archived_totals(conformance))
+        print("formats (1.0):", by_operation(discover(FORMATS)))
         return 0
-    problems = [problem for claim in claims() for problem in wrong_claims(claim)]
+    problems = ledger_problems()
+    problems += [problem for claim in claims() for problem in wrong_claims(claim)]
     for problem in problems:
         print(problem, file=sys.stderr)
     return 1 if problems else 0

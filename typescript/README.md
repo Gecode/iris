@@ -568,7 +568,8 @@ output for the jobshop format.
 Each format in [`formats/`](../formats/README.md) has a builder in
 [`examples/`](examples/), `build-FORMAT.ts`, which exports a function that
 returns the built spec and reads a case when Node runs the file. The formats
-and their builders still use Iris 0.1 until tasks v1-056 and v1-063.
+read Iris 1.0; their builders still build the Iris 0.1 specs until task
+v1-063.
 
 The [design brief](../docs/builders.md#typescript) explains the choices.
 

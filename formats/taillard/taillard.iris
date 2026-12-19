@@ -1,30 +1,19 @@
-format taillard
-
-# Taillard's files hold several instances. The label line before the counts
-# tells a flow shop instance from a job shop one.
-instances {
-  sections {
-    "number of jobs, number of machines, initial seed, upper bound and lower bound :" optional last {
-      line "{n_jobs:1..} {n_machines:1..} {seed:int} {upper_bound:int} {lower_bound:int}"
-      let name = seed
+type Count = 1..
+instances key shop.seed {
+  shop: choice {
+    line "number of jobs, number of machines, initial seed, upper bound and lower bound :" => flow {
+      line "{jobs:Count} {machines:Count} {seed:int} {upper:int} {lower:int}"
       line "processing times :"
-      # One row per machine, one column per job
-      duration[n_machines][n_jobs]: 0..
+      duration_by_machine: matrix[machines, jobs] 0.. strict
     }
-    "Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound" optional last {
-      line "{n_jobs:1..} {n_machines:1..} {time_seed:int} {machine_seed:int} {upper_bound:int} {lower_bound:int}"
-      let name = time_seed
+    line "Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound" => job {
+      line "{jobs:Count} {machines:Count} {seed:int} {machine_seed:int} {upper:int} {lower:int}"
       line "Times"
-      duration[n_jobs][n_machines]: 0..
+      duration_by_job: matrix[jobs, machines] 0.. strict
       line "Machines"
-      repeat n_jobs as jobs {
-        each job
-        machine[n_machines]: 1..n_machines offset -1
-      }
-      check distinct(job.machine) "a job uses a machine twice; each job must use every machine once"
+      order: matrix[jobs, machines] 1..machines subtract 1 strict
+      check all(row in order: distinct(row)) "machine repeated"
     }
   }
-
-  check lower_bound <= upper_bound "the lower bound exceeds the upper bound"
-  check sum(duration) <= gecode.int_max "the total duration is too large"
+  check shop.lower <= shop.upper "bounds reversed"
 }

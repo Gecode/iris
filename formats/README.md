@@ -1,51 +1,51 @@
 # Format library
 
-Ready-made Iris 0.1 reader specs for thirteen benchmark formats: six from
-Gecode's examples, and PSPLIB, CVRPLIB, WCNF, Taillard, QAPLIB, DIMACS graph coloring and OR-Library bin packing, written for this repository. This is the format library in [PLAN.md §8.9](../PLAN.md#89-format-library-formats),
+Ready-made Iris 1.0 reader specs for thirteen benchmark formats: six from
+Gecode's examples, and PSPLIB, CVRPLIB, WCNF, Taillard, QAPLIB, DIMACS graph
+colouring and OR-Library bin packing, written for this repository. This is
+the format library in [PLAN.md §8.9](../PLAN.md#89-format-library-formats),
 part of milestone M2; its layout follows [§5](../PLAN.md#5-repository-layout).
+The library holds thirteen formats with 52 conformance cases.
 
 | Format | Samples |
 |---|---|
-| [DIMACS CNF](dimacs-cnf/) | Three variables; an out-of-range literal. |
-| [DIMACS graph coloring](dimacs-col/) | A five-cycle with a chord, a triangle and a pendant node with edges both ways and node weights; a node out of range, too few edges, a repeated node line. |
+| [DIMACS CNF](dimacs-cnf/) | Three variables; a clause across lines; an out-of-range literal. |
+| [DIMACS graph colouring](dimacs-col/) | A five-cycle with a chord, a triangle and a pendant node with edges both ways and node weights; a node out of range, too few edges, a repeated node line. |
 | [TSPLIB](tsplib/) | Five-city EXPLICIT and EUC_2D files; missing weights. |
 | [TSPTW](tsptw/) | Three nodes; a reversed time window. |
 | [Job shop](jobshop/) | Three jobs and machines in OR-Library and JSPLIB layouts; a repeated machine. |
 | [Sudoku](sudoku/) | A 4×4 grid with 2×2 boxes; incompatible box dimensions. |
-| [Nonogram](nonogram/) | A 5×5 X; a clue wider than the board. |
+| [Nonogram](nonogram/) | A 5×5 X, also with the `columns` alias; a clue wider than the board, a width given twice. |
 | [PSPLIB](psplib/) | Four and three jobs; an unknown successor, a short successor list, a wrong job count. |
 | [CVRPLIB](cvrplib/) | Six EUC_2D and four EXPLICIT nodes; a demand above capacity, a depot list without -1, a depot with a demand. |
-| [WCNF](wcnf/) | Hard and soft clauses in the 2022 and 2021 variants, a weight of 2^63; a top of 2^64 - 1, soft weights that reach top, an unknown variant. |
-| [Taillard](taillard/) | Two flow shop instances, one job shop instance, a catalog of three job shop instances; a repeated machine, a seed used as selector. |
+| [WCNF](wcnf/) | Hard and soft clauses in the current and legacy layouts, a top of 2^64 - 1; a weight of 2^63, soft weights that reach top, an unknown parameter. |
+| [Taillard](taillard/) | Two flow shop instances, one selected by its seed, one job shop instance, a catalog of three job shop instances; a repeated machine. |
 | [QAPLIB](qaplib/) | Four facilities one row per line, five with rows that span lines; a short row, a size smaller than the matrices. |
-| [Bin packing](binpack/) | Two uniform problems selected by identifier, a triplet problem with decimal sizes, a catalog of three uniform problems; an item larger than the bin, a missing item. |
+| [Bin packing](binpack/) | Two uniform problems selected by identifier, a triplet problem in tenths, a catalog of three uniform problems; an item larger than the bin, a missing item. |
 
-Each `<format>/<format>.iris` from Gecode contains `instance_spec` from the
-corresponding Gecode example at commit
-`599f977b7855dba2a1a5f67db1892722372067d3`, formatted with `iris fmt`
-according to the [formatting guide](../docs/formatting.md). Formatting
-changes only whitespace and line breaks. All six were extracted from C++ raw
-string literals without escape decoding; extraction was checked against
-bytes emitted by compiling the original literal. The
-[Gecode notices](GECODE-LICENSE.md) accompany these specs.
+Each `<format>/<format>.iris` is the reader of the format's section in
+[Thirteen formats in Iris 1.0](../spec/1.0/formats.md), the Specification's
+chapter of format examples. Twelve are that example formatted with
+`iris fmt` according to the [formatting guide](../docs/formatting.md), which
+changes only whitespace and line breaks. The WCNF reader is the example's
+text: the formatter moves a long check's message to a continuation line,
+which the formal grammar of Iris 1.0 does not allow. The six readers that
+started as Gecode examples were extracted from Gecode at commit
+`599f977b7855dba2a1a5f67db1892722372067d3`, and the
+[Gecode notices](GECODE-LICENSE.md) accompany them.
 
-A format added for the [1.0 design](../docs/1.0-ideas.md), such as PSPLIB, CVRPLIB, WCNF, Taillard, QAPLIB, DIMACS graph coloring or OR-Library bin packing,
-has a reader spec written for this repository in Iris 0.1 as it is, formatted
-with `iris fmt`, and a README that cites the public format description and
-records what 0.1 makes awkward. Each awkward construction is an entry in
-[Iris 1.0 ideas](../docs/1.0-ideas.md), and each mistake a tool could have
-flagged an entry in [lint candidates](../docs/lint-candidates.md).
-
-Every format, from Gecode or added here, has a hand-written
-[spec builder](../docs/builders.md) in each host language, and each
-implementation's format-builder test reads every case of the format
-through it.
+Each format README cites the public format description, describes the
+subset its reader reads, and lists its cases. A test fails when a format,
+a reader or a case goes missing: run
+`cargo test --locked -p iris-driver --test format_library` in `rust/`.
 
 ## Samples and cases
 
-Samples live directly in `cases/<name>/input.txt`, alongside their
-`expected.json` or `error.json` and optional `params.json`. There is no
-second sample or expectation directory. Each case follows the
+The library is a suite of Iris 1.0 cases, with the same manifest as
+`conformance/cases/1.0` in its `suite.toml`. Samples live directly in
+`cases/<name>/input.txt`, alongside their `case.toml`, `expected.json` or
+`error.json` and optional `params.json`. There is no second sample or
+expectation directory. Each case follows the
 [conformance contract](../conformance/README.md#case-files-and-discovery).
 Its `spec.iris` is a relative file symlink to `../../<format>.iris`.
 This keeps a single reader spec per format, so case copies cannot drift.
@@ -56,34 +56,38 @@ holding its target path, and the cases fail.
 
 All samples were written by hand for this repository and are freely
 redistributable under its [MIT license](../LICENSE). No benchmark instances
-were copied. Each format README cites its format documentation and describes
-the subset read by the pinned spec.
+were copied.
 
-Expected results come from running the pinned `gecode-instance` tool on
-every sample. For a format written for this repository, they come from the
-Rust implementation and were checked the same way against the reference. Successful dzn output was compared byte for byte with the
-adapter's dzn output before capturing canonical JSON through the adapter.
-Invalid samples' reference diagnostics were checked against the adapter's
-canonical errors, including locations and record paths. These cases need
-no known-failure annotations.
+Every expectation follows from the Specification: the format's section in
+[formats.md](../spec/1.0/formats.md), the predictions for the library in
+[cases.md](../spec/1.0/cases.md#check-the-proposed-changes-against-the-library),
+and the error documents of [errors.md](../spec/1.0/errors.md). Each case
+names its section in `case.toml`. A case carried from the Iris 0.1 library
+names its old case with `carried_from` and the difference from 0.1 with
+`change`.
 
 ## Run the cases
 
-From the repository root:
+From `rust/`, with the Rust driver:
 
 ```sh
-eval "$(scripts/gecode-reference.sh --print-env)"
-adapter=$(conformance/adapters/gecode/build.sh)
-(cd rust && cargo run --locked -p gecode-iris-conformance -- run --driver "\"$adapter\"" \
-  --driver-id gecode-6.5.0-599f977b7855 ../formats)
+cargo build --locked -p iris-driver
+cargo run --locked -p gecode-iris-conformance -- run --version 1.0 \
+  --driver "\"$PWD/target/debug/iris-driver\"" ../formats
 ```
 
-For a direct read with the reference tool:
+The library is part of the 1.0 selection: add `../formats` after
+`../conformance/cases/1.0` wherever a command runs the 1.0 suite. Never
+combine it with `conformance/cases/0.1`.
 
-```sh
-"$GECODE_REFERENCE_INSTANCE_TOOL" -spec formats/tsplib/tsplib.iris -dzn \
-  formats/tsplib/cases/euc-2d-five/input.txt
-```
+## The Iris 0.1 library
 
-Changes to the meaning of these specs belong in a later language version. Format
-limitations and awkward constructions feed into [Iris 1.0 ideas](../docs/1.0-ideas.md).
+The Iris 0.1 reader specs, their cases and their notes on what 0.1 made
+awkward are at the saved revision
+`e32d9f308c9593116505843ef1f3cb432250cd56`, and in the conformance suite
+archive that `scripts/conformance-dist.py` builds from it (see
+[conformance/README.md](../conformance/README.md)). Their expectations were
+checked against the pinned Gecode reference. The ledger
+[`conformance/cases/1.0/from-0.1.toml`](../conformance/cases/1.0/from-0.1.toml)
+accounts for each of the 49 old cases, and `scripts/check-format-ledger.sh`
+checks it against the saved revision.

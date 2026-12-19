@@ -1,3 +1,7 @@
-title = "A variant that is neither 2022 nor 2021"
-source = "hand-written:design-007"
+operation = "read"
+title = "The former variant parameter is an unknown argument"
+section = "spec/1.0/formats.md#wcnf"
+source = "spec:spec/1.0/cases.md#check-the-proposed-changes-against-the-library"
 tags = ["formats", "wcnf"]
+carried_from = "formats/wcnf/unknown-variant"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

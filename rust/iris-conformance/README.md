@@ -72,7 +72,9 @@ recognized.
 ## Differential runs
 
 `differential` compares two or more drivers on generated cases. It needs
-one limit, `--cases N` or `--duration SECONDS`:
+one limit, `--cases N` or `--duration SECONDS`. Generation targets Iris 0.1,
+so run it in a checkout of the saved revision `e32d9f308c9593116505843ef1f3cb432250cd56`, whose drivers and
+`formats/` are 0.1; the live format library reads Iris 1.0:
 
 ```sh
 cargo run --release --locked -p gecode-iris-conformance -- differential \

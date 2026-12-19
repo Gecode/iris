@@ -109,9 +109,11 @@ classifies primary error codes as described below; it needs no additional metada
 ## Suite version and archive
 
 Each case belongs to the nearest enclosing `suite.toml`, starting in the
-case directory. The [0.1 cases](cases/0.1/suite.toml) and the
+case directory. The [0.1 cases](cases/0.1/suite.toml), the
+[draft cases](cases/1.0/suite.toml) and the
 [format library](../formats/suite.toml) each declare their language and
-suite version.
+suite version. The format library reads Iris 1.0, with the same manifest as
+the draft cases.
 
 ```toml
 language = "0.1"
@@ -146,7 +148,9 @@ defines the release archive. Build and verify it locally with the
 
 The builder currently packages frozen Iris 0.1 only. It reads a selected Git
 commit, including both 0.1 manifests and all format reader specs, without
-reading working-tree fixture bytes. The generated manifest records the full
+reading working-tree fixture bytes. Since the format library reads 1.0, that
+commit is the saved revision `e32d9f308c9593116505843ef1f3cb432250cd56` or
+an earlier one. The generated manifest records the full
 source commit, suite version, total cases and counts by operation. Its single
 manifest covers all archived cases; no nested manifests shadow it.
 
@@ -164,7 +168,7 @@ paths below `cases/`. The explicit format mapping is
 The archive checker compares every mapped identity and classification with
 both source roots, as well as every fixture and support-file byte. The
 [Gecode adapter](adapters/gecode/README.md#archived-01-inputs) uses these
-archived inputs after the live formats move to 1.0.
+archived inputs now that the live formats read 1.0.
 
 ## Parameters
 
@@ -389,8 +393,9 @@ examples or extractor-owned annotations rather than generated files. The command
 a Rust build, so `scripts/check-repo.sh` does not invoke it. The
 [conformance workflow](../.github/workflows/conformance.yml) runs it on pushes and
 pull requests on Ubuntu and macOS, alongside the grammar check and Rust checks.
-It builds the Rust driver with the workspace and runs all 0.1 cases and formats
-against both `iris-driver` and the pinned Gecode adapter.
+Its historical job builds the Rust driver of the saved revision and runs all
+0.1 cases and that revision's formats against both `iris-driver` and the
+pinned Gecode adapter; the live job runs the 1.0 format library.
 
 Chapters are read in filename order. Each case is named `<chapter-stem>--<example-id>`,
 for example `02-notation--notation-no-final-newline`. Notation §2.3 requires explicit,
@@ -435,9 +440,9 @@ From `rust/`, check reader specs independently of any implementation or driver:
 
 ```sh
 cargo run --locked -p gecode-iris-conformance -- check-grammar
-cargo run --locked -p gecode-iris-conformance -- check-grammar ../conformance/cases ../formats
+cargo run --locked -p gecode-iris-conformance -- check-grammar ../conformance/cases/0.1
 cargo run --locked -p gecode-iris-conformance -- check-grammar --version 1.0 \
-  --spec-dir ../spec/1.0 PATH_TO_DRAFT_CASES
+  --spec-dir ../spec/1.0 ../conformance/cases/1.0 ../formats
 ```
 
 The default version is `0.1`. Discovery checks `suite.toml` against the
@@ -447,7 +452,7 @@ Roots for different language versions require separate invocations.
 For 0.1, the command interprets [grammar.ebnf](../spec/0.1/grammar.ebnf), including its named
 predicates, lexical rules, decoded patterns and parser limits. The grammar is embedded
 at build time; `cargo run` rebuilds after it changes. With no paths, the command uses
-`conformance/cases/0.1` and `formats` in the build-time checkout. Supply explicit,
+`conformance/cases/0.1` in the build-time checkout. Supply explicit,
 invocation-relative case roots when using an installed or moved binary. Discovery,
 loading and canonical deduplication use the same rules as the runner, including
 `spec.bin` and file symlinks. Overlapping roots do not inflate counts.
@@ -455,7 +460,7 @@ loading and canonical deduplication use the same rules as the runner, including
 For 1.0, it reads `grammar.lark` from `--spec-dir`, defaulting to `spec/1.0`
 in the build-time checkout, and uses Lark 1.3.1 through `uv run --with`.
 This requires `uv` on `PATH` and downloads Lark on first use. With no case paths, it selects
-`conformance/cases/1.0`. Supply explicit paths while that suite is being
+`conformance/cases/1.0` and `formats`. Supply explicit paths while that suite is being
 drafted. `--spec-dir` also accepts a 0.1 directory with `grammar.ebnf`.
 The 1.0 boundary checks recursive schemas and values, matrix dimensions,
 canonical bigint strings, optional positions, tagged arms and catalog entries.
@@ -489,10 +494,10 @@ with recognition details for unexpected rejections; checking continues through t
 remaining cases. Pattern diagnostics identify the outer string's source line and a
 decoded byte offset. Successful cases have no individual output line.
 
-The final line has this format (counts shown for the current corpus):
+The final line has this format (counts shown for the default 0.1 roots):
 
 ```text
-Grammar summary: total=971 valid=910 invalid=61 accepted=910 rejected=61 fail=0
+Grammar summary: total=922 valid=861 invalid=61 accepted=861 rejected=61 fail=0
 ```
 
 `valid` and `invalid` count expected classes; `accepted` and `rejected` count actual
@@ -576,13 +581,16 @@ the common suite version of the selected manifests.
 option. The files in [`results/`](results) are these counts for every
 implementation, and the site's conformance page shows them.
 
-Build the Rust workspace and run both roots from the repository root:
+The live Rust driver reads Iris 1.0. Build the Rust workspace and run the
+format library from the repository root:
 
 ```sh
 (cd rust && cargo build --workspace --locked)
-(cd rust && cargo run --locked -p gecode-iris-conformance -- run --driver "\"$PWD/target/debug/iris-driver\"" ../conformance/cases/0.1)
-(cd rust && cargo run --locked -p gecode-iris-conformance -- run --driver "\"$PWD/target/debug/iris-driver\"" ../formats)
+(cd rust && cargo run --locked -p gecode-iris-conformance -- run --version 1.0 --driver "\"$PWD/target/debug/iris-driver\"" ../formats)
 ```
+
+Run `../conformance/cases/0.1` with the driver of the saved revision named in
+[gaps](gaps/README.md).
 
 The Rust driver needs no `--driver-id`: every case must match its primary
 expectation, with no exemptions. CI uses `iris-conformance run` for both drivers
@@ -611,8 +619,11 @@ above exempts that serialization failure. Other exit 3 results remain hard failu
 ## Draft 1.0 cases
 
 The checked-in draft is `cases/1.0`, version `1.0.0-draft.1`. It contains
-Specification examples only. Migration of the old corpus and a published
-suite archive remain later work. The Rust and C++ drivers implement parts
+the Specification examples and two hand-written opening failures. The
+[format library](../formats/README.md) belongs to the same suite version and
+holds the format cases ported from 0.1; select both roots together.
+Migration of the rest of the old corpus and a published suite archive remain
+later work. The Rust and C++ drivers implement parts
 of 1.0, and [gaps](gaps/README.md) accounts for the rest.
 
 From the repository root:
@@ -620,7 +631,7 @@ From the repository root:
 ```sh
 (cd rust && cargo run --locked -p gecode-iris-conformance -- extract-examples ../spec/1.0 ../conformance/cases/1.0/spec-examples --check)
 (cd rust && cargo test --locked -p gecode-iris-conformance --test case_schema --test draft -- --nocapture)
-(cd rust && cargo run --locked -p gecode-iris-conformance -- check-grammar --version 1.0 --spec-dir ../spec/1.0 ../conformance/cases/1.0)
+(cd rust && cargo run --locked -p gecode-iris-conformance -- check-grammar --version 1.0 --spec-dir ../spec/1.0 ../conformance/cases/1.0 ../formats)
 ```
 
 Omit `--check` to regenerate the owned example tree. Its [block
@@ -651,8 +662,11 @@ results obtained by running a 1.0 implementation.
 
 [ADR 0020 §3](../docs/adr/0020-conformance-cases-and-error-codes-across-versions.md#3-the-10-suite-is-built-from-a-ledger-of-the-01-suite)
 requires a complete ledger at `cases/1.0/from-0.1.toml` when the corpus is
-ported. The checker is available now; the repository ledger and actual corpus
-migration are deferred. Ordinary runs, schema checks and example extraction do
+ported. The repository ledger holds the entries of the 49 format cases of
+the saved revision so far, which
+[`scripts/check-format-ledger.sh`](../scripts/README.md#check-the-format-ledger)
+checks against that revision's format library; the rest of the corpus
+migration and the complete check belong to v1-057. Ordinary runs, schema checks and example extraction do
 not require a ledger. Small complete inventories exercise the contract:
 
 ```sh

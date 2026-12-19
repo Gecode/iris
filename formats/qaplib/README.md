@@ -1,8 +1,12 @@
 # QAPLIB
 
-[qaplib.iris](qaplib.iris) reads the instance files (`.dat`) of QAPLIB, the
-library of quadratic assignment problems. Data contains the size `n` and
-the n×n matrices `a` and `b`, as the file gives them.
+[qaplib.iris](qaplib.iris) is the reader of the
+[QAPLIB](../../spec/1.0/formats.md#qaplib) section of the Specification.
+It reads the instance files (`.dat`) of QAPLIB, the library of quadratic
+assignment problems. Data contains the size `n` and the n×n matrices `a`
+and `b`, as the file gives them. Both matrices are `wrapped`: each row
+starts on a fresh nonblank line and may continue on the following lines,
+and it ends with the last line it uses.
 
 QAPLIB is described in R.E. Burkard, S.E. Karisch and F. Rendl, "QAPLIB –
 A quadratic assignment problem library", *Journal of Global Optimization*
@@ -13,8 +17,8 @@ Lehigh University. Its
 gives the format of the problem data as `n`, then `A`, then `B`, "where
 *n* is the size of the instance, and *A* and *B* are either flow or
 distance matrix". It does not say which matrix is which, nor anything
-about white space or line breaks, so the reader spec names the matrices
-`a` and `b` and reads their numbers across line ends. The QAPLIB mirrors
+about white space or line breaks, so the reader names the matrices
+`a` and `b`. The QAPLIB mirrors
 at Graz University of Technology and Polytechnique Montréal did not serve
 it while this reader spec was written: one returned 404, and the other's
 host name did not resolve.
@@ -28,19 +32,19 @@ sko files twenty, ste36a ten, ten, ten and six, and els19, bur26c, nug30
 and scr20 wrap only one of the two matrices. Blank lines fall only after
 `n` and between the matrices, never inside one: 92 files have both, 16
 only the first, 12 only the second and 16 none. No file has a negative
-number; the reader spec still accepts any integer, since the page states
-no range. Ten files, such as bur26a and tai64c, have non-zero diagonal
+number; the reader still accepts any integer, since the page states no
+range. Ten files, such as bur26a and tai64c, have non-zero diagonal
 entries.
 
 The page states no licence or terms of use for the instances, so none was
-copied: every case is written by hand in the layouts above. The reader
-spec was written for this repository; it does not come from Gecode.
+copied: every case is written by hand in the layouts above. The reader was
+written for this repository; it does not come from Gecode.
 
 The page also publishes solution files (`.sln`): `n` and the objective
 value on one line, then a permutation, numbered from 1 in the file that
-was checked, nug12.sln. The reader spec does not read them. A solution
+was checked, nug12.sln. The reader does not read them. A solution
 file is a second kind of file with its own layout, and the format library
-holds one reader spec per format that reads its instances; a solution
+holds one reader per format that reads its instances; a solution
 reader would be a separate spec of three statements and a `distinct`
 check, and would add no evidence that the instance files do not.
 
@@ -52,43 +56,23 @@ check, and would add no evidence that the instance files do not.
   is indented, as in kra30a, a blank line separates the matrices, and two
   blank lines end the file.
 - [short-row](cases/short-row/) has three facilities, and the second row
-  of A lacks a value. The reference reports `E-EXPECTED-VALUE` at the end
-  of the input, while reading `b`.
+  of A lacks a value, so it takes `7` from the next line. The first
+  detectable error is the extra `2` on that line, which fails with
+  `E-INPUT-LINE-EXTRA` as `a[1]`.
 - [size-too-small](cases/size-too-small/) gives `n` as 2 for 3×3
-  matrices. `a` and `b` take the first eight numbers, and the reference
-  reports `E-TRAILING-INPUT` at the ninth, the last number of A's third
-  row.
+  matrices. The first row of `a` ends after two numbers, so the third
+  number of its line, the `7` on line 3, fails with `E-INPUT-LINE-EXTRA`.
 
-These are hand-made samples under the repository's MIT license. Their
-expected results come from the Rust implementation and agree with the pinned
-Gecode reference, as the [library README](../README.md) describes.
+These are hand-made samples under the repository's MIT license, and their
+expectations follow from the Specification, as the
+[library README](../README.md) describes.
 
-## What Iris 0.1 makes awkward
+## From Iris 0.1
 
-Iris 0.1 reads the format as it is: a declaration reads tokens across
-line ends and blank lines, so three statements read all 136 layouts.
-QAPLIB is evidence that a free read must remain in 1.0: an array of
-line-bound rows, or an [ADR 0015](../../docs/adr/0015-line-local-reads.md)
-line block per row, would reject the 39 files whose rows wrap. The rest is
-recorded in [Iris 1.0 ideas](../../docs/1.0-ideas.md):
-
-- Every file starts each matrix row on a new line, but a free read cannot
-  say so. A row that lacks a value shifts every later number, so `a`
-  takes B's first number and the read fails only at the end of the input,
-  while reading `b`. A size smaller than the matrices reads both from the
-  wrong numbers and fails with `E-TRAILING-INPUT`, which names neither the
-  size nor a row. A read whose rows each start on a new line and may span
-  lines would reject both at the row where they go wrong
-  ([lines in the reading model](../../docs/1.0-ideas.md#make-lines-part-of-the-reading-model)).
-
-With that proposal, the reader spec could read like this sketch, which is
-not Iris 0.1:
-
-```text
-n: 1..
-a[n][n]: int rows from line start
-b[n][n]: int rows from line start
-```
-
-A row that ends early then fails at the next row's first number, which
-starts a line, and a row that ends in the middle of a line fails there.
+The Iris 0.1 reader read the numbers of each matrix across line ends, so a
+short row or a small size went unnoticed until the input ran out or had
+numbers left. In Iris 1.0 a wrapped row starts on its own line and ends
+with it, so the error is reported on the line where the row goes wrong
+([physical lines](../../spec/1.0/appendix-a-from-0.1.md#physical-lines-are-explicit-boundaries)).
+The 0.1 reader and its cases are at the saved revision, as the
+[library README](../README.md#the-iris-01-library) describes.

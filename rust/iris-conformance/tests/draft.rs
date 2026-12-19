@@ -4,13 +4,22 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gecode_iris_conformance::canonical::{Outcome, OutcomeKind};
-use gecode_iris_conformance::case::{Case, Operation, discover};
+use gecode_iris_conformance::case::{Case, Operation, discover_for_version};
 use gecode_iris_conformance::driver::DriverCommand;
 use gecode_iris_conformance::report::differences;
 use serde_json::{Value, json};
 
 fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// Every 1.0 case: the suite and the format library.
+fn draft_cases() -> Vec<PathBuf> {
+    let roots = [
+        repository().join("conformance/cases/1.0"),
+        repository().join("formats"),
+    ];
+    discover_for_version(&roots, "1.0", None).unwrap()
 }
 fn decode(kind: OutcomeKind, value: &Value) -> Result<Outcome, String> {
     Outcome::decode(kind, value.to_string().as_bytes(), "1.0")
@@ -149,7 +158,7 @@ fn errors_compare_both_spans_paths_instance_and_ordered_context() {
 
 #[test]
 fn every_draft_case_loads_and_every_registry_code_has_a_reproducer() {
-    let cases = discover(&[repository().join("conformance/cases/1.0")], None).unwrap();
+    let cases = draft_cases();
     let mut codes = std::collections::BTreeSet::new();
     for path in &cases {
         let case = Case::load(path, "1.0").unwrap();
@@ -243,7 +252,7 @@ fn expected_spans_use_the_original_example_bytes() {
             + 1;
         span["line"] == line && span["column"] == column
     }
-    let cases = discover(&[repository().join("conformance/cases/1.0")], None).unwrap();
+    let cases = draft_cases();
     for path in cases {
         let case = Case::load(&path, "1.0").unwrap();
         let document = if path.join("error.json").exists() {

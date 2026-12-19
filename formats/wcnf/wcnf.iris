@@ -1,23 +1,28 @@
-format wcnf
-
 comment "c"
-# The MaxSAT Evaluations use two variants: since 2022 a hard clause starts
-# with "h" and there is no p line; until 2021 a "p wcnf" line gives top, the
-# weight of a hard clause.
-param variant = "2022"
-if variant == "2022" {
-  repeat until eof {
-    weight_text: word # "h" or a soft clause's weight, which 0.1 cannot check
-    list clause: -gecode.int_max..gecode.int_max until 0
-    let hard = weight_text == "h"
+type Weight = 1n..<9223372036854775808n
+formula: choice {
+  "p" => legacy {
+    expect "wcnf"
+    vars: 0..
+    n: 0..
+    top: 1n..
+    clauses: [n] {
+      weight: Weight
+      literals: [until 0] -vars..vars
+      hard = weight == top
+      check weight <= top "weight above top"
+    }
+    check sum(c in clauses where !c.hard: c.weight) < top "soft weights reach top"
+    check sum(clauses.weight) < 18446744073709551615n "total weight too large"
   }
-} else {
-  check variant == "2021" "variant must be 2022 or 2021"
-  line "p wcnf {vars:0..gecode.int_max} {clauses:0..} {top:1..}"
-  repeat clauses {
-    weight: 1..top
-    list clause: -vars..vars until 0
-    let hard = weight == top
+  otherwise => current {
+    clauses: [] {
+      cost: choice {
+        "h" => hard {}
+        otherwise => soft { weight: Weight }
+      }
+      literals: [until 0] int
+    }
+    check sum(c in clauses where c.cost is soft: c.cost.weight) < 18446744073709551615n "total weight too large"
   }
-  check sum(w in weight: (w < top) * w) < top "top must exceed the sum of the soft weights"
 }

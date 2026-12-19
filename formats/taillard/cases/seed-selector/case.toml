@@ -1,3 +1,8 @@
-title = "A seed as selector is an ordinal, not a name"
-source = "hand-written:design-008"
+operation = "read"
+title = "A seed selects its instance as an int key"
+section = "spec/1.0/formats.md#taillard"
+source = "spec:spec/1.0/cases.md#check-the-proposed-changes-against-the-library"
 tags = ["formats", "taillard"]
+selector = { key_int = 5678 }
+carried_from = "formats/taillard/seed-selector"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

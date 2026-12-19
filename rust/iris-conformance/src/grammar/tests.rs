@@ -388,10 +388,18 @@ fn tree_rejections_are_the_recognizers() {
 #[test]
 fn corpus_trees_are_balanced() {
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let cases = case::discover(&[repository.join("formats")], None).unwrap();
-    assert!(!cases.is_empty());
+    // The 0.1 format library moved to the saved revision, so the corpus is
+    // every 0.1 case whose reader spec the grammar accepts.
+    let cases =
+        case::discover_for_version(&[repository.join("conformance/cases/0.1")], "0.1", None)
+            .unwrap();
+    let mut trees = 0;
     for path in cases {
         let case = Case::load(&path, "0.1").unwrap();
-        assert_balanced(&syntax_tree(&fs::read(&case.spec).unwrap()).unwrap());
+        if expects_acceptance(&case.expected, "0.1") {
+            assert_balanced(&syntax_tree(&fs::read(&case.spec).unwrap()).unwrap());
+            trees += 1;
+        }
     }
+    assert!(trees > 0);
 }

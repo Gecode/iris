@@ -1,5 +1,5 @@
-// The Iris 1.0 suite through test/conformance-driver.ts and the Rust runner,
-// which comes from the Rust workspace through Cargo.
+// The Iris 1.0 suite and the format library through test/conformance-driver.ts
+// and the Rust runner, which comes from the Rust workspace through Cargo.
 //
 // The binding adds no reader behavior, so it fails exactly the cases that
 // conformance/gaps/rust.json leaves unfinished in the Rust reader, for the
@@ -50,7 +50,16 @@ function runSuite(): Map<string, { status: string; details: string[] }> {
   const runner = ["run", "--quiet", "--locked", "-p", "gecode-iris-conformance", "--"];
   const result = spawnSync(
     "cargo",
-    [...runner, "run", "--version", "1.0", "--driver", command, `${root}conformance/cases/1.0`],
+    [
+      ...runner,
+      "run",
+      "--version",
+      "1.0",
+      "--driver",
+      command,
+      `${root}conformance/cases/1.0`,
+      `${root}formats`,
+    ],
     { cwd: `${root}rust`, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
   );
   assert.match(result.stdout, /^Summary: /m, result.stdout + result.stderr);
@@ -81,6 +90,10 @@ test("the binding fails only the unfinished Rust cases", () => {
   for (const path of OPENING) {
     assert.equal(cases.get(path)?.status, "PASS", cases.get(path)?.details.join("\n"));
   }
+  assert.ok(
+    [...cases.keys()].some((path) => path.startsWith("formats/")),
+    "no format case ran",
+  );
   const failed = [...cases].filter(([, { status }]) => status === "FAIL");
   const unlisted = failed.filter(([path]) => !gaps.kinds.has(path));
   assert.deepEqual(unlisted, [], "unlisted failures");

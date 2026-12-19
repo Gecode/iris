@@ -24,6 +24,8 @@ ryu = "1.0"
 
 [dev-dependencies]
 criterion = { version = "0.8", default-features = false }
+# The formats benchmark loads the format library through the case loader.
+gecode-iris-conformance = { path = "../iris-conformance" }
 
 [[bench]]
 name = "formats"

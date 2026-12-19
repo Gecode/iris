@@ -1,5 +1,5 @@
 //! Formatting keeps a reader spec's meaning (PLAN.md §8.12). For every draft
-//! case whose spec formats, the formatted spec at each tested width is
+//! case and format library case whose spec formats, the formatted spec at each tested width is
 //! idempotent and gives the case the same outcome: the same data, instances,
 //! catalog or dzn, or an error with the same code, path and input span. Spec spans
 //! move, so they are not compared, in a catalog's rejections either. The corpus grows by itself: a case joins it when the Rust reader
@@ -42,8 +42,8 @@ fn formatting_preserves_every_case_outcome_at_every_width() {
         .canonicalize()
         .unwrap();
     let manifest = gaps::Manifest::load(&repo.join("conformance/gaps/rust.json")).unwrap();
-    let paths =
-        case::discover_for_version(&[repo.join("conformance/cases/1.0")], "1.0", None).unwrap();
+    let roots = [repo.join("conformance/cases/1.0"), repo.join("formats")];
+    let paths = case::discover_for_version(&roots, "1.0", None).unwrap();
     let mut compared = 0;
     let mut refused = 0;
     let mut uncovered = Vec::new();

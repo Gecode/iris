@@ -55,6 +55,10 @@ name = "format_conformance"
 path = "tests/format_conformance.rs"
 
 [[test]]
+name = "format_library"
+path = "tests/format_library.rs"
+
+[[test]]
 name = "parse_conformance"
 path = "tests/parse_conformance.rs"
 

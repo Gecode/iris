@@ -1,1 +1,1 @@
-{"code":"E-CHECK-FAILED","message":"check failed: variant must be 2022 or 2021","input_location":{"origin":"formats/wcnf/cases/unknown-variant/input.txt","line":1,"column":1},"spec_location":{"origin":"formats/wcnf/cases/unknown-variant/spec.iris","line":15,"column":null},"context":null,"record_path":[]}
+{"iris":"1.0","code":"E-CALL-PARAMETER","class":"caller","message":"","spec_span":null,"input_span":null,"path":null,"instance":null,"context":[]}

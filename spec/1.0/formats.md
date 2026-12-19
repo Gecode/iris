@@ -1,7 +1,7 @@
 # Thirteen formats in Iris 1.0
 
 These are design examples. The [format library](../../formats/README.md)
-still contains the executable Iris 0.1 reader specs. Each heading links to
+runs each of them as a reader spec with its cases. Each heading links to
 its source, scope and sample files. Each block below stands alone. The
 checks describe the format. A solver with smaller limits can add bounds
 from its own library.

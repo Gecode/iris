@@ -11,6 +11,12 @@ const draftRejectionCodes = new Set([
   'E-SPEC-UTF8', 'E-SOURCE-CHARACTER', 'E-SOURCE-STRING', 'E-SOURCE-SYNTAX',
 ]);
 
+// The 1.0 suite and the format library are Iris 1.0; the rest of the
+// conformance cases are Iris 0.1.
+export function isDraftCase(path) {
+  return path.startsWith('conformance/cases/1.0/') || path.startsWith('formats/');
+}
+
 export async function isGrammarNegative(root, path) {
   if (!path.startsWith('conformance/cases/') && !path.startsWith('formats/')) return false;
   let expected;
@@ -20,6 +26,6 @@ export async function isGrammarNegative(root, path) {
     if (error.code === 'ENOENT') return false;
     throw error;
   }
-  const codes = path.startsWith('conformance/cases/1.0/') ? draftRejectionCodes : rejectionCodes;
+  const codes = isDraftCase(path) ? draftRejectionCodes : rejectionCodes;
   return codes.has(JSON.parse(expected).code);
 }

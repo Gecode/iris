@@ -1,49 +1,35 @@
-format tsplib
-
-comment "COMMENT"
+type Metric = one of "EXPLICIT" | "EUC_2D" | "CEIL_2D" | "ATT" | "GEO"
+type Coord = -1e9..1e9
+type Packing = layouts {
+  "FULL_MATRIX" => full
+  "LOWER_ROW" => lower by rows
+  "UPPER_ROW" => upper by rows
+  "LOWER_COL" => lower by columns
+  "UPPER_COL" => upper by columns
+  "LOWER_DIAG_ROW" => lower diagonal by rows
+  "UPPER_DIAG_ROW" => upper diagonal by rows
+  "LOWER_DIAG_COL" => lower diagonal by columns
+  "UPPER_DIAG_COL" => upper diagonal by columns
+}
 sections until "EOF" {
-  "NAME : {name:rest}" optional
-  "TYPE : {type:word}" optional
-  "DIMENSION : {n:2..46340}"
-  "EDGE_WEIGHT_TYPE : {edge_weight_type:word}" optional
-  "EDGE_WEIGHT_FORMAT : {edge_weight_format:word}" optional
-  "NODE_COORD_TYPE : {node_coord_type:word}" optional
-  "DISPLAY_DATA_TYPE : {display_data_type:word}" optional
-  "NODE_COORD_SECTION" optional {
-    repeat n as nodes {
-      node: int
-      x: float
-      y: float
-    }
+  optional name: "NAME :" rest
+  many comments: "COMMENT :" rest
+  optional kind: "TYPE :" word
+  n: "DIMENSION :" 2..
+  metric: "EDGE_WEIGHT_TYPE :" Metric default "EXPLICIT"
+  packing: "EDGE_WEIGHT_FORMAT :" Packing default "FULL_MATRIX"
+  optional coord_type: "NODE_COORD_TYPE :" word
+  optional display_type: "DISPLAY_DATA_TYPE :" word
+  required when metric != "EXPLICIT" nodes: after "NODE_COORD_SECTION" keyed n by id from 1 line {
+    id: int,
+    x: Coord,
+    y: Coord
   }
-  "EDGE_WEIGHT_SECTION" optional {
-    if !defined(edge_weight_format) {
-      let edge_weight_format = "FULL_MATRIX"
-    }
-    weight[n][n]: 0..gecode.int_max / n layout edge_weight_format
+  required when metric == "EXPLICIT" weights: after "EDGE_WEIGHT_SECTION"
+    matrix[n, n] 0.. layout packing
+  optional display: after "DISPLAY_DATA_SECTION" keyed n by id from 1 line {
+    id: int,
+    x: float,
+    y: float
   }
-  "DISPLAY_DATA_SECTION" optional {
-    repeat n {
-      display_node: int
-      display_x: float
-      display_y: float
-    }
-  }
-}
-if !defined(edge_weight_type) {
-  let edge_weight_type = "EXPLICIT"
-}
-
-if edge_weight_type == "EXPLICIT" {
-  check defined(weight) "no EDGE_WEIGHT_SECTION"
-  check size(weight) == n "edge weights do not match DIMENSION"
-} else {
-  check edge_weight_type == "EUC_2D" ||
-    edge_weight_type == "CEIL_2D" ||
-    edge_weight_type == "ATT" ||
-    edge_weight_type == "GEO"
-    "EDGE_WEIGHT_TYPE must be EXPLICIT, EUC_2D, CEIL_2D, ATT, or GEO"
-  check defined(x) "no NODE_COORD_SECTION"
-  check size(nodes) == n "coordinates do not match DIMENSION"
-  check x >= -1e9 && x <= 1e9 && y >= -1e9 && y <= 1e9 "coordinates must be between -1e9 and 1e9"
 }
