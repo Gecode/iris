@@ -62,6 +62,12 @@
   generate them with `iris gen builder --lang rust`, and rename handles to
   their paths.
 
+- `iris gen builder --lang typescript` and `iris gen --lang typescript`
+  print builder programs and views of Iris 1.0 specs for the 1.0 API of
+  `gecode-iris/build`. Handles are named by the result path joined with
+  `_`, a reserved word is exported through an alias, and a field named
+  `then` or two paths of one name are `ViewError::HandleName`.
+
 - gecode-iris-core reads `instances [count] [key path] { ... }` of Iris 1.0.
   `Spec::catalog` and `Spec::catalog_path` return a `Catalog` of
   `CatalogEntry` values, each with its zero-based `index`, its `key` (an

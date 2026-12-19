@@ -22,7 +22,38 @@
   handle into the module, so the new `Spec.dzn(input, origin, options)` reads
   one instance, with the options of `read`, and returns the dzn text of the
   Specification's export, rendered in Rust; a schema without a dzn form
-  throws `E-EXPORT-SCHEMA`. The spec builder still writes Iris 0.1.
+  throws `E-EXPORT-SCHEMA`.
+- `gecode-iris/build` builds Iris 1.0 reader specs. Statements read like
+  the text: `b.field("jobs").each(n).line().block((s) => ...)` is
+  `jobs: [n] line { ... }`, with the prefixes `each`, `eachAs`, `open`,
+  `until`, `untilNumber`, `untilBlank` and `line`, the finishes `read`,
+  `block`, `keyed`, `choice` and `if`, and `discard`, `compute`, `let` (a
+  `Local`, which has no handle), `defineType`, `capture`, `line`,
+  `lineBlock`, `lineOf`, `check`, `checkAt`, `required`, `sections` with
+  fluent arms (`a.arm(name, labels).optional().read(...)`, `readOr`,
+  `after`, `requiredWhen`, `many`, `a.discard(labels)`), `instances`,
+  `param` and `paramOr`. Readers are functions, such as `int()`,
+  `range(1).below(n)`, `floatRange`, `bigintRange`, `decimal`, `oneOf`,
+  `charsOf`, `matrix` and `ty`; `lit`, `intLit` and `floatLit` make
+  literal operands, and `div` and `rem` are methods. `spec(body, options)`
+  returns `[Spec, handles]`, and `build({ libraries })` takes libraries.
+  The builder's `read`, `list`, `set`, `forward`, `repeat` and the other
+  0.1 statements, and their types, are gone.
+- A `Handle` is `{ path, valueType, depth, presence }`, the path of field
+  names from the root record in place of `name`; its depth is the number
+  of arrays the path crosses, its value types are `"int"`, `"bigint"`,
+  `"float"`, `"bool"`, `"string"`, `"record"`, the matrix types and
+  `"dyn"`, and its presence comes from the success schema. `data.get(handle)`
+  returns `T | null` at array positions that can be absent and `undefined`
+  for a `"maybe"` field that is absent; `build()` checks every handle a
+  builder returned against the schema and throws `BuildError` of kind
+  `"handle"` or `"presence"` at the call that made it.
+- `iris gen --lang typescript` prints 1.0 views named by the result path
+  joined with `_`, `jobs_steps_machine`, exported through an alias for a
+  reserved word, and `iris gen builder --lang typescript` prints 1.0
+  builder programs. A field named `then`, or two paths of one name, is an
+  error in place of a numeric suffix. To migrate, rewrite builders with the
+  1.0 statements, or generate them, and rename handles to their paths.
 - `Spec.parse` takes `{ libraries }`, an iterable of `Library` objects
   registered in order before the spec's names resolve, whose constants the
   spec uses through qualified names such as `Gecode.max_int`.

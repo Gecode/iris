@@ -11,17 +11,18 @@ import {
   type ValueOptions,
 } from "./copy.js";
 import {
+  handleMismatch,
   isHandle,
+  readHandle,
   type BigIntViewOf,
   type Handle,
-  type HandleValue,
   type ViewOf,
 } from "./handle.js";
 import { valueJSON } from "./json.js";
 import { copying } from "./narrowing.js";
-import { checkNames, checkProjection, select, valueAt, type Path } from "./navigate.js";
+import { checkNames, checkProjection, select, type Path } from "./navigate.js";
 import { schemaJSON, type RecordSchema } from "./schema.js";
-import { decode, type RecordColumn, type ValueColumn } from "./transfer.js";
+import { decode, type RecordColumn } from "./transfer.js";
 import { rootView, type RecordView } from "./view.js";
 
 export type { BigIntRecordValue, BigIntValue, RecordValue, Value, ValueOptions } from "./copy.js";
@@ -76,16 +77,19 @@ export class Data {
   }
 
   /**
-   * A copy of the value at `path` from the root record, or of the root field
+   * A copy of the value at `path` from the root record, or of the entry
    * that a typed handle names.
    *
    * Indices select the elements of an array, and the rows and then the cells
    * of a matrix. A name selects a field of a record, or of the selected arm
    * of a variant, and `$tag` selects that arm's tag. A path that ends at an
-   * absent optional value gives `null`. Through a handle, the result has the type that the handle
-   * promises, and `undefined` for an absent field that the handle allows to
-   * be absent; a field whose shape breaks the promise throws `TypeError`,
-   * which means that the handle belongs to another reader spec.
+   * absent optional value gives `null`.
+   *
+   * Through a handle, the result has the type that the handle promises: one
+   * array for each array its path crosses, and for a `maybe` handle
+   * `undefined` when the whole entry is absent and `null` for each absent
+   * position below an array. A handle that does not fit the data's schema
+   * throws `TypeError`, which means that it belongs to another reader spec.
    */
   get(path: Path, options?: { readonly bigint?: false }): Value;
   get(path: Path, options: { readonly bigint: true }): BigIntValue;
@@ -99,7 +103,7 @@ export class Data {
       return copying(path, () => copySelection(selection, bigint));
     }
     if (isHandle(key)) {
-      return this.#getField(key, bigint);
+      return this.#getHandle(key, bigint);
     }
     throw new TypeError("get takes a path array or a handle");
   }
@@ -152,62 +156,13 @@ export class Data {
     return valueJSON(this.#root, 0);
   }
 
-  #getField(handle: Handle, bigint: boolean): unknown {
-    const field = this.#root.fields.find(({ name }) => name === handle.name);
-    if (field === undefined) {
-      if (handle.presence === "maybe") {
-        return undefined;
-      }
-      throw new RangeError(`unknown field '${handle.name}'`);
-    }
-    const mismatch = handleMismatch(handle, field.column);
+  #getHandle(handle: Handle, bigint: boolean): unknown {
+    const mismatch = handleMismatch(handle, this.#root.schema);
     if (mismatch !== undefined) {
-      throw new TypeError(`field '${handle.name}' does not match its handle: ${mismatch}`);
+      throw new TypeError(
+        `entry '${handle.path.join(".")}' does not match its handle: ${mismatch.detail}`,
+      );
     }
-    const selection = valueAt(field.column, 0);
-    return selection.kind === "absent"
-      ? undefined
-      : copying([handle.name], () => copySelection(selection, bigint));
+    return readHandle(this.#root, handle, bigint);
   }
 }
-
-/**
- * Why `column` breaks the promise of `handle`, or `undefined` when it keeps
- * it. An optional field needs a handle that allows it to be absent, and only
- * a `dyn` handle, whose values include `null`, holds absent elements.
- */
-function handleMismatch(handle: Handle, column: ValueColumn): string | undefined {
-  let leaf = column;
-  if (leaf.kind === "optional") {
-    if (handle.presence === "required") {
-      return "the handle requires the field, but the field is optional";
-    }
-    leaf = leaf.element;
-  }
-  let depth = 0;
-  while (leaf.kind === "array" || leaf.kind === "optional") {
-    if (leaf.kind === "array") {
-      depth += 1;
-    } else if (handle.valueType !== "dyn") {
-      return `the handle holds ${handle.valueType} values, but the field holds optional values at depth ${depth}`;
-    }
-    leaf = leaf.element;
-  }
-  const leafKind = leaf.kind === "matrix" ? leaf.cells.kind : leaf.kind;
-  depth += leaf.kind === "matrix" ? 2 : 0;
-  if (handle.depth !== null && handle.depth !== depth) {
-    return `the handle has depth ${handle.depth}, but the field has depth ${depth}`;
-  }
-  if (!HANDLE_LEAVES[handle.valueType].includes(leafKind)) {
-    return `the handle holds ${handle.valueType} values, but the field holds ${leafKind} values`;
-  }
-  return undefined;
-}
-
-const HANDLE_LEAVES: Readonly<Record<HandleValue, readonly ValueColumn["kind"][]>> = {
-  int: ["int"],
-  float: ["float"],
-  num: ["int", "float"],
-  string: ["string"],
-  dyn: ["int", "float", "bool", "string", "record", "bigint", "variant"],
-};

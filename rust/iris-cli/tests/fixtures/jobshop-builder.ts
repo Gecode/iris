@@ -1,56 +1,41 @@
-import {
-  SpecBuilder,
-  atLeast,
-  bind,
-  distinct,
-  div,
-  gecode,
-  over,
-  p,
-  range,
-  sum,
-  word,
-} from "gecode-iris/build";
+import { distinct, range, SpecBuilder, type Field } from "gecode-iris/build";
 
-export function builder(): SpecBuilder {
-  const b = new SpecBuilder("jobshop");
-  const name = b.forward("name");
-  const n_jobs = b.forward("n_jobs");
-  const n_machines = b.forward("n_machines");
-  const machine = b.forward("machine");
-  const duration = b.forward("duration");
-  const job = b.forwardRecord("job", "jobs");
-  b.comment("#", "+++");
-  b.instances((s1) => {
-    s1.sections({ skipOther: true }, (a2) => {
-      a2.arm(p`instance ${bind(name, word)}`, { optional: true });
-      const e1 = p`${bind(n_jobs, atLeast(1))} ${bind(n_machines, atLeast(1))}`;
-      a2.arm(e1, { last: true }, (s3) => {
-        s3.check(
-          n_jobs.le(div(div(gecode.intMax.minus(2), 2), n_machines)),
-          "there are too many jobs and machines",
-        );
-        s3.repeat(n_jobs, (s4) => {
-          s4.recordAs(job);
-          s4.repeat(n_machines, (s5) => {
-            s5.eachName("step");
-            s5.asName("steps");
-            s5.read(machine, range(0).below(n_machines));
-            s5.read(duration, atLeast(0));
-          });
-        });
-      });
+export interface Handles {
+  readonly n: Field<"int", 0, "required">;
+  readonly jobs: Field<"record", 1, "required">;
+  readonly jobs_m: Field<"int", 1, "required">;
+  readonly jobs_steps: Field<"record", 2, "required">;
+  readonly jobs_steps_machine: Field<"int", 2, "required">;
+  readonly jobs_steps_duration: Field<"int", 2, "required">;
+}
+
+export function builder(): [SpecBuilder, Handles] {
+  const b = new SpecBuilder();
+  const n = b.field("n").read(range(1));
+  const k1 = b.field("jobs").each(n).line();
+  const [jobs, o1] = k1.block((s1) => {
+    const m = s1.field("m").read(range(0));
+    const k2 = s1.field("steps").each(m);
+    const [steps, o2] = k2.block((s2) => {
+      const machine = s2.field("machine").read(range(0).below(m));
+      const duration = s2.field("duration").read(range(0));
+      return { machine, duration };
     });
-    s1.check(
-      distinct(job.get(machine)),
-      "a job uses a machine twice; each job must use every machine once",
-    );
-    const e2 = sum(over(job.list, "j"), (j) => sum(j.get(duration)));
-    s1.check(e2.le(gecode.intMax), "the total duration is too large");
+    s1.check(distinct(o2.machine), "machine used twice");
+    return { m, steps, machine: o2.machine, duration: o2.duration };
   });
-  return b;
+  const handles: Handles = {
+    n,
+    jobs,
+    jobs_m: o1.m,
+    jobs_steps: o1.steps,
+    jobs_steps_machine: o1.machine,
+    jobs_steps_duration: o1.duration,
+  };
+  return [b, handles];
 }
 
 if (import.meta.main) {
-  process.stdout.write(builder().source());
+  const [b] = builder();
+  process.stdout.write(b.source());
 }

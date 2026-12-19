@@ -2,10 +2,10 @@
 // map resolves gecode-iris/build to the builder entry point under test.
 import { int, IrisError, spec } from "gecode-iris/build";
 
-const built = spec((b) => {
-  const n = b.read("n", int);
-  b.check(n.gt(0), "n is positive");
-  return n;
+const [built, n] = spec((b) => {
+  const count = b.field("n").read(int());
+  b.check(count.gt(0), "n is positive");
+  return count;
 });
 let site = null;
 try {
@@ -15,4 +15,4 @@ try {
     site = error.callSite;
   }
 }
-document.body.dataset.result = JSON.stringify({ n: built.read("4"), site });
+document.body.dataset.result = JSON.stringify({ n: built.read("4").get(n), site });

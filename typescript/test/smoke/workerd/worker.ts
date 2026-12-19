@@ -13,10 +13,10 @@ const data = iris.Spec.parse(specText, "spec.iris").read(input, "input.bin");
 const json = data.toJSON();
 const checkedJson = JSON.stringify(checkedConversions(iris, data));
 
-const built = buildSpec((b) => {
-  const n = b.read("n", int);
-  b.check(n.gt(0), "n is positive");
-  return n;
+const [built, n] = buildSpec((b) => {
+  const count = b.field("n").read(int());
+  b.check(count.gt(0), "n is positive");
+  return count;
 });
 let site: CallSite | null = null;
 try {
@@ -26,7 +26,7 @@ try {
     site = error.callSite;
   }
 }
-const builtJson = JSON.stringify({ n: built.read("4"), site });
+const builtJson = JSON.stringify({ n: built.read("4").get(n), site });
 
 export default {
   fetch(request: Request): Response {

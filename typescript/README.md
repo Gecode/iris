@@ -19,7 +19,8 @@ data.project(["jobs", "steps", "duration"]); // [[4, 3], []]
 process.stdout.write(data.toJSON());
 ```
 
-The [spec builder](#spec-builder) still writes Iris 0.1; see
+The [spec builder](#spec-builder) builds Iris 1.0 reader specs. The format
+builders in `examples/` still build Iris 0.1 specs; see
 [Development state](#development-state).
 
 The package is ESM only and needs Node 22.12 or later. It runs in Node,
@@ -480,90 +481,91 @@ In a browser, use a Web Worker the same way.
 
 ## Spec builder
 
-The builder still prints Iris 0.1 text, which the package no longer reads,
-so a built spec that uses a form 1.0 changed fails to parse until task v1-055
-ports the builder to 1.0. Its
-tests wait in [Development state](#development-state); this section
-describes the saved 0.1 builder.
-
-`gecode-iris/build` builds a reader spec in TypeScript instead of in `.iris`
-text. It exports the whole package API too, and has the same export
-conditions as `gecode-iris`; `gecode-iris/build/inline` and
+`gecode-iris/build` builds an Iris 1.0 reader spec in TypeScript instead of
+in `.iris` text. It exports the whole package API too, and has the same
+export conditions as `gecode-iris`; `gecode-iris/build/inline` and
 `gecode-iris/build/manual` pair it with the other loaders. The builder is
 pure TypeScript: it prints the reader spec and parses it with `Spec`.
 
 ```ts
-import { atLeast, float, p, spec } from "gecode-iris/build";
+import { float, p, range, SpecBuilder } from "gecode-iris/build";
 
-const matrix = spec("matrix", (b) => {
-  const rows = b.capture("rows", atLeast(1));
-  const columns = b.capture("columns", atLeast(1));
-  b.line(p`${rows} x ${columns}`);
-  const cells = b.repeat(rows, (r) => r.read("cells", float.dim(columns)));
-  b.check(rows.le(100), "too many rows");
-  return { rows, columns, cells };
-});
+const b = new SpecBuilder();
+const rows = b.capture("rows", range(1));
+const columns = b.capture("columns", range(1));
+b.line(p`${rows} x ${columns}`);
+const cells = b.field("cells").each(rows).line().each(columns).read(float());
+b.check(rows.le(100), "too many rows");
+const matrix = b.build();
 
 const data = matrix.read("2 x 2\n1 2\n3 4\n");
-data.cells; // number[][]
-matrix.source; // the reader spec as Iris text
+data.get(cells); // number[][]
+b.source(); // the reader spec as Iris text
 ```
 
-- Statements are methods of a scope: `read`, `list`, `let`, `set`, `param`,
-  `check`, `line`, `find`, `expect`, `skipLine`, `skipLines`, `index` and
-  `defineType`. Blocks take callbacks: `repeat`, `repeatUntilEof`,
-  `repeatUntil`, `sections` with `arms.arm(...)`, `if` with `elseIf`,
-  `else` and `elseReadIf`, and `instances`. A callback returns the handles
+- A field reads like its text: `field(name)` or `discard()`, then the
+  prefixes `each(n)`, `eachAs(n)`, `open()`, `until(...)`,
+  `untilNumber(...)`, `untilBlank()` and `line()`, then a finish:
+  `read(reader)`, `block(body)`, `keyed(...)`, `choice(body)` or
+  `if(condition, then, otherwise)`. The other statements are methods of a
+  scope: `compute`, `let`, `defineType`, `check`, `checkAt`, `capture`,
+  `line`, `lineBlock`, `lineOf`, `expect`, `skipBlankLines`, `sections`
+  and, on the builder, `format`, `comment`, `stop`, `ignoreBlankLines`,
+  `separators`, `param`, `paramOr` and `instances`. A callback returns what
   it wants to keep, and must not be `async`.
-- A handle is `Field<V, D, P>`: value type `"int"`, `"float"`, `"num"`,
-  `"string"` or `"dyn"`; depth 0 to 8, or `null` past 8; and `"required"`
-  or `"maybe"`. The scope gives the depth, so a `read` in a `repeat`
-  callback returns a handle one level deeper.
+- A handle is `Field<V, D, P>`: value type `"int"`, `"bigint"`, `"float"`,
+  `"bool"`, `"string"`, `"record"`, a matrix type or `"dyn"`; the number of
+  arrays its path crosses, 0 to 8, or `null` past 8; and `"required"` or
+  `"maybe"`, from the reader spec's success schema. `required(handle)`
+  asserts that a check makes a field present, and `compute(name, value,
+  { depth, presence })` gives a computed field its own shape. `build()`
+  checks every handle the builder returned against the success schema.
 - `data.get(handle)` returns the entry's data with the handle's type, such
-  as `number[][]`, or `undefined` for an absent `"maybe"` entry; add
-  `{ bigint: true }` for `bigint` integers. A handle whose value type or depth
-  differs from the entry's throws `TypeError`, and so does a `"required"`
-  handle of an optional field or a handle other than `"dyn"` of an array with
-  absent elements. `spec(format?, body)` returns
-  `{ spec, handles, source, read, catalog }`, and its `read` maps the handles
-  that `body` returned to their data. Any object with the shape of the
-  `Handle` interface (`name`, `valueType`, `depth`, `presence`) works as a
-  handle in both.
-- Equality, `eq` and `ne`, compiles for two strings, two numbers, or an
-  operand from `dynamic()`. `set(handle, value)` compiles for a value of the
-  handle's value type and, where both are known, its depth.
-- `forward(name, "int", { depth, optional })` reads the depth and absence
-  from the literal options; options of a wider type, such as a variable
-  typed `ForwardOptions`, give a handle with an open depth that may be
-  absent. Options of an arm work the same way.
-- Types are constants and methods: `int`, `float`, `num`, `word`, `rest`,
-  `eol`, `atLeast(lo)`, `atMost(hi)`, `below(hi)`, `range(lo).below(hi)`,
-  `range(lo, hi)`, `alphabet(...)`, and `.dim(n)`, `.dims(...)` and
-  `.until(...)`. Expressions are methods of handles (`plus`, `lt`, `eq`,
-  `at`, `get`, ...) and functions (`sum`, `count`, `all`, `any`, `distinct`,
-  `div`, `rem`, `pow`, `min`, `max`, `size`, `defined`).
-- Patterns are tagged templates, `` p`instance ${name}` ``, or
-  `pattern(...parts)`. A capture handle becomes a capture; `ref(x)`,
-  `validate(type)`, `discard()`, `blank` and `restOfLine` are the other
-  parts.
-- `forward(name)` and `forward(name, "int", { depth, optional })` name an
-  entry before it is defined; `undefined(name)` refers to a name that is
-  never defined; `forwardRecord`, `eachName`, `asName` and `recordAs`
-  share record names between repeats.
+  as `number[][]`, with `null` for an element an array can leave absent and
+  `undefined` for an absent `"maybe"` entry; add `{ bigint: true }` for
+  `bigint` integers. Any object with the shape of the `Handle` interface
+  (`path`, `valueType`, `depth`, `presence`) works as a handle, and a handle
+  that does not fit the entry throws `TypeError`.
+- Readers are functions: `int()`, `range(lo)`, `range(lo).below(hi)`,
+  `range(lo).to(hi)`, `range().to(hi)`, `floatRange`, `bigintRange`,
+  `decimal(places)`, `oneOf([...])`, `charsOf(text)`, `word()`, `rest()`,
+  `raw()`, `matrix(rows, columns, reader)` with `strict()`, `wrapped()` and
+  `layout(...)`, and `ty(named)` for a `defineType`. Arms of `sections` are
+  fluent: `a.arm(name, labels)` with `optional()`, `many()`,
+  `requiredWhen(...)`, then `read`, `readOr`, `after`, `block` or `keyed`.
+- Expressions are methods of handles and other operands (`plus`, `minus`,
+  `times`, `div`, `rem`, `neg`, `eq`, `lt`, `and`, `not`, `is`, `get`, ...)
+  and functions (`sum`, `min`, `max`, `size`, `distinct`, `present`,
+  `round`, `floor`, `ceil`, `over(xs).all(...)`). Operands must have one
+  type. `lit(1)` makes a literal receiver, `intLit(9007199254740993n)` an
+  int beyond the safe integers and `floatLit(3.0)` a float that prints
+  with its point.
+- Patterns are tagged templates, `` p`instance ${name}` ``, whose
+  interpolations are captures, `discardCapture(reader)` or expressions.
 - A builder check throws `BuildError` at the call that broke it, with a
-  `kind` (`"scope"`, `"provenance"`, `"redefinition"`, `"binding"`,
-  `"unprintable"`, or `"spec"` for text that Iris rejects) and the
-  caller's `callSite`. An `IrisError` from parsing, reading or cataloging a
+  `kind` (`"scope"`, `"provenance"`, `"printable"`, `"reference"`,
+  `"presence"`, `"handle"`, or `"language"` for text that Iris rejects) and
+  the caller's `callSite`. An `IrisError` from reading or cataloging a
   built spec names the builder call of the responsible statement as
   `callSite`. Wrap a helper that writes statements for its caller in
   `trackCaller` to record the caller's line instead of the helper's.
 
+`iris gen builder --lang typescript SPEC` prints a builder program for a
+reader spec: a `Handles` interface, an exported `builder()` function that
+returns the builder and its handles, and a block that prints the text when
+Node runs the file.
+
 `iris gen --lang typescript SPEC` prints typed handles for a reader spec
-written as `.iris` text: a module of object literals typed as `Handle`, read
-with `data.get(view.machine)` after `import * as view from "./view.ts"`. The
-module imports only the `Handle` type, so it works with every entry point.
+written as `.iris` text: a module of object literals typed as `Handle`,
+named by their result path joined with `_`, read with
+`data.get(view.jobs_steps_machine)` after
+`import * as view from "./view.ts"`. A reserved word, or a name with a
+leading or trailing `_`, is exported through an alias,
+`export { $if as if }`, and a field named `then` or two paths of one name
+are an error. The module imports only the `Handle` type, as `$Handle`, so it
+works with every entry point.
 [`examples/view.sh`](examples/view.sh) shows the command and `view.out` its
-output for the jobshop format.
+output for the opening job shop.
 
 Each format in [`formats/`](../formats/README.md) has a builder in
 [`examples/`](examples/), `build-FORMAT.ts`, which exports a function that
@@ -623,6 +625,8 @@ each one from the repository root and compares its output with the recorded
 After changing an example, record its output from the repository root, for
 example with `node typescript/examples/read.ts > typescript/examples/read.out`.
 The site's build checks that the guide shows every file in `examples/`.
+`view.out` must equal the CLI's recording `rust/iris-cli/tests/fixtures/jobshop-view.ts`
+of the same command, which the CLI's tests keep current.
 [`test/data.test.ts`](test/data.test.ts) checks paths, projections, copies,
 matrices, 64-bit integers, access errors, deep arrays on a small stack, and
 that a second read leaves the values of the first intact;
@@ -705,15 +709,13 @@ root:
 ## Development state
 
 [`conformance/gaps/typescript-tests.json`](../conformance/gaps/typescript-tests.json)
-lists the files that still use the Iris 0.1 API: the spec builder's four
-`test/build-*.test.ts` files and `test/round-trip-runner.ts` (task v1-055),
-the format builders and `test/format-builders.test.ts` with
-`test/format-builder-driver.ts` (v1-063), and the view command (v1-055). Each entry names its
-task and a live replacement. `npm test`, `npm run test:types` (through the
-`exclude` of `tsconfig.json` and `examples/tsconfig.json`) and `npm run lint`
-(through `ignorePatterns`) leave them out, and the saved revision
-`e32d9f308c9593116505843ef1f3cb432250cd56` runs them unchanged. The builder
-round trip and the views test of the `rust/` workspace wait with them.
+lists the files that still use the Iris 0.1 API: the format builders and
+`test/format-builders.test.ts` with `test/format-builder-driver.ts`
+(v1-063). Each entry names its task and a live replacement. `npm test`,
+`npm run test:types` (through the `exclude` of `tsconfig.json` and
+`examples/tsconfig.json`) and `npm run lint` (through `ignorePatterns`)
+leave them out, and the saved revision
+`e32d9f308c9593116505843ef1f3cb432250cd56` runs them unchanged.
 
 ## Code style
 

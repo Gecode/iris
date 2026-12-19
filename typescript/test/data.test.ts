@@ -239,9 +239,15 @@ test("float matrices copy their cells as numbers", () => {
       [2, 30],
     ],
   });
-  const handle = { name: "m", valueType: "float", depth: 2, presence: "required" } as const;
+  const handle = {
+    path: ["m"],
+    valueType: "floatMatrix",
+    depth: 0,
+    presence: "required",
+  } as const;
   assert.deepEqual(read.get(handle)[1], [2, 30]);
-  assert.throws(() => read.get({ ...handle, valueType: "int" }), TypeError);
+  assert.throws(() => read.get({ ...handle, valueType: "intMatrix" }), TypeError);
+  assert.throws(() => read.get({ ...handle, depth: 2 }), TypeError);
   assert.equal(
     read.toJSON(),
     '{"iris":"1.0","schema":{"record":[["m",{"matrix":"float"}]]},"data":{"m":' +
@@ -371,19 +377,63 @@ test("a path past an absent value throws RangeError", () => {
   assert.throws(() => stations.project(["stations", "samples", "row"]), RangeError);
 });
 
+test("a handle follows its path through records and arrays", () => {
+  const durations = {
+    path: ["jobs", "steps", "duration"],
+    valueType: "int",
+    depth: 2,
+    presence: "required",
+  } as const;
+  assert.deepEqual(data.get(durations), [[4, 3], []]);
+  assert.deepEqual(data.get(durations, { bigint: true }), [[4n, 3n], []]);
+  assert.deepEqual(data.get({ ...durations, depth: null }), [[4, 3], []]);
+  const jobs = { path: ["jobs"], valueType: "record", depth: 1, presence: "required" } as const;
+  assert.deepEqual(data.get(jobs), JOBS);
+  assert.throws(() => data.get({ ...durations, depth: 1 }), {
+    name: "TypeError",
+    message:
+      "entry 'jobs.steps.duration' does not match its handle: the handle has depth 1, but the entry has depth 2",
+  });
+  assert.throws(() => data.get({ ...durations, path: ["jobs", "stops"] }), {
+    name: "TypeError",
+    message:
+      "entry 'jobs.stops' does not match its handle: the data has no entry 'stops' on the handle's path",
+  });
+});
+
 test("an optional field needs a handle that allows it to be absent", () => {
   const optional = Spec.parse('sections until eof { optional e: "E" int }');
-  const maybe = { name: "e", valueType: "int", depth: 0, presence: "maybe" } as const;
+  const maybe = { path: ["e"], valueType: "int", depth: 0, presence: "maybe" } as const;
   assert.equal(optional.read("E 4\n").get(maybe), 4);
   assert.equal(optional.read("").get(maybe), undefined);
   assert.throws(() => optional.read("").get({ ...maybe, presence: "required" }), {
     name: "TypeError",
     message:
-      "field 'e' does not match its handle: the handle requires the field, but the field is optional",
+      "entry 'e' does not match its handle: the handle requires the entry, but a read can leave it absent",
   });
-  const elements = { name: "weights", depth: 1, presence: "required" } as const;
-  assert.deepEqual(sparse.get({ ...elements, valueType: "dyn" }), [2, 3, null, 2]);
-  assert.throws(() => sparse.get({ ...elements, valueType: "int" }), TypeError);
+  const elements = { path: ["weights"], valueType: "int", depth: 1, presence: "maybe" } as const;
+  assert.deepEqual(sparse.get(elements), [2, 3, null, 2]);
+  assert.deepEqual(sparse.get({ ...elements, valueType: "dyn", depth: null }), [2, 3, null, 2]);
+  assert.throws(() => sparse.get({ ...elements, presence: "required" }), TypeError);
+  const elevations = {
+    path: ["stations", "elevation"],
+    valueType: "int",
+    depth: 1,
+    presence: "maybe",
+  } as const;
+  assert.deepEqual(stations.get(elevations), [12, null, 0]);
+  const rows = { path: ["stations", "samples", "row"], valueType: "int", depth: 2 } as const;
+  assert.deepEqual(stations.get({ ...rows, presence: "maybe" }), [[1, 2], null, []]);
+});
+
+test("a handle reads the fields of the selected arm and finds the others absent", () => {
+  const formula = Spec.parse('f: choice { "p" => pos { v: int }, otherwise => neg { w: word } }');
+  const v = { path: ["f", "v"], valueType: "int", depth: 0, presence: "maybe" } as const;
+  assert.equal(formula.read("p 3").get(v), 3);
+  assert.equal(formula.read("q").get(v), undefined);
+  const arm = { path: ["f"], valueType: "record", depth: 0, presence: "required" } as const;
+  assert.deepEqual(formula.read("q").get(arm), { $tag: "neg", w: "q" });
+  assert.throws(() => formula.read("p 3").get({ ...v, presence: "required" }), TypeError);
 });
 
 // The parser bounds how deep a schema can nest, and the copies recurse once per

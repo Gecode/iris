@@ -1,40 +1,20 @@
-//! The TypeScript text of each production, each identifier rule and each
-//! layout rule that the backend takes from oxfmt, oxlint and the types of
-//! `gecode-iris/build`.
-use gecode_iris_gen::{Language, builder_code, view_code};
+//! The TypeScript text of each production, the handles of a builder program,
+//! its imports and lints, and each identifier and layout rule that the
+//! backend takes from oxfmt, oxlint and the types of `gecode-iris/build`.
+//! `gecode-iris`'s `builder_round_trip_typescript` test runs oxfmt, oxlint
+//! and tsc on the programs of every 1.0 case and runs them.
+use gecode_iris_gen::{Language, ViewError, builder_code};
 use gecode_iris_sema::analyze;
 use gecode_iris_syntax::{LanguageVersion, parse};
 
-fn code(source: &str) -> String {
+fn program(source: &str) -> Result<String, ViewError> {
     let parsed = parse(source.as_bytes(), "test.iris", LanguageVersion::V1_0).unwrap();
     let analysis = analyze(&parsed);
-    builder_code(&parsed, &analysis, Language::TypeScript).expect("the spec is accepted")
+    builder_code(&parsed, &analysis, Language::TypeScript)
 }
 
-/// The builder of `source`, which must be finished within seconds: an
-/// identifier search that never ends would otherwise hang the test.
-fn code_in_time(source: &str) -> String {
-    let source = source.to_owned();
-    let (sender, receiver) = std::sync::mpsc::channel();
-    std::thread::spawn(move || sender.send(code(&source)));
-    receiver
-        .recv_timeout(std::time::Duration::from_secs(10))
-        .unwrap_or_else(|error| panic!("the builder is not finished: {error}"))
-}
-
-/// The prefixes of the numbered names that some backend makes, such as
-/// `e1`, `s1`, `c1`, `block1` and `block_1`.
-const NUMBERED_PREFIXES: &[&str] = &["e", "s", "a", "t", "c", "block", "body"];
-
-/// Specs where a bare prefix, such as `e`, names two things once a leading
-/// underscore is gone: values, a type and a value, and a comprehension
-/// variable and a value.
-fn prefix_collisions(prefix: &str) -> [String; 3] {
-    [
-        format!("_{prefix}: int\n{prefix}: int\n"),
-        format!("type _{prefix} = int\n{prefix}: _{prefix}\n"),
-        format!("x[2]: int\ncheck all({prefix} in x: {prefix} > 0)\nlet _{prefix} = 1\n"),
-    ]
+fn code(source: &str) -> String {
+    program(source).expect("the spec is accepted")
 }
 
 /// Whether the builder of each spec holds its expected lines, in order, with
@@ -46,358 +26,199 @@ fn assert_statements(cases: &[(&str, &[&str])]) {
         let lines: Vec<&str> = code.lines().collect();
         let found = lines.windows(statements.len()).any(|window| {
             let indent = window[0].len() - window[0].trim_start().len();
-            window.iter().zip(*statements).all(|(line, expected)| {
-                if line.is_empty() {
-                    expected.is_empty()
-                } else {
-                    line.get(indent..) == Some(*expected)
-                }
-            })
+            window
+                .iter()
+                .zip(*statements)
+                .all(|(line, expected)| line.get(indent..) == Some(*expected))
         });
         assert!(found, "{source:?} lacks {statements:?} in:\n{code}");
     }
 }
 
-/// The text of a spec with `source` repeated `count` times.
-fn repeated(source: &str, count: usize) -> String {
-    source.repeat(count)
+#[test]
+fn the_program_exports_its_handles_and_a_builder_and_prints_its_source() {
+    let source = "n: int\njobs: [n] line {\n  m: int\n  \
+                  steps: [m] { machine: 0..<m, duration: 0.. }\n}\n";
+    let expected = r#"import { int, range, SpecBuilder, type Field } from "gecode-iris/build";
+
+export interface Handles {
+  readonly n: Field<"int", 0, "required">;
+  readonly jobs: Field<"record", 1, "required">;
+  readonly jobs_m: Field<"int", 1, "required">;
+  readonly jobs_steps: Field<"record", 2, "required">;
+  readonly jobs_steps_machine: Field<"int", 2, "required">;
+  readonly jobs_steps_duration: Field<"int", 2, "required">;
 }
 
-#[test]
-fn the_program_exports_a_builder_and_prints_its_source() {
-    assert_eq!(
-        code("format dimacs\nskip line\n"),
-        "import { SpecBuilder } from \"gecode-iris/build\";\n\n\
-         export function builder(): SpecBuilder {\n  \
-         const b = new SpecBuilder(\"dimacs\");\n  \
-         b.skipLine();\n  \
-         return b;\n\
-         }\n\n\
-         if (import.meta.main) {\n  \
-         process.stdout.write(builder().source());\n\
-         }\n"
-    );
-    assert_statements(&[
-        ("", &["const b = new SpecBuilder();", "return b;"]),
-        (
-            "format \"two words\"\nskip line\n",
-            &["const b = new SpecBuilder(\"two words\");"],
-        ),
-        (
-            "skip line\nformat late\n",
-            &["b.skipLine();", "b.format(\"late\");"],
-        ),
-    ]);
+export function builder(): [SpecBuilder, Handles] {
+  const b = new SpecBuilder();
+  const n = b.field("n").read(int());
+  const k1 = b.field("jobs").each(n).line();
+  const [jobs, o1] = k1.block((s1) => {
+    const m = s1.field("m").read(int());
+    const k2 = s1.field("steps").each(m);
+    const [steps, o2] = k2.block((s2) => {
+      const machine = s2.field("machine").read(range(0).below(m));
+      const duration = s2.field("duration").read(range(0));
+      return { machine, duration };
+    });
+    return { m, steps, machine: o2.machine, duration: o2.duration };
+  });
+  const handles: Handles = {
+    n,
+    jobs,
+    jobs_m: o1.m,
+    jobs_steps: o1.steps,
+    jobs_steps_machine: o1.machine,
+    jobs_steps_duration: o1.duration,
+  };
+  return [b, handles];
 }
 
-#[test]
-fn handles_come_before_the_statements() {
-    assert_statements(&[
-        (
-            "n: int\nrepeat n as rs {\n  each r\n  k: int\n}\ncheck !defined(q) && r.k > 0\n",
-            &[
-                "const b = new SpecBuilder();",
-                "const n = b.forward(\"n\");",
-                "const k = b.forward(\"k\");",
-                "const q = b.undefined(\"q\");",
-                "const r = b.forwardRecord(\"r\", \"rs\");",
-                "b.read(n, int);",
-                "b.repeat(n, (s1) => {",
-                "  s1.recordAs(r);",
-                "  s1.read(k, int);",
-                "});",
-            ],
-        ),
-        // A repeat whose record no check outside it uses names it in place.
-        (
-            "repeat 2 as items {\n  each item\n  y: int\n}\nrepeat 1 {\n  each _\n}\n",
-            &[
-                "b.repeat(2, (s1) => {",
-                "  s1.eachName(\"item\");",
-                "  s1.asName(\"items\");",
-                "  s1.read(y, int);",
-                "});",
-                "b.repeat(1, (s1) => {",
-                "  s1.eachName(\"_\");",
-                "});",
-            ],
-        ),
-    ]);
+if (import.meta.main) {
+  const [b] = builder();
+  process.stdout.write(b.source());
+}
+"#;
+    assert_eq!(code(source), expected);
 }
 
 #[test]
 fn settings() {
-    assert_statements(&[(
-        "comment \"c\" \"#\"\nstop \"end\"\ntokens \"+-\"\nseparators \",\"\nignore trailing\n",
-        &[
-            "b.comment(\"c\", \"#\");",
-            "b.stop(\"end\");",
-            "b.tokens(\"+-\");",
-            "b.separators(\",\");",
-            "b.ignoreTrailing();",
-        ],
-    )]);
-}
-
-#[test]
-fn declarations_and_types() {
-    assert_statements(&[(
-        "n: int\nx[n][2]: 0..<n\ny[2][2]: 1..9 layout \"UPPER_ROW\" offset 2\n\
-         list z: word until \"end\"\nlist w: float until eol offset 1\n_: num\n\
-         type d = 1..9\ntype e = d\nv: e\nu: ..5\nt: ..<5\nr: 1..<5\n\
-         type g = alphabet \"01\" blank \".\" base 2\ns[2][2]: g\nq: rest\n",
-        &[
-            "b.read(n, int);",
-            "b.read(x, range(0).below(n).dim(n).dim(2));",
-            "b.read(y, range(1, 9).dim(2).dim(2).layout(\"UPPER_ROW\").offset(2));",
-            "b.list(z, word.until(\"end\"));",
-            "b.list(w, float.until(eol).offset(1));",
-            "b.read(discard(), num);",
-            "const d = b.defineType(\"d\", range(1, 9));",
-            "const e = b.defineType(\"e\", d);",
-            "b.read(v, e);",
-            "b.read(u, atMost(5));",
-            "b.read(t, below(5));",
-            "b.read(r, range(1).below(5));",
-            "const g = b.defineType(\"g\", alphabet(\"01\").blank(\".\").base(2));",
-            "b.read(s, g.dim(2).dim(2));",
-            "b.read(q, rest);",
-        ],
-    )]);
-    // A type that nothing uses needs no constant.
-    assert_statements(&[("type d = 1..9\n", &["b.defineType(\"d\", range(1, 9));"])]);
-}
-
-#[test]
-fn values_and_checks() {
-    assert_statements(&[(
-        "n: int\nlet m = n + 1\nparam k\nparam j = 3\ncheck m > 0 \"m is positive\"\n\
-         check !defined(q)\nexpect \"a\" \"b\"\nskip n lines\nindex n\nlet s = \"text\"\n",
-        &[
-            "b.read(n, int);",
-            "b.let(m, n.plus(1));",
-            "b.param(k);",
-            "b.param(j, 3);",
-            "b.check(m.gt(0), \"m is positive\");",
-            "b.check(defined(q).not());",
-            "b.expect(\"a\", \"b\");",
-            "b.skipLines(n);",
-            "b.index(n);",
-            "b.let(s, \"text\");",
-        ],
-    )]);
-}
-
-#[test]
-fn lines_and_patterns() {
-    assert_statements(&[(
-        "line \"n = {n} {$n} {:int} {} {_:int} {rest}\"\nline \"plain\"\n\
-         find \"x {m:int}\"\nline \"\"\n",
-        &[
-            "b.line(p`n = ${bind(n)} ${ref(n)} ${validate(int)} ${blank()} ${discardAs(int)} ${bind(rest2)}`);",
-            "b.line(\"plain\");",
-            "b.find(p`x ${bind(m, int)}`);",
-            "b.line(\"\");",
-        ],
-    )]);
-    // `rest` names the rest of the line only as a type.
-    assert_statements(&[(
-        "line \"{x:word} {:rest}\"\n",
-        &["b.line(p`${bind(x, word)} ${validate(rest)}`);"],
-    )]);
-}
-
-#[test]
-fn blocks_are_arrow_functions_numbered_by_depth() {
     assert_statements(&[
+        ("format \"demo\"\n", &["b.format(\"demo\");"]),
+        ("comment \"c\" \"%\"\n", &["b.comment(\"c\", \"%\");"]),
+        ("stop \"EOF\"\n", &["b.stop(\"EOF\");"]),
+        ("ignore blank lines\n", &["b.ignoreBlankLines();"]),
+        ("separators \",\"\n", &["b.separators(\",\");"]),
         (
-            "n: int\nrepeat n {\n  repeat 2 {\n    x: int\n  }\n}\n",
-            &[
-                "b.repeat(n, (s1) => {",
-                "  s1.repeat(2, (s2) => {",
-                "    s2.read(x, int);",
-                "  });",
-                "});",
-            ],
+            "param scale: int = 2\nx = scale\n",
+            &["const scale = b.paramOr(\"scale\", int(), 2);"],
         ),
-        // An empty block leaves out its arrow function where the builder
-        // allows it.
-        (
-            "repeat until eof {}\nrepeat until \"end\" \"stop\" store s {}\nsections {}\n",
-            &[
-                "b.repeatUntilEof();",
-                "b.repeatUntil([\"end\", \"stop\"], { store: s });",
-                "b.sections();",
-            ],
-        ),
-        (
-            "instances {\n  n: int\n}\n",
-            &["b.instances((s1) => {", "  s1.read(n, int);", "});"],
-        ),
-        // `if` needs one.
-        ("n: int\nif n > 0 {}\n", &["b.if(n.gt(0), () => {});"]),
+        ("param p: word\n", &["b.param(\"p\", word());"]),
     ]);
 }
 
 #[test]
-fn sections_take_their_clauses_and_arms_their_options() {
+fn scalar_readers() {
     assert_statements(&[
+        ("n: 1..\n", &["const n = b.field(\"n\").read(range(1));"]),
         (
-            "sections until \"X\" store a skip other {\n  \"A\" optional\n  \
-             \"B\" last { x: int }\n  \"C\" optional {}\n}\n",
+            "n: int\nx: 0..<n\n",
+            &["const x = b.field(\"x\").read(range(0).below(n));"],
+        ),
+        (
+            "y: ..0\n",
+            &["const y = b.field(\"y\").read(range().to(0));"],
+        ),
+        (
+            "z: 1n..\n",
+            &["const z = b.field(\"z\").read(bigintRange(1n));"],
+        ),
+        (
+            "f: -1.5..1.5\n",
+            &["const fv = b.field(\"f\").read(floatRange(floatLit(-1.5)).to(floatLit(1.5)));"],
+        ),
+        (
+            "a: 0.. subtract 1\n",
+            &["const av = b.field(\"a\").read(range(0).subtract(1));"],
+        ),
+        (
+            "d: decimal places 1 > 0\n",
+            &["const d = b.field(\"d\").read(decimal(1).gt(0));"],
+        ),
+        (
+            "w: line rest\n",
+            &["const w = b.field(\"w\").line().read(rest());"],
+        ),
+        (
+            "k: one of \"a\" | \"b\" as indices from 1\n",
+            &["const kv = b.field(\"k\").read(oneOf([\"a\", \"b\"]).asIndicesFrom(1));"],
+        ),
+        (
+            "cs: line chars \"ab\" as indices from 0\n",
+            &["const cs = b.field(\"cs\").line().read(charsOf(\"ab\").asIndicesFrom(0));"],
+        ),
+        (
+            "r: line raw\n",
+            &["const rv = b.field(\"r\").line().read(raw());"],
+        ),
+        ("_: word\n", &["b.discard().read(word());"]),
+        (
+            "type Count = 1..\nn: Count\n",
             &[
-                "b.sections({ until: \"X\", store: a, skipOther: true }, (a1) => {",
-                "  a1.arm(\"A\", { optional: true });",
-                "  a1.arm(\"B\", { last: true }, (s2) => {",
-                "    s2.read(x, int);",
-                "  });",
-                "  a1.arm(\"C\", { optional: true }, () => {});",
-                "});",
-            ],
-        ),
-        // Clauses in another order are a list.
-        (
-            "sections skip other until \"Y\" \"Z\" {\n  \"\"\n}\n",
-            &[
-                "b.sections([{ skipOther: true }, { until: [\"Y\", \"Z\"] }], (a1) => {",
-                "  a1.arm(\"\");",
-                "});",
-            ],
-        ),
-        (
-            "sections skip other {}\n",
-            &["b.sections({ skipOther: true });"],
-        ),
-    ]);
-}
-
-#[test]
-fn if_chains_are_one_statement() {
-    assert_statements(&[
-        (
-            "n: int\nif n > 1 { b: int } else { c: int }\n",
-            &[
-                "b.if(n.gt(1), (s1) => {",
-                "  s1.read(b2, int);",
-                "}).else((s1) => {",
-                "  s1.read(c, int);",
-                "});",
-            ],
-        ),
-        (
-            "n: int\nif n > 2 {} else {}\n",
-            &["b.if(n.gt(2), () => {}).else(() => {});"],
-        ),
-        // A chain of more than two calls puts each after the first on a line
-        // of its own.
-        (
-            "n: int\nif n > 3 { d: int } else if n > 4 { e: int } else { f: int }\n",
-            &[
-                "b.if(n.gt(3), (s1) => {",
-                "  s1.read(d, int);",
-                "})",
-                "  .elseIf(n.gt(4), (s1) => {",
-                "    s1.read(e, int);",
-                "  })",
-                "  .else((s1) => {",
-                "    s1.read(f, int);",
-                "  });",
-            ],
-        ),
-        (
-            "n: int\nif n > 5 {} else if n > 6 {} else if: int\n",
-            &[
-                "b.if(n.gt(5), () => {})",
-                "  .elseIf(n.gt(6), () => {})",
-                "  .elseReadIf(if2, int);",
+                "const Count = b.defineType(\"Count\", (r1) => r1.read(range(1)));",
+                "const n = b.field(\"n\").read(ty(Count));",
             ],
         ),
     ]);
 }
 
 #[test]
-fn deep_blocks_become_functions_with_what_they_use() {
-    let source = format!(
-        "x: int\n{}type t = 1..3\n{}y: t\nlet z = defined(zz)\n{}",
-        repeated("repeat 1 {\n", 2),
-        repeated("repeat 1 {\n", 8),
-        repeated("}\n", 10)
-    );
+fn arrays_and_matrices() {
     assert_statements(&[
         (
-            source.as_str(),
-            &[
-                "function block1(",
-                "  s1: NestedScope<HandleDepth, Presence>,",
-                "  y: DynField,",
-                "  t: Type<\"int\", 0>,",
-                "  z: DynField,",
-                "  zz: DynField,",
-                "): void {",
-                "  s1.read(y, t);",
-                "  s1.let(z, defined(zz));",
-                "}",
-            ],
+            "n: int\nxs: [n] int\n",
+            &["const xs = b.field(\"xs\").each(n).read(int());"],
         ),
         (
-            source.as_str(),
+            "ys: [] line int\n",
+            &["const ys = b.field(\"ys\").open().line().read(int());"],
+        ),
+        (
+            "zs: [until 0] int\n",
+            &["const zs = b.field(\"zs\").untilNumber(0).read(int());"],
+        ),
+        (
+            "ws: [until \"end\"] word\n",
+            &["const ws = b.field(\"ws\").until(\"end\").read(word());"],
+        ),
+        (
+            "ns: [until -1] int\n",
+            &["const ns = b.field(\"ns\").untilNumber(-1).read(int());"],
+        ),
+        (
+            "bs: [until blank] line int\n",
+            &["const bs = b.field(\"bs\").untilBlank().line().read(int());"],
+        ),
+        (
+            "n: int\nps: [n as i] { v: int, check v >= i \"order\" }\n",
             &[
-                "s9.repeat(1, (s10) => {",
-                "  block1(s10, y, t, z, zz);",
+                "const [k1, iv] = b.field(\"ps\").eachAs(n);",
+                "const [ps, o1] = k1.block((s1) => {",
+                "  const v = s1.field(\"v\").read(int());",
+                "  s1.check(v.ge(iv), \"order\");",
+                "  return { v };",
                 "});",
             ],
         ),
         (
-            source.as_str(),
-            &["const t = s2.defineType(\"t\", range(1, 3));"],
-        ),
-    ]);
-    // Each function between the definition and the use takes the type.
-    let twice = format!(
-        "type t = 1..3\n{}y: t\n{}",
-        repeated("repeat 1 {\n", 19),
-        repeated("}\n", 19)
-    );
-    assert_statements(&[
-        (
-            twice.as_str(),
+            "n: int\nm: matrix[n, n] 0.. strict\n",
             &[
-                "function block1(s1: NestedScope<HandleDepth, Presence>, y: DynField, t: Type<\"int\", 0>): void {",
-                "  s1.repeat(1, (s2) => {",
+                "const e1 = range(0);",
+                "const m = b.field(\"m\").read(matrix(n, n, e1).strict());",
             ],
         ),
-        (twice.as_str(), &["block2(s10, y, t);"]),
         (
-            twice.as_str(),
+            "n: int\ng: matrix[n, n] int wrapped\n",
+            &["const g = b.field(\"g\").read(matrix(n, n, int()).wrapped());"],
+        ),
+        (
+            "type Order = layouts { \"L\" => lower by rows }\norder: Order\n\
+             lm: matrix[2, 2] int layout order\n",
             &[
-                "function block2(s1: NestedScope<HandleDepth, Presence>, y: DynField, t: Type<\"int\", 0>): void {",
-                "  s1.read(y, t);",
-                "}",
+                "const Order = b.defineType(\"Order\", (r1) => r1.read(layouts([[\"L\", \"lower by rows\"]])));",
+                "const order = b.field(\"order\").read(ty(Order));",
+                "const lm = b.field(\"lm\").read(matrix(2, 2, int()).layout(order));",
             ],
         ),
-    ]);
-    // An arm list and a branch take the classes of their scopes.
-    let arms = format!(
-        "{}sections {{\n\"a\" {{\nif 1 {{\ny: int\n}}\n}}\n}}\n{}",
-        repeated("repeat 1 {\n", 9),
-        repeated("}\n", 9)
-    );
-    assert_statements(&[
         (
-            arms.as_str(),
-            &["s9.sections((a10) => {", "  block1(a10, y);", "});"],
-        ),
-        (
-            arms.as_str(),
-            &["function block1(a1: Arms<HandleDepth, Presence>, y: DynField): void {"],
-        ),
-        (
-            arms.as_str(),
+            "ks: keyed 2 by id from 1 line { id: int, x: int }\n",
             &[
-                "a1.arm(\"a\", (s2) => {",
-                "  s2.if(1, (s3) => {",
-                "    s3.read(y, int);",
-                "  });",
+                "const [ks, o1] = b.field(\"ks\").keyed(2, \"id\", 1, (s1) => {",
+                "  const id = s1.field(\"id\").read(int());",
+                "  const x = s1.field(\"x\").read(int());",
+                "  return { id, x };",
                 "});",
             ],
         ),
@@ -405,332 +226,285 @@ fn deep_blocks_become_functions_with_what_they_use() {
 }
 
 #[test]
-fn branches_far_right_become_functions() {
-    // Each link after the first of a chain of three is two columns further
-    // in, so the statements of nine nested ones start far right with only
-    // nine arrow functions around them.
-    let source = format!(
-        "n: int\n{}x: int\n{}",
-        repeated("if n > 0 {} else if n < 0 {} else {\n", 9),
-        repeated("}\n", 9)
-    );
+fn line_statements_and_patterns() {
     assert_statements(&[
+        ("expect \"go\"\n", &["b.expect(\"go\");"]),
+        ("skip blank lines\n", &["b.skipBlankLines();"]),
+        ("line of \"*\"\n", &["b.lineOf(\"*\");"]),
         (
-            source.as_str(),
+            "line \"{a:int} and {_:word}\"\n",
             &[
-                "s8.if(n.gt(0), () => {})",
-                "  .elseIf(n.lt(0), () => {})",
-                "  .else((s9) => {",
-                "    block1(s9, x);",
-                "  });",
+                "const av = b.capture(\"a\", int());",
+                "b.line(p`${av} and ${discardCapture(word())}`);",
             ],
         ),
         (
-            source.as_str(),
+            "line { u: int, v: int }\n",
             &[
-                "function block1(s1: Scope<HandleDepth, Presence>, x: DynField): void {",
-                "  s1.read(x, int);",
-                "}",
+                "const o1 = b.lineBlock((s1) => {",
+                "  const u = s1.field(\"u\").read(int());",
+                "  const v = s1.field(\"v\").read(int());",
+                "  return { u, v };",
+                "});",
             ],
+        ),
+        // A template escapes its backticks, `${` and backslashes, and the
+        // tag doubles the braces of literal text again.
+        (
+            "line \"a `b` ${{c}} \\\\ {n:int} {{x}}\"\n",
+            &["b.line(p`a \\`b\\` \\${c} \\\\ ${n} {x}`);"],
         ),
     ]);
 }
 
 #[test]
-fn operators_are_methods_and_functions() {
+fn sections() {
+    let source = "n: int\nsections until eof skip other {\n  optional title: \"T\" word\n  \
+                  many notes: \"N\" int\n  w: \"W\" int default 3\n  \
+                  required when n > 1 k: \"K\" int\n  pts: after \"P\" [n] line int\n}\n";
     assert_statements(&[(
-        "n: int\nlist a: int until eol\nlet x = -n + 2 * (n - 1) / 3 % 4 ^ 2\n\
-         let y = !(n == 1) || n != 2 && n < 3\nlet z = \"s\" == n\nlet w = 1.5 < n\n\
-         let v = a[0] + a[n]\nlet t = 9007199254740993\nlet s = 1e300\nlet r = -9007199254740991\n",
+        source,
         &[
-            "b.let(x, n.neg().plus(rem(div(lit(2).times(n.minus(1)), 3), pow(4, 2))));",
-            // oxfmt breaks a chain of more than two calls with a call among
-            // their arguments, so one operand goes into a constant.
-            "const e1 = n.ne(2).and(n.lt(3));",
-            "b.let(y, n.eq(1).not().or(e1));",
-            "b.let(z, lit(\"s\").eq(n));",
-            "b.let(w, floatLit(1.5).lt(n));",
-            "b.let(v, a.at(0).plus(a.at(n)));",
-            // A number that is not a safe integer is a bigint.
-            "b.let(t, 9007199254740993n);",
-            "b.let(s, floatLit(1e300));",
-            "b.let(r, lit(9007199254740991).neg());",
-        ],
-    )]);
-    // An operand that a method refuses goes through `dynamic()`.
-    assert_statements(&[(
-        "x: word\nlet a = x[0]\nlet b = -\"s\"\nlet c = \"s\" < 1\nlet d = (1 < 2)[0]\n",
-        &[
-            "b.let(a, x.at(0));",
-            "b.let(b2, lit(\"s\").dynamic().neg());",
-            "b.let(c, lit(\"s\").dynamic().lt(1));",
-            "b.let(d, lit(1).lt(2).dynamic().at(0));",
-        ],
-    )]);
-}
-
-#[test]
-fn host_constants_are_int_expressions() {
-    assert_statements(&[(
-        "let u = gecode.int_max - gecode.int_min\nlet v = -gecode.int_max\n",
-        &[
-            "b.let(u, gecode.intMax.minus(gecode.intMin));",
-            "b.let(v, gecode.intMax.neg());",
-        ],
-    )]);
-}
-
-#[test]
-fn functions_records_and_comprehensions() {
-    assert_statements(&[(
-        "list a: int until eol\nrepeat 2 as rs {\n each r\n k: int\n}\n\
-         let m = min(a[0], 1) + max(1, 2) + sum(a) + size(a)\n\
-         let c = all(x in a: x > 0) && any(o in rs: o.k > 1)\n\
-         let s = sum(x in a: count(y in a: y == x))\n\
-         let q = defined(rs) && count(rs) > 0\ncheck distinct(r.k) && rs[0].k > 0\n",
-        &[
-            "b.let(m, min(a.at(0), 1).plus(max(1, 2)).plus(sum(a)).plus(size(a)));",
-            "const e1 = all(over(a, \"x\"), (x) => x.gt(0));",
-            "const e2 = any(over(r.list, \"o\"), (o) => o.get(k).gt(1));",
-            "b.let(c, e1.and(e2));",
-            "const e4 = sum(over(a, \"x\"), (x) => {",
-            "  const e3 = count(over(a, \"y\"), (y) => y.eq(x));",
-            "  return e3;",
+            "const o1 = b.sections(eof(), { skipOther: true }, (a1) => {",
+            "  const title = a1.arm(\"title\", [\"T\"]).optional().read(word());",
+            "  const notes = a1.arm(\"notes\", [\"N\"]).many().read(int());",
+            "  const w = a1.arm(\"w\", [\"W\"]).readOr(int(), 3);",
+            "  const kv = a1.arm(\"k\", [\"K\"]).requiredWhen(n.gt(1)).read(int());",
+            "  const pts = a1.arm(\"pts\", [\"P\"]).after((r2) => r2.each(n).line().read(int()));",
+            "  return { title, notes, w, kv, pts };",
             "});",
-            "b.let(s, e4);",
-            "b.let(q, defined(r.list).and(count(r.list).gt(0)));",
-            "b.check(distinct(r.get(k)).and(r.list.at(0).get(k).gt(0)));",
         ],
     )]);
-    // A variable that the body leaves out is no parameter.
+    // A discarded arm keeps no value, so it binds nothing.
     assert_statements(&[(
-        "list a: int until eol\nlet n = count(x in a: 1)\n",
-        &["const e1 = count(over(a, \"x\"), () => 1);"],
-    )]);
-}
-
-#[test]
-fn deep_comprehension_bodies_become_functions() {
-    let variables: Vec<String> = (0..18).map(|index| format!("v{index}")).collect();
-    let mut source = String::from("list a: int until eol\nlet s = ");
-    for variable in &variables {
-        source.push_str(&format!("sum({variable} in a: "));
-    }
-    source.push_str(&variables.join(" + "));
-    source.push_str(&")".repeat(variables.len()));
-    source.push('\n');
-    let mut parameters = vec!["function body1(".to_owned()];
-    parameters.extend(
-        variables
-            .iter()
-            .rev()
-            .take(1)
-            .chain(&variables[..17])
-            .map(|variable| format!("  {variable}: Lookup<\"dyn\">,")),
-    );
-    parameters.push("): Expr {".to_owned());
-    let parameters: Vec<&str> = parameters.iter().map(String::as_str).collect();
-    let mut call = vec![
-        "const e2 = sum(e3, (v17) => {".to_owned(),
-        "  return body1(".to_owned(),
-    ];
-    call.extend(
-        variables
-            .iter()
-            .rev()
-            .take(1)
-            .chain(&variables[..17])
-            .map(|variable| format!("    {variable},")),
-    );
-    call.extend(["  );".to_owned(), "});".to_owned()]);
-    let call: Vec<&str> = call.iter().map(String::as_str).collect();
-    assert_statements(&[
-        (source.as_str(), &parameters),
-        (source.as_str(), &call),
-        (source.as_str(), &["const e3 = over(a, \"v17\");"]),
-    ]);
-    // A body far right that fits is a call on one line; one that uses
-    // handles takes them.
-    let deep = format!(
-        "list a: int until eol\nn: int\n{}let s = sum(x in a: x + n)\n{}",
-        repeated("repeat 1 {\n", 18),
-        repeated("}\n", 18)
-    );
-    assert_statements(&[(
-        deep.as_str(),
+        "sections until eof {\n  _: \"T\" word\n  n: \"N\" int\n}\n",
         &[
-            "const e1 = sum(over(a, \"x\"), (x) => x.plus(n));",
-            "s9.let(s, e1);",
+            "const o1 = b.sections(eof(), (a1) => {",
+            "  a1.discard([\"T\"]).read(word());",
+            "  const n = a1.arm(\"n\", [\"N\"]).read(int());",
+            "  return { n };",
+            "});",
         ],
     )]);
 }
 
 #[test]
-fn layouts_are_those_of_oxfmt() {
-    let long = "n".repeat(24);
-    let m70 = "m".repeat(70);
-    let m120 = "m".repeat(120);
-    let fill = "\"abcdefg\" ".repeat(12);
+fn choices_and_conditionals() {
     assert_statements(&[
-        // One argument on each line, with a trailing comma.
         (
-            &format!("{long}: int\nx: int\ncheck x > {long} \"{m70}\"\n"),
+            "v: choice {\n  \"p\" => p { q: int }\n  otherwise => none {}\n}\n",
             &[
-                "b.check(",
-                &format!("  x.gt({long}),"),
-                &format!("  \"{m70}\","),
+                "const [v, o1] = b.field(\"v\").choice((c1) => {",
+                "  const o2 = c1.token(\"p\", (s2) => {",
+                "    s2.pattern(p`p`);",
+                "    const q = s2.field(\"q\").read(int());",
+                "    return { q };",
+                "  });",
+                "  c1.otherwise(\"none\", () => {});",
+                "  return { q: o2.q };",
+                "});",
+            ],
+        ),
+        // oxfmt breaks a call of two functions into one argument a line.
+        (
+            "n: int\nc: if n > 1 then int else 0..\n",
+            &[
+                "const [cv] = b.field(\"c\").if(",
+                "  n.gt(1),",
+                "  (r2) => r2.read(int()),",
+                "  (r2) => r2.read(range(0)),",
                 ");",
             ],
         ),
-        // A string too wide for any line goes into a module constant, which
-        // keeps it whole.
+    ]);
+}
+
+#[test]
+fn instances() {
+    assert_statements(&[
         (
-            &format!("x: int\ncheck x > 0 \"{m120}\"\n"),
-            &["const t1 =", &format!("  \"{m120}\";")],
-        ),
-        (
-            &format!("x: int\ncheck x > 0 \"{m120}\"\n"),
-            &["b.check(x.gt(0), t1);"],
-        ),
-        // Short arguments too, never filled.
-        (
-            &format!("expect {fill}\n"),
+            "instances key name {\n  name: word\n  x: int\n}\n",
             &[
-                "b.expect(",
-                "  \"abcdefg\",",
-                "  \"abcdefg\",",
-                "  \"abcdefg\",",
-                "  \"abcdefg\",",
-                "  \"abcdefg\",",
-                "  \"abcdefg\",",
-                "  \"abcdefg\",",
-                "  \"abcdefg\",",
-                "  \"abcdefg\",",
-                "  \"abcdefg\",",
-                "  \"abcdefg\",",
-                "  \"abcdefg\",",
-                ");",
+                "const o1 = b.instances((i1) => {",
+                "  const name2 = i1.field(\"name\").read(word());",
+                "  const x = i1.field(\"x\").read(int());",
+                "  i1.key(name2);",
+                "  return { name2, x };",
+                "});",
             ],
         ),
-        // A block's opener stays on one line: its widest argument goes into
-        // a constant.
         (
-            &format!(
-                "sections {{\n  \"{{{long}:int}} {{{long}:int}} {{{long}:int}}\" optional {{\n    \
-                 x: int\n  }}\n}}\n"
-            ),
+            "instances 3 {\n  x: int\n}\n",
             &[
-                &format!(
-                    "const e1 = p`${{bind({long}, int)}} ${{bind({long}, int)}} ${{bind({long}, int)}}`;"
-                ),
-                "a1.arm(e1, { optional: true }, (s2) => {",
-                "  s2.read(x, int);",
+                "const o1 = b.instances((i1) => {",
+                "  i1.count(3);",
+                "  const x = i1.field(\"x\").read(int());",
+                "  return { x };",
                 "});",
             ],
         ),
     ]);
-    // A constant puts one argument of a call on each line.
-    let [a, b, c] = ["a", "b", "c"].map(|letter| letter.repeat(20));
-    assert_statements(&[(
-        &format!(
-            "x: int\n{a}: int\n{b}: int\n{c}: int\nlet z = min({a}, {b}, {c}, {a}, {b}, x) + 1\n"
-        ),
-        &[
-            "const e1 = min(",
-            &format!("  {a},"),
-            &format!("  {b},"),
-            &format!("  {c},"),
-            &format!("  {a},"),
-            &format!("  {b},"),
-            "  x,",
-            ");",
-            "b.let(z, e1.plus(1));",
-        ],
-    )]);
-    // An object or an array in a constant keeps its literal types, and
-    // one too wide puts each element on a line of its own.
-    let terminator = "t".repeat(14);
-    assert_statements(&[(
-        &format!(
-            "sections skip other until \"{terminator}\" \"{terminator}\" store {long} {{\n  \
-             \"a\"\n}}\n"
-        ),
-        &[
-            "const e1 = [",
-            "  { skipOther: true },",
-            &format!("  {{ until: [\"{terminator}\", \"{terminator}\"], store: {long} }},"),
-            "] as const;",
-            "b.sections(e1, (a1) => {",
-        ],
-    )]);
-    // An element too wide for its own line puts its widest strings into
-    // constants.
-    let [t, u] = ["t", "u"].map(|letter| letter.repeat(60));
-    assert_statements(&[(
-        &format!("sections skip other until \"{t}\" \"{u}\" store n {{\n  \"a\"\n}}\n"),
-        &["b.sections([{ skipOther: true }, { until: [t2, t1], store: n }], (a1) => {"],
-    )]);
 }
 
 #[test]
-fn identifiers_keep_their_spelling_and_are_never_reserved() {
-    assert_statements(&[(
-        "if: int\nin: int\nb: int\ne1: int\ns1: int\nt1: int\nint: int\nsum: int\n\
-         undefined: int\nglobalThis: int\n_name: int\nname: int\nn_jobs: int\nN_MAX: int\n",
-        &[
-            "const if2 = b.forward(\"if\");",
-            "const in2 = b.forward(\"in\");",
-            "const b2 = b.forward(\"b\");",
-            "const e1v = b.forward(\"e1\");",
-            "const s1v = b.forward(\"s1\");",
-            "const t1v = b.forward(\"t1\");",
-            "const int2 = b.forward(\"int\");",
-            "const sum2 = b.forward(\"sum\");",
-            "const undefined2 = b.forward(\"undefined\");",
-            "const globalThis2 = b.forward(\"globalThis\");",
-            // oxlint refuses an underscore at either end.
-            "const name = b.forward(\"_name\");",
-            "const name2 = b.forward(\"name\");",
-            "const n_jobs = b.forward(\"n_jobs\");",
-            "const N_MAX = b.forward(\"N_MAX\");",
-        ],
-    )]);
-    // Values, types and variables never share an identifier, which
-    // `no-shadow` would refuse.
-    assert_statements(&[(
-        "type x = 1..2\ny: x\nlist l: int until eol\nlet z = sum(x in l: x)\n\
-         let w = sum(e1 in l: e1 + 1) + sum(b in l: b)\n",
-        &[
-            "const x2 = b.defineType(\"x\", range(1, 2));",
-            "b.read(y, x2);",
-            "b.list(l, int.until(eol));",
-            "const e1 = sum(over(l, \"x\"), (x) => x);",
-            "b.let(z, e1);",
-            "const e2 = sum(over(l, \"e1\"), (e1v) => e1v.plus(1));",
-            "const e3 = sum(over(l, \"b\"), (b2) => b2);",
-            "b.let(w, e2.plus(e3));",
-        ],
-    )]);
-}
-
-#[test]
-fn bare_prefixes_of_numbered_names_take_a_letter_before_a_number() {
-    for prefix in NUMBERED_PREFIXES {
-        for source in prefix_collisions(prefix) {
-            code_in_time(&source);
-        }
-    }
-    // The program's own prefixes: `s1`, `a1`, `e1`, `t1`, `block1` and
-    // `body1`.
-    for prefix in ["s", "a", "e", "t", "block", "body"] {
-        assert_statements(&[(
-            &format!("_{prefix}: int\n{prefix}: int\n"),
+fn expressions_are_methods_and_functions() {
+    let declarations = "x: int\nxs: [2] int\nv: choice { \"p\" => p {} }\n";
+    let cases: &[(&str, &[&str])] = &[
+        (
+            "total = sum(xs) * 2",
+            &["const total = b.compute(\"total\", sum(xs).times(2));"],
+        ),
+        ("let half = x / 2", &["b.let(\"half\", x.div(2));"]),
+        (
+            "check x >= 0 && !(x < 0) \"sign\"",
+            &["b.check(x.ge(0).and(x.lt(0).not()), \"sign\");"],
+        ),
+        (
+            "check v is p || x == 1 \"tag\"",
+            &["b.check(v.is(\"p\").or(x.eq(1)), \"tag\");"],
+        ),
+        // A comprehension's function is in a `const` of its own, and so is
+        // a filtered source.
+        (
+            "s = sum(e in xs where e > 0: e % 3)",
             &[
-                &format!("const {prefix} = b.forward(\"_{prefix}\");"),
-                &format!("const {prefix}v = b.forward(\"{prefix}\");"),
+                "const f1 = over(xs).filter((ev) => ev.gt(0));",
+                "const e1 = f1.sum((ev) => ev.rem(3));",
+                "const sv = b.compute(\"s\", e1);",
             ],
-        )]);
+        ),
+        (
+            "a = any(e in xs: e == 0)",
+            &[
+                "const e1 = over(xs).any((ev) => ev.eq(0));",
+                "const av = b.compute(\"a\", e1);",
+            ],
+        ),
+        (
+            "m = max(xs) + min(xs) + size(xs)",
+            &["const m = b.compute(\"m\", max(xs).plus(min(xs)).plus(size(xs)));"],
+        ),
+        (
+            "d = distinct(xs)",
+            &["const d = b.compute(\"d\", distinct(xs));"],
+        ),
+        (
+            "check all(e in xs: e > 0) at xs \"positive\"",
+            &[
+                "const e1 = over(xs).all((ev) => ev.gt(0));",
+                "b.checkAt(e1, xs, \"positive\");",
+            ],
+        ),
+        // A literal receiver takes `lit`, an int beyond the safe integers
+        // `intLit` and a float `floatLit`.
+        (
+            "y = x - (1 - x)",
+            &["const y = b.compute(\"y\", x.minus(lit(1).minus(x)));"],
+        ),
+        (
+            "y = x * 0 + 9007199254740993",
+            &["const y = b.compute(\"y\", x.times(0).plus(intLit(9007199254740993n)));"],
+        ),
+        (
+            "y = 3.0 + 1.5",
+            &["const y = b.compute(\"y\", floatLit(3.0).plus(floatLit(1.5)));"],
+        ),
+        (
+            "y = \"a\" == \"b\"",
+            &["const y = b.compute(\"y\", lit(\"a\").eq(\"b\"));"],
+        ),
+        (
+            "y = -x + 1 > 0 || x != 2",
+            &["const y = b.compute(\"y\", x.neg().plus(1).gt(0).or(x.ne(2)));"],
+        ),
+        ("let twice = 2", &["b.let(\"twice\", lit(2));"]),
+    ];
+    for (statement, expected) in cases {
+        assert_statements(&[(&format!("{declarations}{statement}\n"), expected)]);
     }
+}
+
+#[test]
+fn handles_follow_the_success_schema_and_leave_out_locals() {
+    let code = code(
+        "stations: [2] {\n  sections until \"END\" { optional elevation: \"E\" int }\n  \
+         check present(elevation) \"missing\"\n}\nlet twice = 2\n",
+    );
+    assert!(
+        code.contains("  readonly stations_elevation: Field<\"int\", 1, \"required\">;\n"),
+        "{code}"
+    );
+    assert!(
+        code.contains("    stations_elevation: b.required(o1.elevation),\n"),
+        "{code}"
+    );
+    assert!(!code.contains("twice:"), "{code}");
+}
+
+/// A handle whose definition the program cannot name, such as a field
+/// computed from a host constant, is declared with its path.
+#[test]
+fn a_handle_without_a_definition_is_declared() {
+    let code = code("x = iris.max_int + 1\n");
+    assert!(
+        code.contains(
+            "  const h1 = Field.declared({\n    path: [\"x\"],\n    valueType: \"int\",\n    \
+             depth: 0,\n    presence: \"required\",\n  });\n"
+        ),
+        "{code}"
+    );
+    assert!(code.contains("    x: h1,\n"), "{code}");
+    assert!(
+        code.starts_with("import { Field, name, SpecBuilder } from \"gecode-iris/build\";\n"),
+        "{code}"
+    );
+}
+
+/// oxlint refuses an unused import, so the program imports exactly the
+/// values it names, sorted as oxfmt sorts them, then `Field` as a type.
+#[test]
+fn the_program_imports_exactly_what_it_names() {
+    let flat = code("n: 1..\nxs: [n] float\n");
+    assert!(
+        flat.starts_with(
+            "import { float, range, SpecBuilder, type Field } from \"gecode-iris/build\";\n"
+        ),
+        "{flat}"
+    );
+    let empty = code("_: int\n");
+    assert!(
+        empty.starts_with(
+            "import { int, SpecBuilder } from \"gecode-iris/build\";\n\n\
+             export interface Handles {}\n"
+        ),
+        "{empty}"
+    );
+    let wide = code(
+        "n: 1..\nxs: [n] float\nb: bigint\nd: decimal places 2\nk: one of \"a\" | \"b\"\n\
+         c: line chars \"ab\"\nr: line raw\nw: word\nz: 1n..\nq: -1.5..1.5\nt: line rest\n",
+    );
+    let imports: Vec<&str> = wide.lines().take_while(|line| !line.is_empty()).collect();
+    assert_eq!(
+        imports,
+        [
+            "import {",
+            "  bigint,",
+            "  bigintRange,",
+            "  charsOf,",
+            "  decimal,",
+            "  float,",
+            "  floatLit,",
+            "  floatRange,",
+            "  oneOf,",
+            "  range,",
+            "  raw,",
+            "  rest,",
+            "  SpecBuilder,",
+            "  word,",
+            "  type Field,",
+            "} from \"gecode-iris/build\";",
+        ]
+    );
 }
 
 #[test]
@@ -740,17 +514,17 @@ fn floats_near_math_constants_disable_the_rule_that_refuses_them() {
     // refuses a literal of five characters or more that starts one or
     // rounds one.
     for (source, near) in [
-        ("let x = 3.141592653589793\n", true),
-        ("let x = 2.718281828459045\n", true),
-        ("let x = -3.142\n", true),
-        ("let x = 0.6931\n", true),
-        ("let x = 1.4142\n", true),
-        ("n: int\nrepeat n {\n  let x = 2.7183\n}\n", true),
-        ("let x = 3.14\n", false),
-        ("let x = 2.72\n", false),
-        ("let x = 3.15\n", false),
-        ("let x = 1.5707963\n", false),
-        ("let x = 2.5\n", false),
+        ("x = 3.141592653589793\n", true),
+        ("x = 2.718281828459045\n", true),
+        ("x = -3.142\n", true),
+        ("x = 0.6931\n", true),
+        ("x = 1.4142\n", true),
+        ("xs: [1] { x = 2.7183 }\n", true),
+        ("x = 3.14\n", false),
+        ("x = 2.72\n", false),
+        ("x = 3.15\n", false),
+        ("x = 1.5707963\n", false),
+        ("x = 2.5\n", false),
     ] {
         let code = code(source);
         assert_eq!(code.starts_with(DISABLE), near, "{source:?}:\n{code}");
@@ -758,70 +532,166 @@ fn floats_near_math_constants_disable_the_rule_that_refuses_them() {
     }
     // The literal keeps its exact value.
     assert_statements(&[(
-        "let x = 3.141592653589793\n",
-        &["b.let(x, floatLit(3.141592653589793));"],
+        "x = 3.141592653589793\n",
+        &["const x = b.compute(\"x\", floatLit(3.141592653589793));"],
     )]);
 }
 
 #[test]
 fn strings_are_ascii_with_the_quotes_oxfmt_chooses() {
+    assert_statements(&[
+        ("expect \"it's\"\n", &["b.expect(\"it's\");"]),
+        ("expect \"say \\\"hi\\\"\"\n", &["b.expect('say \"hi\"');"]),
+        // More double quotes than single ones take single quotes.
+        ("expect \"\\\"it's\\\"\"\n", &["b.expect('\"it\\'s\"');"]),
+        (
+            "expect \"\u{e9}\\t\u{1f600}\"\n",
+            &["b.expect(\"\\u00e9\\t\\ud83d\\ude00\");"],
+        ),
+    ]);
+}
+
+/// Each identifier keeps the spec's spelling unless JavaScript, the API of
+/// `gecode-iris/build` or the program's own names have it; then it takes a
+/// suffix, `v` after a bare prefix of a numbered name and a number
+/// otherwise. A handle keeps the spelling of its joined path.
+#[test]
+fn identifiers_keep_their_spelling_unless_the_program_has_it() {
+    let code = code(
+        "in: int\nb: int\nover: int\ncamelCase: int\n__proto__: int\nname_: int\n\
+         constructor: int\ne1: int\nundefined: int\nk: int\n",
+    );
+    for statement in [
+        "const in2 = b.field(\"in\").read(int());",
+        "const b2 = b.field(\"b\").read(int());",
+        "const over2 = b.field(\"over\").read(int());",
+        "const camelCase = b.field(\"camelCase\").read(int());",
+        "const proto = b.field(\"__proto__\").read(int());",
+        "const name2 = b.field(\"name_\").read(int());",
+        "const constructor = b.field(\"constructor\").read(int());",
+        "const e1v = b.field(\"e1\").read(int());",
+        "const undefined2 = b.field(\"undefined\").read(int());",
+        "const kv = b.field(\"k\").read(int());",
+    ] {
+        assert!(
+            code.contains(&format!("  {statement}\n")),
+            "{statement}\n{code}"
+        );
+    }
+    for entry in [
+        "  readonly in: Field<\"int\", 0, \"required\">;",
+        "  readonly __proto__: Field<\"int\", 0, \"required\">;",
+        "    in: in2,",
+        "    camelCase,",
+        // A computed key, which sets no prototype.
+        "    [\"__proto__\"]: proto,",
+        "    name_: name2,",
+        "    e1: e1v,",
+    ] {
+        assert!(code.contains(&format!("{entry}\n")), "{entry}\n{code}");
+    }
+}
+
+#[test]
+fn handle_names_that_clash_or_look_like_promises_are_errors() {
+    let then = program("then: int\n").unwrap_err();
+    assert!(
+        matches!(&then, ViewError::HandleName { identifier, path, other: None }
+            if identifier == "then" && path == "then"),
+        "{then:?}"
+    );
+    let both = program("a_b: int\na: { b: int }\n").unwrap_err();
+    assert!(
+        matches!(&both, ViewError::HandleName { identifier, path, other: Some(other) }
+            if identifier == "a_b" && path == "a.b" && other == "a_b"),
+        "{both:?}"
+    );
+}
+
+#[test]
+fn layouts_are_those_of_oxfmt() {
+    let long = "n".repeat(60);
+    let text = "t".repeat(90);
+    assert_statements(&[
+        // A call that does not fit takes its argument to a line of its own.
+        (
+            &format!("comment \"{text}\"\n"),
+            &["b.comment(", &format!("  \"{text}\","), ");"],
+        ),
+        // A function's head that does not fit moves the name to a `const`.
+        (
+            &format!("type T{long} = 1..9\nx: T{long}\n"),
+            &[
+                &format!("const e1 = \"T{long}\";"),
+                &format!(
+                    "const T{} = b.defineType(e1, (r1) => r1.read(range(1).to(9)));",
+                    "n".repeat(23)
+                ),
+            ],
+        ),
+        // A chain with a function is bound first unless it is short; a
+        // chain of more than two calls would break a call a line.
+        (
+            "xs: [2] line { a: int }\n",
+            &[
+                "const k1 = b.field(\"xs\").each(2).line();",
+                "const [xs, o1] = k1.block((s1) => {",
+            ],
+        ),
+        // A pair that does not fit is taken apart in a statement of its own.
+        (
+            &format!("n: int\n{long}: if n > 1 then int else 0..\n"),
+            &[
+                &format!("const t1 = b.field(\"{long}\").if("),
+                "  n.gt(1),",
+                "  (r2) => r2.read(int()),",
+                "  (r2) => r2.read(range(0)),",
+                ");",
+                &format!("const [{}] = t1;", "n".repeat(24)),
+            ],
+        ),
+        // An interface entry that does not fit breaks its type arguments,
+        // without a trailing comma.
+        (
+            &format!("{long}{long}: int\n"),
+            &[
+                &format!("readonly {long}{long}: Field<"),
+                "  \"int\",",
+                "  0,",
+                "  \"required\"",
+                ">;",
+            ],
+        ),
+    ]);
+}
+
+/// Nested functions take parameters numbered by depth, and outputs of a
+/// function that a later statement uses go through its object.
+#[test]
+fn nested_functions_return_what_their_parents_use() {
     assert_statements(&[(
-        "expect \"it's\" \"say \\\"hi\\\"\" \"é\\t\" \"`${x}`\"\nline \"`${x}` {y}\"\n",
+        "xs: [2] { a: int }\nk = sum(i in xs: i.a)\n",
         &[
-            "b.expect(\"it's\", 'say \"hi\"', \"\\u00e9\\t\", \"`${x}`\");",
-            // `$` before a capture is template text.
-            "b.line(p`\\`$${bind(x)}\\` ${bind(y)}`);",
+            "const k1 = b.field(\"xs\").each(2);",
+            "const [xs, o1] = k1.block((s1) => {",
+            "  const av = s1.field(\"a\").read(int());",
+            "  return { av };",
+            "});",
+            "const e1 = over(xs).sum((iv) => iv.get(o1.av));",
+            "const kv = b.compute(\"k\", e1);",
         ],
     )]);
-}
-
-#[test]
-fn typescript_has_builders_and_a_view_printer() {
-    assert!(Language::TypeScript.has_view());
-    assert_eq!(Language::TypeScript.name(), "typescript");
-    assert_eq!("typescript".parse::<Language>(), Ok(Language::TypeScript));
-    let parsed = parse(b"x: int\n", "test.iris", LanguageVersion::V1_0).unwrap();
-    let analysis = analyze(&parsed);
-    assert!(view_code(&parsed, &analysis, Language::TypeScript).is_ok());
-}
-
-/// oxlint refuses an unused import, so the program imports what it names
-/// and the types of its functions' signatures.
-#[test]
-fn the_program_imports_exactly_what_it_names() {
-    let flat = code(
-        "n: int\nx: 0..<n\nz: 1..n\nlet y = -n % 2\ncheck n <= 1\nlist l: int until eol\n\
-         let s = sum(it in l: it)\n",
+    // Functions deeper than eight return nothing, so that nested blocks do
+    // not return ever more definitions; their handles are declared.
+    let deep: String = (0..12).map(|level| format!("b{level}: {{\n")).collect();
+    let code = code(&format!("{deep}v: int\n{}", "}\n".repeat(12)));
+    assert!(code.contains("  s12.field(\"v\").read(int());\n"), "{code}");
+    assert!(
+        code.contains("    b0_b1_b2_b3_b4_b5_b6_b7_b8: o1.b8,\n"),
+        "{code}"
     );
     assert!(
-        flat.starts_with(
-            "import { SpecBuilder, eol, int, over, range, rem, sum } from \"gecode-iris/build\";\n\n"
-        ),
-        "{flat}"
-    );
-    let deep = format!(
-        "type t = 1..3\nlist l: int until eol\n{}y: t\nlet s = sum(v in l: v)\n{}",
-        repeated("repeat 1 {\n", 10),
-        repeated("}\n", 10)
-    );
-    let nested = code(&deep);
-    let imports: Vec<&str> = nested.lines().take_while(|line| !line.is_empty()).collect();
-    assert_eq!(
-        imports,
-        [
-            "import {",
-            "  SpecBuilder,",
-            "  eol,",
-            "  int,",
-            "  over,",
-            "  range,",
-            "  sum,",
-            "  type DynField,",
-            "  type HandleDepth,",
-            "  type NestedScope,",
-            "  type Presence,",
-            "  type Type,",
-            "} from \"gecode-iris/build\";",
-        ]
+        code.contains("    b0_b1_b2_b3_b4_b5_b6_b7_b8_b9_b10_b11_v: h4,\n"),
+        "{code}"
     );
 }

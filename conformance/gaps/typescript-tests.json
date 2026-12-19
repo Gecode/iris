@@ -66,31 +66,6 @@
       "reason": "The saved builder writes a 0.1 format spec. Run it in the pinned historical checkout. The owning task ports the format builders to 1.0.",
       "replacement": "typescript/examples/read.ts"
     },
-    "typescript/examples/view.sh": {
-      "task": "v1-055",
-      "reason": "The saved command prints a 0.1 TypeScript view. The owning task generates TypeScript interfaces for 1.0.",
-      "replacement": "typescript/examples/read.ts"
-    },
-    "typescript/test/build-call-sites.test.ts": {
-      "task": "v1-055",
-      "reason": "The saved test checks the 0.1 spec builder. Run it in the pinned historical checkout. The owning task builds 1.0 reader specs in TypeScript.",
-      "replacement": "typescript/test/data.test.ts"
-    },
-    "typescript/test/build-checks.test.ts": {
-      "task": "v1-055",
-      "reason": "The saved test checks the 0.1 spec builder. Run it in the pinned historical checkout. The owning task builds 1.0 reader specs in TypeScript.",
-      "replacement": "typescript/test/data.test.ts"
-    },
-    "typescript/test/build-printing.test.ts": {
-      "task": "v1-055",
-      "reason": "The saved test checks the 0.1 spec builder. Run it in the pinned historical checkout. The owning task builds 1.0 reader specs in TypeScript.",
-      "replacement": "typescript/test/data.test.ts"
-    },
-    "typescript/test/build-reading.test.ts": {
-      "task": "v1-055",
-      "reason": "The saved test checks the 0.1 spec builder. Run it in the pinned historical checkout. The owning task builds 1.0 reader specs in TypeScript.",
-      "replacement": "typescript/test/data.test.ts"
-    },
     "typescript/test/format-builder-driver.ts": {
       "task": "v1-063",
       "reason": "The saved driver answers with the spec of a 0.1 format builder. The owning task ports the format builders to 1.0.",
@@ -100,11 +75,6 @@
       "task": "v1-063",
       "reason": "The saved test reads the 0.1 format cases through the format builders. The owning task ports the format builders to 1.0.",
       "replacement": "typescript/test/conformance.test.ts"
-    },
-    "typescript/test/round-trip-runner.ts": {
-      "task": "v1-055",
-      "reason": "The saved runner executes generated 0.1 builder programs for the archived TypeScript round trip. The owning task ports the builder to 1.0.",
-      "replacement": "typescript/test/data.test.ts"
     }
   }
 }

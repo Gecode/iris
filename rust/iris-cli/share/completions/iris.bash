@@ -211,7 +211,7 @@ _iris() {
             fi
             case "${prev}" in
                 --lang)
-                    COMPREPLY=($(compgen -W "rust" -- "${cur}"))
+                    COMPREPLY=($(compgen -W "rust typescript" -- "${cur}"))
                     return 0
                     ;;
                 --stdin-filepath)

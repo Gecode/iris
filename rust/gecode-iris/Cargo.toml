@@ -53,6 +53,14 @@ name = "builder_round_trip"
 path = "tests/builder_round_trip.rs"
 
 [[test]]
+name = "builder_round_trip_typescript"
+path = "tests/builder_round_trip_typescript.rs"
+
+[[test]]
+name = "typescript_views"
+path = "tests/typescript_views.rs"
+
+[[test]]
 name = "macro_errors"
 path = "tests/macro_errors.rs"
 

@@ -2,6 +2,7 @@
 mod lower;
 pub mod program;
 mod rust;
+mod typescript;
 pub mod view;
 use gecode_iris_sema::Analysis;
 use gecode_iris_syntax::Parse;
@@ -56,7 +57,7 @@ impl Language {
 
     /// Whether the live language has a view printer for this host.
     pub fn has_view(self) -> bool {
-        self == Self::Rust
+        matches!(self, Self::Rust | Self::TypeScript)
     }
 }
 
@@ -151,6 +152,13 @@ impl From<gecode_iris_sema::Error> for ViewError {
     }
 }
 
+/// A backend's identifiers for the handles of a view, or the error that
+/// two of them would share one.
+type HandleNames = fn(&[view::HandleSpec]) -> Result<Vec<String>, ViewError>;
+
+/// A backend's builder program for a lowered spec and its handle names.
+type BuilderProgram = fn(&program::Program, Vec<String>) -> String;
+
 /// A builder program that prints the reader spec of `parse`, with a
 /// handle for each field of a successful read.
 pub fn builder_code(
@@ -159,23 +167,30 @@ pub fn builder_code(
     language: Language,
 ) -> Result<String, ViewError> {
     let view = view::view(analysis)?;
-    if language != Language::Rust {
-        return Err(ViewError::NoBuilder(language));
-    }
     let handles = view::handles(view.schema);
-    let names = rust::handle_names(&handles)?;
+    let (handle_names, builder_program): (HandleNames, BuilderProgram) = match language {
+        Language::Rust => (rust::handle_names, rust::builder_program),
+        Language::TypeScript => (typescript::handle_names, typescript::builder_program),
+        _ => return Err(ViewError::NoBuilder(language)),
+    };
+    let names = handle_names(&handles)?;
     let program = lower::lower(&parse.syntax(), handles);
-    Ok(rust::builder_program(&program, names))
+    Ok(builder_program(&program, names))
 }
 
 /// The typed views of `parse`: record views and a handle for each field of
 /// a successful read.
 pub fn view_code(_: &Parse, analysis: &Analysis, language: Language) -> Result<String, ViewError> {
     let view = view::view(analysis)?;
-    if language != Language::Rust {
-        return Err(ViewError::NoPrinter(language));
+    match language {
+        Language::Rust => Ok(rust_view_of(&view)?.render()),
+        Language::TypeScript => {
+            let handles = view::handles(view.schema);
+            let names = typescript::handle_names(&handles)?;
+            Ok(typescript::view_module(&handles, &names))
+        }
+        _ => Err(ViewError::NoPrinter(language)),
     }
-    Ok(rust_view_of(&view)?.render())
 }
 
 /// The Rust views of a checked spec as data, for `iris!`.

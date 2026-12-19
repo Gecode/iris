@@ -1,215 +1,122 @@
-// Line patterns: a string, the `p` tagged template, or `pattern(...parts)`.
-import { Field, ownerOf, typeName } from "./expr.js";
-import type { ValueTag } from "./ops.js";
-import { scalarDeclared, Type, type Declared } from "./types.js";
+// Line patterns, written with the `p` tagged template or `pattern(...parts)`.
+import type { CallSite } from "../call-sites.js";
+import type { HandleDepth, HandleValue, Presence } from "../handle.js";
+import type { Origin } from "./expr.js";
+import { Field } from "./field.js";
+import type { Scalar } from "./reader.js";
+import { text, type State, type Token } from "./state.js";
+import { quoted } from "./text.js";
 
-export type Piece =
-  | { readonly kind: "text"; readonly text: string }
-  /** A handle from `capture`, printed from its declaration. */
-  | { readonly kind: "capture"; readonly name: string; readonly owner: number }
-  /** `{x:type}` through an existing handle. */
-  | {
-      readonly kind: "bind";
-      readonly name: string;
-      readonly owner: number;
-      readonly value: ValueTag;
-      readonly capture: Declared | null;
-    }
-  /** `{$x}`. */
-  | { readonly kind: "reference"; readonly name: string; readonly owner: number }
-  /** `{:type}`. */
-  | { readonly kind: "validate"; readonly capture: Declared }
-  /** `{}`. */
-  | { readonly kind: "blank" }
-  /** `{_}`. */
-  | { readonly kind: "discard" }
-  /** `{_:type}`. */
-  | { readonly kind: "discardAs"; readonly capture: Declared }
-  /** The trailing `...`. */
-  | { readonly kind: "restOfLine" };
-
-/** A part of a pattern other than text or a capture handle, such as `ref(h)`. */
+/** A capture that keeps nothing, `{_:T}`, made with `discardCapture`. */
 export class Part {
-  readonly #piece: Piece;
-
-  private constructor(piece: Piece) {
-    this.#piece = piece;
-  }
+  /** @internal The scalar it reads. */
+  readonly scalar: readonly Token[];
 
   /** @internal */
-  static create(piece: Piece): Part {
-    return new Part(piece);
-  }
-
-  /** @internal */
-  piece(): Piece {
-    return this.#piece;
+  constructor(scalar: readonly Token[]) {
+    this.scalar = scalar;
   }
 }
 
 /**
- * The discard `_`: a target that reads without storing, and `{_}` in a
- * pattern.
+ * Anything a pattern can hold: literal text, a capture handle made with
+ * `capture`, or a discarded capture.
  */
-export class Discard {
-  static readonly #instance: Discard = new Discard();
+export type PatternPart = string | Field<HandleValue, HandleDepth, Presence> | Part;
 
-  private constructor() {}
-
-  /** @internal */
-  static get instance(): Discard {
-    return Discard.#instance;
-  }
+/** `{_:T}`: a capture that checks its text and keeps nothing. */
+export function discardCapture(scalar: Scalar<HandleValue>): Part {
+  return new Part(scalar.tokens);
 }
 
-/** `_`: read a value without storing it, or `{_}` in a pattern. */
-export function discard(): Discard {
-  return Discard.instance;
-}
+type Piece =
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "capture"; readonly origin: Origin }
+  | { readonly kind: "discard"; readonly scalar: readonly Token[] };
 
-/** What a pattern holds: text, capture handles, parts and `discard()`. */
-export type PatternPart = string | Field | Part | Discard;
-
-/** A line pattern, made by `p` or `pattern`. */
+/**
+ * A line pattern: literal text and captures. Literal braces are doubled
+ * when printed, as Iris patterns write them.
+ */
 export class Pattern {
-  readonly #pieces: readonly Piece[];
+  readonly #pieces: Piece[] = [];
 
-  private constructor(pieces: readonly Piece[]) {
-    this.#pieces = pieces;
+  /** Appends literal text. */
+  text(literal: string): this {
+    this.#pieces.push({ kind: "text", text: literal });
+    return this;
   }
 
-  /** @internal */
-  static create(parts: readonly unknown[]): Pattern {
-    return new Pattern(joined(parts.map(pieceOf)));
+  /** Appends a part: text, a capture handle or a discarded capture. */
+  part(part: PatternPart): this {
+    if (typeof part === "string") {
+      return this.text(part);
+    }
+    if (part instanceof Field) {
+      this.#pieces.push({ kind: "capture", origin: part.origin });
+    } else if (part instanceof Part) {
+      this.#pieces.push({ kind: "discard", scalar: part.scalar });
+    } else {
+      throw new TypeError("a pattern part is a string, a capture handle or a discarded capture");
+    }
+    return this;
   }
 
-  /** @internal */
-  pieces(): readonly Piece[] {
-    return this.#pieces;
+  /** @internal The pattern as a string literal, binding its captures. Problems become issues. */
+  tokens(state: State, scope: number, site: CallSite | null): Token[] {
+    const tokens = [text('"')];
+    let previousCapture = false;
+    for (const piece of this.#pieces) {
+      const capture = piece.kind !== "text";
+      if (capture && previousCapture) {
+        state.issue("printable", "a pattern cannot hold two adjacent captures", site);
+      }
+      previousCapture = capture;
+      switch (piece.kind) {
+        case "text":
+          tokens.push(
+            text(quoted(piece.text).slice(1, -1).replaceAll("{", "{{").replaceAll("}", "}}")),
+          );
+          break;
+        case "capture": {
+          const bound = state.bindCapture(piece.origin, site);
+          if (bound === null) {
+            tokens.push(text("{_:word}"));
+          } else {
+            tokens.push(text(`{${bound.name}:`), ...bound.scalar, text("}"));
+          }
+          break;
+        }
+        case "discard":
+          tokens.push(text("{_:"), ...state.resolveTokens(scope, piece.scalar, site), text("}"));
+          break;
+      }
+    }
+    tokens.push(text('"'));
+    return tokens;
   }
 }
 
-/** The pattern of a line: a string, or a pattern from `p` or `pattern`. */
-export type LinePattern = string | Pattern;
-
-/**
- * A pattern as a tagged template: `` p`n = ${n}` ``. Each substitution is a
- * capture handle, a part such as `ref(h)`, `discard()`, or text.
- */
-export function p(strings: TemplateStringsArray, ...parts: PatternPart[]): Pattern {
-  const all: unknown[] = [];
-  strings.forEach((text, index) => {
-    if (typeof text !== "string") {
-      throw new TypeError("a pattern's text has an invalid escape sequence");
-    }
-    all.push(text);
-    if (index < parts.length) {
-      all.push(parts[index]);
-    }
-  });
-  return Pattern.create(all);
-}
-
-/** A pattern from text and parts, in order. */
+/** A pattern of `parts`, in order: `pattern("p cnf ", vars, " ", clauses)`. */
 export function pattern(...parts: PatternPart[]): Pattern {
-  return Pattern.create(parts);
-}
-
-/** @internal The pieces of a line pattern. */
-export function patternPieces(value: unknown): readonly Piece[] {
-  if (typeof value === "string") {
-    return joined([{ kind: "text", text: value }]);
+  const built = new Pattern();
+  for (const part of parts) {
+    built.part(part);
   }
-  if (value instanceof Pattern) {
-    return value.pieces();
-  }
-  throw new TypeError(
-    `a pattern is a string, or a pattern from \`p\` or \`pattern\`, not ${typeName(value)}`,
-  );
+  return built;
 }
 
-/** @internal The type of a capture: any type without dimensions, or `null` for `{x}`. */
-export function captureSpec(ty: unknown): Declared | null {
-  return ty === undefined ? null : scalarDeclared(ty, "a capture's type");
-}
-
-/** @internal */
-export function captureTag(ty: unknown): ValueTag {
-  return ty instanceof Type ? ty.valueType : "string";
-}
-
-/**
- * `{x:type}`, binding a forward or redefined handle; without a type, `{x}`,
- * which reads a word.
- */
-export function bind(handle: Field, ty?: Type<"int" | "float" | "num" | "string", 0>): Part {
-  if (!(handle instanceof Field)) {
-    throw new TypeError(`bind takes a handle, not ${typeName(handle)}`);
-  }
-  const capture = captureSpec(ty);
-  return Part.create({
-    kind: "bind",
-    name: handle.name,
-    owner: ownerOf(handle),
-    value: captureTag(ty),
-    capture,
-  });
-}
-
-/** `{$x}`, matching the current value of `x`. */
-export function ref(handle: Field): Part {
-  if (!(handle instanceof Field)) {
-    throw new TypeError(`ref takes a handle, not ${typeName(handle)}`);
-  }
-  return Part.create({ kind: "reference", name: handle.name, owner: ownerOf(handle) });
-}
-
-/** `{:type}`, which checks the text without storing it. */
-export function validate(ty: Type<"int" | "float" | "num" | "string", 0>): Part {
-  return Part.create({ kind: "validate", capture: scalarDeclared(ty, "a capture's type") });
-}
-
-/** `{}`, which matches a word without storing it. */
-export function blank(): Part {
-  return Part.create({ kind: "blank" });
-}
-
-/** `{_:type}`, a discarded capture with a type. */
-export function discardAs(ty: Type<"int" | "float" | "num" | "string", 0>): Part {
-  return Part.create({ kind: "discardAs", capture: scalarDeclared(ty, "a capture's type") });
-}
-
-/** The trailing `...` of a pattern. */
-export const restOfLine: Part = Part.create({ kind: "restOfLine" });
-
-function pieceOf(value: unknown): Piece {
-  if (typeof value === "string") {
-    return { kind: "text", text: value };
-  }
-  if (value instanceof Field) {
-    return { kind: "capture", name: value.name, owner: ownerOf(value) };
-  }
-  if (value instanceof Part) {
-    return value.piece();
-  }
-  if (value instanceof Discard) {
-    return { kind: "discard" };
-  }
-  throw new TypeError(
-    `a pattern part is text, a capture handle, a part such as ref(h), or discard(), not ${typeName(value)}`,
-  );
-}
-
-/** The pieces with adjacent text joined and empty text dropped. */
-function joined(pieces: readonly Piece[]): Piece[] {
-  const result: Piece[] = [];
-  for (const current of pieces) {
-    const last = result.at(-1);
-    if (current.kind === "text" && last?.kind === "text") {
-      result[result.length - 1] = { kind: "text", text: last.text + current.text };
-    } else if (!(current.kind === "text" && current.text === "")) {
-      result.push(current);
+/** A pattern written as a template: ``p`p cnf ${vars} ${clauses}` ``. */
+export function p(strings: TemplateStringsArray, ...parts: PatternPart[]): Pattern {
+  const built = new Pattern();
+  strings.forEach((literal, index) => {
+    if (literal !== "") {
+      built.text(literal);
     }
-  }
-  return result;
+    const part = parts[index];
+    if (part !== undefined) {
+      built.part(part);
+    }
+  });
+  return built;
 }

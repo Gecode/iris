@@ -8,9 +8,10 @@ on:
       - '**'
     paths: &paths
       - 'typescript/**'
-      # The package compiles iris-js and npm test drives the conformance
-      # runner, so every crate those depend on counts. None of them builds
-      # iris-wasm, iris-driver or the fuzz crate.
+      # The package compiles iris-js, npm test drives the conformance
+      # runner, and the builder round trip and views are Rust tests of
+      # gecode-iris, so every crate those depend on counts. None of them
+      # builds iris-wasm, iris-driver or the fuzz crate.
       - 'rust/**'
       - '!rust/iris-wasm/**'
       - '!rust/iris-driver/**'
@@ -21,6 +22,8 @@ on:
       # test inventory in conformance/gaps.
       - 'conformance/**'
       - 'formats/**'
+      # The round trip compares specs through the grammar of spec/1.0.
+      - 'spec/1.0/**'
       - '.github/workflows/typescript.yml'
       # The test job checks the packed package with this script.
       - 'scripts/third-party-notices.py'
@@ -130,3 +133,58 @@ jobs:
           name: npm-package
           path: ${{ runner.temp }}/package/*.tgz
           if-no-files-found: error
+
+  # Generates a TypeScript builder program and view for every accepted 1.0
+  # spec, checks every program in batches of oxfmt and oxlint and in one tsc
+  # run with the package's settings, runs them in one Node process against
+  # the built package, compares the spec each prints with the original
+  # through the Lark grammar of spec/1.0 and reads every case through it.
+  # Then checks the views that `iris gen --lang typescript` prints the same
+  # way, pins their types with tsc, and reads each case through them.
+  builder-round-trip:
+    name: Builder round trip
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: typescript
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: typescript/package-lock.json
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: ./.github/actions/rust-toolchain
+      - name: Cache wasm-bindgen CLI
+        id: bindings
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/iris-typescript-tools/wasm-bindgen-0.2.129
+          key: typescript-wasm-bindgen-${{ runner.os }}-${{ runner.arch }}-0.2.129
+      - name: Install wasm-bindgen CLI
+        if: steps.bindings.outputs.cache-hit != 'true'
+        run: cargo install wasm-bindgen-cli --locked --version 0.2.129 --root "$HOME/.cache/iris-typescript-tools/wasm-bindgen-0.2.129"
+      - name: Add wasm-bindgen CLI to PATH
+        run: echo "$HOME/.cache/iris-typescript-tools/wasm-bindgen-0.2.129/bin" >> "$GITHUB_PATH"
+      - name: Cache Cargo artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: typescript-round-trip-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          restore-keys: |
+            typescript-round-trip-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+      - run: npm ci
+      - name: Build package
+        run: npm run build
+      - name: Round trip
+        working-directory: rust
+        run: cargo test --locked -p gecode-iris --test builder_round_trip_typescript -- --ignored --nocapture
+      - name: Views
+        working-directory: rust
+        run: cargo test --locked -p gecode-iris --test typescript_views -- --ignored --nocapture

@@ -21,8 +21,9 @@ published result counts.
 their live replacements and the tasks that will port the remaining features.
 The active target lists in the Cargo manifests make this transition explicit.
 The Rust builder, its generator, views and `iris!` read Iris 1.0 and their
-tests are active; the listed families are the other languages' builders and
-views and the format builders.
+tests are active, and so are the TypeScript generator's tests, its builder
+round trip and its views test; the listed families are the other languages'
+builders and views and the format builders.
 
 `python-tests.json` does the same for the Python package. Its tests skip the
 listed files, which still use the 0.1 data API, and

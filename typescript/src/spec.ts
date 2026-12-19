@@ -99,11 +99,21 @@ export class Spec {
    * @internal Parses the text a spec builder printed. Its errors, and those
    * of its reads, name the call site of their statement.
    */
-  static parseBuilt(text: string, origin: string, sites: CallSites): Spec {
+  static parseBuilt(
+    text: string,
+    origin: string,
+    sites: CallSites,
+    libraries?: Iterable<Library>,
+  ): Spec {
+    const checked = checkedLibraries(libraries);
     return located(
       sites,
       () =>
-        new Spec(new BoundSpec(toBytes(text, "spec text"), origin, new Uint8Array()), [], sites),
+        new Spec(
+          new BoundSpec(toBytes(text, "spec text"), origin, libraryFrame(checked)),
+          checked,
+          sites,
+        ),
     );
   }
 

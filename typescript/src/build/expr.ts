@@ -1,718 +1,571 @@
-// Handles, expressions, records and the functions that combine them.
-import type { Handle, HandleDepth, Presence } from "../handle.js";
-import { newBinding, node, type BinarySymbol, type Node, type ValueTag } from "./ops.js";
-
-const INT_MIN = -(2n ** 63n);
-const INT_MAX = 2n ** 63n - 1n;
-type Integral = "int" | "dyn";
-type Numeric = "int" | "float" | "num" | "dyn";
-const INTEGRAL: readonly ValueTag[] = ["int", "dyn"];
-const NUMERIC: readonly ValueTag[] = ["int", "float", "num", "dyn"];
-
-/** An operand: an expression, a handle, or a literal. */
-export type Operand = Expr | number | bigint | string;
-/** An integer operand. A `number` must be a safe integer. */
-export type IntOperand = Expr<Integral> | number | bigint;
-/** A numeric operand. */
-export type NumericOperand = Expr<Numeric> | number | bigint;
-/** A string operand. */
-export type StringOperand = Expr<"string" | "dyn"> | string;
+// Expressions: typed by their value type only, stored as postfix operations.
+//
+// An expression is a flat list of operations in postfix order, so building,
+// printing and dropping one never recurses. Its type parameter is the value
+// type; whether a value is a scalar or an array is the language's business,
+// which `build()` checks.
+import { isHandle, type HandleValue } from "../handle.js";
 
 /**
- * What `==` and `!=` compare with a value of type `V`: a string with a
- * string, a number with a number, and anything with a dynamic value. A
- * receiver whose type may be either takes only dynamic operands.
+ * The value type of an expression. A matrix field is indexed like an array
+ * of its cells, so its expressions have the type of its cells.
  */
-export type Equatable<V extends ValueTag> = [V] extends ["dyn"]
-  ? Operand
-  : [V] extends ["string"]
-    ? StringOperand
-    : [V] extends [Exclude<Numeric, "dyn">]
-      ? NumericOperand
-      : Expr<"dyn">;
+export type ExprType = "int" | "bigint" | "float" | "bool" | "string" | "record" | "dyn";
 
-/** The value type of an operand. */
-export type TagOf<E> =
-  E extends Expr<infer V>
-    ? V
-    : E extends string
-      ? "string"
-      : E extends number | bigint
-        ? "int"
-        : never;
+/** The value type of the expressions of a field of value type `V`. */
+export type ExprOf<V extends HandleValue> = V extends "intMatrix"
+  ? "int"
+  : V extends "floatMatrix"
+    ? "float"
+    : V extends "bigintMatrix"
+      ? "bigint"
+      : V;
 
-// Module-private access to the classes' private state, set in their static
-// blocks, so that the published declarations expose none of it.
-let nodeOf: (expr: Expr) => Node;
-let openOf: (expr: Expr) => boolean;
-let makeExpr: <V extends ValueTag>(tree: Node, tag: V) => Expr<V>;
-let makeLookup: <V extends ValueTag>(tree: Node, tag: V) => Lookup<V>;
-let makeField: <V extends ValueTag, D extends HandleDepth, P extends Presence>(
-  name: string,
-  owner: number,
-  tag: V,
-  depth: D,
-  presence: P,
-) => Field<V, D, P>;
-let fieldOwner: (field: Field) => number;
-let recordParts: (record: Record) => { readonly id: number; readonly owner: number };
-let recordListNode: (records: RecordList) => Node;
-let recordExprNode: (record: RecordExpr) => Node;
+/** Value types with `plus`, `minus`, `neg`, `sum` and comprehension sums. */
+export type Additive = "int" | "bigint" | "float" | "dyn";
+/** Value types with `times` and `div`. */
+export type Multiplicative = "int" | "float" | "dyn";
+/** Value types with `rem`. */
+export type Integral = "int" | "dyn";
+/** Value types with `lt`, `le`, `gt`, `ge`, `min` and `max`. */
+export type Ordered = "int" | "bigint" | "float" | "string" | "dyn";
+/** Value types with `eq` and `ne`. */
+export type Equatable = "int" | "bigint" | "float" | "string" | "bool" | "dyn";
+/** Value types with `not`, `and` and `or`. */
+export type Logical = "bool" | "dyn";
+/** Value types with fields and tags: records, variants and `dyn`. */
+export type Fields = "record" | "dyn";
 
 /**
- * An Iris expression of value type `V`. Methods build larger expressions:
- * `a.plus(b)` is `a + b`, and `div`, `rem` and `pow` are functions.
+ * The JavaScript literal of a value type: an int or a float is a number.
+ * It distributes over a union, so an operand of any of several types takes
+ * a literal of each.
  */
-export class Expr<V extends ValueTag = ValueTag> {
-  /** The value type: `int`, `float`, `num`, `string`, or `dyn` for any. */
-  readonly valueType: V;
-  readonly #node: Node;
+export type Literal<T extends ExprType> = T extends "int" | "float"
+  ? number
+  : T extends "bigint"
+    ? bigint
+    : T extends "string"
+      ? string
+      : T extends "bool"
+        ? boolean
+        : T extends "dyn"
+          ? number | bigint | string | boolean
+          : never;
 
-  protected constructor(tree: Node, tag: V) {
-    this.#node = tree;
-    this.valueType = tag;
-  }
+/**
+ * An expression usable where a `T` is expected: one of type `T`, one of
+ * type `dyn`, or a literal. Every expression is usable where a `dyn` is.
+ */
+export type Operand<T extends ExprType> =
+  | ([T] extends ["dyn"] ? Operable<ExprType> : Operable<T> | Operable<"dyn">)
+  | Literal<T>;
 
-  static {
-    nodeOf = (expr) => expr.#node;
-    openOf = (expr) => expr instanceof Lookup;
-    makeExpr = (tree, tag) => new Expr(tree, tag);
-  }
+/** @internal Where a handle comes from: a definition of a builder, or a path written out. */
+export type Origin =
+  | { readonly kind: "definition"; readonly builder: number; readonly definition: number }
+  | { readonly kind: "declared"; readonly path: readonly string[] };
 
-  /** This expression with no static type, accepted anywhere. */
-  dynamic(): Lookup<"dyn"> {
-    return makeLookup(this.#node, "dyn");
+/** @internal An operator of two operands. */
+export type BinaryOperator =
+  | "||"
+  | "&&"
+  | "=="
+  | "!="
+  | "<"
+  | "<="
+  | ">"
+  | ">="
+  | "+"
+  | "-"
+  | "*"
+  | "/"
+  | "%";
+
+/** @internal A built-in function. */
+export type FunctionName =
+  | "size"
+  | "distinct"
+  | "sum"
+  | "min"
+  | "max"
+  | "flatten"
+  | "present"
+  | "floor"
+  | "ceil"
+  | "round";
+
+/** @internal The aggregate of a comprehension. */
+export type Quantifier = "all" | "any" | "sum";
+
+/** @internal One postfix operation. */
+export type Op =
+  /** An int literal, checked to be a 64-bit integer when printed. */
+  | { readonly op: "int"; readonly value: number | bigint }
+  /** Decimal digits with an optional leading `-`, checked when printed. */
+  | { readonly op: "bigint"; readonly digits: string }
+  | { readonly op: "float"; readonly value: number }
+  | { readonly op: "string"; readonly value: string }
+  | { readonly op: "bool"; readonly value: boolean }
+  /** A field, local, parameter or index of a builder, named where it is used. */
+  | { readonly op: "ref"; readonly origin: Origin }
+  /** A comprehension's binder, and the field it ranges over when the domain is one. */
+  | { readonly op: "binder"; readonly id: number; readonly domain: Origin | null }
+  /** A name written as given. */
+  | { readonly op: "name"; readonly name: string }
+  | { readonly op: "library"; readonly namespace: string; readonly name: string }
+  | { readonly op: "unary"; readonly operator: "-" | "!" }
+  | { readonly op: "binary"; readonly operator: BinaryOperator }
+  | { readonly op: "is"; readonly tag: string }
+  /** `.path` on the operand. */
+  | { readonly op: "member"; readonly path: string }
+  /** `.path` on the operand, from its record to a field's definition. */
+  | { readonly op: "memberOf"; readonly origin: Origin }
+  /** `[index]` on the operand: pops the index, then the operand. */
+  | { readonly op: "at" }
+  | { readonly op: "call"; readonly name: FunctionName }
+  /** Pops the body, the filter when there is one, then the domain. */
+  | {
+      readonly op: "comprehension";
+      readonly quantifier: Quantifier;
+      readonly binder: number;
+      readonly name: string | null;
+      readonly filter: boolean;
+    }
+  /** A reference resolved where the statement that holds it was recorded. */
+  | { readonly op: "path"; readonly path: string }
+  /** An iteration index, named when printed. */
+  | { readonly op: "index"; readonly definition: number };
+
+/**
+ * Anything usable in an expression: an expression, a field, a local, a
+ * parameter, a binder or an index, whose values have type `T`. Comparisons
+ * take an operand of the same value type, so an int never meets a float or
+ * a string.
+ */
+export class Operable<out T extends ExprType> {
+  /** The value type of the expression. */
+  readonly exprType: T;
+  /** @internal The postfix operations. */
+  readonly ops: readonly Op[];
+
+  /** @internal */
+  constructor(exprType: T, ops: readonly Op[]) {
+    this.exprType = exprType;
+    this.ops = ops;
   }
 
   /** `this + other`. */
-  plus(this: Expr<Integral>, other: IntOperand): Expr<"int"> {
-    return binary(this, other, "+", INTEGRAL);
+  plus(this: Operable<T & Additive>, other: Operand<T>): Expr<T> {
+    return binary(this, other, "+", this.exprType);
   }
 
   /** `this - other`. */
-  minus(this: Expr<Integral>, other: IntOperand): Expr<"int"> {
-    return binary(this, other, "-", INTEGRAL);
+  minus(this: Operable<T & Additive>, other: Operand<T>): Expr<T> {
+    return binary(this, other, "-", this.exprType);
   }
 
   /** `this * other`. */
-  times(this: Expr<Integral>, other: IntOperand): Expr<"int"> {
-    return binary(this, other, "*", INTEGRAL);
+  times(this: Operable<T & Multiplicative>, other: Operand<T>): Expr<T> {
+    return binary(this, other, "*", this.exprType);
   }
 
-  /** `this && other`. */
-  and(this: Expr<Integral>, other: IntOperand): Expr<"int"> {
-    return binary(this, other, "&&", INTEGRAL);
+  /** `this / other`. */
+  div(this: Operable<T & Multiplicative>, other: Operand<T>): Expr<T> {
+    return binary(this, other, "/", this.exprType);
   }
 
-  /** `this || other`. */
-  or(this: Expr<Integral>, other: IntOperand): Expr<"int"> {
-    return binary(this, other, "||", INTEGRAL);
+  /** `this % other`. */
+  rem(this: Operable<T & Integral>, other: Operand<T>): Expr<T> {
+    return binary(this, other, "%", this.exprType);
+  }
+
+  /** `-this`. */
+  neg(this: Operable<T & Additive>): Expr<T> {
+    return new Expr(this.exprType, [...this.ops, { op: "unary", operator: "-" }]);
   }
 
   /** `this < other`. */
-  lt(this: Expr<Numeric>, other: NumericOperand): Expr<"int"> {
-    return binary(this, other, "<", NUMERIC);
+  lt(this: Operable<Ordered>, other: Operand<T>): Expr<"bool"> {
+    return binary(this, other, "<", "bool");
   }
 
   /** `this <= other`. */
-  le(this: Expr<Numeric>, other: NumericOperand): Expr<"int"> {
-    return binary(this, other, "<=", NUMERIC);
+  le(this: Operable<Ordered>, other: Operand<T>): Expr<"bool"> {
+    return binary(this, other, "<=", "bool");
   }
 
   /** `this > other`. */
-  gt(this: Expr<Numeric>, other: NumericOperand): Expr<"int"> {
-    return binary(this, other, ">", NUMERIC);
+  gt(this: Operable<Ordered>, other: Operand<T>): Expr<"bool"> {
+    return binary(this, other, ">", "bool");
   }
 
   /** `this >= other`. */
-  ge(this: Expr<Numeric>, other: NumericOperand): Expr<"int"> {
-    return binary(this, other, ">=", NUMERIC);
+  ge(this: Operable<Ordered>, other: Operand<T>): Expr<"bool"> {
+    return binary(this, other, ">=", "bool");
   }
 
-  /** `this == other`: both strings, both numbers, or one dynamic. */
-  eq<W extends ValueTag>(this: Expr<W>, other: Equatable<W>): Expr<"int"> {
-    return equality(this, other, "==");
+  /** `this == other`. */
+  eq(this: Operable<Equatable>, other: Operand<T>): Expr<"bool"> {
+    return binary(this, other, "==", "bool");
   }
 
-  /** `this != other`: both strings, both numbers, or one dynamic. */
-  ne<W extends ValueTag>(this: Expr<W>, other: Equatable<W>): Expr<"int"> {
-    return equality(this, other, "!=");
+  /** `this != other`. */
+  ne(this: Operable<Equatable>, other: Operand<T>): Expr<"bool"> {
+    return binary(this, other, "!=", "bool");
   }
 
-  /** `-this`, of the same value type. */
-  neg<W extends Numeric>(this: Expr<W>): Expr<W> {
-    if (!NUMERIC.includes(this.valueType)) {
-      throw new TypeError(`unary \`-\` takes a number, not a ${describeValue(this)}`);
-    }
-    return makeExpr(node({ kind: "unary", symbol: "-" }, [this.#node]), this.valueType);
+  /** `this && other`. */
+  and(this: Operable<T & Logical>, other: Operand<T>): Expr<T> {
+    return binary(this, other, "&&", this.exprType);
+  }
+
+  /** `this || other`. */
+  or(this: Operable<T & Logical>, other: Operand<T>): Expr<T> {
+    return binary(this, other, "||", this.exprType);
   }
 
   /** `!this`. */
-  not(this: Expr<Integral>): Expr<"int"> {
-    if (!INTEGRAL.includes(this.valueType)) {
-      throw new TypeError(`\`not\` (Iris \`!\`) takes an int, not a ${describeValue(this)}`);
-    }
-    return makeExpr(node({ kind: "unary", symbol: "!" }, [this.#node]), "int");
-  }
-
-  /**
-   * Throws a `TypeError`: an expression is not text. Write a pattern with the
-   * `p` tag to match text that holds a value.
-   */
-  toString(): never {
-    throw new TypeError(
-      "an Iris expression cannot be converted to a string: write a pattern with the `p` tag",
-    );
-  }
-}
-
-/**
- * A lookup: a handle, an index or a field. It may be an array, so it can be
- * indexed and have its fields looked up.
- */
-export class Lookup<V extends ValueTag = ValueTag> extends Expr<V> {
-  static {
-    makeLookup = (tree, tag) => new Lookup(tree, tag);
+  not(this: Operable<T & Logical>): Expr<T> {
+    return new Expr(this.exprType, [...this.ops, { op: "unary", operator: "!" }]);
   }
 
   /** `this[index]`. */
-  at(index: IntOperand): Lookup<V> {
-    return makeLookup(
-      node({ kind: "index" }, [nodeOf(this), nodeOf(indexOperand(index))]),
-      this.valueType,
-    );
+  at(index: Operand<"int">): Expr<T> {
+    return new Expr(this.exprType, [...this.ops, ...operandOps(index, "int"), { op: "at" }]);
   }
 
-  /** `this.name`: the field `handle` of the record this selects. */
-  get<F extends ValueTag>(handle: Field<F>): Lookup<F> {
-    return member(nodeOf(this), handle);
+  /** `this is tag`: whether a variant has the arm `tag`. */
+  is(this: Operable<Fields>, tag: string): Expr<"bool"> {
+    return new Expr("bool", [...this.ops, { op: "is", tag: tag }]);
   }
+
+  /** `this.path`: the path from this record to `field`. */
+  get<V extends HandleValue>(this: Operable<Fields>, field: FieldLike<V>): Expr<ExprOf<V>> {
+    return new Expr(exprOf(field.valueType), [
+      ...this.ops,
+      { op: "memberOf", origin: originOf(field) },
+    ]);
+  }
+
+  /** `this.name`, for a field that has no handle here. */
+  member(this: Operable<Fields>, field: string): Expr<"dyn"> {
+    return new Expr("dyn", [...this.ops, { op: "member", path: field }]);
+  }
+
+  /** The same expression, with its value type left to the reader spec. */
+  dynamic(): Expr<"dyn"> {
+    return new Expr("dyn", this.ops);
+  }
+}
+
+/** An expression whose values have type `T`. */
+export class Expr<T extends ExprType> extends Operable<T> {}
+
+/**
+ * What `get` names: a field handle of a builder, or one written
+ * out by a view.
+ */
+export interface FieldLike<V extends HandleValue> {
+  readonly path: readonly string[];
+  readonly valueType: V;
+}
+
+/** @internal The value type of the expressions of a field. */
+export function exprOf<V extends HandleValue>(valueType: V): ExprOf<V>;
+export function exprOf(valueType: HandleValue): ExprType {
+  switch (valueType) {
+    case "intMatrix":
+      return "int";
+    case "floatMatrix":
+      return "float";
+    case "bigintMatrix":
+      return "bigint";
+    default:
+      return valueType;
+  }
+}
+
+/** The origin of a builder handle, or the path of a handle written out. */
+function originOf(field: FieldLike<HandleValue>): Origin {
+  const origin: unknown = Reflect.get(field, "origin");
+  return isOrigin(origin) ? origin : { kind: "declared", path: [...field.path] };
+}
+
+function isOrigin(value: unknown): value is Origin {
+  return typeof value === "object" && value !== null && Reflect.get(value, "kind") === "definition";
 }
 
 /**
- * A typed handle: the name of an entry, with the value type, depth and
- * presence it promises. In the builder it is an expression; after reading,
- * `data.get(handle)` reads its entry.
+ * @internal The operations of `value` where a `type` is expected: an
+ * expression's own, or a literal's. A number is an int where an int is
+ * expected and a float where a float is; where a `dyn` is, an integer is an
+ * int. A handle written out, as by a view, refers to its path and fails
+ * the provenance check.
  */
-export class Field<
-  V extends ValueTag = ValueTag,
-  D extends HandleDepth = HandleDepth,
-  P extends Presence = Presence,
->
-  extends Lookup<V>
-  implements Handle<V, D, P>
-{
-  /** The entry name. */
-  readonly name: string;
-  /** The array levels of the entry, or `null` when they are open. */
-  readonly depth: D;
-  /** Whether the entry always exists after a successful read. */
-  readonly presence: P;
-  readonly #owner: number;
-
-  private constructor(name: string, owner: number, tag: V, depth: D, presence: P) {
-    super(node({ kind: "name", text: name, owner }), tag);
-    this.name = name;
-    this.depth = depth;
-    this.presence = presence;
-    this.#owner = owner;
+export function operandOps(value: unknown, type: ExprType): readonly Op[] {
+  if (value instanceof Operable) {
+    return value.ops;
   }
-
-  static {
-    makeField = (name, owner, tag, depth, presence) => new Field(name, owner, tag, depth, presence);
-    fieldOwner = (field) => field.#owner;
-  }
-}
-
-/** A handle whose value type and depth are open. */
-export type DynField = Field<"dyn", null, "maybe">;
-
-/**
- * The records of a repeat. `record.get(field)` is the field of the current
- * record, `record.list` all the records, and a comprehension over a record
- * gives its body one record at a time.
- */
-export class Record {
-  readonly #id: number;
-  readonly #owner: number;
-
-  private constructor(id: number, owner: number) {
-    this.#id = id;
-    this.#owner = owner;
-  }
-
-  static {
-    recordParts = (record) => ({ id: record.#id, owner: record.#owner });
-  }
-
-  /** @internal */
-  static create(id: number, owner: number): Record {
-    return new Record(id, owner);
-  }
-
-  /** The field `handle` of the current record. */
-  get<F extends ValueTag>(handle: Field<F>): Lookup<F> {
-    return member(this.#node(), handle);
-  }
-
-  /** All the records of this repeat, printed as its `as` name. */
-  get list(): RecordList {
-    return RecordList.create(node({ kind: "recordList", record: this.#id, owner: this.#owner }));
-  }
-
-  /** The records of the nested repeat `inner` in the current record. */
-  records(inner: Record): RecordList {
-    return listMember(this.#node(), inner);
-  }
-
-  #node(): Node {
-    return node({ kind: "record", record: this.#id, owner: this.#owner });
-  }
-}
-
-/** A list of records: all the records of a repeat, or a nested list. */
-export class RecordList {
-  readonly #node: Node;
-
-  private constructor(tree: Node) {
-    this.#node = tree;
-  }
-
-  static {
-    recordListNode = (records) => records.#node;
-  }
-
-  /** @internal */
-  static create(tree: Node): RecordList {
-    return new RecordList(tree);
-  }
-
-  /** `this[index]`: one record. */
-  at(index: IntOperand): RecordExpr {
-    return RecordExpr.create(node({ kind: "index" }, [this.#node, nodeOf(indexOperand(index))]));
-  }
-}
-
-/** One record: selected by index, or a comprehension's variable. */
-export class RecordExpr {
-  readonly #node: Node;
-
-  private constructor(tree: Node) {
-    this.#node = tree;
-  }
-
-  static {
-    recordExprNode = (record) => record.#node;
-  }
-
-  /** @internal */
-  static create(tree: Node): RecordExpr {
-    return new RecordExpr(tree);
-  }
-
-  /** The field `handle` of this record. */
-  get<F extends ValueTag>(handle: Field<F>): Lookup<F> {
-    return member(this.#node, handle);
-  }
-
-  /** `this[index]`, for a record that is itself a list. */
-  at(index: IntOperand): RecordExpr {
-    return RecordExpr.create(node({ kind: "index" }, [this.#node, nodeOf(indexOperand(index))]));
-  }
-
-  /** The records of the nested repeat `inner` in this record. */
-  records(inner: Record): RecordList {
-    return listMember(this.#node, inner);
-  }
-}
-
-/** A domain whose comprehension variable has a chosen name. */
-export class Over<T extends Domain = Domain> {
-  readonly #domain: T;
-  readonly #name: string | null;
-
-  private constructor(domain: T, name: string | null) {
-    this.#domain = domain;
-    this.#name = name;
-  }
-
-  /** @internal */
-  static create<T extends Domain>(domain: T, name: string | null): Over<T> {
-    return new Over(domain, name);
-  }
-
-  /** @internal The domain and the chosen name. */
-  parts(): { readonly domain: T; readonly name: string | null } {
-    return { domain: this.#domain, name: this.#name };
-  }
-}
-
-/** What a comprehension ranges over. */
-export type Domain = Expr | Record | RecordList;
-
-/** What a comprehension gives its body for one element of `D`. */
-export type Item<D> =
-  D extends Over<infer T>
-    ? Item<T>
-    : D extends Record | RecordList
-      ? RecordExpr
-      : D extends Expr<infer V>
-        ? Lookup<V>
-        : never;
-
-/** @internal The tree of an expression. */
-export function treeOf(expr: Expr): Node {
-  return nodeOf(expr);
-}
-
-/** @internal Whether an expression looks up a stored value, which may be an array. */
-export function isOpen(expr: Expr): boolean {
-  return openOf(expr);
-}
-
-/** @internal */
-export function createField<V extends ValueTag, D extends HandleDepth, P extends Presence>(
-  name: string,
-  owner: number,
-  tag: V,
-  depth: D,
-  presence: P,
-): Field<V, D, P> {
-  return makeField(name, owner, tag, depth, presence);
-}
-
-/** @internal A handle whose value type and depth are open. */
-export function dynField(name: string, owner: number): DynField {
-  return makeField(name, owner, "dyn", null, "maybe");
-}
-
-/** @internal */
-export function ownerOf(field: Field): number {
-  return fieldOwner(field);
-}
-
-/** @internal */
-export function recordOf(record: Record): { readonly id: number; readonly owner: number } {
-  return recordParts(record);
-}
-
-function describeValue(expr: Expr): string {
-  return expr.valueType === "dyn" ? "dynamic value" : expr.valueType;
-}
-
-/** An Iris integer: a safe integer `number`, or a `bigint` in the 64-bit range. */
-export function lit(value: number | bigint): Expr<"int">;
-/** An Iris string. */
-export function lit(value: string): Expr<"string">;
-export function lit(value: number | bigint | string): Expr<"int" | "string">;
-export function lit(value: number | bigint | string): Expr<"int" | "string"> {
-  if (typeof value === "string") {
-    return makeExpr(node({ kind: "string", text: value }), "string");
-  }
-  return makeExpr(node({ kind: "int", value: integer(value) }), "int");
-}
-
-/** An Iris float, which prints with a decimal point or an exponent. */
-export function floatLit(value: number): Expr<"float"> {
-  if (typeof value !== "number") {
-    throw new TypeError(`a float literal is a number, not ${typeName(value)}`);
-  }
-  return makeExpr(node({ kind: "float", value }), "float");
-}
-
-function integer(value: unknown): bigint {
-  if (typeof value === "bigint") {
-    if (value < INT_MIN || value > INT_MAX) {
-      throw new RangeError(`the integer ${value} is outside the 64-bit range of Iris`);
-    }
-    return value;
-  }
-  if (typeof value === "number") {
-    if (!Number.isInteger(value)) {
-      throw new TypeError(`${value} is not an integer: use floatLit for an Iris float`);
-    }
-    if (!Number.isSafeInteger(value)) {
-      throw new RangeError(`${value} is not a safe integer: write it as a bigint`);
-    }
-    return BigInt(value);
-  }
-  throw new TypeError(`an Iris integer is a number or a bigint, not ${typeName(value)}`);
-}
-
-/** @internal An expression, or a literal as one. */
-export function operand(value: unknown): Expr {
-  if (value instanceof Expr) {
-    return value;
-  }
-  if (typeof value === "number" || typeof value === "bigint" || typeof value === "string") {
-    return lit(value);
-  }
-  if (typeof value === "boolean") {
-    throw new TypeError("Iris has no bool literal: use 1 and 0");
-  }
-  throw new TypeError(
-    `an Iris operand is an expression, a handle, a number, a bigint or a string, not ${typeName(value)}`,
-  );
-}
-
-/** @internal A name for a value's type, for messages. */
-export function typeName(value: unknown): string {
-  if (value === null) {
-    return "null";
-  }
-  if (typeof value === "object" || typeof value === "function") {
-    const name: unknown = Reflect.get(Object(value), "constructor")?.name;
-    return typeof name === "string" && name !== "" ? `a ${name}` : `a ${typeof value}`;
-  }
-  return `a ${typeof value}`;
-}
-
-function binary(
-  left: Expr,
-  right: unknown,
-  symbol: BinarySymbol,
-  accepted: readonly ValueTag[],
-): Expr<"int"> {
-  const other = operand(right);
-  for (const [side, expr] of [
-    ["left", left],
-    ["right", other],
-  ] as const) {
-    if (!accepted.includes(expr.valueType)) {
-      const wanted = accepted === INTEGRAL ? "an int" : "a number";
+  switch (typeof value) {
+    case "number":
+      return [
+        type === "float" || (type === "dyn" && !Number.isInteger(value))
+          ? { op: "float", value }
+          : { op: "int", value },
+      ];
+    case "bigint":
+      return [{ op: "bigint", digits: value.toString() }];
+    case "string":
+      return [{ op: "string", value }];
+    case "boolean":
+      return [{ op: "bool", value }];
+    default:
+      if (isHandle(value)) {
+        return [{ op: "ref", origin: { kind: "declared", path: [...value.path] } }];
+      }
       throw new TypeError(
-        `the ${side} operand of \`${symbol}\` must be ${wanted}, not a ${describeValue(expr)}`,
+        "an operand is an expression, a handle of this builder or a number, bigint, string or boolean",
       );
-    }
   }
-  return makeExpr(node({ kind: "binary", symbol }, [nodeOf(left), nodeOf(other)]), "int");
 }
 
-function equatable(left: ValueTag, right: ValueTag): boolean {
-  if (left === "dyn" || right === "dyn") {
-    return true;
+function binary<R extends ExprType>(
+  left: Operable<ExprType>,
+  right: unknown,
+  operator: BinaryOperator,
+  result: R,
+): Expr<R> {
+  return new Expr(result, [
+    ...left.ops,
+    ...operandOps(right, left.exprType),
+    { op: "binary", operator },
+  ]);
+}
+
+/** The value type of the expression of a literal or an operable. */
+type TypeOf<X> =
+  X extends Operable<infer T>
+    ? T
+    : X extends number
+      ? "int"
+      : X extends bigint
+        ? "bigint"
+        : X extends string
+          ? "string"
+          : X extends boolean
+            ? "bool"
+            : never;
+
+/** Anything an expression can be made of: an operable or a literal. */
+export type Expression = Operable<ExprType> | number | bigint | string | boolean;
+
+function typeOf(value: Expression): ExprType {
+  if (value instanceof Operable) {
+    return value.exprType;
   }
-  return (left === "string") === (right === "string");
-}
-
-function equality(left: Expr, right: unknown, symbol: "==" | "!="): Expr<"int"> {
-  const other = operand(right);
-  if (!equatable(left.valueType, other.valueType)) {
-    throw new TypeError(
-      `\`${symbol}\` compares two strings or two numbers, not a ${describeValue(left)} with a ${describeValue(other)}`,
-    );
+  switch (typeof value) {
+    case "number":
+      return Number.isInteger(value) ? "int" : "float";
+    case "bigint":
+      return "bigint";
+    case "string":
+      return "string";
+    default:
+      return "bool";
   }
-  return makeExpr(node({ kind: "binary", symbol }, [nodeOf(left), nodeOf(other)]), "int");
-}
-
-function integral(value: unknown, role: string): Expr {
-  const expr = operand(value);
-  if (!INTEGRAL.includes(expr.valueType)) {
-    throw new TypeError(`${role} must be an int, not a ${describeValue(expr)}`);
-  }
-  return expr;
-}
-
-function indexOperand(value: unknown): Expr {
-  return integral(value, "an index");
-}
-
-function arithmetic(symbol: BinarySymbol, left: unknown, right: unknown): Expr<"int"> {
-  const leftExpr = integral(left, `the left operand of \`${symbol}\``);
-  const rightExpr = integral(right, `the right operand of \`${symbol}\``);
-  return makeExpr(node({ kind: "binary", symbol }, [nodeOf(leftExpr), nodeOf(rightExpr)]), "int");
-}
-
-/** Iris `left / right`, integer division rounding toward zero. */
-export function div(left: IntOperand, right: IntOperand): Expr<"int"> {
-  return arithmetic("/", left, right);
-}
-
-/** Iris `left % right`, the remainder with the sign of `left`. */
-export function rem(left: IntOperand, right: IntOperand): Expr<"int"> {
-  return arithmetic("%", left, right);
-}
-
-/** Iris `base ^ exponent`. */
-export function pow(base: IntOperand, exponent: IntOperand): Expr<"int"> {
-  return arithmetic("^", base, exponent);
-}
-
-function member<F extends ValueTag>(base: Node, handle: Field<F>): Lookup<F> {
-  if (!(handle instanceof Field)) {
-    throw new TypeError(`a field is a handle, not ${typeName(handle)}`);
-  }
-  return makeLookup(
-    node({ kind: "member", text: handle.name, owner: fieldOwner(handle) }, [base]),
-    handle.valueType,
-  );
-}
-
-function listMember(base: Node, inner: unknown): RecordList {
-  if (!(inner instanceof Record)) {
-    throw new TypeError(`\`records\` takes a record, not ${typeName(inner)}`);
-  }
-  const { id, owner } = recordParts(inner);
-  return RecordList.create(node({ kind: "listMember", record: id, owner }, [base]));
-}
-
-/** `domain`, with its comprehension variable printed as `name`. */
-export function over<T extends Domain>(domain: T, name?: string): Over<T> {
-  domainNode(domain);
-  if (name !== undefined && typeof name !== "string") {
-    throw new TypeError(`a comprehension variable's name is a string, not ${typeName(name)}`);
-  }
-  return Over.create(domain, name ?? null);
-}
-
-function domainNode(domain: unknown): Node {
-  if (domain instanceof Over) {
-    return domainNode(domain.parts().domain);
-  }
-  if (domain instanceof Record) {
-    return recordListNode(domain.list);
-  }
-  if (domain instanceof RecordList) {
-    return recordListNode(domain);
-  }
-  if (domain instanceof Expr) {
-    return nodeOf(domain);
-  }
-  throw new TypeError(
-    `a domain is an expression, a handle, a record or a record list, not ${typeName(domain)}`,
-  );
-}
-
-function item(domain: unknown, tree: Node): unknown {
-  if (domain instanceof Over) {
-    return item(domain.parts().domain, tree);
-  }
-  if (domain instanceof Record || domain instanceof RecordList) {
-    return RecordExpr.create(tree);
-  }
-  if (domain instanceof Expr) {
-    return makeLookup(tree, domain.valueType);
-  }
-  return undefined;
-}
-
-function comprehension(name: string, domain: unknown, body: unknown): Expr<"int"> {
-  const tree = domainNode(domain);
-  if (typeof body !== "function") {
-    throw new TypeError(`\`${name}\` takes a domain and a function of its variable`);
-  }
-  const chosen = domain instanceof Over ? domain.parts().name : null;
-  const binding = newBinding();
-  // The overloads that call this check the body's parameter type.
-  const element = item(domain, node({ kind: "binding", binding }));
-  const result = operand(Reflect.apply(body, undefined, [element]));
-  return makeExpr(
-    node({ kind: "comprehension", function: name, binding, name: chosen }, [tree, nodeOf(result)]),
-    "int",
-  );
-}
-
-function call(name: string, args: readonly unknown[]): Expr<"int"> {
-  const trees = args.map((argument) => nodeOf(operand(argument)));
-  return makeExpr(node({ kind: "call", function: name, arguments: trees.length }, trees), "int");
-}
-
-/** `all(x in domain: body)`. */
-export function all<D extends Domain | Over>(
-  domain: D,
-  body: (element: Item<D>) => Operand,
-): Expr<"int"> {
-  return comprehension("all", domain, body);
-}
-
-/** `any(x in domain: body)`. */
-export function any<D extends Domain | Over>(
-  domain: D,
-  body: (element: Item<D>) => Operand,
-): Expr<"int"> {
-  return comprehension("any", domain, body);
-}
-
-/** `sum(x in domain: body)`, given a domain and a function of its variable. */
-export function sum<D extends Domain | Over>(
-  domain: D,
-  body: (element: Item<D>) => Operand,
-): Expr<"int">;
-/** `sum(a, b, ...)`. */
-export function sum(...args: Operand[]): Expr<"int">;
-export function sum(...args: unknown[]): Expr<"int"> {
-  const [domain, body] = args;
-  if (args.length === 2 && typeof body === "function") {
-    return comprehension("sum", domain, body);
-  }
-  return call("sum", args);
-}
-
-/** `count(domain)`, or `count(x in domain: body)` given a function. */
-export function count<D extends Domain | Over>(
-  domain: D,
-  body?: (element: Item<D>) => Operand,
-): Expr<"int"> {
-  if (body !== undefined) {
-    return comprehension("count", domain, body);
-  }
-  return makeExpr(
-    node({ kind: "call", function: "count", arguments: 1 }, [domainNode(domain)]),
-    "int",
-  );
-}
-
-/** `size(domain)`. */
-export function size(domain: Domain | Over): Expr<"int"> {
-  return makeExpr(
-    node({ kind: "call", function: "size", arguments: 1 }, [domainNode(domain)]),
-    "int",
-  );
-}
-
-/** `min(a, b, ...)`. */
-export function min(...args: Operand[]): Expr<"int"> {
-  return call("min", args);
-}
-
-/** `max(a, b, ...)`. */
-export function max(...args: Operand[]): Expr<"int"> {
-  return call("max", args);
-}
-
-/** `distinct(a, b, ...)`. */
-export function distinct(...args: Operand[]): Expr<"int"> {
-  return call("distinct", args);
 }
 
 /**
- * `defined(name)`: a handle, record, record list or comprehension variable.
- * `defined(record)` tests the record list.
+ * A literal or the expression of an operable: `lit(3)` is an int,
+ * `lit(3n)` a bigint, `lit("x")` a string and `lit(true)` a bool. A float
+ * literal is `floatLit(1.5)`.
  */
-export function defined(name: Expr | Record | RecordList | RecordExpr): Expr<"int"> {
-  let tree: Node;
-  if (name instanceof Record) {
-    tree = recordListNode(name.list);
-  } else if (name instanceof RecordList) {
-    tree = recordListNode(name);
-  } else if (name instanceof RecordExpr) {
-    tree = recordExprNode(name);
-  } else if (name instanceof Expr) {
-    tree = nodeOf(name);
-  } else {
-    throw new TypeError(`\`defined\` takes a handle or a record, not ${typeName(name)}`);
+export function lit<X extends Expression>(value: X): Expr<TypeOf<X>>;
+export function lit(value: Expression): Expr<ExprType> {
+  const type = typeOf(value);
+  return new Expr(type === "float" ? "int" : type, operandOps(value, "int"));
+}
+
+/**
+ * An int literal of any 64-bit value: `intLit(-9223372036854775808n)`. A
+ * number literal is an int only within `Number.MAX_SAFE_INTEGER`.
+ */
+export function intLit(value: number | bigint): Expr<"int"> {
+  return new Expr("int", [{ op: "int", value }]);
+}
+
+/** A float literal: `floatLit(2)` prints `2.0`. */
+export function floatLit(value: number): Expr<"float"> {
+  return new Expr("float", [{ op: "float", value: value }]);
+}
+
+/**
+ * A bigint literal from its decimal digits, with an optional leading `-`:
+ * `big("12")` and `big(12n)` print `12n`.
+ */
+export function big(digits: string | bigint): Expr<"bigint"> {
+  return new Expr("bigint", [{ op: "bigint", digits: String(digits) }]);
+}
+
+/**
+ * The constant `name` of the host library `namespace`, as `namespace.name`.
+ * Its type is the constant's, which `build()` checks; give it as `type`.
+ */
+export function library<T extends ExprType = "dyn">(
+  namespace: string,
+  constant: string,
+  type?: T,
+): Expr<T>;
+export function library(
+  namespace: string,
+  constant: string,
+  type: ExprType = "dyn",
+): Expr<ExprType> {
+  return new Expr(type, [{ op: "library", namespace, name: constant }]);
+}
+
+/**
+ * A name written as given, for a binding that has no handle here, such as
+ * a section arm that a condition names before its declaration.
+ */
+export function name(spelling: string): Expr<"dyn"> {
+  return new Expr("dyn", [{ op: "name", name: spelling }]);
+}
+
+function call<T extends ExprType>(type: T, fn: FunctionName, argument: Expression): Expr<T> {
+  return new Expr(type, [...operandOps(argument, typeOf(argument)), { op: "call", name: fn }]);
+}
+
+/** `size(x)`: the number of elements, matrix rows or characters. */
+export function size(x: Expression): Expr<"int"> {
+  return call("int", "size", x);
+}
+
+/** `distinct(x)`. */
+export function distinct(x: Expression): Expr<"bool"> {
+  return call("bool", "distinct", x);
+}
+
+/** `present(x)`. */
+export function present(x: Expression): Expr<"bool"> {
+  return call("bool", "present", x);
+}
+
+/** `sum(x)`. */
+export function sum<T extends Additive>(x: Operable<T>): Expr<T> {
+  return call(x.exprType, "sum", x);
+}
+
+/** `min(x)`. */
+export function min<T extends Ordered>(x: Operable<T>): Expr<T> {
+  return call(x.exprType, "min", x);
+}
+
+/** `max(x)`. */
+export function max<T extends Ordered>(x: Operable<T>): Expr<T> {
+  return call(x.exprType, "max", x);
+}
+
+/** `flatten(x)`. */
+export function flatten<T extends ExprType>(x: Operable<T>): Expr<T> {
+  return call(x.exprType, "flatten", x);
+}
+
+function rounding(fn: FunctionName, x: Operand<"float">): Expr<"int"> {
+  return new Expr("int", [...operandOps(x, "float"), { op: "call", name: fn }]);
+}
+
+/** `floor(x)`. */
+export function floor(x: Operand<"float">): Expr<"int"> {
+  return rounding("floor", x);
+}
+
+/** `ceil(x)`. */
+export function ceil(x: Operand<"float">): Expr<"int"> {
+  return rounding("ceil", x);
+}
+
+/** `round(x)`. */
+export function round(x: Operand<"float">): Expr<"int"> {
+  return rounding("round", x);
+}
+
+/** The binder of a comprehension, such as `x` in `all(x in xs: x > 0)`. */
+export class Binder<T extends ExprType> extends Operable<T> {}
+
+let nextBinder = 0;
+
+/**
+ * A comprehension over the elements of `domain`, finished by `all`, `any`
+ * or `sum`.
+ */
+export function over<T extends ExprType>(domain: Operable<T>): Over<T> {
+  const [only, ...others] = domain.ops;
+  const field = only !== undefined && others.length === 0 && only.op === "ref" ? only.origin : null;
+  nextBinder += 1;
+  return new Over(
+    domain.ops,
+    new Binder(domain.exprType, [{ op: "binder", id: nextBinder, domain: field }]),
+    nextBinder,
+  );
+}
+
+/** A comprehension being written: `f(x in domain where filter: body)`. */
+export class Over<T extends ExprType> {
+  readonly #domain: readonly Op[];
+  readonly #binder: Binder<T>;
+  readonly #id: number;
+  #name: string | null = null;
+  #filter: readonly Op[] | null = null;
+
+  /** @internal */
+  constructor(domain: readonly Op[], binder: Binder<T>, id: number) {
+    this.#domain = domain;
+    this.#binder = binder;
+    this.#id = id;
   }
-  return makeExpr(node({ kind: "call", function: "defined", arguments: 1 }, [tree]), "int");
-}
 
-function host(name: string): Expr<"int"> {
-  return makeExpr(node({ kind: "host", name }), "int");
-}
+  /** Names the binder in the text. By default it gets a fresh name. */
+  named(binder: string): this {
+    this.#name = binder;
+    return this;
+  }
 
-/** Gecode's host constants, for ranges and checks. */
-export const gecode: {
-  /** `gecode.int_max`, 2147483646. */
-  readonly intMax: Expr<"int">;
-  /** `gecode.int_min`, -2147483646. */
-  readonly intMin: Expr<"int">;
-} = Object.freeze({ intMax: host("gecode.int_max"), intMin: host("gecode.int_min") });
+  /** Keeps only the elements for which `predicate` holds: `where p`. */
+  filter(predicate: (binder: Binder<T>) => Operand<"bool">): this {
+    this.#filter = operandOps(predicate(this.#binder), "bool");
+    return this;
+  }
+
+  /** `all(x in xs: p)`. */
+  all(predicate: (binder: Binder<T>) => Operand<"bool">): Expr<"bool"> {
+    return this.#finish("all", "bool", operandOps(predicate(this.#binder), "bool"));
+  }
+
+  /** `any(x in xs: p)`. */
+  any(predicate: (binder: Binder<T>) => Operand<"bool">): Expr<"bool"> {
+    return this.#finish("any", "bool", operandOps(predicate(this.#binder), "bool"));
+  }
+
+  /** `sum(x in xs: e)`. */
+  sum<U extends Additive>(body: (binder: Binder<T>) => Operable<U>): Expr<U> {
+    const value = body(this.#binder);
+    return this.#finish("sum", value.exprType, value.ops);
+  }
+
+  #finish<U extends ExprType>(quantifier: Quantifier, type: U, body: readonly Op[]): Expr<U> {
+    return new Expr(type, [
+      ...this.#domain,
+      ...(this.#filter ?? []),
+      ...body,
+      {
+        op: "comprehension",
+        quantifier,
+        binder: this.#id,
+        name: this.#name,
+        filter: this.#filter !== null,
+      },
+    ]);
+  }
+}

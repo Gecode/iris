@@ -4,9 +4,9 @@ Generates spec builder programs and typed views from Iris 1.0 reader specs, as
 described in [docs/builders.md](../../docs/builders.md). It belongs to the
 builder work of [PLAN.md §8.15](../../PLAN.md#815-spec-builders). It depends
 only on `gecode-iris-syntax` and `gecode-iris-sema`, and `iris gen builder` and
-`iris gen` are its commands. Rust has a builder backend and a view printer; the
-other languages answer `ViewError::NoBuilder` or `NoPrinter`, naming the task
-that ports them.
+`iris gen` are its commands. Rust and TypeScript have a builder backend and a
+view printer; the other languages answer `ViewError::NoBuilder` or `NoPrinter`,
+naming the task that ports them.
 
 `builder_code` lowers a spec that `iris check` accepts into a `Program`, a flat
 list of events with expressions in postfix form, and renders it. Nothing in a
@@ -108,6 +108,124 @@ agree, runs them, compares what they print with the original through
 `compare --version 1.0`, which needs uv, and reads every case through the
 built spec as the case expects. It prints `compared C, skipped S, extra E,
 differences D`.
+
+## The TypeScript backend
+
+The program is a complete ES module that imports `gecode-iris/build`. It
+exports a `Handles` interface with one `readonly` entry per handle, such as
+`readonly jobs_steps_machine: Field<"int", 2, "required">;`, and
+`export function builder(): [SpecBuilder, Handles]`, which returns the
+builder and its handles; under `if (import.meta.main)` it prints the spec.
+Statements read like the text: `jobs: [n] line { ... }` is
+`b.field("jobs").each(n).line().block((s1) => ...)`. The output passes
+oxfmt, oxlint with `--type-aware --deny-warnings`, and tsc in strict mode
+unchanged, each with the settings of `typescript/`, without a cast or `any`.
+When a float literal is close to a constant of `Math` the program starts with
+`// oxlint-disable oxc/approx-constant`, since the literal is what the reader
+spec says.
+
+- A function is an arrow function whose parameter is numbered by depth: `s1`
+  for a block's scope, `a1` for the arms of `sections`, `c1` for a choice,
+  `i1` for instances and `r1` for a reader. Its definitions that later
+  statements use come back in an object, `return { m, steps };`, bound as
+  `const [jobs, o1] = k1.block(...)` and used as `o1.m`, so that no inner
+  name hides an outer one, which oxlint's `no-shadow` refuses.
+- Functions nested more than 8 deep return nothing, so that nested blocks do
+  not return ever more definitions; their handles, and those of fields that
+  the program cannot name, such as one computed from a host constant, are
+  declared by path, `const h1 = Field.declared({ path: [...], ... })`.
+- Operators are methods, `x.plus(1)`, `x.div(2)`, `x.rem(3)`, `x.lt(y)`,
+  `v.is("p")`, and the functions are `sum`, `min`, `max`, `size`,
+  `distinct`, `present`, `round`, `floor` and `ceil`. A comprehension is
+  `over(xs).all((x) => ...)`, with `.filter(...)` for its condition. A
+  number or string on the left of an operator goes through `lit`, an int
+  beyond the safe integers through `intLit(9007199254740993n)` and a float
+  through `floatLit`.
+- A pattern is a `p` template whose interpolations are captures and
+  `discardCapture(reader)`; it escapes backticks, `${` and backslashes.
+- The layout is oxfmt's at width 100: a call goes on one line if it fits,
+  and otherwise puts each argument on a line of its own with a trailing
+  comma, unless only its last argument, an object, an array or an arrow
+  function with a block, breaks. A reader chain with a function is bound to
+  `const k1 = ...` first unless it is short, a comprehension goes into
+  `const e1 = ...` (and a filtered source into `f1`), and so does a value
+  too wide for its place, such as a long string or a type's name. Broken
+  type arguments have no trailing comma.
+
+The program has one import, which names each value of `gecode-iris/build`
+that it uses and, as `type Field`, the handle type, since oxlint refuses an
+unused import.
+
+Identifiers of locals keep the spec's spelling, cut to 24 characters and
+without an underscore at either end, which oxlint's `no-underscore-dangle`
+refuses. A name that JavaScript reserves, that `gecode-iris/build` exports or
+the program uses, such as `b` or `name`, or that another name has gets a
+numeric suffix: `in` binds `in2`. A name of the form of the program's
+numbered names, such as `e1` or `k`, gets a `v`: `e1v`, `kv`. Handles keep
+the identifiers of the views, so the `Handles` object maps them,
+`in: in2`, with a computed key for `["__proto__"]`. String literals are
+ASCII, in double quotes unless the text has more of them than single quotes,
+with everything else as `\uNNNN` escapes of UTF-16 units.
+
+## TypeScript views
+
+The TypeScript printer writes a module that imports only the type
+`Handle as $Handle` from `gecode-iris` and exports one object literal per
+handle, such as
+`export const jobs_steps_machine: $Handle<"int", 2, "required"> = { ... }`
+with the fields `path`, `valueType`, `depth` and `presence` on lines of their
+own, which is the layout oxfmt keeps. `data.get` takes any object of that
+shape, so a view loads no code and works with every entry point of the
+package. A depth above 8 is the depth `null` with the value type kept, as the
+builder does. A handle's identifier is its path joined with `_`, as in Rust.
+One that is a keyword, or that starts or ends with `_`, which oxlint's
+`no-underscore-dangle` refuses for a `const`, is declared as `$if`, `$_n` or
+`$n_$` and exported through an alias, `export { $if as if }`. Two paths of
+one identifier, or a field named `then`, which would make the module
+namespace look like a promise to `await import(...)`, are a
+`ViewError::HandleName` that names both paths: no suffix depends on the
+order of declaration, and `builder_code` fails the same way. A spec without
+handles gives a module that re-exports the `Handle` type, since an empty
+file, a script and `export {}` all fail oxlint or an import.
+
+`tests/typescript_backend.rs` checks the statements of each production, the
+imports, the identifiers, the handle names and the layouts, and
+`tests/typescript_view.rs` the view text of each handle type, the aliases,
+the depths and the widest lines. After `npm ci` and `npm run build` in
+`typescript/`, from `rust/`:
+
+```sh
+cargo test --locked -p gecode-iris --test builder_round_trip_typescript -- --ignored --nocapture
+cargo test --locked -p gecode-iris --test typescript_views -- --ignored --nocapture
+```
+
+The round trip needs Node 22.18 or later and uv. It writes a builder and a
+view of every distinct spec of the 1.0 corpus that `iris check` accepts, and
+of the layout, operand, name, text and float specs of its own and the limit
+specs, to `target/tmp/typescript-round-trip/src`, beside a `tsconfig.json`
+that extends the one of `typescript/` and a link to it as `gecode-iris`. It
+checks them in batches with oxfmt and oxlint and in one tsc run, and runs
+them in one Node process with `typescript/test/round-trip-runner.ts`, which
+the package does not ship. The runner compares each program's handles with
+its view's and reads every case through the built spec as the case expects;
+the round trip compares what the programs print with the original through
+`compare --version 1.0`. The limit specs skip oxfmt. The program of 256
+nested blocks is only type-checked, in `src/deep`, since Node's type
+stripping fails on it and the failure breaks later imports in the process.
+It prints `compared C, skipped S, extra E, differences D, case reads R`.
+
+The views test writes the view of every spec of the 1.0 corpus that
+`iris check` accepts and of specs that exercise reserved and underscore
+names, depths of 9, choices and optional arms, and line widths, and checks
+them with oxfmt and oxlint as `typescript/` configures them. One tsc run
+accepts them and a program that pins the type of `data.get(handle)` and
+`data.get(handle, { bigint: true })` for every handle; the program then reads
+each case, compares every entry with untyped access, and checks that every
+root field has a handle. It prints `TypeScript views: M modules, R reads, E
+entries compared`. Both tests are ignored because they need Node and the
+built package; `.github/workflows/typescript.yml` runs them.
+`tests/typescript_project/mod.rs` in gecode-iris holds the project setup and
+the checks that they share.
 
 ## Archived 0.1 API
 
@@ -353,87 +471,6 @@ cargo test --locked -p gecode-iris --test builder_round_trip_kotlin -- --ignored
 
 Gradle's output goes to `target/tmp/kotlin-round-trip/gradle.log`.
 
-## The TypeScript backend
-
-The program is a complete ES module that imports `gecode-iris/build`. Its
-`export function builder(): SpecBuilder` returns the builder, and run as the
-main module it prints the spec. It passes oxfmt, oxlint with `--type-aware
---deny-warnings`, and tsc in strict mode unchanged, each with the settings of
-`typescript/`. It writes oxfmt's layout itself, at width 100: a call goes on
-one line if it fits, and otherwise puts each argument on a line of its own
-with a trailing comma, unless only its last argument, an object, an array or
-an arrow function with a block, breaks. A chain of two calls stays on one
-line, and a longer one puts each call after the first on a line of its own.
-
-- Every handle is a local at the top of `builder`, such as
-  `const x = b.forward("x")`, so that a statement may name a handle defined
-  later in the spec. A name that the spec never defines is
-  `const q = b.undefined("q")`, and a record that a check outside its block
-  uses is `const r = b.forwardRecord("r", "rs")`; the block of any other
-  record names it with `eachName` and `asName`.
-- A block is an arrow function whose parameter is numbered by depth, `s1`
-  for a scope and `a1` for the arms of `sections`. An empty block is left
-  out where the builder allows it, and is `() => {}` where it does not.
-- A block deeper than 9, or whose statements would start beyond column 36,
-  becomes a module function, such as
-  `function block1(s1: NestedScope<HandleDepth, Presence>, x: DynField, t: Type<"int", 0>): void`,
-  that takes each handle, record and type that it uses. Every function is at
-  module level, since oxlint's `unicorn/consistent-function-scoping` refuses
-  a nested one that captures nothing.
-- A type that a statement uses is `const t = b.defineType("t", ...)`.
-- An `if` chain is one statement, `b.if(c, ...).elseIf(...).else(...)` or
-  `.elseReadIf(if2, int)`. The clauses of `sections` are an options object,
-  `{ until: "X", store: a, skipOther: true }`, or, in any other order, an
-  array of them. An arm's options are an object, `{ optional: true }`.
-- A pattern is a `p` template, with `bind(x)`, `bind(x, int)`, `ref(x)`,
-  `validate(int)`, `blank()` and `discardAs(int)` as its parts.
-- Operators are methods: `plus`, `minus`, `times`, `neg`, comparisons as `lt`,
-  `eq` and the others, and `and`, `or` and `not`. `/`, `%` and `^` are the
-  functions `div`, `rem` and `pow`, and an index is `x.at(i)` and a record
-  field `r.get(k)`. A number or string on the left of an operator goes
-  through `lit`, or `floatLit` for a float, an integer that is not a safe
-  integer is a bigint such as `9007199254740993n`, and an operand that the
-  types refuse goes through `.dynamic()`. `gecode.int_max` is
-  `gecode.intMax`.
-- A comprehension is `const e1 = sum(over(xs, "v"), (v) => body)`, with `()`
-  when the body does not use its variable. A body that does not fit on its
-  line becomes a function `function body1(v: Lookup<"dyn">): Expr` that takes
-  the comprehension variable and any outer variables and handles it uses.
-- A value too wide for its place goes into `const e1 = ...`, with `as const`
-  for an object or an array so that tsc keeps its literal types, and a long
-  string into a module constant `const t1 = ...`, which keeps it whole, as
-  oxfmt does.
-
-The program has one import, which names each value of `gecode-iris/build`
-that it uses and, as `type`, each type in its functions' signatures, since
-oxlint refuses an unused import.
-
-Identifiers keep the spec's spelling, cut to 24 characters, or 12 for a
-comprehension variable, and without an underscore at either end, which
-oxlint's `no-underscore-dangle` refuses. A name that JavaScript reserves, that
-`gecode-iris/build` exports or the program uses, such as `b` or `builder`,
-or that another name has gets a numeric suffix: `if` binds `if2`. Iris keeps
-values, types and comprehension variables apart, but in TypeScript they share
-one scope and oxlint's `no-shadow` refuses an inner one that hides an outer
-one, so each gets an identifier of its own. A name of the form of the
-program's numbered names, such as `e1`, gets a `v`: `e1v`. String literals are
-ASCII, in double quotes unless the text has more of them than single quotes,
-with everything else as `\uNNNN` escapes of UTF-16 units.
-
-The TypeScript round trip needs Node 22.18 or later and `npm ci` and
-`npm run build` in `typescript/`. It writes every builder to
-`target/tmp/typescript-round-trip/src`, beside a `tsconfig.json` that extends
-the one of `typescript/` and a link to it as `gecode-iris`. It checks them in
-batches with oxfmt and oxlint and in one tsc run, and runs them all in one
-Node process with `typescript/test/round-trip-runner.ts`, which the package
-does not ship. `tests/typescript_project/mod.rs` in gecode-iris holds the
-project setup and the checks, which the `typescript_views` test shares. From
-`rust/`:
-
-```sh
-cargo test --locked -p gecode-iris --test builder_round_trip_typescript -- --ignored --nocapture
-```
-
 ## Views
 
 `view` turns a spec that `iris check` accepts into a `View`, a list of handles
@@ -493,22 +530,6 @@ the standard library's types that it names, such as `kotlin.Long`, since a
 class of the same name in the user's package would take the place of a default
 import but not of an explicit one.
 
-The TypeScript printer writes a module that imports only the type `Handle`
-from `gecode-iris` and exports one object literal per entry, typed by the
-handle it is, such as
-`export const machine: Handle<"int", 2, "required"> = { ... }` with the fields
-`name`, `valueType`, `depth` and `presence` on lines of their own, which is
-the layout oxfmt keeps. `data.get` takes any object of that shape, so a view
-loads no code and works with every entry point of the package. It maps a
-depth above 8 to the depth `null` with the value type kept, as the builder
-does, and an entry without one value type and depth to `"dyn"`, which may be
-absent. Identifiers follow the builder program's rules, including the
-24-column cut, without its temporary names, and avoid the keywords and globals
-it avoids, `Handle`, and `then`, which would make the module namespace look
-like a promise to `await import(...)`. A spec without entries gives a module
-that re-exports the `Handle` type, since an empty file, a script and
-`export {}` all fail oxlint or an import.
-
 `tests/python_view.rs` checks the Python text of each handle type, the
 identifiers and the layouts. With `IRIS_PYTHON` naming an interpreter with
 `gecode_iris` and its lint group installed, as for the Python round trip,
@@ -553,25 +574,6 @@ against the Java library's entries, checks that the processor's handles have
 the CLI's identifiers and types, and reads each format case and a case of each
 spec through the Java view, the Kotlin view, the processor's handles and its
 record, comparing every entry with untyped access. `./gradlew build` runs it.
-
-`tests/typescript_view.rs` checks the TypeScript text of each handle type,
-the empty module, the identifiers and the widest line. After `npm ci` and
-`npm run build` in `typescript/`,
-
-```sh
-cargo test --locked -p gecode-iris --test typescript_views -- --ignored --nocapture
-```
-
-writes TypeScript views of every format and of specs that exercise
-redefinitions, parameters, absence, an empty spec, reserved names, depths of 9
-and line widths, and checks them with oxfmt and oxlint as `typescript/`
-configures them. One tsc run accepts them and a program that pins the type of
-`data.get(handle)` and `data.get(handle, { bigint: true })` for every handle;
-the program then reads each format case and a case of each spec, compares
-every entry with untyped access, both ways, and checks that every entry has a
-handle. It prints `TypeScript views: M modules, R reads, E entries compared`.
-It is ignored, as the TypeScript round trip is, because it needs Node and the
-built package; `.github/workflows/typescript.yml` runs it.
 
 The round trips print `compared C, skipped S, extra E, differences D`. They
 fail on any difference, when compared and skipped specs do not add up to the

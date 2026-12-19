@@ -39,6 +39,9 @@ import {
   type Selector,
   type Span,
   type Value,
+  type Handle,
+  type ViewOf,
+  type BigIntViewOf,
   type Witness,
 } from "gecode-iris";
 import { Spec as InlineSpec } from "gecode-iris/inline";
@@ -228,4 +231,59 @@ export function viewAndLibraryMisuse(data: Data): void {
   // @ts-expect-error -- library constants are read-only
   Library.parse("library A\n").constants.set("x", { type: "bool", value: true });
   void [view, column, exact];
+}
+
+export function handleViews(data: Data): void {
+  const durations = {
+    path: ["jobs", "steps", "duration"],
+    valueType: "int",
+    depth: 2,
+    presence: "required",
+  } as const;
+  const grid: number[][] = data.get(durations);
+  const exactGrid: bigint[][] = data.get(durations, { bigint: true });
+  const elevations: Handle<"int", 1, "maybe"> = {
+    path: ["stations", "elevation"],
+    valueType: "int",
+    depth: 1,
+    presence: "maybe",
+  };
+  const sparse: (number | null)[] | undefined = data.get(elevations);
+  const cost: Handle<"intMatrix", 0, "required"> = {
+    path: ["cost"],
+    valueType: "intMatrix",
+    depth: 0,
+    presence: "required",
+  };
+  const rows: number[][] = data.get(cost);
+  const formula: Handle<"record", 0, "required"> = {
+    path: ["formula"],
+    valueType: "record",
+    depth: 0,
+    presence: "required",
+  };
+  const arm: RecordValue = data.get(formula);
+  const open: Handle<"int", null, "required"> = {
+    path: ["deep"],
+    valueType: "int",
+    depth: null,
+    presence: "required",
+  };
+  const anyDepth: Value = data.get(open);
+  const deep: ViewOf<Handle<"bool", 8, "required">> = [[[[[[[[true]]]]]]]];
+  const exactFlag: BigIntViewOf<Handle<"bool", 0, "maybe">> = undefined;
+  // @ts-expect-error -- a maybe handle can give undefined
+  const missing: (number | null)[] = data.get(elevations);
+  // @ts-expect-error -- a required handle gives no null positions
+  const holes: (number | null)[][] = data.get({ ...durations, presence: "maybe" });
+  // @ts-expect-error -- a handle has a path, not a name
+  data.get({ name: "n", valueType: "int", depth: 0, presence: "required" });
+  // @ts-expect-error -- num is no value type
+  const num: Handle<"num", 0, "required"> = {
+    path: ["n"],
+    valueType: "num",
+    depth: 0,
+    presence: "required",
+  };
+  void [grid, exactGrid, sparse, rows, arm, anyDepth, deep, exactFlag, missing, holes, num];
 }

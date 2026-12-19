@@ -46,6 +46,17 @@ test("exactly the runnable examples and the commands have a recorded output", ()
   }
 });
 
+// The CLI's tests keep its recording of the same command current, so the
+// guide's view cannot fall behind `iris gen --lang typescript`.
+test("the view command's recording is the CLI's recording of the opening job shop", () => {
+  const spec = "conformance/cases/1.0/spec-examples/README--opening-jobshop/spec.iris";
+  assert.equal(readFileSync(`${directory}view.sh`, "utf8"), `iris gen --lang typescript ${spec}\n`);
+  assert.equal(
+    readFileSync(`${directory}view.out`, "utf8"),
+    readFileSync(`${root}rust/iris-cli/tests/fixtures/jobshop-view.ts`, "utf8"),
+  );
+});
+
 test("every example type-checks against the built package", () => {
   const tsc = fileURLToPath(new URL("../node_modules/typescript/bin/tsc", import.meta.url));
   const result = spawnSync(process.execPath, [tsc, "-p", `${directory}tsconfig.json`], {

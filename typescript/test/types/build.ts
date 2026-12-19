@@ -1,34 +1,35 @@
 // Type tests for the spec builder's declarations, checked by `npm run
 // test:types` and never run. Each @ts-expect-error line must report an error.
-import type { BigIntValue, Data, Value } from "gecode-iris";
+import type { BigIntValue, Data, ModuleSource, RecordValue, Value } from "gecode-iris";
 import {
-  atLeast,
-  bind,
-  discard,
+  eof,
   float,
   floatLit,
+  intLit,
   int,
   lit,
-  num,
+  matrix,
+  oneOf,
   p,
-  pattern,
-  rest,
+  range,
+  raw,
   spec,
   SpecBuilder,
   sum,
-  validate,
+  ty,
   word,
-  type ArmOptions,
-  type DataOf,
-  type DynField,
+  bigint,
+  big,
+  chars,
+  type BuildError,
+  type BuildErrorKind,
   type Expr,
   type Field,
-  type ForwardOptions,
   type Handle,
-  type NestedScope,
+  type Index,
+  type Local,
+  type Param,
   type Scope,
-  type Type,
-  type BigIntViewOf,
   type ViewOf,
 } from "gecode-iris/build";
 import { spec as inlineSpec } from "gecode-iris/build/inline";
@@ -58,270 +59,181 @@ export function sameIsStrict(): void {
   same<number, number>(true);
 }
 
-export function handleTypes(): void {
+/** The handles of the opening job shop, and what `data.get` gives for each. */
+export function jobshop(data: Data): void {
   const b = new SpecBuilder();
-  const n = b.read("n", int);
+  const n = b.field("n").read(range(1));
+  const [jobs, [m, machine, duration]] = b
+    .field("jobs")
+    .each(n)
+    .line()
+    .block((job) => {
+      same<typeof job, Scope<1, "required">>(true);
+      const count = job.field("m").read(range(0));
+      const [, cells] = job
+        .field("steps")
+        .each(count)
+        .block(
+          (step) =>
+            [
+              step.field("machine").read(range(0).below(count)),
+              step.field("duration").read(range(0)),
+            ] as const,
+        );
+      return [count, ...cells] as const;
+    });
   same<typeof n, Field<"int", 0, "required">>(true);
-  const grid = b.read("grid", float.dims(2, n));
-  same<typeof grid, Field<"float", 2, "required">>(true);
-  const sizes: number[] = [1, 2, 3];
-  const deep = b.read("deep", int.dims(...sizes));
-  same<typeof deep, Field<"int", null, "required">>(true);
-  const someSizes: [] | [number] = sizes.length > 0 ? [2] : [];
-  const oneOrTwo = b.read("one_or_two", int.dims(...someSizes));
-  same<typeof oneOrTwo, Field<"int", null, "required">>(true);
-  const list = b.list("list", word.until("end"));
-  same<typeof list, Field<"string", 1, "required">>(true);
-  const rows = b.repeat(n, (r) => {
-    same<typeof r, NestedScope>(true);
-    const cells = r.read("cells", num.dim(3));
-    same<typeof cells, Field<"num", 2, "required">>(true);
-    return r.read("row", int);
-  });
-  same<typeof rows, Field<"int", 1, "required">>(true);
-  const maybe = b.if(n, (t) => {
-    same<typeof t, Scope<0, "maybe">>(true);
-    return t.read("maybe", rest);
-  }).result;
-  same<typeof maybe, Field<"string", 0, "maybe">>(true);
-  const both = b
-    .if(n, (t) => t.read("a", int))
-    .elseIf(n, (t) => t.read("b", float))
-    .else((t) => t.read("c", word));
-  same<
-    typeof both,
-    [[Field<"int", 0, "maybe">, Field<"float", 0, "maybe">], Field<"string", 0, "maybe">]
-  >(true);
-  const [, branch] = b.if(n, () => {}).elseReadIf("if", int);
-  same<typeof branch, Field<"int", 0, "maybe">>(true);
-  const arm = b.sections((arms) => arms.arm("x", { optional: true }, (s) => s.read("x", int)));
-  same<typeof arm, Field<"int", 0, "maybe">>(true);
-  const lastArm = b.sections((arms) => arms.arm("y", { last: true }, (s) => s.read("y", int)));
-  same<typeof lastArm, Field<"int", 0, "required">>(true);
-  const armOptions: ArmOptions = { last: true };
-  const wideArm = b.sections((arms) => arms.arm("z", armOptions, (s) => s.read("z", int)));
-  same<typeof wideArm, Field<"int", 0, "maybe">>(true);
-
-  const total = b.let("total", n.plus(1));
-  same<typeof total, Field<"int", 0, "required">>(true);
-  const copy = b.let("copy", grid);
-  same<typeof copy, Field<"float", 2, "required">>(true);
-  const element = b.let("element", grid.at(0));
-  same<typeof element, Field<"float", null, "required">>(true);
-  const text = b.let("text", "words");
-  same<typeof text, Field<"string", 0, "required">>(true);
-  const loose = b.let(n, floatLit(1.5));
-  same<typeof loose, DynField>(true);
-  b.read(discard(), int);
-  const param = b.param("p");
-  same<typeof param, Field<"dyn", null, "required">>(true);
-  const withDefault = b.param("q", 3);
-  same<typeof withDefault, Field<"int", 0, "required">>(true);
-  // A param keeps the scope's depth when its default is a scalar there,
-  // including a handle of depth 0 at the top level, since a caller's value is
-  // a scalar too.
-  const fromHandle = b.param("pn", n);
-  same<typeof fromHandle, Field<"int", 0, "required">>(true);
-  const fromString = b.param("pw", list.at(0));
-  same<typeof fromString, Field<"string", null, "required">>(true);
-  const fromNum = b.param("pu", b.read("u", num));
-  same<typeof fromNum, Field<"num", 0, "required">>(true);
-  const fromGrid = b.param("pgrid", grid);
-  same<typeof fromGrid, Field<"float", null, "required">>(true);
-  const fromLoose = b.param("ploose", n.dynamic());
-  same<typeof fromLoose, Field<"dyn", null, "required">>(true);
-  const inRepeat = b.repeat(n, (r) => {
-    const outer = r.param("rn", n);
-    same<typeof outer, Field<"int", null, "required">>(true);
-    return r.param("rs", n.plus(1));
-  });
-  same<typeof inRepeat, Field<"int", 1, "required">>(true);
-
-  const later = b.forward("later");
-  same<typeof later, DynField>(true);
-  const typed = b.forward("typed", "int", { depth: 2, optional: true });
-  same<typeof typed, Field<"int", 2, "maybe">>(true);
-  const scalar = b.forward("scalar", "string");
-  same<typeof scalar, Field<"string", 0, "required">>(true);
-  const settled = b.forward("settled", "int", { depth: 1, optional: false });
-  same<typeof settled, Field<"int", 1, "required">>(true);
-  const wide: ForwardOptions = { optional: true };
-  const unsure = b.forward("unsure", "int", wide);
-  same<typeof unsure, Field<"int", null, "maybe">>(true);
-  const flag: boolean = sizes.length > 0;
-  const flagged = b.forward("flagged", "int", { optional: flag });
-  same<typeof flagged, Field<"int", 0, "maybe">>(true);
-  const depth: 0 | null = sizes.length > 0 ? null : 0;
-  const either = b.forward("either", "int", { depth });
-  same<typeof either, Field<"int", null, "required">>(true);
-  const choice = sizes.length > 0 ? { depth: 1 } : { optional: true };
-  const chosen = b.forward("chosen", "int", choice);
-  same<typeof chosen, Field<"int", null, "maybe">>(true);
-  const capture = b.capture("c", atLeast(1));
-  same<typeof capture, Field<"int", 0, "required">>(true);
-  const captured = b.capture("w");
-  same<typeof captured, Field<"string", 0, "required">>(true);
-  const optional = b.optionalCapture("o", float);
-  same<typeof optional, Field<"float", 0, "maybe">>(true);
-  const named = b.defineType("t", atLeast(0));
-  same<typeof named, Type<"int", 0>>(true);
-  const handle: Handle<"int", 0, "required"> = n;
-  void handle;
+  same<typeof jobs, Field<"record", 1, "required">>(true);
+  same<typeof m, Field<"int", 1, "required">>(true);
+  same<typeof machine, Field<"int", 2, "required">>(true);
+  same<typeof duration, Field<"int", 2, "required">>(true);
+  same<ViewOf<typeof n>, number>(true);
+  same<ViewOf<typeof jobs>, RecordValue[]>(true);
+  same<ViewOf<typeof duration>, number[][]>(true);
+  const exact: bigint[][] = data.get(duration, { bigint: true });
+  const plain: number[][] = data.get(duration);
+  // @ts-expect-error -- a required handle has no absent positions
+  same<ViewOf<typeof m>, (number | null)[]>(true);
+  void [exact, plain];
 }
 
-export function dataTypes(data: Data): void {
+/** Value types, depths and presence of each kind of statement. */
+export function shapes(): void {
   const b = new SpecBuilder();
-  const n = b.read("n", int);
-  const grid = b.read("grid", float.dims(2, 2));
-  const names = b.list("names", word.until("end"));
-  const mixed = b.read("mixed", num.dim(2));
-  const maybe = b.if(n, (t) => t.read("maybe", int)).result;
-  const sizes: number[] = [1];
-  const open = b.read("open", int.dims(...sizes));
-  const loose = b.forward("loose");
-  const count = data.get(n);
-  same<typeof count, number>(true);
-  const values = data.get(grid);
-  same<typeof values, number[][]>(true);
-  const words = data.get(names);
-  same<typeof words, string[]>(true);
-  const numbers = data.get(mixed);
-  same<typeof numbers, number[]>(true);
-  const absent = data.get(maybe);
-  same<typeof absent, number | undefined>(true);
-  const any = data.get(open);
-  same<typeof any, Value>(true);
-  const dynamic = data.get(loose);
-  same<typeof dynamic, Value | undefined>(true);
-  const big = data.get(n, { bigint: true });
-  same<typeof big, bigint>(true);
-  const bigMixed = data.get(mixed, { bigint: true });
-  same<typeof bigMixed, (bigint | number)[]>(true);
-  const bigAny = data.get(loose, { bigint: true });
-  same<typeof bigAny, BigIntValue | undefined>(true);
+  same<ReturnType<typeof b.field>, ReturnType<Scope<0, "required">["field"]>>(true);
+  const f = b.field("f").read(float());
+  same<typeof f, Field<"float", 0, "required">>(true);
+  const w = b.field("w").read(word());
+  same<typeof w, Field<"string", 0, "required">>(true);
+  const g = b.field("g").read(bigint());
+  same<typeof g, Field<"bigint", 0, "required">>(true);
+  same<ViewOf<typeof g>, number>(true);
+  const label = b.field("label").read(oneOf(["a", "b"]).asIndicesFrom(1));
+  same<typeof label, Field<"int", 0, "required">>(true);
+  const grid = b.field("grid").read(matrix(2, 2, float()));
+  same<typeof grid, Field<"floatMatrix", 0, "required">>(true);
   same<ViewOf<typeof grid>, number[][]>(true);
-  same<ViewOf<Handle<"int", 0 | null, "required">>, Value>(true);
-  same<BigIntViewOf<Handle<"int", 0 | null, "required">>, BigIntValue>(true);
-  same<ViewOf<Handle<"int", 0 | 1, "required">>, number | number[]>(true);
-  same<BigIntViewOf<Handle<"string", 1 | 2, "maybe">>, string[] | string[][] | undefined>(true);
-  same<ViewOf<Handle>, Value | undefined>(true);
-  void [count, values, words, numbers, absent, any, dynamic, big, bigMixed, bigAny];
-  // @ts-expect-error an optional entry may be absent
-  const required: number = data.get(maybe);
-  // @ts-expect-error the entry holds strings
-  const notNumbers: number[] = data.get(names);
-  void [required, notNumbers];
-}
-
-export function builtSpecs(input: string): void {
-  const built = spec("pair", (b) => {
-    const n = b.read("n", int);
-    return { n, values: b.read("values", float.dim(n)), note: "kept out" };
+  const letters = b.field("letters").line().read(chars());
+  same<typeof letters, Field<"string", 1, "required">>(true);
+  const discarded = b.discard().read(int());
+  same<typeof discarded, undefined>(true);
+  const [r, i] = b.field("r").each(2).eachAs(3);
+  same<typeof i, Index>(true);
+  same<ReturnType<typeof r.read<"int", 0>>, Field<"int", 2, "required">>(true);
+  r.read(int());
+  const deep = b.field("deep").each(1).each(1).each(1).each(1).each(1).each(1).each(1).each(1);
+  same<ReturnType<typeof deep.read<"int", 0>>, Field<"int", 8, "required">>(true);
+  const open = deep.each(1).read(int());
+  same<typeof open, Field<"int", null, "required">>(true);
+  same<ViewOf<typeof open>, Value>(true);
+  const row = b.defineType("Row", (read) => read.each(2).read(int()));
+  const rows = b.field("rows").each(2).read(ty(row));
+  same<typeof rows, Field<"int", 2, "required">>(true);
+  const [shape, radius] = b.field("shape").choice((c) =>
+    c.line("circle", (s) => {
+      same<typeof s, Scope<0, "maybe">>(true);
+      const capture = s.capture("r", int());
+      s.pattern(p`circle ${capture}`);
+      return capture;
+    }),
+  );
+  same<typeof shape, Field<"record", 0, "required">>(true);
+  same<typeof radius, Field<"int", 0, "maybe">>(true);
+  same<ViewOf<typeof radius>, number | undefined>(true);
+  const required = b.required(radius);
+  same<typeof required, Field<"int", 0, "required">>(true);
+  // @ts-expect-error -- `required` takes a maybe handle
+  b.required(required);
+  const arms = b.sections(eof(), (a) => {
+    const size = a.arm("size", ["SIZE"]).optional().read(int());
+    const notes = a.arm("note", ["NOTE"]).many().read(word());
+    const weight = a.arm("w", ["W"]).readOr(int(), 0);
+    const slots = a.arm("slot", ["SLOT"]).keyed(1, 3).read(int());
+    const full = a.arm("full", ["FULL"]).keyed(1, 3).readOr(int(), 7);
+    const tail = a.arm("tail", ["TAIL"]).after((read) => read.line().read(raw()));
+    a.discard(["X"]).read(int());
+    return { size, notes, weight, slots, full, tail };
   });
-  const data = built.read(input);
-  same<typeof data, { n: number; values: number[] }>(true);
-  same<DataOf<Field<"int", 1, "maybe">>, number[] | undefined>(true);
-  const single: string = spec((b) => b.read("x", word)).read(input);
-  const inline: number = inlineSpec((b) => b.read("x", int)).read(input);
-  const manual: number = manualSpec((b) => b.read("x", int)).read(input);
-  void [single, inline, manual, initialize];
-  const handle: Handle<"int", 0, "required"> = {
-    name: "n",
-    valueType: "int",
-    depth: 0,
-    presence: "required",
-  };
-  const structural: number = spec(() => handle).read(input);
-  const wrapped = spec(() => ({ n: handle })).read(input);
-  same<typeof wrapped, { n: number }>(true);
-  void structural;
+  same<typeof arms.size, Field<"int", 0, "maybe">>(true);
+  same<typeof arms.notes, Field<"string", 1, "required">>(true);
+  same<typeof arms.weight, Field<"int", 0, "required">>(true);
+  same<typeof arms.slots, Field<"int", 1, "maybe">>(true);
+  same<ViewOf<typeof arms.slots>, (number | null)[] | undefined>(true);
+  same<typeof arms.full, Field<"int", 1, "required">>(true);
+  same<typeof arms.tail, Field<"string", 0, "required">>(true);
+  const copy = b.compute("copy", rows, { depth: 2, presence: "required" });
+  same<typeof copy, Field<"int", 2, "required">>(true);
+  const later = b.compute("later", arms.size);
+  same<typeof later, Field<"int", 0, "required">>(true);
+  const local = b.let("twice", f.times(2));
+  same<typeof local, Local<"float">>(true);
+  const k = b.param("k", int());
+  same<typeof k, Param<"int">>(true);
+  const scale = b.paramOr("scale", float(), 1.5);
+  same<typeof scale, Param<"float">>(true);
+  b.instances((block) => {
+    block.count(k);
+    block.key(block.field("id").read(word()));
+  });
 }
 
+/** Expressions are typed by their value type. */
 export function expressions(): void {
   const b = new SpecBuilder();
-  const x = b.read("x", int);
-  const f = b.read("f", float);
-  const s = b.read("s", word);
-  const a = b.read("a", int.dim(3));
-  const compared: Expr<"int"> = f.lt(floatLit(1.5));
-  const equal: Expr<"int"> = s.eq("a");
-  const mixed: Expr<"int"> = x.eq(f).and(x.ne(s.dynamic())).and(s.dynamic().eq(1));
-  const rows = b.repeat(x, (r) => {
-    const cell = r.read("cell", int);
-    r.set(cell, 1);
-    return cell;
-  });
-  const sizes: number[] = [1, 2];
-  const open = b.read("open", int.dims(...sizes));
-  same<typeof open, Field<"int", null, "required">>(true);
-  b.set(open, 1);
-  b.set(rows, rows);
-  b.set(b.forward("any"), a);
-  const total: Expr<"int"> = sum(a, (value) => value.times(2));
-  const dynamic: Expr<"int"> = s.dynamic().plus(1);
-  b.line(p`x = ${b.capture("y")} ${bind(b.forward("z", "string"), word)}`);
-  b.line(pattern("v ", validate(atLeast(x))));
-  void [compared, equal, mixed, total, dynamic];
+  const x = b.field("x").read(int());
+  const f = b.field("f").read(float());
+  const s = b.field("s").read(word());
+  const g = b.field("g").read(bigint());
+  const xs = b.field("xs").each(x).read(int());
+  same<ReturnType<typeof x.plus>, Expr<"int">>(true);
+  same<ReturnType<typeof x.lt>, Expr<"bool">>(true);
+  same<ReturnType<typeof sum<"int">>, Expr<"int">>(true);
+  const fine: Expr<"bool"> = x.plus(1).lt(xs.at(0)).and(s.eq("a")).or(f.ge(1.5));
+  const exact: Expr<"bigint"> = g.plus(big(1n)).plus(2n);
+  const scaled: Expr<"float"> = floatLit(2).times(f);
+  const lowest: Expr<"int"> = intLit(-9223372036854775808n);
+  const loose: Expr<"bool"> = x.dynamic().eq(lit("a").dynamic());
+  b.check(fine, "fine");
+  b.check(true, "literal");
+  // @ts-expect-error -- an int is never compared with a string
+  x.lt(s);
+  // @ts-expect-error -- an int is never compared with a string literal
+  x.eq("a");
+  // @ts-expect-error -- strings have no sum
+  s.plus("b");
+  // @ts-expect-error -- floats have no remainder
+  f.rem(2);
+  // @ts-expect-error -- bigints mix with bigints only
+  g.plus(x);
+  // @ts-expect-error -- `and` takes booleans
+  x.and(true);
+  // @ts-expect-error -- a check takes a condition
+  b.check(x, "not a condition");
+  // @ts-expect-error -- a range of ints has int ends
+  range("a");
+  // @ts-expect-error -- matrices hold numbers
+  matrix(2, 2, word());
+  // @ts-expect-error -- `subtract` applies to ints
+  float().subtract(1);
+  // @ts-expect-error -- a field is named by a string
+  b.field(1);
+  void [exact, scaled, lowest, loose];
 }
 
-export function misuse(): void {
-  const b = new SpecBuilder();
-  const x = b.read("x", int);
-  const s = b.read("s", word);
-  const f = b.read("f", float);
-  const a = b.read("a", int.dim(2));
-  // @ts-expect-error a list reads scalars
-  int.dim(2).until(0);
-  // @ts-expect-error a float is not an int
-  b.set(x, floatLit(1.5));
-  // @ts-expect-error a string is not an int
-  b.set(x, "text");
-  // @ts-expect-error an array keeps its depth
-  b.set(a, 1);
-  // @ts-expect-error a scalar keeps its depth
-  b.set(x, a);
-  const either: Expr<"int" | "string"> = lit(s.name.length > 0 ? 1 : "a");
-  // @ts-expect-error an int is not compared with a string
-  x.eq(s);
-  // @ts-expect-error a string is not compared with an int
-  s.ne(x);
-  // @ts-expect-error a float is not compared with a string
-  f.eq("a");
-  // @ts-expect-error a value of either type is compared only with a dynamic value
-  either.eq(1);
-  either.eq(x.dynamic());
-  // @ts-expect-error arithmetic takes ints
-  s.plus(1);
-  // @ts-expect-error arithmetic takes ints
-  f.times(2);
-  // @ts-expect-error a word is not an int
-  x.plus(s);
-  // @ts-expect-error comparisons of order take numbers
-  s.lt("a");
-  // @ts-expect-error a boolean is not an Iris expression
-  b.check(true);
-  // @ts-expect-error a boolean is not a literal
-  lit(true);
-  // @ts-expect-error not a value type
-  b.forward("y", "bool");
-  // @ts-expect-error a capture reads a scalar
-  b.capture("c", int.dim(2));
-  // @ts-expect-error validate takes a scalar
-  validate(int.dim(2));
-  // @ts-expect-error a number is not a pattern part
-  pattern("x", 1);
-  // @ts-expect-error a store needs a name
-  b.repeatUntil("END", { store: discard() });
-  // @ts-expect-error the top level is in no repeat
-  void b.record;
-  // @ts-expect-error the top level is in no repeat
-  b.eachName("row");
-  // @ts-expect-error the else branch declares the name `if`
-  b.if(x, () => {}).elseReadIf("other", int);
-  // @ts-expect-error a type has no addition
-  b.read("t", a);
-  b.if(x, (t) => {
-    // @ts-expect-error a conditional block is not a repeat
-    void t.record;
-  });
+/** `spec()` gives the spec and the handles, from every entry point. */
+export async function entryPoints(data: Data, source: ModuleSource): Promise<void> {
+  const [built, { n }] = spec((b) => ({ n: b.field("n").read(int()) }));
+  const value: number = built.read("1").get(n);
+  const [, inline] = inlineSpec((b) => b.field("n").read(int()));
+  same<typeof inline, Field<"int", 0, "required">>(true);
+  await initialize(source);
+  const [, manual] = manualSpec((b) => b.field("n").read(word()));
+  const text: string = data.get(manual);
+  const kind: BuildErrorKind = "presence";
+  const failure: BuildError | undefined = undefined;
+  // @ts-expect-error -- `kind` is one of the documented kinds
+  const unknown: BuildErrorKind = "type";
+  const handle: Handle<"int", 0, "required"> = n;
+  const exactValue: BigIntValue = data.get(["n"], { bigint: true });
+  void [value, text, kind, failure, unknown, handle, exactValue];
 }

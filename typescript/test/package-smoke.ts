@@ -84,12 +84,12 @@ test("the builder entry point builds and reads a reader spec in Node", () => {
     join(consumer, "builder.ts"),
     `import { int, IrisError, spec, type CallSite } from "gecode-iris/build";
 
-const built = spec((b) => {
-  const n = b.read("n", int);
-  b.check(n.gt(0), "n is positive");
-  return n;
+const [built, handle] = spec((b) => {
+  const count = b.field("n").read(int());
+  b.check(count.gt(0), "n is positive");
+  return count;
 });
-const n: number = built.read("4");
+const n: number = built.read("4").get(handle);
 let site: CallSite | null = null;
 try {
   built.read("0");

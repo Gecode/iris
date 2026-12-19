@@ -31,7 +31,6 @@ fn builders_without_an_iris_1_0_backend_name_their_task() {
         ("cpp", "v1-045"),
         ("java", "v1-046"),
         ("kotlin", "v1-049"),
-        ("typescript", "v1-055"),
     ] {
         let builder = iris(&["gen", "builder", "--lang", language, "-"], b"x: int");
         assert_eq!(builder.status.code(), Some(1), "{language}");
@@ -62,6 +61,14 @@ fn the_jobshop_recordings_are_current() {
         (
             &["gen", "--lang", "rust", "-"][..],
             &include_bytes!("fixtures/jobshop-view.rs")[..],
+        ),
+        (
+            &["gen", "builder", "--lang", "typescript", "-"][..],
+            &include_bytes!("fixtures/jobshop-builder.ts")[..],
+        ),
+        (
+            &["gen", "--lang", "typescript", "-"][..],
+            &include_bytes!("fixtures/jobshop-view.ts")[..],
         ),
     ] {
         let output = iris(args, &spec);

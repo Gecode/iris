@@ -12,10 +12,8 @@
     "wasm/**",
     "test-build/**",
     "examples/build-*.ts",
-    "test/build-*.test.ts",
     "test/format-builder-driver.ts",
-    "test/format-builders.test.ts",
-    "test/round-trip-runner.ts"
+    "test/format-builders.test.ts"
   ],
   "overrides": [
     {

@@ -331,9 +331,9 @@ diagnostics and generated examples, before choosing its stability tier and
 any opt-in mechanism. No language has a builder tier yet. Interfaces can
 change freely before publication. The published data and generated view guarantees
 apply independently of the builder, as [ADR 0025](adr/0025-public-contracts.md)
-specifies. The Rust section below describes the 1.0 builder. The other
-sections describe the 0.1 builders until their tasks port them: C++ v1-045,
-Java v1-046, Kotlin v1-049, Python v1-052 and TypeScript v1-055.
+specifies. The Rust and TypeScript sections below describe the 1.0
+builders. The other sections describe the 0.1 builders until their tasks
+port them: C++ v1-045, Java v1-046, Kotlin v1-049 and Python v1-052.
 
 ## The running example
 
@@ -971,110 +971,114 @@ What the builder does not use:
 
 TypeScript can infer the most, and users expect it to, as Zod, Kysely, and
 Drizzle have taught them. The builder is the `gecode-iris/build` entry
-point of the `gecode-iris` package. It is pure TypeScript: it prints the
-reader spec and parses it with the package's `Spec`, which runs the Rust
-reader as WebAssembly. Like the rest of the package, it reads integers as
-`number` and gives `bigint` on request, `data.get(n, { bigint: true })`.
-`test/build-reading.test.ts` in `typescript/` reads every jobshop case
-through this example:
+point of the `gecode-iris` package. It reads Iris 1.0 and follows the Rust
+builder statement for statement, with the job shop format of the Rust
+section. It is pure TypeScript: it prints the reader spec and parses it
+with the package's `Spec`, which runs the Rust reader as WebAssembly. Like
+the rest of the package, it reads integers as `number` and gives `bigint`
+on request, `data.get(n, { bigint: true })`. `test/build-reading.test.ts`
+in `typescript/` checks that this program prints the conformance case's
+text exactly and reads its data:
 
 ```ts
-import { atLeast, distinct, div, gecode, p, range, spec, sum, word } from "gecode-iris/build";
+import { distinct, p, range, SpecBuilder, until, word } from "gecode-iris/build";
 
-const jobshop = spec("jobshop", (b) => {
-  b.comment("#", "+++");
-  return b.instances((i) => {
-    const name = i.optionalCapture("name", word);
-    const nJobs = i.capture("n_jobs", atLeast(1));
-    const nMachines = i.capture("n_machines", atLeast(1));
-    const { job, machine, duration } = i.sections({ skipOther: true }, (s) => {
-      s.arm(p`instance ${name}`, { optional: true });
-      return s.arm(p`${nJobs} ${nMachines}`, { last: true }, (a) => {
-        a.check(
-          nJobs.le(div(div(gecode.intMax.minus(2), 2), nMachines)),
-          "there are too many jobs and machines",
-        );
-        return a.repeat(nJobs, (r) => {
-          r.asName("jobs");
-          r.eachName("job");
-          return {
-            job: r.record,
-            ...r.repeat(nMachines, (step) => ({
-              machine: step.read("machine", range(0).below(nMachines)),
-              duration: step.read("duration", atLeast(0)),
-            })),
-          };
+const b = new SpecBuilder();
+b.comment("#", "+++");
+b.ignoreBlankLines();
+const handles = b.instances((i) => {
+  const nJobs = i.capture("n_jobs", range(1));
+  const nMachines = i.capture("n_machines", range(1));
+  const name = i.sections(until(p`${nJobs} ${nMachines}`), { skipOther: true }, (a) =>
+    a.arm("name", ["instance"]).optional().read(word()),
+  );
+  const [, [machine, duration]] = i
+    .field("jobs")
+    .each(nJobs)
+    .line()
+    .block((job) => {
+      const [, steps] = job
+        .field("steps")
+        .each(nMachines)
+        .block((step) => {
+          return [
+            step.field("machine").read(range(0).below(nMachines)),
+            step.field("duration").read(range(0)),
+          ] as const;
         });
-      });
+      job.check(distinct(steps[0]), "a job uses a machine twice");
+      return steps;
     });
-    i.check(distinct(job.get(machine)), MSG_DISTINCT);
-    i.check(sum(job, (j) => sum(j.get(duration))).le(gecode.intMax), MSG_TOTAL);
-    return { name, nJobs, nMachines, machine, duration };
-  });
+  i.key(name);
+  return { name, nJobs, nMachines, machine, duration };
 });
+const spec = b.build(); // parses and checks the emitted text
 
-const shop = jobshop.read(text, { instance: "la01" });
-shop.nJobs; // number
-shop.machine; // number[][]
-shop.name; // string | undefined
+const data = spec.read(input, "jobshop1.txt");
+const jobs: number = data.get(handles.nJobs);
+const machines: number[][] = data.get(handles.machine);
+const label: string | undefined = data.get(handles.name);
 ```
 
-Keys of the returned object are host names, and the entries keep their Iris
-names: `shop.nJobs` reads entry `n_jobs`. `spec()` returns the handles,
-the printed `source`, the `Spec`, and a `read` whose result maps each
-handle to its data and drops the other values. A handle is any object with
-the shape of the exported `Handle` interface, so `read` and `data.get`
-accept handles that the builder did not make. Without `spec()`, a
-`SpecBuilder` builds the same statements, and `data.get(handle)` reads one
-entry with its type.
+A field reads like its text, left to right: `field("jobs")`, then the
+prefixes `.each(n)`, `.eachAs(n)`, `.open()`, `.until(...)`,
+`.untilNumber(...)`, `.untilBlank()` and `.line()`, then a finish:
+`.read(reader)`, `.block(body)`, `.keyed(...)`, `.choice(body)` or
+`.if(condition, then, otherwise)`. Each array prefix raises the handle's
+depth. `block` returns the record's handle and the callback's value.
+Readers are functions: `int()`, `range(lo).below(hi)` and
+`range(lo).to(hi)`, `floatRange`, `bigintRange`, `decimal(places)`,
+`oneOf`, `charsOf`, `word()`, `rest()`, `raw()`, `matrix(rows, columns,
+reader)` and a named type, `ty(defineType(...))`. Arms of `sections` are
+fluent, `a.arm(name, labels).optional().many().read(reader)`, with
+`requiredWhen`, `readOr`, `after` and `keyed`, and `a.discard(labels)`
+reads a section and keeps nothing. Patterns are tagged templates,
+`` p`${nJobs} ${nMachines}` ``, whose interpolations are captures,
+`discardCapture(reader)` or expressions.
 
-A handle is `Field<V, D, P>`: its value type (`"int"`, `"float"`, `"num"`,
-`"string"`, or `"dyn"`), its depth (0 to 8, or `null` past 8), and whether
-it is `"required"` or `"maybe"`. The scope gives the depth, so a callback
-of `repeat` receives a `NestedScope<1>` and a `read` in it returns a handle
-one level deeper. `data.get` throws a `TypeError` when the entry's value
-type or depth differs from the handle's, and returns `undefined` for an
-absent `"maybe"` entry. An entry with no values matches any value type.
+A handle is `Field<V, D, P>`: its value type (`"int"`, which includes
+decimals in their stored units, `"bigint"`, `"float"`, `"bool"`,
+`"string"`, `"record"`, a matrix type such as `"intMatrix"`, or `"dyn"`), the
+number of arrays its path crosses (0 to 8, or `null` past 8) and its
+presence, `"required"` or `"maybe"`, which come from the success schema as
+in Rust. `data.get(handle)` returns the entry with that type: `T | null`
+for elements an array can leave absent and `| undefined` for a field that
+can be absent. A handle is any object with the shape of the exported
+`Handle` interface, `{ path, valueType, depth, presence }`, so `data.get`
+accepts handles that the builder did not make, such as those of
+`iris gen --lang typescript` or `Field.declared(...)`. `s.required(handle)`
+asserts that a check makes a field present, `compute(name, value, { depth,
+presence })` gives a computed field its own shape, and `build()` checks
+every handle the builder returned against the success schema, as
+`BuildError` kinds `"handle"` and `"presence"` at the call that made it.
+`let(name, value)` returns a `Local`, an expression that is not a handle.
+
+Expressions are methods of their operands: `plus`, `minus`, `times`,
+`div`, `rem`, `neg`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `and`, `or`,
+`not`, `is` and `get`, and functions such as `sum`, `min`, `max`, `size`,
+`distinct`, `present`, `round`, `floor` and `ceil`. Comprehensions are
+`over(xs).filter(...).sum((x) => ...)`, `.all` and `.any`. Operands must
+have one type, as Iris 1.0 requires, so an int compared with a string does
+not compile. A literal receiver takes `lit(1).minus(x)`, an int beyond the
+safe integers `intLit(9007199254740993n)` and a float that prints with its
+point `floatLit(3.0)`. A JavaScript `boolean` is not a condition, and an
+expression is not text: `b.check(true)` and `` `${n}` `` throw a
+`TypeError` that names the fix, and the type checker rejects the first.
 
 A callback must not be `async`: the builder records statements in order
-and rejects a callback that returns a promise. A JavaScript `boolean` is
-not a condition, and an expression is not text: `b.check(true)` and
-`` `${n}` `` throw a `TypeError` that names the fix, and the type checker
-rejects the first.
+and rejects a callback that returns a promise. Errors name the caller.
+Every statement records the frame of the user's call from `Error().stack`.
+A `BuildError` and an `IrisError` from a built spec, whether from parsing,
+reading, or cataloging, carry it as `callSite`, `{ file, line, column,
+function }`, and its text adds the line `call site: FILE:LINE:COLUMN`. A
+helper wrapped in `trackCaller` passes its own caller's frame on to the
+statements it makes.
 
-`int`, `float`, `num`, `word`, `rest`, and `eol` are constants, not
-functions, so `b.read("n", int)` reads as the Iris text does. A typed
-`forward` takes the value type as a string and the depth and absence in an
-options object. The handle's type follows literal options; options of a
-wider type, such as a variable typed `ForwardOptions`, give an open depth
-and a handle that may be absent, and an arm's options likewise. Type
-arguments cannot be inspected at run time, so `forward<number>("x")` could
-not check the first definition:
-
-```ts
-const x = b.forward("x", "int"); // Field<"int", 0, "required">
-b.read(x, int); // the first definition binds it
-const again = b.read(x, float); // redefined: returns a dynamic handle
-const rows = b.forward("rows", "int", { depth: 2, optional: true }); // Field<"int", 2, "maybe">
-const mixed = lit("1").dynamic().eq(1);
-const zz = b.undefined("zz");
-const end = b.forward("_", "string"); // only a store binds it
-b.repeatUntil("END", { store: end });
-```
-
-`eq` and `ne` compile for two strings, two numbers, or an operand from
-`dynamic()`, as `mixed` above does. `set(handle, value)`
-redefines a name with a value of the handle's type and keeps the handle;
-the type checker rejects another value type, and a depth that differs from
-a known depth of the handle. `let(handle, value)` redefines it with any value and
-returns a dynamic handle, as a `read` into an existing handle does.
-
-Errors name the caller. Every statement records the frame of the user's
-call from `Error().stack`. A `BuildError` and an `IrisError` from a built
-spec, whether from parsing, reading, or cataloging, carry it as
-`callSite`, `{ file, line, column, function }`, and its text adds the
-line `call site: FILE:LINE:COLUMN`. A helper wrapped in `trackCaller` passes its own
-caller's frame on to the statements it makes.
+`iris gen builder --lang typescript SPEC` prints a builder program for a
+1.0 spec: an exported `Handles` interface with one entry per handle, named
+as the view names them, an exported `builder()` function that returns the
+builder and its handles, and a block that prints the text when Node runs
+the file. No language has a builder tier yet.
 
 ## Type safety for text specs
 
@@ -1102,11 +1106,15 @@ absence. That is enough to generate the same handles a builder returns:
   final` handles named after the spec's file, read as
   `data.get(Jobshop.machine)`, and Kotlin an object of the same handles,
   read as `data[Jobshop.machine]`; above depth 3 their handles read a
-  `Value`. TypeScript prints a module of object literals typed as
-  `Handle`, `export const machine: Handle<"int", 2, "required"> = {...}`,
-  read as `data.get(jobshop.machine)` after a namespace import; it imports
-  only the `Handle` type, and a depth above 8 keeps its value type with the
-  depth `null`, as the builder's handles do. A name redefined with another value type, a
+  `Value`. TypeScript reads Iris 1.0 and prints a module of object
+  literals typed as `Handle`, named as the Rust view names them,
+  `export const jobs_steps_machine: Handle<"int", 2, "required"> = {...}`,
+  read as `data.get(jobshop.jobs_steps_machine)` after a namespace import;
+  it imports only the `Handle` type, a reserved word is exported through
+  an alias, `export { $if as if }`, and a depth above 8 keeps its value
+  type with the depth `null`, as the builder's handles do. A field named
+  `then`, which would make the module look like a promise, is an error.
+  A name redefined with another value type, a
   depth that varies, and a parameter without a default are all dynamic, and
   so is a depth above 8 in Rust and Python; C++ templates take any depth. A name is `Maybe` when it is not always in the output,
   as in the builder. `repeat 0 {if 0 {x:int}}` runs no definition of `x`, but
@@ -1151,7 +1159,7 @@ Each implementation's builder is tested in four ways:
    `iris gen builder --lang L SPEC`, prints builder code that reconstructs a
    reader spec. CI runs it on every reader spec in `conformance/cases/0.1`
    and `formats` that `iris check` accepts, 773 distinct files today, and
-   for Rust, which reads Iris 1.0, on every distinct spec in
+   for Rust and TypeScript, which read Iris 1.0, on every distinct spec in
    `conformance/cases/1.0` that `iris check` accepts. It runs the generated
    programs in each language and compares their output with the original,
    as syntax trees. Whitespace, comments, redundant parentheses, and
@@ -1163,7 +1171,9 @@ Each implementation's builder is tested in four ways:
    the file and inline, beside the builder program, whose handles must
    agree, reads each case through the expansions and `Spec::parse`, which
    must agree, and compares the record views and every handle with untyped
-   access.
+   access. The TypeScript round trip reads every case through the built
+   spec too, and compares the builder program's handles with those of the
+   spec's view.
    Rust, Python, C++, Java, Kotlin and TypeScript have generators so far. The generated code
    must pass the language's own tools unchanged before it runs: rustfmt and
    Clippy for Rust; `ruff format`, `ruff check` and ty for Python;
