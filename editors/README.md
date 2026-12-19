@@ -20,6 +20,9 @@ queries against tree-sitter-iris and matches them in the 1.0 reader specs,
 and `cargo build --release --target wasm32-wasip2 --locked` builds the
 extension's WebAssembly; its README lists the remaining checks.
 
-This directory will also hold the VS Code extension in `vscode/`.
+The [VS Code extension](vscode/README.md) in `vscode/` opens Iris 1.0 reader
+specs, highlights them with the 1.0 TextMate grammar, and starts `iris lsp`.
+It is built and tested as a local `.vsix` but not yet published.
+
 `PLAN.md` §8.6, §8.7, and §8.14
 describe these packages; milestone M4b builds them.

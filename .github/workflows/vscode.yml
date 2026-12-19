@@ -1,0 +1,110 @@
+name: VS Code
+
+on:
+  push:
+    paths: &paths
+      - 'editors/vscode/**'
+      # The extension packs the 1.0 TextMate grammar and the brand icons.
+      - 'editors/textmate/iris-1.0.tmLanguage.json'
+      - 'brand/png/iris-mark-256.png'
+      - 'brand/favicon/favicon.svg'
+      # The host tests copy this 1.0 reader spec into their workspace.
+      - 'conformance/cases/1.0/spec-examples/README--opening-jobshop/**'
+      # The host tests run the language server, the iris binary of
+      # gecode-iris-cli, so every crate it depends on counts. It does not
+      # depend on gecode-iris, gecode-iris-build, gecode-iris-macros,
+      # iris-driver, iris-wasm, iris-js or the fuzz crate.
+      - 'rust/**'
+      - '!rust/gecode-iris/**'
+      - '!rust/iris-build/**'
+      - '!rust/iris-macros/**'
+      - '!rust/iris-driver/**'
+      - '!rust/iris-wasm/**'
+      - '!rust/iris-js/**'
+      - '!rust/fuzz/**'
+      - 'rust-toolchain.toml'
+      - '.github/actions/rust-toolchain/**'
+      - '.github/workflows/vscode.yml'
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+# Superseded runs on branches and pull requests are cancelled; runs on main
+# and on tags always finish.
+concurrency:
+  group: vscode-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest release that engines.vscode accepts, and the pinned stable one.
+        vscode: ['1.107.0', '1.151.1']
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: editors/vscode
+    env:
+      IRIS_TEST_EXECUTABLE: ${{ github.workspace }}/rust/target/debug/iris
+      IRIS_VSCODE_VERSION: ${{ matrix.vscode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/rust-toolchain
+      - name: Cache Rust build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-vscode-${{ matrix.vscode }}-rust-${{ hashFiles('rust/Cargo.lock', 'rust/**/Cargo.toml') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-vscode-${{ matrix.vscode }}-rust-
+      # The live 1.0 server, which this extension targets.
+      - name: Build Iris language server
+        working-directory: rust
+        run: cargo build --locked -p gecode-iris-cli --bin iris
+      # @vscode/test-electron needs Node 24.5 or later.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.24.0'
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - name: Cache VS Code
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: editors/vscode/.vscode-test
+          key: ${{ runner.os }}-${{ runner.arch }}-vscode-${{ matrix.vscode }}
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:unit
+      # Each run of the host tests keeps its scratch directory, with VS Code's
+      # logs, in TMPDIR when it fails.
+      - name: Host tests
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: xvfb-run -a npm run test:host
+      - name: Package tests
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: xvfb-run -a npm run test:package
+      - name: Upload the package
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: gecode-iris-vscode-${{ matrix.vscode }}
+          path: editors/vscode/build/gecode-iris-0.1.0.vsix
+          if-no-files-found: error
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: vscode-logs-${{ matrix.vscode }}
+          path: ${{ runner.temp }}/iris-vscode-*/user-data/logs/
+          if-no-files-found: ignore

@@ -1,0 +1,135 @@
+{
+  "name": "iris",
+  "displayName": "Gecode Iris",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Iris 1.0 reader specs: highlighting, and diagnostics, formatting and navigation from the Iris language server",
+  "categories": [
+    "Formatters",
+    "Programming Languages"
+  ],
+  "homepage": "https://iris.gecode.dev",
+  "bugs": {
+    "url": "https://github.com/Gecode/iris/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Gecode/iris.git",
+    "directory": "editors/vscode"
+  },
+  "publisher": "gecode",
+  "files": [
+    "dist/extension.js",
+    "dist/THIRD-PARTY-NOTICES.txt",
+    "dist/syntaxes/",
+    "dist/images/",
+    "language-configuration.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "main": "./dist/extension.js",
+  "scripts": {
+    "build": "node scripts/build.mts",
+    "typecheck": "tsc -p tsconfig.json",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "lint": "oxlint --type-aware --deny-warnings",
+    "test:unit": "node scripts/build.mts && node --test build/test/unit/",
+    "test:host": "node scripts/build.mts && vscode-test",
+    "package": "vsce package --no-dependencies --out build/gecode-iris-0.1.0.vsix --baseContentUrl https://github.com/Gecode/iris/blob/main/editors/vscode --baseImagesUrl https://github.com/Gecode/iris/raw/main/editors/vscode",
+    "test:package": "npm run package && node --test test/package.test.mts",
+    "test": "npm run format:check && npm run lint && npm run typecheck && npm run test:unit && npm run test:host && npm run test:package",
+    "vscode:prepublish": "node scripts/build.mts"
+  },
+  "devDependencies": {
+    "@types/mocha": "10.0.10",
+    "@types/node": "24.19.5",
+    "@types/vscode": "1.107.0",
+    "@vscode/test-cli": "0.0.16",
+    "@vscode/test-electron": "4.0.0",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.28.2",
+    "oxfmt": "0.76.0",
+    "oxlint": "1.91.0",
+    "oxlint-tsgolint": "7.0.2005",
+    "typescript": "7.0.2",
+    "vscode-languageclient": "12.0.0"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "iris",
+        "aliases": [
+          "Iris",
+          "iris"
+        ],
+        "extensions": [
+          ".iris"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./dist/images/file.svg",
+          "dark": "./dist/images/file.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "iris",
+        "scopeName": "source.iris.1.0",
+        "path": "./dist/syntaxes/iris.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Iris",
+      "properties": {
+        "iris.server.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "Absolute path of the `iris` executable, for example `/opt/iris/bin/iris`. Enter only the path: the extension adds the `lsp` argument and starts the process directly, without a shell. When empty, the extension searches the absolute entries of `PATH` for `iris` (`iris.exe` on Windows). A configured path that is not a usable executable is reported, never replaced by one from `PATH`."
+        },
+        "iris.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "markdownDescription": "Log the messages between VS Code and the Iris language server in the **Iris Language Server** output channel."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "iris.restartServer",
+        "title": "Restart Language Server",
+        "category": "Iris"
+      }
+    ]
+  },
+  "activationEvents": [],
+  "icon": "dist/images/icon.png",
+  "engines": {
+    "vscode": "^1.107.0"
+  },
+  "allowScripts": {
+    "@vscode/vsce-sign": false,
+    "esbuild": false
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In Restricted Mode the extension ignores a workspace's iris.server.path and starts iris only from the user setting or from an absolute PATH entry.",
+      "restrictedConfigurations": [
+        "iris.server.path"
+      ]
+    },
+    "virtualWorkspaces": {
+      "supported": "limited",
+      "description": "The language server serves files on disk and untitled documents only."
+    }
+  }
+}

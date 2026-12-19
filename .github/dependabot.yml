@@ -44,10 +44,15 @@ updates:
       - /typescript
       - /site
       - /editors/textmate
+      - /editors/vscode
     schedule:
       interval: weekly
     cooldown:
       default-days: 14
+    # The VS Code extension's @types/vscode must match its engines.vscode,
+    # the oldest VS Code it supports; vsce refuses a newer one.
+    ignore:
+      - dependency-name: '@types/vscode'
     groups:
       npm:
         patterns:
