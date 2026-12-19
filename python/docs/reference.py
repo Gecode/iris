@@ -37,6 +37,8 @@ import gecode_iris
 import gecode_iris._cli
 import gecode_iris._data
 import gecode_iris._error
+import gecode_iris._native
+import gecode_iris._schema
 import gecode_iris.build
 import gecode_iris.build.gecode
 
@@ -79,14 +81,26 @@ def numpy_stand_in() -> dict[str, ModuleType]:
     return {"numpy": ModuleType("numpy"), "numpy.typing": numpy_typing}
 
 
-def apply_stub(package: pdoc.doc.Module) -> None:
-    """Give ``Spec`` and ``Data`` the signatures and docstrings of ``_native.pyi``.
+def native_names() -> list[str]:
+    """The classes and functions that the package takes from the compiled
+    module."""
+    return [
+        name
+        for name in gecode_iris.__all__
+        if getattr(gecode_iris, name) is getattr(gecode_iris._native, name, None)
+        and callable(getattr(gecode_iris, name))
+    ]
 
-    These classes come from the compiled module, whose own signatures have no
-    types. pdoc reads only the stub of the module it documents, and the classes
-    are documented in the package, so apply the stub here. ``Value`` and
-    ``PathStep`` become named aliases, so that signatures name them instead of
-    expanding them.
+
+def apply_stub(package: pdoc.doc.Module) -> dict[str, ModuleType]:
+    """Give the classes and functions of the compiled module the signatures
+    and docstrings of ``_native.pyi``, and return the stub for its overloads.
+
+    These come from the compiled module, whose own signatures have no types.
+    pdoc reads only the stub of the module it documents, and they are
+    documented in the package, so apply the stub here. ``Value``,
+    ``PlainValue`` and ``PathStep`` become named aliases, so that signatures
+    name them instead of expanding them.
     """
     path = pdoc.doc_pyi.find_stub_file(STUB)
     if path is None:
@@ -94,15 +108,24 @@ def apply_stub(package: pdoc.doc.Module) -> None:
     stand_ins = numpy_stand_in()
     with mock.patch.dict(sys.modules, stand_ins):
         stub = pdoc.doc_pyi._import_stub_file(STUB, path)
-    stub.__dict__["Value"] = named("gecode_iris", "Value")
-    stub.__dict__["PathStep"] = named("gecode_iris", "PathStep")
+    for alias in ("Value", "PlainValue", "PathStep"):
+        stub.__dict__[alias] = named("gecode_iris", alias)
+    # Its protocol for a numpy dtype shows as numpy's own.
+    stub.__dict__["_DType"].__module__ = "numpy"
+    stub.__dict__["_DType"].__qualname__ = "dtype"
     # With the stub in sys.modules, pdoc does not import it a second time.
     with mock.patch.dict(sys.modules, {**stand_ins, STUB: stub}):
         stub_documentation = pdoc.doc.Module(stub)
-        for name in ("Spec", "Data"):
+        for name in native_names():
             member = package.get(name)
             assert member is not None, name
             pdoc.doc_pyi._patch_doc(member, stub_documentation)
+    # The stub's classes are the package's, so the reference shows the bases
+    # of the runtime classes, such as Record for Data.
+    for name in native_names():
+        if isinstance(stub.__dict__[name], type):
+            stub.__dict__[name].__module__ = "gecode_iris"
+    return {"gecode_iris": stub}
 
 
 def class_source(module: ModuleType, name: str) -> str:
@@ -118,17 +141,29 @@ def class_source(module: ModuleType, name: str) -> str:
 
 @contextmanager
 def defining_sources() -> Generator[None]:
-    """Let pdoc read ``Error``, ``CallSite`` and ``Location`` from
-    their modules.
+    """Let pdoc read the package's pure-Python classes, such as ``Error``,
+    from their modules.
 
     The package sets their ``__module__`` to ``gecode_iris``, so
     ``inspect.getsource`` looks for them in the package's ``__init__.py``, and
     pdoc would miss the docstrings below their attributes.
     """
+    defined = {
+        gecode_iris._error: (
+            "Error",
+            "CallSite",
+            "Location",
+            "Witness",
+            "ResourceStop",
+            "NarrowingError",
+        ),
+        gecode_iris._data: ("BigInt",),
+        gecode_iris._schema: ("Schema",),
+    }
     sources: dict[object, str] = {
-        gecode_iris.Error: class_source(gecode_iris._error, "Error"),
-        gecode_iris.CallSite: class_source(gecode_iris._error, "CallSite"),
-        gecode_iris.Location: class_source(gecode_iris._error, "Location"),
+        getattr(gecode_iris, name): class_source(module, name)
+        for module, names in defined.items()
+        for name in names
     }
     original = pdoc.doc_ast._get_source
 
@@ -363,10 +398,13 @@ def render() -> dict[str, object]:
         template_directory=TEMPLATES,
     )
     package = pdoc.doc.Module(gecode_iris)
-    # Value is a re-exported module attribute, documented where it is defined.
-    value = package.get("Value")
-    assert value is not None
-    value.docstring = pdoc.doc_ast.walk_tree(gecode_iris._data).var_docstrings["Value"]
+    # The aliases are re-exported module attributes, documented where they
+    # are defined.
+    aliases = pdoc.doc_ast.walk_tree(gecode_iris._data).var_docstrings
+    for alias in ("Value", "PlainValue", "PathStep"):
+        documented = package.get(alias)
+        assert documented is not None, alias
+        documented.docstring = aliases[alias]
     template_globals = cast(dict[str, object], pdoc.render.env.globals)
     with builder_stub() as stubs:
         builder = pdoc.doc.Module(gecode_iris.build)
@@ -377,7 +415,7 @@ def render() -> dict[str, object]:
     template_globals["overloads"] = partial(overloads, stubs)
     all_modules = {package.modulename: package, builder.modulename: builder}
     with defining_sources():
-        apply_stub(package)
+        stubs.update(apply_stub(package))
         template_globals["appendix"] = "command"
         template_globals["command"] = pdoc.doc.Module(gecode_iris._cli)
         reference = page(package, all_modules)

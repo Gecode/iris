@@ -19,7 +19,7 @@ def test_requires_python_matches_the_abi3_floor() -> None:
 
 
 # Special methods that are part of the public API.
-DUNDERS = {"__getitem__", "__contains__"}
+DUNDERS = {"__getitem__", "__contains__", "__len__", "__iter__"}
 
 
 def stub_tree() -> ast.Module:
@@ -28,18 +28,22 @@ def stub_tree() -> ast.Module:
 
 
 def stub_members() -> dict[str, set[str]]:
-    """The classes in the extension's stub and the public members of each."""
-    tree = stub_tree()
-    return {
-        node.name: {
+    """The public classes in the extension's stub and the public members of
+    each, with those of their bases in the stub."""
+    classes = {node.name: node for node in stub_tree().body if isinstance(node, ast.ClassDef)}
+
+    def members(name: str) -> set[str]:
+        node = classes[name]
+        own = {
             member.name
             for member in node.body
             if isinstance(member, ast.FunctionDef)
             and (not member.name.startswith("_") or member.name in DUNDERS)
         }
-        for node in tree.body
-        if isinstance(node, ast.ClassDef)
-    }
+        bases = (base.id for base in node.bases if isinstance(base, ast.Name))
+        return own.union(*(members(base) for base in bases if base in classes))
+
+    return {name: members(name) for name in classes if not name.startswith("_")}
 
 
 def test_the_package_is_typed() -> None:

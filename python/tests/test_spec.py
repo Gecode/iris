@@ -245,23 +245,51 @@ def test_a_declared_parameter_takes_a_str_argument_or_its_default() -> None:
 
 
 def test_libraries_register_in_order_and_load_takes_them(tmp_path: Path) -> None:
-    shop = ("library Shop\nlet max_jobs = 3\n", "shop.iris")
+    shop = iris.Library.parse("library Shop\nlet max_jobs = 3\n", "shop.iris")
     bounded = "n: 0..Shop.max_jobs\n"
-    assert iris.Spec.parse(bounded, libraries=[shop]).read(b"3").to_dict() == {"n": 3}
+    spec = iris.Spec.parse(bounded, libraries=[shop])
+    assert spec.read(b"3").to_dict() == {"n": 3}
+    assert spec.libraries == (shop,)
     path = tmp_path / "bounded.iris"
     path.write_text(bounded, newline="\n")
-    spec = iris.Spec.load(path, libraries=[(b"library Shop\nlet max_jobs = 1\n", "small")])
+    spec = iris.Spec.load(path, libraries=[iris.Library("Shop", {"max_jobs": 1})])
     with pytest.raises(iris.Error) as raised:
         spec.read(b"3")
     assert raised.value.code == "E-INPUT-BOUNDS"
-    for libraries, code in [
-        ([], "E-SOURCE-LIBRARY"),
-        ([shop, shop], "E-SOURCE-LIBRARY"),
-        ([("library Shop\nlet max_jobs = 1 + 1\n", "bad")], "E-LIBRARY-SYNTAX"),
-    ]:
+    for libraries, code in [([], "E-SOURCE-LIBRARY"), ([shop, shop], "E-SOURCE-LIBRARY")]:
         with pytest.raises(iris.Error) as raised:
             iris.Spec.parse(bounded, libraries=libraries)
         assert raised.value.code == code
+
+
+@pytest.mark.parametrize(
+    "libraries",
+    [
+        pytest.param([("library Shop\nlet max_jobs = 3\n", "shop")], id="pairs"),
+        pytest.param(3, id="not iterable"),
+    ],
+)
+def test_libraries_must_be_library_objects(libraries: Any) -> None:
+    with pytest.raises(TypeError, match="Library"):
+        iris.Spec.parse("n: 0..Shop.max_jobs\n", libraries=libraries)
+
+
+def test_a_spec_has_the_schema_of_its_record_and_key() -> None:
+    spec = iris.Spec.parse('sections until "END" {\n  optional name: "N" word\n  n: "C" int\n}\n')
+    name = iris.Schema("optional", element=iris.Schema("string"))
+    assert spec.schema == iris.Schema("record", fields=(("name", name), ("n", iris.Schema("int"))))
+    assert spec.key_schema is None
+    assert spec.read(b"C 3\nEND\n").schema == spec.schema
+    keyed = iris.Spec.parse("instances key name {\n  name: line word\n  value: line int\n}\n")
+    assert keyed.key_schema == iris.Schema("string")
+    assert keyed.read_all(b"a\n1\n").schema == keyed.schema
+
+
+def test_a_key_of_the_wrong_kind_is_a_selector_error() -> None:
+    spec = iris.Spec.parse("n: int\n")
+    with pytest.raises(iris.Error) as raised:
+        spec.read(b"3", key="first")
+    assert raised.value.code == "E-CALL-SELECTOR"
 
 
 def test_unknown_param_is_a_language_error() -> None:

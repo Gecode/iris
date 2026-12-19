@@ -2,15 +2,19 @@ use crate::{
     data::PyData,
     error,
     instances::{PyCatalog, PyInstances},
+    library::PyLibrary,
+    limits::{self, PyCancellationToken},
+    schema,
+    view::Held,
 };
 use gecode_iris::{
-    Error, Failure, HostError, InstanceKey, Library, Params, ReadOptions, Selector, Spec,
+    Failure, HostError, InstanceKey, Library, Params, Selector, Spec, record::Schema,
 };
 use pyo3::{
     exceptions::{PyTypeError, PyValueError},
     prelude::*,
     pybacked::{PyBackedBytes, PyBackedStr},
-    types::{PyBool, PyInt, PyMapping, PyString},
+    types::{PyBool, PyInt, PyMapping, PyString, PyTuple},
 };
 use std::{
     borrow::Cow,
@@ -29,16 +33,22 @@ pub struct PySpec {
     origin: String,
     /// The host libraries, registered in order before each parse.
     libraries: Vec<Library>,
+    /// The `Library` objects the spec was parsed with, as a tuple.
+    library_objects: Py<PyTuple>,
+    /// The `gecode_iris.Schema` of the result record.
+    schema: Py<PyAny>,
+    /// The `gecode_iris.Schema` of an instance key, or `None`.
+    key_schema: Option<Py<PyAny>>,
     /// The call sites of a built spec's statements, an object whose
     /// `at(offset)` returns the call site of the statement holding a byte, or
     /// `None` for a spec parsed from text.
     call_sites: Option<Py<PyAny>>,
 }
 
-/// Spec text: a `str` is encoded as UTF-8, and `bytes` are used as given, so
-/// invalid UTF-8 reports `E-SPEC-UTF8`.
+/// Reader spec or library text: a `str` is encoded as UTF-8, and `bytes`
+/// are used as given, so invalid UTF-8 is a language error.
 #[derive(FromPyObject)]
-enum SpecText {
+pub enum SourceText {
     Text(PyBackedStr),
     Bytes(PyBackedBytes),
 }
@@ -62,18 +72,18 @@ enum Source {
 
 #[pymethods]
 impl PySpec {
-    /// Parses and checks a reader spec given as `str` or `bytes`, with the
-    /// constants of `libraries`: portable declarations, each a
-    /// `(text, origin)` pair, registered in order.
+    /// Parses and checks a reader spec given as `str` or `bytes`, whose
+    /// qualified names may use the constants of `libraries`, registered in
+    /// order.
     #[staticmethod]
-    #[pyo3(signature = (text, origin = "<string>".to_owned(), *, libraries = Vec::new()))]
+    #[pyo3(signature = (text, origin = "<string>".to_owned(), *, libraries = None))]
     fn parse(
         py: Python<'_>,
-        text: SpecText,
+        text: SourceText,
         origin: String,
-        libraries: Vec<(SpecText, String)>,
+        libraries: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
-        let libraries = parse_libraries(py, &libraries)?;
+        let libraries = library_tuple(py, libraries)?;
         Self::checked(py, text.bytes().into(), origin, libraries, None)
     }
 
@@ -86,11 +96,12 @@ impl PySpec {
         origin: String,
         call_sites: Py<PyAny>,
     ) -> PyResult<Self> {
+        let libraries = PyTuple::empty(py);
         Self::checked(
             py,
             text.as_bytes().into(),
             origin,
-            Vec::new(),
+            libraries,
             Some(call_sites),
         )
     }
@@ -104,9 +115,9 @@ impl PySpec {
     /// Reads and parses a reader spec file, with `libraries` as for
     /// `parse`; the path is the error origin.
     #[staticmethod]
-    #[pyo3(signature = (path, *, libraries = Vec::new()))]
-    fn load(py: Python<'_>, path: PathBuf, libraries: Vec<(SpecText, String)>) -> PyResult<Self> {
-        let libraries = parse_libraries(py, &libraries)?;
+    #[pyo3(signature = (path, *, libraries = None))]
+    fn load(py: Python<'_>, path: PathBuf, libraries: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {
+        let libraries = library_tuple(py, libraries)?;
         let source = py
             .detach(|| std::fs::read(&path))
             .map_err(|e| error::io_error(py, e, Some(&path)))?;
@@ -119,19 +130,45 @@ impl PySpec {
         )
     }
 
+    /// The libraries the spec was parsed with, in order.
+    #[getter]
+    fn libraries<'py>(&self, py: Python<'py>) -> Bound<'py, PyTuple> {
+        self.library_objects.bind(py).clone()
+    }
+
+    /// The schema of the record that a read returns.
+    #[getter]
+    fn schema(&self, py: Python<'_>) -> Py<PyAny> {
+        self.schema.clone_ref(py)
+    }
+
+    /// The schema of an instance key, an int or a string that may be
+    /// optional, or `None` when instances have no key.
+    #[getter]
+    fn key_schema(&self, py: Python<'_>) -> Option<Py<PyAny>> {
+        self.key_schema.as_ref().map(|schema| schema.clone_ref(py))
+    }
+
     /// Reads one instance from input bytes or from a path: the one at the
     /// zero-based `index`, the one whose key is `key`, or else the only one.
-    #[pyo3(signature = (source, params = None, *, origin = None, index = None, key = None))]
-    fn read(
+    #[pyo3(signature = (
+        source, params = None, *, origin = None, index = None, key = None,
+        max_work = None, cancellation = None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn read<'py>(
         &self,
-        py: Python<'_>,
+        py: Python<'py>,
         source: SourceArgument,
         params: Option<&Bound<'_, PyAny>>,
         origin: Option<String>,
         index: Option<&Bound<'_, PyAny>>,
         key: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<PyData> {
+        max_work: Option<&Bound<'_, PyAny>>,
+        cancellation: Option<PyRef<'_, PyCancellationToken>>,
+    ) -> PyResult<Bound<'py, PyData>> {
         let selector = selector(index, key)?;
+        let options = limits::read_options(max_work, cancellation.as_deref())?;
         let data =
             self.run(
                 py,
@@ -139,60 +176,87 @@ impl PySpec {
                 params,
                 origin,
                 |spec, input, origin, params| match &selector {
-                    Some(selector) => {
-                        spec.read_instance(input, origin, params, selector, &ReadOptions::default())
-                    }
-                    None => spec.read(input, origin, params),
+                    Some(selector) => spec.read_instance(input, origin, params, selector, &options),
+                    None => spec.read_with_options(input, origin, params, &options),
                 },
             )?;
-        PyData::new(data)
+        PyData::new(py, Held::Read(data))
     }
 
     /// Reads every instance of the input, with the same arguments as `read`
     /// but no selector.
-    #[pyo3(signature = (source, params = None, *, origin = None))]
+    #[pyo3(signature = (
+        source, params = None, *, origin = None, max_work = None, cancellation = None,
+    ))]
     fn read_all(
         &self,
         py: Python<'_>,
         source: SourceArgument,
         params: Option<&Bound<'_, PyAny>>,
         origin: Option<String>,
+        max_work: Option<&Bound<'_, PyAny>>,
+        cancellation: Option<PyRef<'_, PyCancellationToken>>,
     ) -> PyResult<PyInstances> {
-        self.run(py, source, params, origin, Spec::read_all)
-            .map(PyInstances::new)
+        let options = limits::read_options(max_work, cancellation.as_deref())?;
+        self.run(py, source, params, origin, |spec, input, origin, params| {
+            spec.read_all_with_options(input, origin, params, &options)
+        })
+        .map(PyInstances::new)
     }
 
     /// Lists the instances in the input, with the same arguments as
     /// `read_all`.
-    #[pyo3(signature = (source, params = None, *, origin = None))]
+    #[pyo3(signature = (
+        source, params = None, *, origin = None, max_work = None, cancellation = None,
+    ))]
     fn catalog(
         &self,
         py: Python<'_>,
         source: SourceArgument,
         params: Option<&Bound<'_, PyAny>>,
         origin: Option<String>,
+        max_work: Option<&Bound<'_, PyAny>>,
+        cancellation: Option<PyRef<'_, PyCancellationToken>>,
     ) -> PyResult<PyCatalog> {
-        let catalog = self.run(py, source, params, origin, Spec::catalog)?;
+        let options = limits::read_options(max_work, cancellation.as_deref())?;
+        let catalog = self.run(py, source, params, origin, |spec, input, origin, params| {
+            spec.catalog_with_options(input, origin, params, &options)
+        })?;
         PyCatalog::new(py, catalog, self.call_sites.as_ref())
     }
 }
 
 impl PySpec {
-    /// Parses once so that errors surface now; operations parse again.
+    /// Parses once so that errors surface now and the schemas are known;
+    /// operations parse again.
     fn checked(
         py: Python<'_>,
         source: Box<[u8]>,
         origin: String,
-        libraries: Vec<Library>,
+        library_objects: Bound<'_, PyTuple>,
         call_sites: Option<Py<PyAny>>,
     ) -> PyResult<Self> {
-        // The parsed spec cannot leave this thread, so it is dropped here.
-        py.detach(|| Spec::parse_with_libraries(&source, &origin, &libraries).map(drop))
+        let libraries: Vec<Library> = library_objects
+            .iter()
+            .map(|library| Ok(library.cast::<PyLibrary>()?.get().library.clone()))
+            .collect::<PyResult<_>>()?;
+        // The parsed spec cannot leave this thread, so it is dropped here
+        // and only its schemas are kept.
+        let (record, key): (Schema, Option<Schema>) = py
+            .detach(|| {
+                Spec::parse_with_libraries(&source, &origin, &libraries)
+                    .map(|spec| (spec.schema().clone(), spec.key_schema().cloned()))
+            })
             .map_err(|failure| error::failure_to_err(py, failure, None, call_sites.as_ref()))?;
         Ok(Self {
             source,
             origin,
             libraries,
+            library_objects: library_objects.unbind(),
+            schema: schema::schema_object(py, &record)?.unbind(),
+            key_schema: key
+                .map(|key| schema::schema_object(py, &key).map(Bound::unbind))
+                .transpose()?,
             call_sites,
         })
     }
@@ -223,26 +287,39 @@ impl PySpec {
     }
 }
 
-impl SpecText {
-    fn bytes(&self) -> &[u8] {
+/// The `libraries` argument as a tuple of `Library` objects, in order.
+fn library_tuple<'py>(
+    py: Python<'py>,
+    libraries: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyTuple>> {
+    let Some(libraries) = libraries else {
+        return Ok(PyTuple::empty(py));
+    };
+    let libraries = libraries
+        .try_iter()
+        .map_err(|_| PyTypeError::new_err("libraries must be an iterable of Library"))?
+        .map(|library| {
+            let library = library?;
+            if library.is_instance_of::<PyLibrary>() {
+                Ok(library)
+            } else {
+                Err(PyTypeError::new_err(format!(
+                    "libraries must be Library objects, not {}",
+                    type_name(&library)
+                )))
+            }
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    PyTuple::new(py, libraries)
+}
+
+impl SourceText {
+    pub fn bytes(&self) -> &[u8] {
         match self {
             Self::Text(text) => text.as_bytes(),
             Self::Bytes(bytes) => bytes.as_ref(),
         }
     }
-}
-
-/// The libraries of `(text, origin)` declarations, in order; a malformed one
-/// raises its language error.
-fn parse_libraries(py: Python<'_>, declarations: &[(SpecText, String)]) -> PyResult<Vec<Library>> {
-    declarations
-        .iter()
-        .map(|(text, origin)| {
-            Library::parse(text.bytes(), origin).map_err(|error| {
-                error::failure_to_err(py, Error::from_spec(&error).into(), None, None)
-            })
-        })
-        .collect()
 }
 
 impl Source {
@@ -355,7 +432,7 @@ fn params_from_mapping(mapping: &Bound<'_, PyAny>) -> PyResult<Params> {
     Ok(params)
 }
 
-fn type_name(object: &Bound<'_, PyAny>) -> String {
+pub fn type_name(object: &Bound<'_, PyAny>) -> String {
     object
         .get_type()
         .name()

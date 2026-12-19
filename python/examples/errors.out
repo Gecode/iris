@@ -1,10 +1,12 @@
-E-CHECK-FAILED ('jobs', 0, 'steps', 1, 'machine') range(8, 9)
+E-CHECK-FAILED check ('jobs', 0, 'steps', 1, 'machine') range(8, 9)
 conformance/cases/1.0/read/opening-jobshop-duplicate/input.bin:2:7: machine used twice
      2 | 2 0 4 0 3
        |       ^
 spec: conformance/cases/1.0/spec-examples/README--opening-jobshop/spec.iris:8
-E-INPUT-MISSING ('jobs', 0, 'steps', 0, 'duration') range(5, 5)
+E-INPUT-MISSING input ('jobs', 0, 'steps', 0, 'duration') range(5, 5)
 conformance/cases/1.0/read/opening-jobshop-missing-duration/input.bin:2:4: expected an integer
      2 | 1 0
        |    ^
 spec: conformance/cases/1.0/spec-examples/README--opening-jobshop/spec.iris:6
+('shop', 'order', 0, 1) [(('shop', 'order', 0), range(374, 374))]
+work

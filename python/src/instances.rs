@@ -1,6 +1,6 @@
 //! The whole-file results: every instance of a file, and the catalog of its
 //! instances.
-use crate::{data::PyData, error};
+use crate::{data::PyData, error, schema, view::Held};
 use gecode_iris::{Catalog, InstanceKey, Instances};
 use pyo3::{
     IntoPyObjectExt,
@@ -23,14 +23,20 @@ impl PyInstances {
     }
 
     /// The instance at an index, which counts from the end when negative.
-    fn __getitem__(&self, index: isize) -> PyResult<PyData> {
+    fn __getitem__<'py>(&self, py: Python<'py>, index: isize) -> PyResult<Bound<'py, PyData>> {
         let at = position(index, self.0.len(), "instance")?;
-        Ok(PyData::instance(Arc::clone(&self.0), at))
+        self.instance(py, at)
     }
 
     fn __iter__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyIterator>> {
-        let items = (0..self.0.len()).map(|at| PyData::instance(Arc::clone(&self.0), at));
-        PyList::new(py, items)?.try_iter()
+        let items = (0..self.0.len()).map(|at| self.instance(py, at));
+        PyList::new(py, items.collect::<PyResult<Vec<_>>>()?)?.try_iter()
+    }
+
+    /// The record schema of each instance.
+    #[getter]
+    fn schema<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        schema::schema_object(py, self.0.schema())
     }
 
     /// The canonical JSON document of every instance, ending in a newline.
@@ -47,6 +53,11 @@ impl PyInstances {
 impl PyInstances {
     pub fn new(instances: Instances) -> Self {
         Self(Arc::new(instances))
+    }
+
+    /// Instance `at`, a `Data` that shares the instances.
+    fn instance<'py>(&self, py: Python<'py>, at: usize) -> PyResult<Bound<'py, PyData>> {
+        PyData::new(py, Held::Instance(Arc::clone(&self.0), at))
     }
 }
 

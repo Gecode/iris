@@ -1,7 +1,8 @@
 import gecode_iris as iris
 
-spec = iris.Spec.load("formats/dimacs-cnf/dimacs-cnf.iris")
-data = spec.read("formats/dimacs-cnf/cases/three-variables/input.txt")
+case = "conformance/cases/1.0/spec-examples/formats--format-cnf"
+spec = iris.Spec.load(f"{case}/spec.iris")
+data = spec.read(f"{case}/input.bin")
 
 print(data.to_dzn(), end="")
 print(data.to_json(), end="")

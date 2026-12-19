@@ -1,3 +1,5 @@
+2 3 1
+('m', 'steps') 2 [0, 1]
 {'n': 1, 'jobs': [{'m': 1, 'steps': [{'machine': 0, 'duration': 9}]}]}
 [[4, 3], []] {'machine': 1, 'duration': 3}
 True False

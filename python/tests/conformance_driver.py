@@ -71,12 +71,11 @@ class Request:
     libraries: tuple[str, ...] = ()
 
 
-# Turns a spec path and the (declaration, origin) pairs of its libraries into
-# a spec.
-Load = Callable[[str, Sequence[tuple[bytes, str]]], iris.Spec]
+# Turns a spec path and its libraries, in registration order, into a spec.
+Load = Callable[[str, Sequence[iris.Library]], iris.Spec]
 
 
-def load_spec(path: str, libraries: Sequence[tuple[bytes, str]]) -> iris.Spec:
+def load_spec(path: str, libraries: Sequence[iris.Library]) -> iris.Spec:
     return iris.Spec.load(path, libraries=libraries)
 
 
@@ -114,7 +113,7 @@ def success_document(request: Request, load: Load) -> str:
         raise NotImplementedError(
             "catalog dzn has no form in the Specification yet; its command line is task v1-065"
         )
-    libraries = [(Path(path).read_bytes(), path) for path in request.libraries]
+    libraries = [iris.Library.parse(Path(path).read_bytes(), path) for path in request.libraries]
     spec = load(request.spec, libraries)
     if request.input is None:
         return PARSE_SUCCESS

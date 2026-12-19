@@ -157,3 +157,8 @@ def test_libraries_register_in_order(tmp_path: Path, instance: str) -> None:
     assert json.loads(twice.stdout)["code"] == "E-SOURCE-LIBRARY"
     missing = run_driver("parse", str(reader))
     assert json.loads(missing.stdout)["code"] == "E-SOURCE-LIBRARY"
+    broken = tmp_path / "broken.iris"
+    broken.write_text("library Shop\nlet max_jobs = 1 + 1\n", newline="\n")
+    syntax = run_driver("parse", str(reader), "--library", str(broken))
+    assert syntax.returncode == 1
+    assert json.loads(syntax.stdout)["code"] == "E-LIBRARY-SYNTAX"

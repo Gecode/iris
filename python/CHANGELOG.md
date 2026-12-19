@@ -4,37 +4,75 @@
 
 ### Breaking changes
 
-- The package reads Iris 1.0, and `LANGUAGE_VERSION` is `"1.0"`. `Data` is
-  the record of a read: `data["jobs", 0, "steps"]` selects a value by a path
-  of field names and indices, `data.project(...)` collects a field across
-  arrays, records copy into `dict`s in field order, int matrices into lists
-  of rows, whose rows and cells a path's indices also select, and booleans
-  into `bool`. `Data.entries`, `Data.ints`, `Data.array`, the `Entry` type and
-  float values are gone. `Error.path` holds field names and indices, and the
-  new `Error.input_span` and `Error.spec_span` give byte ranges.
-  `Data.to_dzn` renders the record as the Specification's dzn export and
+- The package reads Iris 1.0, and `LANGUAGE_VERSION` is `"1.0"`. A read
+  gives `Data`, a view of its root record that copies nothing: `data.jobs`
+  and `data["jobs"]` give a field, `data["jobs", 0, "steps"]` the value at a
+  path of field names and indices, a record or the selected arm of a variant
+  is a `Record` view, an array an `Array` view and a matrix a `Matrix` view
+  with `shape` and `strides`. Views stay valid after the `Spec` and later
+  reads are gone, and threads can share them. An absent optional field is
+  `None` as an attribute, and mapping access raises `KeyError` for it.
+  `to_python(view)`, `data.to_dict()`, `array.to_list()`, `matrix.to_list()`
+  and `data.project(...)` copy into plain values, a record into a `dict` in
+  field order and a variant into its arm's `dict` with the tag at `"$tag"`
+  first. The module functions `fields`, `tag`, `schema_of` and `to_python`
+  inspect views, so a field may be named `items` or `schema`; `Value`
+  describes a view's values and `PlainValue` the copies. `Data.entries`,
+  `Data.ints`, `Data.array` and the `Entry` type are gone. Access errors are
+  `AttributeError`, `KeyError`, `IndexError` and `TypeError` naming the path
+  reached.
+- `Data` reads `bigint` values, exact decimals as `int`s in their stored
+  units, floats, booleans, matrices of ints, decimals, bigints and floats,
+  and the variants of `choice` readers. A bigint is an exact `int` of any
+  size, beyond Python's limit on converting long digit strings too.
+- `data.column(*names)` and `array.column(*names)` gather the leaves of a
+  path in one pass with the GIL released into a `Column`, with `kind`,
+  `places`, `rank`, flat `values`, `offsets` for ragged rows, `shape`,
+  `strides` and `mask`. With numpy, `column.to_numpy(dtype=None, *,
+  fill=None)`, `array.to_numpy()` and `matrix.to_numpy()` copy once into a
+  numpy array. `dtype` narrows ints and bigints to `"int8"` to `"uint64"` or
+  a numpy type after checking every value, and `narrow(view, key, target)`
+  checks one int; a value that does not fit raises the new
+  `NarrowingError`, an `OverflowError` with its `path`, `value`, `target`,
+  `min` and `max`.
+- `Schema` describes the type of a value: `spec.schema`, `spec.key_schema`,
+  `Instances.schema`, `Data.schema` and `schema_of(view)` give it, with
+  `kind`, `places`, `element`, `fields`, `arms` and `to_json()`.
+- `Data.to_dzn` renders the record as the Specification's dzn export and
   raises a `gecode_iris.Error` with code `E-EXPORT-SCHEMA` or
-  `E-EXPORT-NAME` when the schema has no dzn form, and the spec builder
-  still writes Iris 0.1.
-- `Spec.parse` and `Spec.load` take `libraries=`, a sequence of
-  `(text, origin)` pairs, each a portable library declaration registered in
-  the order given, whose constants the spec uses through qualified names
-  such as `Gecode.max_int`. `Spec.read` passes `params=` to the spec's
-  `param` declarations; the default of a missing parameter is evaluated
-  once, in declaration order, before any input is read.
+  `E-EXPORT-NAME` when the schema has no dzn form. The spec builder still
+  writes Iris 0.1.
+- `Spec.parse` and `Spec.load` take `libraries=`, an iterable of `Library`
+  objects registered in the order given, whose constants the spec uses
+  through qualified names such as `Gecode.max_int`. `Library(namespace,
+  constants)` builds a typed table from a mapping or `(name, value)` pairs,
+  with `BigInt(value)` marking an Iris `bigint` of any size;
+  `Library.parse(text, origin)` reads a portable declaration. A library has
+  `namespace`, `origin`, `declaration` and `constants`. `spec.libraries`
+  gives them back.
+  `Spec.read` passes `params=` to the spec's `param` declarations as
+  strings; the default of a missing parameter is evaluated once, in
+  declaration order, before any input is read.
 - `Spec.catalog` returns a `Catalog` of `CatalogEntry` objects, each with
   its `index`, `key` and `rejection`, a `gecode_iris.Error` or `None`, in
   place of a `Data`. The new `Spec.read_all` returns every instance as an
   `Instances` sequence of `Data`, `Spec.read` selects one instance with
   `index=` or `key=`, and `Error.instance` names the instance an error was
   found in.
-- `Data` reads `bigint` values and the variants of `choice` readers. A
-  bigint copies into an exact `int` of any size, beyond Python's limit on
-  converting long digit strings too. A variant copies into the `dict` of its
-  selected arm's record with the arm's tag at `"$tag"` first, as in the
-  canonical JSON document. `data[..., "$tag"]` selects the tag, and a field
-  that only another arm declares, or a projection through a variant of more
-  than one arm, raises `KeyError`.
+- `read`, `read_all`, `catalog` and `Data.to_dzn` take `max_work=` and
+  `cancellation=`, a `CancellationToken` whose `cancel()` stops an operation
+  from any thread. A stop, and an input or spec too large to read, raise the
+  new `ResourceStop` with `reason` `"work"`, `"cancelled"` or `"size"`, in
+  place of the `ValueError` for a source that was too large.
+- `Error.path` holds field names and indices. Add `Error.input_span` and
+  `Error.spec_span`, byte ranges; `Error.input_location`,
+  `Error.spec_location` and the `Location` type with `origin`, `line` and
+  `column`, so that an error carries both its input location and its reader
+  spec location, as in Rust, TypeScript, C++ and Java; `Error.error_class`,
+  such as `"check"`; and `Error.context`, a tuple of `Witness(path,
+  input_span, input_location)` around a failed check's witness. `line`,
+  `column` and `origin` are unchanged. Errors, resource stops and narrowing
+  errors pickle.
 
 - The views that `iris gen --lang python` prints give a required handle to an
   entry that an `if` defines on every path through it, such as `x` after
@@ -44,19 +82,14 @@
   outside every repeat, keeps depth 0, so its handle has the type that
   `iris gen --lang python` gives. Before, its handle had an open depth.
   Literal and scalar-expression defaults already kept the scope's depth.
-- Add `Error.input_location`, `Error.spec_location` and `Error.context`, and
-  the `Location` type with `origin`, `line` and `column`, so that an error
-  carries both its input location and its reader spec location, as in Rust,
-  TypeScript, C++ and Java. `line`, `column` and `origin` are unchanged.
 - Document that `Data.to_dzn` quotes an entry name that is not an identifier
   and raises `RuntimeError` for one that MiniZinc cannot quote. This follows a
   fix in the Rust renderer for data a host builds; a read gives only Iris
   names, so read data is unchanged.
-- Convert arrays of any depth to Python objects without native recursion.
-  `data[name]`, `Data.to_dict` and `Data.array` used one native stack frame
-  per array level, so an array of 1,000 dimensions crashed a thread with a
-  64 KiB stack. The values and their types are unchanged. With numpy, an array
-  deeper than numpy allows still raises numpy's `ValueError`.
+- Copy values of any depth to Python objects without native recursion.
+  The 0.1 `data[name]`, `Data.to_dict` and `Data.array` used one native
+  stack frame per array level, so an array of 1,000 dimensions crashed a
+  thread with a 64 KiB stack.
 - The wheels and the source distribution include `THIRD-PARTY-NOTICES.txt`,
   with the licences of the Rust crates compiled into the extension.
 

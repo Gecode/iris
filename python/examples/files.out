@@ -1,2 +1,6 @@
-{'instances': 1, 'name': ['handmade-or']}
-3 3
+0 A None
+1 B negative
+2 C None
+3 1
+E-CHECK-FAILED 1 ('value',)
+[(3, 'A', 1), (3, 'B', 2), (3, 'C', 3)]

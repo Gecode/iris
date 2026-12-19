@@ -1,11 +1,6 @@
 {
   "revision": "e32d9f308c9593116505843ef1f3cb432250cd56",
   "families": {
-    "python/examples/arrays.py": {
-      "task": "v1-051",
-      "reason": "The saved example reads numpy arrays from a 0.1 format. The owning task binds bulk access for 1.0 records.",
-      "replacement": "python/examples/access.py"
-    },
     "python/examples/build_binpack.py": {
       "task": "v1-062",
       "reason": "The saved builder writes a 0.1 format spec. Run it in the pinned historical checkout. The owning task ports the format builders to 1.0.",
@@ -70,16 +65,6 @@
       "task": "v1-062",
       "reason": "The saved builder writes a 0.1 format spec. Run it in the pinned historical checkout. The owning task ports the format builders to 1.0.",
       "replacement": "python/examples/read.py"
-    },
-    "python/examples/files.py": {
-      "task": "v1-051",
-      "reason": "The saved example lists and selects instances, which need catalog and instance selection. The owning task binds them after v1-026.",
-      "replacement": "python/examples/read.py"
-    },
-    "python/examples/output.py": {
-      "task": "v1-051",
-      "reason": "The saved example lists instances before it renders dzn. The owning task ports it with catalog and instance selection.",
-      "replacement": "python/examples/access.py"
     },
     "python/examples/view.sh": {
       "task": "v1-052",

@@ -1,227 +1,131 @@
-//! The result of a read: a root record whose values are copied into Python
-//! objects on each access.
+//! The root record of a result, and the copies of values into plain Python
+//! objects.
+use crate::{
+    bulk::{self, PyColumn},
+    error,
+    limits::{self, PyCancellationToken},
+    schema,
+    view::{Cursor, Held, PyRecord, internal_error},
+};
 use gecode_iris::{
-    AccessError, BigInt, Data, Instances,
-    record::{Matrix, RecordRef, Schema},
+    AccessError, BigInt,
+    record::{RecordRef, Schema},
 };
 use pyo3::{
     IntoPyObjectExt,
-    exceptions::{PyIndexError, PyKeyError, PyRuntimeError, PyTypeError},
+    exceptions::{PyKeyError, PyRuntimeError, PyTypeError},
     prelude::*,
-    types::{PyDict, PyList, PyString, PyTuple},
+    types::{PyDict, PyList},
 };
 use std::sync::Arc;
 
-/// The data from one read.
+/// The data from one read: the root record of the reader spec's fields.
 ///
-/// Records become `dict`s in field order, a variant the `dict` of its
-/// selected arm's record with the arm's tag at `"$tag"` first, arrays become
-/// lists, matrices become lists of rows, each a list of `int`s or `float`s,
-/// and scalars become `int`, `float`, `bool` or `str`, with a bigint as an
-/// exact `int`. A present optional value becomes its value, and an absent
-/// one `None`, or no key of its record's `dict`.
-/// The copies share nothing with the data, so they stay valid whatever is
-/// read next.
-#[pyclass(name = "Data", module = "gecode_iris", frozen)]
-pub struct PyData(Held);
-
-/// The data of a `Data`: the result of one read, or one instance of a
-/// `read_all` that its instances share.
-enum Held {
-    Read(Data),
-    Instance(Arc<Instances>, usize),
-}
+/// It is a `Record`, whose fields are attributes and mapping keys, with a
+/// few methods of its own. A field with the name of one of them is reached
+/// as `data["name"]`.
+#[pyclass(name = "Data", module = "gecode_iris", frozen, extends = PyRecord)]
+pub struct PyData;
 
 #[pymethods]
 impl PyData {
-    /// The value at a field name, or at a path of field names and indices
-    /// given as a tuple, as in `data["jobs", 0, "steps"]`. Indices select the
-    /// rows and cells of a matrix as of a list of rows. A name selects a
-    /// field of a record or of a variant's selected arm, and `"$tag"` the
-    /// tag of that arm.
-    fn __getitem__<'py>(
-        &self,
-        py: Python<'py>,
-        key: &Bound<'py, PyAny>,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let path = path_from_key(key)?;
-        match select(self.root(), &path)? {
-            Selection::Value(value) => copy(py, value, &[]),
-            Selection::Absent => Ok(py.None().into_bound(py)),
-            Selection::Row(row) => row.into_py(py),
-            Selection::Cell(cell) => cell.into_py(py),
-            Selection::Tag(tag) => tag.into_bound_py_any(py),
-        }
-    }
-
-    /// Whether the root record has a field with this name.
-    fn __contains__(&self, name: &Bound<'_, PyAny>) -> bool {
-        name.cast::<PyString>()
-            .ok()
-            .and_then(|name| {
-                name.to_str()
-                    .ok()
-                    .map(|name| self.root().field(name).is_ok())
-            })
-            .unwrap_or(false)
-    }
-
     /// The values that a path of field names reaches from the root, with one
     /// list for each array on the way: `data.project("jobs", "steps",
     /// "duration")` gives each job's durations.
     #[pyo3(signature = (*names))]
-    fn project<'py>(&self, py: Python<'py>, names: Vec<String>) -> PyResult<Bound<'py, PyAny>> {
+    fn project<'py>(slf: &Bound<'py, Self>, names: Vec<String>) -> PyResult<Bound<'py, PyAny>> {
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let root = cursor(slf).value();
         // The core checks the whole path against the schema, even beneath
         // empty arrays, before anything is copied.
-        self.root()
-            .project(&names)
+        root.project(&names)
             .map_err(|error| projection_error(&names, error))?;
-        copy(py, self.root(), &names)
+        copy(slf.py(), root, &names)
+    }
+
+    /// The leaves that `names` reach from the root, gathered at once.
+    #[pyo3(signature = (*names))]
+    fn column(slf: &Bound<'_, Self>, names: Vec<String>) -> PyResult<PyColumn> {
+        bulk::column(slf.py(), cursor(slf), names)
     }
 
     /// The root record as a `dict` from field name to value, in field order.
-    fn to_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        copy(py, self.root(), &[])
+    fn to_dict<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        copy(slf.py(), cursor(slf).value(), &[])
     }
 
     /// The canonical JSON document, ending in a newline.
-    fn to_json(&self, py: Python<'_>) -> PyResult<String> {
-        let document = py
-            .detach(|| self.data().to_json())
+    fn to_json(slf: &Bound<'_, Self>) -> PyResult<String> {
+        let data = cursor(slf).owner().data();
+        let document = slf
+            .py()
+            .detach(|| data.to_json())
             .map_err(rendering_error)?;
         String::from_utf8(document).map_err(rendering_error)
     }
 
-    /// The MiniZinc data text of the Specification's dzn section.
-    ///
-    /// Raises ``gecode_iris.Error`` with ``E-EXPORT-SCHEMA`` or
-    /// ``E-EXPORT-NAME`` when the data has no dzn form.
-    fn to_dzn(&self, py: Python<'_>) -> PyResult<String> {
-        py.detach(|| self.data().to_dzn())
-            .map_err(|error| crate::error::failure_to_err(py, error.into(), None, None))
+    /// The MiniZinc data text of the Specification's dzn section, within
+    /// the work budget that continues from the read's and the cancellation
+    /// token.
+    #[pyo3(signature = (*, max_work = None, cancellation = None))]
+    fn to_dzn(
+        slf: &Bound<'_, Self>,
+        max_work: Option<&Bound<'_, PyAny>>,
+        cancellation: Option<PyRef<'_, PyCancellationToken>>,
+    ) -> PyResult<String> {
+        let options = limits::read_options(max_work, cancellation.as_deref())?;
+        let data = cursor(slf).owner().data();
+        let py = slf.py();
+        py.detach(|| data.to_dzn_with_options(&options))
+            .map_err(|failure| error::failure_to_err(py, failure, None, None))
     }
 
-    fn __repr__(&self) -> PyResult<String> {
-        let names: Vec<&str> = self
-            .root()
-            .fields()
-            .map_err(internal_error)?
-            .map(|(field, _)| field.name.as_str())
-            .collect();
-        Ok(format!("<gecode_iris.Data: {}>", names.join(", ")))
+    /// The schema of the root record.
+    #[getter]
+    fn schema<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        schema::schema_object(slf.py(), cursor(slf).value().schema())
     }
 }
 
 impl PyData {
-    /// Wraps the result of a read, which always has a root record.
-    pub fn new(data: Data) -> PyResult<Self> {
-        if data.record().is_none() {
+    /// The `Data` of a result, which always has a root record.
+    pub fn new(py: Python<'_>, held: Held) -> PyResult<Bound<'_, Self>> {
+        if held.data().record().is_none() {
             return Err(PyRuntimeError::new_err("a read result has no root record"));
         }
-        Ok(Self(Held::Read(data)))
-    }
-
-    /// Wraps instance `index` of `instances`, each of which is a record.
-    pub fn instance(instances: Arc<Instances>, index: usize) -> Self {
-        Self(Held::Instance(instances, index))
-    }
-
-    fn data(&self) -> &Data {
-        match &self.0 {
-            Held::Read(data) => data,
-            Held::Instance(instances, index) => instances
-                .get(*index)
-                .expect("a Data holds the index of one of its instances"),
-        }
-    }
-
-    fn root(&self) -> RecordRef<'_> {
-        self.data()
-            .record()
-            .expect("a Data holds only data with a root record")
-            .root()
+        let root = PyRecord {
+            cursor: Cursor::root(Arc::new(held)),
+        };
+        Bound::new(py, PyClassInitializer::from(root).add_subclass(Self))
     }
 }
 
-/// One step of a path: a field of a record, or an index into an array, which
-/// counts from the end when negative, as for a list.
-#[derive(FromPyObject)]
-enum Step {
-    Field(String),
-    Index(isize),
+fn cursor<'a>(data: &'a Bound<'_, PyData>) -> &'a Cursor {
+    &data.as_super().get().cursor
 }
 
-fn path_from_key(key: &Bound<'_, PyAny>) -> PyResult<Vec<Step>> {
-    if let Ok(name) = key.cast::<PyString>() {
-        return Ok(vec![Step::Field(name.to_str()?.to_owned())]);
-    }
-    if let Ok(path) = key.cast::<PyTuple>() {
-        return path.iter().map(|step| step.extract()).collect();
-    }
-    Err(PyTypeError::new_err(format!(
-        "data keys are field names or tuples of field names and indices, not {}",
-        key.get_type()
-            .name()
-            .map_or_else(|_| "an unknown type".to_owned(), |name| name.to_string()),
-    )))
-}
-
-/// What a path selects: a value of the data, an absent optional value, a
-/// row or cell of a matrix, or the tag of a variant's selected arm, which
-/// the data does not store as values of their own.
-enum Selection<'a> {
-    Value(RecordRef<'a>),
-    Absent,
-    Row(Cells<'a>),
-    Cell(Cell<'a>),
-    Tag(&'a str),
-}
-
-/// The key of a variant's tag in its `dict`, and the path step to it.
-const TAG: &str = "$tag";
-
-/// The cells of a matrix row.
-#[derive(Clone, Copy)]
-enum Cells<'a> {
-    Int(&'a [i64]),
-    Float(&'a [f64]),
-    BigInt(&'a [BigInt]),
-}
-
-impl<'a> Cells<'a> {
-    fn cell(self, index: isize) -> Result<Cell<'a>, AccessError> {
-        Ok(match self {
-            Self::Int(cells) => Cell::Int(cells[resolve(index, cells.len())?]),
-            Self::Float(cells) => Cell::Float(cells[resolve(index, cells.len())?]),
-            Self::BigInt(cells) => Cell::BigInt(&cells[resolve(index, cells.len())?]),
-        })
-    }
-
-    /// The row as a list of `int` or `float`.
-    fn into_py(self, py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
-        match self {
-            Self::Int(cells) => cells.into_bound_py_any(py),
-            Self::Float(cells) => cells.into_bound_py_any(py),
-            Self::BigInt(cells) => bigint_list(py, cells),
-        }
-    }
-}
-
-/// One cell of a matrix.
-enum Cell<'a> {
-    Int(i64),
-    Float(f64),
-    BigInt(&'a BigInt),
-}
-
-impl Cell<'_> {
-    fn into_py(self, py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
-        match self {
-            Self::Int(cell) => cell.into_bound_py_any(py),
-            Self::Float(cell) => cell.into_bound_py_any(py),
-            Self::BigInt(cell) => bigint(py, cell),
-        }
+/// A scalar as an `int`, `float`, `bool` or `str`, with a decimal as an
+/// `int` in its stored units and a bigint as an exact `int`.
+pub fn scalar<'py>(py: Python<'py>, value: RecordRef<'_>) -> PyResult<Bound<'py, PyAny>> {
+    match value.schema() {
+        Schema::Int | Schema::Decimal { .. } => value
+            .as_int()
+            .map_err(internal_error)?
+            .into_bound_py_any(py),
+        Schema::Float => value
+            .as_float()
+            .map_err(internal_error)?
+            .into_bound_py_any(py),
+        Schema::Bool => value
+            .as_bool()
+            .map_err(internal_error)?
+            .into_bound_py_any(py),
+        Schema::String => value
+            .as_str()
+            .map_err(internal_error)?
+            .into_bound_py_any(py),
+        Schema::BigInt => bigint(py, value.as_bigint().map_err(internal_error)?),
+        _ => Err(internal_error(AccessError::ExpectedScalar)),
     }
 }
 
@@ -234,7 +138,7 @@ const CHUNK_DIGITS: usize = 18;
 /// 4300, so the digits are converted by halves instead, down to chunks that
 /// an `i64` holds. Python multiplies long `int`s in subquadratic time, so
 /// joining the halves keeps a long value fast too.
-fn bigint<'py>(py: Python<'py>, value: &BigInt) -> PyResult<Bound<'py, PyAny>> {
+pub fn bigint<'py>(py: Python<'py>, value: &BigInt) -> PyResult<Bound<'py, PyAny>> {
     if let Ok(small) = i64::try_from(value) {
         return small.into_bound_py_any(py);
     }
@@ -284,79 +188,6 @@ fn bigint_list<'py>(py: Python<'py>, values: &[BigInt]) -> PyResult<Bound<'py, P
     Ok(list.into_any())
 }
 
-impl<'a> Selection<'a> {
-    /// The selection of `value`, through its optional layers.
-    fn of(mut value: RecordRef<'a>) -> Result<Self, AccessError> {
-        while let Schema::Optional(_) = value.schema() {
-            match value.optional()? {
-                Some(present) => value = present,
-                None => return Ok(Self::Absent),
-            }
-        }
-        Ok(Self::Value(value))
-    }
-
-    fn step(self, step: &Step) -> Result<Self, AccessError> {
-        match (self, step) {
-            (Self::Value(value), Step::Field(name))
-                if name == TAG && matches!(value.schema(), Schema::Variant(_)) =>
-            {
-                Ok(Self::Tag(&value.arm()?.tag))
-            }
-            (Self::Value(value), Step::Field(name)) => Self::of(value.field(name)?),
-            (Self::Value(value), Step::Index(index)) => match value.schema() {
-                Schema::Matrix(element) => Ok(Self::Row(match **element {
-                    Schema::Float => Cells::Float(row(value.as_float_matrix()?, *index)?),
-                    Schema::BigInt => Cells::BigInt(row(value.as_bigint_matrix()?, *index)?),
-                    _ => Cells::Int(row(value.as_int_matrix()?, *index)?),
-                })),
-                _ => Self::of(value.index(resolve(*index, value.len()?)?)?),
-            },
-            (Self::Row(cells), Step::Index(index)) => cells.cell(*index).map(Self::Cell),
-            (Self::Row(_) | Self::Cell(_) | Self::Tag(_), Step::Field(_)) => {
-                Err(AccessError::ExpectedRecord)
-            }
-            (Self::Cell(_) | Self::Tag(_), Step::Index(_)) => Err(AccessError::ExpectedArray),
-            (Self::Absent, _) => unreachable!("selection stops at an absent value"),
-        }
-    }
-}
-
-fn select<'a>(root: RecordRef<'a>, path: &[Step]) -> PyResult<Selection<'a>> {
-    let mut selection = Selection::Value(root);
-    for (taken, step) in path.iter().enumerate() {
-        if let Selection::Absent = selection {
-            return Err(PyKeyError::new_err(format!(
-                "{}: the value is absent",
-                path_text(&path[..taken])
-            )));
-        }
-        selection = selection
-            .step(step)
-            .map_err(|error| access_error(&path[..=taken], error))?;
-    }
-    Ok(selection)
-}
-
-fn row<T>(matrix: Matrix<'_, T>, index: isize) -> Result<&[T], AccessError> {
-    let (rows, _) = matrix.shape();
-    let index = resolve(index, rows)?;
-    Ok(matrix.row(index).expect("the index lies within the rows"))
-}
-
-/// Resolves an index into a sequence of `len` items, counting from the end
-/// when negative.
-fn resolve(index: isize, len: usize) -> Result<usize, AccessError> {
-    let resolved = if index < 0 {
-        len.checked_add_signed(index)
-    } else {
-        Some(index.unsigned_abs())
-    };
-    resolved
-        .filter(|&index| index < len)
-        .ok_or(AccessError::IndexOutOfBounds)
-}
-
 /// Copies what `names` reaches from `value`, with one list for each array
 /// passed on the way, as the core's projection renders it. With no names this
 /// copies `value` itself: a record or variant into a `dict`, an array into a
@@ -364,7 +195,7 @@ fn resolve(index: isize, len: usize) -> Result<usize, AccessError> {
 ///
 /// The containers still being filled live in a vector rather than in native
 /// stack frames, so a value of any depth converts on any thread.
-fn copy<'py, 'a>(
+pub fn copy<'py, 'a>(
     py: Python<'py>,
     value: RecordRef<'a>,
     names: &'a [&'a str],
@@ -452,24 +283,6 @@ fn visit<'py, 'a>(
             continue;
         }
         let copied = match schema {
-            // A decimal is an int in its stored units.
-            Schema::Int | Schema::Decimal { .. } => value
-                .as_int()
-                .map_err(internal_error)?
-                .into_bound_py_any(py),
-            Schema::Float => value
-                .as_float()
-                .map_err(internal_error)?
-                .into_bound_py_any(py),
-            Schema::Bool => value
-                .as_bool()
-                .map_err(internal_error)?
-                .into_bound_py_any(py),
-            Schema::String => value
-                .as_str()
-                .map_err(internal_error)?
-                .into_bound_py_any(py),
-            Schema::BigInt => bigint(py, value.as_bigint().map_err(internal_error)?),
             Schema::Record(_) | Schema::Variant(_) => {
                 let object = PyDict::new(py);
                 // A variant's tag precedes the fields of its selected arm.
@@ -510,6 +323,7 @@ fn visit<'py, 'a>(
             Schema::Array(_) | Schema::Optional(_) => {
                 unreachable!("arrays and optional values are handled above")
             }
+            _ => scalar(py, value),
         };
         return copied.map(Visit::Copied);
     }
@@ -518,17 +332,6 @@ fn visit<'py, 'a>(
 /// Whether `value` is an absent optional value.
 fn absent(value: RecordRef<'_>) -> bool {
     matches!(value.optional(), Ok(None))
-}
-
-/// Builds the exception for an invalid path given by the caller.
-fn access_error(path: &[Step], error: AccessError) -> PyErr {
-    let message = format!("{}: {error}", path_text(path));
-    match error {
-        AccessError::UnknownEntry(name) => PyKeyError::new_err(name),
-        AccessError::UnselectedArm(_) => PyKeyError::new_err(message),
-        AccessError::IndexOutOfBounds => PyIndexError::new_err(message),
-        _ => PyTypeError::new_err(message),
-    }
 }
 
 fn projection_error(names: &[&str], error: AccessError) -> PyErr {
@@ -541,26 +344,8 @@ fn projection_error(names: &[&str], error: AccessError) -> PyErr {
     }
 }
 
-/// A path as the reader's errors write it, such as `jobs[0].steps`.
-fn path_text(path: &[Step]) -> String {
-    let mut text = String::new();
-    for step in path {
-        match step {
-            Step::Field(name) if text.is_empty() => text.push_str(name),
-            Step::Field(name) => {
-                text.push('.');
-                text.push_str(name);
-            }
-            Step::Index(index) => text.push_str(&format!("[{index}]")),
-        }
-    }
-    text
-}
-
-/// Reports a failed access that the schema of the data rules out.
-fn internal_error(error: AccessError) -> PyErr {
-    PyRuntimeError::new_err(format!("inconsistent data: {error}"))
-}
+/// The key of a variant's tag in its `dict`.
+const TAG: &str = "$tag";
 
 fn rendering_error(error: impl std::fmt::Display) -> PyErr {
     PyRuntimeError::new_err(format!("cannot render data: {error}"))

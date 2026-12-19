@@ -11,9 +11,11 @@ import gecode_iris as iris
 
 spec = iris.Spec.load("jobshop.iris")
 data = spec.read("jobshop1.txt")
-data["n"]  # int
-data["jobs", 0, "steps"]  # list of dicts, one per step
+data.n  # int
+data.jobs[0].steps[1].duration  # views of the read; no copies
+data["jobs", 0, "steps"]  # the same Array view, by path
 data.project("jobs", "steps", "duration")  # list[list[int]], one row per job
+data.column("jobs", "steps", "duration").to_numpy()  # with numpy
 print(data.to_json())
 ```
 
@@ -48,90 +50,184 @@ exit 1, as the Rust driver does. The spec builder in `gecode_iris.build` and the
 [`python-tests.json`](../conformance/gaps/python-tests.json) lists still use
 the 0.1 data API and wait for their tasks there.
 
-- `Spec.parse(text, origin="<string>", *, libraries=())` parses a reader
+### Specs and libraries
+
+- `Spec.parse(text, origin="<string>", *, libraries=None)` parses a reader
   spec. A `str` is encoded as UTF-8; `bytes` are used as given, so invalid
-  UTF-8 is a language error. `Spec.load(path, *, libraries=())` reads a file
-  and uses the path as the origin. `libraries` is a sequence of
-  `(text, origin)` pairs, each a host library whose constants qualified
-  names such as `Gecode.max_int` use, registered in order; a library that
-  fails to parse raises its `gecode_iris.Error` first. The spec keeps the
-  library sources, since it parses again for each read. This argument is the
-  minimal 1.0 surface; task v1-051 settles the final library API.
-- `spec.read(source, params=None, *, origin=None)` reads one input.
-  `source` is either input bytes, whose origin defaults to `"<input>"`, or a
-  path as `str` or `os.PathLike`. A `str` is always a path, never input text.
-  `origin` applies only to bytes. `params` maps parameter names to string
-  values; keys and values must be `str`, and anything else raises
-  `TypeError`, with no conversion through `str()`.
-- For a spec with `instances`, `spec.read(source, index=2)` reads the
-  instance at a zero-based index and `spec.read(source, key="ta001")` the
-  one whose key is that `int` or `str`; without either, the input must hold
-  exactly one instance. Both at once, a `bool` or another type raise
-  `TypeError`, and a negative index or a value outside the signed 64-bit
-  range `ValueError`. A key of the wrong type is the language error
-  `E-CALL-SELECTOR`.
-- `spec.read_all(source, params=None, *, origin=None)` reads every instance
-  and returns an `Instances`, a sequence of `Data` in input order with
-  `instances.to_json()` for the canonical document. A rejected instance
-  fails the whole call.
-- `spec.catalog(source, params=None, *, origin=None)` returns a `Catalog`, a
-  sequence of `CatalogEntry` in input order, without instance data. An entry
-  has `index`, `key`, an `int`, a `str` or `None`, and `rejection`, the
-  instance's first failed check as a `gecode_iris.Error`, or `None`.
-  `catalog.to_json()` returns the canonical catalog document.
-- The result is a `Data`, the record of the spec's fields. `data["n"]`
-  returns a field's value and `data["jobs", 0, "steps"]` the value at a path
-  of field names and indices; a negative index counts from the end of its
-  array. Indices select the rows and cells of a matrix as of its list of
-  rows. `"n" in data` tests for a field, and `data.to_dict()` returns the
-  whole record.
+  UTF-8 is a language error. `Spec.load(path, *, libraries=None)` reads a
+  file and uses the path as the origin. `libraries` is an iterable of
+  `Library` objects, registered in order before any name resolves; a
+  missing, duplicated or reserved namespace and an unknown member are
+  language errors of the preparation. `spec.libraries`, `spec.schema` and
+  `spec.key_schema` give the libraries, the `Schema` of the record a read
+  gives, and that of the instance key or `None`.
+- `Library(namespace, constants)` is a typed table: `constants` is a mapping
+  or an iterable of `(name, value)` pairs in declaration order. A `bool` is
+  an Iris `bool`, an `int` an Iris `int`, which must fit in 64 signed bits
+  (`OverflowError` otherwise), `BigInt(value)` an Iris `bigint` of any size,
+  a `float` an Iris `float` and a `str` an Iris `string`; another type
+  raises `TypeError`, and an invalid namespace, name or value, such as a
+  non-finite float, raises `gecode_iris.Error`. `Library.parse(text,
+  origin="<library>")` reads a portable declaration, such as a `--library`
+  file. Each library has `namespace`, `origin`, `declaration`, the portable
+  text that `Library.parse` and the command line accept, and `constants`, a
+  `dict` that keeps bigints as `BigInt`. Libraries compare equal when their
+  namespaces, constants, declarations and origins are equal, and are not
+  hashable.
+
+### Operations and limits
+
+- `spec.read(source, params=None, *, origin=None, index=None, key=None,
+  max_work=None, cancellation=None)` reads one input. `source` is either
+  input bytes, whose origin defaults to `"<input>"`, or a path as `str` or
+  `os.PathLike`. A `str` is always a path, never input text. `origin`
+  applies only to bytes. `params` maps parameter names to string values;
+  keys and values must be `str`, and anything else raises `TypeError`, with
+  no conversion through `str()`.
+- For a spec with `instances`, `index=2` reads the instance at a zero-based
+  index and `key="ta001"` the one whose key is that `int` or `str`; without
+  either, the input must hold exactly one instance. Both at once, a `bool`
+  or another type raise `TypeError`, and a negative index or a value outside
+  the signed 64-bit range `ValueError`. A key of the wrong type is the
+  language error `E-CALL-SELECTOR`. Whole-file checks run whichever
+  instance is selected.
+- `spec.read_all(source, params=None, *, origin=None, max_work=None,
+  cancellation=None)` reads every instance and returns an `Instances`, a
+  sequence of `Data` in input order with `schema` and `to_json()` for the
+  canonical document. A rejected instance fails the whole call.
+- `spec.catalog(...)`, with the arguments of `read_all`, returns a
+  `Catalog`, a sequence of `CatalogEntry` in input order, without instance
+  data. An entry has `index`, `key`, an `int`, a `str` or `None`, and
+  `rejection`, the instance's first failed check as a `gecode_iris.Error`,
+  or `None`. `catalog.to_json()` returns the canonical catalog document.
+- `max_work` bounds an operation's work, in implementation-defined units
+  that grow with the input read and the values built; it is a nonnegative
+  `int` below 2**64 (`TypeError` for another type, `bool` included, and
+  `ValueError` outside the range). `cancellation` is a
+  `CancellationToken()`, whose `cancel()` stops every operation that holds
+  it, from any thread, and whose `cancelled` property tells whether it was
+  called. Operations release the GIL, so another thread can cancel a
+  running read. Either stop raises `gecode_iris.ResourceStop`, whose
+  `reason` is `"work"`, `"cancelled"` or `"size"`, the last for an input or
+  spec too large to read. A stop is not a language error: it has no code,
+  is not a `gecode_iris.Error`, and leaves no partial result. Discarded
+  instances count towards the budget of `catalog`. Parsing takes no limits,
+  and there is no deadline; a caller can cancel from a timer.
+
+### Views
+
+- A read gives a `Data`, the root record. A record, or the selected arm of a
+  variant, is a `Record` view: `data.jobs` and `data["jobs"]` give a field,
+  `data["jobs", 0, "steps"]` the value at a path of field names and indices
+  relative to the view, and `"$tag"` the tag of a variant's selected arm. A
+  negative index counts from the end. An array is an `Array` view, a
+  sequence with `len`, indices, slices, which give lists, and iteration; an
+  absent optional element is `None`. A matrix of ints, decimals, bigints or
+  floats is a `Matrix` view: `shape` is `(rows, columns)`, kept when there
+  are no rows, `strides` is `(columns, 1)` in cells, `len` counts rows,
+  `matrix[i]` is a row as a list and `matrix[i, j]` a cell.
+- A scalar is an `int`, `float`, `bool` or `str`. An exact decimal is an
+  `int` in its stored units: with `places` from its `Schema`,
+  `Decimal(units).scaleb(-places)` is the exact value. A bigint is an exact
+  `int` of any size, converted without Python's limit on long digit
+  strings. The type `Value` describes what mapping access gives, and
+  `PathStep` a step of a path.
+- A `Record` has no public members of its own, so a field named `items`,
+  `values`, `rows`, `count` or `name` is an attribute too. `Data` adds
+  `project`, `column`, `to_dict`, `to_json`, `to_dzn` and `schema`; a field
+  with one of those names is reachable by mapping access, `data["schema"]`.
+  `iter(record)`, `len(record)` and `name in record` cover the present
+  fields. The module functions inspect views: `fields(record)` gives the
+  declared field names of a record or of its selected arm, absent ones
+  included, `tag(record)` the arm's tag or `None`, `schema_of(view)` its
+  `Schema`, and `to_python(value)` a deep copy.
+- An absent optional field is `None` as an attribute, and mapping access
+  raises `KeyError` for it, so `record["x"]` means the field is there. A
+  path through an absent value raises `KeyError` too.
+- Access errors are built-in exceptions that name the path reached:
+  `AttributeError` for an unknown attribute, `KeyError` for an unknown field
+  or a field of an arm that is not selected, `IndexError` for an index
+  outside its array or matrix, and `TypeError` for a step that does not fit
+  the value, such as an index into a record or a field of an integer.
+- Views share the read's data and copy nothing. They are immutable, threads
+  can share them, and they stay valid after the `Spec`, later reads and the
+  `Instances` they came from are gone. Each access walks from the root to
+  the view's value, so a view deep in the data costs one step per level.
+
+### Copies
+
+- `to_python(view)`, `data.to_dict()`, `array.to_list()`, `matrix.to_list()`
+  and `data.project(...)` copy into plain Python values, which the type
+  `PlainValue` describes: a `list` for an array, a `list` of rows for a
+  matrix, a `dict` in field order for a record without its absent fields,
+  and for a variant the `dict` of its selected arm's record with the tag at
+  `"$tag"` first, as in the canonical JSON document. A copy shares nothing
+  with the data, and copying is iterative, so deep nesting does not exhaust
+  the stack.
 - `data.project("jobs", "steps", "duration")` follows field names through
   the record and returns one list for each array on the way, so a job with
-  no steps gives an empty list. The names are checked against the spec's
-  shape, beneath empty arrays too, and `data.project()` is the whole record.
-- Values are copies: an `int`, `float`, `bool` or `str` for a scalar, with
-  an exact decimal as an `int` in its stored units and a bigint as an exact
-  `int` of any size, a `list` for an
-  array, a `list` of rows, each a `list` of `int` or `float`, for a matrix,
-  a `dict` in field order for a record, and for a variant the `dict` of its
-  selected arm's record with the arm's tag at `"$tag"` first, as in the
-  canonical JSON document. `data["formula", "$tag"]` selects the tag, and a
-  path to a field that only another arm declares raises `KeyError`, as does
-  a projection through a variant of more than one arm. The type `Value`
-  describes them, and `PathStep` a step of a path. A copy shares nothing
-  with the data or the spec, so it stays valid whatever is read next.
-  Copying is iterative, so deep nesting does not exhaust the stack.
-- Access errors are built-in exceptions that name the path reached:
-  `KeyError` for an unknown field or a field of an arm that is not
-  selected, `IndexError` for an index outside its
-  array or matrix, and `TypeError` for a step that does not fit the value, such as an
-  index into a record or a field of an integer.
-- `data.to_json()` returns the canonical JSON document, ending in a newline.
-  `data.to_dzn()` returns the dzn text of the Specification's export, and
-  raises `gecode_iris.Error` with `E-EXPORT-SCHEMA` for a schema without a
-  dzn form or `E-EXPORT-NAME` for colliding names.
+  no steps gives an empty list. The names are checked against the schema,
+  beneath empty arrays too, and a path through a variant of more than one
+  arm raises `KeyError`. `data.project()` is the whole record.
+
+### Bulk access and narrowing
+
+- `data.column(*names)` and `array.column(*names)` gather the scalar leaves
+  that a path of field names reaches, through arrays, records and variants
+  of one arm, in one pass with the GIL released, into a `Column` that owns
+  them. A column has `names`, `kind` (`"int"`, `"bigint"`, `"float"`,
+  `"bool"` or `"string"`), `places` for decimals, `rank`, the number of
+  arrays on the path, `len`, the length of the outermost array, `values`,
+  the flat leaves, `offsets`, for each array level below the outermost the
+  start of each array's items followed by their number, so a ragged row is
+  a range, `shape` and `strides`, in leaves, when every array of a level has
+  one length and `None` otherwise, and `mask`, the presence of optional
+  leaves or `None`. `to_list()` nests the leaves as `project` does. An
+  optional value or a matrix in the middle of the path raises `TypeError`.
+- With numpy installed, `column.to_numpy(dtype=None, *, fill=None)` copies
+  the leaves once into a numpy array of `shape`, or a flat one for a ragged
+  column: `int64` for ints and decimals, `float64`, `bool`, numpy's Unicode
+  type for strings and `object` for bigints. `array.to_numpy()` is
+  `array.column().to_numpy()`, and `matrix.to_numpy(dtype=None)` has the
+  matrix's shape, empty dimensions included. An absent leaf raises
+  `ValueError` naming its path unless `fill` replaces it. Without numpy,
+  `to_numpy` raises `ImportError`.
+- `dtype` narrows ints and bigints to an integer type, `"int8"` to
+  `"uint64"` or the numpy type or dtype. Every value is checked first, and
+  the first that does not fit raises `gecode_iris.NarrowingError`, an
+  `OverflowError` with the value's full `path`, `value`, `target`, `min` and
+  `max`; floats take no `dtype`. The message shows the first and last 20
+  digits of a value of more than 80, and `value` is always exact.
+  `narrow(view, key, target)` checks one int in the same way. The read stays valid after a failed conversion.
+
+### Errors
+
 - A language error raises `gecode_iris.Error`, with the attributes `code`,
-  `message`, `line`, `column`, `path` and `origin`. `path` is the record
-  path as a tuple of field names and indices, such as
-  `("jobs", 0, "steps", 1, "machine")`, or `None`. The location is the input
-  location when there is one, and otherwise the reader spec location; any
-  part may be `None`. `input_location` and `spec_location` hold each
-  location separately as a `Location(origin, line, column)` or `None`, and
-  `input_span` and `spec_span` the byte offsets of each as a `range` or
-  `None`. `context` says what was being read, or is `None`. `str(error)` is
-  the full diagnostic and `error.to_json()` the canonical error document.
-  `call_site` is a `CallSite(filename, line, function)` for a spec built
-  with `gecode_iris.build`, naming the code that added the failing statement,
-  and `None` otherwise. `instance` is the zero-based index of the instance
-  an error was found in, or `None`. Errors pickle.
-- Host failures raise built-in exceptions and have no error code: `OSError`
-  subclasses such as `FileNotFoundError` for file access, `ValueError` for a
-  source too large to parse, `NotImplementedError` for an unimplemented
-  feature, and `RuntimeError` otherwise.
+  `error_class`, such as `"check"`, `message`, `line`, `column`, `path` and
+  `origin`. `path` is the record path as a tuple of field names and
+  indices, such as `("jobs", 0, "steps", 1, "machine")`, or `None`. The
+  location is the input location when there is one, and otherwise the
+  reader spec location; any part may be `None`. `input_location` and
+  `spec_location` hold each location separately as a
+  `Location(origin, line, column)` or `None`, and `input_span` and
+  `spec_span` the byte offsets of each as a `range` or `None`. `context` is
+  a tuple of `Witness(path, input_span, input_location)`, the values around
+  a failed check's witness, outermost first, and empty for other errors.
+  `str(error)` is the full diagnostic and `error.to_json()` the canonical
+  error document. `call_site` is a `CallSite(filename, line, function)` for
+  a spec built with `gecode_iris.build`, naming the code that added the
+  failing statement, and `None` otherwise. `instance` is the zero-based
+  index of the instance an error was found in, or `None`. Errors, resource
+  stops and narrowing errors pickle.
+- Host failures have no error code: `ResourceStop` for a limit, `OSError`
+  subclasses such as `FileNotFoundError` for file access,
+  `NotImplementedError` for an unimplemented feature, and `RuntimeError`
+  otherwise.
 
 The reader releases the GIL, and one `Spec` can be shared between threads.
 The Rust `Spec` must stay on one thread, so the Python `Spec` keeps the spec
-source and parses it again for each read, which takes microseconds.
+source and its libraries and parses again for each read, which takes
+microseconds.
 
 ## Spec builders
 
@@ -241,6 +337,17 @@ crate, `gecode-iris-python`, depends on `rust/gecode-iris` and
 `gecode_iris._native`. The Python sources are in
 `python/python/gecode_iris`, in maturin's mixed layout, and the tests in
 `python/tests`.
+
+The crate's modules in `src/` are `spec` (parsing and the operations),
+`library` (`Library`), `limits` (`CancellationToken` and the limits of an
+operation), `data` (`Data` and copies), `view` (`Record`, `Array`, `Matrix`
+and the module functions), `bulk` (`Column`, numpy transfer and checked
+narrowing), `schema` (building `Schema` objects), `instances` (`Instances`
+and `Catalog`), `error` (failures as exceptions) and `cli` (the `iris`
+script). The pure-Python modules hold the plain value types: `_data`
+(`Value`, `PlainValue`, `PathStep` and `BigInt`), `_error` (`Error`,
+`Location`, `CallSite`, `Witness`, `ResourceStop` and `NarrowingError`) and
+`_schema` (`Schema`). `_native.pyi` types the extension.
 
 It does not join the `rust/` workspace because:
 

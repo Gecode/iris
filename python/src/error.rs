@@ -1,10 +1,11 @@
 //! Maps reader failures to Python exceptions. Only language errors become
-//! `gecode_iris.Error`; host failures use Python's built-in exceptions and
-//! carry no error code.
-use gecode_iris::{Error, Failure, HostError, Location, PathElement};
+//! `gecode_iris.Error`; a stop at a resource limit is a
+//! `gecode_iris.ResourceStop`, and other host failures use Python's built-in
+//! exceptions. Neither carries an error code.
+use crate::view::path_tuple;
+use gecode_iris::{ContextWitness, Error, Failure, HostError, Location};
 use pyo3::{
-    IntoPyObjectExt,
-    exceptions::{PyNotImplementedError, PyOSError, PyRuntimeError, PyValueError},
+    exceptions::{PyNotImplementedError, PyOSError, PyRuntimeError},
     prelude::*,
     sync::PyOnceLock,
     types::{PyDict, PyRange, PyTuple, PyType},
@@ -33,12 +34,23 @@ pub fn failure_to_err(
         Failure::Host(HostError::File { path: file, error }) => {
             io_error(py, error, Some(path.unwrap_or(&file)))
         }
+        Failure::Host(error @ HostError::Cancelled) => resource_stop(py, &error, "cancelled"),
+        Failure::Host(error @ HostError::ResourceLimit) => resource_stop(py, &error, "work"),
         Failure::Host(error @ HostError::SourceTooLarge { .. }) => {
-            PyValueError::new_err(error.to_string())
+            resource_stop(py, &error, "size")
         }
         Failure::Unsupported(feature) => PyNotImplementedError::new_err(feature.to_string()),
         other => PyRuntimeError::new_err(other.to_string()),
     }
+}
+
+/// A `gecode_iris.ResourceStop` for `error`, with its `reason`.
+fn resource_stop(py: Python<'_>, error: &HostError, reason: &str) -> PyErr {
+    static RESOURCE_STOP: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+    RESOURCE_STOP
+        .import(py, "gecode_iris._error", "ResourceStop")
+        .and_then(|stop_type| stop_type.call1((error.to_string(), reason)))
+        .map_or_else(|failure| failure, PyErr::from_value)
 }
 
 /// Builds `OSError(errno, strerror, filename)`, from which CPython picks the
@@ -99,7 +111,7 @@ pub fn error_object<'py>(
     fields.set_item("column", location.and_then(|l| l.column))?;
     fields.set_item(
         "path",
-        error.path().map(|path| record_path(py, path)).transpose()?,
+        error.path().map(|path| path_tuple(py, path)).transpose()?,
     )?;
     let input_span = error.input_span().map(|span| span.bytes.clone());
     fields.set_item("input_span", byte_range(py, input_span)?)?;
@@ -113,7 +125,7 @@ pub fn error_object<'py>(
         python_location(py, error.input_location())?,
     )?;
     fields.set_item("spec_location", python_location(py, error.spec_location())?)?;
-    fields.set_item("context", error.context())?;
+    fields.set_item("context", witnesses(py, error.context_witnesses())?)?;
     fields.set_item("instance", error.instance())?;
     fields.set_item("document", String::from_utf8_lossy(&document))?;
     let mut text = error.to_string();
@@ -128,14 +140,23 @@ pub fn error_object<'py>(
     error_type.call((text,), Some(&fields))
 }
 
-/// The path of the value an error is about, as a tuple of field names and
-/// indices, such as `("jobs", 0, "steps", 1, "machine")`.
-fn record_path<'py>(py: Python<'py>, path: &[PathElement]) -> PyResult<Bound<'py, PyTuple>> {
-    let steps = path.iter().map(|step| match step {
-        PathElement::Field(name) => name.into_bound_py_any(py),
-        PathElement::Index(index) => index.into_bound_py_any(py),
-    });
-    PyTuple::new(py, steps.collect::<PyResult<Vec<_>>>()?)
+/// The values around a failed check's witness, outermost first, as a
+/// tuple of `gecode_iris.Witness`.
+fn witnesses<'py>(py: Python<'py>, witnesses: &[ContextWitness]) -> PyResult<Bound<'py, PyTuple>> {
+    static WITNESS_TYPE: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+    let witness_type = WITNESS_TYPE.import(py, "gecode_iris._error", "Witness")?;
+    let witnesses = witnesses
+        .iter()
+        .map(|witness| {
+            let input_span = witness.input_span.as_ref().map(|span| span.bytes.clone());
+            witness_type.call1((
+                path_tuple(py, &witness.path)?,
+                byte_range(py, input_span)?,
+                python_location(py, witness.input_location.as_ref())?,
+            ))
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    PyTuple::new(py, witnesses)
 }
 
 /// A `range` of byte offsets, or `None`.
