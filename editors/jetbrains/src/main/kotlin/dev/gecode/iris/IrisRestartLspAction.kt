@@ -13,6 +13,7 @@ class IrisRestartLspAction : AnAction() {
     override fun actionPerformed(event: AnActionEvent) {
         val project = event.project ?: return
         project.getService(IrisLspNotifications::class.java).clear()
+        IrisServerVersion.forgetFailures()
         LspServerManager.getInstance(project).stopAndRestartIfNeeded(IrisLspSupportProvider::class.java)
     }
 }

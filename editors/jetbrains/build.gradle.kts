@@ -61,9 +61,9 @@ tasks.processResources {
     }
 }
 
-// Keep one tracked grammar. Both the ZIP and test sandbox contain this directory.
+// Package the tracked Iris 1.0 grammar. Both the ZIP and test sandbox contain this directory.
 val prepareTextMateBundle = tasks.register<Sync>("prepareTextMateBundle") {
-    from("../textmate/iris.tmLanguage.json")
+    from("../textmate/iris-1.0.tmLanguage.json")
     from("src/main/textmate/package.json")
     into(layout.buildDirectory.dir("textmate/iris"))
 }
@@ -75,15 +75,14 @@ tasks.withType<PrepareSandboxTask>().configureEach {
 tasks.test {
     val executable = providers.environmentVariable("IRIS_TEST_EXECUTABLE").orNull?.takeIf { it.isNotBlank() }
     check(providers.environmentVariable("CI").orNull == null || executable != null) {
-        "CI requires IRIS_TEST_EXECUTABLE: the real-server format test must run"
+        "CI requires IRIS_TEST_EXECUTABLE: the real-server DIMACS reader test must run"
     }
     if (executable == null) {
-        logger.lifecycle("SKIPPED testDimacsFormatWithRealServer: IRIS_TEST_EXECUTABLE is unset; build iris to run it")
-        filter { excludeTestsMatching("dev.gecode.iris.IrisPluginTest.testDimacsFormatWithRealServer") }
+        logger.lifecycle("SKIPPED testDimacsReaderWithRealServer: IRIS_TEST_EXECUTABLE is unset; build iris to run it")
+        filter { excludeTestsMatching("dev.gecode.iris.IrisPluginTest.testDimacsReaderWithRealServer") }
     } else {
         systemProperty("iris.executable", executable)
     }
-    systemProperty("iris.repository", layout.projectDirectory.dir("../..").asFile.absolutePath)
     systemProperty("java.awt.headless", "true")
     systemProperty("iris.stub", layout.projectDirectory.file("src/test/resources/stub_server.py").asFile.absolutePath)
     systemProperty("idea.log.debug.categories", "#com.intellij.platform.lsp")

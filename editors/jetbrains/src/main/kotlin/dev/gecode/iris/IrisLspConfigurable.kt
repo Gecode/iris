@@ -31,6 +31,7 @@ class IrisLspConfigurable(private val project: Project) : Configurable {
         if (executable == settings.executablePath) return
         settings.executablePath = executable
         project.getService(IrisLspNotifications::class.java).clear()
+        IrisServerVersion.forgetFailures()
         LspServerManager.getInstance(project).stopAndRestartIfNeeded(IrisLspSupportProvider::class.java)
     }
 

@@ -4,6 +4,6 @@
   "version": "0.1.0",
   "contributes": {
     "languages": [{ "id": "iris", "extensions": [".iris"] }],
-    "grammars": [{ "language": "iris", "scopeName": "source.iris", "path": "./iris.tmLanguage.json" }]
+    "grammars": [{ "language": "iris", "scopeName": "source.iris.1.0", "path": "./iris-1.0.tmLanguage.json" }]
   }
 }

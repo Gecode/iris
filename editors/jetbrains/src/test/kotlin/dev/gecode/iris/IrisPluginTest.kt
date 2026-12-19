@@ -7,6 +7,7 @@ import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.actionSystem.impl.SimpleDataContext
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.editor.event.DocumentEvent
@@ -15,7 +16,6 @@ import com.intellij.openapi.editor.ex.EditorEx
 import com.intellij.openapi.fileTypes.FileTypeManager
 import com.intellij.openapi.fileTypes.SyntaxHighlighterFactory
 import com.intellij.openapi.util.IconLoader
-import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspServer
 import com.intellij.platform.lsp.api.LspServerDescriptor
@@ -32,10 +32,15 @@ import com.intellij.testFramework.fixtures.TempDirTestFixture
 import com.intellij.testFramework.fixtures.impl.CodeInsightTestFixtureImpl
 import com.intellij.util.ui.UIUtil
 import com.intellij.util.xmlb.XmlSerializer
+import org.eclipse.lsp4j.DefinitionParams
+import org.eclipse.lsp4j.Position
+import org.eclipse.lsp4j.TextDocumentIdentifier
+import org.eclipse.lsp4j.services.LanguageServer
 import org.jetbrains.plugins.textmate.TextMateService
 import org.jetbrains.plugins.textmate.language.syntax.highlighting.TextMateHighlighter
 import java.awt.GraphicsEnvironment
 import java.io.File
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -143,7 +148,7 @@ class IrisPluginTest : BasePlatformTestCase() {
         (myFixture as CodeInsightTestFixtureImpl).canChangeDocumentDuringHighlighting(true)
         val realExecutable = System.getProperty("iris.executable")
         val executable = realExecutable ?: stubExecutable()
-        val diagnosticText = if (realExecutable == null) "Iris stub diagnostic" else "not_defined"
+        val diagnosticText = if (realExecutable == null) "Iris stub diagnostic" else "unknown reader"
         project.getService(IrisLspSettings::class.java).executablePath = executable
         val serverManager = LspServerManager.getInstance(project)
         val diagnosticFile = AtomicReference<VirtualFile>()
@@ -194,7 +199,7 @@ class IrisPluginTest : BasePlatformTestCase() {
         }
     }
 
-    fun testDimacsFormatWithRealServer() {
+    fun testDimacsReaderWithRealServer() {
         val executable = requireNotNull(System.getProperty("iris.executable")) {
             "IRIS_TEST_EXECUTABLE must point to a built iris binary"
         }
@@ -202,10 +207,10 @@ class IrisPluginTest : BasePlatformTestCase() {
         // LSP semantic tokens can arrive while doHighlighting dispatches events.
         (myFixture as CodeInsightTestFixtureImpl).canChangeDocumentDuringHighlighting(true)
         project.getService(IrisLspSettings::class.java).executablePath = executable
-        val spec = File(requireNotNull(System.getProperty("iris.repository")), "formats/dimacs-cnf/dimacs-cnf.iris")
-        val specFile = requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByIoFile(spec)) {
-            "DIMACS reader spec not found: $spec"
-        }
+        // The sample directive is resolved against the reader spec's file: URI, so both files share a directory.
+        val sample = myFixture.tempDirFixture.createFile("dimacs-cnf/sample.cnf", resourceText("dimacs-cnf/sample.cnf"))
+        val specFile = myFixture.tempDirFixture.createFile("dimacs-cnf/dimacs-cnf.iris", resourceText("dimacs-cnf/dimacs-cnf.iris"))
+        assertEquals(specFile.parent, sample.parent)
         val serverManager = LspServerManager.getInstance(project)
         val publications = AtomicInteger()
         serverManager.addLspServerManagerListener(object : LspServerManagerListener {
@@ -221,18 +226,39 @@ class IrisPluginTest : BasePlatformTestCase() {
         val document = myFixture.editor.document
         val original = document.text
         try {
-            PlatformTestUtil.waitWithEventsDispatching("Real iris lsp publishes initial DIMACS diagnostics", {
+            // With a sample directive, iris lsp publishes once the sample read has finished.
+            PlatformTestUtil.waitWithEventsDispatching("Real iris lsp publishes the DIMACS diagnostics", {
                 publications.get() > 0
             }, 30)
-            assertEmpty("The DIMACS reader spec has no diagnostics", diagnosticsInEditor())
+            assertEmpty("The DIMACS reader spec and its sample have no diagnostics", diagnosticsInEditor())
             assertTrue("TextMate editor highlighter is applied to DIMACS",
                 (myFixture.editor as EditorEx).highlighter.javaClass.name.contains("TextMate"))
+            assertEquals("The plugin packages the Iris 1.0 grammar", "source.iris.1.0",
+                TextMateService.getInstance().getLanguageDescriptorByExtension("iris")?.rootScopeName?.toString())
             val highlighter = requireNotNull(SyntaxHighlighterFactory.getSyntaxHighlighter(IrisFileType, project, specFile))
             assertTrue("DIMACS uses the TextMate grammar", highlighter is TextMateHighlighter)
             val lexer = highlighter.highlightingLexer
             lexer.start(document.charsSequence)
-            assertTrue("TextMate assigns attributes to format",
+            assertTrue("TextMate assigns attributes to the directive comment",
                 highlighter.getTokenHighlights(requireNotNull(lexer.tokenType)).isNotEmpty())
+
+            val server = serverManager.getServersForProvider(IrisLspSupportProvider::class.java).single()
+            val capabilities = requireNotNull(server.initializeResult).capabilities
+            assertNotNull("hover", capabilities.hoverProvider)
+            assertNotNull("definition", capabilities.definitionProvider)
+            assertNotNull("references", capabilities.referencesProvider)
+            assertNotNull("rename", capabilities.renameProvider)
+            assertNotNull("completion", capabilities.completionProvider)
+            assertNotNull("semantic tokens", capabilities.semanticTokensProvider)
+            assertNotNull("inlay hints", capabilities.inlayHintProvider)
+            // `vars` in the literal range resolves to its capture in the header pattern.
+            val use = positionOf(original, "-vars", 1)
+            val capture = positionOf(original, "{vars", 1)
+            val locations = requestOffEdt(server) { languageServer ->
+                languageServer.textDocumentService.definition(DefinitionParams(TextDocumentIdentifier(server.descriptor.getFileUri(specFile)), use))
+            }
+            val targets = if (locations.isLeft) locations.left.map { it.range } else locations.right.map { it.targetSelectionRange }
+            assertEquals(listOf(capture), targets.map { it.start })
 
             // The platform sends an incremental didChange from beforeDocumentChange, with the version
             // the document reaches only after every listener has run. A slow listener, as on a loaded
@@ -248,14 +274,14 @@ class IrisPluginTest : BasePlatformTestCase() {
             slowBeforeChange.set(true)
             try {
                 WriteCommandAction.runWriteCommandAction(project) {
-                    document.insertString(document.textLength, "\ninvalid: not_defined\n")
+                    document.insertString(document.textLength, "invalid: not_defined\n")
                 }
             } finally {
                 slowBeforeChange.set(false)
             }
-            PlatformTestUtil.waitWithEventsDispatching("Real iris lsp reports the introduced undefined type", {
+            PlatformTestUtil.waitWithEventsDispatching("Real iris lsp reports the introduced unknown reader", {
                 publications.get() > beforeError &&
-                    diagnosticsInEditor().any { it.description?.contains("not_defined") == true }
+                    diagnosticsInEditor().any { it.description?.contains("unknown reader") == true }
             }, 30)
 
             val beforeFix = publications.get()
@@ -263,9 +289,23 @@ class IrisPluginTest : BasePlatformTestCase() {
             PlatformTestUtil.waitWithEventsDispatching("Real iris lsp clears the diagnostic after the fix", {
                 publications.get() > beforeFix && diagnosticsInEditor().isEmpty()
             }, 30)
-        } finally {
-            // The fixture opens the repository file itself; always restore its document.
+
+            // Iris 1.0 samples select an instance with index= or key=; the 0.1 instance= is an error.
+            val beforeSelector = publications.get()
+            WriteCommandAction.runWriteCommandAction(project) {
+                document.insertString(document.getLineEndOffset(0), " instance=0")
+            }
+            PlatformTestUtil.waitWithEventsDispatching("Real iris lsp rejects the instance= sample selector", {
+                publications.get() > beforeSelector &&
+                    diagnosticsInEditor().any { it.description?.contains("index=") == true }
+            }, 30)
+
+            val beforeRestore = publications.get()
             WriteCommandAction.runWriteCommandAction(project) { document.setText(original) }
+            PlatformTestUtil.waitWithEventsDispatching("Real iris lsp clears the selector diagnostic", {
+                publications.get() > beforeRestore && diagnosticsInEditor().isEmpty()
+            }, 30)
+        } finally {
             serverManager.stopServers(IrisLspSupportProvider::class.java)
             PlatformTestUtil.waitWithEventsDispatching("Real iris lsp shuts down", {
                 serverManager.getServersForProvider(IrisLspSupportProvider::class.java)
@@ -281,6 +321,23 @@ class IrisPluginTest : BasePlatformTestCase() {
 
     private fun diagnosticsInEditor(): List<HighlightInfo> =
         myFixture.doHighlighting().filter { it.description != null }
+
+    private fun resourceText(path: String): String =
+        requireNotNull(javaClass.classLoader.getResource(path)) { "Missing test resource $path" }.readText()
+
+    /** The LSP position of [needle]'s first occurrence in [text], moved [skip] characters into it. */
+    private fun positionOf(text: String, needle: String, skip: Int): Position {
+        val offset = text.indexOf(needle).also { check(it >= 0) { "$needle not found" } } + skip
+        val line = text.substring(0, offset).count { it == '\n' }
+        return Position(line, offset - (text.lastIndexOf('\n', offset - 1) + 1))
+    }
+
+    /** Sends [request] through the plugin's session from a pooled thread; the EDT keeps dispatching. */
+    private fun <T> requestOffEdt(server: LspServer, request: (LanguageServer) -> CompletableFuture<T>): T {
+        val result = ApplicationManager.getApplication().executeOnPooledThread<T?> { server.sendRequestSync { request(it) } }
+        PlatformTestUtil.waitWithEventsDispatching("Iris language server answers", { result.isDone }, 30)
+        return requireNotNull(result.get()) { "iris lsp sent no result" }
+    }
 
     private fun stubExecutable(): String {
         // Give the executable-path setting a real executable, without changing the production command contract.

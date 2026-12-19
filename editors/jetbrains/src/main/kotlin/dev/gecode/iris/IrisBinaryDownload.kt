@@ -29,11 +29,19 @@ internal class IrisBinaryDownload(
     private val executableName = if (target?.endsWith("windows-msvc") == true) "iris.exe" else "iris"
     val asset: String? = target?.let { "rust-$it.${if (executableName == "iris.exe") "zip" else "tar.gz"}" }
 
-    fun cachedExecutable(): String? = installDirectory?.resolve(executableName)?.toFile()
+    /** Whether the mapped release can read [IRIS_LANGUAGE]; the plugin offers no download of one that cannot. */
+    val releaseReadsIrisLanguage: Boolean = version !in RELEASES_WITHOUT_IRIS_LANGUAGE
+
+    /** The installed download, whatever language it reads; it runs nothing, so a read action may call it. */
+    fun installedExecutable(): String? = installDirectory?.resolve(executableName)?.toFile()
         ?.takeIf { it.isFile && it.canExecute() }?.absolutePath
+
+    /** The installed download, if it reads [IRIS_LANGUAGE]; it runs the download, so never call it under a read action. */
+    fun cachedExecutable(): String? = installedExecutable()?.takeIf { listsIrisLanguage(IrisServerVersion.of(it)) }
 
     fun install(indicator: ProgressIndicator): String {
         val destination = installDirectory ?: throw IOException("No Iris release is available for $os ($arch).")
+        if (!releaseReadsIrisLanguage) throw IOException("The iris $version release does not read Iris $IRIS_LANGUAGE.")
         val archiveName = requireNotNull(asset)
         cachedExecutable()?.let { return it }
         Files.createDirectories(versionDirectory)
@@ -110,11 +118,18 @@ internal class IrisBinaryDownload(
             .runProcessWithProgressIndicator(indicator, 10_000, true)
         indicator.checkCanceled()
         val expectedVersion = Regex("iris ${Regex.escape(version)}(?: \\(languages: [^\\r\\n]+\\))?")
-        if (output.isTimeout || output.exitCode != 0 || !expectedVersion.matches(output.stdout.trim())) {
+        val reported = output.stdout.trim()
+        if (output.isTimeout || output.exitCode != 0 || !expectedVersion.matches(reported)) {
             throw IOException("Downloaded iris did not report version $version; it was discarded.")
+        }
+        if (!listsIrisLanguage(reported)) {
+            throw IOException("Downloaded iris $version does not read Iris $IRIS_LANGUAGE; it was discarded.")
         }
     }
 }
+
+/** Published iris releases that read only Iris 0.1. */
+private val RELEASES_WITHOUT_IRIS_LANGUAGE = setOf("0.1.0")
 
 internal fun irisReleaseTarget(os: String, arch: String): String? {
     val cpu = when (arch.lowercase()) {

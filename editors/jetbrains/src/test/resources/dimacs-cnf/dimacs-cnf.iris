@@ -1,0 +1,7 @@
+# iris: sample sample.cnf
+format dimacs-cnf
+
+comment "c"
+stop "%"
+line "p cnf {vars:0..} {n:0..}"
+clauses: [n] [until 0] -vars..vars # the terminating 0 is not stored

@@ -37,9 +37,9 @@ complete syntax and semantic diagnostics.
 
 [`iris-1.0.tmLanguage.json`](iris-1.0.tmLanguage.json) highlights the
 accepted 1.0 draft as `source.iris.1.0`. Select `iris-1.0` explicitly in a
-TextMate client. It has no file-extension association: `.iris`, the site
-and the JetBrains plugin continue to use the 0.1 grammar during preparation.
-The packages still read 0.1.
+TextMate client. It has no file-extension association here, and the site
+continues to use the 0.1 grammar during preparation. The JetBrains plugin
+packages this grammar for `.iris` files.
 
 The separate grammar covers read and computed fields, local definitions,
 record paths, arrays, choices, sections, ranges, bigint and float literals,

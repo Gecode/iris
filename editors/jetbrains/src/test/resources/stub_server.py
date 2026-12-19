@@ -82,4 +82,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--version"]:
+        # The plugin starts only a server whose version lists Iris 1.0.
+        print("iris 0.0.0-stub (languages: 1.0)")
+        sys.exit(0)
     sys.exit(main())

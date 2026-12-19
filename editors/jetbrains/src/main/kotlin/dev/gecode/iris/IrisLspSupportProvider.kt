@@ -6,6 +6,7 @@ import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.Lsp4jClient
+import com.intellij.platform.lsp.api.LspServerManager
 import com.intellij.platform.lsp.api.LspServerNotificationsHandler
 import com.intellij.platform.lsp.api.LspServerSupportProvider
 import com.intellij.platform.lsp.api.ProjectWideLspServerDescriptor
@@ -24,16 +25,37 @@ class IrisLspSupportProvider internal constructor(
     override fun fileOpened(project: Project, file: VirtualFile, serverStarter: LspServerSupportProvider.LspServerStarter) {
         if (file.fileType != IrisFileType) return
         val configuredPath = project.getService(IrisLspSettings::class.java).executablePath
-        val executable = findIrisExecutable(configuredPath, searchPath())
-            ?: if (configuredPath.isBlank()) release.cachedExecutable() else null
         val notifications = project.getService(IrisLspNotifications::class.java)
+        val found = findIrisExecutable(configuredPath, searchPath())
+        val executable = found ?: if (configuredPath.isBlank()) release.installedExecutable() else null
         if (executable == null) {
             notifications.showMissingExecutable(if (configuredPath.isBlank()) release else null)
+            return
+        }
+        // The platform calls this under a read lock, where running `iris --version` could block an
+        // edit's write action and the EDT. A first look probes in the background and then restarts,
+        // which calls this again with the answer remembered.
+        val version = IrisServerVersion.cached(executable)
+        if (version == null) {
+            IrisServerVersion.probeLater(executable) { restartServers(project) }
+            return
+        }
+        // An iris that cannot read this plugin's language would report every reader spec as an error.
+        if (!listsIrisLanguage(version)) {
+            if (found != null) notifications.showOtherLanguage(found, version.ifEmpty { null })
+            else notifications.showMissingExecutable(release)
             return
         }
         notifications.clear()
         serverStarter.ensureServerStarted(IrisLspServerDescriptor(project, executable))
     }
+}
+
+private fun restartServers(project: Project) {
+    ApplicationManager.getApplication().invokeLater(
+        { LspServerManager.getInstance(project).stopAndRestartIfNeeded(IrisLspSupportProvider::class.java) },
+        project.disposed,
+    )
 }
 
 internal fun findIrisExecutable(configuredPath: String, searchPath: String?): String? {
