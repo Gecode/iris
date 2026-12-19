@@ -329,3 +329,122 @@ fn a_manifest_needs_usable_originals_and_lines() {
     }
     assert!(compare_manifest(&directory.path().join("absent")).is_err());
 }
+
+/// The Specification directory of the Iris 1.0 grammar.
+fn specification_1_0() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/1.0")
+}
+
+/// The first differences of Iris 1.0 pairs, both ways, in one uv run.
+fn differences_1_0(pairs: &[(&str, &str)]) -> Vec<(Option<String>, Option<String>)> {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let mut manifest = String::new();
+    for (index, (left, right)) in pairs.iter().enumerate() {
+        for (side, text) in [("l", left), ("r", right)] {
+            fs::write(directory.path().join(format!("{side}{index}.iris")), text)
+                .expect("write a test file");
+        }
+        manifest.push_str(&format!(
+            "l{index}.iris\tr{index}.iris\nr{index}.iris\tl{index}.iris\n"
+        ));
+    }
+    let path = directory.path().join("manifest");
+    fs::write(&path, manifest).expect("write the manifest");
+    let batch = compare_manifest_1_0(&path, &specification_1_0()).expect("usable manifest");
+    assert_eq!(batch.compared, 2 * pairs.len());
+    let difference = |original: String| {
+        batch
+            .differences
+            .iter()
+            .find(|difference| difference.original.ends_with(&original))
+            .map(|difference| difference.message.clone())
+    };
+    (0..pairs.len())
+        .map(|index| {
+            (
+                difference(format!("l{index}.iris")),
+                difference(format!("r{index}.iris")),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn version_1_0_ignores_what_cannot_change_meaning() {
+    let same = [
+        (
+            "n: int # size\nline \"x\"\n",
+            "n:int\n\n# a comment\nline \"x\"",
+        ),
+        ("r: { a: int, b: int }", "r: {\n  a: int\n  b: int\n}"),
+        ("n: int\nlet x = (n) + ((1))", "n: int\nlet x = n + 1"),
+        ("n: int\nlet x = (n - 1) - 2", "n: int\nlet x = n - 1 - 2"),
+        (
+            "n: int\ncheck n == 1 || (n > 1 && n < 9) \"m\"",
+            "n: int\ncheck n == 1 || n > 1 && n < 9 \"m\"",
+        ),
+        (
+            "let x = 01 + 1.50 + 15e-1 + 007n",
+            "let x = 1 + 1.5 + 1.5 + 7n",
+        ),
+        ("let s = \"\\u{41}\\t\"", "let s = \"A\\t\""),
+        (
+            "xs: [2] int\ncheck all(x in xs where x > 0: x < 9) \"m\"",
+            "xs: [2] int\ncheck all(y in xs where y > 0: y < 9) \"m\"",
+        ),
+        (
+            "n: int\nxs: [n as i] { v: 0..i }",
+            "n: int\nxs: [n as j] { v: 0..j }",
+        ),
+    ];
+    for (pair, found) in same.iter().zip(differences_1_0(&same)) {
+        assert_eq!(found, (None, None), "{pair:?}");
+    }
+}
+
+#[test]
+fn version_1_0_reports_what_can() {
+    let different = [
+        ("n: int", "m: int"),
+        ("n: int\nlet x = n - (1 - 2)", "n: int\nlet x = n - 1 - 2"),
+        ("n: int\nlet x = (n + 1) * 2", "n: int\nlet x = n + 1 * 2"),
+        ("a: matrix[2, 2] int strict", "a: matrix[2, 2] int wrapped"),
+        ("n: 1..9", "n: 1..<9"),
+        ("let x = 1", "let x = 1.0"),
+        ("let s = \"a\"", "let s = \"b\""),
+        (
+            "xs: [2] [2] int\ncheck all(x in xs: all(y in x: y > 0)) \"m\"",
+            "xs: [2] [2] int\ncheck all(x in xs: all(y in x: x[0] > 0)) \"m\"",
+        ),
+        ("n: int\nline \"{n:int}\"", "n: int\nline \"{n: int}\""),
+    ];
+    for (pair, (left, right)) in different.iter().zip(differences_1_0(&different)) {
+        assert!(left.is_some() && right.is_some(), "{pair:?}");
+    }
+}
+
+#[test]
+fn version_1_0_reports_rejected_and_missing_printed_specs() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    fs::write(directory.path().join("a.iris"), "n: int").expect("write a test file");
+    fs::write(directory.path().join("bad.iris"), "n: ").expect("write a test file");
+    let manifest = directory.path().join("manifest");
+    fs::write(
+        &manifest,
+        "a.iris\tbad.iris\na.iris\tmissing.iris\na.iris\n",
+    )
+    .expect("write the manifest");
+    let batch = compare_manifest_1_0(&manifest, &specification_1_0()).expect("usable manifest");
+    assert_eq!((batch.compared, batch.skipped), (2, 1));
+    assert!(batch.differences[0].message.contains("rejected"));
+    assert!(batch.differences[1].message.contains("cannot read"));
+    fs::write(&manifest, "bad.iris\ta.iris\n").expect("write the manifest");
+    assert!(compare_manifest_1_0(&manifest, &specification_1_0()).is_err());
+    let failure = compare_1_0(
+        &directory.path().join("a.iris"),
+        &directory.path().join("bad.iris"),
+        &specification_1_0(),
+    )
+    .expect_err("a rejected right spec");
+    assert_eq!(failure.side, Side::Right);
+}

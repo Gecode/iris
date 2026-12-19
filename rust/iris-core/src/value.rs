@@ -60,11 +60,21 @@ pub enum AccessError {
     /// values select their arms one by one.
     VariantProjection(String),
     Unsupported(&'static str),
+    /// A required field with no value.
+    Absent,
+    /// A handle whose value type differs from the field's.
+    ValueType,
+    /// A handle whose depth differs from the number of arrays its path
+    /// crosses.
+    Depth,
 }
 impl fmt::Display for AccessError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unsupported(feature) => write!(f, "{feature} is not implemented yet (v1-044)"),
+            Self::Unsupported(feature) => write!(f, "{feature} is not supported for Iris 1.0 data"),
+            Self::Absent => f.write_str("the field has no value"),
+            Self::ValueType => f.write_str("the handle's value type differs from the field's"),
+            Self::Depth => f.write_str("the handle's depth differs from the field's"),
             Self::UnknownEntry(name) => write!(f, "unknown entry '{}'", shown_text(name)),
             Self::IndexOutOfBounds => f.write_str("path index out of bounds"),
             Self::ExpectedArray => f.write_str("expected an array"),

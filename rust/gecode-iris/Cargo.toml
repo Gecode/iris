@@ -43,3 +43,27 @@ path = "tests/dzn_export.rs"
 [[test]]
 name = "build_types"
 path = "tests/build_types.rs"
+
+[[test]]
+name = "view_soundness"
+path = "tests/view_soundness.rs"
+
+[[test]]
+name = "builder_round_trip"
+path = "tests/builder_round_trip.rs"
+
+[[test]]
+name = "macro_errors"
+path = "tests/macro_errors.rs"
+
+[[test]]
+name = "macro_handles"
+path = "tests/macro_handles.rs"
+
+[[test]]
+name = "build_jobshop"
+path = "tests/build_jobshop.rs"
+
+[[test]]
+name = "build_corpus"
+path = "tests/build_corpus.rs"

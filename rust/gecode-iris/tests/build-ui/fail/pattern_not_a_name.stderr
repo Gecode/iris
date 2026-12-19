@@ -1,4 +1,4 @@
-error: `{x:int}` is not an interpolation; write `{name}`, and use `blank()`, `discard()`, `reference(x)` or `bind(x, type)` for other captures
+error: `{x:int}` is not an interpolation; write `{name}`, and use `discard_capture(type)` for a capture that keeps nothing
  --> tests/build-ui/fail/pattern_not_a_name.rs:4:22
   |
 4 |     let _ = pattern!("{x:int}");

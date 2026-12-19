@@ -23,3 +23,15 @@ gecode-iris-syntax = { version = "0.1.0", path = "../iris-syntax" }
 [[test]]
 name = "record_views"
 path = "tests/record_views.rs"
+
+[[test]]
+name = "rust_layout"
+path = "tests/rust_layout.rs"
+
+[[test]]
+name = "rust_backend"
+path = "tests/rust_backend.rs"
+
+[[test]]
+name = "rust_view"
+path = "tests/rust_view.rs"

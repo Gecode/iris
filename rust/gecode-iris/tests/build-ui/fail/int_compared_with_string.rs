@@ -1,7 +1,7 @@
-use gecode_iris::build::{SpecBuilder, int};
+use gecode_iris::build::{ExprExt, SpecBuilder, int};
 
 fn main() {
-    let mut b = SpecBuilder::unnamed();
-    let x = b.read("x", int());
-    b.check(x.eq("one"));
+    let b = SpecBuilder::new();
+    let n = b.field("n").read(int());
+    b.check(n.eq("one"), "a string is not an int");
 }

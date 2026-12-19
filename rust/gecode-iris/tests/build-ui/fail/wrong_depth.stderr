@@ -1,7 +1,10 @@
 error[E0308]: mismatched types
- --> tests/build-ui/fail/wrong_depth.rs:9:18
+ --> tests/build-ui/fail/wrong_depth.rs:8:18
   |
-9 |     let _: i64 = data.get(row);
-  |            ---   ^^^^^^^^^^^^^ expected `i64`, found `&[i64]`
+8 |     let _: i64 = data.get(xs);
+  |            ---   ^^^^^^^^^^^^ expected `i64`, found `Column<'_, Int, Required>`
   |            |
   |            expected due to this
+  |
+  = note: expected type `i64`
+           found struct `Column<'_, gecode_iris::build::Int, Required>`

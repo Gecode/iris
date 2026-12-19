@@ -1,4 +1,4 @@
-error: this `{` is not closed
+error: this `{` is not closed; write `{{` for a literal brace
  --> tests/build-ui/fail/pattern_unclosed.rs:4:22
   |
 4 |     let _ = pattern!("a {b");

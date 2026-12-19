@@ -1,8 +1,18 @@
-//! Compile-time source checking for Iris reader specs.
+//! The procedural macros behind `gecode_iris::iris!` and
+//! `gecode_iris::build::pattern!`.
 //!
-//! Invalid source reports the same preparation error as the CLI. Macro handles
-//! remain unavailable until v1-044. The pattern macro still serves the builder's
-//! construction checks while that API is ported.
+//! Use the macros through `gecode-iris`, whose `iris!` passes its own `$crate`
+//! path to [`iris!`](macro@iris), so the expansion names the reader API
+//! correctly even when a dependent renames `gecode-iris`.
+//!
+//! `iris!` checks a reader spec at compile time with `gecode-iris-syntax` and
+//! `gecode-iris-sema`, exactly as `iris check` does, and reports the first
+//! language error as a compile error inside the literal. A valid spec expands
+//! to a value with a `spec` field, `Spec::parse` on the same bytes and origin,
+//! one field per typed handle and a `root` method, the declarations that
+//! `gecode-iris-gen` prints for `iris gen --lang rust`. This crate never
+//! depends on `gecode-iris-core`.
+use gecode_iris_gen::{RustView, ViewError, rust_view};
 use gecode_iris_syntax::{LanguageVersion, ParseError};
 use proc_macro2::{Span, TokenStream};
 use quote::quote;
@@ -39,12 +49,8 @@ pub fn pattern(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
 fn expand_invocation(input: TokenStream) -> syn::Result<TokenStream> {
     let invocation: Invocation = syn::parse2(input)?;
     let spec = load(&invocation.source)?;
-    checked_source(&spec)?;
-    let _ = &invocation.krate;
-    Err(syn::Error::new(
-        spec.source.literal().span(),
-        "Iris 1.0 macro handles are not implemented yet (v1-044)",
-    ))
+    let view = checked_view(&spec)?;
+    expand(&invocation.krate, &spec, &view)
 }
 
 /// One macro call: the path of the crate that provides `Spec` and `build`, and
@@ -123,6 +129,7 @@ struct LoadedSpec<'a> {
     source: &'a SpecSource,
     bytes: Vec<u8>,
     origin: String,
+    bytes_expr: TokenStream,
 }
 
 fn load(source: &SpecSource) -> syn::Result<LoadedSpec<'_>> {
@@ -131,6 +138,7 @@ fn load(source: &SpecSource) -> syn::Result<LoadedSpec<'_>> {
             source,
             bytes: literal.value().into_bytes(),
             origin: "iris!".into(),
+            bytes_expr: quote!(#literal.as_bytes()),
         }),
         SpecSource::File(literal) => {
             let written = literal.value();
@@ -138,19 +146,26 @@ fn load(source: &SpecSource) -> syn::Result<LoadedSpec<'_>> {
                 .join(&written);
             let bytes = std::fs::read(&path)
                 .map_err(|error| syn::Error::new(literal.span(), format!("{written}: {error}")))?;
+            let path = path.to_str().ok_or_else(|| {
+                syn::Error::new(
+                    literal.span(),
+                    format!("{written}: the resolved path is not valid UTF-8"),
+                )
+            })?;
             // include_bytes! also records the file in Cargo's dependency
             // information, so editing the spec rebuilds the caller.
             Ok(LoadedSpec {
                 source,
                 bytes,
                 origin: written,
+                bytes_expr: quote!(::core::include_bytes!(#path)),
             })
         }
     }
 }
 
-/// The spec's typed handles, or its first error in the order `iris check` uses.
-fn checked_source(spec: &LoadedSpec) -> syn::Result<()> {
+/// The spec's typed views, or its first error in the order `iris check` uses.
+fn checked_view(spec: &LoadedSpec) -> syn::Result<RustView> {
     let parsed =
         match gecode_iris_syntax::parse(&spec.bytes, &spec.origin, LanguageVersion::SUPPORTED) {
             Ok(parsed) => parsed,
@@ -164,10 +179,10 @@ fn checked_source(spec: &LoadedSpec) -> syn::Result<()> {
                 ));
             }
         };
-    if let Some(error) = gecode_iris_sema::analyze(&parsed).first_error() {
-        return Err(spec.language_error(error));
-    }
-    Ok(())
+    rust_view(&gecode_iris_sema::analyze(&parsed)).map_err(|error| match error {
+        ViewError::Spec(error) => spec.language_error(&error),
+        other => syn::Error::new(spec.source.literal().span(), other.to_string()),
+    })
 }
 
 impl LoadedSpec<'_> {
@@ -212,6 +227,62 @@ fn token_range(token: &str, range: Range<usize>) -> Option<Range<usize>> {
     let start = (open + range.start).min(content_end);
     let end = (open + range.end).min(content_end).max(start + 1);
     Some(start..end)
+}
+
+/// The value of the macro: a struct declared in the expansion, with the spec
+/// in `spec`, one field per handle and `root(&data)` for the record views.
+/// The views name the crate `gecode_iris`, which the expansion binds to
+/// `krate`, and the handle types name the imported items of `build`.
+fn expand(krate: &TokenStream, spec: &LoadedSpec, view: &RustView) -> syn::Result<TokenStream> {
+    let bytes = &spec.bytes_expr;
+    let origin = &spec.origin;
+    let imports = view.imports.iter().map(|name| identifier(name));
+    let fields: Vec<Ident> = view
+        .handles
+        .iter()
+        .map(|handle| identifier(&handle.identifier))
+        .collect();
+    let types = view
+        .handles
+        .iter()
+        .map(|handle| syn::parse_str::<syn::Type>(&handle.handle_type))
+        .collect::<syn::Result<Vec<_>>>()?;
+    let paths = view.handles.iter().map(|handle| &handle.path);
+    // The expansion allows no lint, which a crate's `forbid` would refuse;
+    // lints pass over the items of a macro's expansion anyway.
+    let records: TokenStream = view.records.replace("#[allow(dead_code)]\n", "").parse()?;
+    let import = (!view.imports.is_empty()).then(|| quote!(use #krate::build::{#(#imports),*};));
+    Ok(quote! {
+        {
+            use #krate as gecode_iris;
+            #import
+            #records
+            struct TypedSpec {
+                pub spec: gecode_iris::Spec,
+                #(pub #fields: #types,)*
+            }
+            impl TypedSpec {
+                /// The root record of `data`, read with `spec`.
+                pub fn root<'a>(&self, data: &'a gecode_iris::Data) -> Root<'a> {
+                    root(data)
+                }
+            }
+            TypedSpec {
+                spec: gecode_iris::Spec::parse(#bytes, #origin)
+                    .expect("iris! checked this reader spec at compile time"),
+                #(#fields: Field::declared(&[#(#paths),*]),)*
+            }
+        }
+    })
+}
+
+/// An identifier that the view generator chose, raw as `r#fn` where it is a
+/// keyword.
+fn identifier(name: &str) -> Ident {
+    match name.strip_prefix("r#") {
+        Some(keyword) => Ident::new_raw(keyword, Span::call_site()),
+        None => Ident::new(name, Span::call_site()),
+    }
 }
 
 #[cfg(test)]
@@ -276,37 +347,42 @@ enum PatternPiece {
     Interpolation(String),
 }
 
-/// Split a literal into text and `{name}` interpolations.
+/// Split a literal into text and `{name}` interpolations. `{{` and `}}`
+/// are literal braces, as in Iris patterns.
 fn split_pattern(literal: &str) -> Result<Vec<PatternPiece>, String> {
-    if literal.contains("...") {
-        return Err("`...` has no spelling in a literal; use `rest_of_line()`".into());
-    }
     let mut pieces = Vec::new();
+    let mut text = String::new();
     let mut rest = literal;
-    while let Some(open) = rest.find('{') {
-        let (text, tail) = rest.split_at(open);
-        if !text.is_empty() {
-            pieces.push(PatternPiece::Text(text.into()));
+    while let Some(at) = rest.find(['{', '}']) {
+        text.push_str(&rest[..at]);
+        let tail = &rest[at..];
+        if let Some(after) = tail.strip_prefix("{{").or_else(|| tail.strip_prefix("}}")) {
+            text.push_str(&tail[..1]);
+            rest = after;
+            continue;
         }
-        let tail = &tail[1..];
-        if tail.starts_with('{') {
-            return Err("`{{` has no spelling: a pattern has no literal `{`".into());
+        if tail.starts_with('}') {
+            return Err("this `}` is not closed; write `}}` for a literal brace".into());
         }
         let Some(close) = tail.find('}') else {
-            return Err("this `{` is not closed".into());
+            return Err("this `{` is not closed; write `{{` for a literal brace".into());
         };
-        let name = &tail[..close];
+        let name = &tail[1..close];
         if syn::parse_str::<Ident>(name).is_err() {
             return Err(format!(
                 "`{{{name}}}` is not an interpolation; write `{{name}}`, and use \
-                 `blank()`, `discard()`, `reference(x)` or `bind(x, type)` for other captures"
+                 `discard_capture(type)` for a capture that keeps nothing"
             ));
+        }
+        if !text.is_empty() {
+            pieces.push(PatternPiece::Text(std::mem::take(&mut text)));
         }
         pieces.push(PatternPiece::Interpolation(name.into()));
         rest = &tail[close + 1..];
     }
-    if !rest.is_empty() {
-        pieces.push(PatternPiece::Text(rest.into()));
+    text.push_str(rest);
+    if !text.is_empty() {
+        pieces.push(PatternPiece::Text(text));
     }
     Ok(pieces)
 }
@@ -348,11 +424,96 @@ fn expand_pattern(input: TokenStream) -> syn::Result<TokenStream> {
 
 #[cfg(test)]
 mod handle_tests {
+    use super::expand_invocation;
+    use quote::{ToTokens, quote};
+
+    /// The fields of the struct an inline `source` expands to, as
+    /// identifiers and the text of their types without spaces.
+    fn fields(source: &str) -> Vec<(String, String)> {
+        let tokens = expand_invocation(quote!([::gecode_iris] #source)).unwrap();
+        let syn::Expr::Block(block) = syn::parse2(tokens).unwrap() else {
+            panic!("the expansion is a block");
+        };
+        block
+            .block
+            .stmts
+            .into_iter()
+            .find_map(|statement| match statement {
+                syn::Stmt::Item(syn::Item::Struct(item)) if item.ident == "TypedSpec" => {
+                    Some(item.fields)
+                }
+                _ => None,
+            })
+            .expect("the expansion declares TypedSpec")
+            .into_iter()
+            .map(|field| {
+                let name = field.ident.expect("the fields are named").to_string();
+                let text = field.ty.to_token_stream().to_string().replace(' ', "");
+                (name, text)
+            })
+            .collect()
+    }
+
+    /// `spec`, then the handles `iris gen --lang rust` declares for `source`.
+    fn printed(source: &str) -> Vec<(String, String)> {
+        let parsed = gecode_iris_syntax::parse(
+            source.as_bytes(),
+            "x.iris",
+            gecode_iris_syntax::LanguageVersion::SUPPORTED,
+        )
+        .unwrap();
+        let view = gecode_iris_gen::rust_view(&gecode_iris_sema::analyze(&parsed)).unwrap();
+        let spec = ("spec".to_owned(), "gecode_iris::Spec".to_owned());
+        std::iter::once(spec)
+            .chain(view.handles.into_iter().map(|handle| {
+                let text = handle.handle_type.replace(' ', "");
+                (handle.identifier, text)
+            }))
+            .collect()
+    }
+
     #[test]
-    fn valid_nested_reader_reports_the_pending_macro_api() {
-        let error =
-            super::expand_invocation(quote::quote!([gecode_iris] "jobs: [0] { duration: int }"))
-                .unwrap_err();
-        assert!(error.to_string().contains("v1-044"));
+    fn the_fields_are_the_handles_iris_gen_prints() {
+        for source in [
+            "n: 1..\njobs: [n] line {\n  m: 0..\n  steps: [m] { machine: 0..<m, duration: 0.. }\n}",
+            "x: choice {\n  \"n\" => number { value: bigint }\n  otherwise => other { cells: matrix[1, 1] float }\n}",
+            "k: int\nrows: [k] { cells: [k] [k] [k] [k] [k] [k] [k] [k] int }",
+            "p: int\nname: if p > 0 then word else word\ntail: [] { a: int, b: int }",
+        ] {
+            assert_eq!(fields(source), printed(source), "{source}");
+        }
+    }
+
+    #[test]
+    fn a_field_named_spec_or_root_is_an_error_naming_it() {
+        for (source, path) in [("spec: int", "spec"), ("x: int\nroot: int", "root")] {
+            let error = expand_invocation(quote!([::gecode_iris] #source)).unwrap_err();
+            let message = error.to_string();
+            assert!(message.contains(&format!("'{path}'")), "{message}");
+        }
+    }
+
+    #[test]
+    fn two_paths_of_one_identifier_are_an_error_naming_both() {
+        let source = "a_b: int\na: { b: int }";
+        let error = expand_invocation(quote!([::gecode_iris] #source)).unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("'a_b' and 'a.b'"), "{message}");
+        assert!(message.contains("`a_b`"), "{message}");
+    }
+
+    #[test]
+    fn a_keyword_field_is_a_raw_identifier() {
+        let names: Vec<String> = fields("fn: int\nself: int")
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(names, ["spec", "r#fn", "self_"]);
+    }
+
+    #[test]
+    fn an_invalid_spec_is_the_error_iris_check_reports() {
+        let error = expand_invocation(quote!([::gecode_iris] "x: 0..<missing")).unwrap_err();
+        assert!(error.to_string().starts_with("E-"), "{error}");
     }
 }

@@ -1,0 +1,216 @@
+"""Lower Iris 1.0 reader specs to item streams for a syntax-tree comparison.
+
+Reads a JSON list of paths on stdin and writes, for each, either
+{"items": [[line, item], ...]} or {"failure": message}. The streams ignore
+layout, comments, separators, redundant parentheses, how numbers and strings
+are spelled, and the names of comprehension variables and `as` indices.
+"""
+
+import json
+import sys
+import threading
+from pathlib import Path
+
+from lark import Lark, Token, Tree, UnexpectedInput
+
+# Left-associative chains, which a parenthesized left operand continues.
+CHAINS = {"expr", "conjunction", "sum", "product"}
+DROPPED = {",", "_NL"}
+# The rules that Lark inlines when they have one child, which `None`
+# placeholders of absent optional parts can keep as nodes.
+INLINED = {
+    "item",
+    "stmt",
+    "arm",
+    "reader",
+    "scalar",
+    "library_literal",
+    "expr",
+    "conjunction",
+    "comparison",
+    "sum",
+    "product",
+    "unary",
+    "atom",
+}
+
+
+def main() -> None:
+    paths: list[str] = json.load(sys.stdin)
+    grammar = Lark.open(sys.argv[1], parser="lalr", keep_all_tokens=True)
+    json.dump([lower_path(grammar, path) for path in paths], sys.stdout)
+
+
+def lower_path(grammar: Lark, path: str) -> dict[str, object]:
+    try:
+        source = Path(path).read_bytes().decode("utf-8")
+        if "\0" in source:
+            return {"failure": "NUL is forbidden in source"}
+        tree = grammar.parse(source)
+    except (UnexpectedInput, UnicodeError, OSError) as error:
+        return {"failure": str(error)}
+    items: list[list[object]] = []
+    Lowering(items).node(tree, [])
+    return {"items": items}
+
+
+def unparenthesized(node: Tree | Token) -> Tree | Token:
+    """The node inside redundant parentheses, and inside a rule that only
+    `None` placeholders of its absent optional parts keep from inlining."""
+    while isinstance(node, Tree):
+        present = [child for child in node.children if child is not None]
+        if len(present) == 1 and (isinstance(present[0], Tree) or node.data in INLINED):
+            node = present[0]
+        elif (
+            node.data == "atom"
+            and len(present) == 3
+            and isinstance(present[0], Token)
+            and present[0] == "("
+        ):
+            node = present[1]
+        else:
+            break
+    return node
+
+
+def first_line(node: Tree | Token) -> int:
+    while isinstance(node, Tree):
+        present = [child for child in node.children if child is not None]
+        if not present:
+            return 0
+        node = present[0]
+    return node.line or 0
+
+
+def decoded(literal: str) -> str:
+    text = literal[1:-1]
+    out = []
+    index = 0
+    while index < len(text):
+        character = text[index]
+        if character != "\\":
+            out.append(character)
+            index += 1
+            continue
+        escape = text[index + 1]
+        if escape == "u":
+            end = text.index("}", index)
+            out.append(chr(int(text[index + 3 : end], 16)))
+            index = end + 1
+            continue
+        out.append({"n": "\n", "r": "\r", "t": "\t"}.get(escape, escape))
+        index += 2
+    return "".join(out)
+
+
+class Lowering:
+    def __init__(self, items: list[list[object]]) -> None:
+        self.items = items
+
+    def emit(self, line: int, item: str) -> None:
+        self.items.append([line, item])
+
+    def token(self, token: Token, scope: list[str]) -> None:
+        kind = token.type
+        if kind in DROPPED or token == ",":
+            return
+        line = token.line or 0
+        if kind == "INT":
+            self.emit(line, f"int {int(token)}")
+        elif kind == "BIG":
+            self.emit(line, f"bigint {int(token[:-1])}")
+        elif kind == "FLOAT":
+            self.emit(line, f"float {float(token).hex()}")
+        elif kind == "STRING":
+            self.emit(line, f"string {decoded(token)!r}")
+        else:
+            self.emit(line, f"token {token}")
+
+    def children(self, node: Tree) -> list[Tree | Token]:
+        # An absent optional part is `None`.
+        children = [unparenthesized(child) for child in node.children if child is not None]
+        if node.data in CHAINS and children:
+            head = children[0]
+            # `(a + b) - c` is `a + b - c`.
+            if isinstance(head, Tree) and head.data == node.data:
+                children = self.children(head) + children[1:]
+        return children
+
+    def node(self, node: Tree | Token, scope: list[str]) -> None:
+        node = unparenthesized(node)
+        if isinstance(node, Token):
+            self.token(node, scope)
+            return
+        line = first_line(node)
+        self.emit(line, f"open {node.data}")
+        children = self.children(node)
+        if node.data == "path":
+            self.path(children, scope)
+        elif node.data == "atom" and self.comprehension(children):
+            self.bound(children, scope)
+        elif node.data == "reader" and self.indexed(children):
+            self.indexed_reader(children, scope)
+        else:
+            for child in children:
+                self.node(child, scope)
+        self.emit(line, "close")
+
+    def path(self, children: list[Tree | Token], scope: list[str]) -> None:
+        head = children[0]
+        assert isinstance(head, Token)
+        if str(head) in scope:
+            depth = len(scope) - 1 - scope[::-1].index(str(head))
+            self.emit(head.line or 0, f"bound {depth}")
+        else:
+            self.token(head, scope)
+        for child in children[1:]:
+            self.node(child, scope)
+
+    @staticmethod
+    def comprehension(children: list[Tree | Token]) -> bool:
+        return len(children) > 3 and isinstance(children[3], Token) and children[3] == "in"
+
+    def bound(self, children: list[Tree | Token], scope: list[str]) -> None:
+        # NAME "(" NAME "in" domain ["where" filter] ":" body ")"
+        self.node(children[0], scope)
+        self.emit(first_line(children[2]), "binder")
+        self.node(children[4], scope)
+        inner = scope + [str(children[2])]
+        for child in children[5:]:
+            self.node(child, inner)
+
+    @staticmethod
+    def indexed(children: list[Tree | Token]) -> bool:
+        return (
+            len(children) > 4
+            and isinstance(children[0], Token)
+            and children[0] == "["
+            and isinstance(children[2], Token)
+            and children[2] == "as"
+        )
+
+    def indexed_reader(self, children: list[Tree | Token], scope: list[str]) -> None:
+        # "[" count "as" NAME "]" reader
+        self.node(children[1], scope)
+        self.emit(first_line(children[3]), "index")
+        inner = scope + [str(children[3])]
+        for child in children[4:]:
+            self.node(child, inner)
+
+
+def run() -> None:
+    global failed
+    main()
+    failed = False
+
+
+failed = True
+
+if __name__ == "__main__":
+    # Deep specs nest deeply: lower them on a thread with a large stack.
+    sys.setrecursionlimit(1_000_000)
+    threading.stack_size(512 * 1024 * 1024)
+    thread = threading.Thread(target=run)
+    thread.start()
+    thread.join()
+    sys.exit(1 if failed else 0)

@@ -79,7 +79,7 @@ _arguments "${_arguments_options[@]}" : \
 '--stdin-filepath=[Name standard input PATH in diagnostics and output; requires the operand -]:PATH:_files' \
 '-h[Print help]' \
 '--help[Print help]' \
-':spec -- Generate typed record views for this reader spec. Use - for standard input:_files' \
+':spec -- Generate typed record views and handles for this reader spec. Use - for standard input:_files' \
 ":: :_iris__subcmd__gen_commands" \
 "*::: :->gen" \
 && ret=0
@@ -277,7 +277,7 @@ _iris__subcmd__fmt_commands() {
 (( $+functions[_iris__subcmd__gen_commands] )) ||
 _iris__subcmd__gen_commands() {
     local commands; commands=(
-'builder:Generate a builder program (unavailable in this 1.0 draft)' \
+'builder:Generate a builder program that prints the reader spec (Rust only for Iris 1.0)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'iris gen commands' commands "$@"
@@ -290,7 +290,7 @@ _iris__subcmd__gen__subcmd__builder_commands() {
 (( $+functions[_iris__subcmd__gen__subcmd__help_commands] )) ||
 _iris__subcmd__gen__subcmd__help_commands() {
     local commands; commands=(
-'builder:Generate a builder program (unavailable in this 1.0 draft)' \
+'builder:Generate a builder program that prints the reader spec (Rust only for Iris 1.0)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'iris gen help commands' commands "$@"
@@ -344,7 +344,7 @@ _iris__subcmd__help__subcmd__fmt_commands() {
 (( $+functions[_iris__subcmd__help__subcmd__gen_commands] )) ||
 _iris__subcmd__help__subcmd__gen_commands() {
     local commands; commands=(
-'builder:Generate a builder program (unavailable in this 1.0 draft)' \
+'builder:Generate a builder program that prints the reader spec (Rust only for Iris 1.0)' \
     )
     _describe -t commands 'iris help gen commands' commands "$@"
 }

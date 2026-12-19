@@ -380,7 +380,7 @@ impl Params {
     }
 }
 
-/// A parameter's name: a string, or a handle whose name is used.
+/// A parameter's name: a string, or a builder's parameter handle.
 pub trait ParamName {
     fn into_name(self) -> String;
 }
@@ -397,11 +397,6 @@ impl ParamName for String {
 impl ParamName for &String {
     fn into_name(self) -> String {
         self.clone()
-    }
-}
-impl<H: Handle> ParamName for H {
-    fn into_name(self) -> String {
-        self.name().into()
     }
 }
 

@@ -25,12 +25,51 @@ fn generation_and_check_report_the_same_preparation_error() {
     assert!(generated.stdout.is_empty());
 }
 #[test]
-fn later_generators_fail_explicitly_without_code() {
-    let builder = iris(&["gen", "builder", "--lang", "rust", "-"], b"x: int");
-    assert_eq!(builder.status.code(), Some(1));
-    assert!(builder.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&builder.stderr).contains("v1-044"));
+fn builders_without_an_iris_1_0_backend_name_their_task() {
+    for (language, task) in [
+        ("python", "v1-052"),
+        ("cpp", "v1-045"),
+        ("java", "v1-046"),
+        ("kotlin", "v1-049"),
+        ("typescript", "v1-055"),
+    ] {
+        let builder = iris(&["gen", "builder", "--lang", language, "-"], b"x: int");
+        assert_eq!(builder.status.code(), Some(1), "{language}");
+        assert!(builder.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&builder.stderr).contains(task),
+            "{language}"
+        );
+    }
     let unavailable = iris(&["gen", "--lang", "python", "-"], b"x: int");
     assert_eq!(unavailable.status.code(), Some(2));
     assert!(unavailable.stdout.is_empty());
+}
+
+/// The opening job shop's builder program and views, as recorded.
+#[test]
+fn the_jobshop_recordings_are_current() {
+    let spec = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../conformance/cases/1.0/spec-examples/README--opening-jobshop/spec.iris"
+    ))
+    .unwrap();
+    for (args, recording) in [
+        (
+            &["gen", "builder", "--lang", "rust", "-"][..],
+            &include_bytes!("fixtures/jobshop-builder.rs")[..],
+        ),
+        (
+            &["gen", "--lang", "rust", "-"][..],
+            &include_bytes!("fixtures/jobshop-view.rs")[..],
+        ),
+    ] {
+        let output = iris(args, &spec);
+        assert_eq!(output.status.code(), Some(0), "{args:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(recording),
+            "{args:?}; rerun the command to record it"
+        );
+    }
 }

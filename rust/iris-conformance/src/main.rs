@@ -61,6 +61,13 @@ enum Commands {
         /// A file of `ORIGINAL TAB PRINTED` lines, or `ORIGINAL` alone for a skip.
         #[arg(long, conflicts_with = "right")]
         manifest: Option<PathBuf>,
+        /// The language version: 0.1 through the embedded grammar, 1.0
+        /// through the Specification's Lark grammar and uv.
+        #[arg(long, default_value = "0.1", value_parser = ["0.1", "1.0"])]
+        version: String,
+        /// Read the 1.0 grammar from this Specification directory.
+        #[arg(long)]
+        spec_dir: Option<PathBuf>,
     },
     /// Generate conformance cases from executable Specification examples.
     ExtractExamples {
@@ -129,13 +136,23 @@ enum Commands {
     },
 }
 
-fn compare_files(left: &Path, right: &Path) -> ExitCode {
+/// The Specification directory whose grammar a 1.0 comparison reads.
+fn specification(spec_dir: Option<PathBuf>) -> PathBuf {
+    spec_dir.unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/1.0"))
+}
+
+fn compare_files(left: &Path, right: &Path, specification: Option<&Path>) -> ExitCode {
     let read =
         |path: &Path| std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()));
-    let result = read(left).and_then(|left_bytes| {
-        let right_bytes = read(right)?;
-        compare::compare(&left_bytes, &right_bytes).map_err(|failure| failure.to_string())
-    });
+    let result = match specification {
+        Some(specification) => {
+            compare::compare_1_0(left, right, specification).map_err(|failure| failure.to_string())
+        }
+        None => read(left).and_then(|left_bytes| {
+            let right_bytes = read(right)?;
+            compare::compare(&left_bytes, &right_bytes).map_err(|failure| failure.to_string())
+        }),
+    };
     match result {
         Ok(None) => ExitCode::SUCCESS,
         Ok(Some(difference)) => {
@@ -149,8 +166,12 @@ fn compare_files(left: &Path, right: &Path) -> ExitCode {
     }
 }
 
-fn compare_manifest(manifest: &Path) -> ExitCode {
-    match compare::compare_manifest(manifest) {
+fn compare_manifest(manifest: &Path, specification: Option<&Path>) -> ExitCode {
+    let batch = match specification {
+        Some(specification) => compare::compare_manifest_1_0(manifest, specification),
+        None => compare::compare_manifest(manifest),
+    };
+    match batch {
         Ok(batch) => {
             for difference in &batch.differences {
                 println!("DIFF {difference}");
@@ -230,13 +251,19 @@ fn main() -> ExitCode {
             left,
             right,
             manifest,
-        } => match manifest {
-            Some(manifest) => compare_manifest(&manifest),
-            None => compare_files(
-                &left.expect("clap requires left without a manifest"),
-                &right.expect("clap requires right with left"),
-            ),
-        },
+            version,
+            spec_dir,
+        } => {
+            let specification = (version == "1.0").then(|| specification(spec_dir));
+            match manifest {
+                Some(manifest) => compare_manifest(&manifest, specification.as_deref()),
+                None => compare_files(
+                    &left.expect("clap requires left without a manifest"),
+                    &right.expect("clap requires right with left"),
+                    specification.as_deref(),
+                ),
+            }
+        }
         Commands::ExtractExamples {
             source,
             destination,

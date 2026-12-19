@@ -1,72 +1,119 @@
 # gecode-iris-gen
 
-The live generator prints Rust record views from the Iris 1.0 prepared schema.
-The generated accessors borrow the result data. Builder generation and the other
-language printers report that they are unavailable until their assigned ports.
+Generates spec builder programs and typed views from Iris 1.0 reader specs, as
+described in [docs/builders.md](../../docs/builders.md). It belongs to the
+builder work of [PLAN.md §8.15](../../PLAN.md#815-spec-builders). It depends
+only on `gecode-iris-syntax` and `gecode-iris-sema`, and `iris gen builder` and
+`iris gen` are its commands. Rust has a builder backend and a view printer; the
+other languages answer `ViewError::NoBuilder` or `NoPrinter`, naming the task
+that ports them.
 
-See [development checks](../../conformance/gaps/README.md) for active checks,
-unfinished cases and the saved 0.1 test run. The API descriptions and examples
-below describe revision `e32d9f308c9593116505843ef1f3cb432250cd56`.
-
-## Archived 0.1 API
-
-Generates spec builder programs and typed views from reader specs, as described
-in [docs/builders.md](../../docs/builders.md). It belongs to the builder work of
-[PLAN.md §8.15](../../PLAN.md#815-spec-builders). It depends only on `gecode-iris-syntax`
-and `gecode-iris-sema`, and `iris gen builder` and `iris gen` are its commands.
-
-`lower` turns a spec that `iris check` accepts into a `Program`, a flat list of
-events with expressions in postfix form. Nothing in a `Program` belongs to one
-language, and neither lowering nor rendering recurses, so generation handles
-every nesting that the language allows. A `Backend` renders a `Program` as source.
+`builder_code` lowers a spec that `iris check` accepts into a `Program`, a flat
+list of events with expressions in postfix form, and renders it. Nothing in a
+`Program` belongs to one language, and neither lowering nor rendering recurses,
+so generation handles every nesting that the language allows.
 
 ```rust
 use gecode_iris_gen::{Language, builder_code};
+use gecode_iris_syntax::LanguageVersion;
 
-let parsed = gecode_iris_syntax::parse(b"x: int\n", "x.iris", gecode_iris_syntax::LanguageVersion::V0_1)?;
+let parsed = gecode_iris_syntax::parse(b"x: int\n", "x.iris", LanguageVersion::V1_0)?;
 let analysis = gecode_iris_sema::analyze(&parsed);
 let code = builder_code(&parsed, &analysis, Language::Rust)?;
 ```
 
-A new language adds a `Language` variant, a backend module and one match arm in
-`builder_code`. There are backends for Rust, Python, C++, Java, Kotlin and
-TypeScript. `Language::has_view` says whether a language also has a view
-printer; every language has one.
+## Handles
+
+`view` takes the success schema of a spec that `iris check` accepts, the shape
+of every successful read, and `view::handles` gives one `HandleSpec` per field
+of a result. A handle is named by its result path, joined with `_` in Rust, so
+`jobs.steps.duration` is `jobs_steps_duration`. Its depth is the number of
+arrays the path crosses, and it is maybe when the schema marks it absent in
+some result, as an optional section field is unless a `check present` or
+`required` says otherwise. A field whose arms or definitions disagree on its
+value type or depth gets a dynamic handle, and so does a depth above 8. Locals,
+parameters and binders are not in results and get no handle. The builder
+program, the view and the `iris!` macro of gecode-iris take their handles from
+here, so they cannot differ.
 
 ## The Rust backend
 
 The program is a complete file that uses `gecode_iris::build`. Its `builder`
-function returns the `SpecBuilder`, and its `main` prints the spec. The output
-passes `rustfmt` and `clippy -D warnings`, with these exceptions and allowances:
+function returns the `SpecBuilder` and a `Handles` struct with one field per
+handle, and its `main` prints the spec. Statements read like the text:
+`jobs: [n] line { ... }` is `b.field("jobs").each(n).line().block(|s| ...)`.
+The output passes `rustfmt` and `clippy -D warnings`, with these allowances:
 
-- A program nested more than 10 closures deep carries `#[rustfmt::skip]` on
-  `builder`. rustfmt's run time grows too fast on such code, and from there its
-  layout no longer follows from widths alone. No spec in the repository's corpus
-  reaches that depth.
-- A program nested more than 100 levels deep, counting the branches of its
-  longest `if`, sets `#![recursion_limit = "4096"]`, because closures and the
-  type of an `else_if` chain nest in the compiler.
 - `builder` allows `clippy::approx_constant` when a float literal is close to a
-  mathematical constant, and `clippy::eq_op` when the two operands of `-`, `/`,
-  `||` or `&&` are the same call-free expression. Both are what the reader spec
-  says. The backend compares operands by their shape in the postfix expression,
-  not by their text, and a value that went into a `let` has no shape.
+  constant of `std::f64::consts`, and `clippy::eq_op` when the two operands of
+  an operator are the same call-free expression. Both are what the reader spec
+  says.
+- Iris 1.0 has no numeric promotion, so operands have one type, and an operand
+  whose type the builder cannot know statically goes through `.dynamic()`.
 
-Each name gets a snake-case identifier that no keyword, generated name or other
-name has, with a numeric suffix when it needs one; `b.forward("fn")` binds
-`fn_2`. A repeat that something refers to but that has no `each` name gets an
-invented one, which changes nothing that a spec can observe.
+Each local gets a snake-case identifier that no keyword, builder function or
+other name has, with a numeric suffix when it needs one: `fn` is `fn_2`, and so
+is a name that is a closure parameter of the program, such as `b` or `s`. The
+handles keep the identifiers of the views. A
+`let` that nothing uses is emitted without a binding. A comprehension variable
+longer than 8 columns gets a fresh name; the comparison renames binders, so
+this changes nothing a spec can observe.
 
-The layout holds for names and text of any length, because a value too wide for
-its place goes into a `let`, and only the `let` has to match rustfmt exactly:
+The layout follows rustfmt's widths for lines, calls and chains, and a part
+too wide for its place goes into a `let` first. String literals are ASCII, with
+everything else as `\u{...}`, because rustfmt measures display columns, and
+only in ASCII is a length a width. `tests/rust_layout.rs` sweeps every layout
+form across rustfmt's widths at the depths 0, 4 and 7. Two forms are known to
+differ from rustfmt at depth 7, a choice and a comprehension with a long binary
+body, and the sweep stops at 36 columns there; the specs at the nesting limits
+are not formatted.
 
-- A long name or string becomes `let e1 = name;` or `let e1 = "text";`.
-- A comprehension variable is a closure parameter, which no `let` can shorten,
-  so its identifier stops at 16 columns. Its spelling in the spec stays whole in
-  `.named("...")`.
-- String literals are ASCII, with everything else as `\u{...}`. rustfmt measures
-  display columns, and only in ASCII is a length a width. It takes a table of
-  Unicode widths to do better, which this crate does not have.
+## Rust views
+
+`view_code` prints a module of record views and one `pub const` per handle,
+such as `pub const jobs_steps_duration: Field<Int, D2> =
+Field::declared(&["jobs", "steps", "duration"]);`. `root(&data)` gives a view
+of the result with one method per field, which borrows the data; a choice is
+an enum with one variant per arm and a `tag()`. A handle's identifier is its
+path joined with `_` in snake case, raw where it is a keyword (`r#fn`), and
+with a trailing `_` for `self`, `super` and `crate`. One wider than 40 columns,
+which keeps the generated lines within rustfmt's simple layouts, keeps its
+start and ends in `_` and eight hex digits of an FNV-1a hash of the whole. Two paths of one
+identifier, such as a root field `a_b` and the field `b` of a record `a`, are
+a `ViewError::HandleName` that names both, and so is a path whose identifier
+is `spec` or `root`, which `iris!` gives its own members: no suffix depends on
+the order of declaration, and `builder_code` fails the same way. The record
+views bind only `data_` and `value_`, which no handle is named. `rust_view` gives
+the same declarations as data, a `RustView` of the imports and one
+`RustHandle` per handle, which `iris!` declares as struct fields.
+
+From `rust/`:
+
+```sh
+cargo test --locked -p gecode-iris-gen
+cargo test --locked -p gecode-iris --test view_soundness -- --nocapture
+cargo test --locked -p gecode-iris --test builder_round_trip -- --nocapture
+```
+
+`rust_backend` checks the statements of each production, the imports, the
+identifiers and the lint allowances, `rust_view` the handles and the view
+text, and `record_views` the views of the record and variant forms.
+`view_soundness` reads every case of the 1.0 corpus through generated views
+and compares each handle with untyped access. `builder_round_trip` generates a
+builder for every distinct spec of `conformance/cases/1.0` that `iris check`
+accepts, with its libraries, and for the layout and lint specs of
+`iris-gen/tests`. It checks them with rustfmt and Clippy, compiles them in one
+program with the spec's views and its `iris!` expansion, whose handles must
+agree, runs them, compares what they print with the original through
+`compare --version 1.0`, which needs uv, and reads every case through the
+built spec as the case expects. It prints `compared C, skipped S, extra E,
+differences D`.
+
+## Archived 0.1 API
+
+The sections below describe the backends and printers of the other languages
+at revision `e32d9f308c9593116505843ef1f3cb432250cd56`, which their 1.0 tasks
+port. See [development checks](../../conformance/gaps/README.md).
 
 ## The Python backend
 
@@ -398,18 +445,6 @@ promise that `get` cannot fail on data that a read produces, so an entry is
 `Dynamic` unless its facts leave one value type and one depth. `Num` needs each
 definition to leave both int and float open, so `x:int x:float` is `Dynamic`.
 
-The Rust printer writes one `pub const` per entry, with handle types named as
-text, so this crate does not link `gecode-iris-build`. The header is a plain
-comment and each constant has its own `#[allow]`, because `include!` rejects inner
-attributes and inner doc comments. It maps a depth above 8 to
-`DynField`, because `gecode_iris::build` stops at `D8`; the `View` keeps the real
-depth for languages without that limit. Identifiers follow the builder's rules,
-but only keywords and `spec` are reserved, since a view has no generated names
-beside its own: `spec` is the field of the `iris!` macro that holds the `Spec`,
-so an entry `spec` is `spec_2` in both. An identifier stops at 40 columns, which
-gives a declaration three layouts. A new language adds a printer, not a change
-to `View`.
-
 The Python printer writes a module that imports `gecode_iris.build as ib` and
 declares one handle per entry with `ib.declared(name, handle type)`, such as
 `machine = ib.declared("machine", ib.IntField[list[list[int]]])`, with
@@ -473,20 +508,6 @@ it avoids, `Handle`, and `then`, which would make the module namespace look
 like a promise to `await import(...)`. A spec without entries gives a module
 that re-exports the `Handle` type, since an empty file, a script and
 `export {}` all fail oxlint or an import.
-
-`rust_view` gives the Rust declarations as data, a `RustView` of the imports
-from `gecode_iris::build` and one `RustHandle` per entry, with its identifier,
-type text and entry name. The printer writes it, and the `iris!` macro of
-gecode-iris declares the same handles as struct fields, so the two cannot
-differ.
-
-From `rust/`:
-
-```sh
-cargo test --locked -p gecode-iris-gen
-cargo test --locked -p gecode-iris --test view_formats --test view_soundness -- --nocapture
-cargo test --locked -p gecode-iris --test builder_round_trip -- --nocapture
-```
 
 `tests/python_view.rs` checks the Python text of each handle type, the
 identifiers and the layouts. With `IRIS_PYTHON` naming an interpreter with

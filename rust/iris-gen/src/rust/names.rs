@@ -13,6 +13,35 @@ const KEYWORDS: &[&str] = &[
 /// Keep the existing reservation for the spec accessor.
 const RESERVED_NAMES: &[&str] = &["spec"];
 
+/// Keywords that cannot be raw identifiers.
+const NOT_RAW: &[&str] = &["crate", "self", "super"];
+
+/// The columns of a handle's identifier that a hash of the rest replaces.
+const HASHED_TAIL: usize = 9;
+
+/// The identifier of a handle named `name`: `name` in snake case, raw where
+/// that is a keyword, and with a trailing `_` where a raw identifier is not
+/// allowed. One wider than an accessor keeps its start and ends in `_` and
+/// eight hex digits of a hash of the whole, so that it depends on no other
+/// handle. Two names can have one identifier.
+pub(super) fn handle_identifier(name: &str) -> String {
+    let identifier = snake_case(name, "name");
+    if identifier.len() > WIDEST_ACCESSOR {
+        // FNV-1a: stable across platforms and releases.
+        let hash = identifier.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+            (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+        });
+        let start = identifier[..WIDEST_ACCESSOR - HASHED_TAIL].trim_end_matches('_');
+        format!("{start}_{hash:08x}")
+    } else if NOT_RAW.contains(&identifier.as_str()) {
+        format!("{identifier}_")
+    } else if KEYWORDS.contains(&identifier.as_str()) {
+        format!("r#{identifier}")
+    } else {
+        identifier
+    }
+}
+
 /// `name` in snake case, as `non_snake_case` wants it, with no leading digit.
 fn snake_case(name: &str, fallback: &str) -> String {
     let characters: Vec<char> = name.chars().collect();
@@ -77,6 +106,19 @@ impl Identifiers {
         let identifier = self.unused(base);
         self.assigned.insert(name.to_owned(), identifier.clone());
         identifier
+    }
+
+    /// A new identifier for `name`, whatever was given before.
+    pub(super) fn fresh(&mut self, name: &str) -> String {
+        let mut base = snake_case(name, "name");
+        base.truncate(WIDEST_ACCESSOR);
+        base.truncate(base.trim_end_matches('_').len());
+        self.unused(base)
+    }
+
+    /// Keep `name` from every identifier given later.
+    pub(super) fn reserve(&mut self, name: &str) {
+        self.taken.insert(name.to_owned());
     }
 
     /// `base`, with a numeric suffix if something has it already.

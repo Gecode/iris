@@ -25,7 +25,7 @@ pub(super) struct Arguments {
     /// The language of the generated views.
     #[arg(long, required = true, value_parser = ViewLanguageParser)]
     lang: Option<Language>,
-    /// Generate typed record views for this reader spec. Use - for standard input.
+    /// Generate typed record views and handles for this reader spec. Use - for standard input.
     #[arg(required = true)]
     spec: Option<PathBuf>,
     #[command(flatten)]
@@ -34,7 +34,7 @@ pub(super) struct Arguments {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Generate a builder program (unavailable in this 1.0 draft).
+    /// Generate a builder program that prints the reader spec (Rust only for Iris 1.0).
     Builder {
         /// The language of the program.
         #[arg(long, value_parser = language_parser())]

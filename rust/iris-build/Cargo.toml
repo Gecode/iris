@@ -22,14 +22,25 @@ gecode-iris-macros = { version = "0.1.0", path = "../iris-macros" }
 
 gecode-iris-syntax = { version = "0.1.0", path = "../iris-syntax" }
 
+[dev-dependencies]
+gecode-iris-syntax = { path = "../iris-syntax" }
+
 [[test]]
-name = "availability"
-path = "tests/availability.rs"
+name = "printing"
+path = "tests/printing.rs"
 
 [[test]]
 name = "checks"
 path = "tests/checks.rs"
 
 [[test]]
+name = "call_sites"
+path = "tests/call_sites.rs"
+
+[[test]]
 name = "determinism"
 path = "tests/determinism.rs"
+
+[[test]]
+name = "reading"
+path = "tests/reading.rs"

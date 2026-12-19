@@ -14,12 +14,13 @@ fn views_use_the_prepared_schema_even_when_arrays_are_empty() {
     let source = view_code(&parsed, &analysis, Language::Rust).unwrap();
     assert!(source.contains("fn duration(self) -> i64"));
     assert!(source.contains("fn jobs(self) -> impl ExactSizeIterator"));
+    assert!(builder_code(&parsed, &analysis, Language::Rust).is_ok());
     for language in Language::ALL {
-        assert!(matches!(
-            builder_code(&parsed, &analysis, *language),
-            Err(ViewError::Unsupported(_))
-        ));
         if *language != Language::Rust {
+            assert!(matches!(
+                builder_code(&parsed, &analysis, *language),
+                Err(ViewError::NoBuilder(_))
+            ));
             assert!(matches!(
                 view_code(&parsed, &analysis, *language),
                 Err(ViewError::NoPrinter(_))
@@ -55,8 +56,8 @@ fn variant_views_are_enums_of_arm_payloads_and_bigints_borrow_exact_values() {
     assert!(source.contains(
         "pub enum RootX<'a> {\n    Number(RootXNumber<'a>),\n    Self2(RootXSelf<'a>),\n}"
     ));
-    assert!(source.contains("\"number\" => Self::Number(RootXNumber(value)),"));
-    assert!(source.contains("_ => Self::Self2(RootXSelf(value)),"));
+    assert!(source.contains("\"number\" => Self::Number(RootXNumber(value_)),"));
+    assert!(source.contains("_ => Self::Self2(RootXSelf(value_)),"));
     assert!(source.contains("Self::Self2(_) => \"self\","));
     assert!(
         source.contains(

@@ -464,6 +464,16 @@ impl<'a> RecordRef<'a> {
             cells: &values[offsets[self.row]..offsets[self.row + 1]],
         }
     }
+    /// The column that holds this array's elements and their rows in it.
+    pub(crate) fn elements(self) -> Option<(&'a Column, std::ops::Range<usize>)> {
+        let Column::Array { offsets, element } = &self.columns[self.column] else {
+            return None;
+        };
+        Some((
+            &self.columns[*element],
+            offsets[self.row]..offsets[self.row + 1],
+        ))
+    }
     pub fn iter(self) -> Result<impl ExactSizeIterator<Item = Self>, AccessError> {
         Ok((0..self.len()?)
             .map(move |i| self.index(i).expect("index comes from this array's length")))

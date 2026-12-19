@@ -7,12 +7,19 @@
 //! need no recursion. Expressions become postfix: parentheses vanish and
 //! associativity stays. Names resolve without any implementation crate, from
 //! the record names a first pass collects and the comprehensions around them.
+//!
+//! That is the Iris 0.1 comparison, through the embedded grammar. The Iris 1.0
+//! comparison, [`compare_1_0`], reads the Specification's Lark grammar through
+//! uv, as `check-grammar` does.
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::grammar::{self, Token, TokenKind, TreeEvent};
+
+mod lark;
+pub use lark::{compare_1_0, compare_manifest_1_0};
 
 /// Which reader spec of a comparison a failure belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -169,14 +176,17 @@ fn lower_side(bytes: &[u8], side: Side) -> Result<Vec<Located>, Failure> {
     Ok(Lowering::new(&records).lower(&tree))
 }
 
-fn first_difference(left: &[Located], right: &[Located]) -> Option<Difference> {
-    let last_line = |items: &[Located]| items.last().map_or(1, |item| item.line);
+fn first_difference<I: PartialEq + fmt::Display>(
+    left: &[Located<I>],
+    right: &[Located<I>],
+) -> Option<Difference> {
+    let last_line = |items: &[Located<I>]| items.last().map_or(1, |item| item.line);
     let position = left
         .iter()
         .zip(right)
         .position(|(left, right)| left.item != right.item)
         .or_else(|| (left.len() != right.len()).then(|| left.len().min(right.len())))?;
-    let describe = |items: &[Located]| {
+    let describe = |items: &[Located<I>]| {
         items.get(position).map_or_else(
             || "the end of the spec".into(),
             |item| item.item.to_string(),
@@ -260,8 +270,8 @@ impl fmt::Display for Item {
 }
 
 #[derive(Debug)]
-struct Located {
-    item: Item,
+struct Located<I = Item> {
+    item: I,
     line: usize,
 }
 

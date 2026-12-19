@@ -11,7 +11,8 @@ bring the host language's abstraction to reader specs: a function can
 produce a fragment, and a loop can produce fields.
 
 The Rust builder exists, as the `gecode-iris-build` crate re-exported by
-`gecode_iris::build`, and its section below is compiled as a test. The
+`gecode_iris::build`; it builds Iris 1.0 reader specs, and its section below
+is compiled as a test. The
 Python builder exists too, as the `gecode_iris.build` module, and its section
 shows its API. So does the TypeScript builder, the `gecode-iris/build` entry
 point, whose jobshop example runs as a test. The C++, Java, and Kotlin builders exist as well, each tested in its
@@ -53,101 +54,89 @@ It follows that:
   indentation, as `iris fmt` does. They add only the parentheses that
   precedence requires.
 
-### 2. Typed handles name entries
+### 2. Typed handles name result fields
 
-Every statement that defines an entry returns a **typed handle**. A handle
-carries the entry's name, value type, depth, and whether it can be absent.
-It serves two purposes:
+Every statement that defines a result field, a named read or a computed
+field `name = expr`, returns a **typed handle**. A handle carries the
+field's result path, value type, depth, and whether it can be absent. It
+serves two purposes:
 
-- In the builder it is an expression. Inside a repeat it refers to the
-  current record's value, and outside it refers to the whole array, as in
-  Iris itself.
+- In the builder it is an expression. It prints as the name Iris resolves
+  from where it is used: the field itself inside its record, and a
+  [projection](../spec/1.0/values.md#projection-and-flattening) such as
+  `jobs.steps.duration` outside, as in Iris itself.
 - After reading it is a key into the data. `data.get(handle)`, or the
-  language's indexing form, returns the host type for that value type and
-  depth. It cannot fail on a name or a type, unless the handle is stale
-  (see below) or Rust's `.ex()` asserted a scalar that was not one.
+  language's indexing form, returns the host type for that value type,
+  depth and presence. It cannot fail on a name or a type, unless the handle
+  belongs to another reader spec.
+
+A `let` local, a parameter and a comprehension binder are expressions but
+not handles, since they are not in the result. A typed parameter handle
+also sets the parameter: `params.set(limit, 3)` formats the value as the
+[parameter rules](../spec/1.0/operations.md#prepare-once) expect.
 
 The same handle types also serve typed views generated from text specs
 (see [Type safety for text specs](#type-safety-for-text-specs)). The typed
 data layer is shared, and builders are one way to obtain handles.
 
-**Depth comes from the scope.** A scope knows how many repeats enclose it.
-A field defined in a scope has a data depth equal to that number plus the
-declaration's dimensions. The handle's type is then its data type as soon
-as it is created. Nothing has to be lifted when it leaves a repeat. Each
-language encodes this as cheaply as it can:
+**Depth is the number of arrays the path crosses.** A field declared in a
+block inside `[n]` and `[m]` has depth 2, plus one for each array prefix of
+its own reader. The handle's type is then its data type as soon as it is
+created. Nothing has to be lifted when it leaves an array. Each language
+encodes this as cheaply as it can:
 
 | Language | Encoding |
 |---|---|
-| Rust | Phantom depth types `D0`, `D1`, ... with a successor trait. Impls go up to a fixed depth, and deeper entries get a dynamic handle. |
+| Rust | Phantom depth types `D0`, `D1`, ... with a successor trait. Impls go up to a fixed depth, and deeper fields get a dynamic depth. |
 | C++ | A `std::size_t` template parameter: `Field<std::int64_t, 2>`. |
 | TypeScript | A depth parameter, `Field<"int", 2>`, mapped to the data type by conditional types. Keep the type-level arithmetic shallow for checker speed. |
-| Java, Kotlin | The data view type as the parameter, `IntField<List<long[]>>`, with one generic `get`. Java declares handles with factories that fix the depth (`int2`), and `build()` checks them. Kotlin scopes come in depth-specific receiver classes up to depth 3, and deeper entries read a `Value`. |
-| Python | The data view type as the parameter, `IntField[list[list[int]]]`, in the type stubs. Scopes come in depth-specific classes, `Scope0` to `Scope3`, and deeper entries are `DynField`. |
+| Java, Kotlin | The data view type as the parameter, `IntField<List<long[]>>`, with one generic `get`. Java declares handles with factories that fix the depth (`int2`), and `build()` checks them. Kotlin scopes come in depth-specific receiver classes up to depth 3, and deeper fields read a `Value`. |
+| Python | The data view type as the parameter, `IntField[list[list[int]]]`, in the type stubs. Scopes come in depth-specific classes, `Scope0` to `Scope3`, and deeper fields get a dynamic handle. |
 
-**Absence is in the type.** A definition that may not execute gives an
-optional handle: Rust `Option`, C++ `std::optional`, Java `@Nullable`,
-Kotlin `T?`, Python `T | None`, TypeScript `T | undefined`. Such
-definitions are those inside `if` and `else`, and those in `optional`
-sections arms. A name with a conditional definition and an unconditional
-one later is not optional. The builder does not attempt more flow analysis
-than that. Where it cannot prove presence, the handle stays optional, and
-the user unwraps it.
+A computed field takes the shape of its expression, which the block does
+not determine: `copy = xs.x` has the arrays of the projection, and a copy
+of an optional field can be absent. A language whose handle types encode
+depth and presence gives a computed field those of its block by default,
+and lets the program state others, as Rust's
+`compute_as::<D1, Required, _>`.
 
-**A handle's type is fixed at creation and checked at `build()`.** Most
-handles are created by the statement that defines them, so the builder
-knows their position. A capture is the exception: it is created before the
-pattern that binds it, so that the pattern can refer to it. Its scope and
-optionality are declared at creation (`capture` or `optionalCapture`).
-`build()` reports a capture that is bound in a different scope, bound
-twice, or never bound. The error says which form to use instead.
+**Absence is in the type.** A handle is optional when a successful read can
+leave its field absent: Rust `Option`, C++ `std::optional`, Java
+`@Nullable`, Kotlin `T?`, Python `T | None`, TypeScript `T | undefined`.
+The success schema of the checked spec decides it, not the builder's own
+flow analysis. Fields of an `optional` or `required when` sections arm,
+and a field that some arms of a choice lack, are optional. Both arms of
+`if c then R else R` read one schema, so a field read through either
+keeps the presence it has outside. A check can establish more, as
+`check present(x)` or a check that leaves only the arms that have the field
+([what a successful check establishes](../spec/1.0/values.md#what-a-successful-check-establishes)).
+`required(handle)` asserts that, and `build()` refuses the assertion when
+the success schema does not guarantee it.
 
-**Names whose type is open stay dynamic.** These are `num` entries (int or
-float, decided by the data), parameters without a default, and a name
-redefined with another value type. Their handles return the language's
-existing dynamic value (`ValueRef`, `Value`, and so on), or a numeric union
-for `num`. Typed parameter handles also set parameters:
-`params.set(scale, 3)` formats the value as the conversion in
-[§9.2](../spec/0.1/09-params-and-instances.md#92-parameter-evaluation-and-conversion)
-expects.
+**Choices fit every arm.** A field of a choice arm has one path, the same in
+every arm that has it. Its handle has the value type and depth those arms
+agree on, and a dynamic value type or depth when they disagree. It is
+optional unless every arm has it.
 
-**Dynamic forms cover what static types refuse.** A valid spec can use a
-name before its definition, compare values of different types, or redefine a
-name with another type. A builder must be able to write all of them, so that
-every spec `iris check` accepts can be built. Four forms step outside the
-static types, in every language:
+**Every handle is checked at `build()`.** The builder records each handle it
+returns with its call site. `build()` checks each against the success
+schema of the checked spec: its path names a field, and its value type,
+depth and presence are the field's. A handle that does not fit is a builder
+error at the call site that made it, not a wrong value or a failed `get`
+later.
 
-- **A forward handle** names an entry before the statement that defines it.
-  Its type is declared when it is created. A later defining statement takes
-  the handle as its target, and so does a pattern, a `store`, or a capture.
-  A definition that agrees with the declared type binds the handle.
-  `build()` reports a forward handle that is never bound, and a definition
-  of another value type or depth when no binding always comes before it. A
-  later definition after such a binding is an explicit redefinition: it
-  returns a dynamic handle, and the forward handle may go stale, as below.
-  The builder certifies a binding only from what it knows. A value with no
-  static shape, such as a `.dynamic()` expression, an element access, or a
-  bare handle inside a repeat, cannot bind a statically typed forward handle;
-  declare a dynamic forward handle for it. A required forward handle needs at
-  least one binding that always executes.
-- **`.dynamic()`** turns an expression into one with no static type, which
-  every operator and statement accepts.
-- **Redefinition through a handle.** Any defining statement, not only `let`,
-  takes an existing handle as its target and returns a dynamic handle, since
-  the value type or depth may have changed. `handle.set(expr)` is the form
-  that keeps the type: a value of another type or depth is an error, at
-  compile time where the host's types encode depth.
-- **`undefined(name)`** gives a dynamic handle for a name deliberately left
-  undefined, as in `check !defined(zz)`. Defining that name is an error.
-  Forward handles stay strict: a forward handle that nothing binds is a
-  mistake, and `undefined` is how a program says it is not.
+**Dynamic forms cover what static types refuse.** Iris 1.0 resolves names
+in order, rejects a second declaration of a name in one scope
+(`E-SOURCE-DUPLICATE`) and gives operands one type, so a builder's static
+types can follow every valid spec. Two forms step outside them, in every
+language:
 
-**A redefinition can leave a stale handle.** In a language with static
-handles, the old handle keeps the type it was created with. If the
-redefinition kept the value type and depth, the old handle remains right,
-and the user can keep using it. If either changed, the old handle is stale:
-use the handle the redefinition returned. Reading through a stale handle
-fails as a mismatch between handle and data, not as a wrong value.
+- **`.dynamic()`** turns an expression into one with no static value type,
+  which every operator and statement accepts. The language checks it at
+  `build()`, as `E-SOURCE-TYPE` when the types disagree.
+- **A dynamic handle** reads a field whose choice arms disagree, or whose
+  depth is beyond what the language encodes. It reads the language's
+  dynamic view (Rust's `Values`, Java's `Value`, and so on).
 
 ### 3. Catch statically what is cheap, and the rest at `build()`
 
@@ -155,68 +144,85 @@ The host type system checks what it can express without contortions:
 expression value types (an `int` compared with a `string`), handle kinds (a
 record where a field is expected), and the data types of accesses.
 Everything else is the checker's job at `build()`. Builders add only these
-checks of their own, each reported at `build()` or earlier:
+checks of their own, each reported at `build()` or earlier with the call
+site that caused it:
 
 - **Scope discipline.** A scope accepts statements only while it is the
   innermost open block. Kotlin enforces this statically with `@DslMarker`,
   and Java by construction, since its statements always go to the bound
   block. The other languages check it at runtime, because a statement added
   to an outer scope would land in the wrong place in the text.
-- **Provenance.** A handle from another builder is an error.
-- **Explicit redefinition.** Iris lets a later definition replace a name.
-  In a builder that is usually a helper called twice by mistake, so
-  defining a name that is already defined is an error. Redefinition goes
-  through the existing handle (`handle.set(expr)`, printed as `let`).
-- **Printable text.** Some values have no spelling: a pattern literal
-  containing `{` or `...`, an entry named `format` at the top level, a
-  definition starting with `gecode.`, a name that is not an identifier, a
-  non-finite float, a range with no upper bound directly
-  before a `format` statement (`x:0..` would take `format` as its bound),
-  and the integer -9223372036854775808. The builder rejects them early, or
-  prints the standard workaround: `(-9223372036854775807 - 1)` for the
-  minimum integer.
-- **The name `_`.** Its meaning depends on the construct, as the
-  Specification defines. A `let`, parameter, named type, or comprehension
-  binding cannot have it. A declaration, list, or capture named `_` keeps
-  nothing, so it is written `discard()` and gives no handle. `store _` does
-  keep an entry at the top level, and in an expression `_` is an ordinary
-  lookup, or the records of `as _`. So `forward("_")`, `undefined("_")`,
-  and the `as` and `each` names accept it, and only a `store` binds a
-  forward `_`. Inside a repeat that entry ends with its iteration: no
-  column collects it, so no array handle can read it, and a handle of
-  depth 0 reads it as absent afterwards.
+- **Provenance.** A handle from another builder, or from a text spec, is an
+  error.
+- **References.** A handle must be printable where it is used: in reach
+  of the scope, and not shadowed by a nearer definition of its first name.
+  A capture handle is bound by exactly one pattern.
+- **Handles.** Every handle the builder returned fits the success schema,
+  as above, and a `required` assertion holds.
+- **Printable text.** Some values have no spelling: a name that is not an
+  identifier, `_` where a name is required, a bigint literal without
+  decimal digits, a non-finite float, and adjacent captures in a pattern.
+  The builder rejects them early. Strings print with the escapes of the
+  [source rules](../spec/1.0/reading.md#source), and the minimum integer
+  prints as `-9223372036854775808`, which Iris 1.0 reads.
+- **The name `_`.** A read named `_` checks its input and keeps nothing,
+  so it is written `discard()` and gives no handle; so do a discarded
+  sections arm and a discarded capture `{_:T}`. A `let`, parameter, named
+  type, computed field or binder cannot be called `_`.
 
-### 4. Users choose entry names; the builder chooses internal names
+A second declaration of one name in a scope is the language's
+`E-SOURCE-DUPLICATE`, reported by `build()` with its code and the call site
+of the second. Iris 1.0 has no redefinition, so a helper called twice in
+one scope fails there instead of replacing a field.
 
-Entry names appear in the data, in JSON and dzn output, and in other
+### 4. Users choose field names; the builder chooses internal names
+
+Field names appear in the data, in JSON and dzn output, and in other
 programs, so the user supplies them. Builders never transform them: no
 case conversion, and no prefixes the user did not ask for. Kotlin can take
-an entry name from a delegated property. That is the property's name
-verbatim, with an override for other spellings.
+a field name from a delegated property. That is the property's name
+verbatim, with an override for other spellings. The user also names the
+locals, parameters, named types and array indexes (`[n as i]`) that the
+program refers to.
 
-Names that never reach the data are the builder's business: `each` record
-names, `as` record-list names, and comprehension variables. The builder
-emits `each` or `as` only when a handle is used where Iris needs one. It
-generates deterministic fresh names, unless the user supplies names for
-readable output. Users therefore work with one record handle per repeat,
-used both for projection (`job[machine]`, printed `job.machine`) and for
-comprehensions (`sum(job, j -> ...)`, printed `j in jobs`).
+Comprehension binders never reach the data, so they are the builder's
+business. The builder generates deterministic fresh names, unless the user
+supplies names for readable output. Records need no names in Iris 1.0: a
+handle projects through the arrays between its record and the scope that
+uses it (`jobs.steps.machine`), and a comprehension ranges over a handle
+(`all(j in jobs: ...)` from Rust's `over(jobs).all(|j| ...)`).
+
+**Generated handle names.** A view or generated builder names each handle
+by its result path joined with `_`, as dzn names fields:
+`jobs.steps.duration` is `jobs_steps_duration`, in the case convention of
+the host language. A host keyword takes the language's escape, such as
+Rust's raw `r#fn`. A language that bounds the width of a name ends a
+longer one in a hash of the whole name, as Rust does past 40 columns, so
+the name still depends on nothing else. Two paths that would get one name, such as a root field
+`a_b` and the field `b` of a record `a`, or `aB` and `a_b` after a case
+conversion, are an error of the generator that names both paths, as dzn's
+`E-EXPORT-NAME` is for exported names. So is a path whose name the
+generated code keeps for its own members, such as `spec` and `root` of
+Rust's `iris!`. Generators never add a numeric suffix, since which handle
+got it would depend on the order of declaration; the user renames a field
+instead.
 
 ### 5. Blocks use the host's block idiom
 
-`repeat`, `if`, `sections` arms, and `instances` open blocks. Each language
-uses the form its users expect for nested structure:
+Record blocks, `line { ... }`, choice and `sections` arms, `instances`
+and the readers of `if` arms open blocks. Each language uses the form its
+users expect for nested structure:
 
 | Language | Blocks | Getting handles out |
 |---|---|---|
-| Rust | Closures taking `&mut Scope<D>` | Return them; handles are `Copy` |
+| Rust | Closures taking `&Scope<D, O>` | Return them; handles are `Copy` |
 | C++ | Lambdas taking `auto&` scopes | Return a `std::tuple`, bind with structured bindings |
 | Python | `with` statements | Python has no block scope; names stay visible |
 | Kotlin | Lambdas with receivers, marked with `@DslMarker` | Return them and destructure |
 | Java | Lambdas without parameters; the open block is a scoped value | Declared handles (see the Java section) |
 | TypeScript | Callbacks | Return an object and destructure |
 
-Settings such as an arm's `optional` and `last`, or a repeat's terminator,
+Settings such as an arm's `optional` and `many`, or an array's terminator,
 take the language's form for options: builder methods in Rust, designated
 initializers in C++, keyword arguments in Python, named arguments in
 Kotlin, option values as varargs in Java, and an options object in
@@ -227,7 +233,7 @@ TypeScript.
 A host operator may build an Iris operator only when the two agree on
 every value both accept. Elsewhere a named function makes the difference
 visible. Integer `/` and `%` truncate toward zero in Iris
-([§8.4](../spec/0.1/08-expressions-and-checks.md#84-integer-arithmetic)). Rust, C++, Kotlin, and
+([Numbers](../spec/1.0/values.md#numbers)). Rust, C++, Kotlin, and
 Java do the same, but Python's `//` and `%` floor. Rust's `PartialOrd` and
 Kotlin's `compareTo` must return a primitive, so comparisons are methods
 there.
@@ -236,12 +242,14 @@ there.
 |---|---|---|---|---|---|---|
 | `+ - *`, unary `-` | operators | operators | operators | operators | methods | methods |
 | `/ %` | operators | operators | `div()`, `rem()` | operators | methods | `div()`, `rem()` |
-| `^` | `pow()` | `pow()` | `pow()` | `pow()` | `pow()` | `pow()` |
 | `< <= > >=` | `lt()` ... | operators | operators | infix `lt` ... | methods | methods |
 | `== !=` | `eq()`, `ne()` | operators | operators | infix `eq`, `ne` | methods | methods |
 | `&& \|\| !` | `& \| !` | operators | `& \| ~` | infix `and`, `or`, `!` | methods | methods |
 | `x[i]` | `at()` | `[]` | `[]` | `at()` | `at()` | `at()` |
 | record field | `get()` | `get()` | `[]` | `[]` | `get()` | `get()` |
+
+Iris 1.0 has no exponent operator. A choice's `x is tag` is a method, as
+Rust's `x.is("tag")`, since no host operator means it.
 
 Language notes:
 
@@ -278,13 +286,15 @@ has a way to put values into text:
 | TypeScript | A tagged template, `` p`DIMENSION : ${n}` `` |
 | Java, Kotlin | Varargs parts, `pattern("DIMENSION : ", n)`; Kotlin's string templates are eager, and Java's were withdrawn |
 
-An interpolated capture handle becomes a capture, `{n:2..46340}`. A
-reference to an already bound value must be explicit, `ref(x)`, which
-prints `{$x}`. The builder never guesses between the two. Unnamed and
-discarded captures are values too: `validate(int)` prints `{:int}`, and
-`discard()` prints `{_}`. These helpers avoid the names of Iris statements
-such as `skip`. A trailing `...` is a marker value, `rest_of_line`,
-never literal text.
+An interpolated capture handle becomes a capture, `{n:2..46340}`. A capture
+handle is created before its pattern, with its reader, so that the pattern
+and later statements can refer to it, and exactly one pattern binds it. Iris
+1.0 [patterns](../spec/1.0/reading.md#patterns) only capture: there is no
+reference to a value bound earlier, so the builder never has to choose
+between the two. A discarded capture is a value too: `discard_capture(int())`
+prints `{_:int}`. A final `rest` capture reads the rest of the line. Literal
+braces print doubled, `{{` and `}}`, and two adjacent captures are an error
+of the builder, since Iris rejects them.
 
 ### 8. Errors point at the host code
 
@@ -301,9 +311,10 @@ so that `E-CHECK-FAILED` names the line of the user's program.
 A helper function that takes a scope and returns handles is a reusable
 fragment, for example "read a TSPLIB matrix of size `n`". Iris has no
 abstraction of its own, so this is the main thing builders add besides
-types. Helpers must be safe to call twice, which principle 3's
-redefinition rule ensures, and the API guides show a helper in every
-language. Kotlin helpers take the scope as a context parameter (stable
+types. A helper called twice in one scope declares its fields twice,
+which Iris 1.0 rejects as `E-SOURCE-DUPLICATE` at the second call site, so
+a helper that defines fields takes a block of its own or a name prefix from
+its caller. The API guides show a helper in every language. Kotlin helpers take the scope as a context parameter (stable
 since Kotlin 2.4). Java helpers are plain static
 methods, since the open block is a scoped value.
 
@@ -320,7 +331,9 @@ diagnostics and generated examples, before choosing its stability tier and
 any opt-in mechanism. No language has a builder tier yet. Interfaces can
 change freely before publication. The published data and generated view guarantees
 apply independently of the builder, as [ADR 0025](adr/0025-public-contracts.md)
-specifies. The following examples describe the 0.1 builders.
+specifies. The Rust section below describes the 1.0 builder. The other
+sections describe the 0.1 builders until their tasks port them: C++ v1-045,
+Java v1-046, Kotlin v1-049, Python v1-052 and TypeScript v1-055.
 
 ## The running example
 
@@ -363,104 +376,113 @@ For brevity the sketches shorten the two long check messages to `MSG_*`
 
 ### Rust
 
+The Rust builder reads Iris 1.0. It builds the job shop format of the
+Specification instead of the 0.1 file above:
+
+```iris
+comment "#" "+++"
+ignore blank lines
+instances key name {
+  sections until "{n_jobs:1..} {n_machines:1..}" skip other {
+    optional name: "instance" word
+  }
+  jobs: [n_jobs] line {
+    steps: [n_machines] {
+      machine: 0..<n_machines
+      duration: 0..
+    }
+    check distinct(steps.machine) "a job uses a machine twice"
+  }
+}
+```
+
 Builders suit specs assembled at run time. For a spec fixed at compile
 time, the `iris!` macro (PLAN.md §8.1) is the more natural route in Rust:
 it checks the spec when the program compiles and gives the same typed
 handles, generated from the text, as described in
 [Type safety for text specs](#type-safety-for-text-specs).
 
-`rust/gecode-iris/tests/build_jobshop.rs` compiles this program.
+`rust/gecode-iris/tests/build_jobshop.rs` compiles this program, and checks
+that it prints the text above exactly.
 
 ```rust
-use gecode_iris::build::{distinct, gecode, lit, pattern, sum, sum_over, word, SpecBuilder};
+use gecode_iris::build::{distinct, lit, pattern, range, until, word, SpecBuilder};
 
-let mut b = SpecBuilder::new("jobshop");
-b.comment(["#", "+++"]);
+let b = SpecBuilder::new();
+b.comment(&["#", "+++"]);
+b.ignore_blank_lines();
 let (name, n_jobs, n_machines, machine, duration) = b.instances(|i| {
-    let name = i.optional_capture("name", word());
-    let n_jobs = i.capture("n_jobs", lit(1)..);
-    let n_machines = i.capture("n_machines", lit(1)..);
-    let (job, machine, duration) = i.sections().skip_other().body(|s| {
-        s.arm(pattern!("instance {name}")).optional();
-        s.arm(pattern!("{n_jobs} {n_machines}")).last().body(|a| {
-            a.check(n_jobs.le((gecode::INT_MAX - 2) / 2 / n_machines))
-                .message("there are too many jobs and machines");
-            a.repeat(n_jobs, |job| {
-                let (machine, duration) = job.repeat(n_machines, |step| {
-                    (step.read("machine", lit(0)..n_machines.ex()), // prints 0..<n_machines
-                     step.read("duration", lit(0)..))
-                });
-                (job.record(), machine, duration)
-            })
-        })
+    let n_jobs = i.capture("n_jobs", range(lit(1)..));
+    let n_machines = i.capture("n_machines", range(lit(1)..));
+    let header = i.sections(until(pattern!("{n_jobs} {n_machines}")));
+    let name = header
+        .skip_other()
+        .arms(|a| a.arm("name", &["instance"]).optional().read(word()));
+    let (_, (machine, duration)) = i.field("jobs").each(n_jobs).line().block(|job| {
+        let (_, (machine, duration)) = job.field("steps").each(n_machines).block(|step| {
+            let machine = step.field("machine").read(range(lit(0)..lit(n_machines)));
+            let duration = step.field("duration").read(range(lit(0)..));
+            (machine, duration)
+        });
+        job.check(distinct(machine), "a job uses a machine twice");
+        (machine, duration)
     });
-    i.check(distinct(job.get(machine))).message(MSG_DISTINCT);
-    i.check(sum_over(job, |j| sum(j.get(duration))).le(gecode::INT_MAX)).message(MSG_TOTAL);
+    i.key(name);
     (name, n_jobs, n_machines, machine, duration)
 });
 let spec = b.build()?; // parses and checks the emitted text
 
-let mut params = Params::new();
-params.set("instance", "la01");
-let data = spec.read_path("jobshop1.txt", &params)?;
+let data = spec.read(input, "jobshop1.txt", &Params::new())?;
 let jobs: i64 = data.get(n_jobs);
-let first_job: &[i64] = data.get(machine).row(0);
+let first_job: Vec<i64> = data.get(machine).row(0).iter().collect();
 let label: Option<&str> = data.get(name);
 ```
 
-Rust has no overloading, so the comprehension is `sum_over`, beside the
-`sum` that takes arguments. A statement needs its scope, so principle 2's
-`handle.set(expr)` is `s.set(handle, expr)`. The dynamic forms:
+A field reads like its text, left to right: `field("jobs")`, then the
+prefixes `.each(n)`, `.line()` and the others, then a reader. Each array
+prefix raises the handle's depth. `block` returns the record's handle and
+the closure's value, so the handles of a nested block come out as a tuple.
+A Rust range over `lit` is an Iris range: `a..b` prints `a..<b` and `a..=b`
+prints `a..b`. `range` reads ints, `float_range` floats and `bigint_range`
+bigints, from the type of the ends.
+
+A handle is a `Field<V, D, O>` with a value type `V`, a depth `D` and a
+presence `O`, which come from the success schema: it is `Maybe` inside an
+optional or `required when` arm and for a field that some choice arms lack.
+Both arms of `if_` read one schema, so a handle from either has the
+presence of the field outside it. A check can guarantee more than the
+builder sees: `s.required(handle)` asserts presence, and `build()` refuses
+the assertion when the success schema does not guarantee it. A computed
+field's handle has the depth and presence of its block; give one with arrays
+of its own, or one that can be absent, its own with
+`s.compute_as::<D1, Required, _>("copy", xs_x)`. `build()` checks every
+handle the builder returned against the success schema and reports one that
+does not fit, as `BuildErrorKind::Handle` or `Presence`, at the call that
+made it. `s.let_` returns
+a `Local`, an expression that is not a handle, since a local is not in the
+result. Operands must have one type, as Iris 1.0 requires, so an int
+compared with a string or multiplied by a float does not compile.
+`.dynamic()` turns the static type off, and the language checks the rest
+at `build()`:
 
 ```rust
-let x: Field<Int> = s.forward("x"); // the annotation gives the type
-s.if_(defined(x), |t| {
-    t.let_("y", x + 1);             // use before the definition
-});
-s.read(x, int());                   // the first definition binds it
-let again: DynField = s.read(x, float()); // redefined: use the returned handle
-s.check(lit("1").dynamic().ne(1));
-let zz = s.undefined("zz");
-s.check(!defined(zz));
-let end: Field<Str> = s.forward("_"); // `store _` keeps an entry named `_`
-s.repeat_until("END").store(end);
+b.compute("x", big(1).dynamic() * big(2).dynamic()); // E-SOURCE-TYPE at build()
 ```
 
-`.ex()` turns a handle into a scalar expression, as a range bound requires.
-On a handle it only asserts that the value is a scalar, and nothing checks the
-assertion: on an array, `s.let_("v", a.ex())` returns a scalar-typed handle, and
-`s.set(x, a.ex())` compiles. A wrong assertion passes `build()` and reading.
-`data.try_get` then reports the mismatch and `data.get` panics, so it never
-yields a wrong value. Use `.ex()` only where the value is a scalar. A host
-constant has `.ex()` too, so that it can bound a range beside another
-expression: `lit(0)..=gecode::INT_MAX.ex()`.
+Binders of comprehensions print as fresh names, `over(xs).all(|x| x.gt(0))`
+as `all(x in xs: x > 0)`, unless `.named(..)` names them.
 
 Every statement method takes `#[track_caller]`, so each statement records the
 line that called it. A `BuildError` displays the language error code and
-message, the line of emitted text, and the call site:
-
-```text
-E-SPEC-PLACEMENT: builder.iris:2: 'instances' must be the last statement of the spec
-     2 | after: int
-call site: src/main.rs:12:7
-```
-
-`BuildError::failure` keeps the original failure, with its code and its
-location in the emitted text, and `BuildError::call_site` gives the call site.
-The builder's own checks report a call site too. The spec that `build()` returns
-keeps a sorted map from each statement's offset in the text to its call site, so
-a failure while reading gets one as well: `Error::call_site` returns it, and the
-rendered error ends with a `call site:` line. A failure that names no statement,
-such as `E-TRAILING-INPUT`, has no call site, and neither does a spec parsed
-from text. Catalog rejections are summaries in the data, so they have none.
-
-The call site is that of the statement the failure belongs to, which can differ
-from the emitted line. Some language errors sit on the token after their
-statement: `b.read("bad", rest().dim(2))` followed by `b.read("next", int())`
-shows the line `next: int`, as a text spec would, and names the call that read
-`bad`. In the same way, a repeat's own failures keep the location of its last
-body statement and name the repeat, and a section arm's failures keep the
-location of `sections` and name the arm.
+message, the line of emitted text, and the call site. `BuildError::error`
+keeps the language error, with its code and its location in the emitted
+text, and `BuildError::call_site` gives the call site. The builder's own
+checks report a call site too: a statement through a closed block, a handle
+of another builder, an unprintable name or a reference that cannot be
+printed where it is used. The spec that `build()` returns maps each
+statement's offset in the text to its call site, so a failure while reading
+gets one as well: `Error::call_site` returns it. A spec parsed from text has
+none.
 
 `#[track_caller]` reaches only so far:
 
@@ -468,19 +490,14 @@ location of `sections` and name the arm.
   want. No closure is ever part of the chain.
 - A statement in a helper function records the line inside the helper. Put
   `#[track_caller]` on the helper to record the helper's caller.
-- A statement method used as a function value, such as `Scope::skip_line` passed
-  to `for_each`, records its own definition in `gecode-iris-build`. Call it from a
-  closure instead.
 - `pattern!` writes no statement. It expands to a `Pattern` value, and the
-  `line`, `find` or `arm` that takes the value records the call site.
+  `line`, `capture` or `arm` that takes the value records the call site.
 - Expressions record nothing, so a failure in one has its statement's call site.
-- Guard methods such as `message` and `store` belong to the statement they
-  change, which keeps the call site of its opening call. A misused guard reports
-  the guard's own line. A `}` has the call site of the method that wrote the
-  block, which is `body` for a guard.
 
-No statement method is a trait method, so nothing on the statement path loses
-the attribute that way.
+`iris gen builder --lang rust SPEC` prints a builder program for a 1.0
+spec: a `Handles` struct with one field per handle, named as the view names
+them, a `builder()` function and a `main` that prints the text. No language
+has a builder tier yet.
 
 ### C++
 
@@ -1068,9 +1085,15 @@ absence. That is enough to generate the same handles a builder returns:
 - **`iris gen --lang L SPEC`** prints a module of declared handles, in the
   style of the Java section, for Rust, Python, C++, Java, Kotlin, or
   TypeScript. A name whose facts are not a single value type and depth
-  gets a dynamic handle. Every language has a printer. Rust
-  prints one `pub const` per entry, named like the entry, to use by path
-  (`jobshop::n_jobs`). Python prints one module-level handle per entry,
+  gets a dynamic handle. Every language has a printer. Rust reads
+  Iris 1.0 and prints one `pub const` per entry of the success schema,
+  named by its result path joined with `_` (`jobs_steps_duration` for
+  `jobs.steps.duration`), to use by path (`jobshop::n_jobs`). Its depth is
+  the number of arrays the path crosses, and it is `Maybe` when the success
+  schema marks the entry absent in some result, so `check present` and
+  `required` make it required. Locals, parameters and binders are not in
+  results and get no handle. The other languages still print handles of
+  Iris 0.1 specs, by entry name, until their 1.0 tasks. Python prints one module-level handle per entry,
   `machine = ib.declared("machine", ib.IntField[list[list[int]]])`, read as
   `data[jobshop.machine]`; a declared handle reads data, but no builder
   accepts it. C++ prints a header of `inline constexpr` handles in a
@@ -1091,15 +1114,19 @@ absence. That is enough to generate the same handles a builder returns:
 - **The `iris!` macro** (PLAN.md §8.1) expands to a value with a `spec`
   field and one field per handle, the handles that `iris gen --lang rust`
   prints, generated at compile time, so that Rust needs no generated file.
-  Neither form names a handle `spec`, so an entry `spec` is `spec_2`. The
+  Both forms name handles by the
+  [rule for generated names](#4-users-choose-field-names-the-builder-chooses-internal-names),
+  so a field `spec` or `root` is an error; `root(&data)` gives the record view of a
+  result. The
   value's struct is declared inside the expansion and has no name outside
   it; code that keeps the parts stores `spec` and copies the handles.
 
   ```rust
-  let jobshop = iris!(file = "formats/jobshop/jobshop.iris");
+  let jobshop = iris!(file = "jobshop.iris");
   let data = jobshop.spec.read_path("jobshop1.txt", &params)?;
   let jobs: i64 = data.get(jobshop.n_jobs);
   let label: Option<&str> = data.get(jobshop.name);
+  let durations = data.get(jobshop.jobs_steps_duration);
   ```
 - **In Java, an annotation processor** does the same at compile time.
   `@IrisSpec("jobshop.iris")` on a class generates its handle constants
@@ -1123,10 +1150,20 @@ Each implementation's builder is tested in four ways:
 1. **Round trip over the corpus.** A generator in the Rust workspace,
    `iris gen builder --lang L SPEC`, prints builder code that reconstructs a
    reader spec. CI runs it on every reader spec in `conformance/cases/0.1`
-   and `formats` that `iris check` accepts, 773 distinct files today. It
-   runs the generated programs in each language and compares their output
-   with the original, as syntax trees. Whitespace, comments, redundant
-   parentheses, and generated record names do not count as differences.
+   and `formats` that `iris check` accepts, 773 distinct files today, and
+   for Rust, which reads Iris 1.0, on every distinct spec in
+   `conformance/cases/1.0` that `iris check` accepts. It runs the generated
+   programs in each language and compares their output with the original,
+   as syntax trees. Whitespace, comments, redundant parentheses, and
+   generated record names do not count as differences; for Iris 1.0,
+   `compare --version 1.0` parses both specs with the grammar of
+   `spec/1.0` and also renames binders consistently. The Rust round trip
+   reads every case of each spec through the built spec as the case
+   expects. It compiles the spec's views and its `iris!` expansions, from
+   the file and inline, beside the builder program, whose handles must
+   agree, reads each case through the expansions and `Spec::parse`, which
+   must agree, and compares the record views and every handle with untyped
+   access.
    Rust, Python, C++, Java, Kotlin and TypeScript have generators so far. The generated code
    must pass the language's own tools unchanged before it runs: rustfmt and
    Clippy for Rust; `ruff format`, `ruff check` and ty for Python;
@@ -1162,8 +1199,8 @@ Each implementation's builder is tested in four ways:
    `static_assert` and compile-failure tests in CTest, Java and Kotlin
    compilation tests.
 4. **Builder checks.** Unit tests cover scope discipline, provenance,
-   redefinition, unprintable text, capture binding, and the mapping of
-   errors to host call sites.
+   references and capture binding, unprintable text, handles that do not
+   fit the success schema, and the mapping of errors to host call sites.
 
 ## Prior art and sources
 

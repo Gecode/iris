@@ -1,4 +1,4 @@
-error: E-SPEC-CHARACTER: iris!:3: unexpected character '@'
+error: E-SOURCE-CHARACTER: iris!:3:17: unexpected character '@'
        3 |         let y = @
          |                 ^
  --> tests/ui/syntax_error.rs:2:36

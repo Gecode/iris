@@ -5,8 +5,13 @@ Development now targets Iris 1.0. Start with the
 [development checks](../conformance/gaps/README.md). The live reader supports
 the opening job shop through preparation, reading, borrowed record access,
 Rust view generation and the CLI. Later operations report that they are
-unavailable. The descriptions of the complete 0.1 tools below remain useful
-for the saved historical revision while their ports are in progress.
+unavailable. The Rust spec builder, `iris gen builder --lang rust`,
+`iris gen --lang rust` and `iris!` build and generate Iris 1.0; their checks
+are in the [gecode-iris-build](iris-build/README.md),
+[gecode-iris-gen](iris-gen/README.md) and
+[gecode-iris-macros](iris-macros/README.md) READMEs. The descriptions of the
+complete 0.1 tools below remain useful for the saved historical revision while
+their ports are in progress.
 
 
 The Cargo workspace contains the standalone `gecode-iris-conformance` runner
@@ -87,15 +92,13 @@ cargo test --locked -p gecode-iris-cli --test complete
 The `iris!` macro has its own checks. `macro_errors` compares compile errors
 with trybuild snapshots, and `macro_handles` checks typed reads through the
 handle fields and compile errors for misused ones (bless both with
-`TRYBUILD=overwrite`); `macro_corpus` compiles every valid conformance and
-format spec through the macro and compares its reads with `Spec::parse`. It
-takes about two minutes, mostly reading the work-budget cases in a debug
-build:
+`TRYBUILD=overwrite`). The builder round trip below compiles every accepted
+conformance spec through the macro, from its file and inline, and compares its
+reads with `Spec::parse`:
 
 ```sh
 cargo test --locked -p gecode-iris-macros
 cargo test --locked -p gecode-iris --test macro_errors --test macro_handles
-cargo test --locked -p gecode-iris --test macro_corpus -- --nocapture
 cargo test --locked -p gecode-iris-build
 cargo test --locked -p gecode-iris --test build_jobshop --test build_corpus --test build_types
 ```
@@ -111,13 +114,16 @@ cargo run --locked -p gecode-iris-conformance -- compare left.iris right.iris
 cargo test --locked -p gecode-iris --test builder_round_trip -- --nocapture
 ```
 
-The round trip generates a builder for every `.iris` file in
-`conformance/cases/0.1` and `formats` that `iris check` accepts, compiles and
-lints the programs as one project, runs them, and compares each printed spec with
-its original. It prints the compared and skipped counts; a skip is a file that
-`iris check` rejects, and nothing else. Its extra count is the layout and
-`clippy::eq_op` specs of `iris-gen/tests`, and the limit specs of Specification
-§5.12 run in the same project, outside all three counts.
+The round trip generates a builder for every `.iris` file under the corpus
+roots of `gecode-iris/tests/round_trip/mod.rs` (`conformance/cases/1.0`) that
+`iris check` accepts, compiles and lints the programs as one project with each
+spec's view and `iris!` expansions, runs them, and compares each printed spec
+with its original. It reads every case through the expansions, the record views
+and every handle and compares them with `Spec::parse` and untyped access. It
+prints the compared and skipped counts; a skip is a file that `iris check`
+rejects, and nothing else. Its extra count is the layout and `clippy::eq_op`
+specs of `iris-gen/tests`, the names a program uses itself, and the limit specs
+at the nesting limits of the syntax. A second line counts the reads compared.
 
 `cargo test -p gecode-iris-gen` includes the width sweep in `tests/rust_layout.rs`: every
 layout form, with names and strings of every length past the 60 and 100 column

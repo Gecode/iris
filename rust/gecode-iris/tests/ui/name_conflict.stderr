@@ -1,5 +1,5 @@
-error: E-SPEC-NAME-CONFLICT: iris!:1: 't' names a type, so it cannot also name a value
-       1 | type t = int
+error: E-SOURCE-DUPLICATE: iris!:2:1: name already defined in this block
+       2 | t:int
          | ^
  --> tests/ui/name_conflict.rs:2:36
   |

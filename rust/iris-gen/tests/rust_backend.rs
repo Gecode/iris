@@ -1,4 +1,5 @@
-//! The Rust text of each production and each identifier rule.
+//! The Rust text of each production, the handles of a builder program, its
+//! imports and lints, and each identifier rule.
 use gecode_iris_gen::{Language, builder_code};
 use gecode_iris_sema::analyze;
 use gecode_iris_syntax::{LanguageVersion, parse};
@@ -25,183 +26,168 @@ fn assert_statements(cases: &[(&str, &[&str])]) {
 }
 
 #[test]
-fn the_format_chooses_the_constructor() {
-    assert_statements(&[
-        ("format dimacs\n", &["SpecBuilder::new(\"dimacs\")"]),
-        (
-            "format \"two words\"\nskip line\n",
-            &["let mut b = SpecBuilder::new(\"two words\");"],
-        ),
-        ("skip line\n", &["let mut b = SpecBuilder::unnamed();"]),
-    ]);
-}
-
-#[test]
 fn settings() {
     assert_statements(&[
-        ("comment \"c\" \"#\"\n", &["b.comment([\"c\", \"#\"]);"]),
-        ("stop \"EOF\"\n", &["b.stop([\"EOF\"]);"]),
-        ("tokens \"abc\"\n", &["b.tokens(\"abc\");"]),
-        ("separators \",;\"\n", &["b.separators(\",;\");"]),
-        ("ignore trailing\n", &["b.ignore_trailing();"]),
-    ]);
-}
-
-#[test]
-fn declarations_and_base_types() {
-    assert_statements(&[
-        ("x: int\n", &["b.read(x, int());"]),
-        ("x: float\n", &["b.read(x, float());"]),
-        ("x: num\n", &["b.read(x, num());"]),
-        ("x: word\n", &["b.read(x, word());"]),
-        ("x: rest\n", &["b.read(x, rest());"]),
-        ("_: int\n", &["b.read(discard(), int());"]),
-    ]);
-}
-
-#[test]
-fn ranges() {
-    assert_statements(&[
-        ("x: 1..9\n", &["b.read(x, 1..=9);"]),
-        ("x: 1..<9\n", &["b.read(x, 1..9);"]),
-        ("x: ..9\n", &["b.read(x, ..=9);"]),
-        ("x: 1..\n", &["b.read(x, 1..);"]),
-    ]);
-}
-
-#[test]
-fn arrays_lists_and_alphabets() {
-    assert_statements(&[
-        ("x[3]: int\n", &["b.read(x, int().dim(3));"]),
-        ("x[2][3]: int\n", &["b.read(x, int().dim(2).dim(3));"]),
+        ("format \"demo\"\n", &["b.format(\"demo\");"]),
+        ("comment \"c\" \"%\"\n", &["b.comment(&[\"c\", \"%\"]);"]),
+        ("stop \"EOF\"\n", &["b.stop(\"EOF\");"]),
+        ("ignore blank lines\n", &["b.ignore_blank_lines();"]),
+        ("separators \",\"\n", &["b.separators(\",\");"]),
         (
-            "x[3]: int offset 1\n",
-            &["b.read(x, int().dim(3).offset(1));"],
-        ),
-        (
-            "x[2][2]: int layout \"LOWER_COL\"\n",
-            &["b.read(x, int().dim(2).dim(2).layout(\"LOWER_COL\"));"],
-        ),
-        ("list xs: int until 0\n", &["b.list(xs, int().until(0));"]),
-        (
-            "list xs: int until eol\n",
-            &["b.list(xs, int().until(eol()));"],
-        ),
-        (
-            "x[2][2]: alphabet \"abc\"\n",
-            &["b.read(x, ty(alphabet(\"abc\")).dim(2).dim(2));"],
-        ),
-        (
-            "x[2][2]: alphabet \"abc\" blank \".\"\n",
-            &["b.read(x, ty(alphabet(\"abc\").blank(\".\")).dim(2).dim(2));"],
-        ),
-        (
-            "x[2][2]: alphabet \"abc\" strip \" \"\n",
-            &["b.read(x, ty(alphabet(\"abc\").strip(\" \")).dim(2).dim(2));"],
-        ),
-        (
-            "x[2][2]: alphabet \"abc\" base 0\n",
-            &["b.read(x, ty(alphabet(\"abc\").base(0)).dim(2).dim(2));"],
+            "param scale: int = 2\nx = scale\n",
+            &["let scale = b.param_or(\"scale\", int(), 2);"],
         ),
     ]);
 }
 
 #[test]
-fn values_and_checks() {
+fn scalar_readers() {
     assert_statements(&[
-        ("let x = 1\n", &["b.let_(x, 1);"]),
-        ("param x\n", &["b.param(x);"]),
-        ("param x = 1\n", &["b.param_default(x, 1);"]),
         (
-            "type t = 1..9\nx: t\n",
-            &["let t = b.define_type(\"t\", 1..=9);", "b.read(x, t);"],
-        ),
-        ("check 1 == 1\n", &["b.check(lit(1).eq(1));"]),
-        (
-            "check 1 == 1 \"message\"\n",
-            &["b.check(lit(1).eq(1)).message(\"message\");"],
-        ),
-    ]);
-}
-
-#[test]
-fn lines_and_patterns() {
-    assert_statements(&[
-        ("expect \"a\" \"b\"\n", &["b.expect([\"a\", \"b\"]);"]),
-        ("find \"a\"\n", &["b.find(\"a\");"]),
-        ("skip line\n", &["b.skip_line();"]),
-        ("skip 2 lines\n", &["b.skip_lines(2);"]),
-        ("index 2\n", &["b.index(2);"]),
-        (
-            "line \"a {x:int} b\"\n",
-            &["b.line(Pattern::new().text(\"a \").part(bind(x, int())).text(\" b\"));"],
+            "n: 1..\n",
+            &["let n = b.field(\"n\").read(range(lit(1)..));"],
         ),
         (
-            "line \"{x}\"\n",
-            &["b.line(Pattern::new().part(bind(x, untyped())));"],
+            "n: int\nx: 0..<n\n",
+            &["let x = b.field(\"x\").read(range(lit(0)..lit(n)));"],
         ),
         (
-            "n: int\nline \"{$n}\"\n",
-            &["b.line(Pattern::new().part(reference(n)));"],
+            "y: ..0\n",
+            &["let y = b.field(\"y\").read(range(..=lit(0)));"],
         ),
         (
-            "line \"{x:int}{_}{_:int}{}{:int}...\"\n",
+            "z: 1n..\n",
+            &["let z = b.field(\"z\").read(bigint_range(lit(big(\"1\"))..));"],
+        ),
+        (
+            "f: -1.5..1.5\n",
+            &["let f = b.field(\"f\").read(float_range(lit(-1.5)..=lit(1.5)));"],
+        ),
+        (
+            "a: 0.. subtract 1\n",
+            &["let a_2 = b.field(\"a\").read(range(lit(0)..).subtract(1));"],
+        ),
+        (
+            "d: decimal places 1 > 0\n",
+            &["let d = b.field(\"d\").read(decimal(1).gt(0));"],
+        ),
+        (
+            "w: line rest\n",
+            &["let w = b.field(\"w\").line().read(rest());"],
+        ),
+        (
+            "k: one of \"a\" | \"b\" as indices from 1\n",
+            &["let k = b.field(\"k\").read(one_of(&[\"a\", \"b\"]).as_indices_from(1));"],
+        ),
+        (
+            "cs: line chars \"ab\" as indices from 0\n",
+            &["let cs = b.field(\"cs\").line().read(chars_of(\"ab\").as_indices_from(0));"],
+        ),
+        (
+            "r: line raw\n",
+            &["let r_2 = b.field(\"r\").line().read(raw());"],
+        ),
+        ("_: word\n", &["b.discard().read(word());"]),
+        (
+            "type Count = 1..\nn: Count\n",
             &[
-                "let e1 = Pattern::new()",
-                ".part(bind(x, int()))",
-                ".part(discard())",
-                ".part(discard_as(int()))",
-                ".part(blank())",
-                ".part(validate(int()))",
-                ".part(rest_of_line());",
-                "b.line(e1);",
+                "let count = b.define_type(\"Count\", |r| r.read(range(lit(1)..)));",
+                "let n = b.field(\"n\").read(ty(&count));",
             ],
         ),
     ]);
 }
 
 #[test]
-fn repeats() {
+fn arrays_and_matrices() {
     assert_statements(&[
         (
-            "repeat 2 {\n  x: int\n}\n",
-            &["b.repeat(2, |s| {", "s.read(x, int());", "});"],
+            "n: int\nxs: [n] int\n",
+            &["let xs = b.field(\"xs\").each(n).read(int());"],
         ),
         (
-            "repeat until eof {\n  x: int\n}\n",
+            "ys: [] line int\n",
+            &["let ys = b.field(\"ys\").open().line().read(int());"],
+        ),
+        (
+            "zs: [until 0] int\n",
+            &["let zs = b.field(\"zs\").until_number(0).read(int());"],
+        ),
+        (
+            "ws: [until \"end\"] word\n",
+            &["let ws = b.field(\"ws\").until(\"end\").read(word());"],
+        ),
+        (
+            "ns: [until -1] int\n",
+            &["let ns = b.field(\"ns\").until_number(-1).read(int());"],
+        ),
+        (
+            "bs: [until blank] line int\n",
+            &["let bs = b.field(\"bs\").until_blank().line().read(int());"],
+        ),
+        (
+            "n: int\nps: [n as i] { v: int, check v >= i \"order\" }\n",
             &[
-                "b.repeat_until_eof().body(|s| {",
-                "s.read(x, int());",
+                "let (r1, i_2) = b.field(\"ps\").each_as(n);",
+                "let (ps, v) = r1.block(|s| {",
+                "let v = s.field(\"v\").read(int());",
+                "s.check(v.ge(i_2), \"order\");",
+                "v",
                 "});",
             ],
         ),
         (
-            "repeat until \"END\" {\n  x: int\n}\n",
+            "n: int\nm: matrix[n, n] 0.. strict\n",
+            &["let m = b.field(\"m\").read(matrix(n, n, range(lit(0)..)).strict());"],
+        ),
+        (
+            "n: int\ng: matrix[n, n] int wrapped\n",
+            &["let g = b.field(\"g\").read(matrix(n, n, int()).wrapped());"],
+        ),
+        (
+            "type Order = layouts { \"L\" => lower by rows }\norder: Order\n\
+             lm: matrix[2, 2] int layout order\n",
             &[
-                "b.repeat_until([\"END\"]).body(|s| {",
-                "s.read(x, int());",
-                "});",
+                "let order = b.define_type(\"Order\", |r| r.read(layouts(&[(\"L\", Packing::LowerByRows)])));",
+                "let order_2 = b.field(\"order\").read(ty(&order));",
+                "let lm = b.field(\"lm\").read(matrix(2, 2, int()).layout(order_2));",
             ],
         ),
         (
-            "repeat 2 as r {\n  each c\n  x: int\n}\n",
+            "ks: keyed 2 by id from 1 line { id: int, x: int }\n",
             &[
-                "b.repeat(2, |s| {",
-                "s.each_name(\"c\");",
-                "s.as_name(\"r\");",
-                "s.read(x, int());",
+                "let (ks, (id, x)) = b.field(\"ks\").keyed(2, \"id\", 1, |s| {",
+                "let id = s.field(\"id\").read(int());",
+                "let x = s.field(\"x\").read(int());",
+                "(id, x)",
                 "});",
             ],
         ),
+    ]);
+}
+
+#[test]
+fn line_statements() {
+    assert_statements(&[
+        ("expect \"go\"\n", &["b.expect(\"go\");"]),
+        ("skip blank lines\n", &["b.skip_blank_lines();"]),
+        ("line of \"*\"\n", &["b.line_of(\"*\");"]),
         (
-            "repeat 2 as r {\n  x: int\n}\nlet y = r[0].x\n",
+            "line \"{a:int} and {_:word}\"\n",
             &[
-                "let record_1 = b.forward_record(\"record_1\", \"r\");",
-                "b.repeat(2, |s| {",
-                "s.record_as(record_1);",
-                "s.read(x, int());",
+                "let a_2 = b.capture(\"a\", int());",
+                "let p2 = pattern!(\"{a_2} and {d1}\", d1 = discard_capture(word()));",
+                "b.line(p2);",
+            ],
+        ),
+        (
+            "line { u: int, v: int }\n",
+            &[
+                "let (u, v) = b.line_block(|s| {",
+                "let u = s.field(\"u\").read(int());",
+                "let v = s.field(\"v\").read(int());",
+                "(u, v)",
                 "});",
-                "b.let_(y, record_1.list().at(0).get(x));",
             ],
         ),
     ]);
@@ -209,34 +195,55 @@ fn repeats() {
 
 #[test]
 fn sections() {
+    let source = "n: int\nsections until eof skip other {\n  optional title: \"T\" word\n  \
+                  many notes: \"N\" int\n  w: \"W\" int default 3\n  \
+                  required when n > 1 k: \"K\" int\n  pts: after \"P\" [n] line int\n}\n";
+    assert_statements(&[(
+        source,
+        &[
+            "let (title, notes, w, k, pts) = b.sections(eof()).skip_other().arms(|a| {",
+            "let title = a.arm(\"title\", &[\"T\"]).optional().read(word());",
+            "let notes = a.arm(\"notes\", &[\"N\"]).many().read(int());",
+            "let w = a.arm(\"w\", &[\"W\"]).read_or(int(), 3);",
+            "let k = a.arm(\"k\", &[\"K\"]).required_when(n.gt(1)).read(int());",
+            "let pts = a.arm(\"pts\", &[\"P\"]).after(|r| r.each(n).line().read(int()));",
+            "(title, notes, w, k, pts)",
+            "});",
+        ],
+    )]);
+    // A discarded arm keeps no value, so it binds nothing.
+    assert_statements(&[(
+        "sections until eof {\n  _: \"T\" word\n  n: \"N\" int\n}\n",
+        &[
+            "let n = b.sections(eof()).arms(|a| {",
+            "a.discard(&[\"T\"]).read(word());",
+            "a.arm(\"n\", &[\"N\"]).read(int())",
+            "});",
+        ],
+    )]);
+}
+
+#[test]
+fn choices_and_conditionals() {
     assert_statements(&[
         (
-            "sections {\n  \"a\" {\n    x: int\n  }\n}\n",
+            "v: choice {\n  \"p\" => p { q: int }\n  otherwise => none {}\n}\n",
             &[
-                "b.sections().body(|a| {",
-                "a.arm(\"a\").body(|s| {",
-                "s.read(x, int());",
+                "let (v, q) = b.field(\"v\").choice(|c| {",
+                "let q = c.token(\"p\", |s| {",
+                "s.pattern(pattern!(\"p\"));",
+                "s.field(\"q\").read(int())",
                 "});",
+                "c.otherwise(\"none\", |_| {});",
+                "q",
                 "});",
             ],
         ),
         (
-            "sections until \"END\" {\n  \"a\" optional {\n    x: int\n  }\n  \"b\" last\n}\n",
+            "n: int\nc: if n > 1 then int else 0..\n",
             &[
-                "b.sections().until([\"END\"]).body(|a| {",
-                "a.arm(\"a\").optional().body(|s| {",
-                "s.read(x, int());",
-                "});",
-                "a.arm(\"b\").last();",
-                "});",
-            ],
-        ),
-        (
-            "sections skip other {\n  \"a\"\n}\n",
-            &[
-                "b.sections().skip_other().body(|a| {",
-                "a.arm(\"a\");",
-                "});",
+                "let r1 = b.field(\"c\");",
+                "let (c_2, _) = r1.if_(n.gt(1), |r| r.read(int()), |r| r.read(range(lit(0)..)));",
             ],
         ),
     ]);
@@ -245,174 +252,125 @@ fn sections() {
 #[test]
 fn instances() {
     assert_statements(&[(
-        "instances {\n  x: int\n}\n",
-        &["b.instances(|s| {", "s.read(x, int());", "});"],
+        "instances key name {\n  name: word\n  x: int\n}\n",
+        &[
+            "let (name_2, x) = b.instances(|i| {",
+            "let name_2 = i.field(\"name\").read(word());",
+            "let x = i.field(\"x\").read(int());",
+            "i.key(name_2);",
+            "(name_2, x)",
+            "});",
+        ],
     )]);
 }
 
 #[test]
-fn if_chains() {
-    assert_statements(&[
+fn expressions() {
+    let declarations = "x: int\nxs: [2] int\nv: choice { \"p\" => p {} }\n";
+    let cases: &[(&str, &str)] = &[
         (
-            "x: int\nif x > 0 {\n  y: int\n}\n",
-            &[
-                "b.if_(x.gt(0), |s| {",
-                "s.read(y, int());",
-                "})",
-                ".finish();",
-            ],
+            "total = sum(xs) * 2",
+            "let total = b.compute(\"total\", sum(xs) * 2);",
+        ),
+        ("let half = x / 2", "b.let_(\"half\", x / 2);"),
+        (
+            "check x >= 0 && !(x < 0) \"sign\"",
+            "b.check(x.ge(0) & (!x.lt(0)), \"sign\");",
         ),
         (
-            "x: int\nif x > 0 {\n  y: int\n} else {\n  z: int\n}\n",
-            &[
-                "b.if_(x.gt(0), |s| {",
-                "s.read(y, int());",
-                "})",
-                ".else_(|s| {",
-                "s.read(z, int());",
-                "});",
-            ],
+            "check v is p || x == 1 \"tag\"",
+            "b.check(v.is(\"p\") | x.eq(1), \"tag\");",
         ),
         (
-            "x: int\nif x > 0 {\n  y: int\n} else if x < 0 {\n  z: int\n}\n",
-            &[
-                "b.if_(x.gt(0), |s| {",
-                "s.read(y, int());",
-                "})",
-                ".else_if(x.lt(0), |s| {",
-                "s.read(z, int());",
-                "})",
-                ".finish();",
-            ],
+            "s = sum(e in xs where e > 0: e % 3)",
+            "let s_2 = b.compute(\"s\", over(xs).filter(|e| e.gt(0)).sum(|e| e % 3));",
         ),
         (
-            "x: int\nif x > 0 {\n  y: int\n} else if: int\n",
-            &[
-                "b.if_(x.gt(0), |s| {",
-                "s.read(y, int());",
-                "})",
-                ".else_read_if(if_2, int());",
-            ],
+            "a = any(e in xs: e == 0)",
+            "let a_2 = b.compute(\"a\", over(xs).any(|e| e.eq(0)));",
         ),
-    ]);
+        (
+            "m = max(xs) + min(xs) + size(xs)",
+            "let m = b.compute(\"m\", max(xs) + min(xs) + size(xs));",
+        ),
+        (
+            "f = floor(1.5) + ceil(2.5) + round(0.5)",
+            "let f = b.compute(\"f\", floor(1.5) + ceil(2.5) + round(0.5));",
+        ),
+        (
+            "d = distinct(xs)",
+            "let d = b.compute(\"d\", distinct(xs));",
+        ),
+        (
+            "check all(e in xs: e > 0) at xs \"positive\"",
+            "b.check_at(over(xs).all(|e| e.gt(0)), xs, \"positive\");",
+        ),
+    ];
+    for (statement, expected) in cases {
+        assert_statements(&[(&format!("{declarations}{statement}\n"), &[expected])]);
+    }
 }
 
 #[test]
-fn empty_branches_follow_rustfmt() {
-    assert_statements(&[
-        (
-            "x: int\nif x > 0 {\n}\n",
-            &["b.if_(x.gt(0), |_| {}).finish();"],
-        ),
-        (
-            "x: int\nif x > 0 {\n} else {\n}\n",
-            &["b.if_(x.gt(0), |_| {}).else_(|_| {});"],
-        ),
-        (
-            "x: int\nif x > 0 {\n} else {\n  y: int\n}\n",
-            &[
-                "b.if_(x.gt(0), |_| {}).else_(|s| {",
-                "s.read(y, int());",
-                "});",
-            ],
-        ),
-        (
-            "x: int\nif x > 0 {\n} else if x > 1 {\n  y: int\n}\n",
-            &[
-                "b.if_(x.gt(0), |_| {})",
-                ".else_if(x.gt(1), |s| {",
-                "s.read(y, int());",
-                "})",
-                ".finish();",
-            ],
-        ),
-    ]);
+fn handles_follow_the_success_schema() {
+    let code = code(
+        "stations: [2] {\n  sections until \"END\" { optional elevation: \"E\" int }\n  \
+         check present(elevation) \"missing\"\n}\nlet twice = 2\n",
+    );
+    assert!(
+        code.contains("pub stations_elevation: Field<Int, D1>,"),
+        "{code}"
+    );
+    assert!(
+        code.contains("stations_elevation: b.required(elevation),"),
+        "{code}"
+    );
+    assert!(!code.contains("pub twice"), "{code}");
 }
 
 #[test]
-fn operators() {
-    assert_statements(&[
-        ("let x = 1 + 2 * 3\n", &["b.let_(x, lit(1) + lit(2) * 3);"]),
-        ("let x = (1 + 2) * 3\n", &["b.let_(x, (lit(1) + 2) * 3);"]),
-        (
-            "let x = 1 - (2 - 3)\n",
-            &["b.let_(x, lit(1) - (lit(2) - 3));"],
+fn imports_name_what_the_program_uses() {
+    let floats = code("n: 1..\nxs: [n] float\n");
+    assert!(
+        floats.starts_with(
+            "use gecode_iris::build::{D1, Field, Float, Int, SpecBuilder, float, lit, range};\n"
         ),
-        ("x: int\nlet y = -x\n", &["b.let_(y, -x);"]),
-        ("x: int\nlet y = !x\n", &["b.let_(y, !x);"]),
-        ("x: int\nlet y = x % 2\n", &["b.let_(y, x % 2);"]),
-        ("x: int\nlet y = x ^ 2\n", &["b.let_(y, x.pow(2));"]),
-        (
-            "x: int\nlet y = x > 1 && x < 3\n",
-            &["b.let_(y, x.gt(1) & x.lt(3));"],
+        "{floats}"
+    );
+    // The bounds of a decimal are its own methods, not those of `ExprExt`.
+    let compared = code("n: int\nx: decimal places 2 <= n\ny = x <= n\n");
+    assert!(
+        compared.starts_with(
+            "use gecode_iris::build::{Bool, ExprExt, Field, Int, SpecBuilder, decimal, int};\n"
         ),
-        (
-            "x: int\nlet y = x > 1 || x < 3\n",
-            &["b.let_(y, x.gt(1) | x.lt(3));"],
-        ),
-        ("let y = gecode.int_max\n", &["b.let_(y, gecode::INT_MAX);"]),
-        ("let y = gecode.int_min\n", &["b.let_(y, gecode::INT_MIN);"]),
-        ("let y = 2.5\n", &["b.let_(y, 2.5);"]),
-        ("let y = \"s\"\n", &["b.let_(y, \"s\");"]),
-    ]);
-}
-
-#[test]
-fn functions_and_comprehensions() {
-    assert_statements(&[
-        ("xs[3]: int\nlet y = sum(xs)\n", &["b.let_(y, sum(xs));"]),
-        ("xs[3]: int\nlet y = size(xs)\n", &["b.let_(y, size(xs));"]),
-        (
-            "xs[3]: int\nlet y = count(xs)\n",
-            &["b.let_(y, count(xs));"],
-        ),
-        ("xs[3]: int\nlet y = min(xs)\n", &["b.let_(y, min(xs));"]),
-        ("xs[3]: int\nlet y = max(xs)\n", &["b.let_(y, max(xs));"]),
-        (
-            "xs[3]: int\nlet y = distinct(xs)\n",
-            &["b.let_(y, distinct(xs));"],
-        ),
-        ("xs[3]: int\nlet y = xs[0]\n", &["b.let_(y, xs.at(0));"]),
-        (
-            "let y = defined(z)\n",
-            &[
-                "let z = b.undefined(\"z\");",
-                "let y: DynField = b.forward(\"y\");",
-                "b.let_(y, defined(z));",
-            ],
-        ),
-        (
-            "xs[3]: int\nlet y = all(v in xs: v > 0)\n",
-            &["b.let_(y, all(over(xs).named(\"v\"), |v| v.clone().gt(0)));"],
-        ),
-        (
-            "xs[3]: int\nlet y = any(v in xs: v > 0)\n",
-            &["b.let_(y, any(over(xs).named(\"v\"), |v| v.clone().gt(0)));"],
-        ),
-        (
-            "xs[3]: int\nlet y = sum(v in xs: v)\n",
-            &["b.let_(y, sum_over(over(xs).named(\"v\"), |v| v.clone()));"],
-        ),
-        (
-            "xs[3]: int\nlet y = count(v in xs: v > 0)\n",
-            &["b.let_(y, count_over(over(xs).named(\"v\"), |v| v.clone().gt(0)));"],
-        ),
-    ]);
+        "{compared}"
+    );
+    let bounded = code("n: int\nx: decimal places 2 <= n\n");
+    assert!(
+        bounded.starts_with("use gecode_iris::build::{Field, Int, SpecBuilder, decimal, int};\n"),
+        "{bounded}"
+    );
 }
 
 #[test]
 fn clippy_hazards_are_avoided_or_allowed_by_name() {
     assert_statements(&[
         // `clippy::erasing_op` and `clippy::identity_op` evaluate bare literals.
-        ("x: int\nlet y = x * 0\n", &["b.let_(y, x * lit(0));"]),
-        ("x: int\nlet y = x * 1\n", &["b.let_(y, x * lit(1));"]),
+        (
+            "x: int\ny = x * 0\n",
+            &["let y = b.compute(\"y\", x * lit(0));"],
+        ),
+        (
+            "x: int\ny = x * 1\n",
+            &["let y = b.compute(\"y\", x * lit(1));"],
+        ),
         // `clippy::precedence`.
         (
-            "x: int\nlet y = x + 1 > 0 && x > 0\n",
-            &["b.let_(y, (x + 1).gt(0) & x.gt(0));"],
+            "x: int\ny = x + 1 > 0 && x > 0\n",
+            &["let y = b.compute(\"y\", (x + lit(1)).gt(0) & x.gt(0));"],
         ),
     ]);
-    let code = code("let y = 3.14\n");
+    let code = code("y = 3.14\n");
     assert!(
         code.contains("#[allow(clippy::approx_constant)]\n"),
         "{code}"
@@ -433,131 +391,56 @@ fn only_equal_operands_carry_the_eq_op_allowance() {
 }
 
 #[test]
-fn only_ascii_reaches_the_generated_text() {
-    // rustfmt measures display width, so a length is a width only in ASCII.
-    assert_statements(&[
-        ("line \"å漢\\n\"\n", &["b.line(\"\\u{e5}\\u{6f22}\\n\");"]),
-        ("comment \"é\"\n", &["b.comment([\"\\u{e9}\"]);"]),
-    ]);
-}
-
-#[test]
-fn a_comprehension_variable_is_cut_to_keep_its_closure_on_a_line() {
-    let long = "v".repeat(50);
-    let code = code(&format!(
-        "xs[2]: int\nlet y = sum({long}a in xs: sum({long}b in xs: {long}a + {long}b))\n"
-    ));
-    let cut = "v".repeat(16);
-    assert!(code.contains(&format!("|{cut}| ")), "{code}");
-    // Two variables cut to the same text stay two names.
-    assert!(code.contains(&format!("|{cut}_2| ")), "{code}");
-    // What the spec calls them does not change.
-    assert!(code.contains(&format!("\"{long}a\"")), "{code}");
-    assert!(code.contains(&format!("\"{long}b\"")), "{code}");
-}
-
-#[test]
-fn a_narrow_chain_that_passes_the_line_keeps_its_closure_on_its_own_line() {
-    let text = "t".repeat(32);
-    let spec = format!(
-        "{}sections {{\n\"{text}\" optional {{\nx: int\n}}\n}}\n{}",
-        "repeat 1 {\n".repeat(7),
-        "}\n".repeat(7)
-    );
-    let chain = format!("a.arm(\"{text}\").optional().body(");
-    assert_statements(&[(&spec, &[&chain, "|s| {", "s.read(x, int());", "},", ");"])]);
-}
-
-#[test]
-fn only_deep_programs_carry_the_attributes_for_depth() {
-    let repeats = |count: usize| format!("{}{}", "repeat 1 {\n".repeat(count), "}\n".repeat(count));
-    let shallow = code(&repeats(10));
-    assert!(!shallow.contains("#[rustfmt::skip]"), "{shallow}");
-    assert!(!shallow.contains("recursion_limit"), "{shallow}");
-    let deep = code(&repeats(11));
-    assert!(deep.contains("#[rustfmt::skip]\npub fn builder"), "{deep}");
-    assert!(!deep.contains("recursion_limit"), "{deep}");
-    let deepest = code(&repeats(101));
-    assert!(
-        deepest.starts_with("#![recursion_limit = \"4096\"]\n"),
-        "{deepest}"
-    );
-}
-
-#[test]
-fn a_long_if_chain_raises_the_recursion_limit_because_its_type_nests() {
-    let chain = |arms: usize| {
-        let arms: String = (0..arms).map(|_| " else if x > 1 {\n}").collect();
-        format!("x: int\nif x > 0 {{\n}}{arms}\n")
-    };
-    assert!(!code(&chain(98)).contains("recursion_limit"));
-    assert!(code(&chain(99)).contains("recursion_limit"));
-}
-
-#[test]
-fn identifiers_are_snake_case() {
+fn identifiers_are_snake_case_and_avoid_keywords_and_the_api() {
+    // Closure parameters such as `a`, `c` and `i` and the builder API are taken.
     assert_statements(&[
         (
             "camelCase: int\n",
-            &["let camel_case: DynField = b.forward(\"camelCase\");"],
+            &["let camel_case = b.field(\"camelCase\").read(int());"],
         ),
+        ("fn: int\n", &["let fn_2 = b.field(\"fn\").read(int());"]),
+        ("b: int\n", &["let b_2 = b.field(\"b\").read(int());"]),
         (
-            "HTTPServer: int\n",
-            &["let http_server: DynField = b.forward(\"HTTPServer\");"],
+            "over: int\n",
+            &["let over_2 = b.field(\"over\").read(int());"],
         ),
     ]);
 }
 
 #[test]
-fn identifiers_avoid_keywords_and_the_names_of_the_generated_program() {
-    assert_statements(&[
-        ("fn: int\n", &["let fn_2: DynField = b.forward(\"fn\");"]),
-        (
-            "Self: int\n",
-            &["let self_2: DynField = b.forward(\"Self\");"],
-        ),
-        ("b: int\n", &["let b_2: DynField = b.forward(\"b\");"]),
-        ("int: int\n", &["let int_2: DynField = b.forward(\"int\");"]),
-        ("e1: int\n", &["let e1_2: DynField = b.forward(\"e1\");"]),
-    ]);
+fn a_handle_named_like_a_keyword_is_a_raw_field_of_the_handles() {
+    let code = code("fn: int\nself: int\n");
+    assert!(code.contains("pub r#fn: Field<Int>,"), "{code}");
+    assert!(code.contains("pub self_: Field<Int>,"), "{code}");
 }
 
 #[test]
-fn identifiers_stay_distinct() {
-    assert_statements(&[(
-        "c: int\nC: int\n",
-        &[
-            "let c: DynField = b.forward(\"c\");",
-            "let c_2: DynField = b.forward(\"C\");",
-        ],
-    )]);
+fn other_languages_name_the_task_of_their_builder() {
+    let parsed = parse(b"x: int\n", "test.iris", LanguageVersion::V1_0).unwrap();
+    let analysis = analyze(&parsed);
+    for language in Language::ALL {
+        if *language != Language::Rust {
+            let error = builder_code(&parsed, &analysis, *language).unwrap_err();
+            assert!(error.to_string().contains("v1-0"), "{error}");
+        }
+    }
 }
 
 #[test]
-fn types_and_comprehension_variables_share_the_rules() {
-    assert_statements(&[
-        (
-            "type fn = 1..9\nx: fn\n",
-            &[
-                "let fn_2 = b.define_type(\"fn\", 1..=9);",
-                "b.read(x, fn_2);",
-            ],
-        ),
-        (
-            "xs[2]: int\nlet y = sum(s in xs: s)\n",
-            &["b.let_(y, sum_over(over(xs).named(\"s\"), |s_2| s_2.clone()));"],
-        ),
-        (
-            "xs[2]: int\nlet y = sum(fn in xs: fn)\n",
-            &["b.let_(y, sum_over(over(xs).named(\"fn\"), |fn_2| fn_2.clone()));"],
-        ),
-    ]);
-}
-
-#[test]
-fn an_unused_comprehension_variable_is_an_underscore() {
-    assert_statements(&[(
-        "xs[2]: int\nlet y = sum(v in xs: 1)\n",
-        &["b.let_(y, sum_over(over(xs).named(\"v\"), |_| 1));"],
-    )]);
+fn deep_blocks_raise_the_recursion_limit() {
+    let nested = |depth: usize| -> String {
+        let open: String = (0..depth).map(|level| format!("b{level}: {{\n")).collect();
+        format!("{open}v: int\n{}", "}\n".repeat(depth))
+    };
+    // Analysis of a deep spec needs more than a test thread's stack in a
+    // debug build.
+    let deep = std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || code(&nested(120)))
+        .unwrap()
+        .join()
+        .unwrap();
+    // rustc instantiates each closure inside the one around it.
+    assert!(deep.starts_with("#![recursion_limit = \"4096\"]\n\nuse "));
+    assert!(code(&nested(50)).starts_with("use "));
 }

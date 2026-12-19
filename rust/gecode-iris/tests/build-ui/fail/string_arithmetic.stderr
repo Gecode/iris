@@ -1,12 +1,12 @@
 error[E0369]: cannot add `{integer}` to `gecode_iris::build::Field<gecode_iris::build::Str>`
- --> tests/build-ui/fail/string_arithmetic.rs:6:19
+ --> tests/build-ui/fail/string_arithmetic.rs:6:25
   |
-6 |     b.let_("y", x + 1);
-  |                 - ^ - {integer}
-  |                 |
-  |                 gecode_iris::build::Field<gecode_iris::build::Str>
+6 |     b.compute("more", w + 1);
+  |                       - ^ - {integer}
+  |                       |
+  |                       gecode_iris::build::Field<gecode_iris::build::Str>
   |
-note: `gecode_iris::build::Str` does not implement `Integral`
+note: `gecode_iris::build::Str` does not implement `Additive`
  --> $WORKSPACE/iris-core/src/handle.rs
   |
   | pub enum Str {}

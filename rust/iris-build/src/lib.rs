@@ -1,39 +1,44 @@
-//! The spec builder is awaiting its Iris 1.0 port in v1-044.
+//! Build Iris 1.0 reader specs in Rust, with typed handles to their fields.
 //!
-//! Its construction checks and source printer remain available for that work.
-//! [`SpecBuilder::build`] reports an unsupported feature after those checks.
-//! Use [`Spec::parse`](gecode_iris_core::Spec::parse) for live 1.0 readers.
-mod check;
+//! A [`SpecBuilder`] records statements that read like the text they print:
+//! `s.field("jobs").each(n).line().block(|job| ...)` is
+//! `jobs: [n] line { ... }`. Each field statement returns a [`Field`]
+//! handle whose type says how [`Data::get`](gecode_iris_core::Data::get)
+//! returns it: its value type, the number of arrays its path crosses and
+//! whether it can be absent. Expressions are typed by their value type, so
+//! an int is never compared with a string. [`SpecBuilder::build`] prints
+//! the text, checks it with [`Spec::parse`](gecode_iris_core::Spec::parse)
+//! and maps any failure to the call site of the statement that caused it.
 mod error;
 mod expr;
 mod field;
 mod pattern;
 mod print;
+mod reader;
 mod scope;
-mod statement;
-mod types;
+mod state;
+mod text;
 
 pub use error::{BuildError, BuildErrorKind};
 pub use expr::{
-    Args, Bound, Definable, Domain, Equatable, Expr, ExprShape, Host, Integral, LetDepth, Literal,
-    Numeric, Open, Operand, Over, ParamDepth, ParamShape, RecordExpr, RecordList, SameDepth,
-    Scalar, ValueType, all, any, count, count_over, defined, distinct, gecode, lit, max, min, over,
-    size, sum, sum_over,
+    Additive, BigInt, Bool, Coerce, Dyn, Equatable, Expr, ExprExt, Fields, Float, Int, Integral,
+    IntoExpr, Logical, Multiplicative, Operand, Ordered, Over, Record, Static, Str, Value, big,
+    ceil, distinct, flatten, floor, library, lit, max, min, name, over, present, round, size, sum,
 };
-pub use field::{DynField, Field, Forward};
+pub use field::{Binder, Field, Index, Local, Param, Valued};
 pub use gecode_iris_core::handle::{
-    Array, D0, D1, D2, D3, D4, D5, D6, D7, D8, Depth, Dyn, DynDepth, Float, Int, Leaf, Maybe, Num,
-    Number, Numbers, Presence, Required, Str,
+    Column, D0, D1, D2, D3, D4, D5, D6, D7, D8, Depth, DynDepth, Handle, Leaf, Matrix, Maybe,
+    Presence, Required, Rows, Values,
 };
-pub use pattern::{
-    CaptureType, Part, Pattern, PatternPart, Untyped, bind, blank, discard_as, reference,
-    rest_of_line, untyped, validate,
+pub use pattern::{CaptureRef, Part, Pattern, PatternPart, discard_capture};
+pub use reader::{
+    Chars, Decimal, Discard, Inline, IntoRange, MatrixReader, Named, NamedReader, NumericRange,
+    Packing, Raise, Read, Reads, Scalar, Target, bigint, bigint_range, chars, chars_of, decimal,
+    float, float_range, int, layouts, matrix, one_of, range, raw, rest, ty, word,
 };
-pub use scope::{Arm, Arms, Check, If, Nested, Repeat, RepeatUntil, Scope, Sections, SpecBuilder};
-pub use statement::{Discard, Record, Strings, Target, discard};
-pub use types::{
-    Alphabet, BaseType, Eol, IntoDeclared, ListEnd, ListReading, NamedType, alphabet, eol, float,
-    int, num, rest, ty, word,
+pub use scope::{
+    Arm, Arms, Choice, DiscardArm, Instances, KeyedArm, Scope, Sections, SpecBuilder, Until, eof,
+    until,
 };
 
 #[doc(hidden)]
@@ -44,11 +49,10 @@ pub mod __private {
 
 /// A line pattern, written like `format!`.
 ///
-/// `pattern!("n = {n}")` interpolates the capture handle `n` from the scope;
-/// `pattern!("{a}", a = expr)` takes a named argument. Anything that implements
-/// [`PatternPart`] can be interpolated. Text is literal, except that `{{`, an
-/// unclosed `{` and `...` are compile errors, since no pattern can spell them.
-/// Use [`rest_of_line`] for the trailing `...`.
+/// `pattern!("n = {n}")` interpolates the capture handle `n` from the
+/// scope; `pattern!("{a}", a = expr)` takes a named argument. Anything that
+/// implements [`PatternPart`] can be interpolated. `{{` and `}}` are
+/// literal braces, as in Iris patterns, and `...` is ordinary text.
 #[macro_export]
 macro_rules! pattern {
     ($($input:tt)*) => {

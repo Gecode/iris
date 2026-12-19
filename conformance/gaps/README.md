@@ -20,8 +20,9 @@ published result counts.
 `rust-tests.json` records test families that require the old API or corpus,
 their live replacements and the tasks that will port the remaining features.
 The active target lists in the Cargo manifests make this transition explicit.
-Compile-time builder misuse checks remain active. Their positive fixtures
-check types without executing the unavailable builder.
+The Rust builder, its generator, views and `iris!` read Iris 1.0 and their
+tests are active; the listed families are the other languages' builders and
+views and the format builders.
 
 `python-tests.json` does the same for the Python package. Its tests skip the
 listed files, which still use the 0.1 data API, and
@@ -77,6 +78,11 @@ Historical differential runs use the saved Rust driver with other 0.1
 drivers. The comparison of the native 1.0 drivers on generated inputs
 belongs to v1-075.
 Formats and the migration ledger belong to v1-056 and v1-057.
+The Rust corpus tests of `gecode-iris`, the builder round trip and
+`view_soundness`, read the roots in `CORPUS_ROOTS` of
+`rust/gecode-iris/tests/round_trip/mod.rs`, which is only
+`conformance/cases/1.0` so far; v1-056 adds `formats` there when the formats
+read Iris 1.0.
 
 ## C++
 

@@ -1,0 +1,5 @@
+error: the handle of 'spec' would be named `spec`, which the generated code keeps for its own member; rename the field
+ --> tests/ui/handle_name_reserved.rs:3:32
+  |
+3 |     let _ = gecode_iris::iris!("spec: int");
+  |                                ^^^^^^^^^^^

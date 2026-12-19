@@ -1,152 +1,216 @@
-//! Typed access through handles: empty arrays, absence, and the errors a
-//! handle declared by hand can still meet.
+//! Typed reads through the handles a builder returns.
 use gecode_iris_build::{
-    D1, D2, Field, Float, Int, Maybe, Num, Number, Numbers, SpecBuilder, Str, float, int, num, word,
+    BigInt, D0, D1, Dyn, DynDepth, ExprExt, Field, Float, Int, Maybe, Required, SpecBuilder, Str,
+    bigint, float, int, lit, matrix, pattern, range, word,
 };
 use gecode_iris_core::{AccessError, Data, Params};
 
-fn read(build: impl FnOnce(&mut SpecBuilder), input: &[u8]) -> Data {
-    let mut b = SpecBuilder::unnamed();
-    build(&mut b);
-    b.build()
-        .unwrap()
-        .read(input, "input", &Params::new())
-        .unwrap()
+fn read(b: &SpecBuilder, input: &str) -> Data {
+    let spec = b.build().unwrap_or_else(|error| panic!("{error}"));
+    spec.read(input.as_bytes(), "input.txt", &Params::new())
+        .unwrap_or_else(|error| panic!("{error}"))
 }
 
 #[test]
-fn an_empty_array_has_the_typed_empty_view() {
-    let (mut ints, mut floats, mut strs, mut nums) = (None, None, None, None);
-    let mut rows = None;
-    let data = read(
-        |b| {
-            ints = Some(b.read("ints", int().dim(0)));
-            floats = Some(b.read("floats", float().dim(0)));
-            strs = Some(b.read("strs", word().dim(0)));
-            nums = Some(b.read("nums", num().dim(0)));
-            rows = Some(b.read("rows", float().dim(0).dim(3)));
-        },
-        b"",
-    );
-    assert!(data.get(ints.unwrap()).is_empty());
-    assert!(data.get(floats.unwrap()).is_empty());
-    assert!(data.get(strs.unwrap()).is_empty());
-    assert!(matches!(
-        data.get(nums.unwrap()),
-        Numbers::Ints(&[]) | Numbers::Floats(&[])
-    ));
-    assert!(data.get(rows.unwrap()).is_empty());
+fn the_opening_job_shop_reads_through_typed_handles() {
+    let b = SpecBuilder::new();
+    let n = b.field("n").read(range(lit(1)..));
+    let (jobs, (m, duration)) = b.field("jobs").each(n).line().block(|job| {
+        let m = job.field("m").read(range(lit(0)..));
+        let (_, duration) = job.field("steps").each(m).block(|step| {
+            step.field("machine").read(range(lit(0)..lit(m)));
+            step.field("duration").read(range(lit(0)..))
+        });
+        (m, duration)
+    });
+    let data = read(&b, "2\n2 0 4 1 3\n0\n");
+    assert_eq!(data.get(n), 2);
+    let ms: Vec<i64> = data.get(m).iter().collect();
+    assert_eq!(ms, [2, 0]);
+    let durations: Vec<Vec<i64>> = data
+        .get(duration)
+        .iter()
+        .map(|row| row.iter().collect())
+        .collect();
+    assert_eq!(durations, [vec![4, 3], vec![]]);
+    assert_eq!(data.get(jobs).len(), 2);
+    let first = data.get(jobs).get(0).unwrap();
+    assert_eq!(first.field("m").unwrap().as_int().unwrap(), 2);
 }
 
 #[test]
-fn a_repeat_of_nothing_collects_an_empty_array() {
-    let mut x = None;
-    let data = read(
-        |b| {
-            x = Some(b.repeat(0, |r| r.read("x", word())));
-        },
-        b"",
-    );
-    let x: Field<Str, D1> = x.unwrap();
-    assert!(data.get(x).is_empty());
+fn scalars_of_each_value_type() {
+    let b = SpecBuilder::new();
+    let f: Field<Float> = b.field("f").read(float());
+    let w: Field<Str> = b.field("w").read(word());
+    let g: Field<BigInt> = b.field("g").read(bigint());
+    let n = b.field("n").read(int());
+    let grid = b.field("grid").read(matrix(n, n, int()));
+    let data = read(&b, "1.5 abc 123456789012345678901234567890 2 1 2 3 4");
+    assert_eq!(data.get(f), 1.5);
+    assert_eq!(data.get(w), "abc");
+    assert_eq!(data.get(g).to_string(), "123456789012345678901234567890");
+    let grid = data.get(grid);
+    assert_eq!(grid.shape(), (2, 2));
+    assert_eq!(grid.cells(), [1, 2, 3, 4]);
 }
 
 #[test]
-fn rows_walk_one_level_at_a_time() {
-    let mut x = None;
-    let data = read(
-        |b| {
-            x = Some(b.read("x", float().dim(2).dim(2)));
-        },
-        b"1 2 3 4",
-    );
-    let x: Field<Float, D1> = Field::declared("nothing");
-    assert!(data.try_get(x).is_err());
-    let x: Field<Float, D2> = Field::declared("x");
-    let rows: Vec<&[f64]> = data.get(x).rows().collect();
-    assert_eq!(rows, [&[1.0, 2.0][..], &[3.0, 4.0][..]]);
+fn a_branch_field_is_maybe_and_can_be_asserted() {
+    let b = SpecBuilder::new();
+    let (shape, (r, w)) = b.field("shape").choice(|c| {
+        let r = c.line("circle", |s| {
+            let r = s.capture("r", int());
+            s.pattern(pattern!("circle {r}"));
+            r
+        });
+        let w = c.line("square", |s| {
+            let w = s.capture("w", int());
+            s.pattern(pattern!("square {w}"));
+            w
+        });
+        (r, w)
+    });
+    let _: Field<Int, D0, Maybe> = r;
+    b.check(shape.is("circle") | shape.is("square"), "a shape");
+    let data = read(&b, "circle 3\n");
+    assert_eq!(data.get(r), Some(3));
+    assert_eq!(data.get(w), None);
 }
 
 #[test]
-fn an_absent_optional_entry_is_none() {
-    let mut x = None;
-    let data = read(
-        |b| {
-            let n = b.read("n", int());
-            x = Some(b.if_(n, |t| t.read("x", int())).finish());
-        },
-        b"0",
-    );
-    assert_eq!(data.get(x.unwrap()), None);
-}
-
-#[test]
-fn numbers_keep_the_type_the_data_gave() {
-    let mut row = None;
-    let data = read(
-        |b| {
-            row = Some(b.read("row", num().dim(2)));
-        },
-        b"1 2",
-    );
-    let row: Field<Num, D1> = row.unwrap();
-    assert!(matches!(data.get(row), Numbers::Ints(&[1, 2])));
-}
-
-#[test]
-fn a_declared_handle_reports_what_went_wrong() {
-    let data = read(
-        |b| {
-            b.read("x", int());
-        },
-        b"1",
-    );
-    const MISSING: Field<Int> = Field::declared("missing");
-    const WRONG_TYPE: Field<Str> = Field::declared("x");
-    const WRONG_DEPTH: Field<Int, D1> = Field::declared("x");
-    const ABSENT: Field<Int, gecode_iris_build::D0, Maybe> = Field::declared("missing");
-    assert!(matches!(
-        data.try_get(MISSING),
-        Err(AccessError::UnknownEntry(_))
-    ));
-    assert!(data.try_get(WRONG_TYPE).is_err());
-    assert!(data.try_get(WRONG_DEPTH).is_err());
-    assert_eq!(data.try_get(ABSENT).unwrap(), None);
-}
-
-#[test]
-#[should_panic(expected = "try_get")]
-fn get_panics_with_a_pointer_to_try_get() {
-    let data = read(|_| {}, b"");
-    const MISSING: Field<Int> = Field::declared("missing");
-    let _ = data.get(MISSING);
-}
-
-#[test]
-fn parameters_with_handle_defaults_are_scalars() {
-    let mut b = SpecBuilder::unnamed();
-    let n = b.read("n", int());
-    let x = b.read("x", num());
-    let w = b.read("w", word());
-    let limit: Field<Int> = b.param_default("limit", n);
-    let number: Field<Num> = b.param_default("number", x);
-    let label: Field<Str> = b.param_default("label", w);
+fn computed_fields_read_through_the_handles_compute_as_gives_them() {
+    let b = SpecBuilder::new();
+    let (_, x) = b
+        .field("xs")
+        .each(lit(2))
+        .block(|r| r.field("x").read(int()));
+    let o = b
+        .sections(gecode_iris_build::eof())
+        .arms(|a| a.arm("o", &["O"]).optional().read(int()));
+    let copy = b.compute_as::<D1, Required, _>("copy", x);
+    let later = b.compute_as::<D0, Maybe, _>("later", o);
     assert_eq!(
-        b.source().unwrap(),
-        "n: int\nx: num\nw: word\nparam limit = n\nparam number = x\nparam label = w\n"
+        b.source(),
+        "xs: [2] {\n  x: int\n}\nsections until eof {\n  optional o: \"O\" int\n}\n\
+         copy = xs.x\nlater = o\n"
     );
+    let data = read(&b, "1 2\nO 7\n");
+    assert_eq!(data.get(copy).iter().collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(data.get(later), Some(7));
+    let data = read(&b, "1 2\n");
+    assert_eq!(data.get(later), None);
+}
+
+#[test]
+fn a_named_type_with_arrays_reads_through_a_handle_of_their_depth() {
+    let b = SpecBuilder::new();
+    let row = b.define_type("Row", |r| r.each(lit(2)).read(int()));
+    let (_, cells) = b
+        .field("rows")
+        .each(lit(2))
+        .block(|r| r.field("cells").read(gecode_iris_build::ty(&row)));
+    let _: Field<Int, gecode_iris_build::D2> = cells;
+    let data = read(&b, "1 2\n3 4\n");
+    let cells: Vec<Vec<i64>> = data
+        .get(cells)
+        .iter()
+        .map(|row| row.iter().collect())
+        .collect();
+    assert_eq!(cells, [[1, 2], [3, 4]]);
+}
+
+#[test]
+fn a_field_of_some_arms_reads_through_a_handle_that_fits_each_of_them() {
+    let b = SpecBuilder::new();
+    let (_, (r, w)) = b.field("shape").choice(|c| {
+        let r = c.line("circle", |s| {
+            let r = s.capture("r", int());
+            s.pattern(pattern!("circle {r}"));
+            r
+        });
+        let w = c.line("square", |s| {
+            let w = s.capture("w", int());
+            s.pattern(pattern!("square {w}"));
+            w
+        });
+        (r, w)
+    });
+    let data = read(&b, "square 4\n");
+    assert_eq!(data.get(r), None);
+    assert_eq!(data.get(w), Some(4));
+    let required: Field<Int> = Field::declared(&["shape", "r"]);
+    assert!(matches!(data.try_get(required), Err(AccessError::Absent)));
+    let as_float: Field<Float, D0, Maybe> = Field::declared(&["shape", "r"]);
+    assert!(matches!(
+        data.try_get(as_float),
+        Err(AccessError::ValueType)
+    ));
+}
+
+#[test]
+fn a_mismatched_handle_is_an_access_error() {
+    let b = SpecBuilder::new();
+    let n = b.field("n").read(int());
+    let xs = b.field("xs").each(n).read(int());
+    let data = read(&b, "2 5 6");
+    let as_float: Field<Float> = Field::declared(&["n"]);
+    assert!(matches!(
+        data.try_get(as_float),
+        Err(AccessError::ValueType)
+    ));
+    let flat: Field<Int> = Field::declared(&["xs"]);
+    assert!(matches!(data.try_get(flat), Err(AccessError::Depth)));
+    let _ = xs;
+    let dynamic: Field<Dyn, DynDepth> = Field::declared(&["xs"]);
+    assert_eq!(data.get(dynamic).len(), Some(2));
+    let declared: Field<Int, D1, Required> = Field::declared(&["xs"]);
+    assert_eq!(data.get(declared).as_slice(), Some(&[5, 6][..]));
+}
+
+#[test]
+#[should_panic(expected = "field 'n' does not match its handle")]
+fn get_panics_on_a_mismatched_handle() {
+    let b = SpecBuilder::new();
+    b.field("n").read(int());
+    let data = read(&b, "2");
+    let as_text: Field<Str> = Field::declared(&["n"]);
+    let _ = data.get(as_text);
+}
+
+#[test]
+fn let_locals_are_absent_from_the_result() {
+    let b = SpecBuilder::new();
+    let n = b.field("n").read(int());
+    let twice = b.let_("twice", n * 2);
+    b.compute("more", twice + 1);
     let spec = b.build().unwrap();
-    let data = spec.read(b"4 2.5 abc", "input", &Params::new()).unwrap();
-    let value: i64 = data.get(limit);
-    assert_eq!(value, 4);
-    assert_eq!(data.get(number), Number::Float(2.5));
-    assert_eq!(data.get(label), "abc");
-    let mut params = Params::new();
-    params.set(limit, 9);
-    params.set(number, 7.25);
-    params.set(label, "given");
-    let data = spec.read(b"4 2.5 abc", "input", &params).unwrap();
-    assert_eq!(data.get(limit), 9);
-    assert_eq!(data.get(number), Number::Float(7.25));
-    assert_eq!(data.get(label), "given");
+    let schema = format!("{:?}", spec.schema());
+    assert!(!schema.contains("twice"), "{schema}");
+    let data = spec.read(b"4", "input.txt", &Params::new()).unwrap();
+    let more: Field<Int> = Field::declared(&["more"]);
+    assert_eq!(data.get(more), 9);
+}
+
+#[test]
+fn a_discarded_arm_reads_its_section_and_keeps_nothing() {
+    let b = SpecBuilder::new();
+    let size = b.sections(gecode_iris_build::eof()).arms(|a| {
+        a.discard(&["TYPE"]).read(word());
+        a.discard(&["NOTE"]).many().read(word());
+        a.discard(&["W"]).read_or(int(), 0);
+        a.discard(&["BOX"]).optional().block(|s| {
+            s.field("w").read(int());
+        });
+        a.arm("size", &["SIZE"]).read(int())
+    });
+    assert_eq!(
+        b.source(),
+        "sections until eof {\n  _: \"TYPE\" word\n  many _: \"NOTE\" word\n  _: \"W\" int default 0\n  \
+         optional _: \"BOX\" {\n    w: int\n  }\n  size: \"SIZE\" int\n}\n"
+    );
+    let data = read(&b, "TYPE x\nNOTE a\nNOTE b\nBOX 3\nSIZE 4\n");
+    assert_eq!(data.get(size), 4);
+    let schema = format!("{:?}", b.build().unwrap().schema());
+    assert!(!schema.contains("\"_\""), "{schema}");
 }

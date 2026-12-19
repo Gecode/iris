@@ -1,240 +1,238 @@
-//! Expressions: flat postfix operations, so that a chain of any length prints
-//! and drops without recursion.
-use gecode_iris_core::handle::{
-    D0, D1, D2, D3, D4, D5, D6, D7, D8, Depth, Dyn, DynDepth, Float, Int, Leaf, Num, Str,
-};
+//! Expressions: typed by their value type only, stored as postfix operations.
+//!
+//! An expression is a flat list of operations in postfix order, so building,
+//! printing and dropping one never recurses. Its type parameter is the value
+//! type; whether a value is a scalar or an array is the language's business,
+//! which `build()` checks.
+use crate::field::{Binder, Field, Index, Local, Origin, Param, Valued};
+pub use gecode_iris_core::handle::{BigInt, Bool, Dyn, Float, Int, Record, Str};
 use std::marker::PhantomData;
-use std::ops::{Add, BitAnd, BitOr, Div, Mul, Neg, Not, Rem, Sub};
-use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::ops;
+use std::sync::atomic::{AtomicU32, Ordering};
 
-use crate::field::{BuilderId, Field, intern};
-use crate::statement::Record;
-
-/// A value type as data, for comparing shapes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ValueTag {
-    Int,
-    Float,
-    Str,
-    Num,
-    Dyn,
+mod sealed {
+    pub trait Sealed {}
 }
 
-impl ValueTag {
-    pub(crate) fn describe(self) -> &'static str {
-        match self {
-            Self::Int => "int",
-            Self::Float => "float",
-            Self::Str => "string",
-            Self::Num => "num",
-            Self::Dyn => "dynamic",
-        }
-    }
-}
+/// The value type of an expression.
+pub trait Value: sealed::Sealed + 'static {}
+/// A value type other than [`Dyn`].
+pub trait Static: Value {}
 
-/// A value type that expressions and handles can carry.
-pub trait ValueType: Leaf {
-    #[doc(hidden)]
-    const TAG: ValueTag;
-    /// The depth of a `let` of an expression of this type in a scope at depth
-    /// `D`. A dynamic value can have any depth.
-    type LetDepth<S: ExprShape, D: Depth>: Depth;
-}
-
-macro_rules! static_value_types {
-    ($($value:ident),*) => {$(
-        impl ValueType for $value {
-            const TAG: ValueTag = ValueTag::$value;
-            type LetDepth<S: ExprShape, D: Depth> = S::Depth<D>;
-        }
+macro_rules! values {
+    ($($marker:ty),*) => {$(
+        impl sealed::Sealed for $marker {}
+        impl Value for $marker {}
+        impl Static for $marker {}
     )*};
 }
-static_value_types!(Int, Float, Str, Num);
+values!(Int, BigInt, Float, Bool, Str, Record);
+impl sealed::Sealed for Dyn {}
+impl Value for Dyn {}
 
-impl ValueType for Dyn {
-    const TAG: ValueTag = ValueTag::Dyn;
-    type LetDepth<S: ExprShape, D: Depth> = DynDepth;
-}
+/// Value types that convert into `T`: every type into itself, and a static
+/// type into and out of [`Dyn`].
+pub trait Coerce<T: Value>: Value {}
+impl<T: Value> Coerce<T> for T {}
+impl<T: Static> Coerce<Dyn> for T {}
+impl<T: Static> Coerce<T> for Dyn {}
 
-/// Whether an expression is known to be a scalar.
-pub trait ExprShape {
-    /// The depth of a value of this shape computed in a scope at depth `D`.
-    type Depth<D: Depth>: Depth;
-}
-
-/// The depth a `param` keeps from a default of this shape whose own depth in
-/// the scope is `In`: the scope's depth when the default is a scalar there,
-/// and [`DynDepth`] otherwise. It is a trait of its own, apart from
-/// [`ExprShape`], so that no implementation of that trait needs it; [`Scalar`]
-/// and [`Open`] implement both, and code generic over an [`Operand`] that
-/// calls [`Scope::param_default`](crate::Scope::param_default) names it as a
-/// bound on the operand's shape.
-pub trait ParamShape: ExprShape {
-    /// The depth of the parameter's handle.
-    type ParamDepth<In: Depth>: Depth;
-}
-
-/// A literal, operator result, call, or comprehension.
-#[derive(Debug, Clone, Copy)]
-pub enum Scalar {}
-/// A bare handle, index, or field, which may be an array.
-#[derive(Debug, Clone, Copy)]
-pub enum Open {}
-
-impl ExprShape for Scalar {
-    type Depth<D: Depth> = D;
-}
-impl ExprShape for Open {
-    type Depth<D: Depth> = DynDepth;
-}
-
-impl ParamShape for Scalar {
-    type ParamDepth<In: Depth> = In;
-}
-/// A bare handle has its own depth only outside every repeat, so `In` is a
-/// scalar exactly when it is [`D0`]; `In::Lookup<D0>` is `D0` for `D0` and
-/// [`DynDepth`] for every other depth. An index or field has [`DynDepth`].
-impl ParamShape for Open {
-    type ParamDepth<In: Depth> = In::Lookup<D0>;
-}
-
-/// Value types that `+ - * / % ^`, `!`, `&` and `|` accept.
-pub trait Integral: ValueType {}
+/// Value types with `+`, `-` and unary `-`.
+pub trait Additive: Value {}
+impl Additive for Int {}
+impl Additive for BigInt {}
+impl Additive for Float {}
+impl Additive for Dyn {}
+/// Value types with `*` and `/`.
+pub trait Multiplicative: Value {}
+impl Multiplicative for Int {}
+impl Multiplicative for Float {}
+impl Multiplicative for Dyn {}
+/// Value types with `%`.
+pub trait Integral: Value {}
 impl Integral for Int {}
 impl Integral for Dyn {}
-
-/// Value types that unary `-` and the ordering comparisons accept.
-pub trait Numeric: ValueType {}
-impl Numeric for Int {}
-impl Numeric for Float {}
-impl Numeric for Num {}
-impl Numeric for Dyn {}
-
-/// Value types a range bound accepts.
-pub trait Bound: ValueType {}
-impl Bound for Int {}
-impl Bound for Num {}
-impl Bound for Dyn {}
-
-/// Pairs of value types that `.eq()` and `.ne()` accept. Use `.dynamic()` to
-/// compare any other pair.
-pub trait Equatable<Rhs> {}
-macro_rules! equatable {
-    ($($left:ident $right:ident;)*) => {$(impl Equatable<$right> for $left {})*};
-}
-equatable! {
-    Int Int; Int Float; Int Num; Float Int; Float Float; Float Num; Num Int; Num Float; Num Num;
-    Str Str;
-    Dyn Dyn; Dyn Int; Dyn Float; Dyn Num; Dyn Str; Int Dyn; Float Dyn; Num Dyn; Str Dyn;
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct BindingId(u64);
-
-impl BindingId {
-    /// Identifies a comprehension variable. Printed names never depend on this
-    /// number; they are numbered by first appearance in the text.
-    fn next() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        Self(NEXT.fetch_add(1, Ordering::Relaxed))
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct Name {
-    pub(crate) text: &'static str,
-    pub(crate) owner: BuilderId,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct RecordRef {
-    pub(crate) id: usize,
-    pub(crate) owner: BuilderId,
-}
+/// Value types with `<`, `<=`, `>`, `>=`, `min` and `max`.
+pub trait Ordered: Value {}
+impl Ordered for Int {}
+impl Ordered for BigInt {}
+impl Ordered for Float {}
+impl Ordered for Str {}
+impl Ordered for Dyn {}
+/// Value types with `==` and `!=`.
+pub trait Equatable: Value {}
+impl Equatable for Int {}
+impl Equatable for BigInt {}
+impl Equatable for Float {}
+impl Equatable for Str {}
+impl Equatable for Bool {}
+impl Equatable for Dyn {}
+/// Value types with `!`, `&&` and `||`.
+pub trait Logical: Value {}
+impl Logical for Bool {}
+impl Logical for Dyn {}
+/// Value types with fields and tags: records, variants and [`Dyn`].
+pub trait Fields: Value {}
+impl Fields for Record {}
+impl Fields for Dyn {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UnaryOp {
-    Minus,
+pub(crate) enum UnaryOp {
+    Neg,
     Not,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BinaryOp {
+pub(crate) enum BinaryOp {
     Or,
     And,
-    Equal,
-    NotEqual,
-    Less,
-    LessEqual,
-    Greater,
-    GreaterEqual,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
     Add,
-    Subtract,
-    Multiply,
-    Divide,
-    Remainder,
-    Power,
+    Sub,
+    Mul,
+    Div,
+    Rem,
 }
 
-/// One postfix operation. Each pops its operands' results and pushes one.
-#[derive(Debug, Clone)]
-pub enum Op {
-    Int(i64),
-    Float(f64),
-    Str(Rc<str>),
-    Host(&'static str),
-    Name(Name),
-    Binding(BindingId),
-    /// The `each` name of a repeat.
-    Record(RecordRef),
-    /// The `as` name of a repeat.
-    RecordList(RecordRef),
-    Unary(UnaryOp),
-    Binary(BinaryOp),
-    Index,
-    /// `.name` on the preceding operand.
-    Member(Name),
-    /// `.records` on the preceding operand, with a repeat's `as` name.
-    ListMember(RecordRef),
-    Call {
-        function: &'static str,
-        arguments: usize,
-    },
-    Comprehension {
-        function: &'static str,
-        binding: BindingId,
-        name: Option<&'static str>,
-    },
-}
-
-impl Op {
-    /// How many operands this operation pops.
-    pub(crate) fn operands(&self) -> usize {
+impl BinaryOp {
+    pub(crate) fn spelling(self) -> &'static str {
         match self {
-            Self::Unary(_) | Self::Member(_) | Self::ListMember(_) => 1,
-            Self::Binary(_) | Self::Index | Self::Comprehension { .. } => 2,
-            Self::Call { arguments, .. } => *arguments,
-            _ => 0,
+            Self::Or => "||",
+            Self::And => "&&",
+            Self::Eq => "==",
+            Self::Ne => "!=",
+            Self::Lt => "<",
+            Self::Le => "<=",
+            Self::Gt => ">",
+            Self::Ge => ">=",
+            Self::Add => "+",
+            Self::Sub => "-",
+            Self::Mul => "*",
+            Self::Div => "/",
+            Self::Rem => "%",
+        }
+    }
+
+    /// The binding strength of the operator's level in the grammar.
+    pub(crate) fn precedence(self) -> u8 {
+        match self {
+            Self::Or => 1,
+            Self::And => 2,
+            Self::Eq | Self::Ne | Self::Lt | Self::Le | Self::Gt | Self::Ge => 3,
+            Self::Add | Self::Sub => 4,
+            Self::Mul | Self::Div | Self::Rem => 5,
         }
     }
 }
 
-/// An expression of value type `V`. `S` says whether it is known to be a
-/// scalar.
-#[derive(Debug)]
-pub struct Expr<V, S = Scalar> {
-    pub(crate) ops: Vec<Op>,
-    marker: PhantomData<fn() -> (V, S)>,
+/// A built-in function.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Function {
+    Size,
+    Distinct,
+    Sum,
+    Min,
+    Max,
+    Flatten,
+    Present,
+    Floor,
+    Ceil,
+    Round,
 }
 
-impl<V, S> Clone for Expr<V, S> {
-    fn clone(&self) -> Self {
-        Self::from_ops(self.ops.clone())
+impl Function {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Size => "size",
+            Self::Distinct => "distinct",
+            Self::Sum => "sum",
+            Self::Min => "min",
+            Self::Max => "max",
+            Self::Flatten => "flatten",
+            Self::Present => "present",
+            Self::Floor => "floor",
+            Self::Ceil => "ceil",
+            Self::Round => "round",
+        }
     }
 }
 
-impl<V, S> Expr<V, S> {
+/// The aggregate of a comprehension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Quantifier {
+    All,
+    Any,
+    Sum,
+}
+
+/// One postfix operation.
+#[derive(Debug, Clone)]
+pub(crate) enum Op {
+    Int(i64),
+    /// Decimal digits with an optional leading `-`, checked when used.
+    BigInt(String),
+    Float(f64),
+    Str(String),
+    Bool(bool),
+    /// A field, local, parameter or index of a builder, named where it is
+    /// used.
+    Ref(Origin),
+    /// A comprehension's binder, and the field whose elements it ranges
+    /// over, when that is one field.
+    Binder(u32, Option<Origin>),
+    /// A name written as given.
+    Name(&'static str),
+    Library(&'static str, &'static str),
+    Unary(UnaryOp),
+    Binary(BinaryOp),
+    Is(&'static str),
+    /// `.name` on the operand.
+    Member(&'static str),
+    /// `.path` on the operand, from its record to a field's definition.
+    MemberOf(Origin),
+    /// `[index]` on the operand: pops the index, then the operand.
+    At,
+    Call(Function),
+    /// Pops the body, the filter when there is one, then the domain.
+    Comprehension {
+        quantifier: Quantifier,
+        binder: u32,
+        name: Option<&'static str>,
+        filter: bool,
+    },
+    /// A reference resolved where the statement that holds it was recorded.
+    Path(String),
+    /// An iteration index, named when printed.
+    Index(u32),
+}
+
+/// An expression whose values have type `T`.
+#[derive(Debug)]
+pub struct Expr<T> {
+    pub(crate) ops: Vec<Op>,
+    marker: PhantomData<fn() -> T>,
+}
+
+impl<T> Clone for Expr<T> {
+    fn clone(&self) -> Self {
+        Self {
+            ops: self.ops.clone(),
+            marker: PhantomData,
+        }
+    }
+}
+
+impl<T: Value> Expr<T> {
+    /// The same expression, with its value type left to the reader spec.
+    pub fn dynamic(self) -> Expr<Dyn> {
+        self.retype()
+    }
+
     pub(crate) fn from_ops(ops: Vec<Op>) -> Self {
         Self {
             ops,
@@ -242,815 +240,491 @@ impl<V, S> Expr<V, S> {
         }
     }
 
-    /// Whether this expression looks up a stored value.
-    fn is_lookup(&self) -> bool {
-        matches!(
-            self.ops.last(),
-            Some(Op::Name(_) | Op::Index | Op::Member(_))
-        )
-    }
-}
-
-/// Anything that can be an operand: a handle, an expression, a host constant,
-/// or a Rust literal.
-pub trait Operand {
-    type Value: ValueType;
-    type Shape: ExprShape;
-    /// The depth of this operand's value in a scope at depth `D`, as far as its
-    /// type says.
-    type DepthIn<D: Depth>: Depth;
-    fn into_expr(self) -> Expr<Self::Value, Self::Shape>;
-}
-
-impl<V: ValueType, S: ExprShape> Operand for Expr<V, S> {
-    type Value = V;
-    type Shape = S;
-    type DepthIn<D: Depth> = V::LetDepth<S, D>;
-    fn into_expr(self) -> Self {
-        self
-    }
-}
-
-impl<V: ValueType, H: Depth, O> Operand for Field<V, H, O> {
-    type Value = V;
-    type Shape = Open;
-    type DepthIn<D: Depth> = D::Lookup<H>;
-    fn into_expr(self) -> Expr<V, Open> {
-        Expr::from_ops(vec![Op::Name(Name {
-            text: self.name,
-            owner: self.owner,
-        })])
-    }
-}
-
-/// The depth a `let` of `E` has in a scope at depth `D`.
-pub type LetDepth<E, D> = <<E as Operand>::Value as ValueType>::LetDepth<<E as Operand>::Shape, D>;
-
-/// The array levels of `E`'s value when its type says it is a scalar.
-pub(crate) fn scalar_levels<E: Operand>() -> Option<usize> {
-    <LetDepth<E, D0> as Depth>::LEVELS
-}
-
-/// The depth of a handle that `param` defines with a default of `E` in a scope
-/// at depth `D`. A caller's value is a scalar, so the handle keeps the scope's
-/// depth when the default is a scalar there too: a scalar expression, or a
-/// handle of depth 0 outside every repeat. Any other default, and any dynamic
-/// one, gives [`DynDepth`].
-pub type ParamDepth<E, D> = <<E as Operand>::Value as ValueType>::LetDepth<
-    Scalar,
-    <<E as Operand>::Shape as ParamShape>::ParamDepth<<E as Operand>::DepthIn<D>>,
->;
-
-/// The array levels a `param` with a default of `E` adds in a scope at depth
-/// `D`: none when its depth is known, since a caller's value is a scalar.
-pub(crate) fn param_levels<E: Operand<Shape: ParamShape>, D: Depth>() -> Option<usize> {
-    <ParamDepth<E, D> as Depth>::LEVELS.map(|_| 0)
-}
-
-/// The array levels a `let` of `value` adds in a scope at depth `D`, when `E`'s
-/// type knows them. `ex()` only asserts that a lookup is a scalar, so it says
-/// nothing about the value.
-pub(crate) fn let_levels<E: Operand, D: Depth>(value: &Expr<E::Value, E::Shape>) -> Option<usize> {
-    if scalar_levels::<E>().is_some() && value.is_lookup() {
-        return None;
-    }
-    Some(<E::DepthIn<D> as Depth>::LEVELS? - D::LEVELS?)
-}
-
-/// Depths that can be the same: equal ones, or any depth and [`DynDepth`].
-#[diagnostic::on_unimplemented(
-    message = "`set` keeps the handle's depth `{Other}`, but this value has depth `{Self}`",
-    note = "to change the shape, redefine the name with `let_(handle, value)`"
-)]
-pub trait SameDepth<Other> {}
-impl<D: Depth> SameDepth<D> for D {}
-macro_rules! open_depths {
-    ($($depth:ident),*) => {$(
-        impl SameDepth<DynDepth> for $depth {}
-        impl SameDepth<$depth> for DynDepth {}
-    )*};
-}
-open_depths!(D0, D1, D2, D3, D4, D5, D6, D7, D8);
-
-/// A Rust value with a spelling in Iris.
-pub trait Literal {
-    type Value: ValueType;
-    #[doc(hidden)]
-    fn into_literal(self) -> LiteralOp;
-}
-
-/// One literal operation.
-#[derive(Debug)]
-pub struct LiteralOp(pub(crate) Op);
-
-macro_rules! integer_literals {
-    ($($integer:ty),*) => {$(
-        impl Literal for $integer {
-            type Value = Int;
-            fn into_literal(self) -> LiteralOp {
-                LiteralOp(Op::Int(i64::from(self)))
-            }
-        }
-    )*};
-}
-integer_literals!(i32, i64, u32);
-
-impl Literal for f64 {
-    type Value = Float;
-    fn into_literal(self) -> LiteralOp {
-        LiteralOp(Op::Float(self))
-    }
-}
-impl Literal for &str {
-    type Value = Str;
-    fn into_literal(self) -> LiteralOp {
-        LiteralOp(Op::Str(self.into()))
-    }
-}
-impl Literal for String {
-    type Value = Str;
-    fn into_literal(self) -> LiteralOp {
-        LiteralOp(Op::Str(self.into()))
-    }
-}
-
-impl<L: Literal> Operand for L {
-    type Value = L::Value;
-    type Shape = Scalar;
-    type DepthIn<D: Depth> = <L::Value as ValueType>::LetDepth<Scalar, D>;
-    fn into_expr(self) -> Expr<L::Value> {
-        Expr::from_ops(vec![self.into_literal().0])
-    }
-}
-
-/// An Iris literal.
-pub fn lit<L: Literal>(value: L) -> Expr<L::Value> {
-    value.into_expr()
-}
-
-/// A host constant; see [`gecode`].
-#[derive(Debug, Clone, Copy)]
-pub struct Host {
-    name: &'static str,
-}
-
-impl Operand for Host {
-    type Value = Int;
-    type Shape = Scalar;
-    type DepthIn<D: Depth> = D;
-    fn into_expr(self) -> Expr<Int> {
-        Expr::from_ops(vec![Op::Host(self.name)])
-    }
-}
-
-/// The host constants of Iris 0.1.
-pub mod gecode {
-    use super::Host;
-
-    /// `gecode.int_max`, 2147483646.
-    pub const INT_MAX: Host = Host {
-        name: "gecode.int_max",
-    };
-    /// `gecode.int_min`, -2147483646.
-    pub const INT_MIN: Host = Host {
-        name: "gecode.int_min",
-    };
-}
-
-fn binary<Output, L: Operand, R: Operand>(left: L, right: R, op: BinaryOp) -> Expr<Output> {
-    let mut ops = left.into_expr().ops;
-    ops.extend(right.into_expr().ops);
-    ops.push(Op::Binary(op));
-    Expr::from_ops(ops)
-}
-
-fn unary<Output, E: Operand>(operand: E, op: UnaryOp) -> Expr<Output> {
-    let mut ops = operand.into_expr().ops;
-    ops.push(Op::Unary(op));
-    Expr::from_ops(ops)
-}
-
-macro_rules! binary_operator {
-    ($trait:ident $method:ident $op:ident) => {
-        impl<V: Integral, D: Depth, O, R: Operand> $trait<R> for Field<V, D, O>
-        where
-            R::Value: Integral,
-        {
-            type Output = Expr<Int>;
-            fn $method(self, right: R) -> Expr<Int> {
-                binary(self, right, BinaryOp::$op)
-            }
-        }
-        impl<V: Integral, S: ExprShape, R: Operand> $trait<R> for Expr<V, S>
-        where
-            R::Value: Integral,
-        {
-            type Output = Expr<Int>;
-            fn $method(self, right: R) -> Expr<Int> {
-                binary(self, right, BinaryOp::$op)
-            }
-        }
-        impl<R: Operand> $trait<R> for Host
-        where
-            R::Value: Integral,
-        {
-            type Output = Expr<Int>;
-            fn $method(self, right: R) -> Expr<Int> {
-                binary(self, right, BinaryOp::$op)
-            }
-        }
-        binary_operator!(@literal $trait $method $op i32);
-        binary_operator!(@literal $trait $method $op i64);
-        binary_operator!(@literal $trait $method $op u32);
-    };
-    (@literal $trait:ident $method:ident $op:ident $integer:ty) => {
-        impl<V: Integral, D: Depth, O> $trait<Field<V, D, O>> for $integer {
-            type Output = Expr<Int>;
-            fn $method(self, right: Field<V, D, O>) -> Expr<Int> {
-                binary(self, right, BinaryOp::$op)
-            }
-        }
-        impl<V: Integral, S: ExprShape> $trait<Expr<V, S>> for $integer {
-            type Output = Expr<Int>;
-            fn $method(self, right: Expr<V, S>) -> Expr<Int> {
-                binary(self, right, BinaryOp::$op)
-            }
-        }
-        impl $trait<Host> for $integer {
-            type Output = Expr<Int>;
-            fn $method(self, right: Host) -> Expr<Int> {
-                binary(self, right, BinaryOp::$op)
-            }
-        }
-    };
-}
-
-binary_operator!(Add add Add);
-binary_operator!(Sub sub Subtract);
-binary_operator!(Mul mul Multiply);
-binary_operator!(Div div Divide);
-binary_operator!(Rem rem Remainder);
-binary_operator!(BitAnd bitand And);
-binary_operator!(BitOr bitor Or);
-
-impl<V: Numeric, D: Depth, O> Neg for Field<V, D, O> {
-    type Output = Expr<V>;
-    fn neg(self) -> Expr<V> {
-        unary(self, UnaryOp::Minus)
-    }
-}
-impl<V: Numeric, S: ExprShape> Neg for Expr<V, S> {
-    type Output = Expr<V>;
-    fn neg(self) -> Expr<V> {
-        unary(self, UnaryOp::Minus)
-    }
-}
-impl Neg for Host {
-    type Output = Expr<Int>;
-    fn neg(self) -> Expr<Int> {
-        unary(self, UnaryOp::Minus)
-    }
-}
-
-impl<V: Integral, D: Depth, O> Not for Field<V, D, O> {
-    type Output = Expr<Int>;
-    fn not(self) -> Expr<Int> {
-        unary(self, UnaryOp::Not)
-    }
-}
-impl<V: Integral, S: ExprShape> Not for Expr<V, S> {
-    type Output = Expr<Int>;
-    fn not(self) -> Expr<Int> {
-        unary(self, UnaryOp::Not)
-    }
-}
-impl Not for Host {
-    type Output = Expr<Int>;
-    fn not(self) -> Expr<Int> {
-        unary(self, UnaryOp::Not)
-    }
-}
-
-/// The named operators, for a left operand of value type `$value`.
-macro_rules! named_operators {
-    ($value:ty) => {
-        /// `^`.
-        pub fn pow<R: Operand>(self, exponent: R) -> Expr<Int>
-        where
-            $value: Integral,
-            R::Value: Integral,
-        {
-            binary(self, exponent, BinaryOp::Power)
-        }
-        /// `==`.
-        pub fn eq<R: Operand>(self, right: R) -> Expr<Int>
-        where
-            $value: Equatable<R::Value>,
-        {
-            binary(self, right, BinaryOp::Equal)
-        }
-        /// `!=`.
-        pub fn ne<R: Operand>(self, right: R) -> Expr<Int>
-        where
-            $value: Equatable<R::Value>,
-        {
-            binary(self, right, BinaryOp::NotEqual)
-        }
-        /// `<`.
-        pub fn lt<R: Operand>(self, right: R) -> Expr<Int>
-        where
-            $value: Numeric,
-            R::Value: Numeric,
-        {
-            binary(self, right, BinaryOp::Less)
-        }
-        /// `<=`.
-        pub fn le<R: Operand>(self, right: R) -> Expr<Int>
-        where
-            $value: Numeric,
-            R::Value: Numeric,
-        {
-            binary(self, right, BinaryOp::LessEqual)
-        }
-        /// `>`.
-        pub fn gt<R: Operand>(self, right: R) -> Expr<Int>
-        where
-            $value: Numeric,
-            R::Value: Numeric,
-        {
-            binary(self, right, BinaryOp::Greater)
-        }
-        /// `>=`.
-        pub fn ge<R: Operand>(self, right: R) -> Expr<Int>
-        where
-            $value: Numeric,
-            R::Value: Numeric,
-        {
-            binary(self, right, BinaryOp::GreaterEqual)
-        }
-        /// This expression with no static type, accepted anywhere.
-        pub fn dynamic(self) -> Expr<Dyn> {
-            Expr::from_ops(self.into_expr().ops)
-        }
-    };
-}
-
-impl<V: ValueType, D: Depth, O> Field<V, D, O> {
-    named_operators!(V);
-
-    /// This handle as a scalar expression, as a range bound requires. It only
-    /// asserts that the value is a scalar, so a `let` of the result has the
-    /// static type of one whatever the value turns out to be.
-    pub fn ex(self) -> Expr<V> {
-        Expr::from_ops(self.into_expr().ops)
+    pub(crate) fn op(op: Op) -> Self {
+        Self::from_ops(vec![op])
     }
 
-    /// `self[index]`.
-    pub fn at<I: Operand>(self, index: I) -> Expr<V, Open>
-    where
-        I::Value: Integral,
-    {
-        index_ops(self.into_expr().ops, index)
-    }
-}
-
-impl<V: ValueType, S: ExprShape> Expr<V, S> {
-    named_operators!(V);
-}
-
-impl Host {
-    named_operators!(Int);
-
-    /// This constant as an expression, as a range bound beside another
-    /// expression requires: `lit(0)..=gecode::INT_MAX.ex()`.
-    pub fn ex(self) -> Expr<Int> {
-        self.into_expr()
-    }
-}
-
-fn index_ops<V, I: Operand>(mut ops: Vec<Op>, index: I) -> Expr<V, Open> {
-    ops.extend(index.into_expr().ops);
-    ops.push(Op::Index);
-    Expr::from_ops(ops)
-}
-
-fn member_ops<V, D, O, Output>(mut ops: Vec<Op>, field: Field<V, D, O>) -> Expr<Output, Open> {
-    ops.push(Op::Member(Name {
-        text: field.name,
-        owner: field.owner,
-    }));
-    Expr::from_ops(ops)
-}
-
-impl<V: ValueType> Expr<V, Open> {
-    /// This expression as a scalar, as a range bound requires; see
-    /// [`Field::ex`].
-    pub fn ex(self) -> Expr<V> {
+    fn retype<U: Value>(self) -> Expr<U> {
         Expr::from_ops(self.ops)
     }
 
-    /// `self[index]`.
-    pub fn at<I: Operand>(self, index: I) -> Self
-    where
-        I::Value: Integral,
-    {
-        index_ops(self.ops, index)
+    fn then(mut self, mut other: Vec<Op>, op: Op) -> Self {
+        self.ops.append(&mut other);
+        self.ops.push(op);
+        self
     }
 
-    /// `self.field`.
-    pub fn get<F, D, O>(self, field: Field<F, D, O>) -> Expr<F, Open> {
-        member_ops(self.ops, field)
-    }
-}
-
-impl Expr<Dyn> {
-    /// `self[index]`.
-    pub fn at<I: Operand>(self, index: I) -> Expr<Dyn, Open>
-    where
-        I::Value: Integral,
-    {
-        index_ops(self.ops, index)
-    }
-
-    /// `self.field`.
-    pub fn get<F, D, O>(self, field: Field<F, D, O>) -> Expr<F, Open> {
-        member_ops(self.ops, field)
-    }
-}
-
-/// One record of a repeat: a [`Record`] selected by index, or a comprehension
-/// variable over a record list.
-#[derive(Debug, Clone)]
-pub struct RecordExpr {
-    ops: Vec<Op>,
-}
-
-/// A list of records: all the records of a repeat, or a nested list.
-#[derive(Debug, Clone)]
-pub struct RecordList {
-    ops: Vec<Op>,
-}
-
-impl RecordExpr {
-    /// `self.field`.
-    pub fn get<V, D, O>(self, field: Field<V, D, O>) -> Expr<V, Open> {
-        member_ops(self.ops, field)
-    }
-
-    /// `self.inner`, the records of the nested repeat `inner`.
-    pub fn records(mut self, inner: Record) -> RecordList {
-        self.ops.push(Op::ListMember(inner.reference()));
-        RecordList { ops: self.ops }
-    }
-
-    /// `self[index]`.
-    pub fn at<I: Operand>(mut self, index: I) -> Self
-    where
-        I::Value: Integral,
-    {
-        self.ops.extend(index.into_expr().ops);
-        self.ops.push(Op::Index);
+    fn push(mut self, op: Op) -> Self {
+        self.ops.push(op);
         self
     }
 }
 
-impl RecordList {
-    /// `self[index]`.
-    pub fn at<I: Operand>(mut self, index: I) -> RecordExpr
-    where
-        I::Value: Integral,
-    {
-        self.ops.extend(index.into_expr().ops);
-        self.ops.push(Op::Index);
-        RecordExpr { ops: self.ops }
+/// Anything that is an expression: an [`Expr`], a handle, a local, a
+/// parameter, a binder, an index or a literal.
+pub trait IntoExpr {
+    type Value: Value;
+    fn into_expr(self) -> Expr<Self::Value>;
+}
+
+/// An expression usable where a `T` is expected.
+pub trait Operand<T: Value> {
+    fn operand(self) -> Expr<T>;
+}
+
+impl<X: IntoExpr, T: Value> Operand<T> for X
+where
+    X::Value: Coerce<T>,
+{
+    fn operand(self) -> Expr<T> {
+        self.into_expr().retype()
     }
 }
 
-impl Record {
-    /// `job.field`, the field of the current record.
-    pub fn get<V, D, O>(self, field: Field<V, D, O>) -> Expr<V, Open> {
-        member_ops(vec![Op::Record(self.reference())], field)
-    }
-
-    /// `job.inner`, the records of the nested repeat `inner`.
-    pub fn records(self, inner: Record) -> RecordList {
-        RecordList {
-            ops: vec![
-                Op::Record(self.reference()),
-                Op::ListMember(inner.reference()),
-            ],
-        }
-    }
-
-    /// `jobs`, all the records of this repeat.
-    pub fn list(self) -> RecordList {
-        RecordList {
-            ops: vec![Op::RecordList(self.reference())],
-        }
-    }
-
-    /// `jobs[index]`.
-    pub fn at<I: Operand>(self, index: I) -> RecordExpr
-    where
-        I::Value: Integral,
-    {
-        self.list().at(index)
-    }
-}
-
-/// What `all`, `any`, `sum_over`, `count_over`, `size` and `count` range over.
-pub trait Domain {
-    /// What the comprehension's body receives.
-    type Item;
-    #[doc(hidden)]
-    fn into_domain(self) -> DomainOps;
-    #[doc(hidden)]
-    fn item(ops: BindingOps) -> Self::Item;
-}
-
-/// The operations of a domain, with the name a user chose for its variable.
-#[derive(Debug)]
-pub struct DomainOps {
-    ops: Vec<Op>,
-    name: Option<&'static str>,
-}
-
-/// The operations of a comprehension variable.
-#[derive(Debug)]
-pub struct BindingOps(Vec<Op>);
-
-impl DomainOps {
-    fn unnamed(ops: Vec<Op>) -> Self {
-        Self { ops, name: None }
-    }
-}
-
-impl<V: ValueType, D: Depth, O> Domain for Field<V, D, O> {
-    type Item = Expr<V, Open>;
-    fn into_domain(self) -> DomainOps {
-        DomainOps::unnamed(self.into_expr().ops)
-    }
-    fn item(binding: BindingOps) -> Self::Item {
-        Expr::from_ops(binding.0)
-    }
-}
-
-impl<V: ValueType, S: ExprShape> Domain for Expr<V, S> {
-    type Item = Expr<V, Open>;
-    fn into_domain(self) -> DomainOps {
-        DomainOps::unnamed(self.ops)
-    }
-    fn item(binding: BindingOps) -> Self::Item {
-        Expr::from_ops(binding.0)
-    }
-}
-
-impl Domain for Record {
-    type Item = RecordExpr;
-    fn into_domain(self) -> DomainOps {
-        DomainOps::unnamed(self.list().ops)
-    }
-    fn item(binding: BindingOps) -> RecordExpr {
-        RecordExpr { ops: binding.0 }
-    }
-}
-
-impl Domain for RecordList {
-    type Item = RecordExpr;
-    fn into_domain(self) -> DomainOps {
-        DomainOps::unnamed(self.ops)
-    }
-    fn item(binding: BindingOps) -> RecordExpr {
-        RecordExpr { ops: binding.0 }
-    }
-}
-
-/// A domain with a chosen variable name; see [`over`].
-#[derive(Debug)]
-pub struct Over<T> {
-    domain: T,
-    name: Option<&'static str>,
-}
-
-/// A domain whose comprehension variable can be named for readable output.
-pub fn over<T: Domain>(domain: T) -> Over<T> {
-    Over { domain, name: None }
-}
-
-impl<T> Over<T> {
-    /// Print the comprehension variable as `name`.
-    pub fn named(mut self, name: &str) -> Self {
-        self.name = Some(intern(name));
+impl<T: Value> IntoExpr for Expr<T> {
+    type Value = T;
+    fn into_expr(self) -> Expr<T> {
         self
     }
 }
 
-impl<T: Domain> Domain for Over<T> {
-    type Item = T::Item;
-    fn into_domain(self) -> DomainOps {
-        DomainOps {
-            name: self.name,
-            ..self.domain.into_domain()
-        }
-    }
-    fn item(binding: BindingOps) -> T::Item {
-        T::item(binding)
+impl<T: Value> IntoExpr for &Expr<T> {
+    type Value = T;
+    fn into_expr(self) -> Expr<T> {
+        self.clone()
     }
 }
 
-fn comprehension<T: Domain, B: Operand>(
-    function: &'static str,
-    domain: T,
-    body: impl FnOnce(T::Item) -> B,
-) -> Expr<Int> {
-    let binding = BindingId::next();
-    let DomainOps { mut ops, name } = domain.into_domain();
-    ops.extend(
-        body(T::item(BindingOps(vec![Op::Binding(binding)])))
-            .into_expr()
-            .ops,
-    );
-    ops.push(Op::Comprehension {
-        function,
-        binding,
-        name,
-    });
-    Expr::from_ops(ops)
-}
-
-/// `all(x in domain: body)`.
-pub fn all<T: Domain, B: Operand>(domain: T, body: impl FnOnce(T::Item) -> B) -> Expr<Int> {
-    comprehension("all", domain, body)
-}
-
-/// `any(x in domain: body)`.
-pub fn any<T: Domain, B: Operand>(domain: T, body: impl FnOnce(T::Item) -> B) -> Expr<Int> {
-    comprehension("any", domain, body)
-}
-
-/// `sum(x in domain: body)`. Rust has no overloading, so this is not [`sum`].
-pub fn sum_over<T: Domain, B: Operand>(domain: T, body: impl FnOnce(T::Item) -> B) -> Expr<Int> {
-    comprehension("sum", domain, body)
-}
-
-/// `count(x in domain: body)`. Rust has no overloading, so this is not
-/// [`count`].
-pub fn count_over<T: Domain, B: Operand>(domain: T, body: impl FnOnce(T::Item) -> B) -> Expr<Int> {
-    comprehension("count", domain, body)
-}
-
-fn call(function: &'static str, mut ops: Vec<Op>, arguments: usize) -> Expr<Int> {
-    ops.push(Op::Call {
-        function,
-        arguments,
-    });
-    Expr::from_ops(ops)
-}
-
-/// `size(domain)`.
-pub fn size<T: Domain>(domain: T) -> Expr<Int> {
-    call("size", domain.into_domain().ops, 1)
-}
-
-/// `count(domain)`.
-pub fn count<T: Domain>(domain: T) -> Expr<Int> {
-    call("count", domain.into_domain().ops, 1)
-}
-
-/// The arguments of `min`, `max`, `sum` and `distinct`: one operand, or an
-/// array, `Vec` or tuple of them.
-pub trait Args {
-    #[doc(hidden)]
-    fn into_arguments(self) -> Arguments;
-}
-
-/// The operations of a call's arguments, one after the other.
-#[derive(Debug, Default)]
-pub struct Arguments {
-    ops: Vec<Op>,
-    count: usize,
-}
-
-impl Arguments {
-    fn push<E: Operand>(&mut self, argument: E) {
-        self.ops.extend(argument.into_expr().ops);
-        self.count += 1;
+impl<V: Valued, D, O> IntoExpr for Field<V, D, O> {
+    type Value = V::Expr;
+    fn into_expr(self) -> Expr<V::Expr> {
+        Expr::op(Op::Ref(self.origin))
     }
 }
 
-impl<E: Operand> Args for E {
-    fn into_arguments(self) -> Arguments {
-        let mut arguments = Arguments::default();
-        arguments.push(self);
-        arguments
+impl<T: Value> IntoExpr for Local<T> {
+    type Value = T;
+    fn into_expr(self) -> Expr<T> {
+        Expr::op(Op::Ref(self.origin))
     }
 }
 
-impl<E: Operand, const N: usize> Args for [E; N] {
-    fn into_arguments(self) -> Arguments {
-        let mut arguments = Arguments::default();
-        self.into_iter()
-            .for_each(|argument| arguments.push(argument));
-        arguments
+impl<T: Value> IntoExpr for Param<T> {
+    type Value = T;
+    fn into_expr(self) -> Expr<T> {
+        Expr::op(Op::Ref(self.origin))
     }
 }
 
-impl<E: Operand> Args for Vec<E> {
-    fn into_arguments(self) -> Arguments {
-        let mut arguments = Arguments::default();
-        self.into_iter()
-            .for_each(|argument| arguments.push(argument));
-        arguments
+impl<T: Value> IntoExpr for Binder<T> {
+    type Value = T;
+    fn into_expr(self) -> Expr<T> {
+        Expr::op(Op::Binder(self.id, self.domain))
     }
 }
 
-macro_rules! tuple_arguments {
-    ($(($($name:ident),+))*) => {$(
-        impl<$($name: Operand),+> Args for ($($name,)+) {
-            #[allow(non_snake_case)]
-            fn into_arguments(self) -> Arguments {
-                let ($($name,)+) = self;
-                let mut arguments = Arguments::default();
-                $(arguments.push($name);)+
-                arguments
+impl IntoExpr for Index {
+    type Value = Int;
+    fn into_expr(self) -> Expr<Int> {
+        Expr::op(Op::Ref(self.origin))
+    }
+}
+
+macro_rules! literals {
+    ($($host:ty => $marker:ty, |$value:ident| $op:expr;)*) => {$(
+        impl IntoExpr for $host {
+            type Value = $marker;
+            fn into_expr(self) -> Expr<$marker> {
+                let $value = self;
+                Expr::op($op)
             }
         }
     )*};
 }
-tuple_arguments! {
-    (A, B)
-    (A, B, C)
-    (A, B, C, E)
-    (A, B, C, E, F)
-    (A, B, C, E, F, G)
-    (A, B, C, E, F, G, H)
-    (A, B, C, E, F, G, H, I)
+
+literals! {
+    i64 => Int, |value| Op::Int(value);
+    i32 => Int, |value| Op::Int(value.into());
+    f64 => Float, |value| Op::Float(value);
+    bool => Bool, |value| Op::Bool(value);
+    &str => Str, |value| Op::Str(value.into());
+    String => Str, |value| Op::Str(value);
 }
 
-fn aggregate(function: &'static str, arguments: impl Args) -> Expr<Int> {
-    let Arguments { ops, count } = arguments.into_arguments();
-    call(function, ops, count)
+/// A literal: `lit(3)`, `lit(1.5)`, `lit("x")` or `lit(true)`.
+pub fn lit<L: IntoExpr>(value: L) -> Expr<L::Value> {
+    value.into_expr()
 }
 
-/// `min(a, b, ...)`.
-pub fn min(arguments: impl Args) -> Expr<Int> {
-    aggregate("min", arguments)
+/// A bigint literal from its decimal digits, with an optional leading `-`.
+/// It prints with the `n` suffix.
+pub fn big(digits: impl ToString) -> Expr<BigInt> {
+    Expr::op(Op::BigInt(digits.to_string()))
 }
 
-/// `max(a, b, ...)`.
-pub fn max(arguments: impl Args) -> Expr<Int> {
-    aggregate("max", arguments)
+/// The constant `name` of the host library `namespace`, as
+/// `namespace.name`. Its type is the constant's, which `build()` checks.
+pub fn library<T: Value>(namespace: &str, name: &str) -> Expr<T> {
+    Expr::op(Op::Library(
+        crate::field::intern(namespace),
+        crate::field::intern(name),
+    ))
 }
 
-/// `sum(a, b, ...)`.
-pub fn sum(arguments: impl Args) -> Expr<Int> {
-    aggregate("sum", arguments)
+/// A name written as given, for a binding that has no handle here, such as
+/// a section arm that a condition names before its declaration.
+pub fn name(name: &str) -> Expr<Dyn> {
+    Expr::op(Op::Name(crate::field::intern(name)))
 }
 
-/// `distinct(a, b, ...)`.
-pub fn distinct(arguments: impl Args) -> Expr<Int> {
-    aggregate("distinct", arguments)
+fn call<T: Value>(function: Function, argument: Vec<Op>) -> Expr<T> {
+    Expr::from_ops(argument).push(Op::Call(function))
 }
 
-/// What `defined` accepts: a handle, a record, a record list, or a
-/// comprehension variable.
-pub trait Definable {
-    #[doc(hidden)]
-    fn name_ops(self) -> NameOps;
+/// `size(x)`: the number of elements, matrix rows or characters.
+pub fn size(x: impl IntoExpr) -> Expr<Int> {
+    call(Function::Size, x.into_expr().ops)
 }
 
-/// The operations of a name.
-#[derive(Debug)]
-pub struct NameOps(Vec<Op>);
+/// `distinct(x)`.
+pub fn distinct(x: impl IntoExpr) -> Expr<Bool> {
+    call(Function::Distinct, x.into_expr().ops)
+}
 
-impl<V: ValueType, D: Depth, O> Definable for Field<V, D, O> {
-    fn name_ops(self) -> NameOps {
-        NameOps(self.into_expr().ops)
+/// `present(x)`.
+pub fn present(x: impl IntoExpr) -> Expr<Bool> {
+    call(Function::Present, x.into_expr().ops)
+}
+
+/// `sum(x)`.
+pub fn sum<X: IntoExpr>(x: X) -> Expr<X::Value>
+where
+    X::Value: Additive,
+{
+    call(Function::Sum, x.into_expr().ops)
+}
+
+/// `min(x)`.
+pub fn min<X: IntoExpr>(x: X) -> Expr<X::Value>
+where
+    X::Value: Ordered,
+{
+    call(Function::Min, x.into_expr().ops)
+}
+
+/// `max(x)`.
+pub fn max<X: IntoExpr>(x: X) -> Expr<X::Value>
+where
+    X::Value: Ordered,
+{
+    call(Function::Max, x.into_expr().ops)
+}
+
+/// `flatten(x)`.
+pub fn flatten<X: IntoExpr>(x: X) -> Expr<X::Value> {
+    call(Function::Flatten, x.into_expr().ops)
+}
+
+/// `floor(x)`.
+pub fn floor(x: impl Operand<Float>) -> Expr<Int> {
+    call(Function::Floor, x.operand().ops)
+}
+
+/// `ceil(x)`.
+pub fn ceil(x: impl Operand<Float>) -> Expr<Int> {
+    call(Function::Ceil, x.operand().ops)
+}
+
+/// `round(x)`.
+pub fn round(x: impl Operand<Float>) -> Expr<Int> {
+    call(Function::Round, x.operand().ops)
+}
+
+/// A comprehension over the elements of `domain`, finished by
+/// [`Over::all`], [`Over::any`] or [`Over::sum`].
+pub fn over<X: IntoExpr>(domain: X) -> Over<X::Value> {
+    let domain = domain.into_expr();
+    let field = match domain.ops[..] {
+        [Op::Ref(origin)] => Some(origin),
+        _ => None,
+    };
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    Over {
+        domain: domain.ops,
+        binder: Binder::new(NEXT.fetch_add(1, Ordering::Relaxed), field),
+        name: None,
+        filter: None,
     }
 }
-impl<V, S> Definable for Expr<V, S> {
-    fn name_ops(self) -> NameOps {
-        NameOps(self.ops)
-    }
+
+/// A comprehension being written: `f(x in domain where filter: body)`.
+#[derive(Debug, Clone)]
+pub struct Over<T> {
+    domain: Vec<Op>,
+    binder: Binder<T>,
+    name: Option<&'static str>,
+    filter: Option<Vec<Op>>,
 }
-impl Definable for Record {
-    /// `defined(jobs)`: a single record is not a value, so this is the list.
-    fn name_ops(self) -> NameOps {
-        NameOps(self.list().ops)
+
+impl<T: Value> Over<T> {
+    /// Name the binder in the text. By default it gets a fresh name.
+    pub fn named(mut self, name: &str) -> Self {
+        self.name = Some(crate::field::intern(name));
+        self
     }
-}
-impl Definable for RecordExpr {
-    fn name_ops(self) -> NameOps {
-        NameOps(self.ops)
+
+    /// Keep only the elements for which `predicate` holds: `where p`.
+    pub fn filter<P: Operand<Bool>>(mut self, predicate: impl FnOnce(Binder<T>) -> P) -> Self {
+        self.filter = Some(predicate(self.binder).operand().ops);
+        self
     }
-}
-impl Definable for RecordList {
-    fn name_ops(self) -> NameOps {
-        NameOps(self.ops)
+
+    /// `all(x in xs: p)`.
+    pub fn all<P: Operand<Bool>>(self, predicate: impl FnOnce(Binder<T>) -> P) -> Expr<Bool> {
+        let body = predicate(self.binder).operand().ops;
+        self.finish(Quantifier::All, body)
+    }
+
+    /// `any(x in xs: p)`.
+    pub fn any<P: Operand<Bool>>(self, predicate: impl FnOnce(Binder<T>) -> P) -> Expr<Bool> {
+        let body = predicate(self.binder).operand().ops;
+        self.finish(Quantifier::Any, body)
+    }
+
+    /// `sum(x in xs: e)`.
+    pub fn sum<B: IntoExpr>(self, body: impl FnOnce(Binder<T>) -> B) -> Expr<B::Value>
+    where
+        B::Value: Additive,
+    {
+        let body = body(self.binder).into_expr().ops;
+        self.finish(Quantifier::Sum, body)
+    }
+
+    fn finish<U: Value>(self, quantifier: Quantifier, mut body: Vec<Op>) -> Expr<U> {
+        let mut ops = self.domain;
+        let filter = self.filter.is_some();
+        if let Some(mut predicate) = self.filter {
+            ops.append(&mut predicate);
+        }
+        ops.append(&mut body);
+        ops.push(Op::Comprehension {
+            quantifier,
+            binder: self.binder.id,
+            name: self.name,
+            filter,
+        });
+        Expr::from_ops(ops)
     }
 }
 
-/// `defined(name)`.
-pub fn defined(name: impl Definable) -> Expr<Int> {
-    call("defined", name.name_ops().0, 1)
+/// Methods of every expression. Comparisons take an operand of the same
+/// value type, so an int never meets a float or a string.
+pub trait ExprExt: IntoExpr + Sized {
+    /// `self < other`.
+    fn lt(self, other: impl Operand<Self::Value>) -> Expr<Bool>
+    where
+        Self::Value: Ordered,
+    {
+        binary(self, other, BinaryOp::Lt)
+    }
+
+    /// `self <= other`.
+    fn le(self, other: impl Operand<Self::Value>) -> Expr<Bool>
+    where
+        Self::Value: Ordered,
+    {
+        binary(self, other, BinaryOp::Le)
+    }
+
+    /// `self > other`.
+    fn gt(self, other: impl Operand<Self::Value>) -> Expr<Bool>
+    where
+        Self::Value: Ordered,
+    {
+        binary(self, other, BinaryOp::Gt)
+    }
+
+    /// `self >= other`.
+    fn ge(self, other: impl Operand<Self::Value>) -> Expr<Bool>
+    where
+        Self::Value: Ordered,
+    {
+        binary(self, other, BinaryOp::Ge)
+    }
+
+    /// `self == other`.
+    fn eq(self, other: impl Operand<Self::Value>) -> Expr<Bool>
+    where
+        Self::Value: Equatable,
+    {
+        binary(self, other, BinaryOp::Eq)
+    }
+
+    /// `self != other`.
+    fn ne(self, other: impl Operand<Self::Value>) -> Expr<Bool>
+    where
+        Self::Value: Equatable,
+    {
+        binary(self, other, BinaryOp::Ne)
+    }
+
+    /// `self is tag`: whether a variant has the arm `tag`.
+    fn is(self, tag: &str) -> Expr<Bool>
+    where
+        Self::Value: Fields,
+    {
+        self.into_expr()
+            .retype()
+            .push(Op::Is(crate::field::intern(tag)))
+    }
+
+    /// `self.path`: the path from this record to `field`.
+    fn get<V: Valued, D, O>(self, field: Field<V, D, O>) -> Expr<V::Expr>
+    where
+        Self::Value: Fields,
+    {
+        self.into_expr().retype().push(Op::MemberOf(field.origin))
+    }
+
+    /// `self.name`, for a field that has no handle here.
+    fn member(self, name: &str) -> Expr<Dyn>
+    where
+        Self::Value: Fields,
+    {
+        self.into_expr()
+            .retype()
+            .push(Op::Member(crate::field::intern(name)))
+    }
+
+    /// `self[index]`.
+    fn at(self, index: impl Operand<Int>) -> Expr<Self::Value> {
+        self.into_expr().then(index.operand().ops, Op::At)
+    }
+
+    /// This expression with its value type left to the language.
+    fn dynamic(self) -> Expr<Dyn> {
+        self.into_expr().retype()
+    }
+}
+
+impl<X: IntoExpr> ExprExt for X {}
+
+fn binary<L: IntoExpr, U: Value>(left: L, right: impl Operand<L::Value>, op: BinaryOp) -> Expr<U> {
+    left.into_expr()
+        .then(right.operand().ops, Op::Binary(op))
+        .retype()
+}
+
+macro_rules! operators {
+    ($($host:ty, [$($generics:tt)*] ($value:ty);)*) => {$(
+        impl<$($generics)* R: Operand<$value>> ops::Add<R> for $host
+        where
+            $value: Additive,
+        {
+            type Output = Expr<$value>;
+            fn add(self, other: R) -> Expr<$value> {
+                binary(self, other, BinaryOp::Add)
+            }
+        }
+        impl<$($generics)* R: Operand<$value>> ops::Sub<R> for $host
+        where
+            $value: Additive,
+        {
+            type Output = Expr<$value>;
+            fn sub(self, other: R) -> Expr<$value> {
+                binary(self, other, BinaryOp::Sub)
+            }
+        }
+        impl<$($generics)* R: Operand<$value>> ops::Mul<R> for $host
+        where
+            $value: Multiplicative,
+        {
+            type Output = Expr<$value>;
+            fn mul(self, other: R) -> Expr<$value> {
+                binary(self, other, BinaryOp::Mul)
+            }
+        }
+        impl<$($generics)* R: Operand<$value>> ops::Div<R> for $host
+        where
+            $value: Multiplicative,
+        {
+            type Output = Expr<$value>;
+            fn div(self, other: R) -> Expr<$value> {
+                binary(self, other, BinaryOp::Div)
+            }
+        }
+        impl<$($generics)* R: Operand<$value>> ops::Rem<R> for $host
+        where
+            $value: Integral,
+        {
+            type Output = Expr<$value>;
+            fn rem(self, other: R) -> Expr<$value> {
+                binary(self, other, BinaryOp::Rem)
+            }
+        }
+        impl<$($generics)* R: Operand<$value>> ops::BitAnd<R> for $host
+        where
+            $value: Logical,
+        {
+            type Output = Expr<$value>;
+            fn bitand(self, other: R) -> Expr<$value> {
+                binary(self, other, BinaryOp::And)
+            }
+        }
+        impl<$($generics)* R: Operand<$value>> ops::BitOr<R> for $host
+        where
+            $value: Logical,
+        {
+            type Output = Expr<$value>;
+            fn bitor(self, other: R) -> Expr<$value> {
+                binary(self, other, BinaryOp::Or)
+            }
+        }
+        impl<$($generics)*> ops::Neg for $host
+        where
+            $value: Additive,
+        {
+            type Output = Expr<$value>;
+            fn neg(self) -> Expr<$value> {
+                self.into_expr().push(Op::Unary(UnaryOp::Neg))
+            }
+        }
+        impl<$($generics)*> ops::Not for $host
+        where
+            $value: Logical,
+        {
+            type Output = Expr<$value>;
+            fn not(self) -> Expr<$value> {
+                self.into_expr().push(Op::Unary(UnaryOp::Not))
+            }
+        }
+    )*};
+}
+
+operators! {
+    Expr<T>, [T: Value,] (T);
+    Field<V, D, O>, [V: Valued, D, O,] (V::Expr);
+    Local<T>, [T: Value,] (T);
+    Param<T>, [T: Value,] (T);
+    Binder<T>, [T: Value,] (T);
+}
+
+// An index is an int; `Index` has no type parameter to carry it.
+impl<R: Operand<Int>> ops::Add<R> for Index {
+    type Output = Expr<Int>;
+    fn add(self, other: R) -> Expr<Int> {
+        binary(self, other, BinaryOp::Add)
+    }
+}
+impl<R: Operand<Int>> ops::Sub<R> for Index {
+    type Output = Expr<Int>;
+    fn sub(self, other: R) -> Expr<Int> {
+        binary(self, other, BinaryOp::Sub)
+    }
+}
+impl<R: Operand<Int>> ops::Mul<R> for Index {
+    type Output = Expr<Int>;
+    fn mul(self, other: R) -> Expr<Int> {
+        binary(self, other, BinaryOp::Mul)
+    }
 }

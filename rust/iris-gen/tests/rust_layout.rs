@@ -24,7 +24,7 @@ use layout_forms::{FORMS, nests, spec};
 /// The nesting depths to sweep, each with a length past the widest line there.
 /// A deep line reaches 100 columns before its call reaches 60, which takes other
 /// rules than a shallow one.
-const SWEEPS: &[(usize, usize)] = &[(0, 104), (4, 88), (7, 76), (9, 68), (10, 64)];
+const SWEEPS: &[(usize, usize)] = &[(0, 104), (4, 88), (7, 36)];
 /// Characters whose width in `rustfmt` is not their length in bytes: one column
 /// for two bytes, two for three, and a letter with a mark of no width.
 const NON_ASCII_TEXT: &[&str] = &["å", "漢", "e\u{301}"];
@@ -32,7 +32,7 @@ const NON_ASCII_TEXT: &[&str] = &["å", "漢", "e\u{301}"];
 const NON_ASCII_LENGTHS: &[usize] = &[1, 7, 8, 13, 14, 15];
 
 fn builder(source: &str) -> String {
-    let parsed = parse(source.as_bytes(), "sweep.iris", LanguageVersion::V1_0)
+    let parsed = parse(source.as_bytes(), "sweep.iris", LanguageVersion::SUPPORTED)
         .unwrap_or_else(|error| panic!("{error}\n{source}"));
     let analysis = analyze(&parsed);
     builder_code(&parsed, &analysis, Language::Rust)

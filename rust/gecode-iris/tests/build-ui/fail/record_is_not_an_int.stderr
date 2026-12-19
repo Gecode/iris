@@ -1,0 +1,7 @@
+error[E0308]: mismatched types
+ --> tests/build-ui/fail/record_is_not_an_int.rs:8:18
+  |
+8 |     let _: i64 = data.get(point);
+  |            ---   ^^^^^^^^^^^^^^^ expected `i64`, found `RecordRef<'_>`
+  |            |
+  |            expected due to this

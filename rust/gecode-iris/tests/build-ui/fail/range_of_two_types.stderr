@@ -1,0 +1,8 @@
+error[E0308]: mismatched types
+ --> tests/build-ui/fail/range_of_two_types.rs:6:37
+  |
+6 |     b.field("n").read(range(lit(0)..x));
+  |                                     ^ expected `Expr<_>`, found `Field<Float>`
+  |
+  = note: expected struct `Expr<_>`
+             found struct `gecode_iris::build::Field<gecode_iris::build::Float>`

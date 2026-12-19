@@ -54,6 +54,16 @@ strings and format names, the names of records and comprehension variables, and
 an `each` or `as` that nothing uses. A reference must still reach the same
 repeat or variable on both sides, so renaming is ignored and retargeting is not.
 
+Iris 1.0 specs compare with `--version 1.0`, which parses both sides with the
+Lark grammar of `spec/1.0` through uv and pinned Lark 1.3.1, as
+`check-grammar` does; `--spec-dir DIR` reads the grammar from another
+Specification directory. It ignores the same differences, with comprehension
+variables and `as` indices renamed consistently:
+
+```sh
+cargo run --locked -p gecode-iris-conformance -- compare --version 1.0 left.iris right.iris
+```
+
 A manifest has one `ORIGINAL TAB PRINTED` line per pair, or `ORIGINAL` alone for
 a skip, and a summary reports the compared and skipped counts. The command exits
 0 when the sides agree, 1 on a difference, and 2 when a spec cannot be read or

@@ -1,899 +1,1218 @@
-//! Scopes, the guards of block statements, and the builder.
-use gecode_iris_core::Spec;
-use gecode_iris_core::handle::{
-    D0, D1, D2, D3, D4, D5, D6, D7, D8, Depth, Dyn, DynDepth, Maybe, Presence, Required,
-};
-use std::cell::RefCell;
+//! Blocks and their statements, sections, choices and the builder itself.
+use crate::error::{BuildError, BuildErrorKind, Issue};
+use crate::expr::{Bool, Int, IntoExpr, Op, Operand, Record};
+use crate::field::{Field, Local, Origin, Param, Valued, intern};
+use crate::pattern::Pattern;
+use crate::reader::{Discard, Inline, Named, NamedReader, Raise, Read, Reads, Scalar};
+use crate::state::{Kind, Level, Returned, Shared, State, Token};
+use crate::text::{is_name, quoted};
+use gecode_iris_core::handle::{D0, Depth, Leaf, Maybe, Presence, Required};
+use gecode_iris_core::{AccessError, CallSite, Library, Spec};
 use std::marker::PhantomData;
-use std::ops::{Deref, DerefMut};
 use std::panic::Location;
-use std::rc::Rc;
 
-use crate::check::check_bindings;
-use crate::error::{BuildError, IssueKind};
-use crate::expr::{
-    LetDepth, Name, Operand, ParamDepth, ParamShape, SameDepth, ValueTag, ValueType, let_levels,
-    param_levels,
-};
-use crate::field::{BuilderId, DynField, Field, Forward, Shape};
-use crate::pattern::{CaptureType, Pattern};
-use crate::print::{Printed, print};
-use crate::statement::{
-    ArmOptions, Definition, NameState, ROOT_BLOCK, Record, RepeatCount, SectionClause, State, Stmt,
-    Strings, Target, store_definition,
-};
-use crate::types::{IntoDeclared, ListReading, NamedType};
-
-type Shared = Rc<RefCell<State>>;
-
-/// What reading `R` into `T` gives in a scope at depth `D` with presence `O`.
-type ReadOut<T, R, D, O> = <T as Target>::Out<
-    <R as IntoDeclared>::Value,
-    <<R as IntoDeclared>::Dims as Depth>::Plus<D>,
-    O,
->;
-
-/// The depths inside at least one repeat.
-pub trait Nested: Depth {}
-macro_rules! nested_depths {
-    ($($depth:ty),*) => {$(impl Nested for $depth {})*};
+/// What a block was opened for.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Context {
+    /// The slot of the pattern the block's statements must supply.
+    pub pattern: Option<usize>,
+    pub site: CallSite,
 }
-nested_depths!(D1, D2, D3, D4, D5, D6, D7, D8, DynDepth);
 
-/// An open block. `D` counts the repeats around it, and `O` says whether its
-/// statements always execute.
-///
-/// A scope accepts statements only while it is the innermost open block; a
-/// statement added to an outer scope fails `build()`.
-#[derive(Debug)]
+/// An open block: its statements become fields of one record. `D` counts
+/// the arrays between the root and that record, and `O` says whether the
+/// record can be absent.
 pub struct Scope<D = D0, O = Required> {
-    state: Shared,
-    block: usize,
-    /// The record of the nearest repeat.
-    record: Option<usize>,
+    pub(crate) state: Shared,
+    pub(crate) id: usize,
+    context: Context,
     marker: PhantomData<fn() -> (D, O)>,
 }
 
-#[track_caller]
-fn enter<D, O, R>(
-    state: &Shared,
-    record: Option<usize>,
-    f: impl FnOnce(&mut Scope<D, O>) -> R,
-) -> R {
-    let block = state.borrow_mut().open_block();
-    let mut scope = Scope {
-        state: Rc::clone(state),
-        block,
-        record,
-        marker: PhantomData,
-    };
-    let result = f(&mut scope);
-    state.borrow_mut().close_block();
-    result
+fn checked_name(state: &mut State, name: &str, site: CallSite) -> &'static str {
+    if !is_name(name) || name == "_" {
+        state.issue(
+            BuildErrorKind::Printable,
+            format!("{name:?} is not a name; names are identifiers other than `_`"),
+            site,
+        );
+    }
+    intern(name)
 }
 
 impl<D: Depth, O: Presence> Scope<D, O> {
-    #[track_caller]
-    fn push(&mut self, stmt: Stmt) -> usize {
-        self.state.borrow_mut().push(self.block, stmt)
-    }
-
-    /// Resolve `target`, build its statement, and return its handle.
-    #[track_caller]
-    fn define<T: Target, V, HD, HO>(
-        &mut self,
-        target: T,
-        value: ValueTag,
-        levels: Option<usize>,
-        statement: impl FnOnce(Definition) -> Stmt,
-    ) -> T::Out<V, HD, HO> {
-        let mut state = self.state.borrow_mut();
-        let definition = state.define(target.into_target(), value, levels);
-        state.push(self.block, statement(definition));
-        T::handle(definition.name, state.id)
-    }
-
-    /// `x: type`, reading a value into `target`.
-    #[track_caller]
-    pub fn read<T: Target, R: IntoDeclared>(&mut self, target: T, ty: R) -> ReadOut<T, R, D, O> {
-        let declared = ty.into_declared();
-        let levels = Some(declared.dimensions.len());
-        self.define(target, R::Value::TAG, levels, |definition| {
-            Stmt::Declaration {
-                definition,
-                declared,
-            }
-        })
-    }
-
-    /// `list x: type until end`.
-    #[track_caller]
-    pub fn list<T: Target, V: ValueType>(
-        &mut self,
-        target: T,
-        reading: ListReading<V>,
-    ) -> T::Out<V, D::Next, O> {
-        let ListReading { declared, end, .. } = reading;
-        self.define(target, V::TAG, Some(1), |definition| Stmt::List {
-            definition,
-            declared,
-            end,
-        })
-    }
-
-    /// `let x = value`.
-    #[track_caller]
-    pub fn let_<T: Target, E: Operand>(
-        &mut self,
-        target: T,
-        value: E,
-    ) -> T::Out<E::Value, LetDepth<E, D>, O> {
-        let value = value.into_expr();
-        let levels = let_levels::<E, D>(&value);
-        let value = value.ops;
-        self.define(target, E::Value::TAG, levels, |definition| Stmt::Let {
-            definition,
-            value,
-        })
-    }
-
-    /// `let x = value` through a handle, keeping its type. Rust needs the scope
-    /// here, so principle 2's `handle.set(expr)` is `s.set(handle, expr)`.
-    ///
-    /// The value must have the handle's value type and, where its type says,
-    /// its depth. To change either, use [`let_`](Self::let_) with the handle as
-    /// the target, which returns a [`DynField`].
-    #[track_caller]
-    pub fn set<V: ValueType, HD: Depth, HO, E>(&mut self, handle: Field<V, HD, HO>, value: E)
-    where
-        E: Operand<Value = V>,
-        E::DepthIn<D>: SameDepth<HD>,
-    {
-        let value = value.into_expr();
-        let levels = let_levels::<E, D>(&value);
-        let value = value.ops;
-        self.define::<_, (), (), ()>(handle, V::TAG, levels, |definition| Stmt::Let {
-            definition,
-            value,
-        });
-    }
-
-    /// `param p`. The caller decides its type.
-    #[track_caller]
-    pub fn param<T: Target>(&mut self, target: T) -> T::Out<Dyn, DynDepth, O> {
-        self.define(target, Dyn::TAG, None, |definition| Stmt::Param {
-            definition,
-            default: None,
-        })
-    }
-
-    /// `param p = default`. A scalar default, including a handle of depth 0
-    /// outside every repeat, keeps the scope's depth; any other default gives
-    /// [`DynDepth`], since a caller's value replaces it with a scalar.
-    #[track_caller]
-    pub fn param_default<T: Target, E: Operand<Shape: ParamShape>>(
-        &mut self,
-        target: T,
-        default: E,
-    ) -> T::Out<E::Value, ParamDepth<E, D>, O> {
-        let levels = param_levels::<E, D>();
-        let default = Some(default.into_expr().ops);
-        self.define(target, E::Value::TAG, levels, |definition| Stmt::Param {
-            definition,
-            default,
-        })
-    }
-
-    /// `check condition`. Add a message with [`Check::message`].
-    #[track_caller]
-    pub fn check<E: Operand>(&mut self, condition: E) -> Check {
-        let condition = condition.into_expr().ops;
-        let stmt = self.push(Stmt::Check {
-            condition,
-            message: None,
-        });
-        Check {
-            state: Rc::clone(&self.state),
-            stmt,
-        }
-    }
-
-    /// `expect "text"...`.
-    #[track_caller]
-    pub fn expect(&mut self, words: impl Strings) {
-        self.push(Stmt::Expect(words.into_strings()));
-    }
-
-    /// `line "pattern"`.
-    #[track_caller]
-    pub fn line(&mut self, pattern: impl Into<Pattern>) {
-        self.push(Stmt::Line(pattern.into()));
-    }
-
-    /// `find "pattern"`.
-    #[track_caller]
-    pub fn find(&mut self, pattern: impl Into<Pattern>) {
-        self.push(Stmt::Find(pattern.into()));
-    }
-
-    /// `skip line`.
-    #[track_caller]
-    pub fn skip_line(&mut self) {
-        self.push(Stmt::SkipLine);
-    }
-
-    /// `skip count lines`.
-    #[track_caller]
-    pub fn skip_lines<E: Operand>(&mut self, count: E) {
-        self.push(Stmt::SkipLines(count.into_expr().ops));
-    }
-
-    /// `index position`.
-    #[track_caller]
-    pub fn index<E: Operand>(&mut self, position: E) {
-        self.push(Stmt::Index(position.into_expr().ops));
-    }
-
-    /// `type name = type`, usable wherever a type is.
-    #[track_caller]
-    pub fn define_type<R: IntoDeclared<Dims = D0>>(
-        &mut self,
-        name: &str,
-        ty: R,
-    ) -> NamedType<R::Value> {
-        let mut state = self.state.borrow_mut();
-        let name = state.definition_name(name);
-        state.types.insert(name);
-        let declared = ty.into_declared();
-        let declaration = state.push(self.block, Stmt::TypeDefinition { name, declared });
-        let name = Name {
-            text: name,
-            owner: state.id,
-        };
-        NamedType::new(name, declaration)
-    }
-
-    #[track_caller]
-    fn open_repeat(&mut self, count: RepeatCount) -> (usize, usize) {
-        let mut state = self.state.borrow_mut();
-        let record = state.new_record();
-        (
-            state.push(self.block, Stmt::Repeat { count, record }),
-            record,
-        )
-    }
-
-    /// `repeat count { ... }`.
-    #[track_caller]
-    pub fn repeat<E: Operand, R>(
-        &mut self,
-        count: E,
-        f: impl FnOnce(&mut Scope<D::Next, O>) -> R,
+    /// Run `body` in a new block of `record`, inside the scope `parent`.
+    pub(crate) fn enter<R>(
+        state: &Shared,
+        parent: usize,
+        record: usize,
+        context: Context,
+        body: impl FnOnce(&Self) -> R,
     ) -> R {
-        let (_, record) = self.open_repeat(RepeatCount::Times(count.into_expr().ops));
-        enter(&self.state, Some(record), f)
+        let id = state.borrow_mut().scope(parent, record);
+        Self::run(state, id, context, body)
     }
 
-    #[track_caller]
-    fn repeat_guard(&mut self, count: RepeatCount) -> Repeat<D, O> {
-        let (stmt, record) = self.open_repeat(count);
-        self.state.borrow_mut().push_close();
-        Repeat {
-            state: Rc::clone(&self.state),
-            close: stmt + 1,
-            record,
+    fn run<R>(state: &Shared, id: usize, context: Context, body: impl FnOnce(&Self) -> R) -> R {
+        state.borrow_mut().open.push(id);
+        let scope = Self {
+            state: state.clone(),
+            id,
+            context,
             marker: PhantomData,
-        }
-    }
-
-    /// `repeat until eof`. Give it a block with [`Repeat::body`].
-    #[track_caller]
-    pub fn repeat_until_eof(&mut self) -> Repeat<D, O> {
-        self.repeat_guard(RepeatCount::UntilEof)
-    }
-
-    /// `repeat until "text"...`. Give it a block with [`RepeatUntil::body`].
-    #[track_caller]
-    pub fn repeat_until(&mut self, terminators: impl Strings) -> RepeatUntil<D, O> {
-        RepeatUntil(self.repeat_guard(RepeatCount::Until {
-            terminators: terminators.into_strings(),
-            store: None,
-        }))
-    }
-
-    /// `sections`. Give it arms with [`Sections::body`].
-    #[track_caller]
-    pub fn sections(&mut self) -> Sections<D, O> {
-        let stmt = self.push(Stmt::Sections(Vec::new()));
-        self.state.borrow_mut().push_close();
-        Sections {
-            state: Rc::clone(&self.state),
-            stmt,
-            record: self.record,
-            marker: PhantomData,
-        }
-    }
-
-    /// `if condition { ... }`, returning a guard for its `else`.
-    #[track_caller]
-    pub fn if_<E: Operand, R>(
-        &mut self,
-        condition: E,
-        f: impl FnOnce(&mut Scope<D, Maybe>) -> R,
-    ) -> If<D, O, R> {
-        self.push(Stmt::If(condition.into_expr().ops));
-        let result = enter(&self.state, self.record, f);
-        If::after(Rc::clone(&self.state), self.record, self.block, result)
-    }
-
-    /// A handle for a pattern to bind, at this scope's depth and presence.
-    #[track_caller]
-    pub fn capture<T: CaptureType>(&mut self, name: &str, ty: T) -> Field<T::Value, D, O> {
-        let (name, owner) = self.declare_capture::<T, O>(name, ty);
-        Field::new(name, owner)
-    }
-
-    /// [`Scope::capture`] for an optional arm or a conditional block.
-    #[track_caller]
-    pub fn optional_capture<T: CaptureType>(
-        &mut self,
-        name: &str,
-        ty: T,
-    ) -> Field<T::Value, D, Maybe> {
-        let (name, owner) = self.declare_capture::<T, Maybe>(name, ty);
-        Field::new(name, owner)
-    }
-
-    #[track_caller]
-    fn declare_capture<T: CaptureType, P: Presence>(
-        &mut self,
-        name: &str,
-        ty: T,
-    ) -> (&'static str, BuilderId) {
-        let mut state = self.state.borrow_mut();
-        let shape = Shape {
-            value: T::Value::TAG,
-            levels: D::LEVELS,
-            required: P::REQUIRED,
         };
-        let spec = ty.into_capture();
-        state.check_capture(&spec);
-        let name = state.definition_name(name);
-        (
-            state.declare(name, NameState::Capture { spec, shape }),
-            state.id,
+        let result = body(&scope);
+        let mut state = state.borrow_mut();
+        state.open.pop();
+        if let Some(slot) = context.pattern
+            && state.slots[slot].is_none()
+        {
+            state.issue(
+                BuildErrorKind::Scope,
+                "this pattern reader needs its pattern; give it with `pattern`",
+                context.site,
+            );
+        }
+        result
+    }
+
+    pub(crate) fn open_block(&self) {
+        self.state.borrow_mut().tokens.push(Token::Open);
+    }
+
+    pub(crate) fn close_block(&self) {
+        self.state.borrow_mut().tokens.push(Token::Close);
+    }
+
+    /// Begin a statement: check the block and push its first tokens.
+    fn statement(&self, site: CallSite, tokens: Vec<Token>) {
+        let mut state = self.state.borrow_mut();
+        state.check_open(self.id, site);
+        state.tokens.push(Token::Statement(site));
+        self.push_with(&mut state, tokens, site);
+    }
+
+    fn push_with(&self, state: &mut State, tokens: Vec<Token>, site: CallSite) {
+        for token in tokens {
+            let token = match token {
+                Token::Expr(ops, level) => Token::Expr(state.resolve(self.id, ops, site), level),
+                other => other,
+            };
+            state.tokens.push(token);
+        }
+    }
+
+    /// `name: reader`: a field, finished by its reader.
+    #[track_caller]
+    pub fn field(&self, name: &str) -> Read<D, O, Named> {
+        let site = Location::caller();
+        let name = checked_name(&mut self.state.borrow_mut(), name, site);
+        Read::begin(&self.state, self.id, Named(name), site, format!("{name}: "))
+    }
+
+    /// `_: reader`: a read whose value is not kept.
+    #[track_caller]
+    pub fn discard(&self) -> Read<D, O, Discard> {
+        Read::begin(
+            &self.state,
+            self.id,
+            Discard,
+            Location::caller(),
+            "_: ".into(),
         )
     }
 
-    /// A handle for a name that a later statement defines.
-    ///
-    /// The annotation gives its type: `let x: Field<Int, D1> = s.forward("x")`,
-    /// or [`DynField`] for one that stays open. `build()` reports a forward
-    /// handle that nothing defines. A definition that no earlier binding always
-    /// precedes must have the handle's type, and a value whose type does not
-    /// show its value type or depth needs a [`DynField`]. After a binding, a
-    /// definition of another type is a redefinition: use the handle it returns.
-    ///
-    /// `forward("_")` is the handle of the entry that `store _` keeps. Only
-    /// `store` defines it, and inside a repeat its value lasts for the
-    /// iteration, so it reaches the data only from outside every repeat.
-    #[track_caller]
-    pub fn forward<H: Forward>(&mut self, name: &str) -> H {
+    fn define(&self, name: &'static str, kind: Kind, site: CallSite) -> Origin {
         let mut state = self.state.borrow_mut();
-        let name = state.spelled_name(name);
-        let name = state.declare(name, NameState::Forward(H::shape()));
-        H::handle(name, state.id)
+        let definition = state.define(self.id, Some(name), kind, site);
+        state.origin(definition)
     }
 
-    /// A handle for a name deliberately left undefined, as in
-    /// `check !defined(name)`. Defining it fails `build()`.
+    /// `name = expr`: a computed field, whose handle has the depth and
+    /// presence of the block. A value with arrays of its own, such as the
+    /// projection `xs.x`, or one that can be absent needs
+    /// [`Scope::compute_as`]; `build()` reports a handle that does not fit.
     #[track_caller]
-    pub fn undefined(&mut self, name: &str) -> DynField {
+    pub fn compute<X: IntoExpr>(&self, name: &str, value: X) -> Field<X::Value, D, O>
+    where
+        X::Value: Valued,
+    {
+        self.compute_as::<D, O, X>(name, value)
+    }
+
+    /// `name = expr`: a computed field whose handle has depth `E` and
+    /// presence `P`, as `b.compute_as::<D1, Required, _>("copy", xs_x)` for
+    /// a copy of the projection `xs.x`. `build()` checks them against the
+    /// reader spec's schema.
+    #[track_caller]
+    pub fn compute_as<E: Depth, P: Presence, X: IntoExpr>(
+        &self,
+        name: &str,
+        value: X,
+    ) -> Field<X::Value, E, P>
+    where
+        X::Value: Valued,
+    {
+        let site = Location::caller();
+        let name = checked_name(&mut self.state.borrow_mut(), name, site);
+        self.statement(
+            site,
+            vec![
+                Token::Text(format!("{name} = ")),
+                Token::Expr(value.into_expr().ops, Level::Expr),
+            ],
+        );
+        let origin = self.define(name, Kind::Field, site);
         let mut state = self.state.borrow_mut();
-        let name = state.spelled_name(name);
-        let name = state.declare(name, NameState::Undefined);
-        Field::new(name, state.id)
+        let record = state.scopes[self.id].record;
+        let path = state.path(record, name);
+        state.returned(record, path, origin, site)
     }
 
-    /// The record of a repeat that comes later in the text, printed with the
-    /// names given here. Bind it with [`Scope::record_as`].
+    /// `let name = expr`: a value for later expressions, absent from the
+    /// result.
     #[track_caller]
-    pub fn forward_record(&mut self, each: &str, list: &str) -> Record {
-        let mut state = self.state.borrow_mut();
-        let (each, list) = (state.spelled_name(each), state.spelled_name(list));
-        let id = state.new_record();
-        let record = &mut state.records[id];
-        record.each = Some(each);
-        record.list = Some(list);
-        record.forward = Some(Location::caller());
-        Record {
-            id,
-            owner: state.id,
-        }
-    }
-}
-
-impl<D: Nested, O: Presence> Scope<D, O> {
-    fn record_id(&self) -> usize {
-        self.record.expect("a nested scope is inside a repeat")
+    pub fn let_<X: IntoExpr>(&self, name: &str, value: X) -> Local<X::Value> {
+        let site = Location::caller();
+        let name = checked_name(&mut self.state.borrow_mut(), name, site);
+        self.statement(
+            site,
+            vec![
+                Token::Text(format!("let {name} = ")),
+                Token::Expr(value.into_expr().ops, Level::Expr),
+            ],
+        );
+        Local::new(self.define(name, Kind::Local, site))
     }
 
-    /// The record of the nearest repeat.
-    pub fn record(&self) -> Record {
-        Record {
-            id: self.record_id(),
-            owner: self.state.borrow().id,
-        }
-    }
-
-    /// Print this repeat's `each` name as `name`, which may be `_`.
+    /// `type Name = reader`: a reader used by its name later. `body`
+    /// finishes the reader and returns its handle, whose value type and
+    /// depth the named reader keeps.
     #[track_caller]
-    pub fn each_name(&mut self, name: &str) {
-        let mut state = self.state.borrow_mut();
-        let name = state.spelled_name(name);
-        let id = state.record_id(self.record_id());
-        state.records[id].each = Some(name);
-    }
-
-    /// Print this repeat's `as` name as `name`, which may be `_`.
-    #[track_caller]
-    pub fn as_name(&mut self, name: &str) {
-        let mut state = self.state.borrow_mut();
-        let name = state.spelled_name(name);
-        let id = state.record_id(self.record_id());
-        state.records[id].list = Some(name);
-    }
-
-    /// Bind this repeat to a record from [`Scope::forward_record`].
-    #[track_caller]
-    pub fn record_as(&mut self, record: Record) {
-        let mut state = self.state.borrow_mut();
-        state.check_record(record.reference(), Location::caller());
-        let forward = state
-            .records
-            .get(record.id)
-            .filter(|info| info.forward.is_some());
-        if forward.is_none_or(|info| info.bound) {
-            state.report(
-                IssueKind::Binding,
-                "`record_as` needs a record from `forward_record` that is not bound yet",
-            );
-            return;
-        }
-        let own = self.record_id();
-        if state.records[own].link.is_some() {
-            state.report(
-                IssueKind::Binding,
-                "this repeat is already bound to a forward record; a repeat takes one `record_as`",
-            );
-            return;
-        }
-        state.records[record.id].bound = true;
-        state.records[own].link = Some(record.id);
-    }
-}
-
-/// The `check` guard.
-#[derive(Debug)]
-pub struct Check {
-    state: Shared,
-    stmt: usize,
-}
-
-impl Check {
-    /// The message of a failed check.
-    #[track_caller]
-    pub fn message(self, text: impl Into<String>) {
-        let mut state = self.state.borrow_mut();
-        state.check_last(self.stmt);
-        if let Stmt::Check { message, .. } = &mut state.stmts[self.stmt] {
-            *message = Some(text.into());
-        }
-    }
-}
-
-/// The guard of a `repeat` with an end condition.
-#[derive(Debug)]
-pub struct Repeat<D, O> {
-    state: Shared,
-    close: usize,
-    record: usize,
-    marker: PhantomData<fn() -> (D, O)>,
-}
-
-impl<D: Depth, O> Repeat<D, O> {
-    /// The repeat's block.
-    #[track_caller]
-    pub fn body<R>(self, f: impl FnOnce(&mut Scope<D::Next, O>) -> R) -> R {
-        self.state.borrow_mut().reopen(self.close);
-        enter(&self.state, Some(self.record), f)
-    }
-}
-
-/// The guard of a `repeat until "text"`.
-#[derive(Debug)]
-pub struct RepeatUntil<D, O>(Repeat<D, O>);
-
-impl<D: Depth, O> RepeatUntil<D, O> {
-    /// `store x`, keeping the terminator that ended the repeat. To read it,
-    /// pass a handle from [`Scope::forward`].
-    #[track_caller]
-    pub fn store<T: Target>(self, target: T) -> Self {
-        {
-            let mut state = self.0.state.borrow_mut();
-            state.check_last(self.0.close);
-            let definition = store_definition(&mut state, target.into_target());
-            if let Some(Stmt::Repeat {
-                count: RepeatCount::Until { store, .. },
-                ..
-            }) = state.stmts.get_mut(self.0.close - 1)
-            {
-                *store = Some(definition);
-            }
-        }
-        self
-    }
-
-    /// The repeat's block.
-    #[track_caller]
-    pub fn body<R>(self, f: impl FnOnce(&mut Scope<D::Next, O>) -> R) -> R {
-        self.0.body(f)
-    }
-}
-
-/// The guard of a `sections` statement.
-#[derive(Debug)]
-pub struct Sections<D, O> {
-    state: Shared,
-    stmt: usize,
-    record: Option<usize>,
-    marker: PhantomData<fn() -> (D, O)>,
-}
-
-impl<D, O> Sections<D, O> {
-    #[track_caller]
-    fn add(self, clause: SectionClause) -> Self {
-        {
+    pub fn define_type<V, A: Raise, P>(
+        &self,
+        name: &str,
+        body: impl FnOnce(Read<D0, Required, Inline>) -> Field<V, A, P>,
+    ) -> NamedReader<V, A> {
+        let site = Location::caller();
+        let name = checked_name(&mut self.state.borrow_mut(), name, site);
+        let (record, reader) = {
             let mut state = self.state.borrow_mut();
-            state.check_last(self.stmt + 1);
-            if let Stmt::Sections(clauses) = &mut state.stmts[self.stmt] {
-                clauses.push(clause);
-            }
-        }
-        self
-    }
-
-    /// `until "text"...`.
-    #[track_caller]
-    pub fn until(self, terminators: impl Strings) -> Self {
-        self.add(SectionClause::Until {
-            terminators: terminators.into_strings(),
-            store: None,
-        })
-    }
-
-    /// `skip other`.
-    #[track_caller]
-    pub fn skip_other(self) -> Self {
-        self.add(SectionClause::SkipOther)
-    }
-
-    /// `store x` on the preceding `until`. To read it, pass a handle from
-    /// [`Scope::forward`].
-    #[track_caller]
-    pub fn store<T: Target>(self, target: T) -> Self {
-        {
-            let mut state = self.state.borrow_mut();
-            state.check_last(self.stmt + 1);
-            let definition = store_definition(&mut state, target.into_target());
-            let clause = match &mut state.stmts[self.stmt] {
-                Stmt::Sections(clauses) => clauses.last_mut(),
-                _ => None,
-            };
-            if let Some(SectionClause::Until { store, .. }) = clause {
-                *store = Some(definition);
-            } else {
-                state.report(IssueKind::Unprintable, "`store` needs an `until` before it");
-            }
-        }
-        self
-    }
-
-    /// The block of arms.
-    #[track_caller]
-    pub fn body<R>(self, f: impl FnOnce(&mut Arms<D, O>) -> R) -> R {
-        let mut state = self.state.borrow_mut();
-        state.reopen(self.stmt + 1);
-        let block = state.open_block();
-        drop(state);
-        let mut arms = Arms {
-            state: Rc::clone(&self.state),
-            block,
-            record: self.record,
+            state.check_open(self.id, site);
+            state.tokens.push(Token::Statement(site));
+            state.tokens.push(Token::Text(format!("type {name} = ")));
+            let parent = state.scopes[self.id].record;
+            let record = state.detached_record(parent);
+            (record, state.begin_reader(site, self.id))
+        };
+        let read = Read {
+            state: self.state.clone(),
+            scope: self.id,
+            home: self.id,
+            reader,
+            site,
+            target: Some(Inline {
+                path: &[],
+                origin: Origin::Declared(&[]),
+                record,
+            }),
             marker: PhantomData,
         };
-        let result = f(&mut arms);
-        self.state.borrow_mut().close_block();
+        let _ = body(read);
+        self.define(name, Kind::Type, site);
+        NamedReader::new(name)
+    }
+
+    /// `check cond "message"`: fail the read with `message` unless `cond`
+    /// holds.
+    #[track_caller]
+    pub fn check(&self, condition: impl Operand<Bool>, message: &str) {
+        self.statement(
+            Location::caller(),
+            vec![
+                Token::Text("check ".into()),
+                Token::Expr(condition.operand().ops, Level::Expr),
+                Token::Text(format!(" {}", quoted(message))),
+            ],
+        );
+    }
+
+    /// `check cond at path "message"`: as [`Scope::check`], reported at
+    /// the field `at`.
+    #[track_caller]
+    pub fn check_at(&self, condition: impl Operand<Bool>, at: impl IntoExpr, message: &str) {
+        self.statement(
+            Location::caller(),
+            vec![
+                Token::Text("check ".into()),
+                Token::Expr(condition.operand().ops, Level::Expr),
+                Token::Text(" at ".into()),
+                Token::Expr(at.into_expr().ops, Level::Atom),
+                Token::Text(format!(" {}", quoted(message))),
+            ],
+        );
+    }
+
+    /// `expect "text"`: the next token is `text`.
+    #[track_caller]
+    pub fn expect(&self, text: &str) {
+        self.statement(
+            Location::caller(),
+            vec![Token::Text(format!("expect {}", quoted(text)))],
+        );
+    }
+
+    /// `skip blank lines`.
+    #[track_caller]
+    pub fn skip_blank_lines(&self) {
+        self.statement(
+            Location::caller(),
+            vec![Token::Text("skip blank lines".into())],
+        );
+    }
+
+    /// `line "pattern"`: one line, whose captures become fields of this
+    /// record.
+    #[track_caller]
+    pub fn line(&self, pattern: Pattern) {
+        let site = Location::caller();
+        self.statement(site, vec![Token::Text("line ".into())]);
+        let mut state = self.state.borrow_mut();
+        let tokens = pattern.tokens(&mut state, self.id, site);
+        state.tokens.extend(tokens);
+    }
+
+    /// `line { ... }`: one line read by a block, whose fields join this
+    /// record.
+    #[track_caller]
+    pub fn line_block<R>(&self, body: impl FnOnce(&Scope<D, O>) -> R) -> R {
+        let site = Location::caller();
+        self.statement(site, vec![Token::Text("line ".into()), Token::Open]);
+        let (id, record) = {
+            let mut state = self.state.borrow_mut();
+            let record = state.scopes[self.id].record;
+            (state.scope(self.id, record), record)
+        };
+        let _ = record;
+        let first = self.state.borrow().definitions.len();
+        let result = Scope::<D, O>::run(
+            &self.state,
+            id,
+            Context {
+                pattern: None,
+                site,
+            },
+            body,
+        );
+        let mut state = self.state.borrow_mut();
+        let last = state.definitions.len();
+        for definition in first..last {
+            if state.definitions[definition].scope == id
+                && state.definitions[definition].kind == Kind::Field
+            {
+                state.export(self.id, definition);
+            }
+        }
+        state.tokens.push(Token::Close);
+        result
+    }
+
+    /// `line of "*"`: a line of copies of one text.
+    #[track_caller]
+    pub fn line_of(&self, text: &str) {
+        self.statement(
+            Location::caller(),
+            vec![Token::Text(format!("line of {}", quoted(text)))],
+        );
+    }
+
+    /// A capture for a pattern of this block: a field of its record that
+    /// the pattern reads with `scalar`.
+    #[track_caller]
+    pub fn capture<V: Valued>(&self, name: &str, scalar: Scalar<V>) -> Field<V, D, O> {
+        let site = Location::caller();
+        let mut state = self.state.borrow_mut();
+        let name = checked_name(&mut state, name, site);
+        let tokens = scalar
+            .tokens
+            .into_iter()
+            .map(|token| match token {
+                Token::Expr(ops, level) => Token::Expr(state.resolve(self.id, ops, site), level),
+                other => other,
+            })
+            .collect();
+        let definition = state.define(self.id, Some(name), Kind::Field, site);
+        state.captures.push((definition, tokens, false));
+        let record = state.scopes[self.id].record;
+        let path = state.path(record, name);
+        let origin = state.origin(definition);
+        state.returned(record, path, origin, site)
+    }
+
+    /// The pattern of a pattern reader or a choice branch.
+    #[track_caller]
+    pub fn pattern(&self, pattern: Pattern) {
+        let site = Location::caller();
+        let mut state = self.state.borrow_mut();
+        let Some(slot) = self.context.pattern else {
+            state.issue(
+                BuildErrorKind::Scope,
+                "this block takes no pattern; use `line` for a line statement",
+                site,
+            );
+            return;
+        };
+        let tokens = pattern.tokens(&mut state, self.id, site);
+        state.fill(slot, tokens, site);
+    }
+
+    /// The same field, asserted to be present whenever a read succeeds.
+    /// `build()` checks the assertion against the reader spec's schema.
+    #[track_caller]
+    pub fn required<V: Leaf, E: Depth>(&self, field: Field<V, E, Maybe>) -> Field<V, E, Required> {
+        let mut state = self.state.borrow_mut();
+        let record = match field.origin {
+            Origin::Definition {
+                builder,
+                definition,
+            } if builder == state.id => state.definitions[definition as usize].record,
+            _ => 0,
+        };
+        state.returned(record, field.path, field.origin, Location::caller())
+    }
+
+    /// `sections until ...`: sections in any order, each starting at one
+    /// of its arm's labels.
+    #[track_caller]
+    pub fn sections(&self, until: Until) -> Sections<'_, D, O> {
+        Sections {
+            scope: self,
+            until,
+            skip_other: false,
+            site: Location::caller(),
+        }
+    }
+}
+
+/// Where `sections` stop.
+pub enum Until {
+    /// `until eof`.
+    Eof,
+    /// `until "pattern"`: a line matching a pattern, whose captures become
+    /// fields after the arms.
+    Pattern(Pattern),
+}
+
+/// `until eof`.
+pub fn eof() -> Until {
+    Until::Eof
+}
+
+/// `until "pattern"`.
+pub fn until(pattern: impl Into<Pattern>) -> Until {
+    Until::Pattern(pattern.into())
+}
+
+impl From<&str> for Pattern {
+    fn from(text: &str) -> Self {
+        Pattern::new().text(text)
+    }
+}
+
+/// A `sections` statement being written.
+#[must_use = "sections need their arms"]
+pub struct Sections<'s, D, O> {
+    scope: &'s Scope<D, O>,
+    until: Until,
+    skip_other: bool,
+    site: CallSite,
+}
+
+impl<D: Depth, O: Presence> Sections<'_, D, O> {
+    /// `skip other`: skip sections whose label no arm has.
+    pub fn skip_other(mut self) -> Self {
+        self.skip_other = true;
+        self
+    }
+
+    /// The arms, written by `body`.
+    pub fn arms<R>(self, body: impl FnOnce(&Arms<D, O>) -> R) -> R {
+        let scope = self.scope;
+        scope.statement(self.site, vec![Token::Text("sections until ".into())]);
+        let id = {
+            let mut state = scope.state.borrow_mut();
+            let tokens = match self.until {
+                Until::Eof => vec![Token::Text("eof".into())],
+                Until::Pattern(pattern) => pattern.tokens(&mut state, scope.id, self.site),
+            };
+            state.tokens.extend(tokens);
+            if self.skip_other {
+                state.tokens.push(Token::Text(" skip other".into()));
+            }
+            state.tokens.push(Token::Open);
+            let record = state.scopes[scope.id].record;
+            let id = state.scope(scope.id, record);
+            state.open.push(id);
+            id
+        };
+        let arms = Arms {
+            state: scope.state.clone(),
+            id,
+            parent: scope.id,
+            marker: PhantomData,
+        };
+        let result = body(&arms);
+        let mut state = scope.state.borrow_mut();
+        state.open.pop();
+        state.tokens.push(Token::Close);
         result
     }
 }
 
-/// The block of a `sections` statement, which holds only arms.
-#[derive(Debug)]
-pub struct Arms<D = D0, O = Required> {
+/// The arms of a `sections` statement.
+pub struct Arms<D, O> {
     state: Shared,
-    block: usize,
-    record: Option<usize>,
+    id: usize,
+    parent: usize,
     marker: PhantomData<fn() -> (D, O)>,
 }
 
-impl<D, O> Arms<D, O> {
-    /// An arm with this pattern.
+impl<D: Depth, O: Presence> Arms<D, O> {
+    /// `name: "LABEL" | "ALIAS" ...`: an arm, finished by its reader.
     #[track_caller]
-    pub fn arm(&mut self, pattern: impl Into<Pattern>) -> Arm<D, O> {
-        let stmt = self.state.borrow_mut().push(
-            self.block,
-            Stmt::Arm {
-                pattern: pattern.into(),
-                options: ArmOptions::default(),
-            },
-        );
+    pub fn arm(&self, name: &str, labels: &[&str]) -> Arm<'_, D, O, D, O> {
+        let site = Location::caller();
+        let name = checked_name(&mut self.state.borrow_mut(), name, site);
+        self.labeled(name, labels, site)
+    }
+
+    /// `_: "LABEL" | "ALIAS" ...`: an arm whose value is not kept, finished
+    /// by its reader.
+    #[track_caller]
+    pub fn discard(&self, labels: &[&str]) -> DiscardArm<'_, D, O, D, O> {
+        DiscardArm(self.labeled("_", labels, Location::caller()))
+    }
+
+    fn labeled(&self, name: &'static str, labels: &[&str], site: CallSite) -> Arm<'_, D, O, D, O> {
         Arm {
-            state: Rc::clone(&self.state),
-            stmt,
-            record: self.record,
+            arms: self,
+            name,
+            labels: labels
+                .iter()
+                .map(|label| quoted(label))
+                .collect::<Vec<_>>()
+                .join(" | "),
+            modifier: Vec::new(),
+            site,
             marker: PhantomData,
         }
     }
-}
 
-/// The guard of an arm of `sections`.
-#[derive(Debug)]
-pub struct Arm<D, O> {
-    state: Shared,
-    stmt: usize,
-    record: Option<usize>,
-    marker: PhantomData<fn() -> (D, O)>,
-}
-
-impl<D, O> Arm<D, O> {
-    #[track_caller]
-    fn update(&self, change: impl FnOnce(&mut ArmOptions)) {
+    fn begin(&self, site: CallSite, tokens: Vec<Token>) {
         let mut state = self.state.borrow_mut();
-        state.check_last(self.stmt);
-        if let Stmt::Arm { options, .. } = &mut state.stmts[self.stmt] {
-            change(options);
+        state.check_open(self.id, site);
+        state.tokens.push(Token::Statement(site));
+        for token in tokens {
+            let token = match token {
+                Token::Expr(ops, level) => Token::Expr(state.resolve(self.id, ops, site), level),
+                other => other,
+            };
+            state.tokens.push(token);
         }
     }
 
-    /// `optional`: the arm need not match, so what it defines may be absent.
-    #[track_caller]
-    pub fn optional(self) -> Arm<D, Maybe> {
-        self.update(|options| options.optional = true);
+    fn field<V: Leaf, E: Depth, P: Presence>(
+        &self,
+        name: &'static str,
+        opens: bool,
+        site: CallSite,
+    ) -> (Field<V, E, P>, Option<usize>) {
+        let (inline, own) = self.define_field(name, opens, site);
+        let mut state = self.state.borrow_mut();
+        let parent = state.scopes[self.id].record;
+        let field = state.returned(parent, inline.path, inline.origin, site);
+        (field, own)
+    }
+
+    /// Define the field of an arm, and the record it opens: an inline
+    /// target that a reader finishes later.
+    fn define_field(
+        &self,
+        name: &'static str,
+        opens: bool,
+        site: CallSite,
+    ) -> (Inline, Option<usize>) {
+        let mut state = self.state.borrow_mut();
+        let definition = state.define(self.id, Some(name), Kind::Field, site);
+        state.export(self.parent, definition);
+        let parent = state.scopes[self.id].record;
+        let own = opens.then(|| state.record(parent, name));
+        state.definitions[definition].own = own;
+        let inline = Inline {
+            path: state.path(parent, name),
+            origin: state.origin(definition),
+            record: own.unwrap_or(parent),
+        };
+        (inline, own)
+    }
+}
+
+/// One arm being written. `E` and `P` are the depth and presence of its
+/// field so far.
+#[must_use = "an arm needs its reader"]
+pub struct Arm<'a, D, O, E, P> {
+    arms: &'a Arms<D, O>,
+    name: &'static str,
+    labels: String,
+    modifier: Vec<Token>,
+    site: CallSite,
+    marker: PhantomData<fn() -> (E, P)>,
+}
+
+impl<'a, D: Depth, O: Presence, E: Depth, P: Presence> Arm<'a, D, O, E, P> {
+    fn modify<F, Q>(self, tokens: Vec<Token>) -> Arm<'a, D, O, F, Q> {
+        let mut modifier = self.modifier;
+        modifier.extend(tokens);
         Arm {
-            state: self.state,
-            stmt: self.stmt,
-            record: self.record,
+            arms: self.arms,
+            name: self.name,
+            labels: self.labels,
+            modifier,
+            site: self.site,
             marker: PhantomData,
         }
     }
 
-    /// `last`: sections end after this arm.
-    #[track_caller]
-    pub fn last(self) -> Self {
-        self.update(|options| options.last = true);
-        self
+    /// `optional`: the section may be missing.
+    pub fn optional(self) -> Arm<'a, D, O, E, Maybe> {
+        self.modify(vec![Token::Text("optional ".into())])
     }
 
-    /// The arm's block.
-    #[track_caller]
-    pub fn body<R>(self, f: impl FnOnce(&mut Scope<D, O>) -> R) -> R {
-        self.update(|options| options.body = true);
-        enter(&self.state, self.record, f)
+    /// `many`: any number of these sections, in order.
+    pub fn many(self) -> Arm<'a, D, O, E::Next, P> {
+        self.modify(vec![Token::Text("many ".into())])
     }
-}
 
-/// The guard of an `if`, holding what its branches returned.
-#[derive(Debug)]
-pub struct If<D, O, R> {
-    state: Shared,
-    close: usize,
-    record: Option<usize>,
-    block: usize,
-    result: R,
-    marker: PhantomData<fn() -> (D, O)>,
-}
+    /// `required when cond`: the section must be present when `cond`
+    /// holds, and may be missing otherwise.
+    pub fn required_when(self, condition: impl Operand<Bool>) -> Arm<'a, D, O, E, Maybe> {
+        self.modify(vec![
+            Token::Text("required when ".into()),
+            Token::Expr(condition.operand().ops, Level::Expr),
+            Token::Text(" ".into()),
+        ])
+    }
 
-impl<D: Depth, O: Presence, R> If<D, O, R> {
-    fn after(state: Shared, record: Option<usize>, block: usize, result: R) -> Self {
-        let close = state.borrow().stmts.len() - 1;
-        Self {
-            state,
-            close,
+    fn head(&self, after: bool) -> Vec<Token> {
+        let mut tokens = self.modifier.clone();
+        let after = if after { "after " } else { "" };
+        tokens.push(Token::Text(format!(
+            "{}: {after}{} ",
+            self.name, self.labels
+        )));
+        tokens
+    }
+
+    /// `name: "LABEL" reader`, with a scalar or another reader written
+    /// without a closure.
+    pub fn read<R: Reads>(self, reader: R) -> Field<R::Value, <R::Arrays as Raise>::Apply<E>, P> {
+        let mut tokens = self.head(false);
+        tokens.extend(reader.tokens().0);
+        self.arms.begin(self.site, tokens);
+        self.arms.field(self.name, false, self.site).0
+    }
+
+    /// `name: "LABEL" scalar default value`: the value when the section is
+    /// missing.
+    pub fn read_or<V: Valued>(
+        self,
+        scalar: Scalar<V>,
+        default: impl Operand<V::Expr>,
+    ) -> Field<V, E, Required> {
+        let mut tokens = self.head(false);
+        tokens.extend(scalar.tokens);
+        tokens.push(Token::Text(" default ".into()));
+        tokens.push(Token::Expr(default.operand().ops, Level::Atom));
+        self.arms.begin(self.site, tokens);
+        self.arms.field(self.name, false, self.site).0
+    }
+
+    /// `name: "LABEL" { ... }`.
+    pub fn block<R>(self, body: impl FnOnce(&Scope<E, P>) -> R) -> (Field<Record, E, P>, R) {
+        let mut tokens = self.head(false);
+        tokens.push(Token::Open);
+        self.arms.begin(self.site, tokens);
+        let (field, record) = self.arms.field(self.name, true, self.site);
+        let record = record.expect("a block opens a record");
+        let result = Scope::<E, P>::enter(
+            &self.arms.state,
+            self.arms.id,
             record,
-            block,
-            result,
-            marker: PhantomData,
-        }
-    }
-
-    #[track_caller]
-    fn continuation(&self, stmt: Stmt) {
-        let mut state = self.state.borrow_mut();
-        state.check_last(self.close);
-        state.push(self.block, stmt);
-    }
-
-    /// `else { ... }`.
-    #[track_caller]
-    pub fn else_<R2>(self, f: impl FnOnce(&mut Scope<D, Maybe>) -> R2) -> (R, R2) {
-        self.continuation(Stmt::Else);
-        let otherwise = enter(&self.state, self.record, f);
-        (self.result, otherwise)
-    }
-
-    /// `else if condition { ... }`.
-    #[track_caller]
-    pub fn else_if<E: Operand, R2>(
-        self,
-        condition: E,
-        f: impl FnOnce(&mut Scope<D, Maybe>) -> R2,
-    ) -> If<D, O, (R, R2)> {
-        self.continuation(Stmt::ElseIf(condition.into_expr().ops));
-        let otherwise = enter(&self.state, self.record, f);
-        If::after(
-            self.state,
-            self.record,
-            self.block,
-            (self.result, otherwise),
-        )
-    }
-
-    /// `else if:type`: the else branch is a declaration of the name `if`, which
-    /// the target must have.
-    #[track_caller]
-    pub fn else_read_if<T: Target, Ty: IntoDeclared>(
-        self,
-        target: T,
-        ty: Ty,
-    ) -> (R, ReadOut<T, Ty, D, Maybe>) {
-        let declared = ty.into_declared();
-        let levels = Some(declared.dimensions.len());
-        let mut state = self.state.borrow_mut();
-        state.check_last(self.close);
-        let definition = state.define(target.into_target(), Ty::Value::TAG, levels);
-        if definition.name != Some("if") {
-            state.report(
-                IssueKind::Unprintable,
-                "`else_read_if` declares the name `if`, which its target must have",
-            );
-        }
-        state.push(
-            self.block,
-            Stmt::ElseDeclaration {
-                definition,
-                declared,
+            Context {
+                pattern: None,
+                site: self.site,
             },
+            body,
         );
-        let handle = T::handle(definition.name, state.id);
-        drop(state);
-        (self.result, handle)
+        self.arms.state.borrow_mut().tokens.push(Token::Close);
+        (field, result)
     }
 
-    /// The `if` has no more branches; returns what they returned.
-    pub fn finish(self) -> R {
-        self.result
-    }
-}
-
-/// Builds a reader spec. It is the root [`Scope`], with the settings and
-/// statements that only the top level allows.
-#[derive(Debug)]
-pub struct SpecBuilder {
-    scope: Scope,
-}
-
-impl Deref for SpecBuilder {
-    type Target = Scope;
-    fn deref(&self) -> &Scope {
-        &self.scope
-    }
-}
-
-impl DerefMut for SpecBuilder {
-    fn deref_mut(&mut self) -> &mut Scope {
-        &mut self.scope
-    }
-}
-
-impl SpecBuilder {
-    /// A builder for a spec with the format name `format`.
-    #[track_caller]
-    pub fn new(format: impl Into<String>) -> Self {
-        let mut builder = Self::unnamed();
-        builder.format(format);
-        builder
+    /// `name: after "LABEL" reader`: the section's reader starts after its
+    /// label line.
+    pub fn after<X>(self, body: impl FnOnce(Read<E, P, Inline>) -> X) -> X {
+        let tokens = self.head(true);
+        self.arms.begin(self.site, tokens);
+        let (inline, _) = self.arms.define_field(self.name, true, self.site);
+        let reader = self
+            .arms
+            .state
+            .borrow_mut()
+            .begin_reader(self.site, self.arms.id);
+        body(Read {
+            state: self.arms.state.clone(),
+            scope: self.arms.id,
+            home: self.arms.id,
+            reader,
+            site: self.site,
+            target: Some(inline),
+            marker: PhantomData,
+        })
     }
 
-    /// A builder for a spec with no format name.
-    pub fn unnamed() -> Self {
-        Self {
-            scope: Scope {
-                state: Rc::new(RefCell::new(State::new())),
-                block: ROOT_BLOCK,
-                record: None,
+    /// `name: "LABEL" keyed lo..hi of ...`: sections keyed by a number in
+    /// the label's line, one element per key.
+    pub fn keyed(
+        self,
+        low: impl Operand<Int>,
+        high: impl Operand<Int>,
+    ) -> KeyedArm<'a, D, O, E::Next> {
+        let mut tokens = self.head(false);
+        tokens.push(Token::Text("keyed ".into()));
+        tokens.push(Token::Expr(low.operand().ops, Level::Sum));
+        tokens.push(Token::Text("..".into()));
+        tokens.push(Token::Expr(high.operand().ops, Level::Sum));
+        tokens.push(Token::Text(" of ".into()));
+        KeyedArm {
+            arm: Arm {
+                arms: self.arms,
+                name: self.name,
+                labels: String::new(),
+                modifier: tokens,
+                site: self.site,
                 marker: PhantomData,
             },
         }
     }
+}
 
-    /// `format name`, a further name of this format.
+/// An arm whose value is not kept, `_: "LABEL" reader`, being written. It
+/// defines no field, so its readers return no handle.
+#[must_use = "an arm needs its reader"]
+pub struct DiscardArm<'a, D, O, E, P>(Arm<'a, D, O, E, P>);
+
+impl<'a, D: Depth, O: Presence, E: Depth, P: Presence> DiscardArm<'a, D, O, E, P> {
+    /// `optional`: the section may be missing.
+    pub fn optional(self) -> DiscardArm<'a, D, O, E, Maybe> {
+        DiscardArm(self.0.optional())
+    }
+
+    /// `many`: any number of these sections, in order.
+    pub fn many(self) -> DiscardArm<'a, D, O, E::Next, P> {
+        DiscardArm(self.0.many())
+    }
+
+    /// `required when cond`: the section must be present when `cond`
+    /// holds, and may be missing otherwise.
+    pub fn required_when(self, condition: impl Operand<Bool>) -> DiscardArm<'a, D, O, E, Maybe> {
+        DiscardArm(self.0.required_when(condition))
+    }
+
+    /// `_: "LABEL" reader`.
+    pub fn read<R: Reads>(self, reader: R) {
+        let arm = self.0;
+        let mut tokens = arm.head(false);
+        tokens.extend(reader.tokens().0);
+        arm.arms.begin(arm.site, tokens);
+    }
+
+    /// `_: "LABEL" scalar default value`.
+    pub fn read_or<V: Valued>(self, scalar: Scalar<V>, default: impl Operand<V::Expr>) {
+        let arm = self.0;
+        let mut tokens = arm.head(false);
+        tokens.extend(scalar.tokens);
+        tokens.push(Token::Text(" default ".into()));
+        tokens.push(Token::Expr(default.operand().ops, Level::Atom));
+        arm.arms.begin(arm.site, tokens);
+    }
+
+    /// `_: "LABEL" { ... }`.
+    pub fn block<R>(self, body: impl FnOnce(&Scope<E, P>) -> R) -> R {
+        let arm = self.0;
+        let mut tokens = arm.head(false);
+        tokens.push(Token::Open);
+        arm.arms.begin(arm.site, tokens);
+        let record = {
+            let mut state = arm.arms.state.borrow_mut();
+            let parent = state.scopes[arm.arms.id].record;
+            state.record(parent, "_")
+        };
+        let result = Scope::<E, P>::enter(
+            &arm.arms.state,
+            arm.arms.id,
+            record,
+            Context {
+                pattern: None,
+                site: arm.site,
+            },
+            body,
+        );
+        arm.arms.state.borrow_mut().tokens.push(Token::Close);
+        result
+    }
+}
+
+/// A keyed arm being written: a slot without a section is absent unless
+/// the arm has a default.
+#[must_use = "a keyed arm needs its reader"]
+pub struct KeyedArm<'a, D, O, E> {
+    arm: Arm<'a, D, O, E, Maybe>,
+}
+
+impl<D: Depth, O: Presence, E: Depth> KeyedArm<'_, D, O, E> {
+    /// `... of scalar`.
+    pub fn read<V: Valued>(self, scalar: Scalar<V>) -> Field<V, E, Maybe> {
+        let mut tokens = self.arm.modifier;
+        tokens.extend(scalar.tokens);
+        self.arm.arms.begin(self.arm.site, tokens);
+        self.arm.arms.field(self.arm.name, false, self.arm.site).0
+    }
+
+    /// `... of scalar default value`.
+    pub fn read_or<V: Valued>(
+        self,
+        scalar: Scalar<V>,
+        default: impl Operand<V::Expr>,
+    ) -> Field<V, E, Required> {
+        let mut tokens = self.arm.modifier;
+        tokens.extend(scalar.tokens);
+        tokens.push(Token::Text(" default ".into()));
+        tokens.push(Token::Expr(default.operand().ops, Level::Atom));
+        self.arm.arms.begin(self.arm.site, tokens);
+        self.arm.arms.field(self.arm.name, false, self.arm.site).0
+    }
+
+    /// `... of { ... }`.
+    pub fn block<R>(
+        self,
+        body: impl FnOnce(&Scope<E, Maybe>) -> R,
+    ) -> (Field<Record, E, Maybe>, R) {
+        let arm = Arm {
+            modifier: self.arm.modifier,
+            ..self.arm
+        };
+        let mut tokens = arm.modifier.clone();
+        tokens.push(Token::Open);
+        arm.arms.begin(arm.site, tokens);
+        let (field, record) = arm.arms.field(arm.name, true, arm.site);
+        let result = Scope::<E, Maybe>::enter(
+            &arm.arms.state,
+            arm.arms.id,
+            record.expect("a block opens a record"),
+            Context {
+                pattern: None,
+                site: arm.site,
+            },
+            body,
+        );
+        arm.arms.state.borrow_mut().tokens.push(Token::Close);
+        (field, result)
+    }
+}
+
+/// The branches of a `choice`.
+pub struct Choice<D> {
+    state: Shared,
+    id: usize,
+    record: usize,
+    marker: PhantomData<fn() -> D>,
+}
+
+impl<D: Depth> Choice<D> {
+    pub(crate) fn enter<R>(
+        state: &Shared,
+        scope: usize,
+        record: usize,
+        _: CallSite,
+        body: impl FnOnce(&Self) -> R,
+    ) -> R {
+        let id = {
+            let mut borrowed = state.borrow_mut();
+            borrowed.tokens.push(Token::Open);
+            let id = borrowed.scope(scope, record);
+            borrowed.open.push(id);
+            id
+        };
+        let choice = Self {
+            state: state.clone(),
+            id,
+            record,
+            marker: PhantomData,
+        };
+        let result = body(&choice);
+        let mut borrowed = state.borrow_mut();
+        borrowed.open.pop();
+        borrowed.tokens.push(Token::Close);
+        result
+    }
+
+    fn branch<R>(
+        &self,
+        site: CallSite,
+        line: Option<bool>,
+        tag: &str,
+        body: impl FnOnce(&Scope<D, Maybe>) -> R,
+    ) -> R {
+        let pattern = {
+            let mut state = self.state.borrow_mut();
+            let tag = checked_name(&mut state, tag, site);
+            state.check_open(self.id, site);
+            state.tokens.push(Token::Statement(site));
+            let pattern = match line {
+                None => {
+                    state.tokens.push(Token::Text("otherwise".into()));
+                    None
+                }
+                Some(line) => {
+                    if line {
+                        state.tokens.push(Token::Text("line ".into()));
+                    }
+                    let slot = state.slot();
+                    state.tokens.push(Token::Slot(slot));
+                    Some(slot)
+                }
+            };
+            state.tokens.push(Token::Text(format!(" => {tag}")));
+            state.tokens.push(Token::Open);
+            pattern
+        };
+        let result = Scope::<D, Maybe>::enter(
+            &self.state,
+            self.id,
+            self.record,
+            Context { pattern, site },
+            body,
+        );
+        self.state.borrow_mut().tokens.push(Token::Close);
+        result
+    }
+
+    /// `"pattern" => tag { ... }`: a branch that matches one token. Give
+    /// the pattern with [`Scope::pattern`].
     #[track_caller]
-    pub fn format(&mut self, name: impl Into<String>) {
-        self.push(Stmt::Format(name.into()));
+    pub fn token<R>(&self, tag: &str, body: impl FnOnce(&Scope<D, Maybe>) -> R) -> R {
+        self.branch(Location::caller(), Some(false), tag, body)
     }
 
-    /// `comment "text"...`.
+    /// `line "pattern" => tag { ... }`: a branch that matches a whole line.
     #[track_caller]
-    pub fn comment(&mut self, markers: impl Strings) {
-        self.push(Stmt::Comment(markers.into_strings()));
+    pub fn line<R>(&self, tag: &str, body: impl FnOnce(&Scope<D, Maybe>) -> R) -> R {
+        self.branch(Location::caller(), Some(true), tag, body)
     }
 
-    /// `stop "text"...`.
+    /// `otherwise => tag { ... }`: the branch when no other matches.
     #[track_caller]
-    pub fn stop(&mut self, markers: impl Strings) {
-        self.push(Stmt::Stop(markers.into_strings()));
+    pub fn otherwise<R>(&self, tag: &str, body: impl FnOnce(&Scope<D, Maybe>) -> R) -> R {
+        self.branch(Location::caller(), None, tag, body)
     }
+}
 
-    /// `tokens "characters"`.
+/// The block of `instances`, whose fields belong to each instance.
+pub struct Instances {
+    scope: Scope<D0, Required>,
+    count: usize,
+    key: usize,
+}
+
+impl std::ops::Deref for Instances {
+    type Target = Scope<D0, Required>;
+    fn deref(&self) -> &Scope<D0, Required> {
+        &self.scope
+    }
+}
+
+impl Instances {
+    /// `instances n { ... }`: exactly `n` instances.
     #[track_caller]
-    pub fn tokens(&mut self, characters: impl Into<String>) {
-        self.push(Stmt::Tokens(characters.into()));
+    pub fn count(&self, count: impl Operand<Int>) {
+        let site = Location::caller();
+        let mut state = self.scope.state.borrow_mut();
+        let ops = state.resolve(self.scope.id, count.operand().ops, site);
+        state.fill(
+            self.count,
+            vec![Token::Text(" ".into()), Token::Expr(ops, Level::Atom)],
+            site,
+        );
     }
 
-    /// `separators "characters"`.
+    /// `instances key path { ... }`: instances selected by the field that
+    /// the path `key` names.
     #[track_caller]
-    pub fn separators(&mut self, characters: impl Into<String>) {
-        self.push(Stmt::Separators(characters.into()));
+    pub fn key(&self, key: impl IntoExpr) {
+        let site = Location::caller();
+        let mut state = self.scope.state.borrow_mut();
+        let ops = state.resolve(self.scope.id, key.into_expr().ops, site);
+        state.fill(
+            self.key,
+            vec![Token::Text(" key ".into()), Token::Expr(ops, Level::Atom)],
+            site,
+        );
     }
+}
 
-    /// `ignore trailing`.
+/// A reader spec being built. It dereferences to its root block, whose
+/// statements it records; the settings are its own methods.
+pub struct SpecBuilder {
+    root: Scope<D0, Required>,
+    origin: String,
+}
+
+impl Default for SpecBuilder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl std::ops::Deref for SpecBuilder {
+    type Target = Scope<D0, Required>;
+    fn deref(&self) -> &Scope<D0, Required> {
+        &self.root
+    }
+}
+
+impl SpecBuilder {
+    /// An empty reader spec, whose errors name the origin `builder`.
     #[track_caller]
-    pub fn ignore_trailing(&mut self) {
-        self.push(Stmt::IgnoreTrailing);
-    }
-
-    /// `instances { ... }`.
-    #[track_caller]
-    pub fn instances<R>(&mut self, f: impl FnOnce(&mut Scope) -> R) -> R {
-        self.push(Stmt::Instances);
-        enter(&self.scope.state, None, f)
-    }
-
-    /// The text this builder emits, without parsing it.
-    pub fn source(&self) -> Result<String, BuildError> {
-        Ok(self.printed()?.text)
-    }
-
-    fn printed(&self) -> Result<Printed, BuildError> {
-        let state = self.scope.state.borrow();
-        if let Some(issue) = &state.issue {
-            return Err(issue.clone().into());
+    pub fn new() -> Self {
+        Self {
+            root: Scope {
+                state: State::new(),
+                id: 0,
+                context: Context {
+                    pattern: None,
+                    site: Location::caller(),
+                },
+                marker: PhantomData,
+            },
+            origin: "builder".into(),
         }
-        check_bindings(&state)?;
-        Ok(print(&state)?)
     }
 
-    /// Run the builder checks, then report that the 1.0 builder is unavailable.
-    /// The builder port belongs to v1-044.
-    pub fn build(self) -> Result<Spec, BuildError> {
-        let Printed { text, sites } = self.printed()?;
-        let failure =
-            gecode_iris_core::Failure::Unsupported(gecode_iris_core::UnsupportedFeature {
-                feature: "spec builder",
-                task: "v1-044",
-                range: gecode_iris_syntax::TextRange::empty(0.into()),
-            });
-        Err(BuildError::from_failure(failure, text, &sites))
+    /// The origin that errors of the built spec name.
+    pub fn origin(mut self, origin: &str) -> Self {
+        self.origin = origin.into();
+        self
     }
+
+    fn setting(&self, site: CallSite, text: String) {
+        self.root.statement(site, vec![Token::Text(text)]);
+    }
+
+    /// `format "name"`.
+    #[track_caller]
+    pub fn format(&self, name: &str) -> &Self {
+        self.setting(Location::caller(), format!("format {}", quoted(name)));
+        self
+    }
+
+    /// `comment "#" "%"`: lines that start with one of `prefixes` are
+    /// comments.
+    #[track_caller]
+    pub fn comment(&self, prefixes: &[&str]) -> &Self {
+        let prefixes: Vec<String> = prefixes.iter().map(|prefix| quoted(prefix)).collect();
+        self.setting(
+            Location::caller(),
+            format!("comment {}", prefixes.join(" ")),
+        );
+        self
+    }
+
+    /// `stop "text"`: reading stops at a line that is `text`.
+    #[track_caller]
+    pub fn stop(&self, text: &str) -> &Self {
+        self.setting(Location::caller(), format!("stop {}", quoted(text)));
+        self
+    }
+
+    /// `ignore blank lines`.
+    #[track_caller]
+    pub fn ignore_blank_lines(&self) -> &Self {
+        self.setting(Location::caller(), "ignore blank lines".into());
+        self
+    }
+
+    /// `separators ",;"`: extra characters that separate tokens.
+    #[track_caller]
+    pub fn separators(&self, characters: &str) -> &Self {
+        self.setting(
+            Location::caller(),
+            format!("separators {}", quoted(characters)),
+        );
+        self
+    }
+
+    /// `param name: scalar`: a value the caller sets for each read.
+    #[track_caller]
+    pub fn param<V: Valued>(&self, name: &str, scalar: Scalar<V>) -> Param<V::Expr> {
+        self.param_tokens(Location::caller(), name, scalar.tokens, None)
+    }
+
+    /// `param name: scalar = default`.
+    #[track_caller]
+    pub fn param_or<V: Valued>(
+        &self,
+        name: &str,
+        scalar: Scalar<V>,
+        default: impl Operand<V::Expr>,
+    ) -> Param<V::Expr> {
+        self.param_tokens(
+            Location::caller(),
+            name,
+            scalar.tokens,
+            Some(default.operand().ops),
+        )
+    }
+
+    fn param_tokens<T>(
+        &self,
+        site: CallSite,
+        name: &str,
+        scalar: Vec<Token>,
+        default: Option<Vec<Op>>,
+    ) -> Param<T> {
+        let name = checked_name(&mut self.root.state.borrow_mut(), name, site);
+        let mut tokens = vec![Token::Text(format!("param {name}: "))];
+        tokens.extend(scalar);
+        if let Some(default) = default {
+            tokens.push(Token::Text(" = ".into()));
+            tokens.push(Token::Expr(default, Level::Expr));
+        }
+        self.root.statement(site, tokens);
+        Param::new(self.root.define(name, Kind::Param, site))
+    }
+
+    /// `instances { ... }`: the input holds instances, each read by the
+    /// block. Set a count and a key with [`Instances::count`] and
+    /// [`Instances::key`].
+    #[track_caller]
+    pub fn instances<R>(&self, body: impl FnOnce(&Instances) -> R) -> R {
+        let site = Location::caller();
+        self.root
+            .statement(site, vec![Token::Text("instances".into())]);
+        let (id, count, key) = {
+            let mut state = self.root.state.borrow_mut();
+            let count = state.slot();
+            let key = state.slot();
+            state.tokens.push(Token::Slot(count));
+            state.tokens.push(Token::Slot(key));
+            state.tokens.push(Token::Open);
+            (state.scope(0, 0), count, key)
+        };
+        self.root.state.borrow_mut().open.push(id);
+        let instances = Instances {
+            scope: Scope {
+                state: self.root.state.clone(),
+                id,
+                context: Context {
+                    pattern: None,
+                    site,
+                },
+                marker: PhantomData,
+            },
+            count,
+            key,
+        };
+        let result = body(&instances);
+        let mut state = self.root.state.borrow_mut();
+        state.open.pop();
+        for slot in [count, key] {
+            if state.slots[slot].is_none() {
+                state.slots[slot] = Some(Vec::new());
+            }
+        }
+        state.tokens.push(Token::Close);
+        result
+    }
+
+    /// The text of the reader spec so far.
+    pub fn source(&self) -> String {
+        crate::print::render(&self.root.state.borrow()).text
+    }
+
+    /// Check the builder, print the reader spec and parse it.
+    pub fn build(&self) -> Result<Spec, BuildError> {
+        self.build_with_libraries(&[])
+    }
+
+    /// As [`SpecBuilder::build`], with host libraries for qualified names.
+    pub fn build_with_libraries(&self, libraries: &[Library]) -> Result<Spec, BuildError> {
+        let state = self.root.state.borrow();
+        let rendered = crate::print::render(&state);
+        let mut issues: Vec<Issue> = state.issues.clone();
+        issues.extend(rendered.issues);
+        for &(definition, _, bound) in &state.captures {
+            if !bound {
+                issues.push(Issue::new(
+                    BuildErrorKind::Reference,
+                    format!(
+                        "the capture '{}' is in no pattern",
+                        state.definitions[definition].name.unwrap_or("_")
+                    ),
+                    state.definitions[definition].site,
+                ));
+            }
+        }
+        if let Some(issue) = issues.into_iter().next() {
+            return Err(BuildError::from(issue).with_text(rendered.text));
+        }
+        let spec = Spec::parse_with_libraries(rendered.text.as_bytes(), &self.origin, libraries)
+            .map_err(|failure| {
+                BuildError::from_failure(failure, rendered.text.clone(), &rendered.sites)
+            })?;
+        if let Some(issue) = state
+            .returned
+            .iter()
+            .find_map(|returned| mismatch(spec.schema(), returned))
+        {
+            return Err(BuildError::from(issue).with_text(rendered.text));
+        }
+        Ok(spec.with_call_sites(rendered.sites))
+    }
+}
+
+/// Why a returned handle does not fit its field in `schema`, if it does not.
+fn mismatch(schema: &gecode_iris_core::record::Schema, returned: &Returned) -> Option<Issue> {
+    let path = returned.path.join(".");
+    let (kind, message) = match (returned.check)(schema, returned.path).err()? {
+        AccessError::Absent => (
+            BuildErrorKind::Presence,
+            format!("'{path}' is not present on every successful read, so its handle is `Maybe`"),
+        ),
+        AccessError::Depth => (
+            BuildErrorKind::Handle,
+            format!(
+                "the handle of '{path}' has another depth than the arrays its path crosses; \
+                 give a computed field its depth with `compute_as`"
+            ),
+        ),
+        AccessError::ValueType => (
+            BuildErrorKind::Handle,
+            format!("the handle of '{path}' has another value type than its field"),
+        ),
+        error => (
+            BuildErrorKind::Handle,
+            format!("the handle of '{path}' names no field of the result: {error}"),
+        ),
+    };
+    Some(Issue::new(kind, message, returned.site))
 }

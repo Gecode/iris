@@ -1,37 +1,19 @@
-error[E0277]: the trait bound `gecode_iris::build::Int: Equatable<gecode_iris::build::Str>` is not satisfied
+error[E0277]: the trait bound `gecode_iris::build::Str: Coerce<gecode_iris::build::Int>` is not satisfied
  --> tests/build-ui/fail/int_compared_with_string.rs:6:18
   |
-6 |     b.check(x.eq("one"));
-  |               -- ^^^^^ the trait `Equatable<gecode_iris::build::Str>` is not implemented for `gecode_iris::build::Int`
+6 |     b.check(n.eq("one"), "a string is not an int");
+  |               -- ^^^^^ the trait `Coerce<gecode_iris::build::Int>` is not implemented for `gecode_iris::build::Str`
   |               |
   |               required by a bound introduced by this call
   |
-help: `gecode_iris::build::Int` implements trait `Equatable<Rhs>`
+help: the trait `Coerce<T>` is implemented for `Dyn`
  --> $WORKSPACE/iris-build/src/expr.rs
   |
-  |       ($($left:ident $right:ident;)*) => {$(impl Equatable<$right> for $left {})*};
-  |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  |                                             |
-  |                                             `Equatable<Dyn>`
-  |                                             `Equatable<Num>`
-  |                                             `Equatable<gecode_iris::build::Float>`
-  |                                             `Equatable<gecode_iris::build::Int>`
-  |   }
-  | / equatable! {
-  | |     Int Int; Int Float; Int Num; Float Int; Float Float; Float Num; Num Int; Num Float; Num Num;
-  | |     Str Str;
-  | |     Dyn Dyn; Dyn Int; Dyn Float; Dyn Num; Dyn Str; Int Dyn; Float Dyn; Num Dyn; Str Dyn;
-  | | }
-  | |_- in this macro invocation
-note: required by a bound in `gecode_iris_build::expr::<impl gecode_iris::build::Field<V, D, O>>::eq`
+  | impl<T: Static> Coerce<T> for Dyn {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = note: required for `&str` to implement `Operand<gecode_iris::build::Int>`
+note: required by a bound in `gecode_iris::build::ExprExt::eq`
  --> $WORKSPACE/iris-build/src/expr.rs
   |
-  |         pub fn eq<R: Operand>(self, right: R) -> Expr<Int>
-  |                -- required by a bound in this associated function
-  |         where
-  |             $value: Equatable<R::Value>,
-  |                     ^^^^^^^^^^^^^^^^^^^ required by this bound in `gecode_iris_build::expr::<impl Field<V, D, O>>::eq`
-...
-  |     named_operators!(V);
-  |     ------------------- in this macro invocation
-  = note: this error originates in the macro `equatable` which comes from the expansion of the macro `named_operators` (in Nightly builds, run with -Z macro-backtrace for more info)
+  |     fn eq(self, other: impl Operand<Self::Value>) -> Expr<Bool>
+  |                             ^^^^^^^^^^^^^^^^^^^^ required by this bound in `ExprExt::eq`

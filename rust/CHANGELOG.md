@@ -29,6 +29,39 @@
   under their read limits. To migrate, handle a `gecode_iris::Error` from
   `to_dzn` and a `Failure` from `write_dzn`.
 
+- gecode-iris-build builds Iris 1.0 reader specs, and `iris gen builder
+  --lang rust`, `iris gen --lang rust` and `gecode_iris::iris!` generate
+  1.0 builders, views and handles. Statements read like the text:
+  `b.field("jobs").each(n).line().block(|s| ...)` is `jobs: [n] line { ... }`,
+  with `read`, `each_as`, `open`, `until_number`, `until_blank`, `keyed`,
+  `choice`, `if_`, `sections(...).arms(...)` with `arm` and `discard`,
+  `instances`, `let_` (a `Local`, which has no field handle), `compute`,
+  `compute_as`, `capture`, `check`, `check_at` and `required`. A
+  `Field<V, D, O>` is named by its result path, its depth is the number of
+  arrays the path crosses, and its presence comes from the success schema of
+  the built spec, so `b.required(field)` asserts presence. `build()` checks
+  every handle the builder returned against that schema and reports one that
+  does not fit at the call that made it: `BuildErrorKind::Presence` for a
+  required handle of an optional field and the new `BuildErrorKind::Handle`
+  for another value type or depth, such as `compute("copy", xs_x)` where
+  `compute_as::<D1, Required, _>` gives the projection its arrays. A typed
+  read through a choice fits every arm that has the field, and a field the
+  selected arm lacks is absent. Expressions
+  have one value type, as Iris 1.0 has no numeric promotion; `.dynamic()`
+  leaves a choice to `build()`. `float_range` and `bigint_range` read ranges
+  of those types. Generated handle names join the result path with `_`
+  (`jobs_steps_duration`), raw for a keyword (`r#fn`) and ending in a hash
+  past 40 columns. Two paths of one name, or a field named `spec` or `root`,
+  are the new `ViewError::HandleName`, and a compile error of `iris!`,
+  naming both, in place of a numeric suffix; the record views bind `data_`
+  and `value_`, so fields `data` and `value` keep their names. `iris!` also
+  gives `root(&data)`, the record view of a result, and allows
+  no lint in its expansion. `gecode-iris-conformance compare --version 1.0`
+  compares 1.0 specs through the Lark grammar of `spec/1.0` and uv. To
+  migrate, rewrite builders of the 0.1 API with the 1.0 statements, or
+  generate them with `iris gen builder --lang rust`, and rename handles to
+  their paths.
+
 - gecode-iris-core reads `instances [count] [key path] { ... }` of Iris 1.0.
   `Spec::catalog` and `Spec::catalog_path` return a `Catalog` of
   `CatalogEntry` values, each with its zero-based `index`, its `key` (an

@@ -1,8 +1,11 @@
-//! Generate borrowed Rust views from a prepared Iris reader schema.
+//! Generate builder programs and typed views from Iris reader specs.
+mod lower;
+pub mod program;
 mod rust;
 pub mod view;
 use gecode_iris_sema::Analysis;
 use gecode_iris_syntax::Parse;
+pub use rust::view::{RustHandle, RustView};
 use std::{fmt, str::FromStr};
 /// An implementation language with a builder backend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +39,18 @@ impl Language {
             Self::Java => "java",
             Self::Kotlin => "kotlin",
             Self::TypeScript => "typescript",
+        }
+    }
+
+    /// The task that ports the language's builder backend to Iris 1.0.
+    fn builder_task(self) -> &'static str {
+        match self {
+            Self::Rust => "v1-044",
+            Self::Python => "v1-052",
+            Self::Cpp => "v1-045",
+            Self::Java => "v1-046",
+            Self::Kotlin => "v1-049",
+            Self::TypeScript => "v1-055",
         }
     }
 
@@ -77,19 +92,53 @@ pub enum ViewError {
     Spec(gecode_iris_sema::Error),
     /// The language has no view printer; see [`Language::has_view`].
     NoPrinter(Language),
-    Unsupported(&'static str),
+    /// The language has no builder backend for Iris 1.0 yet.
+    NoBuilder(Language),
+    /// Two result paths would give handles one identifier, or a path would
+    /// give a handle a name that the generated code keeps for its own
+    /// member, as `spec` and `root` of `iris!`.
+    HandleName {
+        /// The identifier both would have.
+        identifier: String,
+        /// The result path, joined with `.`, of the later handle in the
+        /// order of [`view::handles`].
+        path: String,
+        /// The earlier handle's path, or `None` when the name is reserved.
+        other: Option<String>,
+    },
 }
 
 impl fmt::Display for ViewError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Spec(error) => write!(formatter, "{error}"),
-            Self::Unsupported(feature) => {
-                write!(formatter, "{feature} is not implemented yet (v1-044)")
-            }
+            Self::NoBuilder(language) => write!(
+                formatter,
+                "{} has no Iris 1.0 builder generator yet ({})",
+                language.name(),
+                language.builder_task()
+            ),
             Self::NoPrinter(language) => {
                 write!(formatter, "{} has no view generator yet", language.name())
             }
+            Self::HandleName {
+                identifier,
+                path,
+                other: Some(other),
+            } => write!(
+                formatter,
+                "the handles of '{other}' and '{path}' would both be named `{identifier}`; \
+                 rename one of the fields"
+            ),
+            Self::HandleName {
+                identifier,
+                path,
+                other: None,
+            } => write!(
+                formatter,
+                "the handle of '{path}' would be named `{identifier}`, which the generated \
+                 code keeps for its own member; rename the field"
+            ),
         }
     }
 }
@@ -102,15 +151,38 @@ impl From<gecode_iris_sema::Error> for ViewError {
     }
 }
 
-pub fn builder_code(_: &Parse, analysis: &Analysis, _: Language) -> Result<String, ViewError> {
-    view::view(analysis)?;
-    Err(ViewError::Unsupported("builder generation"))
+/// A builder program that prints the reader spec of `parse`, with a
+/// handle for each field of a successful read.
+pub fn builder_code(
+    parse: &Parse,
+    analysis: &Analysis,
+    language: Language,
+) -> Result<String, ViewError> {
+    let view = view::view(analysis)?;
+    if language != Language::Rust {
+        return Err(ViewError::NoBuilder(language));
+    }
+    let handles = view::handles(view.schema);
+    let names = rust::handle_names(&handles)?;
+    let program = lower::lower(&parse.syntax(), handles);
+    Ok(rust::builder_program(&program, names))
 }
 
+/// The typed views of `parse`: record views and a handle for each field of
+/// a successful read.
 pub fn view_code(_: &Parse, analysis: &Analysis, language: Language) -> Result<String, ViewError> {
     let view = view::view(analysis)?;
     if language != Language::Rust {
         return Err(ViewError::NoPrinter(language));
     }
-    Ok(rust::view::record_views(view.schema))
+    Ok(rust_view_of(&view)?.render())
+}
+
+/// The Rust views of a checked spec as data, for `iris!`.
+pub fn rust_view(analysis: &Analysis) -> Result<RustView, ViewError> {
+    rust_view_of(&view::view(analysis)?)
+}
+
+fn rust_view_of(view: &view::View<'_>) -> Result<RustView, ViewError> {
+    RustView::new(view.schema, &view::handles(view.schema))
 }

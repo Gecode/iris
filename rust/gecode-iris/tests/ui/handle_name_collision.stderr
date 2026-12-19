@@ -1,0 +1,5 @@
+error: the handles of 'a_b' and 'a.b' would both be named `a_b`; rename one of the fields
+ --> tests/ui/handle_name_collision.rs:3:32
+  |
+3 |     let _ = gecode_iris::iris!("a_b: int\na: { b: int }");
+  |                                ^^^^^^^^^^^^^^^^^^^^^^^^^

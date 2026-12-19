@@ -1,4 +1,4 @@
-error: E-SPEC-UNKNOWN-TYPE: iris!:1: unknown type 'integer'
+error: E-SOURCE-NAME: iris!:1:3: unknown reader
        1 | x:integer
          |   ^
  --> tests/ui/unknown_type.rs:2:36
