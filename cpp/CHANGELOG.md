@@ -82,6 +82,29 @@
   `iris.min_float` and `iris.max_float` are `E-SOURCE-SYNTAX` errors naming
   v1-035.
 
+- The 1.0 library reads WCNF and the Taillard headers: ordered choices
+  `choice { "pattern" => tag { ... } otherwise => tag { ... } }`, which
+  test their token or `line` patterns by spelling alone and commit to the
+  first branch that matches, without trying a later one when its block
+  fails; exact `bigint` readers, ranges and literals such as `1n..`, with
+  `+`, `-`, comparisons, `sum`, `min`, `max` and sentinels; tag tests `v
+  is tag`, which a check, the right side of `&&` or `||` and a `where`
+  filter take as established; members of a variant `v.field`, absent where
+  the selected arm lacks them; the sum `sum(x in a where p: e)` over a
+  binder; and computed booleans. Variants, bigints and booleans are values
+  of the new `iris::Kind::Variant`, `iris::Kind::BigInt` and
+  `iris::Kind::Bool`. `Value::tag()` gives the tag of a variant,
+  `Value::arm()` its record, and its fields are reached as a record's are,
+  while a field of another arm throws `iris::AccessError`;
+  `Schema::arms()`, `tag(i)` and `arm(i)` describe the arms, and show only
+  the arm that a check establishes, through which a projection may then
+  pass. `Value::bigint()` returns the canonical decimal text of a bigint,
+  `Value::bigint_matrix()` an `iris::BigIntMatrix`, and `Value::boolean()`
+  a computed boolean. A `default` of a `sections` arm may be a bigint
+  literal, as in Rust, though no conformance case reads one yet. `distinct`
+  takes every scalar type, as the Specification says, where Rust's takes
+  ints.
+
 - Convert the integers of a 1.0 result to a narrower host type with
   `<iris/narrow.hpp>`: `iris::narrow<int>(value)` converts one integer, and
   the same with a `std::span` of integers or `iris::IntRows` copies them,

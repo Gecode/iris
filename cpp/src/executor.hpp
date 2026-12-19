@@ -1,5 +1,6 @@
 #pragma once
 
+#include "bigint.hpp"
 #include "columns.hpp"
 #include "cursor.hpp"
 #include "diagnostics.hpp"
@@ -43,6 +44,13 @@ struct Origin {
   Cell cell{};
 };
 
+/// A field of a record, or a member of a variant when `member` is set,
+/// that each element of a projection selects
+struct Select {
+  std::size_t field = 0;
+  const PlanPathStep *member = nullptr;
+};
+
 /// The value of an expression or a binding
 ///
 /// A stored value is a cell of a column, which may be absent. A
@@ -51,15 +59,19 @@ struct Origin {
 /// array that `flatten` computes holds its elements, which keep their own
 /// cells.
 struct Evaluated {
-  /// The stored value, or the place of an absent one
+  /// The stored value, or the place of an absent one: for a member that
+  /// the selected arm lacks, the variant, with the name of the member
   std::optional<Cell> stored{};
   bool absent = false;
+  std::string_view missing{};
   std::int64_t integer = 0;
   double number = 0.0;
   bool truth = false;
-  /// The text of a string literal. The text of a stored string is in its
-  /// column, which may move while reading goes on.
+  /// The text of a string or bigint literal. The text of a stored string
+  /// or bigint is in its column, which may move while reading goes on.
   std::string_view text{};
+  /// The canonical text of a computed bigint
+  String digits{};
   /// The value that locates a failed boolean, and the elements of the
   /// quantifiers around it that it was found in, outermost first
   std::optional<Cell> witness{};
@@ -67,7 +79,7 @@ struct Evaluated {
   /// The element column of a projection, and the fields that each element
   /// selects after it
   std::size_t element = no_node;
-  Seq<std::size_t> fields{};
+  Seq<Select> fields{};
   /// The elements of a computed array
   std::shared_ptr<const Seq<Evaluated>> gathered{};
 
@@ -104,11 +116,12 @@ struct RecordStart {
   }
 };
 
-/// One evaluated end of a numeric range: an int, or a float for a float
-/// reader
+/// One evaluated end of a numeric range: an int, the canonical text of a
+/// bigint for a bigint reader, or a float for a float reader
 struct Limit {
   std::int64_t integer = 0;
   double number = 0.0;
+  String digits{};
   bool exclusive = false;
 };
 
@@ -132,6 +145,9 @@ struct Limits {
            (!upper || (upper->exclusive ? (value < upper->number)
                                         : (value <= upper->number)));
   }
+  /// Return whether the bounds of a bigint reader admit the canonical
+  /// bigint `value`
+  [[nodiscard]] bool admits_bigint(std::string_view value) const;
 };
 
 /**
@@ -141,9 +157,10 @@ struct Limits {
  * read them; no count reserves storage. Each scope level of the plan has a
  * frame of bindings while it is read: a block, the index of an element, a
  * pattern, the inside of a line statement and the binder of a quantifier.
- * Statements, repetition, matrices, keyed rows and conditionals,
+ * Statements, repetition, matrices, keyed rows and conditionals, choices,
  * sections, copies and expressions are in execute.cpp, repeat.cpp,
- * matrix.cpp, keyed.cpp, sections.cpp, copy.cpp and evaluate.cpp.
+ * matrix.cpp, keyed.cpp, choice.cpp, sections.cpp, copy.cpp and
+ * evaluate.cpp.
  */
 class Executor {
 public:
@@ -231,6 +248,11 @@ private:
   [[nodiscard]] std::int64_t parse_decimal(const PlanReader &reader,
                                            Bytes bytes) const;
   std::size_t store_text(std::size_t column, Bytes bytes);
+  /// Return the canonical bigint that the token `bytes` of the reader at
+  /// `range` spells
+  [[nodiscard]] String parse_big(Bytes range, Bytes bytes) const;
+  std::size_t store_bigint(std::size_t column, std::string_view value,
+                           Bytes bytes);
   /// Note that the current record has read input at `start`
   void note_read(std::size_t start);
   [[nodiscard]] std::string_view input_text(Bytes bytes) const {
@@ -295,6 +317,20 @@ private:
   std::size_t conditional(const PlanReader &reader);
 
   /*
+   * Choices (choice.cpp)
+   */
+
+  /// Read the arm of the first branch of the choice `reader` whose pattern
+  /// spells the next token or line into its variant column, and return
+  /// its row there
+  std::size_t choice(const PlanReader &reader);
+  /// Read the arm `arm` of the choice `reader`, whose pattern matched
+  /// `item` with the captures in `captures_`; a fallback reads from
+  /// `entry`, before the untouched item
+  std::size_t read_arm(const PlanReader &reader, std::size_t arm, Bytes item,
+                       std::size_t entry);
+
+  /*
    * Sections (sections.cpp)
    */
 
@@ -325,6 +361,10 @@ private:
   /// against its bounds and adjusted
   std::int64_t default_integer(const PlanReader &reader,
                                const DefaultValue &value);
+  /// Check the bigint default of the scalar under `reader` against its
+  /// bounds
+  void check_bigint_default(const PlanReader &reader,
+                            const DefaultValue &value);
   /// Append the default `value` of the scalar `reader` to `column`
   void push_default(std::size_t column, const PlanReader &reader,
                     const DefaultValue &value);
@@ -369,6 +409,18 @@ private:
   /// Return field `field` of a record value, of each element of an array
   /// or of an absent value
   [[nodiscard]] Evaluated field(Evaluated value, std::size_t field) const;
+  /// Return the member `step` of a variant value, of each element of an
+  /// array or of an absent value: absent where the selected arm lacks it
+  [[nodiscard]] Evaluated member(Evaluated value,
+                                 const PlanPathStep &step) const;
+  /// Return what `select` selects of `value`
+  [[nodiscard]] Evaluated selected(Evaluated value, Select select) const;
+  /// Return the canonical text of the bigint `value`
+  [[nodiscard]] std::string_view bigint_of(const Evaluated &value) const;
+  /// Return the sum or difference of the numbers `a` and `b` of type
+  /// `operand`, which fails at `op` on an overflow or a nonfinite float
+  Evaluated add(Operand operand, const Evaluated &a, const Evaluated &b,
+                Arithmetic arithmetic, Bytes op);
   [[nodiscard]] std::size_t size_of(const Evaluated &array) const;
   [[nodiscard]] Evaluated element_of(const Evaluated &array,
                                      std::size_t index) const;
@@ -394,6 +446,13 @@ private:
   Evaluated distinct(const Evaluated &array, Operand operand, Bytes range);
   Evaluated flatten(const PlanExpr &expr);
   Evaluated quantifier(const PlanExpr &expr);
+  /// Return the sum of the term over the elements of an array that pass
+  /// the filter, each bound in a scope of its own
+  Evaluated summation(const PlanExpr &expr);
+  /// Charge the work of handling `digits` bigint digits
+  void charge_digits(std::size_t digits) {
+    work_.charge(digits / digits_per_unit);
+  }
   /// Return whether the effective source of `cell` is an input token
   [[nodiscard]] bool from_token(Cell cell) const;
   /// Return the path of the value at `cell`

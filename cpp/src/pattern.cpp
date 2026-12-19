@@ -183,6 +183,54 @@ private:
   std::size_t at_ = 0;
 };
 
+/// Return whether `text` is one or more ASCII digits
+bool digits(std::string_view text) {
+  return !text.empty() && std::ranges::all_of(text, is_digit);
+}
+
+/// Return whether `text` is digits, optionally followed by a point and
+/// digits
+bool decimal_spelling(std::string_view text) {
+  const std::size_t point = text.find('.');
+  if (point == std::string_view::npos)
+    return digits(text);
+  return digits(text.substr(0, point)) && digits(text.substr(point + 1));
+}
+
+/// Return whether `text` is a decimal spelling, optionally followed by an
+/// exponent
+bool float_spelling(std::string_view text) {
+  const std::size_t e = text.find_first_of("eE");
+  if (e == std::string_view::npos)
+    return decimal_spelling(text);
+  std::string_view exponent = text.substr(e + 1);
+  if (!exponent.empty() && is_sign(exponent.front()))
+    exponent.remove_prefix(1);
+  return decimal_spelling(text.substr(0, e)) && digits(exponent);
+}
+
+/// Return whether `text` spells a value of the capture reader `reader`
+bool spells(const PlanReader &reader, std::string_view text) {
+  const std::string_view unsigned_text =
+      (!text.empty() && is_sign(text.front())) ? text.substr(1) : text;
+  switch (reader.scalar) {
+  case ScalarKind::Int:
+  case ScalarKind::BigInt:
+    return digits(unsigned_text);
+  case ScalarKind::Decimal:
+    return decimal_spelling(unsigned_text);
+  case ScalarKind::Float:
+    return float_spelling(unsigned_text);
+  case ScalarKind::Vocabulary:
+    return std::ranges::find(reader.words, text) != reader.words.end();
+  case ScalarKind::Layouts:
+    return std::ranges::find(reader.layouts, text, &LayoutEntry::word) !=
+           reader.layouts.end();
+  default:
+    return true;
+  }
+}
+
 } // namespace
 
 Seq<PatternPart> parse_pattern(const Text &spec, Bytes literal) {
@@ -258,6 +306,24 @@ bool match_pattern(std::string_view input, Bytes line,
     }
   }
   return at == line.end;
+}
+
+bool spelled_match(std::string_view input, Bytes item,
+                   std::span<const PlanPatternPart> parts,
+                   Seq<Bytes> &captures) {
+  const std::size_t first = captures.size();
+  if (!match_pattern(input, item, parts, captures))
+    return false;
+  std::size_t capture = first;
+  for (const PlanPatternPart &part : parts) {
+    if (part.kind != PatternPartKind::Capture)
+      continue;
+    const Bytes bytes = captures[capture++];
+    if (!spells(*part.reader,
+                input.substr(bytes.start, bytes.end - bytes.start)))
+      return false;
+  }
+  return true;
 }
 
 } // namespace iris::detail

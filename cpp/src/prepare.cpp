@@ -6,6 +6,7 @@
 #include <array>
 #include <limits>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 namespace iris::detail {
@@ -103,6 +104,10 @@ std::optional<Start> start_of(const PlanReader &reader) {
     return Start{.mode = StartMode::Line, .keyword = reader.range};
   case PlanReaderKind::Keyed:
     return Start{.mode = StartMode::Line, .keyword = reader.start_keyword};
+  case PlanReaderKind::Choice:
+    if (reader.whole_line)
+      return Start{.mode = StartMode::Line, .keyword = reader.keyword};
+    return Start{.mode = StartMode::Token};
   case PlanReaderKind::Conditional: {
     // Both readers must start alike
     const std::optional<Start> then = start_of(*reader.element);
@@ -253,6 +258,8 @@ std::size_t Preparer::copy_node(std::size_t node, bool declared) {
       declared ? this->node(node).may_be_absent : this->node(node).optional;
   schema_.nodes[copy].names = this->node(node).names;
   schema_.nodes[copy].places = this->node(node).places;
+  if (!declared)
+    schema_.nodes[copy].known_arm = this->node(node).known_arm;
   // The schema grows while the children are copied, so the children are
   // taken by index
   const std::size_t children = this->node(node).children.size();
@@ -267,10 +274,11 @@ void Preparer::unscale(std::size_t node) {
     unscale(child);
 }
 
-bool Preparer::same_schema(std::size_t a, std::size_t b) const {
+bool Preparer::same_schema(std::size_t a, std::size_t b, bool presence) const {
   const SchemaNode &x = node(a);
   const SchemaNode &y = node(b);
-  if ((x.kind != y.kind) || (x.may_be_absent != y.may_be_absent) ||
+  if ((x.kind != y.kind) ||
+      (presence && (x.may_be_absent != y.may_be_absent)) ||
       (x.places != y.places) || (x.names != y.names) ||
       (x.children.size() != y.children.size()))
     return false;
@@ -286,6 +294,8 @@ std::size_t Preparer::type_node(const Type &type, std::size_t layer) {
     if (type.node == no_node) {
       copy = add_node(type.string     ? Kind::String
                       : type.floating ? Kind::Float
+                      : type.bigint   ? Kind::BigInt
+                      : type.boolean  ? Kind::Bool
                                       : Kind::Int);
       kept_[copy] = true;
     } else {
@@ -478,31 +488,30 @@ Node<PlanStmt> Preparer::computed(const Stmt &stmt, const Target &target) {
                .name = stmt.name.text});
   Typed typed = expression(*stmt.expr);
   const Type &type = typed.type;
-  if (type.boolean && field)
-    throw unsupported("a computed boolean", "v1-033", spec_, stmt.expr->range);
-  const bool scalar =
-      type.boolean || is_integer(type) || is_float(type) || is_string(type);
+  const bool boolean = is_boolean(type);
+  const bool scalar = boolean || is_integer(type) || is_bigint(type) ||
+                      is_float(type) || is_string(type);
   if (!scalar && (!field || !copyable(type)))
     throw unsupported("a computed array or record", "v1-035", spec_,
                       stmt.expr->range);
   plan->expr = std::move(typed.expr);
-  if (!field) {
+  Entry *entry = nullptr;
+  if (field) {
+    plan->column = type_node(type, 0);
+    entry = &declare_field(stmt.name.text, target.record, plan->column);
+  } else {
     bind_value(stmt.name.text, type);
-    Entry &entry = scopes_.back().entries.back();
-    if (type.boolean)
-      entry.test = std::move(typed.facts);
-    else
-      entry.alias = std::move(typed.direct);
-    return plan;
+    entry = &scopes_.back().entries.back();
   }
-  plan->column = type_node(type, 0);
-  declare_field(stmt.name.text, target.record, plan->column).alias =
-      std::move(typed.direct);
+  if (boolean)
+    entry->test = std::move(typed.facts);
+  else
+    entry->alias = std::move(typed.direct);
   return plan;
 }
 
 /// Return whether a computed field can copy a value of `type`: a scalar,
-/// or arrays of scalars, without records or matrices
+/// or arrays of scalars, without records, variants or matrices
 bool Preparer::copyable(const Type &type) const {
   if (type.node == no_node)
     return true;
@@ -510,7 +519,8 @@ bool Preparer::copyable(const Type &type) const {
   while (!nodes.empty()) {
     const SchemaNode &at = node(nodes.back());
     nodes.pop_back();
-    if ((at.kind == Kind::Record) || (at.kind == Kind::Matrix))
+    if ((at.kind == Kind::Record) || (at.kind == Kind::Variant) ||
+        (at.kind == Kind::Matrix))
       return false;
     nodes.insert(nodes.end(), at.children.begin(), at.children.end());
   }
@@ -519,31 +529,35 @@ bool Preparer::copyable(const Type &type) const {
 
 /// Prepare `check condition "message"`, with the `at` path that locates
 /// its failure if it names one. What the condition guarantees present when
-/// it holds is required in the schema of the fields of `target`.
+/// it holds is required in the schema of the fields of `target`, and the
+/// tags it guarantees hold in the rest of the scope, since reading ends
+/// where it fails.
 Node<PlanStmt> Preparer::check(const Stmt &stmt, const Target &target) {
   auto plan = make_node<PlanStmt>(PlanStmt{.kind = PlanStmtKind::Check,
                                            .keyword = stmt.keyword,
                                            .message = stmt.message});
   Typed typed = expression(*stmt.expr);
-  if (!typed.type.boolean)
+  if (!is_boolean(typed.type))
     fail(ErrorCode::SourceType, "a check needs a boolean condition",
          stmt.expr->range);
   plan->expr = std::move(typed.expr);
+  narrow(typed.facts, target);
+  assume(tag_facts(typed.facts, true));
   if (stmt.at)
     plan->at = check_location(*stmt.at);
-  narrow(typed.facts, target);
   return plan;
 }
 
-/// Prepare the `at` path of a check, which must name an integer, float or
-/// string value, and keep the input locations of the values it can select
+/// Prepare the `at` path of a check, which must name an integer, bigint,
+/// float or string value, and keep the input locations of the values it
+/// can select
 Node<PlanExpr> Preparer::check_location(const Expr &expr) {
   Typed typed = expression(expr);
   if (typed.expr->kind != PlanExprKind::Path)
     fail(ErrorCode::SourceType, "a check location must name a value",
          expr.range);
-  if (!is_integer(typed.type) && !is_float(typed.type) &&
-      !is_string(typed.type))
+  if (!is_integer(typed.type) && !is_bigint(typed.type) &&
+      !is_float(typed.type) && !is_string(typed.type))
     throw unsupported("a check location at a collection or record", "v1-035",
                       spec_, expr.range);
   return std::move(typed.expr);
@@ -554,9 +568,12 @@ Node<PlanExpr> Preparer::check_location(const Expr &expr) {
 void Preparer::define(const Stmt &stmt, const Target &target) {
   declarable(stmt.name, target);
   Definition definition{.reader = stmt.reader.get()};
-  for (const Scope &scope : scopes_)
+  for (const Scope &scope : scopes_) {
     definition.snapshot.push_back(
         std::min(scope.visible, scope.entries.size()));
+    definition.tag_snapshot.push_back(
+        std::min(scope.visible_tags, scope.tags.size()));
+  }
   const std::size_t index = definitions_.size();
   definitions_.push_back(std::move(definition));
   scopes_.back().entries.push_back(
@@ -580,12 +597,12 @@ Node<PlanStmt> Preparer::line_statement(const Stmt &stmt, const Target &target,
   auto plan = make_node<PlanStmt>(PlanStmt{.keyword = stmt.keyword});
   if (line.kind == ReaderKind::Pattern) {
     plan->kind = PlanStmtKind::LinePattern;
-    plan->reader =
-        make_node<PlanReader>(PlanReader{.kind = PlanReaderKind::Pattern,
-                                         .range = line.range,
-                                         .literal = line.literal,
-                                         .parts = pattern(line, inner),
-                                         .column = target.record});
+    plan->reader = make_node<PlanReader>(
+        PlanReader{.kind = PlanReaderKind::Pattern,
+                   .range = line.range,
+                   .literal = line.literal,
+                   .parts = pattern(line.parts, line.literal, inner),
+                   .column = target.record});
   } else {
     plan->kind = PlanStmtKind::LineBlock;
     plan->body = statements(line.element->body, inner, LineContext::Bounded);
@@ -620,6 +637,7 @@ Node<PlanReader> Preparer::reader(const Reader &reader, LineContext context) {
   size_++;
   switch (reader.kind) {
   case ReaderKind::Int:
+  case ReaderKind::BigInt:
   case ReaderKind::Float:
   case ReaderKind::Decimal:
   case ReaderKind::Layouts:
@@ -658,6 +676,8 @@ Node<PlanReader> Preparer::reader(const Reader &reader, LineContext context) {
     return pattern_reader(reader, context);
   case ReaderKind::Vocabulary:
     return vocabulary(reader);
+  case ReaderKind::Choice:
+    return choice(reader, context);
   }
   std::unreachable();
 }
@@ -688,6 +708,10 @@ Node<PlanReader> Preparer::scalar(const Reader &reader, LineContext context,
   switch (reader.kind) {
   case ReaderKind::Int:
     kind = range(reader, *plan);
+    break;
+  case ReaderKind::BigInt:
+    kind = Kind::BigInt;
+    plan->scalar = ScalarKind::BigInt;
     break;
   case ReaderKind::Float:
     kind = Kind::Float;
@@ -720,7 +744,8 @@ Node<PlanReader> Preparer::scalar(const Reader &reader, LineContext context,
 }
 
 /// Prepare the bounds and adjustment of `int` or a numeric range. Its
-/// bounds have one type, int or float, which its values have.
+/// bounds have one type, int, bigint or float, which its values have; only
+/// an int reader can subtract.
 Kind Preparer::range(const Reader &reader, PlanReader &plan) {
   Typed lower;
   Typed upper;
@@ -735,7 +760,8 @@ Kind Preparer::range(const Reader &reader, PlanReader &plan) {
       continue;
     const std::optional<Operand> type = operand_of(bound->type);
     const bool numeric =
-        type && ((*type == Operand::Int) || (*type == Operand::Float));
+        type && ((*type == Operand::Int) || (*type == Operand::BigInt) ||
+                 (*type == Operand::Float));
     if (!numeric || (operand && (*operand != *type)))
       mixed = true;
     operand = type;
@@ -744,12 +770,15 @@ Kind Preparer::range(const Reader &reader, PlanReader &plan) {
     fail(ErrorCode::SourceType, "the bounds of a range need one numeric type",
          reader.range);
   const bool floating = operand == Operand::Float;
-  plan.scalar = floating ? ScalarKind::Float : ScalarKind::Int;
+  const bool bigint = operand == Operand::BigInt;
+  plan.scalar = floating ? ScalarKind::Float
+                : bigint ? ScalarKind::BigInt
+                         : ScalarKind::Int;
   plan.lower = std::move(lower.expr);
   plan.upper = std::move(upper.expr);
   plan.exclusive = reader.exclusive;
   if (reader.adjustment) {
-    if (floating)
+    if (floating || bigint)
       fail(ErrorCode::SourceType, "only an int reader can subtract",
            {.start = reader.subtract.start,
             .end = reader.adjustment->range.end});
@@ -760,7 +789,7 @@ Kind Preparer::range(const Reader &reader, PlanReader &plan) {
     plan.subtract = reader.subtract;
     plan.adjustment = std::move(amount.expr);
   }
-  return floating ? Kind::Float : Kind::Int;
+  return floating ? Kind::Float : bigint ? Kind::BigInt : Kind::Int;
 }
 
 /// Prepare `decimal places p`, whose bound bounds the scaled int
@@ -820,15 +849,17 @@ Node<PlanReader> Preparer::named(const Reader &reader, LineContext context) {
 /// Prepare the named reader `definition` for a use in `context`, seeing
 /// only what it saw where it was defined
 Node<PlanReader> Preparer::expand(std::size_t definition, LineContext context) {
-  Seq<std::size_t> saved;
-  const Seq<std::size_t> &snapshot = definitions_[definition].snapshot;
+  Seq<std::pair<std::size_t, std::size_t>> saved;
+  const Definition &seen = definitions_[definition];
   for (std::size_t i = 0; i < scopes_.size(); i++) {
-    saved.push_back(scopes_[i].visible);
-    scopes_[i].visible = (i < snapshot.size()) ? snapshot[i] : 0;
+    const bool before = i < seen.snapshot.size();
+    saved.emplace_back(scopes_[i].visible, scopes_[i].visible_tags);
+    scopes_[i].visible = before ? seen.snapshot[i] : 0;
+    scopes_[i].visible_tags = before ? seen.tag_snapshot[i] : 0;
   }
-  Node<PlanReader> plan = reader(*definitions_[definition].reader, context);
+  Node<PlanReader> plan = reader(*seen.reader, context);
   for (std::size_t i = 0; i < saved.size(); i++)
-    scopes_[i].visible = saved[i];
+    std::tie(scopes_[i].visible, scopes_[i].visible_tags) = saved[i];
   return plan;
 }
 
@@ -912,11 +943,12 @@ Node<PlanReader> Preparer::matrix(const Reader &reader, LineContext context) {
   const PlanReader &cell = *plan->element;
   const bool numeric = (cell.kind == PlanReaderKind::Scalar) &&
                        ((cell.scalar == ScalarKind::Int) ||
+                        (cell.scalar == ScalarKind::BigInt) ||
                         (cell.scalar == ScalarKind::Decimal) ||
                         (cell.scalar == ScalarKind::Float));
   if (!numeric)
-    fail(ErrorCode::SourceType, "a matrix reads int, decimal or float cells",
-         cell.range);
+    fail(ErrorCode::SourceType,
+         "a matrix reads int, bigint, decimal or float cells", cell.range);
   schema_.nodes[plan->column].children.push_back(cell.column);
   schema_.nodes[cell.column].parent = plan->column;
   return plan;
@@ -995,15 +1027,17 @@ void Preparer::until(const Reader &reader, PlanReader &plan,
     return;
   }
   const Expr &sentinel = *reader.sentinel;
-  const bool integer = sentinel.kind == ExprKind::Int;
-  const bool matches =
-      (element.kind == PlanReaderKind::Scalar) &&
-      (element.scalar == (integer ? ScalarKind::Int : ScalarKind::Word));
-  if (!matches)
+  const ScalarKind scalar = (sentinel.kind == ExprKind::Int) ? ScalarKind::Int
+                            : (sentinel.kind == ExprKind::BigInt)
+                                ? ScalarKind::BigInt
+                                : ScalarKind::Word;
+  if ((element.kind != PlanReaderKind::Scalar) || (element.scalar != scalar))
     fail(ErrorCode::SourceType,
          "the sentinel does not match the element reader", element.range);
   plan.sentinel = make_node<PlanExpr>(
-      PlanExpr{.kind = integer ? PlanExprKind::Int : PlanExprKind::String,
+      PlanExpr{.kind = (scalar == ScalarKind::Int)      ? PlanExprKind::Int
+                       : (scalar == ScalarKind::BigInt) ? PlanExprKind::BigInt
+                                                        : PlanExprKind::String,
                .range = sentinel.range,
                .value = sentinel.value,
                .text = sentinel.text});
@@ -1018,17 +1052,18 @@ Node<PlanReader> Preparer::pattern_reader(const Reader &reader,
                                                .literal = reader.literal});
   plan->column = add_node(Kind::Record);
   push_scope();
-  plan->parts = pattern(reader, {.record = plan->column});
+  plan->parts = pattern(reader.parts, reader.literal, {.record = plan->column});
   pop_scope();
   return plan;
 }
 
-/// Prepare the parts of the pattern `reader`, whose captures declare fields
-/// of the record of `target` and bind them in the innermost scope
-Seq<PlanPatternPart> Preparer::pattern(const Reader &reader,
-                                       const Target &target) {
-  Seq<PlanPatternPart> parts;
-  for (const PatternPart &part : reader.parts) {
+/// Prepare the parts `parts` of the pattern at `literal`, whose captures
+/// declare fields of the record of `target` and bind them in the innermost
+/// scope
+Seq<PlanPatternPart> Preparer::pattern(const Seq<PatternPart> &parts,
+                                       Bytes literal, const Target &target) {
+  Seq<PlanPatternPart> plans;
+  for (const PatternPart &part : parts) {
     PlanPatternPart plan{
         .kind = part.kind, .text = part.text, .optional = part.optional};
     if (part.kind == PatternPartKind::Capture) {
@@ -1037,6 +1072,9 @@ Seq<PlanPatternPart> Preparer::pattern(const Reader &reader,
         declarable(part.name, target);
       plan.reader = this->reader(*part.reader, LineContext::Bounded);
       const PlanReader &capture = *plan.reader;
+      if (capture.kind == PlanReaderKind::Choice)
+        fail(ErrorCode::SourceType, "a capture cannot read a choice",
+             part.reader->range);
       if ((capture.kind != PlanReaderKind::Scalar) ||
           (capture.scalar == ScalarKind::Raw))
         fail(ErrorCode::SourceType,
@@ -1049,15 +1087,14 @@ Seq<PlanPatternPart> Preparer::pattern(const Reader &reader,
         declare_field(part.name.text, target.record, capture.column);
       }
     }
-    parts.push_back(std::move(plan));
+    plans.push_back(std::move(plan));
   }
-  for (std::size_t i = 0; i + 1 < parts.size(); i++)
-    if ((parts[i].kind == PatternPartKind::Capture) &&
-        (parts[i].reader->scalar == ScalarKind::Rest))
+  for (std::size_t i = 0; i + 1 < plans.size(); i++)
+    if ((plans[i].kind == PatternPartKind::Capture) &&
+        (plans[i].reader->scalar == ScalarKind::Rest))
       fail(ErrorCode::SourcePattern,
-           "only the last capture can read the rest of the line",
-           reader.literal);
-  return parts;
+           "only the last capture can read the rest of the line", literal);
+  return plans;
 }
 
 Plan prepare(const SpecSyntax &syntax, std::span<const Library> libraries,

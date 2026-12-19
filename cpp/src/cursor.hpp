@@ -72,6 +72,9 @@ public:
   /// Leave the bounded line: return its first extra token, or move to the
   /// start of the next line
   std::optional<Bytes> leave_line();
+  /// Leave the bounded line without consuming it, so that reading goes on
+  /// from the cursor as outside a bounded line
+  void release_line() { bound_.reset(); }
   /// Return the rest of the bounded line
   [[nodiscard]] Bytes rest_of_line() const {
     return {.start = offset_, .end = bound_.value_or(offset_)};

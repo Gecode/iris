@@ -303,6 +303,24 @@ void append_payload_schema(std::string &out, const Schema &schema) {
   case Kind::String:
     out += "\"string\"";
     return;
+  case Kind::BigInt:
+    out += "\"bigint\"";
+    return;
+  case Kind::Bool:
+    out += "\"bool\"";
+    return;
+  case Kind::Variant:
+    // The arms that the schema shows, each a tag and its record
+    out += "{\"variant\":[";
+    for (std::size_t i = 0; i < schema.arms(); ++i) {
+      if (i > 0)
+        out += ',';
+      out += '[' + quote_json(schema.tag(i)) + ',';
+      append_schema(out, schema.arm(i));
+      out += ']';
+    }
+    out += "]}";
+    return;
   case Kind::Array:
     out += "{\"array\":";
     append_schema(out, schema.element());
@@ -368,6 +386,43 @@ void append_matrix(std::string &out, const Matrix &matrix) {
   out += "]}";
 }
 
+/// Append the canonical JSON of the bigint `matrix`, its shape and rows of
+/// strings, to `out`
+void append_matrix(std::string &out, const BigIntMatrix &matrix) {
+  out += "{\"shape\":[" + std::to_string(matrix.rows()) + ',' +
+         std::to_string(matrix.columns()) + "],\"rows\":[";
+  for (std::size_t i = 0; i < matrix.rows(); ++i) {
+    if (i > 0)
+      out += ',';
+    out += '[';
+    for (std::size_t j = 0; j < matrix.columns(); ++j) {
+      if (j > 0)
+        out += ',';
+      out += quote_json(matrix.cell(i, j));
+    }
+    out += ']';
+  }
+  out += "]}";
+}
+
+/// Append the canonical JSON of `value` to `out`: `null` when it is absent
+void append_value(std::string &out, const Value &value);
+
+/// Append the fields of the record `record` that are present to `out`,
+/// each after a comma unless `first`
+void append_fields(std::string &out, const Value &record, bool first) {
+  for (const Field field : record.fields()) {
+    // An absent field is left out
+    if (!field.value.present())
+      continue;
+    if (!first)
+      out += ',';
+    first = false;
+    out += quote_json(field.name) + ':';
+    append_value(out, field.value);
+  }
+}
+
 /// Append the canonical JSON of `value` to `out`: `null` when it is absent
 void append_value(std::string &out, const Value &value) {
   if (!value.present()) {
@@ -384,6 +439,19 @@ void append_value(std::string &out, const Value &value) {
   case Kind::String:
     out += quote_json(value.text());
     return;
+  case Kind::BigInt:
+    // A string, which keeps every digit
+    out += quote_json(value.bigint());
+    return;
+  case Kind::Bool:
+    out += value.boolean() ? "true" : "false";
+    return;
+  case Kind::Variant:
+    // An object with the tag first, then the fields of its arm
+    out += "{\"$tag\":" + quote_json(value.tag());
+    append_fields(out, value.arm(), false);
+    out += '}';
+    return;
   case Kind::Array: {
     out += '[';
     bool first = true;
@@ -399,25 +467,16 @@ void append_value(std::string &out, const Value &value) {
   case Kind::Matrix:
     if (value.schema().element().kind() == Kind::Float)
       append_matrix(out, value.float_matrix());
+    else if (value.schema().element().kind() == Kind::BigInt)
+      append_matrix(out, value.bigint_matrix());
     else
       append_matrix(out, value.int_matrix());
     return;
-  case Kind::Record: {
+  case Kind::Record:
     out += '{';
-    bool first = true;
-    for (const Field field : value.fields()) {
-      // An absent field is left out
-      if (!field.value.present())
-        continue;
-      if (!first)
-        out += ',';
-      first = false;
-      out += quote_json(field.name) + ':';
-      append_value(out, field.value);
-    }
+    append_fields(out, value, true);
     out += '}';
     return;
-  }
   }
 }
 

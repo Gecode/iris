@@ -117,12 +117,12 @@ Node<PlanStmt> Preparer::sections(const Stmt &stmt, const Target &target,
   prerequisites(plan->arms, uses, slots);
   if (stmt.terminator) {
     const Reader &line = *stmt.terminator;
-    plan->terminator =
-        make_node<PlanReader>(PlanReader{.kind = PlanReaderKind::Pattern,
-                                         .range = stmt.until,
-                                         .literal = line.literal,
-                                         .parts = pattern(line, target),
-                                         .column = target.record});
+    plan->terminator = make_node<PlanReader>(
+        PlanReader{.kind = PlanReaderKind::Pattern,
+                   .range = stmt.until,
+                   .literal = line.literal,
+                   .parts = pattern(line.parts, line.literal, target),
+                   .column = target.record});
     commit(*plan, line.literal);
   }
   return make_node<PlanStmt>(PlanStmt{.kind = PlanStmtKind::Sections,
@@ -229,34 +229,41 @@ DefaultValue Preparer::default_value(const Arm &arm,
   DefaultValue value{.range = arm.default_range};
   // A parenthesised literal is no literal
   if (arm.default_range.start != literal.range.start) {
-    fail(ErrorCode::SourceType, "expected an int or a string literal",
+    fail(ErrorCode::SourceType, "expected an int, bigint or string literal",
          arm.default_range);
   } else if (literal.kind == ExprKind::Int) {
     value.integer = true;
     value.value = literal.value;
+  } else if (literal.kind == ExprKind::BigInt) {
+    value.bigint = true;
+    value.text = literal.text;
   } else if (literal.kind == ExprKind::String) {
     value.text = literal.text;
   } else {
-    fail(ErrorCode::SourceType, "expected an int or a string literal",
+    fail(ErrorCode::SourceType, "expected an int, bigint or string literal",
          literal.range);
   }
+  const bool word = !value.integer && !value.bigint;
   bool fits = false;
   if (scalar != nullptr) {
     switch (scalar->scalar) {
     case ScalarKind::Int:
       fits = value.integer;
       break;
+    case ScalarKind::BigInt:
+      fits = value.bigint;
+      break;
     case ScalarKind::Vocabulary:
-      fits = !value.integer && (std::ranges::find(scalar->words, value.text) !=
-                                scalar->words.end());
+      fits = word && (std::ranges::find(scalar->words, value.text) !=
+                      scalar->words.end());
       break;
     case ScalarKind::Layouts:
-      fits = !value.integer &&
+      fits = word &&
              (std::ranges::find(scalar->layouts, value.text,
                                 &LayoutEntry::word) != scalar->layouts.end());
       break;
     default:
-      fits = !value.integer;
+      fits = word;
       break;
     }
   }

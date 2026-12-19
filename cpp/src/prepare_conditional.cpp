@@ -10,7 +10,8 @@ namespace iris::detail {
 // writes the columns of the then reader, so the data has one tree whichever
 // reader the condition selects.
 
-/// Prepare `if c then R else R`. Both readers are prepared, and must give
+/// Prepare `if c then R else R`. Both readers are prepared, each with the
+/// tags that the condition establishes when it selects it, and must give
 /// one schema; the else reader then writes the columns of the then reader.
 Node<PlanReader> Preparer::conditional(const Reader &reader,
                                        LineContext context) {
@@ -18,10 +19,16 @@ Node<PlanReader> Preparer::conditional(const Reader &reader,
       make_node<PlanReader>(PlanReader{.kind = PlanReaderKind::Conditional,
                                        .range = reader.range,
                                        .keyword = reader.keyword});
-  plan->condition = condition(*reader.condition).expr;
+  Typed typed = condition(*reader.condition);
+  plan->condition = std::move(typed.expr);
+  const std::size_t kept = assumptions();
+  assume(tag_facts(typed.facts, true));
   plan->element = this->reader(*reader.element, context);
+  forget(kept);
   const std::size_t mark = schema_.nodes.size();
+  assume(tag_facts(typed.facts, false));
   plan->otherwise = this->reader(*reader.otherwise, context);
+  forget(kept);
   const std::size_t then = plan->element->column;
   const std::size_t otherwise = plan->otherwise->column;
   if (!same_schema(then, otherwise))
@@ -37,7 +44,9 @@ Node<PlanReader> Preparer::conditional(const Reader &reader,
     pending.pop_back();
     nodes[from - mark] = to;
     kept_[to] = kept_[to] || kept_[from];
-    shown_differs = shown_differs || (node(from).optional != node(to).optional);
+    shown_differs = shown_differs ||
+                    (node(from).optional != node(to).optional) ||
+                    (node(from).known_arm != node(to).known_arm);
     for (std::size_t i = 0; i < node(from).children.size(); i++)
       pending.emplace_back(node(from).children[i], node(to).children[i]);
   }
@@ -56,6 +65,7 @@ Node<PlanReader> Preparer::conditional(const Reader &reader,
       const std::size_t at = reset.back();
       reset.pop_back();
       schema_.nodes[at].optional = node(at).may_be_absent;
+      schema_.nodes[at].known_arm.reset();
       reset.insert(reset.end(), node(at).children.begin(),
                    node(at).children.end());
     }
@@ -79,6 +89,16 @@ void Preparer::remap(PlanReader &plan, const Seq<std::size_t> &nodes,
   for (PlanPatternPart &part : plan.parts)
     if (part.reader)
       remap(*part.reader, nodes, mark);
+  for (PlanBranch &branch : plan.branches) {
+    if ((branch.column != no_node) && (branch.column >= mark) &&
+        (nodes[branch.column - mark] != no_node))
+      branch.column = nodes[branch.column - mark];
+    for (PlanPatternPart &part : branch.parts)
+      if (part.reader)
+        remap(*part.reader, nodes, mark);
+    for (Node<PlanStmt> &stmt : branch.body)
+      remap(*stmt, nodes, mark);
+  }
 }
 
 void Preparer::remap(PlanStmt &plan, const Seq<std::size_t> &nodes,

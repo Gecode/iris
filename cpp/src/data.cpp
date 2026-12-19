@@ -94,6 +94,12 @@ std::string_view kind_name(Kind kind) {
     return "array";
   case Kind::Matrix:
     return "matrix";
+  case Kind::BigInt:
+    return "bigint";
+  case Kind::Bool:
+    return "bool";
+  case Kind::Variant:
+    return "variant";
   }
   return "";
 }
@@ -115,6 +121,27 @@ const detail::SchemaNode &node_of(const detail::SchemaTable *table,
   if (table == nullptr)
     throw AccessError("the schema view is empty");
   return table->nodes[node];
+}
+
+/// Return the variant node of a schema view; throws AccessError for an
+/// empty view or another kind
+const detail::SchemaNode &variant_of(const detail::SchemaTable *table,
+                                     std::size_t node) {
+  const detail::SchemaNode &variant = node_of(table, node);
+  if (variant.kind != Kind::Variant)
+    wrong_kind(variant.kind, "a variant");
+  return variant;
+}
+
+/// Return the index among all arms of the variant `variant` of the arm `i`
+/// that it shows: the established arm alone, or else every arm
+std::size_t shown_arm(const detail::SchemaNode &variant, std::size_t i) {
+  if (variant.known_arm) {
+    check_index(i, 1);
+    return *variant.known_arm;
+  }
+  check_index(i, variant.names.size());
+  return i;
 }
 
 } // namespace
@@ -158,6 +185,31 @@ Schema Schema::element() const {
   return {table_, node.children.front()};
 }
 
+std::size_t Schema::arms() const {
+  const detail::SchemaNode &variant = variant_of(table_, node_);
+  return variant.known_arm ? 1 : variant.names.size();
+}
+
+std::string_view Schema::tag(std::size_t i) const {
+  const detail::SchemaNode &variant = variant_of(table_, node_);
+  return variant.names[shown_arm(variant, i)];
+}
+
+Schema Schema::arm(std::size_t i) const {
+  const detail::SchemaNode &variant = variant_of(table_, node_);
+  return {table_, variant.children[shown_arm(variant, i)]};
+}
+
+Schema Schema::arm(std::string_view tag) const {
+  const detail::SchemaNode &variant = variant_of(table_, node_);
+  const auto it = std::ranges::find(variant.names, tag);
+  const auto arm = static_cast<std::size_t>(it - variant.names.begin());
+  if ((it == variant.names.end()) ||
+      (variant.known_arm && (*variant.known_arm != arm)))
+    throw AccessError("the variant shows no arm `" + std::string(tag) + '`');
+  return {table_, variant.children[arm]};
+}
+
 /*
  * Values
  */
@@ -180,8 +232,13 @@ bool is_present(const detail::Columns &columns, std::size_t column,
     const detail::SchemaNode &node = columns.node(column);
     if (node.may_be_absent && !columns.columns[column].present[row])
       return false;
-    if ((node.parent == detail::no_node) ||
-        (columns.node(node.parent).kind != Kind::Record))
+    if (node.parent == detail::no_node)
+      return true;
+    const Kind holder = columns.node(node.parent).kind;
+    if (holder == Kind::Variant)
+      // The record of an arm is present when its variant value is
+      row = columns.columns[column].owners[row];
+    else if (holder != Kind::Record)
       return true;
     column = node.parent;
   }
@@ -195,6 +252,25 @@ const detail::Columns &payload_of(const detail::Columns *columns,
   if (!is_present(values, column, row))
     throw AccessError("the value is absent");
   return values;
+}
+
+/// Return the column and row of the record of the arm of the variant at row
+/// `row` of column `column`
+std::pair<std::size_t, std::size_t> arm_record(const detail::Columns &columns,
+                                               std::size_t column,
+                                               std::size_t row) {
+  const detail::Column &variant = columns.columns[column];
+  return {columns.node(column).children[variant.tags[row]], variant.rows[row]};
+}
+
+/// Return the column and row of the record that a field access to the
+/// present value at row `row` of column `column` reads: the value, or the
+/// record of the arm of a variant
+std::pair<std::size_t, std::size_t>
+record_of(const detail::Columns &columns, std::size_t column, std::size_t row) {
+  if (columns.node(column).kind == Kind::Variant)
+    return arm_record(columns, column, row);
+  return {column, row};
 }
 
 } // namespace
@@ -215,6 +291,8 @@ std::size_t Value::size() const {
   switch (node.kind) {
   case Kind::Record:
     return node.names.size();
+  case Kind::Variant:
+    return columns.node(arm_record(columns, column_, row_).first).names.size();
   case Kind::Array: {
     const detail::Seq<std::size_t> &offsets = columns.columns[column_].offsets;
     return offsets[row_ + 1] - offsets[row_];
@@ -223,9 +301,11 @@ std::size_t Value::size() const {
   case Kind::Float:
   case Kind::String:
   case Kind::Matrix:
+  case Kind::BigInt:
+  case Kind::Bool:
     break;
   }
-  wrong_kind(node.kind, "a record or an array");
+  wrong_kind(node.kind, "a record, a variant or an array");
 }
 
 Value Value::elements() const {
@@ -247,23 +327,37 @@ Value Value::operator[](std::size_t i) const {
 
 Value Value::operator[](std::string_view name) const {
   const detail::Columns &columns = payload_of(columns_, column_, row_);
-  const detail::SchemaNode &node = columns.node(column_);
-  if (node.kind != Kind::Record)
-    wrong_kind(node.kind, "a record");
-  return {columns_, node.children[field_index(node, name)], row_};
+  const Kind kind = columns.node(column_).kind;
+  if ((kind != Kind::Record) && (kind != Kind::Variant))
+    wrong_kind(kind, "a record or a variant");
+  const auto [column, row] = record_of(columns, column_, row_);
+  const detail::SchemaNode &record = columns.node(column);
+  if ((kind == Kind::Variant) &&
+      (std::ranges::find(record.names, name) == record.names.end())) {
+    // A field of another arm is a misuse of this value, not a typo
+    const detail::SchemaNode &variant = columns.node(column_);
+    for (const std::size_t arm : variant.children)
+      if (std::ranges::find(columns.node(arm).names, name) !=
+          columns.node(arm).names.end())
+        throw AccessError("the field `" + std::string(name) +
+                          "` belongs to an arm that is not selected");
+  }
+  return {columns_, record.children[field_index(record, name)], row};
 }
 
 Field Value::field_at(std::size_t i) const {
-  const detail::SchemaNode &node = columns_of(columns_).node(column_);
+  const detail::Columns &columns = columns_of(columns_);
+  const auto [column, row] = record_of(columns, column_, row_);
+  const detail::SchemaNode &node = columns.node(column);
   check_index(i, node.names.size());
   return {.name = node.names[i],
-          .value = Value(columns_, node.children[i], row_)};
+          .value = Value(columns_, node.children[i], row)};
 }
 
 Fields Value::fields() const {
   const Kind kind = payload_of(columns_, column_, row_).node(column_).kind;
-  if (kind != Kind::Record)
-    wrong_kind(kind, "a record");
+  if ((kind != Kind::Record) && (kind != Kind::Variant))
+    wrong_kind(kind, "a record or a variant");
   return Fields(*this);
 }
 
@@ -273,6 +367,39 @@ std::int64_t Value::integer() const {
   if (kind != Kind::Int)
     wrong_kind(kind, "an int");
   return columns.columns[column_].ints[row_];
+}
+
+std::string_view Value::bigint() const {
+  const detail::Columns &columns = payload_of(columns_, column_, row_);
+  const Kind kind = columns.node(column_).kind;
+  if (kind != Kind::BigInt)
+    wrong_kind(kind, "a bigint");
+  return columns.columns[column_].text(row_);
+}
+
+bool Value::boolean() const {
+  const detail::Columns &columns = payload_of(columns_, column_, row_);
+  const Kind kind = columns.node(column_).kind;
+  if (kind != Kind::Bool)
+    wrong_kind(kind, "a bool");
+  return columns.columns[column_].ints[row_] != 0;
+}
+
+std::string_view Value::tag() const {
+  const detail::Columns &columns = payload_of(columns_, column_, row_);
+  const detail::SchemaNode &node = columns.node(column_);
+  if (node.kind != Kind::Variant)
+    wrong_kind(node.kind, "a variant");
+  return node.names[columns.columns[column_].tags[row_]];
+}
+
+Value Value::arm() const {
+  const detail::Columns &columns = payload_of(columns_, column_, row_);
+  const Kind kind = columns.node(column_).kind;
+  if (kind != Kind::Variant)
+    wrong_kind(kind, "a variant");
+  const auto [column, row] = arm_record(columns, column_, row_);
+  return {columns_, column, row};
 }
 
 double Value::number() const {
@@ -337,6 +464,17 @@ FloatMatrix Value::float_matrix() const {
           shape.rows, shape.columns};
 }
 
+BigIntMatrix Value::bigint_matrix() const {
+  const detail::Columns &columns = payload_of(columns_, column_, row_);
+  std::size_t first = 0;
+  std::size_t count = 0;
+  static_cast<void>(
+      matrix_cells(columns, column_, row_, Kind::BigInt, first, count));
+  const detail::Shape shape = columns.columns[column_].shapes[row_];
+  return {columns_, columns.node(column_).children.front(), first, shape.rows,
+          shape.columns};
+}
+
 Projection Value::project(std::string_view path) const {
   const detail::Columns &columns = payload_of(columns_, column_, row_);
   detail::Selection at = detail::DataAccess::selection(*this);
@@ -351,6 +489,15 @@ Projection Value::project(std::string_view path) const {
       const std::span<const std::size_t> divides = at.cross(columns);
       if (!divides.empty())
         levels.push_back(divides);
+    }
+    if (columns.node(at.column).kind == Kind::Variant) {
+      // Every value has the one arm the variant shows, so the rows of its
+      // record are those of the variant
+      const detail::SchemaNode &variant = columns.node(at.column);
+      if (!variant.known_arm && (variant.children.size() != 1))
+        throw AccessError("a projection to `" + std::string(name) +
+                          "` cannot pass through a variant of several arms");
+      at.column = variant.children[variant.known_arm.value_or(0)];
     }
     const detail::SchemaNode &node = columns.node(at.column);
     if (node.kind != Kind::Record)
@@ -374,6 +521,12 @@ std::span<const std::int64_t> IntMatrix::operator[](std::size_t i) const {
 std::span<const double> FloatMatrix::operator[](std::size_t i) const {
   check_index(i, rows_);
   return cells_.subspan(i * columns_, columns_);
+}
+
+std::string_view BigIntMatrix::cell(std::size_t i, std::size_t j) const {
+  check_index(i, rows_);
+  check_index(j, columns_);
+  return columns_of(values_).columns[cells_].text(first_ + (i * columns_) + j);
 }
 
 /*

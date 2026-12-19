@@ -145,10 +145,22 @@ void Executor::packed(const PlanReader &reader, std::size_t n,
       values.push_back((source == no_node) ? Value(fill) : read[source]);
   };
   Column &values = columns_.columns[cells];
-  if (columns_.node(cells).kind == Kind::Float)
+  const Kind kind = columns_.node(cells).kind;
+  if (kind == Kind::Float) {
     arrange(values.floats, 0.0);
-  else
+  } else if (kind == Kind::BigInt) {
+    // The texts are copied out, then stored again in row order
+    Seq<String> read;
+    for (std::size_t row = start; row < columns_.size(cells); row++)
+      read.emplace_back(values.text(row));
+    values.chars.resize(values.offsets[start]);
+    values.offsets.resize(start + 1);
+    for (const std::size_t source : sources)
+      values.push_text((source == no_node) ? std::string_view("0")
+                                           : std::string_view(read[source]));
+  } else {
     arrange(values.ints, std::int64_t{0});
+  }
   if (plan_.kept[cells])
     arrange(origins_[cells], Origin{});
 }

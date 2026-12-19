@@ -21,6 +21,7 @@ void Executor::placeholder(std::size_t column) {
   Column &values = columns_.columns[column];
   switch (node.kind) {
   case Kind::Int:
+  case Kind::Bool:
     values.ints.push_back(0);
     break;
   case Kind::Float:
@@ -29,6 +30,19 @@ void Executor::placeholder(std::size_t column) {
   case Kind::String:
     values.push_text({});
     break;
+  case Kind::BigInt:
+    values.push_text("0");
+    break;
+  case Kind::Variant: {
+    // The arm that the schema shows, with a record of placeholders
+    const std::size_t arm = node.known_arm.value_or(0);
+    const std::size_t record = node.children[arm];
+    values.tags.push_back(arm);
+    values.rows.push_back(columns_.columns[record].records);
+    columns_.columns[record].owners.push_back(values.tags.size() - 1);
+    placeholder(record);
+    break;
+  }
   case Kind::Record:
     for (const std::size_t field : node.children)
       placeholder(field);
@@ -67,10 +81,36 @@ void Executor::copy(const Evaluated &value, std::size_t column, CopyMode mode,
     columns_.columns[column].floats.push_back(present.number);
     origin = copied(location(present), mode);
     break;
+  case Kind::Bool:
+    columns_.columns[column].ints.push_back(present.truth ? 1 : 0);
+    origin = copied(location(present), mode);
+    break;
   case Kind::String: {
     // The text may be in a column that grows; copy it first
     const String text(text_of(present));
     columns_.columns[column].push_text(text);
+    origin = copied(location(present), mode);
+    break;
+  }
+  case Kind::BigInt: {
+    const String text(bigint_of(present));
+    columns_.columns[column].push_text(text);
+    origin = copied(location(present), mode);
+    break;
+  }
+  case Kind::Variant: {
+    // The selected arm and a copy of its record
+    const Cell from = present.cell();
+    const std::size_t arm = columns_.columns[from.column].tags[from.row];
+    const Cell arm_record{.column = columns_.node(from.column).children[arm],
+                          .row = columns_.columns[from.column].rows[from.row]};
+    const std::size_t record = node.children[arm];
+    Column &target = columns_.columns[column];
+    const std::size_t row = target.tags.size();
+    target.tags.push_back(arm);
+    target.rows.push_back(columns_.columns[record].records);
+    columns_.columns[record].owners.push_back(row);
+    copy(resolve(arm_record), record, mode, range);
     origin = copied(location(present), mode);
     break;
   }

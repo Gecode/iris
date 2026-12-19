@@ -124,6 +124,16 @@ bool Executor::sentinel(const PlanReader &reader, std::size_t at) {
     if (!ended)
       store_integer(element.column,
                     check_integer(limits, value, element, *token), *token);
+  } else if (element.scalar == ScalarKind::BigInt) {
+    // The sentinel ends the list by its value, whatever the bounds
+    const String value = parse_big(element.range, *token);
+    ended = std::string_view(value) == std::string_view(sentinel.text);
+    if (!ended && !limits.admits_bigint(value))
+      throw input_error(ErrorCode::InputBounds,
+                        "the number is outside the declared range",
+                        element.range, *token);
+    if (!ended)
+      store_bigint(element.column, value, *token);
   } else {
     ended = input_text(*token) == std::string_view(sentinel.text);
     if (!ended)

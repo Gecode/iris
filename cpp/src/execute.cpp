@@ -38,6 +38,20 @@ bool repeats(std::string_view text, std::string_view symbol) {
 
 } // namespace
 
+bool Limits::admits_bigint(std::string_view value) const {
+  if (lower) {
+    const std::strong_ordering order = compare_bigint(value, lower->digits);
+    if (lower->exclusive ? (order <= 0) : (order < 0))
+      return false;
+  }
+  if (upper) {
+    const std::strong_ordering order = compare_bigint(value, upper->digits);
+    if (upper->exclusive ? (order >= 0) : (order > 0))
+      return false;
+  }
+  return true;
+}
+
 Executor::Executor(const Plan &plan, const Text &spec, const Text &input)
     : plan_(plan), spec_(spec), input_(input),
       work_(work_limit(plan, input.bytes.size())),
@@ -228,6 +242,8 @@ std::size_t Executor::reader(const PlanReader &reader) {
     return keyed_rows(reader);
   case PlanReaderKind::Conditional:
     return conditional(reader);
+  case PlanReaderKind::Choice:
+    return choice(reader);
   case PlanReaderKind::Line: {
     begin_line(reader.range);
     const std::size_t row = this->reader(*reader.element);
@@ -339,6 +355,7 @@ std::size_t Executor::scalar(const PlanReader &reader) {
     work_.charge(end - cursor_.offset());
     break;
   case ScalarKind::Int:
+  case ScalarKind::BigInt:
   case ScalarKind::Float:
   case ScalarKind::Decimal:
   case ScalarKind::Layouts:
@@ -357,8 +374,11 @@ Limits Executor::limits(const PlanReader &reader) {
   // The bounds are evaluated from left to right
   const auto limit = [&](const PlanExpr &bound, bool exclusive) {
     const Evaluated end = value(bound);
-    return Limit{
+    Limit limit{
         .integer = end.integer, .number = end.number, .exclusive = exclusive};
+    if (reader.scalar == ScalarKind::BigInt)
+      limit.digits = bigint_of(end);
+    return limit;
   };
   Limits limits;
   if (reader.lower)
@@ -376,6 +396,7 @@ Bytes Executor::token(const PlanReader &reader) {
     std::string_view expected = "expected a word";
     switch (reader.scalar) {
     case ScalarKind::Int:
+    case ScalarKind::BigInt:
       expected = "expected an integer";
       break;
     case ScalarKind::Float:
@@ -409,6 +430,11 @@ std::size_t Executor::store(const PlanReader &reader, const Limits &limits,
     const std::int64_t value = check_integer(
         limits, parse_integer(reader.range, bytes), reader, bytes);
     return store_integer(reader.column, value, bytes);
+  }
+  case ScalarKind::BigInt: {
+    const String value = parse_big(reader.range, bytes);
+    bounded(limits.admits_bigint(value));
+    return store_bigint(reader.column, value, bytes);
   }
   case ScalarKind::Float: {
     const double value = parse_number(reader.range, bytes);
@@ -519,6 +545,23 @@ std::size_t Executor::store_float(std::size_t column, double value,
   added(column, {.kind = OriginKind::Token, .bytes = bytes});
   note_read(bytes.start);
   return values.floats.size() - 1;
+}
+
+String Executor::parse_big(Bytes range, Bytes bytes) const {
+  std::optional<String> value = parse_bigint(input_text(bytes));
+  if (!value)
+    throw input_error(ErrorCode::InputToken, "expected an integer", range,
+                      bytes);
+  return std::move(*value);
+}
+
+std::size_t Executor::store_bigint(std::size_t column, std::string_view value,
+                                   Bytes bytes) {
+  Column &values = columns_.columns[column];
+  values.push_text(value);
+  added(column, {.kind = OriginKind::Token, .bytes = bytes});
+  note_read(bytes.start);
+  return values.offsets.size() - 2;
 }
 
 std::size_t Executor::store_text(std::size_t column, Bytes bytes) {

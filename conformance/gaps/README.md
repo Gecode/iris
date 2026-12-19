@@ -80,10 +80,11 @@ Formats and the migration ledger belong to v1-056 and v1-057.
 ## C++
 
 `cpp.json` accounts for the C++ driver in the same form, with `"driver":
-"cpp"`. The 170 cases of the opening job shop, DIMACS CNF and PSPLIB,
-QAPLIB and time windows, Nonogram and DIMACS colouring, and TSPLIB and
-CVRPLIB steps must pass without an entry; every other draft case names the
-C++ step task that brings it, v1-033 to v1-035. A language
+"cpp"`. The 211 cases of the opening job shop, DIMACS CNF and PSPLIB,
+QAPLIB and time windows, Nonogram and DIMACS colouring, TSPLIB and
+CVRPLIB, and WCNF and ordered choices steps must pass without an entry;
+every other draft case names the C++ step task that brings it, v1-034 or
+v1-035. A language
 entry is a case the reader does not handle yet. A transport entry is a
 request the driver declines as misuse, because it needs a selector, a
 library file, or the `read_all`, `catalog` or `dzn` operation. The runner
@@ -96,7 +97,7 @@ does the accounting itself:
 It prints each unfinished case and each problem, and fails on a listed
 pass, an unlisted failure, a stale or malformed entry, or a crash, timeout
 or malformed output. The `conformance-gaps` and `conformance-required`
-tests of `cpp/` run it and the 170 required cases.
+tests of `cpp/` run it and the 211 required cases.
 
 The C++ test families that use the 0.1 API, corpus or tools are not in the
 live tree. The C++ workflow's `historical` job runs the saved revision's

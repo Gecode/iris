@@ -5,9 +5,9 @@
 #
 # MODE required runs the cases of the finished steps of
 # docs/1.0-reader-cases.md, the opening job shop, DIMACS CNF and PSPLIB,
-# QAPLIB and time windows, Nonogram and DIMACS colouring, and TSPLIB and
-# CVRPLIB, with the hand-written cases in conformance/cases/1.0/read, and
-# fails unless every one passes.
+# QAPLIB and time windows, Nonogram and DIMACS colouring, TSPLIB and
+# CVRPLIB, and WCNF and ordered choices, with the hand-written cases in
+# conformance/cases/1.0/read, and fails unless every one passes.
 # MODE gaps runs every case in conformance/cases/1.0 and accounts for each
 # failure with conformance/gaps/cpp.json, which is development accounting,
 # not a conformance pass. RUNNER and RUNNER_KIND name the runner (see
@@ -50,8 +50,8 @@ endif()
 
 # The example IDs of the finished steps are the code spans of their section
 # of the reader-case table.
-set(required_steps 5)
-set(required_count 170)
+set(required_steps 6)
+set(required_count 211)
 file(READ "${REPOSITORY}/docs/1.0-reader-cases.md" table)
 string(FIND "${table}" "\n## 0. " start)
 math(EXPR next "${required_steps}")

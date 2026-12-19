@@ -11,7 +11,7 @@ namespace iris::detail {
 
 /*
  * The syntax tree of the reader specs this reader implements: the forms of
- * steps 0 to 4 of docs/1.0-reader-cases.md. The parser rejects every other
+ * steps 0 to 5 of docs/1.0-reader-cases.md. The parser rejects every other
  * valid form with an error that names the task that owns it.
  */
 
@@ -57,6 +57,7 @@ enum class Function {
 /// The kind of an expression
 enum class ExprKind {
   Int,        ///< An integer literal
+  BigInt,     ///< A bigint literal `7n`, its text canonical
   Float,      ///< A float literal
   String,     ///< A string literal
   Bool,       ///< `true` or `false`
@@ -67,7 +68,9 @@ enum class ExprKind {
   Compare,    ///< A comparison of two scalars of one type
   Logical,    ///< `&&` or `||` on two booleans
   Call,       ///< A function applied to one argument, or a quantifier
-              ///< `all(x in a [where p]: q)` over its binder
+              ///< `all(x in a [where p]: q)` or sum `sum(x in a: e)` over
+              ///< its binder
+  TagTest,    ///< `v is tag`: whether a variant has the arm `tag`
 };
 
 struct Expr;
@@ -91,11 +94,13 @@ struct Expr {
   std::int64_t value = 0;
   /// The value of a float literal
   double number = 0.0;
-  /// The decoded text of a string literal
+  /// The decoded text of a string literal, or the canonical decimal text
+  /// of a bigint literal, sign included
   String text{};
   /// The value of a boolean literal
   bool truth = false;
-  /// The first name of a path and the steps after it
+  /// The first name of a path and the steps after it, or the tag of a tag
+  /// test
   Name head{};
   Seq<PathStep> steps{};
   /// The operator of an operation
@@ -104,20 +109,23 @@ struct Expr {
   Logical logical = Logical::And;
   /// The function of a call
   Function function = Function::Size;
-  /// The operator of an operation, or the function name of a call
+  /// The operator of an operation, the function name of a call or the `is`
+  /// of a tag test
   Bytes op{};
-  /// The operands of an operation, or the operand of a negation or the
-  /// argument of a call in `left`; the array of a quantifier in `left` and
-  /// its condition in `right`
+  /// The operands of an operation, or the operand of a negation or tag test
+  /// or the argument of a call in `left`; the array of a quantifier or sum
+  /// over a binder in `left` and its condition or term in `right`
   Node<Expr> left{};
   Node<Expr> right{};
-  /// The binder of a quantifier and its `where` filter, if it has one
+  /// The binder of a quantifier or sum and its `where` filter, if it has
+  /// one
   std::optional<Name> binder{};
   Node<Expr> filter{};
 };
 
 struct Stmt;
 struct PatternPart;
+struct Branch;
 
 /// A quoted string that a line starts with: a label of a section, or a
 /// word of a vocabulary
@@ -131,7 +139,8 @@ struct Label {
 /// The kind of a reader
 enum class ReaderKind {
   Int,         ///< `int`, or a numeric range such as `0..<m`, whose bounds
-               ///< decide whether it reads ints or floats
+               ///< decide whether it reads ints, bigints or floats
+  BigInt,      ///< `bigint`
   Float,       ///< `float`
   Decimal,     ///< `decimal places p`, with an optional bound
   Layouts,     ///< `layouts { "W" => order, ... }`: a word of the table
@@ -148,6 +157,8 @@ enum class ReaderKind {
   Pattern,     ///< `line "pattern"`, a record of the captures
   Matrix,      ///< `matrix[r, c] element`, with a row boundary or a layout
   Vocabulary,  ///< `one of "a" | "b"`: one of the listed words, as a string
+  Choice,      ///< `choice { "p" => tag { ... } ... }`: the arm of a variant
+               ///< whose pattern first matches the next token or line
 };
 
 /// Which triangle of a square matrix a packed layout reads
@@ -205,7 +216,8 @@ struct Reader {
   /// or pattern, a matrix from `matrix` to its closing bracket, or the
   /// whole of a decimal, layouts, conditional or keyed reader
   Bytes range{};
-  /// The `if` of a conditional or the `keyed` of keyed rows
+  /// The `if` of a conditional, the `keyed` of keyed rows or the `choice`
+  /// of a choice
   Bytes keyword{};
   /// The bounds of a numeric range or of a decimal, each absent when open
   Node<Expr> lower{};
@@ -231,7 +243,7 @@ struct Reader {
   Node<Reader> count_reader{};
   /// The `until` keyword of a delimited repetition
   Bytes until{};
-  /// The integer or string literal that ends a sentinel list
+  /// The integer, bigint or string literal that ends a sentinel list
   Node<Expr> sentinel{};
   /// The index name of `[n as i]`
   std::optional<Name> index{};
@@ -266,6 +278,8 @@ struct Reader {
   std::int64_t base = 0;
   Bytes base_range{};
   Bytes line_keyword{};
+  /// The branches of a choice, in source order
+  Seq<Branch> branches{};
 };
 
 /// The kind of a part of a pattern
@@ -285,6 +299,23 @@ struct PatternPart {
   /// The name of a capture, `_` to discard it, and its scalar reader
   Name name{};
   Node<Reader> reader{};
+};
+
+/// A branch of a choice (spec/1.0/reading.md, alternatives): a pattern that
+/// selects it, or the fallback `otherwise`, and the arm it reads
+struct Branch {
+  /// The `line` keyword of a whole-line pattern, absent for a token
+  /// pattern
+  std::optional<Bytes> line{};
+  /// The `otherwise` keyword of the fallback, which has no pattern
+  std::optional<Bytes> fallback{};
+  /// The quoted string of the pattern and its parts
+  Bytes literal{};
+  Seq<PatternPart> parts{};
+  /// The tag of the arm
+  Name tag{};
+  /// The statements of the arm's block
+  Seq<Node<Stmt>> body{};
 };
 
 /// The kind of a statement

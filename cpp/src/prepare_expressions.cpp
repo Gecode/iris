@@ -1,6 +1,8 @@
 #include "preparer.hpp"
 
 #include <algorithm>
+#include <iterator>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -49,14 +51,14 @@ Type Preparer::node_type(std::size_t node) const {
 
 bool Preparer::is_kind(const Type &type, Kind kind) const {
   const Type value = demanded(type);
-  return !value.boolean && !value.string && !value.floating &&
+  return !value.boolean && !value.string && !value.floating && !value.bigint &&
          value.layers.empty() && (value.node != no_node) &&
          (node(value.node).kind == kind);
 }
 
 bool Preparer::is_integer(const Type &type) const {
   const Type value = demanded(type);
-  return !value.boolean && !value.string && !value.floating &&
+  return !value.boolean && !value.string && !value.floating && !value.bigint &&
          value.layers.empty() &&
          ((value.node == no_node) || (node(value.node).kind == Kind::Int));
 }
@@ -65,15 +67,25 @@ bool Preparer::is_float(const Type &type) const {
   return type.floating || is_kind(type, Kind::Float);
 }
 
+bool Preparer::is_bigint(const Type &type) const {
+  return type.bigint || is_kind(type, Kind::BigInt);
+}
+
+bool Preparer::is_boolean(const Type &type) const {
+  return type.boolean || is_kind(type, Kind::Bool);
+}
+
 bool Preparer::is_string(const Type &type) const {
   return type.string || is_kind(type, Kind::String);
 }
 
 std::optional<Operand> Preparer::operand_of(const Type &type) const {
-  if (type.boolean)
+  if (is_boolean(type))
     return Operand::Bool;
   if (is_integer(type))
     return Operand::Int;
+  if (is_bigint(type))
+    return Operand::BigInt;
   if (is_float(type))
     return Operand::Float;
   if (is_string(type))
@@ -83,7 +95,7 @@ std::optional<Operand> Preparer::operand_of(const Type &type) const {
 
 std::optional<Type> Preparer::element_type(const Type &type) const {
   Type value = demanded(type);
-  if (value.boolean || value.string || value.floating ||
+  if (value.boolean || value.string || value.floating || value.bigint ||
       (value.node == no_node))
     return std::nullopt;
   if (!value.layers.empty()) {
@@ -104,9 +116,30 @@ Node<PlanExpr> Preparer::integer(const Expr &expr, Bytes range) {
 
 Typed Preparer::condition(const Expr &expr) {
   Typed typed = expression(expr);
-  if (!typed.type.boolean)
+  if (!is_boolean(typed.type))
     fail(ErrorCode::SourceType, "a condition must be a boolean", expr.range);
   return typed;
+}
+
+void Preparer::assume(Seq<FactPath> tags) {
+  Seq<FactPath> &assumed = scopes_.back().tags;
+  assumed.insert(assumed.end(), std::make_move_iterator(tags.begin()),
+                 std::make_move_iterator(tags.end()));
+}
+
+std::optional<std::size_t> Preparer::known_tag(const FactPath &path) const {
+  for (const Scope &scope : scopes_) {
+    const std::size_t visible = std::min(scope.visible_tags, scope.tags.size());
+    for (const FactPath &fact : std::span(scope.tags).first(visible)) {
+      if ((fact.level != path.level) || (fact.slot != path.slot) ||
+          (fact.steps.size() != path.steps.size() + 1) || !fact.is_tag())
+        continue;
+      if (std::ranges::equal(std::span(fact.steps).first(path.steps.size()),
+                             path.steps))
+        return fact.steps.back().field;
+    }
+  }
+  return std::nullopt;
 }
 
 void Preparer::narrow(const Facts &facts, const Target &target) {
@@ -130,6 +163,10 @@ Typed Preparer::expression(const Expr &expr) {
     plan->kind = PlanExprKind::Int;
     plan->value = expr.value;
     return {.expr = std::move(plan)};
+  case ExprKind::BigInt:
+    plan->kind = PlanExprKind::BigInt;
+    plan->text = expr.text;
+    return {.expr = std::move(plan), .type = {.bigint = true}};
   case ExprKind::Float:
     plan->kind = PlanExprKind::Float;
     plan->number = expr.number;
@@ -149,7 +186,7 @@ Typed Preparer::expression(const Expr &expr) {
   case ExprKind::Not: {
     plan->kind = PlanExprKind::Not;
     Typed operand = expression(*expr.left);
-    if (!operand.type.boolean)
+    if (!is_boolean(operand.type))
       fail(ErrorCode::SourceType, "`!` needs a boolean", expr.left->range);
     plan->left = std::move(operand.expr);
     return {.expr = std::move(plan),
@@ -163,26 +200,31 @@ Typed Preparer::expression(const Expr &expr) {
     return operation(expr);
   case ExprKind::Call:
     return call(expr);
+  case ExprKind::TagTest:
+    return tag_test(expr);
   }
   std::unreachable();
 }
 
-/// Prepare `-e` on an int or a float
+/// Prepare `-e` on an int, a bigint or a float
 Typed Preparer::negation(const Expr &expr) {
   auto plan = make_node<PlanExpr>(PlanExpr{
       .kind = PlanExprKind::Negate, .range = expr.range, .op = expr.op});
   Typed operand = expression(*expr.left);
-  const bool floating = is_float(operand.type);
-  if (!floating && !is_integer(operand.type))
-    fail(ErrorCode::SourceType, "`-` needs an int or a float",
+  const std::optional<Operand> type = operand_of(operand.type);
+  if ((type != Operand::Int) && (type != Operand::BigInt) &&
+      (type != Operand::Float))
+    fail(ErrorCode::SourceType, "`-` needs an int, a bigint or a float",
          expr.left->range);
-  plan->operand = floating ? Operand::Float : Operand::Int;
+  plan->operand = *type;
   plan->left = std::move(operand.expr);
-  return {.expr = std::move(plan), .type = {.floating = floating}};
+  return {.expr = std::move(plan),
+          .type = {.floating = type == Operand::Float,
+                   .bigint = type == Operand::BigInt}};
 }
 
-/// Prepare an arithmetic operation on two ints or two floats; the
-/// remainder takes ints only
+/// Prepare an arithmetic operation on two ints or two floats, or the sum
+/// or difference of two bigints; the remainder takes ints only
 Typed Preparer::arithmetic(const Expr &expr) {
   auto plan = make_node<PlanExpr>(PlanExpr{.kind = PlanExprKind::Arithmetic,
                                            .range = expr.range,
@@ -192,18 +234,25 @@ Typed Preparer::arithmetic(const Expr &expr) {
   Typed right = expression(*expr.right);
   const std::optional<Operand> operand = operand_of(left.type);
   const bool floating = operand == Operand::Float;
-  const bool numeric = (operand == Operand::Int) ||
-                       (floating && (expr.arithmetic != Arithmetic::Remainder));
+  const bool bigint = operand == Operand::BigInt;
+  const bool additive = (expr.arithmetic == Arithmetic::Add) ||
+                        (expr.arithmetic == Arithmetic::Subtract);
+  const bool numeric =
+      (operand == Operand::Int) ||
+      (floating && (expr.arithmetic != Arithmetic::Remainder)) ||
+      (bigint && additive);
   if (!numeric || (operand_of(right.type) != operand))
     fail(ErrorCode::SourceType,
          (floating && (expr.arithmetic == Arithmetic::Remainder))
              ? "the remainder needs two ints"
-             : "arithmetic needs two ints or two floats",
+         : bigint ? "bigints take only `+` and `-` with another bigint"
+                  : "arithmetic needs two ints or two floats",
          expr.op);
   plan->operand = *operand;
   plan->left = std::move(left.expr);
   plan->right = std::move(right.expr);
-  return {.expr = std::move(plan), .type = {.floating = floating}};
+  return {.expr = std::move(plan),
+          .type = {.floating = floating, .bigint = bigint}};
 }
 
 /// Prepare a comparison or a logical operation
@@ -213,7 +262,13 @@ Typed Preparer::operation(const Expr &expr) {
                                            .logical = expr.logical,
                                            .op = expr.op});
   Typed left = expression(*expr.left);
+  // The right operand of `a && b` is evaluated only where a holds, and of
+  // `a || b` only where it fails, so it sees the tags that establishes
+  const std::size_t kept = assumptions();
+  if (expr.kind == ExprKind::Logical)
+    assume(tag_facts(left.facts, expr.logical == Logical::And));
   Typed right = expression(*expr.right);
+  forget(kept);
   Facts facts;
   if (expr.kind == ExprKind::Compare) {
     plan->kind = PlanExprKind::Compare;
@@ -229,7 +284,7 @@ Typed Preparer::operation(const Expr &expr) {
     facts = compared(left, right);
   } else {
     plan->kind = PlanExprKind::Logical;
-    if (!left.type.boolean || !right.type.boolean)
+    if (!is_boolean(left.type) || !is_boolean(right.type))
       fail(ErrorCode::SourceType, "a logical operator needs two booleans",
            expr.op);
     facts = (expr.logical == Logical::And)
@@ -300,13 +355,19 @@ Typed Preparer::aggregate(const Expr &expr, Typed arg) {
   const std::optional<Type> element = element_type(arg.type);
   if (!element)
     fail(ErrorCode::SourceType, "the function needs an array", expr.op);
-  // A sum takes numbers, and the others scalars of any order
+  // A sum takes numbers, `min` and `max` scalars of an order, and
+  // `distinct` any scalars
   const std::optional<Operand> operand = operand_of(*element);
   if (expr.function != Function::Size) {
-    const bool numeric =
-        (operand == Operand::Int) || (operand == Operand::Float);
+    const bool numeric = (operand == Operand::Int) ||
+                         (operand == Operand::BigInt) ||
+                         (operand == Operand::Float);
     const bool ordered = numeric || (operand == Operand::String);
-    if ((expr.function == Function::Sum) ? !numeric : !ordered)
+    const bool takes = (expr.function == Function::Sum) ? numeric
+                       : (expr.function == Function::Distinct)
+                           ? operand.has_value()
+                           : ordered;
+    if (!takes)
       fail(ErrorCode::SourceType,
            (expr.function == Function::Sum)
                ? "the function needs an array of numbers"
@@ -322,11 +383,11 @@ Typed Preparer::aggregate(const Expr &expr, Typed arg) {
     return {.expr = std::move(plan), .type = demanded(*element)};
   case Function::Distinct:
     return {.expr = std::move(plan), .type = {.boolean = true}};
-  case Function::Sum: {
+  case Function::Sum:
     // A sum is computed, so a decimal sum has no places
-    const bool floating = operand == Operand::Float;
-    return {.expr = std::move(plan), .type = {.floating = floating}};
-  }
+    return {.expr = std::move(plan),
+            .type = {.floating = operand == Operand::Float,
+                     .bigint = operand == Operand::BigInt}};
   default:
     return {.expr = std::move(plan)};
   }
@@ -362,8 +423,10 @@ Typed Preparer::flatten(const Expr &expr, Typed arg) {
   return {.expr = std::move(plan), .type = std::move(type)};
 }
 
-/// Prepare `all(x in a [where p]: q)` or the same with `any`, which binds
-/// `binder` x to each element of a in a scope of its own
+/// Prepare `all(x in a [where p]: q)` or the same with `any`, or the sum
+/// `sum(x in a [where p]: e)` of a number, which binds `binder` x to each
+/// element of a in a scope of its own. The condition or term sees the tags
+/// that the filter establishes.
 Typed Preparer::quantifier(const Expr &expr, const Name &binder) {
   Typed source = expression(*expr.left);
   if (is_kind(source.type, Kind::Matrix))
@@ -380,18 +443,58 @@ Typed Preparer::quantifier(const Expr &expr, const Name &binder) {
                                            .function = expr.function,
                                            .op = expr.op});
   bind_value(binder.text, *element);
-  if (expr.filter)
-    plan->filter = condition(*expr.filter).expr;
-  Typed body = condition(*expr.right);
+  if (expr.filter) {
+    Typed filter = condition(*expr.filter);
+    assume(tag_facts(filter.facts, true));
+    plan->filter = std::move(filter.expr);
+  }
+  const bool summation = expr.function == Function::Sum;
+  Typed body = summation ? expression(*expr.right) : condition(*expr.right);
   pop_scope();
+  Type type{.boolean = true};
+  if (summation) {
+    const std::optional<Operand> operand = operand_of(body.type);
+    if ((operand != Operand::Int) && (operand != Operand::BigInt) &&
+        (operand != Operand::Float))
+      fail(ErrorCode::SourceType, "a sum needs a number", expr.right->range);
+    plan->operand = *operand;
+    type = {.floating = operand == Operand::Float,
+            .bigint = operand == Operand::BigInt};
+  }
   Facts facts;
   if ((expr.function == Function::All) && !expr.filter && source.direct)
     facts = lifted(*source.direct, body.facts, plan->level);
   plan->left = std::move(source.expr);
   plan->right = std::move(body.expr);
   return {.expr = std::move(plan),
-          .type = {.boolean = true},
+          .type = std::move(type),
           .facts = std::move(facts)};
+}
+
+/// Prepare `v is tag`, which demands the variant v
+Typed Preparer::tag_test(const Expr &expr) {
+  Typed operand = expression(*expr.left);
+  if (!is_kind(operand.type, Kind::Variant))
+    fail(ErrorCode::SourceType, "a tag test needs a variant", expr.left->range);
+  const SchemaNode &variant = node(demanded(operand.type).node);
+  const auto it = std::ranges::find(variant.names, expr.head.text);
+  if (it == variant.names.end())
+    fail(ErrorCode::SourceName, "the variant has no arm with this tag",
+         expr.head.range);
+  const auto arm = static_cast<std::size_t>(it - variant.names.begin());
+  auto plan = make_node<PlanExpr>(PlanExpr{.kind = PlanExprKind::TagTest,
+                                           .range = expr.range,
+                                           .arm = arm,
+                                           .op = expr.op});
+  plan->left = std::move(operand.expr);
+  Typed typed{.expr = std::move(plan), .type = {.boolean = true}};
+  if (operand.direct) {
+    FactPath tagged = *operand.direct;
+    tagged.steps.push_back({.kind = FactStepKind::Tag, .field = arm});
+    typed.facts.when_true = {*operand.direct, std::move(tagged)};
+    typed.facts.when_false = {std::move(*operand.direct)};
+  }
+  return typed;
 }
 
 Typed Preparer::path(const Expr &expr) {
@@ -433,13 +536,19 @@ Typed Preparer::path(const Expr &expr) {
       type = std::move(*element);
       typed.direct.reset();
     } else {
-      const std::size_t field = field_step(type, step);
-      plan->steps.push_back({.kind = PathStepKind::Field, .field = field});
+      const std::optional<std::size_t> known =
+          typed.direct ? known_tag(*typed.direct) : std::nullopt;
+      PlanPathStep field = field_step(type, step, known);
       // A projection through an array names no fixed field path
       if (std::ranges::find(type.layers, Layer::Array) != type.layers.end())
         typed.direct.reset();
+      else if (typed.direct && (field.kind == PathStepKind::Member))
+        typed.direct->steps.push_back(
+            {.kind = FactStepKind::Member, .name = field.name});
       else if (typed.direct)
-        typed.direct->steps.push_back({.field = field});
+        typed.direct->steps.push_back(
+            {.kind = FactStepKind::Field, .field = field.field});
+      plan->steps.push_back(std::move(field));
     }
     end = step.range.end;
   }
@@ -449,9 +558,11 @@ Typed Preparer::path(const Expr &expr) {
 
 /// Replace `type` by the type of its field `step`: through optional values
 /// an optional field, and through arrays an array of the field of each
-/// element. Return the index of the field in its record.
-std::size_t Preparer::field_step(Type &type, const PathStep &step) {
-  if (type.boolean || type.string || (type.node == no_node))
+/// element. Return the step that selects it.
+PlanPathStep Preparer::field_step(Type &type, const PathStep &step,
+                                  std::optional<std::size_t> known) {
+  if (type.boolean || type.string || type.floating || type.bigint ||
+      (type.node == no_node))
     fail(ErrorCode::SourceType, "a scalar has no fields", step.range);
   Seq<Layer> layers = type.layers;
   std::size_t at = type.node;
@@ -460,7 +571,11 @@ std::size_t Preparer::field_step(Type &type, const PathStep &step) {
     at = node(at).children.front();
     if (node(at).may_be_absent)
       add_layer(layers, Layer::Optional);
+    // A tag fact is about one variant, not the elements of an array
+    known.reset();
   }
+  if (node(at).kind == Kind::Variant)
+    return member_step(std::move(layers), at, type, step, known);
   const SchemaNode &record = node(at);
   if (record.kind != Kind::Record)
     fail(ErrorCode::SourceType, "a scalar has no fields", step.range);
@@ -473,7 +588,48 @@ std::size_t Preparer::field_step(Type &type, const PathStep &step) {
     add_layer(layers, Layer::Optional);
   type = {.layers = std::move(layers), .node = child};
   keep(child);
-  return field;
+  return {.kind = PathStepKind::Field, .field = field};
+}
+
+/// Replace `type` by the type of the member `step` of the variant
+/// `variant` inside `layers`, the field of that name of its arms, or of the
+/// arm `known` alone. It is optional unless every arm has it required, and
+/// its arms must agree on its schema. Return the step that selects it.
+PlanPathStep Preparer::member_step(Seq<Layer> layers, std::size_t variant,
+                                   Type &type, const PathStep &step,
+                                   std::optional<std::size_t> known) {
+  PlanPathStep plan{.kind = PathStepKind::Member, .name = step.field.text};
+  const std::size_t arms = node(variant).children.size();
+  plan.arms.assign(arms, no_node);
+  std::optional<std::size_t> first;
+  bool required = true;
+  for (std::size_t arm = 0; arm < arms; arm++) {
+    if (known && (*known != arm))
+      continue;
+    const SchemaNode &record = node(node(variant).children[arm]);
+    const auto it = std::ranges::find(record.names, step.field.text);
+    if (it == record.names.end()) {
+      required = false;
+      continue;
+    }
+    const auto field = static_cast<std::size_t>(it - record.names.begin());
+    const std::size_t child = record.children[field];
+    if (first && !same_schema(*first, child, false))
+      fail(ErrorCode::SourceType,
+           "the arms give this field different types; test the tag first",
+           step.range);
+    required = required && !node(child).may_be_absent;
+    plan.arms[arm] = field;
+    keep(child);
+    first = first.value_or(child);
+  }
+  if (!first)
+    fail(ErrorCode::SourceName, "no arm of the variant has this field",
+         step.range);
+  if (!required)
+    add_layer(layers, Layer::Optional);
+  type = {.layers = std::move(layers), .node = *first};
+  return plan;
 }
 
 /// Resolve the path `expr`, whose first name is no binding, as a library

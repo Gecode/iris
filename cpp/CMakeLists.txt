@@ -43,6 +43,8 @@ add_library(iris)
 add_library(iris::iris ALIAS iris)
 target_sources(iris
   PRIVATE
+    src/bigint.cpp
+    src/choice.cpp
     src/columns.cpp
     src/copy.cpp
     src/cursor.cpp
@@ -62,6 +64,7 @@ target_sources(iris
     src/parser.cpp
     src/pattern.cpp
     src/prepare.cpp
+    src/prepare_choice.cpp
     src/prepare_conditional.cpp
     src/prepare_expressions.cpp
     src/prepare_sections.cpp

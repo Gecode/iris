@@ -5,7 +5,9 @@
 // successor rows are ragged, whose matrix rows wrap lines, whose time windows
 // are checked at an explicit location, whose sections have label aliases and
 // keyed rows, with and without a default, whose coordinates are floats, and
-// whose packed matrix, keyed demands and depots are read and checked.
+// whose packed matrix, keyed demands and depots are read and checked, and the
+// WCNF reader and Taillard headers, whose choices select variants and whose
+// weights are bigints.
 
 #include <iris/iris.hpp>
 
@@ -337,6 +339,113 @@ check all(d in depots: demands[d - 1].amount == 0) "depot has demand"
   return true;
 }
 
+/// Read both forms of WCNF, whose weights and top go beyond 64 bits, and
+/// both Taillard headers, each with its own matrix layout, and report what
+/// is unexpected on the standard error. Return whether everything is as
+/// expected.
+bool reads_choices_as_expected() {
+  const iris::Spec wcnf = iris::Spec::parse(R"(comment "c"
+type Weight = 1n..<9223372036854775808n
+formula: choice {
+  "p" => legacy {
+    expect "wcnf"
+    vars: 0..
+    n: 0..
+    top: 1n..
+    clauses: [n] {
+      weight: Weight
+      literals: [until 0] -vars..vars
+      hard = weight == top
+      check weight <= top "weight above top"
+    }
+    check sum(c in clauses where !c.hard: c.weight) < top "soft weights reach top"
+    total = sum(clauses.weight)
+  }
+  otherwise => current {
+    clauses: [] {
+      cost: choice {
+        "h" => hard {}
+        otherwise => soft { weight: Weight }
+      }
+      literals: [until 0] int
+    }
+    check sum(c in clauses where c.cost is soft: c.cost.weight) < 18446744073709551615n "total weight too large"
+    soft_weights = flatten(clauses.cost.weight)
+  }
+}
+)",
+                                            "wcnf.iris");
+  const iris::Data legacy =
+      wcnf.read_text("c Soft weights below 2^63 may sum to 2^64 - 2.\n"
+                     "p wcnf 2 2 18446744073709551615\n"
+                     "9223372036854775807 -1 0\n9223372036854775807 -2 0\n",
+                     "legacy.wcnf");
+  const iris::Value old = legacy["formula"];
+  if ((old.tag() != std::string_view("legacy")) ||
+      (old["top"].bigint() != std::string_view("18446744073709551615")) ||
+      (old["total"].bigint() != std::string_view("18446744073709551614")) ||
+      old["clauses"][0]["hard"].boolean()) {
+    std::cerr << "unexpected legacy WCNF\n";
+    return false;
+  }
+  const iris::Data current =
+      wcnf.read_text("h 1 2 0\n7 -1 0\nh -2 0\n2 3 0\n", "current.wcnf");
+  const iris::Value modern = current["formula"];
+  std::vector<std::string> weights;
+  for (const iris::Value weight : modern["soft_weights"])
+    weights.emplace_back(weight.bigint());
+  if ((modern.tag() != std::string_view("current")) ||
+      (modern["clauses"][0]["cost"].tag() != std::string_view("hard")) ||
+      (weights != std::vector<std::string>{"7", "2"})) {
+    std::cerr << "unexpected current WCNF\n";
+    return false;
+  }
+
+  const iris::Spec taillard = iris::Spec::parse(R"(type Count = 1..
+shop: choice {
+  line "number of jobs, number of machines, initial seed, upper bound and lower bound :" => flow {
+    line "{jobs:Count} {machines:Count} {seed:int} {upper:int} {lower:int}"
+    line "processing times :"
+    duration_by_machine: matrix[machines, jobs] 0.. strict
+  }
+  line "Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound" => job {
+    line "{jobs:Count} {machines:Count} {seed:int} {machine_seed:int} {upper:int} {lower:int}"
+    line "Times"
+    duration_by_job: matrix[jobs, machines] 0.. strict
+    line "Machines"
+    order: matrix[jobs, machines] 1..machines subtract 1 strict
+  }
+}
+check shop.lower <= shop.upper "bounds reversed"
+)",
+                                                "taillard.iris");
+  const iris::Data flow = taillard.read_text(
+      "number of jobs, number of machines, initial seed, upper bound and "
+      "lower bound :\n"
+      "          2           3        1234          20          15\n"
+      "processing times :\n 1 2\n 3 4\n 5 6\n",
+      "flow.txt");
+  const iris::IntMatrix by_machine =
+      flow["shop"]["duration_by_machine"].int_matrix();
+  const iris::Data job = taillard.read_text(
+      "Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, "
+      "Lower bound\n"
+      "          2           3        4321        8765          14          "
+      "11\n"
+      "Times\n  3  2  4\n  2  5  1\nMachines\n  1  2  3\n  2  3  1\n",
+      "job.txt");
+  const iris::IntMatrix order = job["shop"]["order"].int_matrix();
+  if ((flow["shop"].tag() != std::string_view("flow")) ||
+      (by_machine.rows() != 3) || (by_machine.columns() != 2) ||
+      (by_machine[2][0] != 5) ||
+      (job["shop"].tag() != std::string_view("job")) || (order.rows() != 2) ||
+      (order.columns() != 3) || (order[1][2] != 0)) {
+    std::cerr << "unexpected Taillard headers\n";
+    return false;
+  }
+  return true;
+}
+
 } // namespace
 
 int main() try {
@@ -524,7 +633,7 @@ RESOURCEAVAILABILITIES:
     return EXIT_FAILURE;
   }
   if (!reads_matrices_as_expected() || !reads_sections_as_expected() ||
-      !reads_routing_as_expected())
+      !reads_routing_as_expected() || !reads_choices_as_expected())
     return EXIT_FAILURE;
   const iris::Data named =
       iris::Spec::parse("name: word\n").read_text("jobshop\n");

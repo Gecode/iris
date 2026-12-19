@@ -1,5 +1,6 @@
 #include "syntax.hpp"
 
+#include "bigint.hpp"
 #include "lexer.hpp"
 #include "numbers.hpp"
 #include "pattern.hpp"
@@ -9,6 +10,7 @@
 #include <array>
 #include <charconv>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -41,9 +43,7 @@ struct Pending {
 };
 
 /// Readers that start with a keyword and are still to come
-constexpr std::array<Pending, 3> pending_readers{{
-    {"bigint", "the `bigint` reader", "v1-033"},
-    {"choice", "a choice reader", "v1-033"},
+constexpr std::array<Pending, 1> pending_readers{{
     {"chars", "the `chars` reader", "v1-034"},
 }};
 
@@ -532,6 +532,11 @@ private:
       if (word == "float")
         return make_node<Reader>(
             Reader{.kind = ReaderKind::Float, .range = take().range});
+      if (word == "bigint")
+        return make_node<Reader>(
+            Reader{.kind = ReaderKind::BigInt, .range = take().range});
+      if (word == "choice")
+        return choice();
       if (word == "decimal")
         return decimal();
       if (word == "layouts")
@@ -576,6 +581,43 @@ private:
                                       .name = std::move(lower->head)});
     throw source_error(ErrorCode::SourceSyntax, "expected a reader", spec_,
                        lower->range);
+  }
+
+  /// Parse `choice { BRANCH ... }`, whose branches newlines or commas
+  /// separate
+  Node<Reader> choice() {
+    const Bytes keyword = take().range;
+    auto reader = make_node<Reader>(
+        Reader{.kind = ReaderKind::Choice, .keyword = keyword});
+    expect("{");
+    while (!at_punct("}")) {
+      if (peek().kind == TokenKind::End)
+        syntax("expected `}`");
+      reader->branches.push_back(branch());
+      separator(true);
+    }
+    reader->range = {keyword.start, take().range.end};
+    return reader;
+  }
+
+  /// Parse `["line"] "pattern" => tag { ... }` or `otherwise => tag { ... }`
+  Branch branch() {
+    const Depth depth(depth_);
+    Branch branch;
+    if (at_name("otherwise")) {
+      branch.fallback = take().range;
+    } else {
+      if (at_name("line"))
+        branch.line = take().range;
+      branch.literal = string().range;
+      branch.parts = parse_pattern(spec_, branch.literal);
+    }
+    expect("=>");
+    branch.tag = name();
+    if (!at_punct("{"))
+      syntax("expected the block of the branch");
+    branch.body = std::move(block()->body);
+    return branch;
   }
 
   /// Parse `one of "a" | "b"`
@@ -829,8 +871,10 @@ private:
     const bool negative = at_punct("-");
     if (negative)
       take();
-    if (peek().kind == TokenKind::Big)
-      pending({"", "a bigint sentinel", "v1-033"}, peek().range);
+    if (peek().kind == TokenKind::Big) {
+      repeat.sentinel = big(take().range, start, negative);
+      return;
+    }
     if (peek().kind != TokenKind::Int)
       syntax("expected an integer or a string as the sentinel");
     repeat.sentinel = integer(take().range, start, negative);
@@ -935,8 +979,8 @@ private:
 
   Node<Expr> comparison() {
     Node<Expr> left = sum();
-    if (at_name("is"))
-      pending({"is", "a tag test", "v1-033"}, peek().range);
+    if (at_name("is") && !peek().after_break)
+      return tag_test(std::move(left));
     const std::optional<Comparison> op = comparison_ahead();
     if (!op)
       return left;
@@ -947,6 +991,21 @@ private:
     Node<Expr> e =
         binary(ExprKind::Compare, op_range, std::move(left), std::move(right));
     e->comparison = *op;
+    return e;
+  }
+
+  /// Parse the rest of `operand is tag`
+  Node<Expr> tag_test(Node<Expr> operand) {
+    const Bytes is = take().range;
+    Name tag = name();
+    auto e =
+        make_node<Expr>(Expr{.kind = ExprKind::TagTest,
+                             .range = {operand->range.start, tag.range.end},
+                             .head = std::move(tag),
+                             .op = is});
+    e->left = std::move(operand);
+    if (comparison_ahead())
+      syntax("comparisons do not chain");
     return e;
   }
 
@@ -1000,6 +1059,8 @@ private:
     const Bytes minus = take().range;
     if (peek().kind == TokenKind::Int)
       return integer(take().range, minus.start, true);
+    if (peek().kind == TokenKind::Big)
+      return big(take().range, minus.start, true);
     if (peek().kind == TokenKind::Float) {
       // The sign is part of the literal, so `-0.0` keeps it
       Node<Expr> literal = floating(take().range);
@@ -1038,6 +1099,24 @@ private:
         Expr{.kind = ExprKind::Int, .range = range, .value = value});
   }
 
+  /// Return the bigint literal of the digits and suffix at `digits`, negated
+  /// if `negative`, whose text starts at `start`
+  [[nodiscard]] Node<Expr> big(Bytes digits, std::size_t start,
+                               bool negative) const {
+    const std::string_view spelling =
+        spec_.bytes.substr(digits.start, digits.end - digits.start - 1);
+    // The lexer took one or more digits before the suffix
+    std::optional<String> parsed = parse_bigint(spelling);
+    if (!parsed)
+      std::unreachable();
+    String text = std::move(*parsed);
+    if (negative)
+      text = negate_bigint(text);
+    return make_node<Expr>(Expr{.kind = ExprKind::BigInt,
+                                .range = {start, digits.end},
+                                .text = std::move(text)});
+  }
+
   /// Return the float literal at `digits`, which must be a finite binary64
   /// number other than a subnormal, or zero spelled as zero
   [[nodiscard]] Node<Expr> floating(Bytes digits) const {
@@ -1059,8 +1138,10 @@ private:
       const Bytes digits = take().range;
       return integer(digits, digits.start, false);
     }
-    case TokenKind::Big:
-      pending({"", "a bigint literal", "v1-033"}, token.range);
+    case TokenKind::Big: {
+      const Bytes digits = take().range;
+      return big(digits, digits.start, false);
+    }
     case TokenKind::Float:
       return floating(take().range);
     case TokenKind::String: {
@@ -1107,9 +1188,7 @@ private:
     const bool quantifier = (known->function == Function::All) ||
                             (known->function == Function::Any);
     if ((peek().kind == TokenKind::Name) && at_name("in", 1)) {
-      if (known->function == Function::Sum)
-        pending({"", "a sum over a binder", "v1-033"}, name_range);
-      if (!quantifier)
+      if (!quantifier && (known->function != Function::Sum))
         throw source_error(ErrorCode::SourceType,
                            "the function takes no binder", spec_, name_range);
       binder(*e);
@@ -1127,7 +1206,7 @@ private:
     return e;
   }
 
-  /// Parse `x in a [where p]: q` of a quantifier `e`
+  /// Parse `x in a [where p]: q` of a quantifier or sum `e`
   void binder(Expr &e) {
     e.binder = name();
     take();

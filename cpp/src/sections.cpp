@@ -298,7 +298,21 @@ void Executor::settle(Reading &reading, std::size_t index) {
         resolve({.column = arm.column, .row = columns_.size(arm.column) - 1});
   } else if (fallback.integer) {
     static_cast<void>(default_integer(*arm.reader, fallback));
+  } else if (fallback.bigint) {
+    check_bigint_default(*arm.reader, fallback);
   }
+}
+
+void Executor::check_bigint_default(const PlanReader &reader,
+                                    const DefaultValue &value) {
+  const PlanReader *scalar = &reader;
+  while (scalar->kind == PlanReaderKind::Line)
+    scalar = scalar->element.get();
+  charge_digits(value.text.size());
+  if (!limits(*scalar).admits_bigint(value.text))
+    throw evaluation_error(ErrorCode::InputBounds,
+                           "the default is outside the declared range",
+                           value.range);
 }
 
 std::int64_t Executor::default_integer(const PlanReader &reader,
@@ -324,10 +338,13 @@ std::int64_t Executor::default_integer(const PlanReader &reader,
 void Executor::push_default(std::size_t column, const PlanReader &reader,
                             const DefaultValue &value) {
   Column &values = columns_.columns[column];
-  if (value.integer)
+  if (value.integer) {
     values.ints.push_back(default_integer(reader, value));
-  else
+  } else {
+    if (value.bigint)
+      check_bigint_default(reader, value);
     values.push_text(value.text);
+  }
   added(column, {});
 }
 

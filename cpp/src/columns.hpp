@@ -23,10 +23,15 @@ struct Shape {
 /**
  * The values of one schema node in the order they were read
  *
- * An integer column holds the integers, and a float column the floats. A
- * string column holds the bytes of
+ * An integer column holds the integers, a boolean column its values as 0
+ * and 1, and a float column the floats. A string column holds the bytes of
  * its strings one after another and their offsets, starting with 0: string
- * i is the bytes from offsets[i] to before offsets[i + 1]. A record column
+ * i is the bytes from offsets[i] to before offsets[i + 1]. A bigint column
+ * holds the canonical decimal text of its values as a string column does.
+ * A variant column holds the arm of each value in `tags` and its row in the
+ * record column of that arm in `rows`; the record column of an arm holds
+ * the row of the variant value that owns each of its records in `owners`.
+ * A record column
  * counts its records: record i has row i of each field column, a field
  * that a discarded read writes included. An array column holds offsets
  * into its element column, starting with 0: array i has the elements from
@@ -42,6 +47,9 @@ struct Column {
   Seq<std::size_t> offsets;
   Seq<Shape> shapes;
   std::size_t records = 0;
+  Seq<std::size_t> tags;
+  Seq<std::size_t> rows;
+  Seq<std::size_t> owners;
   /// Whether each value is present, for a column whose values may be
   /// absent. An absent value has a placeholder: 0, an empty string, array
   /// or matrix, or a record of placeholders.
@@ -52,7 +60,7 @@ struct Column {
     chars.insert(chars.end(), text.begin(), text.end());
     offsets.push_back(chars.size());
   }
-  /// Return string `row` of a string column
+  /// Return string `row` of a string or bigint column
   [[nodiscard]] std::string_view text(std::size_t row) const {
     return {chars.data() + offsets[row], offsets[row + 1] - offsets[row]};
   }

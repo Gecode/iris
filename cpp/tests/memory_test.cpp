@@ -288,6 +288,65 @@ check all(w in tenths: w < 100) "large"
   check(memory.outstanding() == 0, "all memory of routing returned");
 }
 
+/// The WCNF reader of spec/1.0/formats.md, with the exact sum of the
+/// legacy weights
+constexpr std::string_view wcnf_spec = R"(comment "c"
+type Weight = 1n..<9223372036854775808n
+formula: choice {
+  "p" => legacy {
+    expect "wcnf"
+    vars: 0..
+    n: 0..
+    top: 1n..
+    clauses: [n] {
+      weight: Weight
+      literals: [until 0] -vars..vars
+      hard = weight == top
+      check weight <= top "weight above top"
+    }
+    check sum(c in clauses where !c.hard: c.weight) < top "soft weights reach top"
+    total = sum(clauses.weight)
+  }
+  otherwise => current {
+    clauses: [] {
+      cost: choice {
+        "h" => hard {}
+        otherwise => soft { weight: Weight }
+      }
+      literals: [until 0] int
+    }
+    check sum(c in clauses where c.cost is soft: c.cost.weight) < 18446744073709551615n "total weight too large"
+  }
+}
+)";
+
+/// Read both WCNF forms with `memory` as the only heap: the bigint texts,
+/// sums and variants allocate there, and their accessors allocate nothing
+void reads_wcnf_with_resource() {
+  CountingResource memory;
+  {
+    const ForbidGlobalHeap forbid;
+    const iris::Spec spec =
+        iris::Spec::parse(wcnf_spec, "wcnf.iris", {}, memory);
+    const iris::Data legacy =
+        spec.read_text("p wcnf 2 2 18446744073709551615\n"
+                       "9223372036854775807 -1 0\n9223372036854775807 -2 0\n",
+                       "legacy");
+    const iris::Data current = spec.read_text("h 1 2 0\n7 -1 0\n", "current");
+    const std::size_t before = memory.allocations();
+    check(legacy["formula"].tag() == "legacy" &&
+              legacy["formula"]["total"].bigint() == "18446744073709551614",
+          "the legacy form and its exact sum");
+    check(current["formula"]["clauses"][0]["cost"].tag() == "hard" &&
+              current["formula"]["clauses"][1]["cost"]["weight"].bigint() ==
+                  "7",
+          "the current form");
+    check(memory.allocations() == before, "no allocation when accessing");
+  }
+  check(forbidden_allocations == 0, "no global allocation for WCNF");
+  check(memory.outstanding() == 0, "all memory of WCNF returned");
+}
+
 /// A large declared count, matrix or keyed count reserves nothing before
 /// its elements are read
 void allocates_no_declared_count() {
@@ -588,6 +647,7 @@ int main() {
     run("reads_strings_with_resource", reads_strings_with_resource);
     run("reads_sections_with_resource", reads_sections_with_resource);
     run("reads_routing_with_resource", reads_routing_with_resource);
+    run("reads_wcnf_with_resource", reads_wcnf_with_resource);
     run("allocates_no_declared_count", allocates_no_declared_count);
     run("accesses_without_allocating", accesses_without_allocating);
     run("reads_files_with_resource", reads_files_with_resource);

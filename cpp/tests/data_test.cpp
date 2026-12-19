@@ -1,7 +1,8 @@
 // Tests of the public API for data: values, schemas and projections of the
 // opening job shop, strings and discarded reads, matrices, floats and
-// decimals, absent values, the misuse that AccessError reports, and the
-// driver's JSON of data.
+// decimals, absent values, bigints and variants of WCNF and Taillard
+// headers, the misuse that AccessError reports, and the driver's JSON of
+// data.
 
 #include <iris/iris.hpp>
 
@@ -441,6 +442,178 @@ void encodes_json() {
         "the driver's JSON is the case's");
 }
 
+/// The WCNF reader of spec/1.0/formats.md, with `total` added to its
+/// legacy arm
+std::string wcnf_with_total() {
+  std::string text = repository_file(
+      "conformance/cases/1.0/spec-examples/formats--format-wcnf/spec.iris");
+  const std::string_view after = "\"total weight too large\"\n";
+  text.insert(text.find(after) + after.size(),
+              "    total = sum(clauses.weight)\n");
+  return text;
+}
+
+void reads_bigints_and_variants() {
+  // Soft weights below 2^63 sum to 2^64 - 2, beyond any int
+  const iris::Data legacy =
+      iris::Spec::parse(wcnf_with_total(), "wcnf.iris")
+          .read_text(repository_file("formats/wcnf/cases/top-beyond-64-bits/"
+                                     "input.txt"));
+  const iris::Value formula = legacy["formula"];
+  check(formula.kind() == iris::Kind::Variant && formula.tag() == "legacy",
+        "the tag of the selected arm");
+  check(formula["top"].bigint() == "18446744073709551615", "a bigint read");
+  check(formula["total"].bigint() == "18446744073709551614",
+        "an exact bigint sum");
+  check(!formula["clauses"][0]["hard"].boolean(), "a computed boolean");
+  check(formula.size() == 5 && formula.fields()[4].name == "total" &&
+            formula.arm().kind() == iris::Kind::Record,
+        "the fields of the arm");
+  check(misuse([&] { static_cast<void>(formula.integer()); }) &&
+            misuse([&] { static_cast<void>(formula["top"].integer()); }) &&
+            misuse([&] { static_cast<void>(formula["n"].bigint()); }) &&
+            misuse([&] { static_cast<void>(formula["n"].boolean()); }) &&
+            misuse([&] { static_cast<void>(formula["n"].tag()); }),
+        "an access that does not fit the kind");
+
+  const iris::Spec choices = iris::Spec::parse(
+      "items: [] line { v: choice { \"{n:int}\" => a {}, otherwise => b { w: "
+      "word } } }\n");
+  const iris::Data data = choices.read_text("1\nz\n");
+  const iris::Value first = data["items"][0]["v"];
+  check(first.tag() == "a" && first["n"].integer() == 1, "a token arm");
+  check(data["items"][1]["v"]["w"].text() == "z", "the fallback arm");
+  bool unselected = false;
+  try {
+    static_cast<void>(first["w"]);
+  } catch (const iris::AccessError &error) {
+    unselected = std::string_view(error.what())
+                     .contains("belongs to an arm that is not selected");
+  }
+  check(unselected, "a field of another arm");
+  check(misuse([&] { static_cast<void>(first["x"]); }), "no arm has the field");
+  check(misuse([&] { static_cast<void>(data.project("items.v.n")); }),
+        "a projection through a variant of several arms");
+  const iris::Schema variant =
+      data.schema().field("items").element().field("v");
+  check(variant.kind() == iris::Kind::Variant && variant.arms() == 2 &&
+            variant.tag(1) == "b" &&
+            variant.arm("a").field("n").kind() == iris::Kind::Int &&
+            variant.arm(1).name(0) == "w",
+        "the arms of a variant schema");
+  check(misuse([&] { static_cast<void>(variant.arm("c")); }) &&
+            misuse([&] { static_cast<void>(variant.tag(2)); }),
+        "an arm that the variant does not show");
+
+  // A check that establishes the tag shows that arm alone, which a
+  // projection then passes through
+  const iris::Data narrowed =
+      iris::Spec::parse("items: [] line { v: choice { \"{n:int}\" => a {}, "
+                        "otherwise => b { w: word } } }\n"
+                        "check all(i in items: i.v is a) \"a\"\n")
+          .read_text("1\n2\n");
+  const iris::Schema shown =
+      narrowed.schema().field("items").element().field("v");
+  check(shown.arms() == 1 && shown.tag(0) == "a" &&
+            misuse([&] { static_cast<void>(shown.arm("b")); }),
+        "the established arm alone");
+  check(to_vector(narrowed.project("items.v.n").ints()) ==
+            std::vector<std::int64_t>{1, 2},
+        "a projection through the established arm");
+}
+
+void reads_bigint_matrices() {
+  const iris::Data data = iris::Spec::parse("m: matrix[2, 2] bigint\n")
+                              .read_text("1 -2\n30000000000000000000 0\n");
+  const iris::BigIntMatrix matrix = data["m"].bigint_matrix();
+  check(matrix.rows() == 2 && matrix.columns() == 2 &&
+            matrix.cell(0, 1) == "-2" &&
+            matrix.cell(1, 0) == "30000000000000000000",
+        "the cells of a bigint matrix");
+  check(misuse([&] { static_cast<void>(matrix.cell(2, 0)); }) &&
+            misuse([&] { static_cast<void>(data["m"].int_matrix()); }),
+        "a bigint matrix is no int matrix");
+}
+
+/// The Taillard choice of spec/1.0/formats.md, without `instances` and the
+/// order check
+constexpr std::string_view taillard_headers = R"(type Count = 1..
+shop: choice {
+  line "number of jobs, number of machines, initial seed, upper bound and lower bound :" => flow {
+    line "{jobs:Count} {machines:Count} {seed:int} {upper:int} {lower:int}"
+    line "processing times :"
+    duration_by_machine: matrix[machines, jobs] 0.. strict
+  }
+  line "Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound" => job {
+    line "{jobs:Count} {machines:Count} {seed:int} {machine_seed:int} {upper:int} {lower:int}"
+    line "Times"
+    duration_by_job: matrix[jobs, machines] 0.. strict
+    line "Machines"
+    order: matrix[jobs, machines] 1..machines subtract 1 strict
+  }
+}
+check shop.lower <= shop.upper "bounds reversed"
+)";
+
+/// A flow-shop header of two jobs on three machines, then `rows`
+std::string flow_shop(std::string_view rows) {
+  return "number of jobs, number of machines, initial seed, upper bound and "
+         "lower bound :\n"
+         "          2           3        1234          20          15\n"
+         "processing times :\n" +
+         std::string(rows);
+}
+
+void reads_taillard_headers() {
+  const iris::Spec spec = iris::Spec::parse(taillard_headers, "taillard.iris");
+  const iris::Data job = spec.read_text(repository_file(
+      "conformance/cases/1.0/spec-examples/formats--format-taillard/"
+      "input.bin"));
+  check(job["shop"].tag() == "job" &&
+            job["shop"]["machine_seed"].integer() == 8765,
+        "the job layout");
+  check(job["shop"]["order"].int_matrix()[1][2] == 0,
+        "an adjusted machine order");
+  const iris::Data flow = spec.read_text(flow_shop(" 1 2\n 3 4\n 5 6\n"));
+  const iris::IntMatrix durations =
+      flow["shop"]["duration_by_machine"].int_matrix();
+  check(flow["shop"].tag() == "flow" && durations.rows() == 3 &&
+            durations.columns() == 2 && durations[2][1] == 6,
+        "the flow layout, machines by jobs");
+  const auto short_row = spec.try_read_text(flow_shop(" 1 2\n 3 4\n 5\n"));
+  check(!short_row &&
+            short_row.error().code() == iris::ErrorCode::InputMissing &&
+            short_row.error().path() ==
+                iris::Path{"shop", "duration_by_machine", std::size_t{2},
+                           std::size_t{1}},
+        "a short strict row");
+  const auto extra = spec.try_read_text(flow_shop(" 1 2\n 3 4 9\n 5 6\n"));
+  check(!extra && extra.error().code() == iris::ErrorCode::InputLineExtra &&
+            extra.error().path() ==
+                iris::Path{"shop", "duration_by_machine", std::size_t{1}},
+        "an extra token in a strict row");
+}
+
+/// Whether the driver's JSON of the case `name` is its expected.json
+bool encodes_case(std::string_view name) {
+  const std::filesystem::path path =
+      std::filesystem::path("conformance/cases/1.0/spec-examples") / name;
+  const iris::Spec spec = iris::Spec::load(
+      std::filesystem::path(IRIS_REPOSITORY) / path / "spec.iris");
+  const iris::Data data =
+      spec.read(std::filesystem::path(IRIS_REPOSITORY) / path / "input.bin");
+  return iris::driver::encode_data(data) ==
+         repository_file(path / "expected.json");
+}
+
+void encodes_variants_and_bigints() {
+  check(encodes_case("formats--format-wcnf"), "the legacy WCNF form");
+  check(encodes_case("cases--wcnf-optional-weights"),
+        "the current WCNF form with optional weights");
+  check(encodes_case("cases--empty-variant"), "the shape of an empty variant");
+  check(encodes_case("cases--nested-variant"), "nested variants");
+}
+
 void reads_on_threads() {
   const iris::Spec spec = iris::Spec::parse(opening, "opening.iris");
   std::array<std::string, 4> results;
@@ -471,6 +644,10 @@ int main() {
     keeps_optional_through_projections();
     outlives_the_spec_and_later_reads();
     encodes_json();
+    reads_bigints_and_variants();
+    reads_bigint_matrices();
+    reads_taillard_headers();
+    encodes_variants_and_bigints();
     reads_on_threads();
   } catch (const std::exception &error) {
     std::cerr << "unexpected exception: " << error.what() << '\n';

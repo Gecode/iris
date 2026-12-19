@@ -32,7 +32,8 @@ inline constexpr std::size_t no_node = std::numeric_limits<std::size_t>::max();
 /// each value is present. Its schema in the data is optional until a check
 /// establishes that the values are present: `optional` is the schema the
 /// data shows, which a check can clear (spec/1.0/values.md, what a
-/// successful check establishes).
+/// successful check establishes). Likewise `known_arm` is the one arm of a
+/// variant that the data show after a check establishes its tag.
 struct SchemaNode {
   Kind kind{};
   /// The places of an int read by a decimal reader, which the canonical
@@ -42,13 +43,16 @@ struct SchemaNode {
   bool may_be_absent = false;
   /// Whether the schema of the data shows the values as optional
   bool optional = false;
-  /// The record, array or matrix that holds this node, or no_node for the
-  /// root
+  /// The arm of a variant that every value has once a check establishes
+  /// its tag, which the schema of the data then shows alone
+  std::optional<std::size_t> known_arm{};
+  /// The record, array, matrix or variant that holds this node, or no_node
+  /// for the root
   std::size_t parent = no_node;
-  /// The field names of a record
+  /// The field names of a record, or the tags of a variant
   Seq<String> names{};
-  /// The fields of a record, the element of an array or the cells of a
-  /// matrix
+  /// The fields of a record, the element of an array, the cells of a
+  /// matrix or the arm records of a variant
   Seq<std::size_t> children{};
 };
 
@@ -65,6 +69,8 @@ enum class PathStepKind {
   Field,     ///< Select field `field` of a record, of the records of an
              ///< array or of a present optional record
   Subscript, ///< Select the element of an array that `subscript` gives
+  Member,    ///< Select the field `name` of the selected arm of a variant,
+             ///< which is absent when that arm has none
 };
 
 /// A step of a resolved path
@@ -76,6 +82,10 @@ struct PlanPathStep {
   Bytes range{};
   /// The path before a subscript, which must be present
   Bytes base{};
+  /// The field index of a member in each arm record, no_node in an arm
+  /// that has no such field, and the name of the member
+  Seq<std::size_t> arms{};
+  String name{};
 };
 
 /// A layer of a value around its elements or its present value
@@ -87,6 +97,7 @@ enum class Layer {
 /// The kind of a prepared expression
 enum class PlanExprKind {
   Int,        ///< An integer known at preparation
+  BigInt,     ///< A bigint literal
   Float,      ///< A float literal
   String,     ///< A string literal
   Bool,       ///< A boolean literal
@@ -104,14 +115,15 @@ enum class PlanExprKind {
   Present,    ///< Whether a value is present
   Flatten,    ///< The present elements of an array of optional values, or
               ///< the elements of an array of arrays
-  Quantifier, ///< `all` or `any` over the elements of an array, each bound
-              ///< in a scope of its own
+  Quantifier, ///< `all` or `any` over the elements of an array, or the
+              ///< sum of a term over them, each bound in a scope of its own
   Round,      ///< `floor`, `ceil` or `round` of a float, an int
+  TagTest,    ///< Whether a variant has the arm `arm`
 };
 
 /// The type of the operands of a negation, an arithmetic operation, a
 /// comparison or an aggregate
-enum class Operand { Int, Float, String, Bool };
+enum class Operand { Int, BigInt, Float, String, Bool };
 
 /// A prepared expression
 struct PlanExpr {
@@ -123,7 +135,7 @@ struct PlanExpr {
   double number = 0.0;
   /// The type of the operands, or of the elements of an aggregate
   Operand operand = Operand::Int;
-  /// The text of a string literal
+  /// The text of a string literal, or the canonical text of a bigint
   String text{};
   /// The value of a boolean literal
   bool truth = false;
@@ -139,6 +151,8 @@ struct PlanExpr {
   Logical logical = Logical::And;
   /// The function of an aggregate, quantifier or rounding
   Function function = Function::Sum;
+  /// The arm that a tag test tests for
+  std::size_t arm = 0;
   /// The layer that a flatten removes from the elements of its array
   Layer layer = Layer::Array;
   /// The operator, or the function name of a call
@@ -154,6 +168,7 @@ struct PlanExpr {
 
 struct PlanStmt;
 struct PlanPatternPart;
+struct PlanBranch;
 
 /// The kind of a prepared reader. A named reader is prepared as its
 /// definition, once for each use.
@@ -168,11 +183,14 @@ enum class PlanReaderKind {
   Conditional, ///< One of two readers of one schema, which write the same
                ///< columns, as a condition decides
   Keyed,       ///< Lines of records placed by their keys
+  Choice,      ///< The arm of a variant whose branch first matches the next
+               ///< token or line by spelling
 };
 
 /// What a scalar reader reads and how it converts it
 enum class ScalarKind {
   Int,        ///< A token, converted to an integer
+  BigInt,     ///< A token, converted to an exact bigint
   Float,      ///< A token, converted to the nearest binary64 number
   Decimal,    ///< A token with a fraction, scaled exactly to an integer
   Layouts,    ///< A token that must be a word of the layouts, as a string
@@ -198,7 +216,8 @@ struct PlanReader {
   /// What a scalar reader reads
   ScalarKind scalar = ScalarKind::Int;
   /// The bounds of a numeric reader, absent when open, and whether each
-  /// excludes its value. The bounds of a decimal bound its scaled integer.
+  /// excludes its value. The bounds of a decimal bound its scaled integer,
+  /// and those of a bigint reader are bigints.
   Node<PlanExpr> lower{};
   Node<PlanExpr> upper{};
   bool lower_exclusive = false;
@@ -218,7 +237,7 @@ struct PlanReader {
   /// The brackets `[]` of an open repetition, or the `until` keyword of a
   /// delimited one
   Bytes delimiter{};
-  /// The integer or string literal that ends a sentinel list
+  /// The integer, bigint or string literal that ends a sentinel list
   Node<PlanExpr> sentinel{};
   /// Whether each element binds its index in a scope of its own
   bool indexed = false;
@@ -256,6 +275,10 @@ struct PlanReader {
   /// writes a record column of its own, and `start_keyword` the `line`
   Bytes keyword{};
   std::int64_t base = 0;
+  /// The branches of a choice, whose `keyword` is its `choice`, and whether
+  /// they match whole lines rather than tokens
+  Seq<PlanBranch> branches{};
+  bool whole_line = false;
   /// The column the reader writes, or no_node for a count
   std::size_t column = no_node;
 };
@@ -321,6 +344,20 @@ struct PlanStmt {
   Node<PlanSections> sections{};
 };
 
+/// A prepared branch of a choice
+struct PlanBranch {
+  /// Whether it is the fallback, which has no pattern
+  bool fallback = false;
+  /// The quoted string and the parts of its pattern, whose captures are the
+  /// first fields of its arm record
+  Bytes literal{};
+  Seq<PlanPatternPart> parts{};
+  /// The statements of its block, which write the rest of the record
+  Seq<Node<PlanStmt>> body{};
+  /// The record column of its arm
+  std::size_t column = no_node;
+};
+
 /// How often the section of an arm occurs (spec/1.0/reading.md, sections)
 enum class Occurrence {
   Required,     ///< Exactly once
@@ -340,9 +377,11 @@ struct PlanLabel {
   Bytes range{};
 };
 
-/// The literal of `default`: an integer or a string
+/// The literal of `default`: an integer, a bigint in its canonical text,
+/// or a string
 struct DefaultValue {
   bool integer = false;
+  bool bigint = false;
   std::int64_t value = 0;
   String text{};
   Bytes range{};

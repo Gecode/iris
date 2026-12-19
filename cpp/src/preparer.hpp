@@ -20,8 +20,8 @@ namespace iris::detail {
  * The preparation of a reader spec: name resolution, typing and the
  * context checks of spec/1.0/reading.md, before any input is read. The
  * statements and readers are in prepare.cpp, conditional readers in
- * prepare_conditional.cpp, `sections` in prepare_sections.cpp, the
- * expressions in prepare_expressions.cpp.
+ * prepare_conditional.cpp, choices in prepare_choice.cpp, `sections` in
+ * prepare_sections.cpp, the expressions in prepare_expressions.cpp.
  */
 
 /// Whether a reader is inside a bounded line. A named reader is checked
@@ -39,6 +39,8 @@ struct Type {
   bool string = false;
   /// Whether it is a float that is no field, such as a literal
   bool floating = false;
+  /// Whether it is a bigint that is no field, such as a literal or a sum
+  bool bigint = false;
   /// The layers around the values of the node, outermost first
   Seq<Layer> layers{};
   /// The schema node, which the layers do not include, or no_node for a
@@ -90,12 +92,18 @@ struct Scope {
   /// The number of entries a lookup sees: all but while a named reader
   /// defined before some of them expands
   std::size_t visible = std::numeric_limits<std::size_t>::max();
+  /// The tag facts that hold in the rest of the scope, or until a logical
+  /// operand, filter or conditional reader that assumes them ends, and the
+  /// number of them a named reader sees as `visible` does
+  Seq<FactPath> tags{};
+  std::size_t visible_tags = std::numeric_limits<std::size_t>::max();
 };
 
-/// A named reader and the entries of each scope it sees
+/// A named reader and the entries and tag facts of each scope it sees
 struct Definition {
   const Reader *reader = nullptr;
   Seq<std::size_t> snapshot{};
+  Seq<std::size_t> tag_snapshot{};
 };
 
 /// Where the statements of a scope write their fields
@@ -149,8 +157,10 @@ private:
   /// Drop the places of the ints of the subtree of `node`: a computed
   /// value is unscaled
   void unscale(std::size_t node);
-  /// Return whether the subtrees of `a` and `b` have one declared schema
-  [[nodiscard]] bool same_schema(std::size_t a, std::size_t b) const;
+  /// Return whether the subtrees of `a` and `b` have one declared schema,
+  /// whether a value may be absent at their roots included if `presence`
+  [[nodiscard]] bool same_schema(std::size_t a, std::size_t b,
+                                 bool presence = true) const;
   /// Return a kept column tree for the values of `type` inside its layers
   /// from `layer` on
   std::size_t type_node(const Type &type, std::size_t layer);
@@ -176,6 +186,17 @@ private:
                                       std::size_t slot) const;
   void bindable(const Name &name) const;
   void declarable(const Name &name, const Target &target) const;
+  /// Assume the tag facts `tags` in the innermost scope
+  void assume(Seq<FactPath> tags);
+  /// Return the number of tag facts of the innermost scope, and drop those
+  /// after the first `kept`
+  [[nodiscard]] std::size_t assumptions() const {
+    return scopes_.back().tags.size();
+  }
+  void forget(std::size_t kept) { scopes_.back().tags.resize(kept); }
+  /// Return the arm of the variant at `path` that a visible tag fact gives
+  [[nodiscard]] std::optional<std::size_t>
+  known_tag(const FactPath &path) const;
 
   // Statements and readers
   Seq<Node<PlanStmt>> statements(const Seq<Node<Stmt>> &body,
@@ -210,10 +231,16 @@ private:
              std::size_t mark) const;
   void until(const Reader &reader, PlanReader &plan, LineContext context) const;
   Node<PlanReader> pattern_reader(const Reader &reader, LineContext context);
-  Seq<PlanPatternPart> pattern(const Reader &reader, const Target &target);
+  /// Prepare the parts `parts` of the pattern string at `literal`
+  Seq<PlanPatternPart> pattern(const Seq<PatternPart> &parts, Bytes literal,
+                               const Target &target);
+  // Choices (prepare_choice.cpp)
+  Node<PlanReader> choice(const Reader &reader, LineContext context);
+  PlanBranch branch(const Branch &branch, const PlanReader &choice,
+                    LineContext context);
   Node<PlanReader> vocabulary(const Reader &reader);
   /// Prepare the bounds of a numeric range of `plan`, which decide whether
-  /// it reads ints or floats, and return the kind of its values
+  /// it reads ints, bigints or floats, and return the kind of its values
   Kind range(const Reader &reader, PlanReader &plan);
   void decimal(const Reader &reader, PlanReader &plan);
   void layouts(const Reader &reader, PlanReader &plan) const;
@@ -242,7 +269,14 @@ private:
   Typed arithmetic(const Expr &expr);
   Typed flatten(const Expr &expr, Typed arg);
   Typed quantifier(const Expr &expr, const Name &binder);
-  std::size_t field_step(Type &type, const PathStep &step);
+  Typed tag_test(const Expr &expr);
+  /// Replace `type` by the type of its field `step`, a member of the arm
+  /// `known` alone of a variant if a tag fact gives it, and return the step
+  PlanPathStep field_step(Type &type, const PathStep &step,
+                          std::optional<std::size_t> known);
+  PlanPathStep member_step(Seq<Layer> layers, std::size_t variant, Type &type,
+                           const PathStep &step,
+                           std::optional<std::size_t> known);
   Node<PlanExpr> integer(const Expr &expr, Bytes range);
   Typed condition(const Expr &expr);
   /// Narrow the schema of the data by the facts that a passed check
@@ -253,6 +287,8 @@ private:
   [[nodiscard]] Type node_type(std::size_t node) const;
   [[nodiscard]] bool is_integer(const Type &type) const;
   [[nodiscard]] bool is_float(const Type &type) const;
+  [[nodiscard]] bool is_bigint(const Type &type) const;
+  [[nodiscard]] bool is_boolean(const Type &type) const;
   /// Return the operand type of a scalar of `type`, if it is one
   [[nodiscard]] std::optional<Operand> operand_of(const Type &type) const;
   [[nodiscard]] bool is_string(const Type &type) const;

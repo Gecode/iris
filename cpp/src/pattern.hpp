@@ -35,4 +35,19 @@ bool match_pattern(std::string_view input, Bytes line,
                    std::span<const PlanPatternPart> parts,
                    Seq<Bytes> &captures);
 
+/**
+ * Return whether the token or line at `item` of `input` matches the pattern
+ * `parts` by spelling alone, as a choice tests its branches
+ * (spec/1.0/reading.md, alternatives), and append the bytes of each
+ * capture to `captures`
+ *
+ * Each capture must spell a value of its reader, whatever its range,
+ * precision and limits: signed digits for an int or bigint, the numeric
+ * syntax for a decimal or float, a listed word for a vocabulary or layouts
+ * reader, and any text otherwise.
+ */
+bool spelled_match(std::string_view input, Bytes item,
+                   std::span<const PlanPatternPart> parts,
+                   Seq<Bytes> &captures);
+
 } // namespace iris::detail

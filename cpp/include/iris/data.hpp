@@ -27,18 +27,21 @@ struct DataAccess;
 /// The kind of a schema and of the values it describes
 /// (spec/1.0/data.md). More kinds are to come.
 enum class Kind {
-  Int,    ///< A signed 64-bit integer, which a decimal reader scales by its
-          ///< places
-  Float,  ///< A finite binary64 number
-  String, ///< Text of Unicode scalar values, as UTF-8
-  Record, ///< Named fields in declaration order
-  Array,  ///< Elements of one schema, indexed from 0
-  Matrix, ///< Rows of int or float cells, which keeps its number of columns
-          ///< even without rows
+  Int,     ///< A signed 64-bit integer, which a decimal reader scales by its
+           ///< places
+  Float,   ///< A finite binary64 number
+  String,  ///< Text of Unicode scalar values, as UTF-8
+  Record,  ///< Named fields in declaration order
+  Array,   ///< Elements of one schema, indexed from 0
+  Matrix,  ///< Rows of int, bigint or float cells, which keeps its number of
+           ///< columns even without rows
+  BigInt,  ///< An exact integer of any size, as canonical decimal text
+  Bool,    ///< A computed truth value
+  Variant, ///< One of several tagged arms, each a record, as a choice reads
 };
 
 /// Return the spelling of `kind` in canonical schemas: `int`, `float`,
-/// `string`, `record`, `array` or `matrix`
+/// `string`, `record`, `array`, `matrix`, `bigint`, `bool` or `variant`
 IRIS_API std::string_view kind_name(Kind kind);
 
 /**
@@ -104,12 +107,16 @@ private:
 
 /**
  * A borrowed view of a schema: a record of named fields, an array of
- * elements, a matrix of cells, an integer, a float or a string
+ * elements, a matrix of cells, a variant of tagged arms, an integer, a
+ * bigint, a float, a string or a boolean
  *
  * A schema may be optional: its values may be absent (spec/1.0/values.md,
  * optional values). kind(), size(), field() and element() then describe the
  * values that are present. It stays valid while the Spec or Data it came
  * from, or a copy of it, exists.
+ *
+ * A variant shows its arms in branch order. Once a successful check
+ * establishes the tag of its values, it shows that arm alone.
  */
 class Schema {
 public:
@@ -134,6 +141,14 @@ public:
   /// Return the schema of the elements of an array, or of the cells of a
   /// matrix
   [[nodiscard]] IRIS_API Schema element() const;
+  /// Return the number of arms that a variant shows
+  [[nodiscard]] IRIS_API std::size_t arms() const;
+  /// Return the tag of arm `i` that a variant shows
+  [[nodiscard]] IRIS_API std::string_view tag(std::size_t i) const;
+  /// Return the record schema of arm `i` that a variant shows
+  [[nodiscard]] IRIS_API Schema arm(std::size_t i) const;
+  /// Return the record schema of the arm `tag` that a variant shows
+  [[nodiscard]] IRIS_API Schema arm(std::string_view tag) const;
 
 private:
   friend struct detail::DataAccess;
@@ -150,14 +165,19 @@ struct Field;
 class Fields;
 class IntMatrix;
 class FloatMatrix;
+class BigIntMatrix;
 
 /**
- * A borrowed view of one value of a Data: an integer, a float, a string, a
- * record, an array or a matrix
+ * A borrowed view of one value of a Data: an integer, a bigint, a float, a
+ * string, a boolean, a record, an array, a matrix or a variant
  *
  * It stays valid while the Data, or a copy of it, exists, whatever happens
  * to the Spec that read it. An access that does not fit the kind of the
  * value throws AccessError. An array is a range of its elements.
+ *
+ * A variant has the tag of its arm and that arm's record: size(),
+ * operator[](std::string_view), field() and fields() reach the fields of
+ * the record. A field that only another arm has throws AccessError.
  *
  * A value of an optional schema may be absent. kind() and schema() describe
  * an absent value too, but every other access to it throws AccessError.
@@ -178,22 +198,34 @@ public:
   /// Return whether the value is present, which it always is unless its
   /// schema, or that of a record that holds it, is optional
   [[nodiscard]] IRIS_API bool present() const;
-  /// Return the number of elements of an array, or of fields of a record
+  /// Return the number of elements of an array, or of fields of a record or
+  /// of the arm of a variant
   [[nodiscard]] IRIS_API std::size_t size() const;
   /// Return element `i` of an array
   [[nodiscard]] IRIS_API Value operator[](std::size_t i) const;
-  /// Return the field `name` of a record
+  /// Return the field `name` of a record or of the arm of a variant
   [[nodiscard]] IRIS_API Value operator[](std::string_view name) const;
-  /// Return the field `name` of a record
+  /// Return the field `name` of a record or of the arm of a variant
   [[nodiscard]] Value field(std::string_view name) const {
     return (*this)[name];
   }
-  /// Return the fields of a record in declaration order
+  /// Return the fields of a record, or of the arm of a variant, in
+  /// declaration order
   [[nodiscard]] IRIS_API Fields fields() const;
   /// Return an integer
   [[nodiscard]] IRIS_API std::int64_t integer() const;
+  /// Return the canonical decimal text of a bigint: an optional `-` and
+  /// digits without leading zeros, which stays valid while the Data, or a
+  /// copy of it, exists
+  [[nodiscard]] IRIS_API std::string_view bigint() const;
   /// Return a float
   [[nodiscard]] IRIS_API double number() const;
+  /// Return a boolean
+  [[nodiscard]] IRIS_API bool boolean() const;
+  /// Return the tag of the arm of a variant
+  [[nodiscard]] IRIS_API std::string_view tag() const;
+  /// Return the record of the arm of a variant
+  [[nodiscard]] IRIS_API Value arm() const;
   /// Return the UTF-8 text of a string, which stays valid while the Data,
   /// or a copy of it, exists
   [[nodiscard]] IRIS_API std::string_view text() const;
@@ -201,8 +233,11 @@ public:
   [[nodiscard]] IRIS_API IntMatrix int_matrix() const;
   /// Return a matrix of floats
   [[nodiscard]] IRIS_API FloatMatrix float_matrix() const;
+  /// Return a matrix of bigints
+  [[nodiscard]] IRIS_API BigIntMatrix bigint_matrix() const;
   /// Return the values that the dotted field path `path` selects through
-  /// every array below this value, such as `steps.duration`
+  /// every array below this value, such as `steps.duration`. It passes
+  /// through a variant that shows one arm.
   [[nodiscard]] IRIS_API Projection project(std::string_view path) const;
 
   /// Return an iterator at the first element of an array
@@ -377,6 +412,44 @@ private:
       : cells_(cells), rows_(rows), columns_(columns) {}
 
   std::span<const double> cells_;
+  std::size_t rows_ = 0;
+  std::size_t columns_ = 0;
+};
+
+/**
+ * A borrowed view of a matrix of bigints: rows() rows of columns() cells,
+ * each the canonical decimal text of a bigint
+ *
+ * It is to bigint cells what IntMatrix is to integer cells, with the same
+ * lifetime and shape. The cells have no contiguous numbers; cell() returns
+ * the text of each.
+ */
+class BigIntMatrix {
+public:
+  /// A matrix of no rows and no columns
+  BigIntMatrix() = default;
+
+  /// Return the number of rows
+  [[nodiscard]] std::size_t rows() const { return rows_; }
+  /// Return the number of columns
+  [[nodiscard]] std::size_t columns() const { return columns_; }
+  /// Return the text of the cell in row `i` and column `j`, which stays
+  /// valid while the Data, or a copy of it, exists
+  [[nodiscard]] IRIS_API std::string_view cell(std::size_t i,
+                                               std::size_t j) const;
+
+private:
+  friend class Value;
+
+  BigIntMatrix(const detail::Columns *values, std::size_t cells,
+               std::size_t first, std::size_t rows, std::size_t columns)
+      : values_(values), cells_(cells), first_(first), rows_(rows),
+        columns_(columns) {}
+
+  const detail::Columns *values_ = nullptr;
+  /// The column of the cells, and the row of the first cell there
+  std::size_t cells_ = 0;
+  std::size_t first_ = 0;
   std::size_t rows_ = 0;
   std::size_t columns_ = 0;
 };

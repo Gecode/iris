@@ -112,9 +112,9 @@ void reports_source_errors_before_reading() {
 }
 
 void names_the_task_of_later_forms() {
-  const iris::Error big = prepare_error("x: bigint\n");
-  check(big.code() == iris::ErrorCode::SourceSyntax, "a later reader");
-  check(big.message().contains("v1-033"), "names the task that brings it");
+  const iris::Error chars = prepare_error("x: chars\n");
+  check(chars.code() == iris::ErrorCode::SourceSyntax, "a later reader");
+  check(chars.message().contains("v1-034"), "names the task that brings it");
   const iris::Error instances = prepare_error("instances {}\n");
   check(instances.code() == iris::ErrorCode::SourceSyntax &&
             instances.message().contains("v1-034"),
@@ -144,6 +144,130 @@ void checks_sections_before_reading() {
       prepare_error("sections until eof { n: \"N\" int default (1) }");
   check(source_error_at(grouped, iris::ErrorCode::SourceType, 40, 43),
         "a parenthesised default, at the parentheses");
+}
+
+void checks_choices_before_reading() {
+  check(source_error_at(prepare_error("x: choice {}\n"),
+                        iris::ErrorCode::SourceSyntax, 3, 9),
+        "a choice without branches, at its keyword");
+  check(source_error_at(
+            prepare_error("x: choice { otherwise => a {}, \"b\" => b {} }\n"),
+            iris::ErrorCode::SourceContext, 12, 21),
+        "a fallback before the last branch");
+  check(source_error_at(
+            prepare_error("x: choice { \"a\" => t {}, \"b\" => t {} }\n"),
+            iris::ErrorCode::SourceDuplicate, 32, 33),
+        "a repeated tag");
+  check(source_error_at(
+            prepare_error("x: choice { \"a\" => a {}, line \"b\" => b {} }\n"),
+            iris::ErrorCode::SourceContext, 30, 33),
+        "token and line patterns in one choice");
+  check(source_error_at(prepare_error("x: choice { \"a b\" => a {} }\n"),
+                        iris::ErrorCode::SourcePattern, 12, 17),
+        "a blank in a token pattern");
+  check(source_error_at(prepare_error("x: choice { \"{w:rest}\" => a {} }\n"),
+                        iris::ErrorCode::SourceContext, 16, 20),
+        "the rest of the line in a token pattern");
+  check(source_error_at(
+            prepare_error("x: line { y: choice { line \"a\" => a {} } }\n"),
+            iris::ErrorCode::SourceContext, 22, 26),
+        "a line choice inside a line");
+  check(source_error_at(
+            prepare_error(
+                "x: choice { \"{n:int}\" => a {}, \"{m:0..9}\" => b {} }\n"),
+            iris::ErrorCode::SourceDuplicate, 31, 41),
+        "a pattern that an earlier one spells the same");
+  // Captures spell their own syntax, so broader overlaps are legal
+  struct Overlap {
+    const char *spec;
+    const char *first;
+    const char *second;
+    const char *what;
+  };
+  const std::array overlaps{
+      Overlap{"x: choice { \"{f:float}\" => a {}, \"{w:word}\" => b {} }\n",
+              "1.5", "abc", "a float before a word"},
+      Overlap{
+          "x: choice { \"{f:decimal places 1}\" => a {}, \"{w:float}\" => b {} "
+          "}\n",
+          "1.5", "1e5", "a decimal before a float"},
+      Overlap{
+          "type P = layouts { \"A\" => full }\nx: choice { \"{p:P}\" => a {}, "
+          "\"{w:word}\" => b {} }\n",
+          "A", "B", "a layouts word before a word"},
+  };
+  for (const Overlap &overlap : overlaps) {
+    const iris::Spec spec = iris::Spec::parse(overlap.spec);
+    check(spec.read_text(std::string(overlap.first) + "\n")["x"].tag() == "a",
+          std::string(overlap.what) + ", read by the first branch");
+    check(spec.read_text(std::string(overlap.second) + "\n")["x"].tag() == "b",
+          std::string(overlap.what) + ", read by the second branch");
+  }
+}
+
+void checks_bigints_before_reading() {
+  check(source_error_at(prepare_error("x = 1n * 2n\n"),
+                        iris::ErrorCode::SourceType, 7, 8),
+        "a product of bigints");
+  check(source_error_at(prepare_error("x = 1n + 1\n"),
+                        iris::ErrorCode::SourceType, 7, 8),
+        "a bigint and an int");
+  check(source_error_at(prepare_error("x: 1n..2\n"),
+                        iris::ErrorCode::SourceType, 3, 8),
+        "a range of a bigint and an int");
+  check(source_error_at(prepare_error("xs: [2] int\ny = xs[1n]\n"),
+                        iris::ErrorCode::SourceType, 19, 21),
+        "a bigint subscript");
+  check(source_error_at(prepare_error("x: 1n.. subtract 1n\n"),
+                        iris::ErrorCode::SourceType, 8, 19),
+        "a bigint reader that subtracts");
+}
+
+void checks_tags_and_members_before_reading() {
+  check(source_error_at(prepare_error("x: int\ny = x is a\n"),
+                        iris::ErrorCode::SourceType, 11, 12),
+        "a tag test of an int, at the operand");
+  check(source_error_at(
+            prepare_error("x: choice { \"a\" => a {} }\ny = x is b\n"),
+            iris::ErrorCode::SourceName, 35, 36),
+        "an unknown tag, at the tag");
+  check(source_error_at(prepare_error("x: choice { \"a\" => a { n: int }, "
+                                      "\"b\" => b { m: int } }\ny = x.w\n"),
+                        iris::ErrorCode::SourceName, 61, 62),
+        "a member that no arm has");
+  check(source_error_at(prepare_error("x: choice { \"a\" => a { n: int }, "
+                                      "\"b\" => b { n: word } }\ny = x.n\n"),
+                        iris::ErrorCode::SourceType, 62, 63),
+        "a member of two types");
+}
+
+void commits_the_first_matching_branch() {
+  // The int capture spells the token, so its overflow is final
+  const iris::Spec spec = iris::Spec::parse(
+      "x: choice { \"{n:int}\" => number {}, otherwise => name { w: word } "
+      "}\n");
+  const auto overflow = spec.try_read_text("99999999999999999999\n");
+  check(!overflow &&
+            (overflow.error().code() == iris::ErrorCode::InputOverflow),
+        "an overflow never tries the fallback");
+  const iris::Data name = spec.read_text("x9\n");
+  check((name["x"].tag() == "name") && (name["x"]["w"].text() == "x9"),
+        "the fallback reads the untouched token");
+}
+
+void computes_booleans_and_sums() {
+  const iris::Spec spec =
+      iris::Spec::parse("x: int\n"
+                        "xs: [3] line int\n"
+                        "sections until eof { optional a: \"a\" int }\n"
+                        "c = present(a)\n"
+                        "y = x == 15\n"
+                        "total = sum(v in xs where v > 1: v * 2)\n");
+  const iris::Data data = spec.read_text("15\n1\n2\n3\n");
+  check(!data["c"].boolean() && data["y"].boolean(), "computed booleans");
+  check(data["total"].integer() == 10, "a sum over a binder with a filter");
+  check(spec.schema().field("c").kind() == iris::Kind::Bool,
+        "a computed boolean field");
 }
 
 /// Whether `read` failed with `code` at input bytes `start` to `end`, the
@@ -543,6 +667,19 @@ void stops_at_the_work_limit() {
     rows_stopped = true;
   }
   check(rows_stopped, "a resource stop for many empty rows");
+  // Bigint arithmetic is charged by its digits, so a long value stops
+  // promptly without storing more
+  const iris::Spec big =
+      iris::Spec::parse("x: bigint\nn: 0..\nrows: [n] { check x + x > 0n "
+                        "\"p\" }\n");
+  bool big_stopped = false;
+  try {
+    [[maybe_unused]] const auto result =
+        big.try_read_text(std::string(20000, '7') + " 1000000000000000\n");
+  } catch (const iris::ResourceStop &) {
+    big_stopped = true;
+  }
+  check(big_stopped, "a resource stop for long bigint arithmetic");
 }
 
 /// Whether `call` throws std::system_error
@@ -588,6 +725,11 @@ int main() {
     prepares_format_name();
     reports_source_errors_before_reading();
     names_the_task_of_later_forms();
+    checks_choices_before_reading();
+    checks_bigints_before_reading();
+    checks_tags_and_members_before_reading();
+    commits_the_first_matching_branch();
+    computes_booleans_and_sums();
     checks_matrices_before_reading();
     checks_sections_before_reading();
     locates_keyed_payloads();

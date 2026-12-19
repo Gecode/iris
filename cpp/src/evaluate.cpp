@@ -85,6 +85,24 @@ std::int64_t scalars(std::string_view text) {
   });
 }
 
+/// Return the zero of the numbers of type `operand`: positive zero for
+/// floats
+Evaluated zero(Operand operand) {
+  if (operand == Operand::BigInt)
+    return {.digits = String("0")};
+  return {};
+}
+
+/// Return a key of the int, float or boolean `value` whose order is the
+/// order of its type, and whose float zeros are equal
+std::int64_t sort_key(Operand operand, const Evaluated &value) {
+  if (operand == Operand::Float)
+    return float_key(value.number);
+  if (operand == Operand::Bool)
+    return value.truth ? 1 : 0;
+  return value.integer;
+}
+
 /// Return whether `expr` uses the binding of scope level `level`, a
 /// subscript included
 bool mentions(const PlanExpr &expr, std::size_t level) {
@@ -108,6 +126,8 @@ Evaluated Executor::evaluate(const PlanExpr &expr) {
   switch (expr.kind) {
   case PlanExprKind::Int:
     return {.integer = expr.value};
+  case PlanExprKind::BigInt:
+    return {.text = expr.text};
   case PlanExprKind::Float:
     return {.number = expr.number};
   case PlanExprKind::String:
@@ -120,6 +140,12 @@ Evaluated Executor::evaluate(const PlanExpr &expr) {
     // Negating a float is exact
     if (expr.operand == Operand::Float)
       return {.number = -value(*expr.left).number};
+    if (expr.operand == Operand::BigInt) {
+      const Evaluated operand = value(*expr.left);
+      const std::string_view digits = bigint_of(operand);
+      charge_digits(digits.size());
+      return {.digits = negate_bigint(digits)};
+    }
     const std::optional<std::int64_t> value = checked_neg(integer(*expr.left));
     if (!value)
       throw evaluation_error(ErrorCode::EvalOverflow, "integer overflow",
@@ -161,6 +187,15 @@ Evaluated Executor::evaluate(const PlanExpr &expr) {
     return quantifier(expr);
   case PlanExprKind::Round:
     return rounded(expr);
+  case PlanExprKind::TagTest: {
+    const Evaluated operand = value(*expr.left);
+    const Cell cell = operand.cell();
+    Evaluated tested{.truth = columns_.columns[cell.column].tags[cell.row] ==
+                              expr.arm};
+    if (witnesses(*expr.left))
+      tested.witness = location(operand);
+    return tested;
+  }
   }
   std::unreachable();
 }
@@ -170,12 +205,16 @@ Evaluated Executor::value(const PlanExpr &expr) {
 }
 
 Evaluated Executor::demand(Evaluated value, Bytes range) const {
-  if (value.absent)
-    throw make_error(
-        ErrorCode::EvalAbsent, "the value is absent",
-        {.spec_span = span_in(spec_, range), .path = value_path(value.cell())},
-        spec_, &input_);
-  return value;
+  if (!value.absent)
+    return value;
+  // A member that the selected arm lacks is named after its variant
+  Path path = value_path(value.cell());
+  if (!value.missing.empty())
+    path.emplace_back(std::string(value.missing));
+  throw make_error(
+      ErrorCode::EvalAbsent, "the value is absent",
+      {.spec_span = span_in(spec_, range), .path = std::move(path)}, spec_,
+      &input_);
 }
 
 std::string_view Executor::text_of(const Evaluated &value) const {
@@ -194,10 +233,15 @@ Evaluated Executor::resolve(Cell cell) const {
   if (node.may_be_absent && !values.present[cell.row])
     return {.stored = cell, .absent = true};
   Evaluated value{.stored = cell};
-  if (node.kind == Kind::Int)
+  if (node.kind == Kind::Int) {
     value.integer = values.ints[cell.row];
-  else if (node.kind == Kind::Float)
+  } else if (node.kind == Kind::Float) {
     value.number = values.floats[cell.row];
+  } else if (node.kind == Kind::Bool) {
+    // A stored boolean fails at the value that locates it
+    value.truth = values.ints[cell.row] != 0;
+    value.witness = location_at(cell);
+  }
   return value;
 }
 
@@ -223,8 +267,77 @@ Evaluated Executor::field(Evaluated value, std::size_t field) const {
       !holder.may_be_absent)
     value.element = holder.children[field];
   else
-    value.fields.push_back(field);
+    value.fields.push_back({.field = field});
   return value;
+}
+
+Evaluated Executor::member(Evaluated value, const PlanPathStep &step) const {
+  if (value.absent)
+    return value;
+  if (value.gathered) {
+    auto elements = make_shared<Seq<Evaluated>>();
+    for (const Evaluated &element : *value.gathered)
+      elements->push_back(member(element, step));
+    return {.gathered = std::move(elements)};
+  }
+  const Cell cell = value.cell();
+  const SchemaNode &node = columns_.node(cell.column);
+  if (node.kind != Kind::Variant) {
+    // A member of the elements of an array
+    value.fields.push_back({.member = &step});
+    return value;
+  }
+  const Column &variant = columns_.columns[cell.column];
+  const std::size_t arm = variant.tags[cell.row];
+  const std::size_t slot = step.arms[arm];
+  if (slot == no_node)
+    return {.stored = cell, .absent = true, .missing = step.name};
+  return resolve({.column = columns_.node(node.children[arm]).children[slot],
+                  .row = variant.rows[cell.row]});
+}
+
+Evaluated Executor::selected(Evaluated value, Select select) const {
+  if (select.member != nullptr)
+    return member(std::move(value), *select.member);
+  return field(std::move(value), select.field);
+}
+
+std::string_view Executor::bigint_of(const Evaluated &value) const {
+  if (value.stored)
+    return columns_.columns[value.stored->column].text(value.stored->row);
+  if (!value.digits.empty())
+    return value.digits;
+  return value.text;
+}
+
+Evaluated Executor::add(Operand operand, const Evaluated &a, const Evaluated &b,
+                        Arithmetic arithmetic, Bytes op) {
+  const bool adds = arithmetic == Arithmetic::Add;
+  switch (operand) {
+  case Operand::Float: {
+    // Binary64 arithmetic rounded once, to a finite result
+    const double result = adds ? (a.number + b.number) : (a.number - b.number);
+    if (!std::isfinite(result))
+      throw evaluation_error(ErrorCode::EvalNonfinite,
+                             "the result is not a finite float", op);
+    return {.number = result};
+  }
+  case Operand::BigInt: {
+    // Charged by the longer operand
+    const std::string_view x = bigint_of(a);
+    const std::string_view y = bigint_of(b);
+    charge_digits(std::max(x.size(), y.size()));
+    return {.digits = adds ? add_bigint(x, y) : subtract_bigint(x, y)};
+  }
+  default: {
+    const std::optional<std::int64_t> result =
+        adds ? checked_add(a.integer, b.integer)
+             : checked_sub(a.integer, b.integer);
+    if (!result)
+      throw evaluation_error(ErrorCode::EvalOverflow, "integer overflow", op);
+    return {.integer = *result};
+  }
+  }
 }
 
 std::size_t Executor::size_of(const Evaluated &array) const {
@@ -245,8 +358,8 @@ Evaluated Executor::element_of(const Evaluated &array,
                                   : array.element;
   const std::size_t row = columns_.columns[cell.column].offsets[cell.row];
   Evaluated value = resolve({.column = element, .row = row + index});
-  for (const std::size_t field : array.fields)
-    value = this->field(std::move(value), field);
+  for (const Select select : array.fields)
+    value = selected(std::move(value), select);
   return value;
 }
 
@@ -283,13 +396,17 @@ bool Executor::witnesses(const PlanExpr &expr) const {
 Evaluated Executor::path(const PlanExpr &expr) {
   Evaluated value = bindings_[frames_[expr.level] + expr.slot];
   // An outer boolean cannot locate a failure inside a quantifier
-  if (!value.stored && !witnesses(expr)) {
+  if (!witnesses(expr)) {
     value.witness.reset();
     value.context.clear();
   }
   for (const PlanPathStep &step : expr.steps) {
     if (step.kind == PathStepKind::Field) {
       value = field(std::move(value), step.field);
+      continue;
+    }
+    if (step.kind == PathStepKind::Member) {
+      value = member(std::move(value), step);
       continue;
     }
     value = demand(std::move(value), step.base);
@@ -324,6 +441,9 @@ Evaluated Executor::compare(const PlanExpr &expr) {
     if (!token && from_token(*at))
       token = at;
   }
+  // A bigint comparison is charged by its left operand
+  if (expr.operand == Operand::BigInt)
+    charge_digits(bigint_of(left).size());
   return {.truth = holds(expr.comparison, order(expr.operand, left, right)),
           .witness = token ? token : first};
 }
@@ -333,6 +453,8 @@ std::strong_ordering Executor::order(Operand operand, const Evaluated &a,
   switch (operand) {
   case Operand::Int:
     return a.integer <=> b.integer;
+  case Operand::BigInt:
+    return compare_bigint(bigint_of(a), bigint_of(b));
   case Operand::Float:
     return float_order(a.number, b.number);
   case Operand::String: {
@@ -357,6 +479,12 @@ Evaluated Executor::rounded(const PlanExpr &expr) {
 }
 
 Evaluated Executor::arithmetic(const PlanExpr &expr) {
+  if (expr.operand == Operand::BigInt) {
+    // A bigint takes only `+` and `-`
+    const Evaluated a = value(*expr.left);
+    const Evaluated b = value(*expr.right);
+    return add(Operand::BigInt, a, b, expr.arithmetic, expr.op);
+  }
   if (expr.operand == Operand::Float) {
     // Binary64 arithmetic rounded once, to a finite result
     const double a = value(*expr.left).number;
@@ -427,29 +555,14 @@ Evaluated Executor::aggregate(const PlanExpr &expr) {
   case Function::Size:
     return {.integer = static_cast<std::int64_t>(size)};
   case Function::Sum: {
-    if (expr.operand == Operand::Float) {
-      // Added in order from positive zero, rounded at each step
-      double sum = 0.0;
-      for (std::size_t index = 0; index < size; index++) {
-        work_.charge();
-        sum += demand(element_of(array, index), range).number;
-        if (!std::isfinite(sum))
-          throw evaluation_error(ErrorCode::EvalNonfinite,
-                                 "the result is not a finite float", expr.op);
-      }
-      return {.number = sum};
-    }
-    std::int64_t sum = 0;
+    // Added in order from zero, a float one rounded at each step
+    Evaluated sum = zero(expr.operand);
     for (std::size_t index = 0; index < size; index++) {
       work_.charge();
-      const std::optional<std::int64_t> next =
-          checked_add(sum, demand(element_of(array, index), range).integer);
-      if (!next)
-        throw evaluation_error(ErrorCode::EvalOverflow, "integer overflow",
-                               expr.op);
-      sum = *next;
+      sum = add(expr.operand, sum, demand(element_of(array, index), range),
+                Arithmetic::Add, expr.op);
     }
-    return {.integer = sum};
+    return sum;
   }
   case Function::Min:
   case Function::Max:
@@ -474,6 +587,8 @@ Evaluated Executor::extremum(const PlanExpr &expr, const Evaluated &array) {
   for (std::size_t index = 0; index < size; index++) {
     work_.charge();
     Evaluated element = demand(element_of(array, index), expr.left->range);
+    if (best && (expr.operand == Operand::BigInt))
+      charge_digits(bigint_of(element).size());
     const std::strong_ordering compared =
         best ? order(expr.operand, element, *best)
              : std::strong_ordering::equal;
@@ -502,13 +617,14 @@ Evaluated Executor::distinct(const Evaluated &array, Operand operand,
       absent = std::move(element);
       break;
     }
+    // A bigint is its canonical text, so equal values have equal texts.
+    // The elements of an array are stored, so the texts stay valid.
     if (operand == Operand::String)
       texts_.emplace_back(text_of(element), index);
+    else if (operand == Operand::BigInt)
+      texts_.emplace_back(bigint_of(element), index);
     else
-      scratch_.emplace_back((operand == Operand::Float)
-                                ? float_key(element.number)
-                                : element.integer,
-                            index);
+      scratch_.emplace_back(sort_key(operand, element), index);
   }
   // The second of equal values that comes first in the array repeats
   const auto first_repeat = [&](auto &values) {
@@ -523,9 +639,10 @@ Evaluated Executor::distinct(const Evaluated &array, Operand operand,
     }
     return repeated;
   };
-  const std::optional<std::size_t> repeated = (operand == Operand::String)
-                                                  ? first_repeat(texts_)
-                                                  : first_repeat(scratch_);
+  const bool texts =
+      (operand == Operand::String) || (operand == Operand::BigInt);
+  const std::optional<std::size_t> repeated =
+      texts ? first_repeat(texts_) : first_repeat(scratch_);
   if (repeated)
     return {.truth = false, .witness = location(element_of(array, *repeated))};
   if (absent)
@@ -562,6 +679,8 @@ Evaluated Executor::flatten(const PlanExpr &expr) {
 /// by its condition's witness, or else by the failing element; a failing
 /// `any` by the array.
 Evaluated Executor::quantifier(const PlanExpr &expr) {
+  if (expr.function == Function::Sum)
+    return summation(expr);
   const Evaluated array = value(*expr.left);
   const bool all = expr.function == Function::All;
   Evaluated result{.truth = all};
@@ -599,6 +718,28 @@ Evaluated Executor::quantifier(const PlanExpr &expr) {
     result.context.clear();
   }
   return result;
+}
+
+/// The term is demanded at itself, and the sum fails at the function name
+Evaluated Executor::summation(const PlanExpr &expr) {
+  const Evaluated array = value(*expr.left);
+  Evaluated sum = zero(expr.operand);
+  const std::size_t size = size_of(array);
+  for (std::size_t index = 0; index < size; index++) {
+    work_.charge();
+    push_frame();
+    bindings_.push_back(element_of(array, index));
+    binders_.push_back(expr.level);
+    const bool selected = !expr.filter || value(*expr.filter).truth;
+    Evaluated term;
+    if (selected)
+      term = value(*expr.right);
+    binders_.pop_back();
+    pop_frame();
+    if (selected)
+      sum = add(expr.operand, sum, term, Arithmetic::Add, expr.op);
+  }
+  return sum;
 }
 
 void Executor::enclose(Evaluated &condition, const Evaluated &element) const {

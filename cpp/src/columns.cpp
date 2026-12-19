@@ -11,7 +11,7 @@ Columns::Columns(std::shared_ptr<const SchemaTable> table)
   for (std::size_t i = 0; i < columns.size(); i++) {
     const Kind kind = node(i).kind;
     if ((kind == Kind::Array) || (kind == Kind::Matrix) ||
-        (kind == Kind::String))
+        (kind == Kind::String) || (kind == Kind::BigInt))
       columns[i].offsets.push_back(0);
   }
 }
@@ -20,6 +20,7 @@ std::size_t Columns::size(std::size_t column) const {
   const Column &values = columns[column];
   switch (node(column).kind) {
   case Kind::Int:
+  case Kind::Bool:
     return values.ints.size();
   case Kind::Float:
     return values.floats.size();
@@ -28,7 +29,10 @@ std::size_t Columns::size(std::size_t column) const {
   case Kind::Array:
   case Kind::Matrix:
   case Kind::String:
+  case Kind::BigInt:
     return values.offsets.size() - 1;
+  case Kind::Variant:
+    return values.tags.size();
   }
   return 0;
 }
@@ -63,6 +67,9 @@ Path path_of(const Columns &columns, std::size_t column, std::size_t row,
       if (at != holder.children.end())
         path.emplace_back(std::string(holder.names[static_cast<std::size_t>(
             at - holder.children.begin())]));
+    } else if (holder.kind == Kind::Variant) {
+      // An arm adds no part: the path of its record is the variant's
+      row = columns.columns[column].owners[row];
     } else {
       // An array: no expression selects a matrix cell before v1-034
       const Seq<std::size_t> &offsets = columns.columns[parent].offsets;
