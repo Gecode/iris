@@ -1,8 +1,9 @@
-//! The Neovim and Helix configurations in `editors/` start this server for
-//! the file type and comment syntax that Iris and tree-sitter-iris use.
+//! The Neovim and Helix configurations and the Zed extension in `editors/`
+//! start this server for the file type and comment syntax that Iris and
+//! tree-sitter-iris use.
 //!
-//! Neither editor runs here, so this checks the settings each file must
-//! spell; the editors' READMEs describe the checks by hand.
+//! No editor runs here, so this checks the settings each file must spell;
+//! the editors' READMEs describe the checks by hand.
 use gecode_iris_syntax::{LanguageVersion, SyntaxKind, parse};
 use std::path::{Path, PathBuf};
 
@@ -109,4 +110,55 @@ fn helix_starts_iris_lsp_with_the_tree_sitter_grammars() {
         read("tree-sitter-iris/queries/injections.scm")
             .contains("(#set! injection.language \"iris_pattern\")")
     );
+}
+
+#[test]
+fn zed_starts_iris_lsp_with_the_tree_sitter_grammars() {
+    let path = "editors/zed/extension.toml";
+    let lines = settings(&read(path), "#");
+    assert_spells(
+        &lines,
+        &[
+            "[grammars.iris]",
+            "path = \"tree-sitter-iris\"",
+            "[grammars.iris_pattern]",
+            "path = \"tree-sitter-iris/pattern\"",
+            "[language_servers.iris]",
+            "languages = [\"Iris\"]",
+            "kind = \"process:exec\"",
+            "args = [\"--version\"]",
+        ],
+        path,
+    );
+    let path = "editors/zed/languages/iris/config.toml";
+    let lines = settings(&read(path), "#");
+    assert_spells(
+        &lines,
+        &[
+            "name = \"Iris\"",
+            "grammar = \"iris\"",
+            "path_suffixes = [\"iris\"]",
+            "line_comments = [\"# \"]",
+        ],
+        path,
+    );
+    // The extension's Rust code finds `iris` on PATH, refuses one whose
+    // `--version` does not list Iris 1.0, and adds `lsp`; its own tests in
+    // editors/zed check the command it builds.
+    let code = read("editors/zed/src/lib.rs");
+    for spelling in [
+        "worktree.which(\"iris\")",
+        "const LANGUAGE: &str = \"1.0\";",
+        ".arg(\"--version\")",
+        "vec![\"lsp\".to_owned()]",
+    ] {
+        assert!(
+            code.contains(spelling),
+            "editors/zed/src/lib.rs lacks {spelling}"
+        );
+    }
+    // `iris --version` lists the version this server reads in the form the
+    // extension parses.
+    assert_eq!(LanguageVersion::SUPPORTED.as_str(), "1.0");
+    assert!(read("rust/iris-cli/src/command.rs").contains("\"{} (languages: {})\""));
 }

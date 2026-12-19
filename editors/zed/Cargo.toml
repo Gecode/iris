@@ -1,0 +1,24 @@
+# The language server command of the Zed extension, compiled by Zed to
+# WebAssembly. It is outside the Rust reader workspace, with its own
+# Cargo.lock. See README.md.
+[package]
+name = "iris-zed"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+zed_extension_api = "=0.7.0"
+
+# The tests compile the queries in languages/ against tree-sitter-iris and
+# read the manifests.
+[dev-dependencies]
+tree-sitter = "=0.25.3"
+tree-sitter-iris = { path = "../../tree-sitter-iris" }
+toml = "=1.1.8"
+
+[workspace]

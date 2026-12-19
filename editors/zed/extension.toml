@@ -1,0 +1,36 @@
+# The Zed extension for Iris reader specs. See README.md.
+id = "iris"
+name = "Iris"
+version = "0.1.0"
+schema_version = 1
+authors = ["Gecode team"]
+description = "Iris 1.0 reader specs: tree-sitter-iris syntax and the iris lsp language server"
+repository = "https://github.com/Gecode/iris"
+
+# Both grammars live in tree-sitter-iris/ of the Iris repository. Zed clones
+# the repository at `rev` and compiles the grammar in `path`. The commit is
+# the last one that changed tree-sitter-iris/. It is not yet on GitHub, so
+# until main is pushed Zed needs the local file:// form; README.md describes
+# that form and moving the commit.
+[grammars.iris]
+repository = "https://github.com/Gecode/iris"
+rev = "e32d9f308c9593116505843ef1f3cb432250cd56"
+path = "tree-sitter-iris"
+
+[grammars.iris_pattern]
+repository = "https://github.com/Gecode/iris"
+rev = "e32d9f308c9593116505843ef1f3cb432250cd56"
+path = "tree-sitter-iris/pattern"
+
+# src/lib.rs finds `iris` and starts `iris lsp`.
+[language_servers.iris]
+name = "Iris Language Server"
+languages = ["Iris"]
+language_ids = { "Iris" = "iris" }
+
+# src/lib.rs runs the resolved server, from PATH or the settings, with
+# `--version` alone, and refuses one that does not list Iris 1.0.
+[[capabilities]]
+kind = "process:exec"
+command = "*"
+args = ["--version"]

@@ -20,6 +20,9 @@ on:
       # iris-lsp's editor_configs test reads the editor configurations.
       - 'editors/nvim/**'
       - 'editors/helix/**'
+      - 'editors/zed/extension.toml'
+      - 'editors/zed/languages/iris/config.toml'
+      - 'editors/zed/src/lib.rs'
       - 'tree-sitter-iris/tree-sitter.json'
       - 'tree-sitter-iris/queries/injections.scm'
   pull_request:

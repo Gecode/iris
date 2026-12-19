@@ -1,0 +1,12 @@
+# The language of pattern strings such as "{n:1..} {m:1..}", which
+# languages/iris/injections.scm injects. Its name is the one that file sets,
+# and it has no files of its own.
+name = "Iris Pattern"
+grammar = "iris_pattern"
+path_suffixes = []
+hidden = true
+brackets = [
+  { start = "{", end = "}", close = false, newline = false },
+  { start = "[", end = "]", close = false, newline = false },
+  { start = "(", end = ")", close = false, newline = false },
+]

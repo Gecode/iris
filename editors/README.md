@@ -12,7 +12,14 @@ The [Neovim configuration](nvim/README.md) in `nvim/` and the
 run `iris lsp`, and highlight with
 [tree-sitter-iris](../tree-sitter-iris/README.md).
 
-This directory will also hold the VS Code extension in `vscode/` and
-the Zed extension in `zed/`.
+The [Zed extension](zed/README.md) in `zed/` highlights Iris 1.0 reader
+specs with tree-sitter-iris and runs `iris lsp`. It is installed as a dev
+extension and is not yet published. In `zed/`,
+`cargo test --locked -- --nocapture` checks its manifests, compiles its
+queries against tree-sitter-iris and matches them in the 1.0 reader specs,
+and `cargo build --release --target wasm32-wasip2 --locked` builds the
+extension's WebAssembly; its README lists the remaining checks.
+
+This directory will also hold the VS Code extension in `vscode/`.
 `PLAN.md` §8.6, §8.7, and §8.14
-describe them; milestone M4b builds them.
+describe these packages; milestone M4b builds them.
