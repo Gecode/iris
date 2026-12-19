@@ -63,11 +63,16 @@ pub(crate) fn lex(source: &str, origin: Arc<str>) -> Lexed {
             }
             b'0'..=b'9' => {
                 offset = scan_number(bytes, offset);
-                match number_kind(&source[start..offset]) {
-                    Some(kind) => kind,
-                    None => {
-                        error = Some(DiagnosticCode::Number);
-                        K::Invalid
+                if big_integer_suffix(bytes, start, offset) {
+                    offset += 1;
+                    K::BigInteger
+                } else {
+                    match number_kind(&source[start..offset]) {
+                        Some(kind) => kind,
+                        None => {
+                            error = Some(DiagnosticCode::Number);
+                            K::Invalid
+                        }
                     }
                 }
             }
@@ -289,6 +294,16 @@ fn scan_number(bytes: &[u8], start: usize) -> usize {
         }
     }
     end
+}
+
+/// Whether the digits at `start..end` carry the suffix of a `bigint`
+/// literal: an `n` directly after them that no name character continues.
+fn big_integer_suffix(bytes: &[u8], start: usize, end: usize) -> bool {
+    bytes[start..end].iter().all(u8::is_ascii_digit)
+        && bytes.get(end) == Some(&b'n')
+        && !bytes
+            .get(end + 1)
+            .is_some_and(|&byte| is_name_character(byte))
 }
 
 fn number_kind(text: &str) -> Option<K> {

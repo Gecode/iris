@@ -2,22 +2,33 @@
 
 The live Iris 1.0 reader executes prepared operations into columns defined by
 the schema. It reads the opening job shop, DIMACS CNF and PSPLIB,
-QAPLIB and time windows, Nonogram and DIMACS colouring, and TSPLIB and
-CVRPLIB steps: comments, stop lines, separators, blank lines, patterns,
+QAPLIB and time windows, Nonogram and DIMACS colouring, TSPLIB and
+CVRPLIB, and WCNF and ordered choices steps: comments, stop lines, separators, blank lines, patterns,
 every repetition form those steps use, free, strict and wrapped int,
 decimal and float matrices with full or packed layouts, conditional readers, dense
 keyed rows moved into key order, exact decimals stored as scaled `i64`
 values, finite binary64 arithmetic with checked `round`, `floor` and
 `ceil`, and `sections` with optional, `required when`, repeated, defaulted
-and sparse keyed arms. A failed check reports the elements of its
+and sparse keyed arms, exact `bigint` values, and ordered `choice` readers
+that commit to the first arm whose pattern the next token or line spells
+and never retry a later one. A failed check reports the elements of its
 enclosing `all` and `any` binders as context. An optional value is
 read with `optional()`, and an absent field has no member in JSON. Each loop over input, and each matrix row,
 charges the work budget. Record lookup, indexing and projection borrow that storage.
 `Spec::parse` prepares one reusable reader and each `read` returns owned data.
 For a two-dimensional integer projection, `int_rows()` borrows each row
 as an `&[i64]`. It preserves empty rows without copying the values.
-`as_int_matrix()` borrows an int or decimal matrix as an `IntMatrix`, and
-`as_float_matrix()` a float matrix as a `FloatMatrix`. Each keeps its shape
+`as_bigint()` borrows a `BigInt`, whose `as_str()` is its canonical decimal
+text. On a variant, `arm()` gives the selected arm's tag and fields,
+`fields()` and `field()` read that arm's record, and a field that only
+another arm declares is `AccessError::UnselectedArm`. A projection passes
+only through a variant of one arm, and through one of several arms fails
+with `AccessError::VariantProjection`. Canonical JSON writes a bigint as a
+string of its digits and a variant as its arm's record with the tag at
+`"$tag"` first.
+`as_int_matrix()` borrows an int or decimal matrix as an `IntMatrix`,
+`as_float_matrix()` a float matrix as a `FloatMatrix` and
+`as_bigint_matrix()` a bigint matrix as a `BigIntMatrix`. Each keeps its shape
 even with no rows and gives its cells in row order and row by row.
 Canonical JSON writes a matrix as `{"shape":[r,c],"rows":[...]}` and plain
 JSON as its rows. The
@@ -25,9 +36,11 @@ JSON as its rows. The
 durations through a generated Rust view and a projection, QAPLIB and
 TSP with time windows through generated matrix views, and Nonogram and
 DIMACS colouring through generated views with `Option` slots, and TSPLIB and
-CVRPLIB through generated views of float coordinates and packed matrices.
-Library resource limits are optional host stops. Catalog, selection and dzn
-remain assigned to later tasks.
+CVRPLIB through generated views of float coordinates and packed matrices,
+and WCNF through a generated view whose variants are Rust enums.
+Library resource limits are optional host stops. Catalog, selection and
+`instances` remain assigned to task v1-026, and dzn, including bigints and
+variants, and the binder over matrix rows to task v1-027.
 
 See [development checks](../../conformance/gaps/README.md) for active checks,
 unfinished cases and the saved 0.1 test run. The API descriptions and examples

@@ -37,3 +37,45 @@ fn readers_expressions_and_recovery_keep_exact_source_bytes() {
         }
     }
 }
+
+mod support;
+
+#[test]
+fn choices_tag_tests_and_bigint_literals_have_their_own_nodes() {
+    let cases = [
+        (
+            "x: choice { line \"p {n:int}\" => a {}, otherwise => b { w: bigint } }",
+            "(Root(Declaration Ident:\"x\" Punct:\":\"(Type(Choice Ident:\"choice\" Punct:\"{\"\
+             (Branch Ident:\"line\"(Pattern Quote:\"\\\"\"(PatternText PatternToken:\"p\")\
+             (PatternBlank PatternToken:\" \")(Capture Punct:\"{\" Ident:\"n\" Punct:\":\"\
+             (Type(BaseType Ident:\"int\")) Punct:\"}\") Quote:\"\\\"\") Punct:\"=>\" Ident:\"a\"\
+             (Block Punct:\"{\" Punct:\"}\")) Punct:\",\"(Branch Ident:\"otherwise\" Punct:\"=>\" \
+             Ident:\"b\"(Block Punct:\"{\"(Declaration Ident:\"w\" Punct:\":\"\
+             (Type(BaseType Ident:\"bigint\"))) Punct:\"}\")) Punct:\"}\"))))",
+        ),
+        (
+            "check v is soft && w < 18n \"m\"",
+            "(Root(Check Ident:\"check\"(Binary(TagTest(Name Ident:\"v\") Ident:\"is\" \
+             Ident:\"soft\") Punct:\"&&\"(Binary(Name Ident:\"w\") Punct:\"<\"\
+             (Literal BigInteger:\"18n\"))) String:\"\\\"m\\\"\"))",
+        ),
+        (
+            "xs: [until -0n] 1n..",
+            "(Root(Declaration Ident:\"xs\" Punct:\":\"(Type(ArrayReader Punct:\"[\"\
+             (Until Ident:\"until\"(Unary Punct:\"-\"(Literal BigInteger:\"0n\"))) Punct:\"]\"\
+             (Type(Range(Literal BigInteger:\"1n\") Punct:\"..\"))))))",
+        ),
+    ];
+    for (source, expected) in cases {
+        let parsed = parse(source.as_bytes(), "reader", LanguageVersion::SUPPORTED).unwrap();
+        assert!(
+            parsed.diagnostics().is_empty(),
+            "{source} {:?}",
+            parsed.diagnostics()
+        );
+        assert_eq!(support::tree(&parsed.syntax()), expected, "{source}");
+    }
+    // An `n` that a name continues is a separate name, as before.
+    let parsed = parse(b"x = 1nx", "reader", LanguageVersion::SUPPORTED).unwrap();
+    assert!(!parsed.diagnostics().is_empty());
+}

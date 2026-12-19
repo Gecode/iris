@@ -41,7 +41,7 @@ pub fn colors(parsed: &Parse, source: &str) -> Vec<ColorRun> {
         let kind = match token.kind() {
             K::Comment => "comment",
             K::String | K::PatternText | K::PatternToken => "string",
-            K::Integer | K::Float => "number",
+            K::Integer | K::BigInteger | K::Float => "number",
             K::Punct => "punctuation",
             K::Ident
                 if token

@@ -159,6 +159,19 @@ impl<'a> Execution<'a> {
                     false
                 }
             }
+            // The sentinel is compared before the bounds, which it may lie
+            // outside.
+            (R::BigInt { .. }, Constant::BigInt(sentinel)) => {
+                let value = self.parse_bigint(reader.span, bytes.clone())?;
+                if value == *sentinel {
+                    true
+                } else {
+                    let value = Scalar::BigInt(value);
+                    self.check_bounds(&limits, &value, reader.span, bytes.clone())?;
+                    self.store(column, value, bytes.clone());
+                    false
+                }
+            }
             (R::Word, Constant::String(sentinel)) => {
                 let text = super::scalar::text(&self.cursor, bytes.clone());
                 if text == *sentinel {

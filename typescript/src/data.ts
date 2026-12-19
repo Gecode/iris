@@ -5,7 +5,13 @@ import {
   type HandleValue,
   type ViewOf,
 } from "./handle.js";
-import { decode, type Column, type FieldColumn, type RecordColumn } from "./transfer.js";
+import {
+  decode,
+  type CellColumn,
+  type Column,
+  type FieldColumn,
+  type RecordColumn,
+} from "./transfer.js";
 
 /** A field name, or an index into an array or the rows and cells of a matrix. */
 export type PathStep = string | number;
@@ -19,10 +25,12 @@ export type Path = readonly PathStep[];
 
 /**
  * A copy of a value with integers as `number`: floats are numbers, exact
- * decimals are integers in their stored units, records become objects with
- * their fields in declaration order, arrays become arrays, matrices
- * become arrays of rows, and an absent optional value becomes `null`, or no
- * property of its record, as in the canonical JSON document.
+ * decimals are integers in their stored units, bigints are integers too,
+ * records become objects with their fields in declaration order, a variant
+ * becomes the object of its selected arm's record with the arm's tag as
+ * `$tag` before the fields, arrays become arrays, matrices become arrays of
+ * rows, and an absent optional value becomes `null`, or no property of its
+ * record, as in the canonical JSON document.
  */
 export type Value = number | boolean | string | null | Value[] | RecordValue;
 
@@ -31,7 +39,10 @@ export interface RecordValue {
   [field: string]: Value;
 }
 
-/** A value with integers as `bigint`, which is always exact, and floats as `number`. */
+/**
+ * A value with integers and bigints as `bigint`, which is always exact, and
+ * floats as `number`.
+ */
 export type BigIntValue =
   | bigint
   | number
@@ -65,12 +76,12 @@ const DOCUMENT_VERSION = "1.0";
  * the reader spec declares.
  *
  * Every accessor returns a new copy, which shares nothing with the data, so
- * copies and the data stay valid whatever is read next. Integers become
- * `number` unless `{ bigint: true }` is given, and an integer beyond
- * `Number.MAX_SAFE_INTEGER` in magnitude then throws `RangeError`. A path
- * through an unknown field, past the end of an array or past an absent value
- * throws `RangeError`, and a step that the value at that point cannot take
- * throws `TypeError`.
+ * copies and the data stay valid whatever is read next. Integers and
+ * bigints become `number` unless `{ bigint: true }` is given, and an integer
+ * beyond `Number.MAX_SAFE_INTEGER` in magnitude then throws `RangeError`. A
+ * path through an unknown field, a field of an arm that is not selected, past
+ * the end of an array or past an absent value throws `RangeError`, and a step
+ * that the value at that point cannot take throws `TypeError`.
  */
 export class Data {
   readonly #root: RecordColumn;
@@ -94,8 +105,9 @@ export class Data {
    * handle names.
    *
    * Indices select the elements of an array, and the rows and then the cells
-   * of a matrix, and a path that ends at an absent optional value gives
-   * `null`. Through a handle, the result has the type that the handle
+   * of a matrix. A name selects a field of a record, or of the selected arm
+   * of a variant, and `$tag` selects that arm's tag. A path that ends at an
+   * absent optional value gives `null`. Through a handle, the result has the type that the handle
    * promises, and `undefined` for an absent field that the handle allows to
    * be absent; a field whose shape breaks the promise throws `TypeError`,
    * which means that the handle belongs to another reader spec.
@@ -121,7 +133,8 @@ export class Data {
    * one array for each array on the way: `data.project(["jobs", "steps",
    * "duration"])` gives each job's durations, and `null` for each absent
    * optional value at its end. The whole path must fit the schema, even
-   * beneath empty arrays, and cannot pass through an optional value.
+   * beneath empty arrays, and cannot pass through an optional value or a
+   * variant of more than one arm.
    */
   project(names: readonly string[], options?: { readonly bigint?: false }): Value;
   project(names: readonly string[], options: { readonly bigint: true }): BigIntValue;
@@ -185,16 +198,18 @@ export class Data {
 }
 
 /**
- * What a path selects: a value of the data, an absent optional value, or a
- * row or cell of a matrix, an integer as `bigint` or a float as `number`.
+ * What a path selects: a value of the data, an absent optional value, a
+ * row or cell of a matrix, an integer as `bigint` or a float as `number`, or
+ * the tag of a variant's selected arm.
  */
 type Selection =
   | { readonly kind: "value"; readonly column: Column; readonly row: number }
   | { readonly kind: "absent" }
   | { readonly kind: "matrix row"; readonly cells: Cells }
-  | { readonly kind: "cell"; readonly value: bigint | number };
+  | { readonly kind: "cell"; readonly value: bigint | number }
+  | { readonly kind: "tag"; readonly tag: string };
 
-/** One row of a matrix: a view of its integer or float cells. */
+/** One row of a matrix: its integer, float or bigint cells. */
 type Cells = ArrayLike<bigint | number>;
 
 /** Follows `path` from the root, naming the steps taken in each error. */
@@ -232,6 +247,8 @@ function copySelection(selection: Selection, bigint: boolean): Copy {
       return null;
     case "matrix row":
       return copyCells(selection.cells, bigint);
+    case "tag":
+      return selection.tag;
   }
   return copyCell(selection.value, bigint);
 }
@@ -242,14 +259,25 @@ function copySelection(selection: Selection, bigint: boolean): Copy {
  */
 function take(selection: Selection, step: PathStep, where: string): Selection {
   if (typeof step === "string") {
-    if (selection.kind !== "value" || selection.column.kind !== "record") {
+    const record =
+      selection.kind === "value" ? recordAt(selection.column, selection.row) : undefined;
+    if (selection.kind !== "value" || record === undefined) {
       throw new TypeError(`${where}: expected a record`);
     }
-    const field = fieldOf(selection.column, step);
-    if (field === undefined) {
-      throw new RangeError(`${where}: no such field`);
+    const { column } = selection;
+    if (column.kind === "variant" && step === TAG) {
+      return { kind: "tag", tag: armAt(column, selection.row).tag };
     }
-    return valueAt(field.column, selection.row);
+    const field = fieldOf(record.column, step);
+    if (field === undefined) {
+      const declared =
+        column.kind === "variant" &&
+        column.arms.some((arm) => fieldOf(arm.record, step) !== undefined);
+      throw new RangeError(
+        `${where}: ${declared ? "the field belongs to an arm that is not selected" : "no such field"}`,
+      );
+    }
+    return valueAt(field.column, record.row);
   }
   if (!Number.isSafeInteger(step)) {
     throw new TypeError(`${where}: path steps are field names or integer indices`);
@@ -281,17 +309,25 @@ function resolve(index: number, length: number, where: string): number {
   return resolved;
 }
 
-/** Checks a projection against the schema, through arrays and then records. */
+/**
+ * Checks a projection against the schema, through arrays and then records,
+ * or variants of one arm, whose values all have that arm's fields.
+ */
 function checkProjection(root: RecordColumn, names: readonly string[]): void {
   let column: Column = root;
   for (const [taken, name] of names.entries()) {
     while (column.kind === "array") {
       column = column.element;
     }
+    const where = `projection ${names.slice(0, taken + 1).join(".")}`;
+    if (column.kind === "variant" && column.arms.length !== 1) {
+      throw new RangeError(`${where}: a projection cannot pass through a variant of several arms`);
+    }
+    const record: Column | undefined = column.kind === "variant" ? column.arms[0]?.record : column;
     const field: FieldColumn | undefined =
-      column.kind === "record" ? fieldOf(column, name) : undefined;
+      record?.kind === "record" ? fieldOf(record, name) : undefined;
     if (field === undefined) {
-      throw new RangeError(`projection ${names.slice(0, taken + 1).join(".")}: no such field`);
+      throw new RangeError(`${where}: no such field`);
     }
     column = field.column;
   }
@@ -308,17 +344,19 @@ function projected(column: Column, row: number, names: readonly string[], bigint
   if (name === undefined) {
     return copy(column, row, bigint);
   }
-  const field = column.kind === "record" ? fieldOf(column, name) : undefined;
-  if (field === undefined) {
+  const record = recordAt(column, row);
+  const field = record === undefined ? undefined : fieldOf(record.column, name);
+  if (record === undefined || field === undefined) {
     throw inconsistent();
   }
-  return projected(field.column, row, rest, bigint);
+  return projected(field.column, record.row, rest, bigint);
 }
 
 /** Copies row `row` of `column`. The recursion is as deep as the schema. */
 function copy(column: Column, row: number, bigint: boolean): Copy {
   switch (column.kind) {
     case "int":
+    case "bigint":
       return integer(at(column.values, row), bigint);
     case "float":
       return at(column.values, row);
@@ -336,6 +374,10 @@ function copy(column: Column, row: number, bigint: boolean): Copy {
       const { start, end } = rangeOf(column.offsets, row);
       return start === end ? null : copy(column.element, start, bigint);
     }
+    case "variant": {
+      const { column: record, row: armRow, tag } = armAt(column, row);
+      return Object.fromEntries([[TAG, tag], ...fieldEntries(record, armRow, bigint)]);
+    }
   }
   return copyRecord(column, row, bigint);
 }
@@ -343,9 +385,45 @@ function copy(column: Column, row: number, bigint: boolean): Copy {
 /** Copies row `row` of a record, without its absent fields. */
 function copyRecord(column: RecordColumn, row: number, bigint: boolean): RecordCopy {
   // fromEntries defines each field, even one named __proto__, as its own property.
-  return Object.fromEntries(
-    presentFields(column, row).map(({ name, column: field }) => [name, copy(field, row, bigint)]),
-  );
+  return Object.fromEntries(fieldEntries(column, row, bigint));
+}
+
+/** The name and copy of each present field of row `row` of a record. */
+function fieldEntries(column: RecordColumn, row: number, bigint: boolean): [string, Copy][] {
+  return presentFields(column, row).map(({ name, column: field }) => [
+    name,
+    copy(field, row, bigint),
+  ]);
+}
+
+/** The property of a variant's copy, and the path step, that hold its arm's tag. */
+const TAG = "$tag";
+
+/** A row of a record column. */
+interface RecordRow {
+  readonly column: RecordColumn;
+  readonly row: number;
+}
+
+/** The row of a variant arm's record, with the arm's tag. */
+interface ArmRow extends RecordRow {
+  readonly tag: string;
+}
+
+type VariantColumn = Extract<Column, { kind: "variant" }>;
+
+/** The row of the record of the arm that row `row` of a variant selects. */
+function armAt(column: VariantColumn, row: number): ArmRow {
+  const arm = at(column.arms, at(column.tags, row));
+  return { column: arm.record, row: at(column.rows, row), tag: arm.tag };
+}
+
+/** The record that row `row` of a record or variant holds, else `undefined`. */
+function recordAt(column: Column, row: number): RecordRow | undefined {
+  if (column.kind === "variant") {
+    return armAt(column, row);
+  }
+  return column.kind === "record" ? { column, row } : undefined;
 }
 
 /** The fields of row `row` of a record whose values are not absent. */
@@ -360,6 +438,7 @@ function writeSchema(column: Column, parts: string[]): void {
     case "float":
     case "bool":
     case "string":
+    case "bigint":
       parts.push(scalarSchema(column));
       return;
     case "array":
@@ -384,13 +463,24 @@ function writeSchema(column: Column, parts: string[]): void {
       });
       parts.push("]}");
       return;
+    case "variant":
+      parts.push('{"variant":[');
+      column.arms.forEach(({ tag, record }, index) => {
+        parts.push(`${index === 0 ? "" : ","}[${JSON.stringify(tag)},`);
+        writeSchema(record, parts);
+        parts.push("]");
+      });
+      parts.push("]}");
+      return;
   }
 }
 
 /**
  * Appends the canonical JSON of row `row` of `column`, as gecode-iris-core
- * writes it: integers exactly, matrices with their shape, which survives zero
- * rows, an absent value as `null`, and a record without its absent fields.
+ * writes it: integers exactly, bigints as strings of their digits, matrices
+ * with their shape, which survives zero rows, an absent value as `null`, a
+ * record without its absent fields, and a variant as its arm's record after
+ * the arm's tag.
  */
 function writeValue(column: Column, row: number, parts: string[]): void {
   switch (column.kind) {
@@ -406,6 +496,9 @@ function writeValue(column: Column, row: number, parts: string[]): void {
     case "string":
       parts.push(JSON.stringify(at(column.values, row)));
       return;
+    case "bigint":
+      parts.push(`"${at(column.values, row)}"`);
+      return;
     case "array": {
       const { start, end } = rangeOf(column.offsets, row);
       parts.push("[");
@@ -419,7 +512,9 @@ function writeValue(column: Column, row: number, parts: string[]): void {
       return;
     }
     case "matrix": {
-      const rows = matrixRows(column, row).map((cells) => `[${cellsJson(cells)}]`);
+      const rows = matrixRows(column, row).map(
+        (cells) => `[${cellsJson(cells, column.cells.kind)}]`,
+      );
       const [height, width] = shapeOf(column, row);
       parts.push(`{"shape":[${height},${width}],"rows":[${rows.join(",")}]}`);
       return;
@@ -435,13 +530,25 @@ function writeValue(column: Column, row: number, parts: string[]): void {
     }
     case "record":
       parts.push("{");
-      presentFields(column, row).forEach(({ name, column: field }, index) => {
-        parts.push(`${index === 0 ? "" : ","}${JSON.stringify(name)}:`);
-        writeValue(field, row, parts);
-      });
+      writeFields(column, row, parts, true);
       parts.push("}");
       return;
+    case "variant": {
+      const { column: record, row: armRow, tag } = armAt(column, row);
+      parts.push(`{${JSON.stringify(TAG)}:${JSON.stringify(tag)}`);
+      writeFields(record, armRow, parts, false);
+      parts.push("}");
+      return;
+    }
   }
+}
+
+/** Appends the members of the present fields of a record, after a comma unless `first`. */
+function writeFields(column: RecordColumn, row: number, parts: string[], first: boolean): void {
+  presentFields(column, row).forEach(({ name, column: field }, index) => {
+    parts.push(`${first && index === 0 ? "" : ","}${JSON.stringify(name)}:`);
+    writeValue(field, row, parts);
+  });
 }
 
 /**
@@ -449,7 +556,7 @@ function writeValue(column: Column, row: number, parts: string[]): void {
  * decimal is an int with its places.
  */
 function scalarSchema(
-  column: Extract<Column, { kind: "int" | "float" | "bool" | "string" }>,
+  column: Extract<Column, { kind: "int" | "float" | "bool" | "string" | "bigint" }>,
 ): string {
   if (column.kind !== "int") {
     return `"${column.kind}"`;
@@ -507,7 +614,7 @@ const HANDLE_LEAVES: Readonly<Record<HandleValue, readonly Column["kind"][]>> = 
   float: ["float"],
   num: ["int", "float"],
   string: ["string"],
-  dyn: ["int", "float", "bool", "string", "record"],
+  dyn: ["int", "float", "bool", "string", "record", "bigint", "variant"],
 };
 
 function fieldOf(column: RecordColumn, name: string): FieldColumn | undefined {
@@ -536,8 +643,15 @@ function matrixRows(column: Extract<Column, { kind: "matrix" }>, row: number): C
   const [height, width] = shapeOf(column, row);
   const start = at(column.offsets, row);
   return Array.from({ length: height }, (_, index) =>
-    column.cells.values.subarray(start + index * width, start + (index + 1) * width),
+    cellRange(column.cells, start + index * width, start + (index + 1) * width),
   );
+}
+
+/** The cells from `start` to `end`: a view of numbers, or a copy of bigints. */
+function cellRange(cells: CellColumn, start: number, end: number): Cells {
+  return cells.kind === "bigint"
+    ? cells.values.slice(start, end)
+    : cells.values.subarray(start, end);
 }
 
 function copyCells(cells: Cells, bigint: boolean): Copy[] {
@@ -548,10 +662,13 @@ function copyCell(cell: bigint | number, bigint: boolean): bigint | number {
   return typeof cell === "bigint" ? integer(cell, bigint) : cell;
 }
 
-/** The canonical JSON of the cells of a matrix row, separated by commas. */
-function cellsJson(cells: Cells): string {
+/**
+ * The canonical JSON of the cells of a matrix row of `kind`, separated by
+ * commas: a bigint is a string of its digits.
+ */
+function cellsJson(cells: Cells, kind: CellColumn["kind"]): string {
   return Array.from(cells, (cell) =>
-    typeof cell === "bigint" ? cell.toString() : floatJson(cell),
+    typeof cell === "number" ? floatJson(cell) : kind === "bigint" ? `"${cell}"` : `${cell}`,
   ).join(",");
 }
 

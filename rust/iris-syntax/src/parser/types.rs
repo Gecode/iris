@@ -63,13 +63,22 @@ impl Parser<'_> {
             self.finish();
             return result;
         }
+        if self.at("choice") {
+            self.start(K::Choice);
+            let result = self.choice();
+            self.finish();
+            return result;
+        }
         if self.at("one") {
             self.start(K::Vocabulary);
             let result = self.vocabulary();
             self.finish();
             return result;
         }
-        if matches!(self.text(), "int" | "float" | "word" | "rest" | "raw") {
+        if matches!(
+            self.text(),
+            "int" | "bigint" | "float" | "word" | "rest" | "raw"
+        ) {
             let adjustable = self.at("int");
             self.start(K::BaseType);
             self.bump();
@@ -229,6 +238,39 @@ impl Parser<'_> {
         }
         self.require("}")
     }
+    /// `choice { BRANCH, ... }`: ordered alternatives that each select a
+    /// tagged record.
+    fn choice(&mut self) -> PResult {
+        self.bump();
+        self.require("{")?;
+        while !self.at("}") {
+            if self.eof() {
+                return self.fail(C::Syntax, "missing '}'");
+            }
+            self.trivia();
+            self.start(K::Branch);
+            let result = self.branch();
+            self.finish();
+            result?;
+            if !self.eat(",") && !self.at("}") && !self.newline_before() {
+                return self.fail(C::Syntax, "expected a newline or comma between branches");
+            }
+        }
+        self.require("}")
+    }
+    /// `[line] STRING => NAME BLOCK` or `otherwise => NAME BLOCK`.
+    fn branch(&mut self) -> PResult {
+        if !self.eat("otherwise") {
+            self.eat("line");
+            if self.kind() != Some(K::String) {
+                return self.fail(C::Syntax, "expected a pattern or 'otherwise'");
+            }
+            self.pattern()?;
+        }
+        self.require("=>")?;
+        self.require_kind(K::Ident)?;
+        self.block(false)
+    }
     /// `STRING => full` or `STRING => lower|upper [diagonal] by rows|columns`.
     fn packing(&mut self) -> PResult {
         self.string("a layout word")?;
@@ -269,7 +311,7 @@ impl Parser<'_> {
         }
         self.trivia();
         match self.kind() {
-            Some(K::String | K::Integer) => {
+            Some(K::String | K::Integer | K::BigInteger) => {
                 self.start(K::Literal);
                 self.bump();
                 self.finish();
@@ -279,7 +321,7 @@ impl Parser<'_> {
                 self.start(K::Unary);
                 self.bump();
                 self.trivia();
-                let result = if self.kind() == Some(K::Integer) {
+                let result = if matches!(self.kind(), Some(K::Integer | K::BigInteger)) {
                     self.start(K::Literal);
                     self.bump();
                     self.finish();
@@ -322,7 +364,7 @@ impl Parser<'_> {
     }
     fn upper_bound_ahead(&self) -> bool {
         match self.kind() {
-            Some(K::Integer | K::Float | K::String) => true,
+            Some(K::Integer | K::BigInteger | K::Float | K::String) => true,
             Some(K::Punct) => matches!(self.text(), "(" | "-" | "!"),
             Some(K::Ident) => {
                 !self.declaration_ahead()

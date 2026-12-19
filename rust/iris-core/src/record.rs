@@ -1,6 +1,7 @@
 //! Schema-backed columns. Record and projection views borrow the same storage.
 use crate::AccessError;
-pub use gecode_iris_sema::prepare::{Field, Schema};
+use gecode_iris_sema::BigInt;
+pub use gecode_iris_sema::prepare::{Field, Schema, VariantArm};
 use serde_json::{Value as Json, json};
 
 #[derive(Debug, Clone)]
@@ -12,12 +13,20 @@ pub struct RecordData {
 pub(crate) enum Column {
     /// Ints, and decimals in their stored units.
     Int(Vec<i64>),
+    BigInt(Vec<BigInt>),
     Float(Vec<f64>),
     Bool(Vec<bool>),
     String(Vec<String>),
     Record {
         fields: Vec<usize>,
         len: usize,
+    },
+    /// Value `i` has arm `tags[i]`, and its fields are row `rows[i]` of
+    /// that arm's record column `arms[tags[i]]`.
+    Variant {
+        tags: Vec<usize>,
+        rows: Vec<usize>,
+        arms: Vec<usize>,
     },
     Array {
         offsets: Vec<usize>,
@@ -44,15 +53,23 @@ impl Column {
         columns.push(Self::Int(Vec::new()));
         let column = match schema {
             Schema::Int | Schema::Decimal { .. } => Self::Int(Vec::new()),
+            Schema::BigInt => Self::BigInt(Vec::new()),
             Schema::Float => Self::Float(Vec::new()),
             Schema::Bool => Self::Bool(Vec::new()),
             Schema::String => Self::String(Vec::new()),
-            Schema::Record(fields) => Self::Record {
-                fields: fields
+            Schema::Record(fields) => Self::allocate_fields(fields, columns),
+            Schema::Variant(arms) => Self::Variant {
+                tags: Vec::new(),
+                rows: Vec::new(),
+                arms: arms
                     .iter()
-                    .map(|f| Self::allocate(&f.schema, columns))
+                    .map(|arm| {
+                        let id = columns.len();
+                        columns.push(Self::Int(Vec::new()));
+                        columns[id] = Self::allocate_fields(&arm.fields, columns);
+                        id
+                    })
                     .collect(),
-                len: 0,
             },
             Schema::Array(element) => Self::Array {
                 offsets: vec![0],
@@ -71,13 +88,25 @@ impl Column {
         columns[id] = column;
         id
     }
+    /// A record column with a column for each of `fields` after it.
+    fn allocate_fields(fields: &[Field], columns: &mut Vec<Column>) -> Self {
+        Self::Record {
+            fields: fields
+                .iter()
+                .map(|f| Self::allocate(&f.schema, columns))
+                .collect(),
+            len: 0,
+        }
+    }
     pub(crate) fn len(&self) -> usize {
         match self {
             Self::Int(v) => v.len(),
+            Self::BigInt(v) => v.len(),
             Self::Float(v) => v.len(),
             Self::Bool(v) => v.len(),
             Self::String(v) => v.len(),
             Self::Record { len, .. } => *len,
+            Self::Variant { tags, .. } => tags.len(),
             Self::Array { offsets, .. } | Self::Optional { offsets, .. } => offsets.len() - 1,
             Self::Matrix { shapes, .. } => shapes.len(),
         }
@@ -125,19 +154,56 @@ impl Column {
                 id
             }
             (Schema::Record(storage), Schema::Record(public)) => {
-                let Column::Record { ref fields, .. } = columns[id] else {
-                    unreachable!("record column")
+                Self::relink_fields(columns, storage, public, id);
+                id
+            }
+            // A public variant keeps the arms that a check left possible,
+            // in their order, and every value has one of them.
+            (Schema::Variant(storage), Schema::Variant(public)) => {
+                let Column::Variant { ref arms, .. } = columns[id] else {
+                    unreachable!("variant column")
                 };
-                let mut fields = fields.clone();
-                for ((field, storage), public) in fields.iter_mut().zip(storage).zip(public) {
-                    *field = Self::relink(columns, &storage.schema, &public.schema, *field);
+                let mut kept = Vec::with_capacity(public.len());
+                let mut renumbered = vec![usize::MAX; storage.len()];
+                for (at, public) in public.iter().enumerate() {
+                    let arm = storage
+                        .iter()
+                        .position(|arm| arm.tag == public.tag)
+                        .expect("a public arm is a storage arm");
+                    renumbered[arm] = at;
+                    kept.push((arm, arms[arm]));
                 }
-                if let Column::Record { fields: old, .. } = &mut columns[id] {
-                    *old = fields;
+                for (arm, column) in &kept {
+                    Self::relink_fields(
+                        columns,
+                        &storage[*arm].fields,
+                        &public[renumbered[*arm]].fields,
+                        *column,
+                    );
+                }
+                if let Column::Variant { tags, arms, .. } = &mut columns[id] {
+                    for tag in tags.iter_mut() {
+                        debug_assert_ne!(renumbered[*tag], usize::MAX);
+                        *tag = renumbered[*tag];
+                    }
+                    *arms = kept.into_iter().map(|(_, column)| column).collect();
                 }
                 id
             }
             _ => id,
+        }
+    }
+    /// [`relink`](Self::relink) each field of the record column `id`.
+    fn relink_fields(columns: &mut [Column], storage: &[Field], public: &[Field], id: usize) {
+        let Column::Record { ref fields, .. } = columns[id] else {
+            unreachable!("record column")
+        };
+        let mut fields = fields.clone();
+        for ((field, storage), public) in fields.iter_mut().zip(storage).zip(public) {
+            *field = Self::relink(columns, &storage.schema, &public.schema, *field);
+        }
+        if let Column::Record { fields: old, .. } = &mut columns[id] {
+            *old = fields;
         }
     }
 }
@@ -182,12 +248,19 @@ impl<'a> RecordRef<'a> {
     pub fn schema(self) -> &'a Schema {
         self.schema
     }
-    /// Borrow each field and its value in declaration order.
+    /// Borrow each field and its value in declaration order. The fields of
+    /// a variant are those of its selected arm.
     pub fn fields(self) -> Result<impl ExactSizeIterator<Item = (&'a Field, Self)>, AccessError> {
-        let (Schema::Record(schema), Column::Record { fields, .. }) =
-            (self.schema, &self.columns[self.column])
-        else {
-            return Err(AccessError::ExpectedRecord);
+        let (schema, column, row) = match (self.schema, &self.columns[self.column]) {
+            (Schema::Record(schema), Column::Record { .. }) => (schema, self.column, self.row),
+            (Schema::Variant(schema), Column::Variant { tags, rows, arms }) => {
+                let arm = tags[self.row];
+                (&schema[arm].fields, arms[arm], rows[self.row])
+            }
+            _ => return Err(AccessError::ExpectedRecord),
+        };
+        let Column::Record { fields, .. } = &self.columns[column] else {
+            unreachable!("a record column")
         };
         Ok(schema.iter().zip(fields).map(move |(field, &column)| {
             (
@@ -195,16 +268,36 @@ impl<'a> RecordRef<'a> {
                 Self {
                     schema: &field.schema,
                     column,
+                    row,
                     ..self
                 },
             )
         }))
     }
+    /// The field `name` of a record, or of the selected arm of a variant.
+    /// A field that only other arms declare is
+    /// [`AccessError::UnselectedArm`].
     pub fn field(self, name: &str) -> Result<Self, AccessError> {
-        self.fields()?
-            .find(|(field, _)| field.name == name)
-            .map(|(_, value)| value)
-            .ok_or_else(|| AccessError::UnknownEntry(name.into()))
+        if let Some((_, value)) = self.fields()?.find(|(field, _)| field.name == name) {
+            return Ok(value);
+        }
+        Err(match self.schema {
+            Schema::Variant(arms)
+                if arms
+                    .iter()
+                    .any(|arm| arm.fields.iter().any(|field| field.name == name)) =>
+            {
+                AccessError::UnselectedArm(name.into())
+            }
+            _ => AccessError::UnknownEntry(name.into()),
+        })
+    }
+    /// The selected arm of a variant: its tag and the schema of its fields.
+    pub fn arm(self) -> Result<&'a VariantArm, AccessError> {
+        match (self.schema, &self.columns[self.column]) {
+            (Schema::Variant(arms), Column::Variant { tags, .. }) => Ok(&arms[tags[self.row]]),
+            _ => Err(AccessError::ExpectedVariant),
+        }
     }
     pub fn index(self, index: usize) -> Result<Self, AccessError> {
         let (Schema::Array(schema), Column::Array { offsets, element }) =
@@ -237,6 +330,13 @@ impl<'a> RecordRef<'a> {
         match &self.columns[self.column] {
             Column::Int(v) => Ok(v[self.row]),
             _ => Err(AccessError::ExpectedInt),
+        }
+    }
+    /// An exact big integer.
+    pub fn as_bigint(self) -> Result<&'a BigInt, AccessError> {
+        match &self.columns[self.column] {
+            Column::BigInt(v) => Ok(&v[self.row]),
+            _ => Err(AccessError::ExpectedBigInt),
         }
     }
     /// A finite float. A decimal is an int in its stored units.
@@ -286,6 +386,12 @@ impl<'a> RecordRef<'a> {
         };
         Ok(self.matrix_over(values))
     }
+    pub fn as_bigint_matrix(self) -> Result<BigIntMatrix<'a>, AccessError> {
+        let Column::BigInt(values) = self.matrix_element()? else {
+            return Err(AccessError::ExpectedBigInt);
+        };
+        Ok(self.matrix_over(values))
+    }
     /// The column that holds the cells of this matrix.
     fn matrix_element(self) -> Result<&'a Column, AccessError> {
         match &self.columns[self.column] {
@@ -326,6 +432,7 @@ impl<'a> RecordRef<'a> {
     fn render(self, encoding: Encoding) -> Json {
         match (self.schema, &self.columns[self.column]) {
             (Schema::Int | Schema::Decimal { .. }, Column::Int(v)) => json!(v[self.row]),
+            (Schema::BigInt, Column::BigInt(v)) => json!(v[self.row].as_str()),
             (Schema::Float, Column::Float(v)) => json!(v[self.row]),
             (Schema::Bool, Column::Bool(v)) => json!(v[self.row]),
             (Schema::String, Column::String(v)) => json!(v[self.row]),
@@ -339,6 +446,22 @@ impl<'a> RecordRef<'a> {
                     })
                     .collect(),
             ),
+            (Schema::Variant(_), Column::Variant { .. }) => {
+                let tag = (
+                    "$tag".to_owned(),
+                    json!(self.arm().expect("variant schema").tag),
+                );
+                Json::Object(
+                    std::iter::once(tag)
+                        .chain(self.fields().expect("variant schema").filter_map(
+                            |(field, value)| {
+                                let value = value.render(encoding);
+                                (!value.is_null()).then(|| (field.name.clone(), value))
+                            },
+                        ))
+                        .collect(),
+                )
+            }
             (Schema::Optional(_), Column::Optional { .. }) => {
                 match self.optional().expect("optional schema") {
                     Some(value) => value.render(encoding),
@@ -352,18 +475,33 @@ impl<'a> RecordRef<'a> {
                     .collect(),
             ),
             (Schema::Matrix(element), Column::Matrix { .. }) => match **element {
-                Schema::Float => {
-                    matrix_json(self.as_float_matrix().expect("float matrix"), encoding)
-                }
-                _ => matrix_json(self.as_int_matrix().expect("int matrix"), encoding),
+                Schema::Float => matrix_json(
+                    self.as_float_matrix().expect("float matrix"),
+                    |cell| json!(cell),
+                    encoding,
+                ),
+                Schema::BigInt => matrix_json(
+                    self.as_bigint_matrix().expect("bigint matrix"),
+                    |cell| json!(cell.as_str()),
+                    encoding,
+                ),
+                _ => matrix_json(
+                    self.as_int_matrix().expect("int matrix"),
+                    |cell| json!(cell),
+                    encoding,
+                ),
             },
             _ => unreachable!("column storage is constructed from its schema"),
         }
     }
 }
-/// The JSON of `matrix`: its rows, after its shape in canonical JSON.
-fn matrix_json<T: serde::Serialize>(matrix: Matrix<'_, T>, encoding: Encoding) -> Json {
-    let rows: Vec<_> = matrix.rows().collect();
+/// The JSON of `matrix`, with `cell` the JSON of each cell: its rows,
+/// after its shape in canonical JSON.
+fn matrix_json<T>(matrix: Matrix<'_, T>, cell: impl Fn(&T) -> Json, encoding: Encoding) -> Json {
+    let rows: Vec<Vec<Json>> = matrix
+        .rows()
+        .map(|row| row.iter().map(&cell).collect())
+        .collect();
     match encoding {
         Encoding::Plain => json!(rows),
         Encoding::Canonical => json!({"shape": matrix.shape(), "rows": rows}),
@@ -380,6 +518,8 @@ pub struct Matrix<'a, T> {
 pub type IntMatrix<'a> = Matrix<'a, i64>;
 /// A matrix of finite float cells.
 pub type FloatMatrix<'a> = Matrix<'a, f64>;
+/// A matrix of exact big integer cells.
+pub type BigIntMatrix<'a> = Matrix<'a, BigInt>;
 // A borrowed view copies whatever its cells are; a derive would require
 // `T: Copy`.
 impl<T> Clone for Matrix<'_, T> {
@@ -437,12 +577,22 @@ impl<'a> Projection<'a> {
             let Some(name) = path.next() else {
                 return Ok((&columns[column], rank));
             };
-            let (
-                Schema::Record(fields),
+            // A variant of one arm stores its values in order in that
+            // arm's record. Other variants select their arms row by row.
+            let record = match (schema, &columns[column]) {
+                (Schema::Record(fields), _) => Some((fields, column)),
+                (Schema::Variant(arms), Column::Variant { arms: records, .. }) => match &arms[..] {
+                    [arm] => Some((&arm.fields, records[0])),
+                    _ => return Err(AccessError::VariantProjection((*name).into())),
+                },
+                _ => None,
+            };
+            let Some((
+                fields,
                 Column::Record {
                     fields: children, ..
                 },
-            ) = (schema, &columns[column])
+            )) = record.map(|(fields, column)| (fields, &columns[column]))
             else {
                 return Err(AccessError::UnknownEntry((*name).into()));
             };
@@ -528,6 +678,7 @@ impl<'a> Projection<'a> {
 pub fn schema_json(schema: &Schema) -> Json {
     match schema {
         Schema::Int => json!("int"),
+        Schema::BigInt => json!("bigint"),
         Schema::Float => json!("float"),
         Schema::Decimal { places } => json!({"type": "int", "places": places}),
         Schema::Bool => json!("bool"),
@@ -535,12 +686,21 @@ pub fn schema_json(schema: &Schema) -> Json {
         Schema::Array(element) => json!({ "array": schema_json(element) }),
         Schema::Matrix(element) => json!({ "matrix": schema_json(element) }),
         Schema::Optional(element) => json!({ "optional": schema_json(element) }),
-        Schema::Record(fields) => {
-            let fields: Vec<Json> = fields
+        Schema::Record(fields) => record_schema_json(fields),
+        Schema::Variant(arms) => {
+            let arms: Vec<Json> = arms
                 .iter()
-                .map(|Field { name, schema }| json!([name, schema_json(schema)]))
+                .map(|arm| json!([arm.tag, record_schema_json(&arm.fields)]))
                 .collect();
-            json!({ "record": fields })
+            json!({ "variant": arms })
         }
     }
+}
+/// The schema JSON of a record of `fields`.
+fn record_schema_json(fields: &[Field]) -> Json {
+    let fields: Vec<Json> = fields
+        .iter()
+        .map(|Field { name, schema }| json!([name, schema_json(schema)]))
+        .collect();
+    json!({ "record": fields })
 }

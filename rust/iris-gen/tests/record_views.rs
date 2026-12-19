@@ -42,3 +42,27 @@ fn matrix_views_borrow_the_cells_of_their_type() {
     assert!(source.contains("fn floats(self) -> gecode_iris::record::FloatMatrix<'a>"));
     assert!(source.contains(".as_float_matrix()"));
 }
+
+#[test]
+fn variant_views_are_enums_of_arm_payloads_and_bigints_borrow_exact_values() {
+    let parsed = parse(
+        b"x: choice {\n  \"n\" => number { value: bigint }\n  otherwise => self { cells: matrix[1, 1] bigint }\n}",
+        "reader",
+        LanguageVersion::SUPPORTED,
+    )
+    .unwrap();
+    let source = view_code(&parsed, &analyze(&parsed), Language::Rust).unwrap();
+    assert!(source.contains(
+        "pub enum RootX<'a> {\n    Number(RootXNumber<'a>),\n    Self2(RootXSelf<'a>),\n}"
+    ));
+    assert!(source.contains("\"number\" => Self::Number(RootXNumber(value)),"));
+    assert!(source.contains("_ => Self::Self2(RootXSelf(value)),"));
+    assert!(source.contains("Self::Self2(_) => \"self\","));
+    assert!(
+        source.contains(
+            "fn x(self) -> RootX<'a> {\n        RootX::new(self.0.field(\"x\").unwrap())"
+        )
+    );
+    assert!(source.contains("fn value(self) -> &'a gecode_iris::BigInt"));
+    assert!(source.contains("fn cells(self) -> gecode_iris::record::BigIntMatrix<'a>"));
+}

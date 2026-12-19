@@ -17,6 +17,7 @@ pub(super) fn is_expression(kind: K) -> bool {
             | K::Comprehension
             | K::IndexExpression
             | K::Field
+            | K::TagTest
     )
 }
 
@@ -103,7 +104,7 @@ impl Layout<'_> {
                 pending.push(Step::WrapIndex(node.clone(), indent));
                 push_in_order(pending, node.children(), indent);
             }
-            K::Unary | K::Field => push_in_order(pending, node.children(), indent),
+            K::Unary | K::Field | K::TagTest => push_in_order(pending, node.children(), indent),
             _ => {}
         }
     }

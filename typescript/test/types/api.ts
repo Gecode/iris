@@ -28,6 +28,7 @@ export function validUsage(input: Uint8Array): void {
   const present: boolean = data.has("row");
   const path: Path = ["jobs", 0, "steps", -1];
   const value: Value = data.get(path);
+  const tag: Value = data.get(["formula", "$tag"]);
   const exactValue: BigIntValue = data.get(["n"], { bigint: true });
   const projected: Value = data.project(["jobs", "steps", "duration"]);
   const exactProjected: BigIntValue = data.project(["jobs", "m"], { bigint: true });
@@ -35,7 +36,7 @@ export function validUsage(input: Uint8Array): void {
   const exactObject: BigIntRecordValue = data.toObject({ bigint: true });
   const field: Value | undefined = object["row"];
   const json: string = data.toJSON();
-  void [present, value, exactValue, projected, exactProjected, field, exactObject, json];
+  void [present, value, tag, exactValue, projected, exactProjected, field, exactObject, json];
 }
 
 export async function loading(bytes: Uint8Array, response: Response): Promise<void> {

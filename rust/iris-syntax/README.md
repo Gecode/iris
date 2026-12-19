@@ -10,11 +10,12 @@ and `sections` with label aliases, `after` headers, modifiers, defaults and
 sparse keyed arms, `one of` vocabularies and filtered comprehensions, and
 the TSPLIB and CVRPLIB forms: conditional readers, dense keyed rows,
 decimals, `layouts` tables, `required when` and `round`, `floor` and
-`ceil`.
+`ceil`, and the WCNF forms: `bigint` literals such as `12n`, ordered
+`choice` readers with their branches and `otherwise`, and `is` tag tests.
 
 The formatter lays out every form the parser accepts in the
 [1.0 style](../../docs/formatting.md) and refuses any spec with a syntax
-diagnostic. `guide_examples` reproduces the guide's 17 pairs,
+diagnostic. `guide_examples` reproduces the guide's 18 pairs,
 `rule_snapshots_at_three_widths` compares
 [rule snapshots](tests/fixtures/format/README.md) at widths 40, 80 and 100, and
 `repository_formatting` checks every syntax-clean `.iris` file in the

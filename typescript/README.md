@@ -196,11 +196,18 @@ policy.
   matrix copies into an array of rows. An absent optional value copies into
   `null`, and an absent field has no property, as in the canonical JSON
   document. A float copies into `number`, and an exact decimal into the
-  integer of its stored units. With the option `{ bigint: true }`,
-  `get`, `project` and `toObject` return integers as `bigint`.
+  integer of its stored units. A `bigint` value copies into an integer as
+  an int does. A variant copies into the object of its selected arm's
+  record, with the arm's tag as the property `$tag` before the fields, so
+  `$tag` discriminates the arms. A path step `"$tag"` selects the tag, a
+  path to a field that only another arm declares throws `RangeError`, and
+  a projection passes only through a variant of one arm. With the option
+  `{ bigint: true }`, `get`, `project` and `toObject` return integers and
+  bigints as `bigint`.
 - `data.toJSON()` returns the canonical JSON document of the Specification's
   data chapter, ending in a newline: the schema and the data, with matrices
-  as `{"shape": [rows, columns], "rows": [...]}`. The package writes it from
+  as `{"shape": [rows, columns], "rows": [...]}` and bigints as strings of
+  their digits. The package writes it from
   the copied record, in schema order. `JSON.stringify(data)` calls `toJSON`
   and so produces the document as one JSON string; write `data.toJSON()`
   directly instead. `data.toDzn()` throws a `DOMException` named
@@ -211,10 +218,10 @@ policy.
 
 ### 64-bit integers
 
-Iris integers are signed 64-bit. Without `{ bigint: true }`, `get`, `project`
-and `toObject` throw `RangeError` for a value beyond
-`Number.MAX_SAFE_INTEGER` (2^53 − 1) in magnitude, rather than round it. With
-it they are always exact.
+Iris integers are signed 64-bit, and `bigint` values have any size. Without
+`{ bigint: true }`, `get`, `project` and `toObject` throw `RangeError` for a
+value beyond `Number.MAX_SAFE_INTEGER` (2^53 − 1) in magnitude, rather than
+round it. With it they are always exact.
 
 ### Errors
 

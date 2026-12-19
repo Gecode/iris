@@ -27,79 +27,14 @@
       "task": "v1-026",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/cases--bigint-count": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--bigint-dzn": {
       "reason": "Libraries, parameters and dzn export need step 7.",
       "task": "v1-027",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/cases--bigint-empty-sentinel": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--bigint-plus": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--bigint-product": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--bigint-sentinel": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--bigint-sentinel-bound": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--bigint-sentinel-malformed": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--bigint-sentinel-missing": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--bigint-sign-arithmetic": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--bigint-suffix-input": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--bigint-zero": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--bigint-zero-variants": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--catalog-rejections": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--choice-is-not-capture": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--colour-text": {
@@ -117,25 +52,10 @@
       "task": "v1-027",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--empty-bigint-sum": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--empty-choice-fallback": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--empty-middle-offsets": {
       "reason": "Libraries, parameters and dzn export need step 7.",
       "task": "v1-027",
       "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--empty-variant": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--fatal-after-rejection-catalog": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
@@ -177,39 +97,9 @@
       "task": "v1-026",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--identical-bounded-spellings": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--identical-choice-spellings": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--incomplete-instance-count": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--interval-reversed": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--label-bound": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--label-overflow": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--label-word": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--lazy-default": {
@@ -262,46 +152,6 @@
       "task": "v1-027",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/cases--literal-first": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--literal-last": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--mixed-bigint-add": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--mixed-bigint-bound": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--move-bound-commits": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--move-unknown": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--named-choice-line-context": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--nested-variant": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--opening-offsets": {
       "reason": "Libraries, parameters and dzn export need step 7.",
       "task": "v1-027",
@@ -347,11 +197,6 @@
       "task": "v1-026",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/cases--unfiltered-optional-weight": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--unguarded-empty-min": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
@@ -365,26 +210,6 @@
     "conformance/cases/1.0/spec-examples/cases--vocabulary-index": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--wcnf-hard-marker": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--wcnf-optional-weights": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--wcnf-prefix-commit": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--wcnf-soft-fallback": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--zero-instances-all": {
@@ -437,16 +262,6 @@
       "task": "v1-027",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/errors--error-source-type": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/errors--error-structure-unknown": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/formats--format-binpack": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
@@ -467,11 +282,6 @@
       "task": "v1-026",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/formats--format-wcnf": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/operations--instance-read": {
       "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
@@ -482,24 +292,9 @@
       "task": "v1-027",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/reading--bounded-choice": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/reading--colour-indices": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-026",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/reading--ordered-label": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/reading--token-patterns": {
-      "reason": "Ordered choices and exact big integers need step 5.",
-      "task": "v1-025",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/reading--unicode-picture": {

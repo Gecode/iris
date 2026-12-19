@@ -1,7 +1,7 @@
 //! Print borrowed accessors for the prepared record schema.
 use super::names::Identifiers;
 use super::quoted;
-use gecode_iris_sema::prepare::Schema;
+use gecode_iris_sema::prepare::{Field, Schema, VariantArm};
 
 fn indent(text: &str) -> String {
     format!("    {}", text.replace('\n', "\n    "))
@@ -60,13 +60,17 @@ pub(crate) fn record_views(schema: &Schema) -> String {
             Schema::Int | Schema::Decimal { .. } => {
                 ("i64".into(), chain(field, &[".as_int()", ".unwrap()"]))
             }
+            Schema::BigInt => (
+                "&'a gecode_iris::BigInt".into(),
+                chain(field, &[".as_bigint()", ".unwrap()"]),
+            ),
             Schema::Float => ("f64".into(), chain(field, &[".as_float()", ".unwrap()"])),
             Schema::Bool => ("bool".into(), chain(field, &[".as_bool()", ".unwrap()"])),
             Schema::String => ("&'a str".into(), chain(field, &[".as_str()", ".unwrap()"])),
             Schema::Array(element) => {
                 let (ty, body) = value(element, path, None, level + 1, declarations, types);
-                let mapper = if matches!(**element, Schema::Record(_)) {
-                    ty.strip_suffix("<'a>").expect("record type").to_owned()
+                let mapper = if let Some(constructor) = constructor(element, &ty) {
+                    constructor
                 } else if body.contains('\n')
                     || 8 + 4 * (level + 2) + ".map(|value| )".len() + body.len() > 100
                 {
@@ -81,8 +85,8 @@ pub(crate) fn record_views(schema: &Schema) -> String {
             }
             Schema::Optional(element) => {
                 let (ty, body) = value(element, path, None, level, declarations, types);
-                let mapper = if matches!(**element, Schema::Record(_)) {
-                    ty.strip_suffix("<'a>").expect("record type").to_owned()
+                let mapper = if let Some(constructor) = constructor(element, &ty) {
+                    constructor
                 } else if body.contains('\n')
                     || 8 + 4 * (level + 2) + ".map(|value| )".len() + body.len() > 100
                 {
@@ -107,55 +111,162 @@ pub(crate) fn record_views(schema: &Schema) -> String {
                     "gecode_iris::record::FloatMatrix<'a>".into(),
                     chain(field, &[".as_float_matrix()", ".unwrap()"]),
                 ),
+                Schema::BigInt => (
+                    "gecode_iris::record::BigIntMatrix<'a>".into(),
+                    chain(field, &[".as_bigint_matrix()", ".unwrap()"]),
+                ),
                 _ => unreachable!("a prepared matrix has numeric cells"),
             },
             Schema::Record(fields) => {
-                let mut base = name(path);
-                base.truncate(60);
-                let mut ty = base.clone();
-                let mut suffix = 2;
-                while !types.insert(ty.clone()) {
-                    ty = format!("{base}{suffix}");
-                    suffix += 1;
-                }
-                let mut declaration = format!(
-                    "#[allow(dead_code)]\n#[derive(Clone, Copy)]\npub struct {ty}<'a>(gecode_iris::record::RecordRef<'a>);\n#[allow(dead_code)]\nimpl<'a> {ty}<'a> {{"
-                );
-                // rustfmt closes an empty block on the opening line.
-                if !fields.is_empty() {
-                    declaration.push('\n');
-                }
-                let mut names = Identifiers::default();
-                for field in fields {
-                    let method = names.named(&field.name);
-                    let lookup = format!(".field({})", quoted(&field.name));
-                    let (field_type, body) = value(
-                        &field.schema,
-                        &format!("{path}_{method}"),
-                        Some(&lookup),
-                        0,
-                        declarations,
-                        types,
-                    );
-                    let body = indent(&indent(&body));
-                    let signature = format!("    pub fn {method}(self) -> {field_type} {{");
-                    let signature = if !field_type.contains('\n') && signature.len() <= 100 {
-                        signature
-                    } else {
-                        let brace = if !field_type.contains('\n') && field_type.len() > 85 {
-                            "\n    {"
-                        } else {
-                            " {"
-                        };
-                        format!("    pub fn {method}(\n        self,\n    ) -> {field_type}{brace}")
-                    };
-                    declaration.push_str(&format!("{signature}\n{body}\n    }}\n"));
-                }
-                declaration.push_str("}\n");
-                declarations.push(declaration);
+                let ty = record(fields, path, declarations, types);
                 (format!("{ty}<'a>"), format!("{ty}({})", chain(field, &[])))
             }
+            Schema::Variant(arms) => {
+                let ty = variant(arms, path, declarations, types);
+                (
+                    format!("{ty}<'a>"),
+                    format!("{ty}::new({})", chain(field, &[])),
+                )
+            }
         }
+    }
+    /// The function that makes a view of `element`, whose view type is
+    /// `ty`, from its record reference, if it is a record or variant.
+    fn constructor(element: &Schema, ty: &str) -> Option<String> {
+        let ty = ty.strip_suffix("<'a>");
+        match element {
+            Schema::Record(_) => Some(ty.expect("record type").to_owned()),
+            Schema::Variant(_) => Some(format!("{}::new", ty.expect("variant type"))),
+            _ => None,
+        }
+    }
+    /// A type name for the value at `path` that no other type has.
+    fn type_name(path: &str, types: &mut std::collections::HashSet<String>) -> String {
+        let mut base = name(path);
+        base.truncate(60);
+        let mut ty = base.clone();
+        let mut suffix = 2;
+        while !types.insert(ty.clone()) {
+            ty = format!("{base}{suffix}");
+            suffix += 1;
+        }
+        ty
+    }
+    /// Declare an enum for the variant at `path`, with one payload view of
+    /// each arm's fields, and return its name.
+    fn variant(
+        arms: &[VariantArm],
+        path: &str,
+        declarations: &mut Vec<String>,
+        types: &mut std::collections::HashSet<String>,
+    ) -> String {
+        let ty = type_name(path, types);
+        // Each arm is an enum variant named after its tag.
+        let mut names = std::collections::HashSet::from(["Self".to_owned()]);
+        let arms: Vec<(String, String, &VariantArm)> = arms
+            .iter()
+            .map(|arm| {
+                let mut base = name(&arm.tag);
+                base.truncate(40);
+                let mut variant = base.clone();
+                let mut suffix = 2;
+                while !names.insert(variant.clone()) {
+                    variant = format!("{base}{suffix}");
+                    suffix += 1;
+                }
+                let payload = record(
+                    &arm.fields,
+                    &format!("{path}_{}", arm.tag),
+                    declarations,
+                    types,
+                );
+                (variant, payload, arm)
+            })
+            .collect();
+        let mut declaration =
+            format!("#[allow(dead_code)]\n#[derive(Clone, Copy)]\npub enum {ty}<'a> {{\n");
+        for (variant, payload, _) in &arms {
+            declaration.push_str(&format!("    {variant}({payload}<'a>),\n"));
+        }
+        declaration.push_str(&format!("}}\n#[allow(dead_code)]\nimpl<'a> {ty}<'a> {{\n    fn new(value: gecode_iris::record::RecordRef<'a>) -> Self {{\n"));
+        if let [(variant, payload, _)] = &arms[..] {
+            declaration.push_str(&format!("        Self::{variant}({payload}(value))\n"));
+        } else {
+            declaration.push_str("        match value.arm().unwrap().tag.as_str() {\n");
+            for (at, (variant, payload, arm)) in arms.iter().enumerate() {
+                let pattern = if at + 1 == arms.len() {
+                    "_".to_owned()
+                } else {
+                    quoted(&arm.tag)
+                };
+                let body = format!("Self::{variant}({payload}(value))");
+                let line = format!("            {pattern} => {body},");
+                if line.len() <= 100 {
+                    declaration.push_str(&format!("{line}\n"));
+                } else {
+                    declaration.push_str(&format!(
+                        "            {pattern} => {{\n                {body}\n            }}\n"
+                    ));
+                }
+            }
+            declaration.push_str("        }\n");
+        }
+        declaration.push_str("    }\n    pub fn tag(self) -> &'a str {\n        match self {\n");
+        for (variant, _, arm) in &arms {
+            declaration.push_str(&format!(
+                "            Self::{variant}(_) => {},\n",
+                quoted(&arm.tag)
+            ));
+        }
+        declaration.push_str("        }\n    }\n}\n");
+        declarations.push(declaration);
+        ty
+    }
+    /// Declare a view of a record of `fields` at `path` and return its
+    /// name.
+    fn record(
+        fields: &[Field],
+        path: &str,
+        declarations: &mut Vec<String>,
+        types: &mut std::collections::HashSet<String>,
+    ) -> String {
+        let ty = type_name(path, types);
+        let mut declaration = format!(
+            "#[allow(dead_code)]\n#[derive(Clone, Copy)]\npub struct {ty}<'a>(gecode_iris::record::RecordRef<'a>);\n#[allow(dead_code)]\nimpl<'a> {ty}<'a> {{"
+        );
+        // rustfmt closes an empty block on the opening line.
+        if !fields.is_empty() {
+            declaration.push('\n');
+        }
+        let mut names = Identifiers::default();
+        for field in fields {
+            let method = names.named(&field.name);
+            let lookup = format!(".field({})", quoted(&field.name));
+            let (field_type, body) = value(
+                &field.schema,
+                &format!("{path}_{method}"),
+                Some(&lookup),
+                0,
+                declarations,
+                types,
+            );
+            let body = indent(&indent(&body));
+            let signature = format!("    pub fn {method}(self) -> {field_type} {{");
+            let signature = if !field_type.contains('\n') && signature.len() <= 100 {
+                signature
+            } else {
+                let brace = if !field_type.contains('\n') && field_type.len() > 85 {
+                    "\n    {"
+                } else {
+                    " {"
+                };
+                format!("    pub fn {method}(\n        self,\n    ) -> {field_type}{brace}")
+            };
+            declaration.push_str(&format!("{signature}\n{body}\n    }}\n"));
+        }
+        declaration.push_str("}\n");
+        declarations.push(declaration);
+        ty
     }
     let mut declarations = Vec::new();
     value(

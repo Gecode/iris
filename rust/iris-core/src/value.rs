@@ -46,9 +46,16 @@ pub enum AccessError {
     ExpectedOptional,
     ExpectedBool,
     ExpectedInt,
+    ExpectedBigInt,
     ExpectedFloat,
     ExpectedString,
     ExpectedScalar,
+    ExpectedVariant,
+    /// A field that only arms other than the selected one declare.
+    UnselectedArm(String),
+    /// A projection to this field through a variant of several arms, whose
+    /// values select their arms one by one.
+    VariantProjection(String),
     Unsupported(&'static str),
 }
 impl fmt::Display for AccessError {
@@ -64,9 +71,21 @@ impl fmt::Display for AccessError {
             Self::ExpectedOptional => f.write_str("expected an optional value"),
             Self::ExpectedBool => f.write_str("expected a boolean"),
             Self::ExpectedInt => f.write_str("expected integer leaves"),
+            Self::ExpectedBigInt => f.write_str("expected a big integer"),
             Self::ExpectedFloat => f.write_str("expected float leaves"),
             Self::ExpectedString => f.write_str("expected string leaves"),
             Self::ExpectedScalar => f.write_str("expected a scalar"),
+            Self::ExpectedVariant => f.write_str("expected a variant"),
+            Self::VariantProjection(name) => write!(
+                f,
+                "a projection to '{}' cannot pass through a variant of several arms",
+                shown_text(name)
+            ),
+            Self::UnselectedArm(name) => write!(
+                f,
+                "field '{}' belongs to an arm that is not selected",
+                shown_text(name)
+            ),
         }
     }
 }

@@ -44,8 +44,12 @@ and unfinished cases.
 schema in pre-order, then one column per schema node in pre-order, as
 gecode-iris-core stores the record. Every numeric array starts on an 8-byte
 boundary, so JavaScript views integers and offsets in place as
-`BigInt64Array` and `Uint32Array`. A column larger than the layout's 32-bit
-counts is a `size` failure.
+`BigInt64Array` and `Uint32Array`. A bigint column holds the canonical
+decimal digits of each value as a string column does. A variant column holds
+the arm index and the row within that arm's record of each value, and the
+record columns of its arms follow it in arm order. Format version 5 adds
+these two columns. A column larger than the layout's 32-bit counts is a
+`size` failure.
 
 Compared with [iris-wasm](../iris-wasm/README.md), the playground's crate, it
 keeps a parsed spec in a handle instead of taking strings per call, sets no

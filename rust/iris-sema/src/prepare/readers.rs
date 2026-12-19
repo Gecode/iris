@@ -1,9 +1,10 @@
 //! Readers: scalars, repetitions, matrices, lines, records and named
 //! readers, and the static input start of each.
 use super::{
-    Adjustment, CellOrder, Constant, Count, Expression, ExpressionKind, InputStart, KeyedRows,
-    LayoutTable, Limit, LineContext, MatrixLayout, Reader, ReaderKind, Resolver, RowBoundary,
-    Schema, Statement, Traversal, Triangle, keyword, scope::Entry, span, tokens,
+    Adjustment, CellOrder, ChoiceScope, Constant, Count, Expression, ExpressionKind, InputStart,
+    KeyedRows, LayoutTable, Limit, LineContext, MatrixLayout, Reader, ReaderKind, Resolver,
+    RowBoundary, Schema, Statement, Traversal, Triangle, VariantArm, keyword, scope::Entry, span,
+    tokens,
 };
 use crate::{Error, ErrorCode};
 use gecode_iris_syntax::{DecodedString, SyntaxKind as K, SyntaxNode, TextRange};
@@ -40,6 +41,14 @@ impl Resolver<'_> {
                     },
                     Schema::Float,
                 ),
+                "bigint" => (
+                    ReaderKind::BigInt {
+                        lower: None,
+                        upper: None,
+                        exclusive: false,
+                    },
+                    Schema::BigInt,
+                ),
                 "word" => (ReaderKind::Word, Schema::String),
                 "rest" => {
                     self.inside_line(reader_span, context)?;
@@ -67,6 +76,7 @@ impl Resolver<'_> {
             K::ArrayReader => return self.repeat(&node, context),
             K::Matrix => return self.matrix(&node, context),
             K::LineReader => return self.line_reader(&node, context),
+            K::Choice => return self.choice(&node, context),
             K::Block => {
                 let block = self.record(&node, context)?;
                 let schema = Schema::Record(block.fields.clone());
@@ -87,8 +97,8 @@ impl Resolver<'_> {
         }
         Ok(())
     }
-    /// A numeric range: an int or a float reader, as the common type of
-    /// its bounds says.
+    /// A numeric range: an int, bigint or float reader, as the common type
+    /// of its bounds says.
     fn range(
         &mut self,
         range: &SyntaxNode,
@@ -110,9 +120,11 @@ impl Resolver<'_> {
             .flatten()
             .map(|bound| bound.schema.operand().clone())
             .collect();
-        let float = match schemas.as_slice() {
-            [Schema::Float] | [Schema::Float, Schema::Float] => true,
-            [Schema::Int] | [Schema::Int, Schema::Int] => false,
+        let schema = match schemas.as_slice() {
+            [schema @ (Schema::Int | Schema::BigInt | Schema::Float)] => schema.clone(),
+            [left @ (Schema::Int | Schema::BigInt | Schema::Float), right] if left == right => {
+                left.clone()
+            }
             _ => {
                 return Err(self.error(
                     ErrorCode::Type,
@@ -121,7 +133,7 @@ impl Resolver<'_> {
                 ));
             }
         };
-        if !float {
+        if schema == Schema::Int {
             let kind = self.int(lower, upper, exclusive, adjustment)?;
             return Ok((kind, Schema::Int));
         }
@@ -132,14 +144,20 @@ impl Resolver<'_> {
                 "only an int reader can subtract",
             ));
         }
-        Ok((
+        let kind = if schema == Schema::BigInt {
+            ReaderKind::BigInt {
+                lower,
+                upper,
+                exclusive,
+            }
+        } else {
             ReaderKind::Float {
                 lower,
                 upper,
                 exclusive,
-            },
-            Schema::Float,
-        ))
+            }
+        };
+        Ok((kind, schema))
     }
     /// An int reader with resolved int bounds, if any.
     fn int(
@@ -260,8 +278,16 @@ impl Resolver<'_> {
         let mut children = node.children();
         let condition = self.expression(&children.next().expect("condition"))?;
         self.require(&condition, &Schema::Bool)?;
-        let then = self.reader(&children.next().expect("then reader"), context)?;
-        let otherwise = self.reader(&children.next().expect("else reader"), context)?;
+        let mut branch = |resolver: &mut Self, holds: bool| {
+            let kept = resolver.scopes.assumptions();
+            let tags = resolver.tags(&condition, holds);
+            resolver.scopes.assume(tags);
+            let reader = resolver.reader(&children.next().expect("conditional reader"), context);
+            resolver.scopes.forget(kept);
+            reader
+        };
+        let then = branch(self, true)?;
+        let otherwise = branch(self, false)?;
         if then.schema != otherwise.schema {
             return Err(self.error(
                 ErrorCode::Type,
@@ -408,8 +434,6 @@ impl Resolver<'_> {
         context: LineContext,
     ) -> Result<Reader, Error> {
         match self.scopes.lookup(name) {
-            // A reserved word, so no definition can take the name.
-            None if name == "bigint" => Err(self.deferred(use_span, "the bigint reader", "v1-025")),
             None => Err(self.error(ErrorCode::Name, use_span, "unknown reader")),
             Some((_, Entry::Value { .. })) => {
                 Err(self.error(ErrorCode::Type, use_span, "a value is not a reader"))
@@ -479,12 +503,15 @@ impl Resolver<'_> {
         let element = self.reader(&element_node, context)?;
         if !matches!(
             element.base().kind,
-            ReaderKind::Int { .. } | ReaderKind::Decimal { .. } | ReaderKind::Float { .. }
+            ReaderKind::Int { .. }
+                | ReaderKind::BigInt { .. }
+                | ReaderKind::Decimal { .. }
+                | ReaderKind::Float { .. }
         ) {
             return Err(self.error(
                 ErrorCode::Type,
                 element.span,
-                "a matrix reads int, decimal or float cells",
+                "a matrix reads int, bigint, decimal or float cells",
             ));
         }
         Ok(Reader {
@@ -629,7 +656,9 @@ impl Resolver<'_> {
         let value = self.constant(&value)?;
         let matches = matches!(
             (&value, &element.base().kind),
-            (Constant::Int(_), ReaderKind::Int { .. }) | (Constant::String(_), ReaderKind::Word)
+            (Constant::Int(_), ReaderKind::Int { .. })
+                | (Constant::BigInt(_), ReaderKind::BigInt { .. })
+                | (Constant::String(_), ReaderKind::Word)
         );
         if !matches {
             return Err(self.error(
@@ -640,7 +669,7 @@ impl Resolver<'_> {
         }
         Ok(Count::Sentinel { value, keyword })
     }
-    /// An int or string literal, such as a sentinel or a default.
+    /// An int, bigint or string literal, such as a sentinel or a default.
     pub(super) fn constant(&self, node: &SyntaxNode) -> Result<Constant, Error> {
         let (negative, literal) = if node.kind() == K::Unary {
             (true, node.first_child().expect("negated literal"))
@@ -664,6 +693,10 @@ impl Resolver<'_> {
                     )
                 })
             }
+            K::BigInteger => {
+                let value = super::expressions::big_integer(token.text());
+                Ok(Constant::BigInt(if negative { -value } else { value }))
+            }
             _ => Err(self.error(
                 ErrorCode::Type,
                 span(node),
@@ -677,6 +710,20 @@ impl Resolver<'_> {
 pub(super) fn public(reader: &Reader) -> Schema {
     match &reader.kind {
         ReaderKind::Record(block) => Schema::Record(block.public.clone()),
+        ReaderKind::Choice(choice) => {
+            let Schema::Variant(arms) = &reader.schema else {
+                unreachable!("a choice reads a variant")
+            };
+            Schema::Variant(
+                arms.iter()
+                    .zip(&choice.branches)
+                    .map(|(arm, branch)| VariantArm {
+                        tag: arm.tag.clone(),
+                        fields: branch.block.public.clone(),
+                    })
+                    .collect(),
+            )
+        }
         ReaderKind::Repeat { element, .. } => Schema::Array(Box::new(public(element))),
         ReaderKind::Line { element, .. } => public(element),
         ReaderKind::Named(inner) => public(inner),
@@ -726,6 +773,7 @@ fn keyword_in(node: &SyntaxNode, text: &str) -> bool {
 pub(super) fn start(reader: &Reader) -> Option<InputStart> {
     match &reader.kind {
         ReaderKind::Int { .. }
+        | ReaderKind::BigInt { .. }
         | ReaderKind::Float { .. }
         | ReaderKind::Decimal { .. }
         | ReaderKind::Word
@@ -733,6 +781,12 @@ pub(super) fn start(reader: &Reader) -> Option<InputStart> {
         | ReaderKind::Layouts(_)
         | ReaderKind::Rest
         | ReaderKind::Raw => Some(InputStart::Token),
+        ReaderKind::Choice(choice) => Some(match choice.scope {
+            ChoiceScope::Token => InputStart::Token,
+            ChoiceScope::Line => InputStart::Line {
+                keyword: choice.keyword,
+            },
+        }),
         ReaderKind::Keyed(rows) => Some(InputStart::Line { keyword: rows.line }),
         ReaderKind::Conditional {
             then, otherwise, ..

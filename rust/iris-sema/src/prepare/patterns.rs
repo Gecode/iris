@@ -86,7 +86,11 @@ impl Resolver<'_> {
         let reader = self.reader(&type_node, super::LineContext::Bounded)?;
         if !matches!(
             reader.base().kind,
-            ReaderKind::Int { .. } | ReaderKind::Word | ReaderKind::OneOf(_) | ReaderKind::Rest
+            ReaderKind::Int { .. }
+                | ReaderKind::BigInt { .. }
+                | ReaderKind::Word
+                | ReaderKind::OneOf(_)
+                | ReaderKind::Rest
         ) {
             return Err(self.error(
                 ErrorCode::Type,

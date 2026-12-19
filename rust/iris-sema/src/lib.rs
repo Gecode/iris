@@ -1,9 +1,11 @@
 //! Resolve supported Iris readers and their ordered result schemas before input.
+mod bigint;
 mod diagnostic;
 pub mod prepare;
 mod render;
 pub use render::{render_error, render_excerpt, render_format_error};
 
+pub use bigint::{BigInt, ParseBigIntError, TryFromBigIntError};
 pub use diagnostic::{Error, ErrorCode};
 use gecode_iris_syntax::Parse;
 

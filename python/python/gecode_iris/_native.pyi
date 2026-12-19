@@ -53,18 +53,22 @@ class Data:
     ``data["n"]`` returns a field's value and ``data["jobs", 0, "steps"]`` the
     value at a path of field names and indices. Values are copied into Python
     objects on each access: an ``int``, ``float``, ``bool`` or ``str`` for a
-    scalar, with an exact decimal as an ``int`` in its stored units, a list
-    for an array, a list of rows, each a list of ``int`` or ``float``, for a
-    matrix, a ``dict`` in field order for a record and ``None`` for an absent optional
-    value, which has no key in its record's ``dict``. The copies share nothing
-    with the data, so they stay valid whatever is read next.
+    scalar, with an exact decimal as an ``int`` in its stored units and a
+    bigint as an exact ``int``, a list for an array, a list of rows, each a
+    list of ``int`` or ``float``, for a matrix, a ``dict`` in field order for a
+    record, the ``dict`` of its selected arm's record with the arm's tag at
+    ``"$tag"`` first for a variant, and ``None`` for an absent optional value,
+    which has no key in its record's ``dict``. The copies share nothing with
+    the data, so they stay valid whatever is read next.
     """
 
     def __getitem__(self, key: str | tuple[PathStep, ...], /) -> Value:
         """The value at a field name or a path.
 
         Indices select the rows and cells of a matrix as of its list of rows.
-        Raises ``KeyError`` for an unknown field or a step past an absent
+        A name selects a field of a record or of a variant's selected arm, and
+        ``"$tag"`` the tag of that arm. Raises ``KeyError`` for an unknown
+        field, a field of an arm that is not selected or a step past an absent
         value, ``IndexError`` for an index outside its array or matrix, and
         ``TypeError`` for a step that does not fit the value, such as an index
         into a record.
@@ -78,7 +82,9 @@ class Data:
         array on the way.
 
         ``data.project("jobs", "steps", "duration")`` is the durations of each
-        job's steps, an empty list for a job without steps.
+        job's steps, an empty list for a job without steps. Raises ``KeyError``
+        for a name off the schema, and for a path through a variant of more
+        than one arm.
         """
 
     def to_dict(self) -> dict[str, Value]:

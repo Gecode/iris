@@ -260,7 +260,8 @@ impl Resolver<'_> {
         }
         let value = self.constant(&literal)?;
         let fits = match (&value, &reader.base().kind) {
-            (Constant::Int(_), ReaderKind::Int { .. }) => true,
+            (Constant::Int(_), ReaderKind::Int { .. })
+            | (Constant::BigInt(_), ReaderKind::BigInt { .. }) => true,
             (Constant::String(word), ReaderKind::OneOf(words)) => words.contains(word),
             (Constant::String(word), ReaderKind::Layouts(table)) => table.order(word).is_some(),
             (Constant::String(_), ReaderKind::Word | ReaderKind::Rest | ReaderKind::Raw) => true,
@@ -382,7 +383,7 @@ fn reader_uses(reader: &Reader, uses: &mut Vec<Use>) {
                 expression_uses(&adjustment.amount, uses);
             }
         }
-        ReaderKind::Float { lower, upper, .. } => {
+        ReaderKind::Float { lower, upper, .. } | ReaderKind::BigInt { lower, upper, .. } => {
             for bound in [lower, upper].into_iter().flatten() {
                 expression_uses(bound, uses);
             }
@@ -439,6 +440,16 @@ fn reader_uses(reader: &Reader, uses: &mut Vec<Use>) {
             }
         }
         ReaderKind::Pattern { pattern, .. } => pattern_uses(pattern, uses),
+        ReaderKind::Choice(choice) => {
+            for branch in &choice.branches {
+                if let Some(pattern) = &branch.pattern {
+                    pattern_uses(pattern, uses);
+                }
+                for statement in &branch.block.statements {
+                    statement_uses(statement, uses);
+                }
+            }
+        }
         ReaderKind::Named(inner) => reader_uses(inner, uses),
     }
 }
@@ -482,13 +493,14 @@ fn statement_uses(statement: &Statement, uses: &mut Vec<Use>) {
 }
 fn expression_uses(expression: &Expression, uses: &mut Vec<Use>) {
     match &expression.kind {
-        E::Int(_) | E::Float(_) | E::Bool(_) | E::String(_) => {}
+        E::Int(_) | E::BigInt(_) | E::Float(_) | E::Bool(_) | E::String(_) => {}
         E::Binding { level, slot } => uses.push(Use {
             level: *level,
             slot: *slot,
             span: expression.span,
         }),
-        E::Field { base, .. } => expression_uses(base, uses),
+        E::Field { base, .. } | E::Member { base, .. } => expression_uses(base, uses),
+        E::TagTest { operand, .. } => expression_uses(operand, uses),
         E::Index { base, index, .. } => {
             expression_uses(base, uses);
             expression_uses(index, uses);
@@ -505,6 +517,12 @@ fn expression_uses(expression: &Expression, uses: &mut Vec<Use>) {
             expression_uses(argument, uses);
         }
         E::Comprehension {
+            source,
+            filter,
+            body,
+            ..
+        }
+        | E::Summation {
             source,
             filter,
             body,

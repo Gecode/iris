@@ -9,12 +9,17 @@ decimal or float cells, row boundary and layout of a matrix and the scalar
 `at` path of a check. Float ranges and arithmetic stay separate from int and decimal
 values, and both arms of a conditional reader must share one schema. It prepares
 `sections` arms, their occurrences, defaults and prerequisites, and optional
-values. A check or presence test narrows an optional field of its own
-record to required in the public schema, which can differ from the declared
-storage schema. The bigint reader, matrix expressions, a layout chosen by
-an expression other than a field, float and decimal defaults,
-`one of ... as indices`, comprehensions other than `all` and `any` and `at`
-paths to records or collections are rejected as not implemented yet. The earlier conservative semantic model is unavailable to live
+values. It prepares exact `bigint` readers, literals and sums, which the
+owned `BigInt` type holds as canonical decimal text, and ordered `choice`
+readers, whose arms become a `Schema::Variant` of tagged records. A field
+read through a variant is optional when only some arms declare it. A check
+or presence test narrows an optional field of its own record to required
+in the public schema, and an `is` test narrows a variant to the arms it
+allows, so the public schema can differ from the declared storage schema.
+Matrix expressions, a layout chosen by an expression other than a field,
+float and decimal defaults, `one of ... as indices`, a binder over matrix
+rows and `at` paths to records or collections are rejected as not
+implemented yet. The earlier conservative semantic model is unavailable to live
 consumers until its assigned port.
 
 See [development checks](../../conformance/gaps/README.md) for active checks,

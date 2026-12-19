@@ -133,7 +133,7 @@ impl Resolver<'_> {
         self.scopes.pop();
         Ok(fields.block(statements))
     }
-    fn statements(
+    pub(super) fn statements(
         &mut self,
         node: &SyntaxNode,
         target: &mut Fields<'_>,
@@ -312,6 +312,9 @@ impl Resolver<'_> {
         let expression = self.expression(&condition)?;
         self.require(&expression, &Schema::Bool)?;
         self.narrow(&expression, target);
+        // Reading ends where the check fails, so its tags hold afterwards.
+        let tags = self.tags(&expression, true);
+        self.scopes.assume(tags);
         let at = children
             .next()
             .map(|path| self.check_location(&path))

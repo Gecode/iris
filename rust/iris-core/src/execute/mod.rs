@@ -1,4 +1,5 @@
 //! Execute prepared readers into schema-backed columns.
+mod choice;
 mod copy;
 mod cursor;
 mod evaluate;
@@ -16,10 +17,15 @@ use crate::{
     record::{Column, RecordData},
 };
 use cursor::Cursor;
-use gecode_iris_sema::prepare::{Expression, Prepared, Reader, ReaderKind as R, Schema, Statement};
+use gecode_iris_sema::{
+    BigInt,
+    prepare::{Expression, Field, Member, Prepared, Reader, ReaderKind as R, Schema, Statement},
+};
 use gecode_iris_syntax::TextRange;
-use std::{collections::HashSet, ops::Range, rc::Rc};
+use std::{collections::HashSet, ops::Range, rc::Rc, sync::Arc};
 
+/// The bigint digits that one unit of work pays for.
+const DIGITS_PER_UNIT: usize = 8;
 /// The column and row of a stored value, which give its path and, through
 /// its origin, its input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,9 +52,18 @@ struct Selection {
     column: usize,
     row: usize,
     // A projection keeps the array's offsets and selects a different element
-    // column. Only paths crossing a second array need deferred field slots.
+    // column. Only paths crossing a second array or a variant need deferred
+    // accesses.
     projected_element: Option<usize>,
-    nested_fields: Vec<usize>,
+    nested_accesses: Vec<Access>,
+}
+/// A field access deferred to each element of a projected array.
+#[derive(Debug, Clone)]
+enum Access {
+    /// The record field in this slot.
+    Field(usize),
+    /// The member of a variant, absent where the selected arm lacks it.
+    Member(Arc<Member>),
 }
 impl Selection {
     fn new(column: usize, row: usize) -> Self {
@@ -56,7 +71,7 @@ impl Selection {
             column,
             row,
             projected_element: None,
-            nested_fields: Vec::new(),
+            nested_accesses: Vec::new(),
         }
     }
 }
@@ -80,16 +95,40 @@ enum Evaluated {
     /// A present stored value, or a projection through an array.
     Stored(Selection),
     Int(i64),
+    BigInt(BigInt),
     /// A finite computed float.
     Float(f64),
     /// A boolean and the witness that locates it when it fails a check.
     Bool(bool, Option<Witness>),
     String(String),
-    /// A missing optional value, at the location of its optional column.
-    Absent(ValueLocation),
+    /// A missing value.
+    Absent(Absence),
     /// An array computed by `flatten`, whose elements keep their own
     /// paths and inputs.
     Gathered(Rc<[Evaluated]>),
+}
+/// Why a value is absent.
+#[derive(Debug, Clone)]
+enum Absence {
+    /// An optional value at this location of its optional column.
+    Optional(ValueLocation),
+    /// A member that the selected arm of the variant at `variant` lacks.
+    Member {
+        variant: ValueLocation,
+        member: Arc<Member>,
+    },
+}
+impl Absence {
+    /// The stored value that locates the absence: the optional place, or
+    /// the variant without the member.
+    fn location(&self) -> ValueLocation {
+        match self {
+            Self::Optional(location)
+            | Self::Member {
+                variant: location, ..
+            } => *location,
+        }
+    }
 }
 enum PathPart<'a> {
     Field(&'a str),
@@ -170,6 +209,15 @@ pub(crate) fn read(
 impl<'a> Execution<'a> {
     fn charge(&mut self) -> Result<(), Failure> {
         self.cursor.charge()
+    }
+    /// Charge the work of handling the digits of `value`: one unit for
+    /// every [`DIGITS_PER_UNIT`] of them, so that a stop stays prompt
+    /// however long the values are.
+    fn charge_digits(&mut self, value: &BigInt) -> Result<(), Failure> {
+        for _ in 0..value.as_str().len() / DIGITS_PER_UNIT {
+            self.charge()?;
+        }
+        Ok(())
     }
     /// A failure of the input at `bytes` read by the reader at `span`.
     fn input_error(
@@ -274,10 +322,15 @@ impl<'a> Execution<'a> {
                 return true;
             }
             match (schema, &columns[column]) {
-                (Schema::Record(schema), Column::Record { fields, .. }) => {
-                    for (field, child) in schema.iter().zip(fields) {
-                        parents.push((column, Some(&field.name)));
-                        if ancestors(&field.schema, columns, *child, target, parents) {
+                (Schema::Record(schema), _) => {
+                    return field_ancestors(schema, columns, column, target, parents);
+                }
+                (Schema::Variant(arms), Column::Variant { arms: records, .. }) => {
+                    for (arm, record) in arms.iter().zip(records) {
+                        parents.push((column, None));
+                        if *record == target
+                            || field_ancestors(&arm.fields, columns, *record, target, parents)
+                        {
                             return true;
                         }
                         parents.pop();
@@ -296,6 +349,29 @@ impl<'a> Execution<'a> {
             }
             false
         }
+        /// [`ancestors`] through the fields of the record `column`.
+        fn field_ancestors<'a>(
+            fields: &'a [Field],
+            columns: &[Column],
+            column: usize,
+            target: usize,
+            parents: &mut Vec<(usize, Option<&'a str>)>,
+        ) -> bool {
+            let Column::Record {
+                fields: children, ..
+            } = &columns[column]
+            else {
+                unreachable!("record column")
+            };
+            for (field, child) in fields.iter().zip(children) {
+                parents.push((column, Some(&field.name)));
+                if ancestors(&field.schema, columns, *child, target, parents) {
+                    return true;
+                }
+                parents.pop();
+            }
+            false
+        }
         let mut parents = Vec::new();
         let (mut schema, mut root, mut prefix) = (self.schema, 0, 0);
         for (i, part) in self.path.iter().enumerate().rev() {
@@ -309,6 +385,7 @@ impl<'a> Execution<'a> {
         let found = ancestors(schema, &self.columns, root, location.column, &mut parents);
         debug_assert!(found);
         let mut row = location.row;
+        let mut below = location.column;
         let mut path = Vec::new();
         for (column, field) in parents.into_iter().rev() {
             if let Some(name) = field {
@@ -335,9 +412,17 @@ impl<'a> Execution<'a> {
                     Column::Optional { offsets, .. } => {
                         row = offsets.partition_point(|offset| *offset <= row) - 1;
                     }
-                    _ => unreachable!("array, matrix or optional ancestor"),
+                    // The fields of an arm have the path of their variant.
+                    Column::Variant { tags, rows, arms } => {
+                        let arm = arms.iter().position(|arm| *arm == below);
+                        row = (0..tags.len())
+                            .find(|at| Some(tags[*at]) == arm && rows[*at] == row)
+                            .expect("an arm row belongs to a variant");
+                    }
+                    _ => unreachable!("array, matrix, optional or variant ancestor"),
                 }
             }
+            below = column;
         }
         path.extend(
             self.path[..prefix]
@@ -581,6 +666,7 @@ impl<'a> Execution<'a> {
         let row = self.columns[column].len();
         match &reader.kind {
             R::Int { .. }
+            | R::BigInt { .. }
             | R::Float { .. }
             | R::Decimal { .. }
             | R::Word
@@ -627,6 +713,7 @@ impl<'a> Execution<'a> {
                 self.frame(|this| this.pattern(*keyword, pattern, column))?;
                 self.finish_record(column, entry);
             }
+            R::Choice(choice) => self.choice(choice, column)?,
             R::Named(inner) => return self.reader(inner, column),
         }
         Ok(Selection::new(column, row))

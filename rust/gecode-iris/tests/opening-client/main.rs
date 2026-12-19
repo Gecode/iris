@@ -8,6 +8,7 @@ mod qaplib;
 mod sparse;
 mod tsplib;
 mod tsptw;
+mod wcnf;
 use gecode_iris::{Failure, HostError, Params, PathElement, ReadOptions, Spec};
 
 // DIMACS CNF and PSPLIB through generated views and borrowed projections.
@@ -273,11 +274,52 @@ fn routing() {
     assert_eq!(depot.input_span.as_ref().unwrap().bytes, 309..310);
 }
 
+// WCNF through generated views: a legacy header selected by its first
+// token, exact weights beyond the int range, and the soft fallback of the
+// current form.
+fn choices() {
+    let wcnf = Spec::parse(include_bytes!("wcnf.iris"), "wcnf").unwrap();
+    let data = wcnf
+        .read(include_bytes!("wcnf.txt"), "wcnf.txt", &Params::new())
+        .unwrap();
+    let wcnf::RootFormula::Legacy(legacy) = wcnf::root(&data).formula() else {
+        panic!("a legacy header");
+    };
+    assert_eq!(wcnf::root(&data).formula().tag(), "legacy");
+    assert_eq!(legacy.top().as_str(), "18446744073709551615");
+    let weights: Vec<i64> = legacy
+        .clauses()
+        .map(|clause| i64::try_from(clause.weight()).unwrap())
+        .collect();
+    assert_eq!(weights, [i64::MAX, i64::MAX]);
+    assert!(i64::try_from(legacy.top()).is_err());
+
+    let data = wcnf
+        .read(b"7 1 0 h 2 0", "current", &Params::new())
+        .unwrap();
+    let wcnf::RootFormula::Current(current) = wcnf::root(&data).formula() else {
+        panic!("the current form");
+    };
+    let costs: Vec<Option<String>> = current
+        .clauses()
+        .map(|clause| match clause.cost() {
+            wcnf::RootFormulaCurrentClausesCost::Soft(soft) => Some(soft.weight().to_string()),
+            wcnf::RootFormulaCurrentClausesCost::Hard(_) => None,
+        })
+        .collect();
+    assert_eq!(costs, [Some("7".to_owned()), None]);
+    assert_eq!(
+        data.record().unwrap().to_json()["formula"]["clauses"][1]["cost"],
+        serde_json::json!({"$tag": "hard"})
+    );
+}
+
 fn main() {
     formats();
     matrices();
     sections();
     routing();
+    choices();
     let source = include_bytes!("reader.iris");
     let spec = Spec::parse(source, "opening").unwrap();
     let first = spec
@@ -384,6 +426,6 @@ fn main() {
         Err(Failure::Language(_))
     ));
     println!(
-        "borrowed records, projection, ownership, empty arrays, limits, DIMACS CNF, PSPLIB, QAPLIB, TSPTW, Nonogram, DIMACS colouring, TSPLIB and CVRPLIB passed"
+        "borrowed records, projection, ownership, empty arrays, limits, DIMACS CNF, PSPLIB, QAPLIB, TSPTW, Nonogram, DIMACS colouring, TSPLIB, CVRPLIB and WCNF passed"
     );
 }

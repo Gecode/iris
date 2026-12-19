@@ -1,6 +1,6 @@
 //! Copy evaluated values into columns: computed fields and the payloads of
 //! keyed section arms.
-use super::{Evaluated, Execution, Origin, ValueLocation};
+use super::{Evaluated, Execution, Origin, Selection, ValueLocation};
 use crate::{Failure, UnsupportedFeature, record::Column};
 use gecode_iris_syntax::TextRange;
 
@@ -66,7 +66,7 @@ impl Execution<'_> {
                 let origin = match &value {
                     Evaluated::Stored(selected)
                         if selected.projected_element.is_none()
-                            && selected.nested_fields.is_empty() =>
+                            && selected.nested_accesses.is_empty() =>
                     {
                         self.copied(self.location(&value), mode)
                     }
@@ -75,6 +75,33 @@ impl Execution<'_> {
                         .flatten()
                         .map_or(Origin::None, Origin::Start),
                 };
+                self.origins[target].push(origin);
+            }
+            // The copy has the arm of the value, with its fields copied
+            // into that arm's record.
+            Column::Variant { arms, .. } => {
+                let Evaluated::Stored(selected) = &value else {
+                    unreachable!("a stored variant")
+                };
+                let Column::Variant {
+                    tags,
+                    rows,
+                    arms: records,
+                } = &self.columns[selected.column]
+                else {
+                    unreachable!("a variant column")
+                };
+                let arm = tags[selected.row];
+                let source = Selection::new(records[arm], rows[selected.row]);
+                let record = arms[arm];
+                let row = self.columns[record].len();
+                self.copy(&Evaluated::Stored(source), record, mode, range)?;
+                let Column::Variant { tags, rows, .. } = &mut self.columns[target] else {
+                    unreachable!("variant column")
+                };
+                tags.push(arm);
+                rows.push(row);
+                let origin = self.copied(self.location(&value), mode);
                 self.origins[target].push(origin);
             }
             Column::Record { fields, .. } => {

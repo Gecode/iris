@@ -224,6 +224,29 @@ fn an_open_repetition_charges_the_work_budget_per_element() {
 }
 
 #[test]
+fn bigint_arithmetic_charges_the_work_budget_by_its_digits() {
+    // Each of the 100 additions handles 8,000 digits, about 1,000 units.
+    let spec = Spec::parse(
+        b"big: bigint\nxs: [100] bigint\nt = sum(x in xs: x + big)",
+        "reader",
+    )
+    .unwrap();
+    let input = format!("{} {}", "9".repeat(8_000), "1 ".repeat(100));
+    let read = |max_work| {
+        let options = ReadOptions {
+            max_work: Some(max_work),
+            cancellation: None,
+        };
+        spec.read_with_options(input.as_bytes(), "input", &Params::new(), &options)
+    };
+    assert!(matches!(
+        read(50_000),
+        Err(Failure::Host(HostError::ResourceLimit))
+    ));
+    assert!(read(1_000_000).is_ok());
+}
+
+#[test]
 fn a_huge_discarded_count_reserves_no_storage() {
     for source in [
         &b"_: [9223372036854775807] int"[..],
@@ -576,4 +599,162 @@ fn dense_keys_cover_exactly_their_base_and_count() {
             )
         );
     }
+}
+
+/// The header choice of the Taillard reader, without its instances and
+/// the binder over matrix rows (v1-027).
+const TAILLARD_SHOP: &str = r#"type Count = 1..
+shop: choice {
+  line "number of jobs, number of machines, initial seed, upper bound and lower bound :" => flow {
+    line "{jobs:Count} {machines:Count} {seed:int} {upper:int} {lower:int}"
+    line "processing times :"
+    duration_by_machine: matrix[machines, jobs] 0.. strict
+  }
+  line "Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound" => job {
+    line "{jobs:Count} {machines:Count} {seed:int} {machine_seed:int} {upper:int} {lower:int}"
+    line "Times"
+    duration_by_job: matrix[jobs, machines] 0.. strict
+    line "Machines"
+    order: matrix[jobs, machines] 1..machines subtract 1 strict
+  }
+}
+check shop.lower <= shop.upper "bounds reversed"
+"#;
+
+#[test]
+fn a_taillard_header_choice_selects_its_arm_and_matrix_axes() {
+    use gecode_iris_core::{AccessError, PathElement::Field};
+    let spec = Spec::parse(TAILLARD_SHOP.as_bytes(), "taillard").unwrap();
+    let flow = "number of jobs, number of machines, initial seed, upper bound and lower bound :\n\
+                3 2 873654221 10 9\nprocessing times :\n1 2 3\n4 5 6\n";
+    let data = spec.read(flow.as_bytes(), "flow", &Params::new()).unwrap();
+    let shop = data.record().unwrap().root().field("shop").unwrap();
+    assert_eq!(shop.arm().unwrap().tag, "flow");
+    assert_eq!(shop.field("jobs").unwrap().as_int(), Ok(3));
+    let durations = shop
+        .field("duration_by_machine")
+        .unwrap()
+        .as_int_matrix()
+        .unwrap();
+    assert_eq!(durations.shape(), (2, 3));
+    assert_eq!(durations.row(1), Some(&[4, 5, 6][..]));
+    assert_eq!(
+        shop.field("duration_by_job").unwrap_err(),
+        AccessError::UnselectedArm("duration_by_job".into())
+    );
+    assert_eq!(
+        shop.field("missing").unwrap_err(),
+        AccessError::UnknownEntry("missing".into())
+    );
+
+    let job = "Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound\n\
+               2 3 1 2 10 9\nTimes\n1 2 3\n4 5 6\nMachines\n1 2 3\n3 2 1\n";
+    let data = spec.read(job.as_bytes(), "job", &Params::new()).unwrap();
+    let shop = data.record().unwrap().root().field("shop").unwrap();
+    assert_eq!(shop.arm().unwrap().tag, "job");
+    let order = shop.field("order").unwrap().as_int_matrix().unwrap();
+    assert_eq!(order.shape(), (2, 3));
+    assert_eq!(order.row(1), Some(&[2, 1, 0][..]));
+    assert_eq!(
+        data.record().unwrap().to_json()["shop"]["$tag"],
+        serde_json::json!("job")
+    );
+
+    // The check compares a field that both arms supply.
+    let reversed = flow.replace("10 9", "9 10");
+    let Err(Failure::Language(error)) = spec.read(reversed.as_bytes(), "flow", &Params::new())
+    else {
+        panic!("reversed bounds")
+    };
+    assert_eq!(error.code.as_str(), "E-CHECK-FAILED");
+    assert_eq!(
+        error.path().unwrap(),
+        [Field("shop".into()), Field("lower".into())]
+    );
+}
+
+#[test]
+fn bigints_are_exact_beyond_the_int_range() {
+    let spec = Spec::parse(
+        b"xs: [2] bigint\ntotal = sum(xs)\nnegated = -total + 1n\ncells: matrix[2, 1] bigint strict",
+        "reader",
+    )
+    .unwrap();
+    let data = spec
+        .read(
+            b"9223372036854775807 +9223372036854775807\n-0\n000123456789012345678901234567890\n",
+            "input",
+            &Params::new(),
+        )
+        .unwrap();
+    let root = data.record().unwrap().root();
+    let total = root.field("total").unwrap().as_bigint().unwrap();
+    assert_eq!(total.as_str(), "18446744073709551614");
+    assert!(i64::try_from(total).is_err());
+    assert_eq!(
+        root.field("negated").unwrap().as_bigint().unwrap().as_str(),
+        "-18446744073709551613"
+    );
+    let cells = root.field("cells").unwrap().as_bigint_matrix().unwrap();
+    assert_eq!(cells.shape(), (2, 1));
+    let cells: Vec<_> = cells.cells().iter().map(ToString::to_string).collect();
+    assert_eq!(cells, ["0", "123456789012345678901234567890"]);
+    assert_eq!(
+        data.record().unwrap().canonical()["data"]["cells"],
+        serde_json::json!({"shape": [2, 1], "rows": [["0"], ["123456789012345678901234567890"]]})
+    );
+}
+
+#[test]
+fn a_committed_branch_never_retries_a_later_one() {
+    let spec = Spec::parse(
+        b"x: choice {\n  \"{n:int}\" => number {}\n  otherwise => name { w: word }\n}",
+        "reader",
+    )
+    .unwrap();
+    let Err(Failure::Language(error)) = spec.read(b"99999999999999999999", "input", &Params::new())
+    else {
+        panic!("an overflowing number")
+    };
+    assert_eq!(error.code.as_str(), "E-INPUT-OVERFLOW");
+    let data = spec.read(b"x9", "input", &Params::new()).unwrap();
+    let x = data.record().unwrap().root().field("x").unwrap();
+    assert_eq!(x.arm().unwrap().tag, "name");
+    assert_eq!(x.field("w").unwrap().as_str(), Ok("x9"));
+}
+
+#[test]
+fn projections_cross_only_a_variant_with_one_arm() {
+    use gecode_iris_core::AccessError;
+    let source = b"items: [] choice {\n  \"a\" => a { v: int }\n  \"b\" => b { v: int }\n}";
+    let spec = Spec::parse(source, "reader").unwrap();
+    let data = spec.read(b"a 1 b 2", "input", &Params::new()).unwrap();
+    let root = data.record().unwrap().root();
+    // Both arms declare `v`, but each value selects its own arm.
+    let error = root.project(&["items", "v"]).unwrap_err();
+    assert_eq!(error, AccessError::VariantProjection("v".into()));
+    assert_eq!(
+        error.to_string(),
+        "a projection to 'v' cannot pass through a variant of several arms"
+    );
+    let values: Vec<_> = root
+        .field("items")
+        .unwrap()
+        .iter()
+        .unwrap()
+        .map(|item| item.field("v").unwrap().as_int().unwrap())
+        .collect();
+    assert_eq!(values, [1, 2]);
+
+    let narrowed = b"items: [] choice {\n  \"a\" => a { v: int }\n  \"b\" => b { v: int }\n}\n\
+                     check all(i in items: i is a) \"only a\"";
+    let spec = Spec::parse(narrowed, "reader").unwrap();
+    let data = spec.read(b"a 1 a 2", "input", &Params::new()).unwrap();
+    let projection = data
+        .record()
+        .unwrap()
+        .root()
+        .project(&["items", "v"])
+        .unwrap();
+    assert_eq!(projection.to_json().unwrap(), serde_json::json!([1, 2]));
 }

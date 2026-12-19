@@ -14,6 +14,7 @@ pub use call_site::{CallSite, CallSites};
 pub use cancellation::{CancellationToken, ReadOptions};
 pub use error::{ContextWitness, Error, ErrorCode, InputSpan, Location, PathElement};
 use gecode_iris_sema::Analysis;
+pub use gecode_iris_sema::{BigInt, ParseBigIntError, TryFromBigIntError};
 pub use gecode_iris_syntax::LanguageVersion;
 use gecode_iris_syntax::{Parse, ParseError};
 pub use handle::Handle;

@@ -1,7 +1,7 @@
 //! The result of a read: a root record whose values are copied into Python
 //! objects on each access.
 use gecode_iris::{
-    AccessError, Data,
+    AccessError, BigInt, Data,
     record::{Matrix, RecordRef, Schema},
 };
 use pyo3::{
@@ -13,10 +13,12 @@ use pyo3::{
 
 /// The data from one read.
 ///
-/// Records become `dict`s in field order, arrays become lists, matrices
-/// become lists of rows, each a list of `int`s or `float`s, and scalars
-/// become `int`, `float`, `bool` or `str`. A present optional value becomes
-/// its value, and an absent one `None`, or no key of its record's `dict`.
+/// Records become `dict`s in field order, a variant the `dict` of its
+/// selected arm's record with the arm's tag at `"$tag"` first, arrays become
+/// lists, matrices become lists of rows, each a list of `int`s or `float`s,
+/// and scalars become `int`, `float`, `bool` or `str`, with a bigint as an
+/// exact `int`. A present optional value becomes its value, and an absent
+/// one `None`, or no key of its record's `dict`.
 /// The copies share nothing with the data, so they stay valid whatever is
 /// read next.
 #[pyclass(name = "Data", module = "gecode_iris", frozen)]
@@ -26,7 +28,9 @@ pub struct PyData(Data);
 impl PyData {
     /// The value at a field name, or at a path of field names and indices
     /// given as a tuple, as in `data["jobs", 0, "steps"]`. Indices select the
-    /// rows and cells of a matrix as of a list of rows.
+    /// rows and cells of a matrix as of a list of rows. A name selects a
+    /// field of a record or of a variant's selected arm, and `"$tag"` the
+    /// tag of that arm.
     fn __getitem__<'py>(
         &self,
         py: Python<'py>,
@@ -36,8 +40,9 @@ impl PyData {
         match select(self.root(), &path)? {
             Selection::Value(value) => copy(py, value, &[]),
             Selection::Absent => Ok(py.None().into_bound(py)),
-            Selection::Row(row) => row.into_bound_py_any(py),
-            Selection::Cell(cell) => cell.into_bound_py_any(py),
+            Selection::Row(row) => row.into_py(py),
+            Selection::Cell(cell) => cell.into_py(py),
+            Selection::Tag(tag) => tag.into_bound_py_any(py),
         }
     }
 
@@ -143,37 +148,121 @@ fn path_from_key(key: &Bound<'_, PyAny>) -> PyResult<Vec<Step>> {
     )))
 }
 
-/// What a path selects: a value of the data, an absent optional value, or a
-/// row or cell of a matrix, which the data does not store as values of
-/// their own.
+/// What a path selects: a value of the data, an absent optional value, a
+/// row or cell of a matrix, or the tag of a variant's selected arm, which
+/// the data does not store as values of their own.
 enum Selection<'a> {
     Value(RecordRef<'a>),
     Absent,
     Row(Cells<'a>),
-    Cell(Cell),
+    Cell(Cell<'a>),
+    Tag(&'a str),
 }
 
+/// The key of a variant's tag in its `dict`, and the path step to it.
+const TAG: &str = "$tag";
+
 /// The cells of a matrix row.
-#[derive(Clone, Copy, IntoPyObject)]
+#[derive(Clone, Copy)]
 enum Cells<'a> {
     Int(&'a [i64]),
     Float(&'a [f64]),
+    BigInt(&'a [BigInt]),
 }
 
-impl Cells<'_> {
-    fn cell(self, index: isize) -> Result<Cell, AccessError> {
+impl<'a> Cells<'a> {
+    fn cell(self, index: isize) -> Result<Cell<'a>, AccessError> {
         Ok(match self {
             Self::Int(cells) => Cell::Int(cells[resolve(index, cells.len())?]),
             Self::Float(cells) => Cell::Float(cells[resolve(index, cells.len())?]),
+            Self::BigInt(cells) => Cell::BigInt(&cells[resolve(index, cells.len())?]),
         })
+    }
+
+    /// The row as a list of `int` or `float`.
+    fn into_py(self, py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
+        match self {
+            Self::Int(cells) => cells.into_bound_py_any(py),
+            Self::Float(cells) => cells.into_bound_py_any(py),
+            Self::BigInt(cells) => bigint_list(py, cells),
+        }
     }
 }
 
 /// One cell of a matrix.
-#[derive(IntoPyObject)]
-enum Cell {
+enum Cell<'a> {
     Int(i64),
     Float(f64),
+    BigInt(&'a BigInt),
+}
+
+impl Cell<'_> {
+    fn into_py(self, py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
+        match self {
+            Self::Int(cell) => cell.into_bound_py_any(py),
+            Self::Float(cell) => cell.into_bound_py_any(py),
+            Self::BigInt(cell) => bigint(py, cell),
+        }
+    }
+}
+
+/// The decimal digits that an `i64` always holds.
+const CHUNK_DIGITS: usize = 18;
+
+/// A bigint as an exact `int`.
+///
+/// Python limits the digits that `int` converts from text, by default to
+/// 4300, so the digits are converted by halves instead, down to chunks that
+/// an `i64` holds. Python multiplies long `int`s in subquadratic time, so
+/// joining the halves keeps a long value fast too.
+fn bigint<'py>(py: Python<'py>, value: &BigInt) -> PyResult<Bound<'py, PyAny>> {
+    if let Ok(small) = i64::try_from(value) {
+        return small.into_bound_py_any(py);
+    }
+    let magnitude = digits_int(py, value.magnitude(), &mut Vec::new())?;
+    if value.is_negative() {
+        magnitude.neg()
+    } else {
+        Ok(magnitude)
+    }
+}
+
+/// The `int` of the decimal `digits`, as the high part times a power of ten
+/// plus the low part, whose length is the largest `18 * 2**k` below that of
+/// `digits`. `powers[k]` caches `10**(18 * 2**k)`.
+fn digits_int<'py>(
+    py: Python<'py>,
+    digits: &str,
+    powers: &mut Vec<Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    if digits.len() <= CHUNK_DIGITS {
+        let value: i64 = digits.parse().expect("at most 18 ASCII digits");
+        return value.into_bound_py_any(py);
+    }
+    let mut k = 0;
+    while CHUNK_DIGITS << (k + 1) < digits.len() {
+        k += 1;
+    }
+    let (high, low) = digits.split_at(digits.len() - (CHUNK_DIGITS << k));
+    let high = digits_int(py, high, powers)?;
+    let low = digits_int(py, low, powers)?;
+    while powers.len() <= k {
+        let next = match powers.last() {
+            Some(last) => last.mul(last)?,
+            None => 10_i64.pow(18).into_bound_py_any(py)?,
+        };
+        powers.push(next);
+    }
+    high.mul(&powers[k])?.add(low)
+}
+
+/// Bigints as a list of exact `int`s.
+fn bigint_list<'py>(py: Python<'py>, values: &[BigInt]) -> PyResult<Bound<'py, PyAny>> {
+    let list = PyList::empty(py);
+    for value in values {
+        list.append(bigint(py, value)?)?;
+    }
+    Ok(list.into_any())
 }
 
 impl<'a> Selection<'a> {
@@ -190,17 +279,25 @@ impl<'a> Selection<'a> {
 
     fn step(self, step: &Step) -> Result<Self, AccessError> {
         match (self, step) {
+            (Self::Value(value), Step::Field(name))
+                if name == TAG && matches!(value.schema(), Schema::Variant(_)) =>
+            {
+                Ok(Self::Tag(&value.arm()?.tag))
+            }
             (Self::Value(value), Step::Field(name)) => Self::of(value.field(name)?),
             (Self::Value(value), Step::Index(index)) => match value.schema() {
                 Schema::Matrix(element) => Ok(Self::Row(match **element {
                     Schema::Float => Cells::Float(row(value.as_float_matrix()?, *index)?),
+                    Schema::BigInt => Cells::BigInt(row(value.as_bigint_matrix()?, *index)?),
                     _ => Cells::Int(row(value.as_int_matrix()?, *index)?),
                 })),
                 _ => Self::of(value.index(resolve(*index, value.len()?)?)?),
             },
             (Self::Row(cells), Step::Index(index)) => cells.cell(*index).map(Self::Cell),
-            (Self::Row(_) | Self::Cell(_), Step::Field(_)) => Err(AccessError::ExpectedRecord),
-            (Self::Cell(_), Step::Index(_)) => Err(AccessError::ExpectedArray),
+            (Self::Row(_) | Self::Cell(_) | Self::Tag(_), Step::Field(_)) => {
+                Err(AccessError::ExpectedRecord)
+            }
+            (Self::Cell(_) | Self::Tag(_), Step::Index(_)) => Err(AccessError::ExpectedArray),
             (Self::Absent, _) => unreachable!("selection stops at an absent value"),
         }
     }
@@ -243,8 +340,8 @@ fn resolve(index: isize, len: usize) -> Result<usize, AccessError> {
 
 /// Copies what `names` reaches from `value`, with one list for each array
 /// passed on the way, as the core's projection renders it. With no names this
-/// copies `value` itself: a record into a `dict`, an array into a list and a
-/// scalar into an `int`, `bool` or `str`.
+/// copies `value` itself: a record or variant into a `dict`, an array into a
+/// list and a scalar into an `int`, `bool` or `str`.
 ///
 /// The containers still being filled live in a vector rather than in native
 /// stack frames, so a value of any depth converts on any thread.
@@ -353,10 +450,16 @@ fn visit<'py, 'a>(
                 .as_str()
                 .map_err(internal_error)?
                 .into_bound_py_any(py),
-            Schema::Record(_) => {
+            Schema::BigInt => bigint(py, value.as_bigint().map_err(internal_error)?),
+            Schema::Record(_) | Schema::Variant(_) => {
+                let object = PyDict::new(py);
+                // A variant's tag precedes the fields of its selected arm.
+                if let Schema::Variant(_) = schema {
+                    object.set_item(TAG, &value.arm().map_err(internal_error)?.tag)?;
+                }
                 let fields = value.fields().map_err(internal_error)?;
                 return Ok(Visit::Opened(Container {
-                    object: PyDict::new(py).into_any(),
+                    object: object.into_any(),
                     key,
                     // An absent field has no key.
                     children: Box::new(
@@ -371,6 +474,14 @@ fn visit<'py, 'a>(
                 Schema::Float => {
                     let matrix = value.as_float_matrix().map_err(internal_error)?;
                     PyList::new(py, matrix.rows()).map(Bound::into_any)
+                }
+                Schema::BigInt => {
+                    let matrix = value.as_bigint_matrix().map_err(internal_error)?;
+                    let rows = PyList::empty(py);
+                    for row in matrix.rows() {
+                        rows.append(bigint_list(py, row)?)?;
+                    }
+                    Ok(rows.into_any())
                 }
                 _ => {
                     let matrix = value.as_int_matrix().map_err(internal_error)?;
@@ -395,15 +506,19 @@ fn access_error(path: &[Step], error: AccessError) -> PyErr {
     let message = format!("{}: {error}", path_text(path));
     match error {
         AccessError::UnknownEntry(name) => PyKeyError::new_err(name),
+        AccessError::UnselectedArm(_) => PyKeyError::new_err(message),
         AccessError::IndexOutOfBounds => PyIndexError::new_err(message),
         _ => PyTypeError::new_err(message),
     }
 }
 
 fn projection_error(names: &[&str], error: AccessError) -> PyErr {
+    let message = format!("projection {}: {error}", names.join("."));
     match error {
         AccessError::UnknownEntry(name) => PyKeyError::new_err(name),
-        _ => PyTypeError::new_err(format!("projection {}: {error}", names.join("."))),
+        // Only a variant of one arm has the same fields in every value.
+        AccessError::VariantProjection(_) => PyKeyError::new_err(message),
+        _ => PyTypeError::new_err(message),
     }
 }
 

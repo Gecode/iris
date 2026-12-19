@@ -1,26 +1,40 @@
-//! Presence facts: the paths a boolean guarantees present on each outcome,
-//! and how a check makes guaranteed fields required in the public schema.
+//! Presence and tag facts: the paths a boolean guarantees present, and the
+//! variants it guarantees to have a tag, on each outcome, and how a check
+//! makes guaranteed fields required and known variants a single arm in the
+//! public schema.
 //!
-//! Facts only narrow the schema a successful read delivers. Expressions keep
-//! their declared schemas, so `flatten` still removes the declared layer and
-//! every use of an optional value still demands it at run time.
+//! Presence facts only narrow the schema a successful read delivers.
+//! Expressions keep their declared schemas, so `flatten` still removes the
+//! declared layer and every use of an optional value still demands it at run
+//! time. A known tag also selects the arm whose fields an expression sees.
 use super::{
     BinaryOperator, Expression, ExpressionKind as E, LogicalOperator, Quantifier, Resolver, Schema,
     UnaryOperator, statements::Fields,
 };
 
-/// A path from a value binding through record fields and, for a fact lifted
-/// from an unfiltered `all`, through every element of an array.
+/// A path from a value binding through record fields, variant members and,
+/// for a fact lifted from an unfiltered `all`, through every element of an
+/// array. A tag fact ends in the tag.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Path {
     level: usize,
     slot: usize,
     steps: Vec<Step>,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Step {
     Field(usize),
+    /// The field of this name in whichever arm of a variant has it.
+    Member(String),
     Each,
+    /// The variant has the arm with this tag.
+    Tag(String),
+}
+impl Path {
+    /// Whether this is a tag fact.
+    pub(super) fn is_tag(&self) -> bool {
+        matches!(self.steps.last(), Some(Step::Tag(_)))
+    }
 }
 /// The paths that a boolean guarantees present when it is true and when it
 /// is false.
@@ -54,9 +68,37 @@ impl Resolver<'_> {
             self.path(expression).map(Alias::Path)
         }
     }
+    /// The tag facts `condition` guarantees when it has the value `holds`.
+    pub(super) fn tags(&self, condition: &Expression, holds: bool) -> Vec<Path> {
+        let facts = self.facts(condition);
+        let paths = if holds {
+            facts.when_true
+        } else {
+            facts.when_false
+        };
+        paths.into_iter().filter(Path::is_tag).collect()
+    }
+    /// The tag that a known fact gives the variant `expression` names.
+    pub(super) fn known_tag(&self, expression: &Expression) -> Option<String> {
+        let path = self.path(expression)?;
+        self.scopes.tags().find_map(|fact| {
+            let (last, steps) = fact.steps.split_last()?;
+            match last {
+                Step::Tag(tag)
+                    if fact.level == path.level
+                        && fact.slot == path.slot
+                        && steps == path.steps =>
+                {
+                    Some(tag.clone())
+                }
+                _ => None,
+            }
+        })
+    }
     /// Make the fields of `target`'s record that a passed check guarantees
-    /// present required in their public schemas. Facts about other records,
-    /// including enclosing ones, stay local to the check.
+    /// present required in their public schemas, and the variants it gives
+    /// a tag that arm alone. Facts about other records, including enclosing
+    /// ones, stay local to the check.
     pub(super) fn narrow(&self, condition: &Expression, target: &mut Fields<'_>) {
         for path in self.facts(condition).when_true {
             let field = self
@@ -91,6 +133,11 @@ impl Resolver<'_> {
             E::Field { base, slot } if matches!(base.schema.required(), Schema::Record(_)) => {
                 let mut path = self.path(base)?;
                 path.steps.push(Step::Field(*slot));
+                Some(path)
+            }
+            E::Member { base, member } if matches!(base.schema.required(), Schema::Variant(_)) => {
+                let mut path = self.path(base)?;
+                path.steps.push(Step::Member(member.name.clone()));
                 Some(path)
             }
             _ => None,
@@ -139,6 +186,21 @@ impl Resolver<'_> {
                         ),
                         when_false: union(&left.when_false, &right.when_false),
                     },
+                }
+            }
+            // A completed tag test demanded its operand.
+            E::TagTest { operand, arm } => {
+                let Some(path) = self.path(operand) else {
+                    return Facts::default();
+                };
+                let Schema::Variant(arms) = operand.schema.required() else {
+                    unreachable!("a tag test of a variant")
+                };
+                let mut tagged = path.clone();
+                tagged.steps.push(Step::Tag(arms[*arm].tag.clone()));
+                Facts {
+                    when_true: vec![path.clone(), tagged],
+                    when_false: vec![path],
                 }
             }
             // A completed comparison demanded both operands.
@@ -192,7 +254,7 @@ impl Resolver<'_> {
     }
 }
 /// Make the value at `steps` below `schema` required, with every optional
-/// layer on the way.
+/// layer on the way, and a variant with a known tag that arm alone.
 fn require(schema: &mut Schema, steps: &[Step]) {
     if let Schema::Optional(inner) = schema {
         *schema = std::mem::replace(&mut **inner, Schema::Bool);
@@ -201,7 +263,17 @@ fn require(schema: &mut Schema, steps: &[Step]) {
         (Some((Step::Field(slot), rest)), Schema::Record(fields)) => {
             require(&mut fields[*slot].schema, rest);
         }
+        (Some((Step::Member(name), rest)), Schema::Variant(arms)) => {
+            for field in arms
+                .iter_mut()
+                .flat_map(|arm| &mut arm.fields)
+                .filter(|field| field.name == *name)
+            {
+                require(&mut field.schema, rest);
+            }
+        }
         (Some((Step::Each, rest)), Schema::Array(element)) => require(element, rest),
+        (Some((Step::Tag(tag), _)), Schema::Variant(arms)) => arms.retain(|arm| arm.tag == *tag),
         _ => {}
     }
 }

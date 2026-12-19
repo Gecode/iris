@@ -30,6 +30,7 @@ fn generated_views_compile_and_the_opening_client_retains_borrowed_data() {
         ("col", "formats--format-col"),
         ("tsplib", "formats--format-tsplib"),
         ("cvrplib", "formats--format-cvrplib"),
+        ("wcnf", "formats--format-wcnf"),
         ("sparse", "cases--sparse-flatten"),
     ] {
         let reader = fs::read(examples.join(case).join("spec.iris")).unwrap();

@@ -3,14 +3,20 @@
 //! Optional values resolve to their element or to [`Evaluated::Absent`] when
 //! they are selected. A use that needs a value demands it and fails at the
 //! demanding expression when it is absent.
-use super::{Evaluated, Execution, Origin, Selection, ValueLocation, Witness, scalar::Scalar};
-use crate::{Failure, record::Column};
-use gecode_iris_sema::prepare::{
-    ArithmeticOperator, BinaryOperator, ComparisonOperator, Expression, ExpressionKind as E,
-    Function, Layer, LogicalOperator, Quantifier, Rounding, Schema, UnaryOperator,
+use super::{
+    Absence, Access, Evaluated, Execution, Origin, Selection, ValueLocation, Witness,
+    scalar::Scalar,
+};
+use crate::{Failure, error::PathElement, record::Column};
+use gecode_iris_sema::{
+    BigInt,
+    prepare::{
+        ArithmeticOperator, BinaryOperator, ComparisonOperator, Expression, ExpressionKind as E,
+        Function, Layer, LogicalOperator, Member, Quantifier, Rounding, Schema, UnaryOperator,
+    },
 };
 use gecode_iris_syntax::TextRange;
-use std::{cmp::Ordering, collections::HashSet};
+use std::{cmp::Ordering, collections::HashSet, sync::Arc};
 
 impl Execution<'_> {
     /// The value at `selection`: an optional value resolved to its element
@@ -22,10 +28,10 @@ impl Execution<'_> {
                 if offsets[selection.row + 1] > start {
                     self.resolve(Selection::new(*element, start))
                 } else {
-                    Evaluated::Absent(ValueLocation {
+                    Evaluated::Absent(Absence::Optional(ValueLocation {
                         column: selection.column,
                         row: selection.row,
-                    })
+                    }))
                 }
             }
             Column::Bool(values) => Evaluated::Bool(
@@ -40,7 +46,7 @@ impl Execution<'_> {
     /// projection of an array through that field.
     pub(super) fn field(&self, value: Evaluated, slot: usize) -> Evaluated {
         match value {
-            Evaluated::Absent(location) => Evaluated::Absent(location),
+            Evaluated::Absent(absence) => Evaluated::Absent(absence),
             Evaluated::Gathered(elements) => Evaluated::Gathered(
                 elements
                     .iter()
@@ -54,10 +60,10 @@ impl Execution<'_> {
                 Column::Array { element, .. } => {
                     let column = selected.projected_element.unwrap_or(*element);
                     match &self.columns[column] {
-                        Column::Record { fields, .. } if selected.nested_fields.is_empty() => {
+                        Column::Record { fields, .. } if selected.nested_accesses.is_empty() => {
                             selected.projected_element = Some(fields[slot]);
                         }
-                        _ => selected.nested_fields.push(slot),
+                        _ => selected.nested_accesses.push(Access::Field(slot)),
                     }
                     Evaluated::Stored(selected)
                 }
@@ -65,6 +71,58 @@ impl Execution<'_> {
             },
             _ => unreachable!("prepared record reference"),
         }
+    }
+    /// `member` of a variant, absent when the variant is or when its
+    /// selected arm lacks the member, or the projection of an array
+    /// through it.
+    pub(super) fn member(&self, value: Evaluated, member: &Arc<Member>) -> Evaluated {
+        match value {
+            Evaluated::Absent(absence) => Evaluated::Absent(absence),
+            Evaluated::Gathered(elements) => Evaluated::Gathered(
+                elements
+                    .iter()
+                    .map(|element| self.member(element.clone(), member))
+                    .collect(),
+            ),
+            Evaluated::Stored(mut selected) => match &self.columns[selected.column] {
+                Column::Variant { tags, rows, arms } => {
+                    let arm = tags[selected.row];
+                    match member.slots[arm] {
+                        Some(slot) => self.resolve(Selection::new(
+                            self.record_field(arms[arm], slot),
+                            rows[selected.row],
+                        )),
+                        None => Evaluated::Absent(Absence::Member {
+                            variant: ValueLocation {
+                                column: selected.column,
+                                row: selected.row,
+                            },
+                            member: Arc::clone(member),
+                        }),
+                    }
+                }
+                // The arms of the elements differ, so the member is
+                // selected element by element.
+                Column::Array { .. } => {
+                    selected
+                        .nested_accesses
+                        .push(Access::Member(Arc::clone(member)));
+                    Evaluated::Stored(selected)
+                }
+                _ => unreachable!("prepared member selection"),
+            },
+            _ => unreachable!("prepared variant reference"),
+        }
+    }
+    /// The arm of a present variant.
+    fn selected_arm(&self, value: &Evaluated) -> usize {
+        let Evaluated::Stored(selected) = value else {
+            unreachable!("a stored variant")
+        };
+        let Column::Variant { tags, .. } = &self.columns[selected.column] else {
+            unreachable!("prepared variant")
+        };
+        tags[selected.row]
     }
     /// The number of elements of a present array.
     pub(super) fn array_len(&self, array: &Evaluated) -> usize {
@@ -89,8 +147,11 @@ impl Execution<'_> {
                 let row = offsets[selected.row] + index;
                 let column = selected.projected_element.unwrap_or(*element);
                 let mut value = self.resolve(Selection::new(column, row));
-                for field in &selected.nested_fields {
-                    value = self.field(value, *field);
+                for access in &selected.nested_accesses {
+                    value = match access {
+                        Access::Field(slot) => self.field(value, *slot),
+                        Access::Member(member) => self.member(value, member),
+                    };
                 }
                 value
             }
@@ -114,11 +175,13 @@ impl Execution<'_> {
     pub(super) fn scalar_value(&self, value: &Evaluated) -> Scalar {
         match value {
             Evaluated::Int(value) => Scalar::Int(*value),
+            Evaluated::BigInt(value) => Scalar::BigInt(value.clone()),
             Evaluated::Float(value) => Scalar::Float(*value),
             Evaluated::Bool(value, _) => Scalar::Bool(*value),
             Evaluated::String(text) => Scalar::String(text.clone()),
             Evaluated::Stored(selected) => match &self.columns[selected.column] {
                 Column::Int(values) => Scalar::Int(values[selected.row]),
+                Column::BigInt(values) => Scalar::BigInt(values[selected.row].clone()),
                 Column::Float(values) => Scalar::Float(values[selected.row]),
                 Column::String(values) => Scalar::String(values[selected.row].clone()),
                 Column::Bool(values) => Scalar::Bool(values[selected.row]),
@@ -129,14 +192,29 @@ impl Execution<'_> {
     }
     /// `value`, or a failure at `span` when it is absent.
     pub(super) fn demand(&self, value: Evaluated, span: TextRange) -> Result<Evaluated, Failure> {
+        const ABSENT: &str = "E-EVAL-ABSENT";
         match value {
-            Evaluated::Absent(location) => Err(self.error(
-                "E-EVAL-ABSENT",
+            Evaluated::Absent(Absence::Optional(location)) => Err(self.error(
+                ABSENT,
                 "the value is absent",
                 Some(span),
                 None,
                 Some(&location),
             )),
+            // A missing member has the path it would have, and no input.
+            Evaluated::Absent(Absence::Member { variant, member }) => {
+                let mut error = self.located(
+                    ABSENT,
+                    "the selected arm has no such field",
+                    Some(span),
+                    None,
+                    None,
+                );
+                let mut path = self.value_path(&variant);
+                path.push(PathElement::Field(member.name.clone()));
+                error.details.path = Some(path);
+                Err(error.into())
+            }
             value => Ok(value),
         }
     }
@@ -174,7 +252,7 @@ impl Execution<'_> {
         match value {
             Evaluated::Stored(selected) => self.location_at(selected.column, selected.row),
             Evaluated::Bool(_, witness) => witness.as_ref().map(|witness| witness.location),
-            Evaluated::Absent(location) => Some(*location),
+            Evaluated::Absent(absence) => Some(absence.location()),
             _ => None,
         }
     }
@@ -219,11 +297,7 @@ impl Execution<'_> {
         span: TextRange,
         name: TextRange,
     ) -> Result<Evaluated, Failure> {
-        let mut total = if *schema == Schema::Float {
-            Evaluated::Float(0.0)
-        } else {
-            Evaluated::Int(0)
-        };
+        let mut total = zero(schema);
         for index in 0..self.array_len(array) {
             self.charge()?;
             let value = self.demand(self.element_of(array, index), span)?;
@@ -337,6 +411,44 @@ impl Execution<'_> {
                 .map(Witness::new),
         ))
     }
+    /// `sum(x in source where filter: body)`, with the binder at `level`,
+    /// in order from zero of `schema`.
+    fn summation(
+        &mut self,
+        level: usize,
+        source: &Expression,
+        filter: Option<&Expression>,
+        body: &Expression,
+        schema: &Schema,
+        name: TextRange,
+    ) -> Result<Evaluated, Failure> {
+        let array = self.value(source)?;
+        let mut total = zero(schema);
+        for index in 0..self.array_len(&array) {
+            self.charge()?;
+            let element = self.element_of(&array, index);
+            debug_assert_eq!(self.frames.len(), level);
+            let term = self.frame(|this| {
+                this.bindings.push(element);
+                this.binders.push(level);
+                let selected = match filter {
+                    Some(filter) => this.condition(filter)?.0,
+                    None => true,
+                };
+                let term = if selected {
+                    Some(this.value(body)?)
+                } else {
+                    None
+                };
+                this.binders.pop();
+                Ok(term)
+            })?;
+            if let Some(term) = term {
+                total = self.arithmetic(ArithmeticOperator::Add, &total, &term, name)?;
+            }
+        }
+        Ok(total)
+    }
     /// `witness` with the binder element `element` before its context,
     /// unless the element is absent, the witness itself or already there.
     fn enclosed(&self, mut witness: Witness, element: &Evaluated) -> Witness {
@@ -355,6 +467,7 @@ impl Execution<'_> {
         self.charge()?;
         match &expression.kind {
             E::Int(value) => Ok(Evaluated::Int(*value)),
+            E::BigInt(value) => Ok(Evaluated::BigInt(value.clone())),
             E::Float(value) => Ok(Evaluated::Float(*value)),
             E::Bool(value) => Ok(Evaluated::Bool(*value, None)),
             E::String(text) => Ok(Evaluated::String(text.clone())),
@@ -371,6 +484,18 @@ impl Execution<'_> {
             E::Field { base, slot } => {
                 let base = self.evaluate(base)?;
                 Ok(self.field(base, *slot))
+            }
+            E::Member { base, member } => {
+                let base = self.evaluate(base)?;
+                Ok(self.member(base, member))
+            }
+            E::TagTest { operand, arm } => {
+                let value = self.value(operand)?;
+                let witness = self.location(&value).filter(|_| self.witnesses(operand));
+                Ok(Evaluated::Bool(
+                    self.selected_arm(&value) == *arm,
+                    witness.map(Witness::new),
+                ))
             }
             E::Index {
                 base,
@@ -448,6 +573,20 @@ impl Execution<'_> {
                 let witness = witness.filter(|_| self.witnesses(source));
                 Ok(Evaluated::Bool(value, witness))
             }
+            E::Summation {
+                name_span,
+                level,
+                source,
+                filter,
+                body,
+            } => self.summation(
+                *level,
+                source,
+                filter.as_deref(),
+                body,
+                &expression.schema,
+                *name_span,
+            ),
             E::Unary {
                 operator,
                 operator_span,
@@ -463,6 +602,13 @@ impl Execution<'_> {
                     }
                     UnaryOperator::Negate if expression.schema == Schema::Float => {
                         Ok(Evaluated::Float(-self.float(&value)))
+                    }
+                    UnaryOperator::Negate if expression.schema == Schema::BigInt => {
+                        let Scalar::BigInt(value) = self.scalar_value(&value) else {
+                            unreachable!("prepared bigint operand")
+                        };
+                        self.charge_digits(&value)?;
+                        Ok(Evaluated::BigInt(-value))
                     }
                     UnaryOperator::Negate => self
                         .integer(&value)
@@ -501,11 +647,14 @@ impl Execution<'_> {
                     }
                     BinaryOperator::Comparison(comparison) => {
                         let right_value = self.value(right)?;
-                        let holds = compare(
-                            comparison,
-                            self.scalar_value(&left_value)
-                                .order(&self.scalar_value(&right_value)),
+                        let (a, b) = (
+                            self.scalar_value(&left_value),
+                            self.scalar_value(&right_value),
                         );
+                        if let Scalar::BigInt(a) = &a {
+                            self.charge_digits(a)?;
+                        }
+                        let holds = compare(comparison, a.order(&b));
                         let location = if self.binders.is_empty() {
                             self.location(&left_value)
                                 .or_else(|| self.location(&right_value))
@@ -530,8 +679,9 @@ impl Execution<'_> {
         }
     }
     /// `left operator right` on two numbers of one type, failing at `span`.
+    /// Exact bigint arithmetic is charged by the digits it handles.
     fn arithmetic(
-        &self,
+        &mut self,
         operator: ArithmeticOperator,
         left: &Evaluated,
         right: &Evaluated,
@@ -542,16 +692,37 @@ impl Execution<'_> {
             (Scalar::Float(a), Scalar::Float(b)) => {
                 calculate_float(operator, a, b).map(Evaluated::Float)
             }
+            (Scalar::BigInt(a), Scalar::BigInt(b)) => {
+                self.charge_digits(if a.as_str().len() > b.as_str().len() {
+                    &a
+                } else {
+                    &b
+                })?;
+                Ok(Evaluated::BigInt(match operator {
+                    ArithmeticOperator::Add => &a + &b,
+                    ArithmeticOperator::Subtract => &a - &b,
+                    _ => unreachable!("bigints take addition and subtraction only"),
+                }))
+            }
             _ => unreachable!("prepared numeric operands of one type"),
         };
         result.map_err(|(code, message)| self.evaluation_error(code, message, span))
     }
 }
-/// Whether `expression` is a path: a name followed by fields and indices.
+/// The zero that a sum of `schema` starts from.
+fn zero(schema: &Schema) -> Evaluated {
+    match schema {
+        Schema::Float => Evaluated::Float(0.0),
+        Schema::BigInt => Evaluated::BigInt(BigInt::zero()),
+        _ => Evaluated::Int(0),
+    }
+}
+/// Whether `expression` is a path: a name followed by fields, members and
+/// indices.
 fn direct_path(expression: &Expression) -> bool {
     match &expression.kind {
         E::Binding { .. } => true,
-        E::Field { base, .. } | E::Index { base, .. } => direct_path(base),
+        E::Field { base, .. } | E::Member { base, .. } | E::Index { base, .. } => direct_path(base),
         _ => false,
     }
 }
@@ -559,9 +730,10 @@ fn direct_path(expression: &Expression) -> bool {
 /// including through a subscript.
 fn mentions(expression: &Expression, level: usize) -> bool {
     match &expression.kind {
-        E::Int(_) | E::Float(_) | E::Bool(_) | E::String(_) => false,
+        E::Int(_) | E::BigInt(_) | E::Float(_) | E::Bool(_) | E::String(_) => false,
         E::Binding { level: bound, .. } => *bound == level,
-        E::Field { base, .. } => mentions(base, level),
+        E::Field { base, .. } | E::Member { base, .. } => mentions(base, level),
+        E::TagTest { operand, .. } => mentions(operand, level),
         E::Index { base, index, .. } => mentions(base, level) || mentions(index, level),
         E::Unary { operand, .. } => mentions(operand, level),
         E::Binary { left, right, .. } => mentions(left, level) || mentions(right, level),
@@ -570,6 +742,12 @@ fn mentions(expression: &Expression, level: usize) -> bool {
         | E::Present { argument, .. }
         | E::Flatten { argument, .. } => mentions(argument, level),
         E::Comprehension {
+            source,
+            filter,
+            body,
+            ..
+        }
+        | E::Summation {
             source,
             filter,
             body,

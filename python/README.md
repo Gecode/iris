@@ -71,14 +71,20 @@ the 0.1 data API and wait for their tasks there.
   no steps gives an empty list. The names are checked against the spec's
   shape, beneath empty arrays too, and `data.project()` is the whole record.
 - Values are copies: an `int`, `float`, `bool` or `str` for a scalar, with
-  an exact decimal as an `int` in its stored units, a `list` for an
-  array, a `list` of rows, each a `list` of `int` or `float`, for a matrix
-  and a `dict` in field order for a record. The type `Value`
+  an exact decimal as an `int` in its stored units and a bigint as an exact
+  `int` of any size, a `list` for an
+  array, a `list` of rows, each a `list` of `int` or `float`, for a matrix,
+  a `dict` in field order for a record, and for a variant the `dict` of its
+  selected arm's record with the arm's tag at `"$tag"` first, as in the
+  canonical JSON document. `data["formula", "$tag"]` selects the tag, and a
+  path to a field that only another arm declares raises `KeyError`, as does
+  a projection through a variant of more than one arm. The type `Value`
   describes them, and `PathStep` a step of a path. A copy shares nothing
   with the data or the spec, so it stays valid whatever is read next.
   Copying is iterative, so deep nesting does not exhaust the stack.
 - Access errors are built-in exceptions that name the path reached:
-  `KeyError` for an unknown field, `IndexError` for an index outside its
+  `KeyError` for an unknown field or a field of an arm that is not
+  selected, `IndexError` for an index outside its
   array or matrix, and `TypeError` for a step that does not fit the value, such as an
   index into a record or a field of an integer.
 - `data.to_json()` returns the canonical JSON document, ending in a newline.

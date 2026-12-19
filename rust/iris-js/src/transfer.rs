@@ -13,20 +13,24 @@
 //!
 //! ```text
 //! data    := FORMAT_VERSION schema column*
-//! schema  := INT | FLOAT | DECIMAL places | BOOL | STRING
+//! schema  := INT | FLOAT | DECIMAL places | BOOL | STRING | BIGINT
 //!          | ARRAY schema | MATRIX schema | OPTIONAL schema
-//!          | RECORD field-count (name-length name-bytes schema)*
+//!          | RECORD fields
+//!          | VARIANT arm-count (tag-length tag-bytes fields)*
+//! fields  := field-count (name-length name-bytes schema)*
 //! column  := count pad8 i64{count}                              int, decimal
 //!          | count pad8 f64{count}                              float
 //!          | count u8{count} pad4                               bool, 0 or 1
-//!          | count pad8 u32{count + 1} string-bytes pad4        string
+//!          | count pad8 u32{count + 1} string-bytes pad4        string, bigint
 //!          | count pad8 u32{count + 1}                          array, optional
 //!          | count pad8 u32{count + 1} u32{2 * count}           matrix
+//!          | count pad8 u32{count} u32{count}                   variant
 //!          |                                                    record
 //! ```
 //!
 //! A decimal holds its value in units of `10^-places`, as a direct read stores
-//! it, and a matrix holds int, decimal or float cells.
+//! it, and a matrix holds int, decimal, float or bigint cells. A bigint is its
+//! canonical signed decimal digits, as a string column holds text.
 //!
 //! The `u32{count + 1}` of a string column are cumulative byte offsets into
 //! its UTF-8 bytes. Those of an array column are cumulative offsets into the
@@ -35,16 +39,18 @@
 //! optional column has the offsets of an array column whose rows hold no
 //! element when absent and one when present, so its element column holds the
 //! present values only. A record has no values of its own: row `r` of a
-//! record is row `r` of each of its fields.
+//! record is row `r` of each of its fields. Row `r` of a variant has the arm
+//! of index `tags[r]` and is row `rows[r]` of that arm's record column. The
+//! record columns of the arms follow the variant's column in arm order.
 //!
 //! `typescript/src/transfer.ts` decodes the same layout.
 use gecode_iris_core::{
-    AccessError, Data,
-    record::{RecordRef, Schema},
+    AccessError, BigInt, Data,
+    record::{Field, RecordRef, Schema},
 };
 use std::fmt;
 
-pub const FORMAT_VERSION: u32 = 4;
+pub const FORMAT_VERSION: u32 = 5;
 const INT: u32 = 0;
 const BOOL: u32 = 1;
 const STRING: u32 = 2;
@@ -54,6 +60,8 @@ const RECORD: u32 = 5;
 const OPTIONAL: u32 = 6;
 const FLOAT: u32 = 7;
 const DECIMAL: u32 = 8;
+const BIGINT: u32 = 9;
+const VARIANT: u32 = 10;
 
 /// Data that cannot be encoded.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,6 +119,7 @@ enum Values<'a> {
     Int(Vec<i64>),
     Float(Vec<f64>),
     Bool(Vec<bool>),
+    /// Text, or the canonical digits of bigints.
     String(Vec<&'a str>),
     Array {
         offsets: Vec<usize>,
@@ -125,6 +134,13 @@ enum Values<'a> {
         shapes: Vec<(usize, usize)>,
     },
     Record,
+    /// Row `r` is row `rows[r]` of the record of arm `tags[r]`, and arm `a`
+    /// has `counts[a]` rows so far.
+    Variant {
+        tags: Vec<usize>,
+        rows: Vec<usize>,
+        counts: Vec<usize>,
+    },
 }
 
 impl Column<'_> {
@@ -135,7 +151,7 @@ impl Column<'_> {
             Schema::Int | Schema::Decimal { .. } => Values::Int(Vec::new()),
             Schema::Float => Values::Float(Vec::new()),
             Schema::Bool => Values::Bool(Vec::new()),
-            Schema::String => Values::String(Vec::new()),
+            Schema::String | Schema::BigInt => Values::String(Vec::new()),
             Schema::Array(_) => Values::Array { offsets: vec![0] },
             Schema::Optional(_) => Values::Optional { offsets: vec![0] },
             Schema::Matrix(_) => Values::Matrix {
@@ -143,6 +159,11 @@ impl Column<'_> {
                 shapes: Vec::new(),
             },
             Schema::Record(_) => Values::Record,
+            Schema::Variant(arms) => Values::Variant {
+                tags: Vec::new(),
+                rows: Vec::new(),
+                counts: vec![0; arms.len()],
+            },
         };
         columns.push(Column {
             values,
@@ -152,16 +173,32 @@ impl Column<'_> {
             Schema::Array(element) | Schema::Matrix(element) | Schema::Optional(element) => {
                 Self::allocate(element, columns)
             }
-            Schema::Record(fields) => fields
-                .iter()
-                .for_each(|field| Self::allocate(&field.schema, columns)),
+            Schema::Record(fields) => Self::allocate_fields(fields, columns),
+            Schema::Variant(arms) => {
+                for arm in arms {
+                    let record = columns.len();
+                    columns.push(Column {
+                        values: Values::Record,
+                        end: record + 1,
+                    });
+                    Self::allocate_fields(&arm.fields, columns);
+                    columns[record].end = columns.len();
+                }
+            }
             Schema::Int
+            | Schema::BigInt
             | Schema::Float
             | Schema::Decimal { .. }
             | Schema::Bool
             | Schema::String => {}
         }
         columns[id].end = columns.len();
+    }
+    /// Appends the columns of each of `fields` in order.
+    fn allocate_fields(fields: &[Field], columns: &mut Vec<Self>) {
+        fields
+            .iter()
+            .for_each(|field| Self::allocate(&field.schema, columns));
     }
 }
 
@@ -211,6 +248,11 @@ impl Values<'_> {
                 }
             }
             Self::Record => {}
+            Self::Variant { tags, rows, .. } => {
+                out.count(tags.len())?;
+                out.offsets(tags.iter().copied())?;
+                rows.iter().try_for_each(|row| out.count(*row))?;
+            }
         }
         Ok(())
     }
@@ -227,7 +269,10 @@ fn collect<'a>(
         Values::Int(values) => values.push(value.as_int()?),
         Values::Float(values) => values.push(value.as_float()?),
         Values::Bool(values) => values.push(value.as_bool()?),
-        Values::String(values) => values.push(value.as_str()?),
+        Values::String(values) => values.push(match value.schema() {
+            Schema::BigInt => value.as_bigint()?.as_str(),
+            _ => value.as_str()?,
+        }),
         Values::Matrix { .. } => {
             // The cells go to the element column, which follows the matrix's.
             let (shape, count) = match &mut columns[id + 1].values {
@@ -239,6 +284,11 @@ fn collect<'a>(
                 Values::Float(cells) => {
                     let matrix = value.as_float_matrix()?;
                     cells.extend_from_slice(matrix.cells());
+                    (matrix.shape(), matrix.cells().len())
+                }
+                Values::String(cells) => {
+                    let matrix = value.as_bigint_matrix()?;
+                    cells.extend(matrix.cells().iter().map(BigInt::as_str));
                     (matrix.shape(), matrix.cells().len())
                 }
                 _ => return Err(AccessError::ExpectedMatrix.into()),
@@ -264,6 +314,29 @@ fn collect<'a>(
         }
         Values::Record => {
             let mut field_id = id + 1;
+            for (_, field) in value.fields()? {
+                collect(field, field_id, columns)?;
+                field_id = columns[field_id].end;
+            }
+        }
+        Values::Variant { tags, rows, counts } => {
+            let Schema::Variant(arms) = value.schema() else {
+                return Err(AccessError::ExpectedVariant.into());
+            };
+            let tag = &value.arm()?.tag;
+            let arm = arms
+                .iter()
+                .position(|arm| arm.tag == *tag)
+                .ok_or(AccessError::ExpectedVariant)?;
+            tags.push(arm);
+            rows.push(counts[arm]);
+            counts[arm] += 1;
+            // The fields of the selected arm go to that arm's record column.
+            let mut record = id + 1;
+            for _ in 0..arm {
+                record = columns[record].end;
+            }
+            let mut field_id = record + 1;
             for (_, field) in value.fields()? {
                 collect(field, field_id, columns)?;
                 field_id = columns[field_id].end;
@@ -295,14 +368,28 @@ fn write_schema(schema: &Schema, out: &mut Writer) -> Result<(), TransferError> 
             out.u32(OPTIONAL);
             write_schema(element, out)?;
         }
+        Schema::BigInt => out.u32(BIGINT),
         Schema::Record(fields) => {
             out.u32(RECORD);
-            out.count(fields.len())?;
-            for field in fields {
-                out.bytes(field.name.as_bytes())?;
-                write_schema(&field.schema, out)?;
+            write_fields(fields, out)?;
+        }
+        Schema::Variant(arms) => {
+            out.u32(VARIANT);
+            out.count(arms.len())?;
+            for arm in arms {
+                out.bytes(arm.tag.as_bytes())?;
+                write_fields(&arm.fields, out)?;
             }
         }
+    }
+    Ok(())
+}
+
+fn write_fields(fields: &[Field], out: &mut Writer) -> Result<(), TransferError> {
+    out.count(fields.len())?;
+    for field in fields {
+        out.bytes(field.name.as_bytes())?;
+        write_schema(&field.schema, out)?;
     }
     Ok(())
 }

@@ -7,6 +7,9 @@ pub(super) enum ExpressionForm {
     Other,
 }
 
+/// The precedence of a tag test `v is tag`, that of the order comparisons.
+const TAG_TEST: u8 = 4;
+
 impl Parser<'_> {
     pub(super) fn expression(&mut self) -> PResult<ExpressionForm> {
         self.binary(1)
@@ -22,7 +25,20 @@ impl Parser<'_> {
         let depth = self.expression_depth;
         let result = (|| {
             let mut form = self.unary()?;
-            while let Some(level) = self.binary_precedence() {
+            loop {
+                if minimum <= TAG_TEST && self.option("is") {
+                    self.enter_expression()?;
+                    self.builder.start_node_at(checkpoint, K::TagTest.into());
+                    self.bump();
+                    let tag = self.require_kind(K::Ident);
+                    self.finish();
+                    tag?;
+                    form = ExpressionForm::Other;
+                    continue;
+                }
+                let Some(level) = self.binary_precedence() else {
+                    break;
+                };
                 if level < minimum {
                     break;
                 }
@@ -135,7 +151,7 @@ impl Parser<'_> {
     fn primary(&mut self) -> PResult<ExpressionForm> {
         self.trivia();
         match self.kind() {
-            Some(K::Integer | K::Float | K::String) => {
+            Some(K::Integer | K::BigInteger | K::Float | K::String) => {
                 self.start(K::Literal);
                 self.bump();
                 self.finish();

@@ -1,10 +1,14 @@
 //! Expressions: literals, names, paths, operators and array functions.
 use super::{
     ArithmeticOperator, BinaryOperator, ComparisonOperator, Expression, ExpressionKind, Function,
-    Layer, Quantifier, Resolver, Rounding, Schema, UnaryOperator, scope::Entry, span, tokens,
+    Layer, LogicalOperator, Member, Quantifier, Resolver, Rounding, Schema, UnaryOperator,
+    VariantArm, scope::Entry, span, tokens,
 };
-use crate::{Error, ErrorCode};
-use gecode_iris_syntax::{DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode, TextRange};
+use crate::{BigInt, Error, ErrorCode};
+use gecode_iris_syntax::{
+    DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange,
+};
+use std::sync::Arc;
 
 impl BinaryOperator {
     fn from_token(text: &str) -> Option<Self> {
@@ -33,10 +37,16 @@ impl BinaryOperator {
             Self::Logical(_) => *operand == Schema::Bool,
             Self::Comparison(ComparisonOperator::Equal | ComparisonOperator::NotEqual) => matches!(
                 operand,
-                Schema::Int | Schema::Float | Schema::Bool | Schema::String
+                Schema::Int | Schema::BigInt | Schema::Float | Schema::Bool | Schema::String
             ),
-            Self::Comparison(_) => matches!(operand, Schema::Int | Schema::Float | Schema::String),
+            Self::Comparison(_) => matches!(
+                operand,
+                Schema::Int | Schema::BigInt | Schema::Float | Schema::String
+            ),
             Self::Arithmetic(ArithmeticOperator::Remainder) => *operand == Schema::Int,
+            Self::Arithmetic(ArithmeticOperator::Add | ArithmeticOperator::Subtract) => {
+                matches!(operand, Schema::Int | Schema::BigInt | Schema::Float)
+            }
             Self::Arithmetic(_) => matches!(operand, Schema::Int | Schema::Float),
         };
         takes.then(|| match self {
@@ -74,6 +84,10 @@ impl Resolver<'_> {
                         ExpressionKind::Int(self.integer(token.text(), span(node))?),
                         Schema::Int,
                     ),
+                    K::BigInteger => (
+                        ExpressionKind::BigInt(big_integer(token.text())),
+                        Schema::BigInt,
+                    ),
                     // The lexer accepts only finite float literals.
                     K::Float => (
                         ExpressionKind::Float(token.text().parse().expect("a float literal")),
@@ -89,15 +103,40 @@ impl Resolver<'_> {
                 }
                 let base = self.expression(&children[0])?;
                 let name = tokens.last().expect("field name");
-                let (slot, schema) = field_schema(&base.schema, name.text()).ok_or_else(|| {
-                    self.error(ErrorCode::Name, name.text_range(), "unknown record field")
-                })?;
-                (
-                    ExpressionKind::Field {
-                        base: Box::new(base),
-                        slot,
+                let known = self.known_tag(&base);
+                let (selector, schema) = self.select(&base.schema, name, known.as_deref())?;
+                let base = Box::new(base);
+                let kind = match selector {
+                    Selector::Field(slot) => ExpressionKind::Field { base, slot },
+                    Selector::Member(member) => ExpressionKind::Member {
+                        base,
+                        member: Arc::new(member),
                     },
-                    schema,
+                };
+                (kind, schema)
+            }
+            K::TagTest => {
+                let operand = self.expression(&children[0])?;
+                let tag = tokens.last().expect("tag name");
+                let Schema::Variant(arms) = operand.schema.required() else {
+                    return Err(self.error(
+                        ErrorCode::Type,
+                        operand.span,
+                        "a tag test needs a variant",
+                    ));
+                };
+                let arm = arms
+                    .iter()
+                    .position(|arm| arm.tag == tag.text())
+                    .ok_or_else(|| {
+                        self.error(ErrorCode::Name, tag.text_range(), "unknown variant tag")
+                    })?;
+                (
+                    ExpressionKind::TagTest {
+                        operand: Box::new(operand),
+                        arm,
+                    },
+                    Schema::Bool,
                 )
             }
             K::IndexExpression => {
@@ -142,10 +181,12 @@ impl Resolver<'_> {
                     let operand = self.expression(&children[0])?;
                     let (operator, schema) = match tokens[0].text() {
                         "!" => (UnaryOperator::Not, Schema::Bool),
-                        _ if *operand.schema.operand() == Schema::Float => {
-                            (UnaryOperator::Negate, Schema::Float)
-                        }
-                        _ => (UnaryOperator::Negate, Schema::Int),
+                        _ => match operand.schema.operand() {
+                            schema @ (Schema::Float | Schema::BigInt) => {
+                                (UnaryOperator::Negate, schema.clone())
+                            }
+                            _ => (UnaryOperator::Negate, Schema::Int),
+                        },
                     };
                     self.require(&operand, &schema)?;
                     (
@@ -159,8 +200,6 @@ impl Resolver<'_> {
                 }
             }
             K::Binary => {
-                let left = self.expression(&children[0])?;
-                let right = self.expression(&children[1])?;
                 let operator_token = tokens
                     .iter()
                     .find(|t| t.kind() == K::Punct)
@@ -169,6 +208,17 @@ impl Resolver<'_> {
                     BinaryOperator::from_token(operator_token.text()).ok_or_else(|| {
                         self.unsupported(operator_token.text_range(), "this operator")
                     })?;
+                let left = self.expression(&children[0])?;
+                // `b` in `a && b` runs only where `a` holds, and in `a || b`
+                // only where it fails.
+                let kept = self.scopes.assumptions();
+                if let BinaryOperator::Logical(logical) = operator {
+                    let tags = self.tags(&left, logical == LogicalOperator::And);
+                    self.scopes.assume(tags);
+                }
+                let right = self.expression(&children[1]);
+                self.scopes.forget(kept);
+                let right = right?;
                 let operand = left.schema.operand();
                 let result = (operand == right.schema.operand())
                     .then(|| operator.result_schema(operand))
@@ -199,6 +249,76 @@ impl Resolver<'_> {
             schema,
             span: span(node),
         })
+    }
+    /// The field `name` of values of `schema`, projected through arrays, or
+    /// the member of a variant. A variant with the `known` tag has that arm
+    /// alone.
+    fn select(
+        &self,
+        schema: &Schema,
+        name: &SyntaxToken,
+        known: Option<&str>,
+    ) -> Result<(Selector, Schema), Error> {
+        let unknown = || self.error(ErrorCode::Name, name.text_range(), "unknown record field");
+        match schema {
+            Schema::Record(fields) => fields
+                .iter()
+                .position(|field| field.name == name.text())
+                .map(|slot| (Selector::Field(slot), fields[slot].schema.clone()))
+                .ok_or_else(unknown),
+            Schema::Array(element) => {
+                let (selector, schema) = self.select(element, name, None)?;
+                Ok((selector, Schema::Array(Box::new(schema))))
+            }
+            Schema::Optional(inner) => {
+                let (selector, schema) = self.select(inner, name, known)?;
+                Ok((selector, schema.optional()))
+            }
+            Schema::Variant(arms) => self.member(arms, name, known),
+            _ => Err(unknown()),
+        }
+    }
+    /// The member `name` of a variant with `arms`, or of the arm with the
+    /// `known` tag. It is required when every arm has it required, and
+    /// optional otherwise. Its arms must agree on its underlying schema.
+    fn member(
+        &self,
+        arms: &[VariantArm],
+        name: &SyntaxToken,
+        known: Option<&str>,
+    ) -> Result<(Selector, Schema), Error> {
+        let mut slots = vec![None; arms.len()];
+        let mut underlying: Option<&Schema> = None;
+        let mut required = true;
+        for (index, arm) in arms.iter().enumerate() {
+            if known.is_some_and(|tag| tag != arm.tag) {
+                continue;
+            }
+            let Some(slot) = arm.fields.iter().position(|f| f.name == name.text()) else {
+                required = false;
+                continue;
+            };
+            let schema = &arm.fields[slot].schema;
+            if underlying.is_some_and(|underlying| underlying != schema.required()) {
+                return Err(self.error(
+                    ErrorCode::Type,
+                    name.text_range(),
+                    "the arms give this field different types; test the tag first",
+                ));
+            }
+            underlying = Some(schema.required());
+            required &= !matches!(schema, Schema::Optional(_));
+            slots[index] = Some(slot);
+        }
+        let schema = underlying
+            .ok_or_else(|| self.error(ErrorCode::Name, name.text_range(), "no arm has this field"))?
+            .clone();
+        let member = Member {
+            name: name.text().into(),
+            slots,
+        };
+        let schema = if required { schema } else { schema.optional() };
+        Ok((Selector::Member(member), schema))
     }
     /// An int literal, failing at `span` when it is unrepresentable.
     fn integer(&self, text: &str, span: TextRange) -> Result<i64, Error> {
@@ -303,6 +423,7 @@ impl Resolver<'_> {
         };
         let ints = *element.operand() == Schema::Int;
         let number = matches!(element.operand(), Schema::Int | Schema::Float);
+        let summable = number || *element.operand() == Schema::BigInt;
         let (function, schema) = match name.text() {
             "flatten" => {
                 let element = (**element).clone();
@@ -310,7 +431,7 @@ impl Resolver<'_> {
             }
             "size" => (Function::Size, Schema::Int),
             "distinct" if ints => (Function::Distinct, Schema::Bool),
-            "sum" if number => (Function::Sum, element.operand().clone()),
+            "sum" if summable => (Function::Sum, element.operand().clone()),
             "min" if number => (Function::Min, element.operand().clone()),
             "max" if number => (Function::Max, element.operand().clone()),
             "distinct" => {
@@ -372,15 +493,17 @@ impl Resolver<'_> {
             span: span(node),
         })
     }
-    /// `all(x in xs [where filter]: body)` or the same with `any`, binding
-    /// `x` to each element in a scope of its own.
+    /// `all(x in xs [where filter]: body)`, the same with `any`, or a sum
+    /// over the same, binding `x` to each element in a scope of its own.
+    /// The body sees the tag facts of the filter.
     fn comprehension(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
         let words = tokens(node);
         let name_span = words[0].text_range();
         let quantifier = match words[0].text() {
-            "all" => Quantifier::All,
-            "any" => Quantifier::Any,
-            _ => return Err(self.deferred(name_span, "this comprehension", "v1-025")),
+            "all" => Some(Quantifier::All),
+            "any" => Some(Quantifier::Any),
+            "sum" => None,
+            _ => return Err(self.unsupported(name_span, "this comprehension")),
         };
         // The name, the opening parenthesis, then the binder.
         let binder = words[2].clone();
@@ -405,27 +528,62 @@ impl Resolver<'_> {
                     let condition = child.first_child().expect("filter condition");
                     let condition = self.expression(&condition)?;
                     self.require(&condition, &Schema::Bool)?;
+                    let tags = self.tags(&condition, true);
+                    self.scopes.assume(tags);
                     filter = Some(Box::new(condition));
                 } else {
-                    let condition = self.expression(&child)?;
-                    self.require(&condition, &Schema::Bool)?;
-                    body = Some(Box::new(condition));
+                    let value = self.expression(&child)?;
+                    match quantifier {
+                        Some(_) => self.require(&value, &Schema::Bool)?,
+                        None if matches!(
+                            value.schema.operand(),
+                            Schema::Int | Schema::BigInt | Schema::Float
+                        ) => {}
+                        None => {
+                            return Err(self.error(
+                                ErrorCode::Type,
+                                value.span,
+                                "a sum needs a number",
+                            ));
+                        }
+                    }
+                    body = Some(Box::new(value));
                 }
             }
             Ok((filter, body.expect("comprehension body")))
         })();
         self.scopes.pop();
         let (filter, body) = parts?;
+        let source = Box::new(source);
+        let (kind, schema) = match quantifier {
+            Some(quantifier) => (
+                ExpressionKind::Comprehension {
+                    quantifier,
+                    name_span,
+                    level,
+                    source,
+                    filter,
+                    body,
+                },
+                Schema::Bool,
+            ),
+            None => {
+                let schema = body.schema.operand().clone();
+                (
+                    ExpressionKind::Summation {
+                        name_span,
+                        level,
+                        source,
+                        filter,
+                        body,
+                    },
+                    schema,
+                )
+            }
+        };
         Ok(Expression {
-            kind: ExpressionKind::Comprehension {
-                quantifier,
-                name_span,
-                level,
-                source: Box::new(source),
-                filter,
-                body,
-            },
-            schema: Schema::Bool,
+            kind,
+            schema,
             span: span(node),
         })
     }
@@ -438,23 +596,17 @@ fn negative_literal(operand: &SyntaxNode) -> Option<String> {
     let token = tokens(operand).into_iter().next()?;
     (token.kind() == K::Integer).then(|| token.text().to_owned())
 }
-/// The slot and schema of field `name` of a record, projected through
-/// arrays. A field of an optional record is optional.
-fn field_schema(schema: &Schema, name: &str) -> Option<(usize, Schema)> {
-    match schema {
-        Schema::Record(fields) => fields
-            .iter()
-            .enumerate()
-            .find(|(_, field)| field.name == name)
-            .map(|(slot, field)| (slot, field.schema.clone())),
-        Schema::Array(element) => {
-            let (slot, schema) = field_schema(element, name)?;
-            Some((slot, Schema::Array(Box::new(schema))))
-        }
-        Schema::Optional(inner) => {
-            let (slot, schema) = field_schema(inner, name)?;
-            Some((slot, schema.optional()))
-        }
-        _ => None,
-    }
+/// How a field expression selects its value.
+enum Selector {
+    /// A slot of a record.
+    Field(usize),
+    /// A member of the arms of a variant.
+    Member(Member),
+}
+/// The value of a bigint literal token such as `12n`.
+pub(super) fn big_integer(text: &str) -> BigInt {
+    text.strip_suffix('n')
+        .expect("a bigint literal ends in n")
+        .parse()
+        .expect("the lexer accepts only digits before n")
 }

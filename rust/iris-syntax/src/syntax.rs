@@ -32,6 +32,7 @@ syntax_kinds! {
     Call, Comprehension, IndexExpression, Field, Until, Adjustment, Matrix,
     Labels, Default, SparseKeyed, Vocabulary, Filter,
     Conditional, Keyed, Decimal, Bound, Layouts, Packing,
+    BigInteger, Choice, Branch, TagTest,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

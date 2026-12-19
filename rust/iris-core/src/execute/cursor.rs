@@ -307,6 +307,10 @@ impl<'a> Cursor<'a> {
         }
         Ok(extra)
     }
+    /// Leave the bounded line just entered without consuming it.
+    pub fn release_line(&mut self) {
+        self.bound = None;
+    }
     /// The rest of the bounded line.
     pub fn rest_of_line(&self) -> Range<usize> {
         self.offset..self.bound.expect("a bounded line")

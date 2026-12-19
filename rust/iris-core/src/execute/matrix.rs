@@ -4,8 +4,9 @@
 //! storage.
 use super::{Execution, Origin, PathPart, scalar::Scalar};
 use crate::{Failure, HostError, record::Column};
-use gecode_iris_sema::prepare::{
-    CellOrder, Expression, MatrixLayout, Reader, RowBoundary, Traversal, Triangle,
+use gecode_iris_sema::{
+    BigInt,
+    prepare::{CellOrder, Expression, MatrixLayout, Reader, RowBoundary, Traversal, Triangle},
 };
 
 impl<'a> Execution<'a> {
@@ -137,6 +138,7 @@ impl<'a> Execution<'a> {
         match &mut self.columns[cells] {
             Column::Int(values) => arrange(values, start, &sources, 0),
             Column::Float(values) => arrange(values, start, &sources, 0.0),
+            Column::BigInt(values) => arrange(values, start, &sources, BigInt::zero()),
             _ => unreachable!("numeric cells"),
         }
         arrange(&mut self.origins[cells], start, &sources, Origin::None);

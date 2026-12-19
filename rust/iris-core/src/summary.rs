@@ -48,6 +48,11 @@ fn write_field(
     use gecode_iris_sema::prepare::Schema;
     match schema {
         Schema::Int => writeln!(out, "int {}", value.as_int().expect("integer schema")),
+        Schema::BigInt => writeln!(
+            out,
+            "bigint {}",
+            short_text(value.as_bigint().expect("bigint schema").as_str())
+        ),
         Schema::Float => writeln!(out, "float {:?}", value.as_float().expect("float schema")),
         Schema::Decimal { places } => writeln!(
             out,
@@ -64,11 +69,17 @@ fn write_field(
         Schema::Matrix(element) => {
             let (rows, columns) = match **element {
                 Schema::Float => value.as_float_matrix().expect("float matrix").shape(),
+                Schema::BigInt => value.as_bigint_matrix().expect("bigint matrix").shape(),
                 _ => value.as_int_matrix().expect("int matrix").shape(),
             };
             writeln!(out, "matrix {rows}x{columns}")
         }
         Schema::Record(_) => writeln!(out, "record"),
+        Schema::Variant(_) => writeln!(
+            out,
+            "variant {}",
+            short_text(&value.arm().expect("variant schema").tag)
+        ),
         Schema::Optional(element) => match value.optional().expect("optional schema") {
             Some(value) => write_field(out, element, value),
             None => writeln!(out, "absent"),

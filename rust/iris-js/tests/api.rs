@@ -15,6 +15,8 @@ const RECORD: u32 = 5;
 const OPTIONAL: u32 = 6;
 const FLOAT: u32 = 7;
 const DECIMAL: u32 = 8;
+const BIGINT: u32 = 9;
+const VARIANT: u32 = 10;
 
 /// The expected transfer bytes, written with the layout's alignment rules.
 #[derive(Default)]
@@ -49,6 +51,16 @@ impl Expected {
     /// A count, then `values` from an 8-byte boundary.
     fn offsets(self, count: u32, values: &[u32]) -> Self {
         self.u32s(&[count]).pad(8).u32s(values)
+    }
+    /// A string column of `values`.
+    fn strings(self, values: &[&str]) -> Self {
+        let mut offsets = vec![0];
+        for value in values {
+            offsets.push(offsets.last().unwrap() + u32::try_from(value.len()).unwrap());
+        }
+        let mut this = self.offsets(values.len().try_into().unwrap(), &offsets);
+        this.0.extend(values.iter().flat_map(|value| value.bytes()));
+        this.pad(4)
     }
 }
 
@@ -152,6 +164,51 @@ fn float_matrices_carry_their_cell_bits() {
         .offsets(1, &[0, 2])
         .u32s(&[1, 2])
         .floats(&[-0.0, 2.5]);
+    assert_eq!(bytes, expected.0);
+}
+
+#[test]
+fn bigints_carry_their_canonical_digits_as_strings() {
+    let handle = SpecHandle::parse(b"x: bigint\nm: matrix[1, 2] bigint", "reader").unwrap();
+    let bytes = handle
+        .read(b"-0\n18446744073709551616 -7\n", "input", vec![])
+        .unwrap();
+    let expected = Expected::default()
+        .u32s(&[FORMAT_VERSION, RECORD, 2])
+        .name("x")
+        .u32s(&[BIGINT])
+        .name("m")
+        .u32s(&[MATRIX, BIGINT])
+        .strings(&["0"])
+        .offsets(1, &[0, 2])
+        .u32s(&[1, 2])
+        .strings(&["18446744073709551616", "-7"]);
+    assert_eq!(bytes, expected.0);
+}
+
+#[test]
+fn variants_carry_arm_indices_and_rows_then_each_arm_record_in_order() {
+    let handle = SpecHandle::parse(
+        b"costs: [] choice { \"h\" => hard {}, otherwise => soft { weight: int } }",
+        "reader",
+    )
+    .unwrap();
+    let bytes = handle.read(b"4 h 5", "input", vec![]).unwrap();
+    let expected = Expected::default()
+        .u32s(&[FORMAT_VERSION, RECORD, 1])
+        .name("costs")
+        .u32s(&[ARRAY, VARIANT, 2])
+        .name("hard")
+        .u32s(&[0])
+        .name("soft")
+        .u32s(&[1])
+        .name("weight")
+        .u32s(&[INT])
+        .offsets(1, &[0, 3])
+        // The arm of each row, then its row in that arm's record.
+        .offsets(3, &[1, 0, 1])
+        .u32s(&[0, 0, 1])
+        .ints(&[4, 5]);
     assert_eq!(bytes, expected.0);
 }
 

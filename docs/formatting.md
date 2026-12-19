@@ -284,13 +284,17 @@ clause: [until 0] -9..9
 ## Alternatives
 
 [Alternatives](../spec/1.0/reading.md#alternatives) define conditional
-readers, vocabularies and layouts tables. Keep `then` and `else` on the
+readers, vocabularies, layouts tables and ordered choices. Keep `then` and `else` on the
 line of the reader before them when it fits. Join `} else {` as for
 blocks (R9). After `} else`, an `else if` condition, its `then` and
 `else` groups and a scalar `else` reader break as a header of their own
 (see [Line breaking](#line-breaking)). Put one space on each side of `|` between labels, and of
 `=>` in a layouts table, whose entries each take a line, like the
-statements of a body (R16).
+statements of a body (R16). A choice puts each branch on its own line in
+the same way, with its pattern, or `otherwise`, then `=>`, the tag and the
+branch's block, laid out as a body one level deeper. `is` takes one space
+on each side, as a comparison operator does, and a big integer literal
+such as `1n` keeps its spelling.
 
 Before:
 
@@ -319,6 +323,32 @@ type Packing = layouts {
   "FULL" => full,
   "LOWER" => lower diagonal by rows
 }
+```
+
+Before:
+
+```iris
+type Weight=1n..<9223372036854775808n
+cost:choice {"h"=>hard {},otherwise=>soft {weight:Weight}}
+move:choice {line "go {steps:0..}"=>go {},otherwise=>stop {}}
+check cost is hard||move is stop "a hard cost or a stop"
+```
+
+After:
+
+```iris
+type Weight = 1n..<9223372036854775808n
+cost: choice {
+  "h" => hard {},
+  otherwise => soft {
+    weight: Weight
+  }
+}
+move: choice {
+  line "go {steps:0..}" => go {},
+  otherwise => stop {}
+}
+check cost is hard || move is stop "a hard cost or a stop"
 ```
 
 ## Sections and arms
@@ -758,7 +788,7 @@ hand predates them, so their reasons rest on consistency with R1–R14.
 | R13: messages, options, and string lists | Move a check message first, then option groups, then string items, before breaking expressions; vertical lists when broken, brace after last header token. | Break expressions first, greedily pack continued list items, or move the opening brace to its own line. | Neither corpus supplies a wrapped message, option list, or string list. This keeps checks and declarations readable while retaining Gecode's compact common case. The priority and vertical layout are design choices rather than surveyed conventions. |
 | R14: calls, comprehensions, and delimiters | Broken calls have one argument per line and a separate closer. Break comprehensions after `:` first. Break inside parentheses and brackets only as needed, retaining unary and simple postfix groups. Move an expression with no internal break after its introducer if that makes it fit. | Pack arguments on continuation lines or align them under the opener. | All 20 Gecode calls and 102 Specification calls attach the opener; neither corpus supplies a wrapped argument list or an expression moved after its introducer. This supplies a consistent fallback at narrow widths without introducing alignment or changing tokens. |
 | R15: statement commas | Keep each comma after the statement, field or arm it ends, with no space before it, and start the next on its own line. | Remove commas, or keep comma-separated statements on one line. | The formatter changes only whitespace, so a comma stays. One statement per line is a fixed point, and R9 already expands the short records that the draft Specification writes on one line. |
-| R16: conditional readers and layouts tables | Treat `then reader` and `else reader` as option groups: flat when they fit, otherwise each on its own continuation line. Join `} else {` as in R9. Put each layouts entry on its own line, like a body. | Break inside the condition first, or keep a layouts table inline. | Breaking option groups first follows R13. Joining `} else` follows the 0.1 `if` statement. A layouts table maps words to orders like a small body, and the TSPLIB tables have up to nine entries. |
+| R16: conditional readers, layouts tables and choices | Treat `then reader` and `else reader` as option groups: flat when they fit, otherwise each on its own continuation line. Join `} else {` as in R9. Put each layouts entry and each choice branch on its own line, like a body. | Break inside the condition first, or keep a layouts table or a choice inline. | Breaking option groups first follows R13. Joining `} else` follows the 0.1 `if` statement. A layouts table maps words to orders like a small body, and the TSPLIB tables have up to nine entries. A choice's branches are ordered like statements, and each has a block of its own. |
 | R17: labels | One space around `\|`. When labels overflow, put each on its own continuation line, ending the line before it with `\|`. | Put `\|` at the start of a line, or pack several labels per line. | Labels are a string list (R13), and R12 keeps operators at line ends. TSPLIB's metric vocabulary has five labels. |
 | R18: comprehension filters | One space around `where`. When the head still overflows after breaking after `(`, break before `where` and indent the filter two more spaces. | Break inside the filter's condition first. | The filter belongs to the binding's line, so it continues that line rather than starting a new item; R14 breaks a comprehension's head before its parts. |
 | R19: repetition counts | Keep `[count]` attached and tight. When it overflows, break after `[` and before `]`, like parenthesized expressions, then break the count inside. A nested reader's expressions do not move after their keyword. | Break the count's operators first, leaving `]` on the last operand's line, or move a matrix's element range to its own line. | A repetition count is the only bracketed expression a 1.0 reader prefix has; R14 already breaks delimiters this way. Moving a nested range would separate it from the reader it bounds. |

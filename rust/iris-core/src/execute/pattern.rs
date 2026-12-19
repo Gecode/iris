@@ -5,7 +5,7 @@
 //! captures before it.
 use super::{Evaluated, Execution, PathPart, Selection};
 use crate::Failure;
-use gecode_iris_sema::prepare::{Pattern, PatternItem, ReaderKind as R};
+use gecode_iris_sema::prepare::{Pattern, PatternItem, Reader, ReaderKind as R, Target};
 use gecode_iris_syntax::TextRange;
 use std::ops::Range;
 
@@ -65,11 +65,20 @@ impl<'a> Execution<'a> {
                 line,
             ));
         };
-        let readers = pattern.items.iter().filter_map(|item| match item {
-            PatternItem::Capture { reader, target } => Some((reader, target)),
-            _ => None,
-        });
-        for ((reader, target), bytes) in readers.zip(captures) {
+        self.captures(pattern, captures, column)?;
+        self.cursor.offset = self.cursor.rest_of_line().end;
+        self.end_line(keyword)
+    }
+    /// Convert the `captures` of `pattern` from left to right, writing them
+    /// to the fields of the record `column` and binding them in the
+    /// innermost scope.
+    pub(super) fn captures(
+        &mut self,
+        pattern: &'a Pattern,
+        captures: Vec<Range<usize>>,
+        column: usize,
+    ) -> Result<(), Failure> {
+        for ((reader, target), bytes) in capture_readers(pattern).zip(captures) {
             self.charge()?;
             let reader = reader.base();
             match target {
@@ -90,8 +99,22 @@ impl<'a> Execution<'a> {
                 }
             }
         }
-        self.cursor.offset = self.cursor.rest_of_line().end;
-        self.end_line(keyword)
+        Ok(())
+    }
+    /// The capture slices of an item matching `pattern` by spelling alone,
+    /// as a choice tests its branches, or `None`.
+    pub(super) fn spelled(
+        &mut self,
+        pattern: &Pattern,
+        item: Range<usize>,
+    ) -> Result<Option<Vec<Range<usize>>>, Failure> {
+        let Some(captures) = self.structure(&pattern.items, item)? else {
+            return Ok(None);
+        };
+        let spelled = capture_readers(pattern)
+            .zip(&captures)
+            .all(|((reader, _), bytes)| self.spells(reader.base(), bytes.clone()));
+        Ok(spelled.then_some(captures))
     }
     /// The capture slices of a line matching `items`, or `None`.
     fn structure(
@@ -169,4 +192,11 @@ impl<'a> Execution<'a> {
         }
         Ok((at == line.end).then_some(captures))
     }
+}
+/// The reader and target of each capture of `pattern`, in order.
+fn capture_readers(pattern: &Pattern) -> impl Iterator<Item = (&Reader, &Option<Target>)> {
+    pattern.items.iter().filter_map(|item| match item {
+        PatternItem::Capture { reader, target } => Some((&**reader, target)),
+        _ => None,
+    })
 }

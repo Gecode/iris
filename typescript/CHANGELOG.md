@@ -21,6 +21,14 @@
   calls into WebAssembly. `Spec.catalog` and `Data.toDzn` throw a
   `DOMException` named `NotSupportedError` until the Rust reader supports
   them, and the spec builder still writes Iris 0.1.
+- `Data` reads `bigint` values and the variants of `choice` readers. A
+  bigint copies into an integer as an int does, `number` unless
+  `{ bigint: true }` is given, and `toJSON` writes it as a string of its
+  digits. A variant copies into the object of its selected arm's record with
+  the arm's tag as `$tag` first, so `$tag` discriminates the arms. A path
+  step `"$tag"` selects the tag, a field that only another arm declares
+  throws `RangeError`, and a projection passes only through a variant of one
+  arm.
 
 - The views that `iris gen --lang typescript` prints give a required handle
   to an entry that an `if` defines on every path through it, such as `x`

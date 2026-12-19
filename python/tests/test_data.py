@@ -111,6 +111,65 @@ def test_float_matrices_copy_into_rows_of_float() -> None:
     assert str(document["data"]["m"]["rows"][0][1]) == "-0.0"
 
 
+def test_bigints_copy_into_exact_ints_of_any_size() -> None:
+    digits = "9" * 5000
+    data = iris.Spec.parse("x: bigint\ny: bigint\nm: matrix[1, 2] bigint").read(
+        f"-0 -{digits}\n18446744073709551616 -3\n".encode()
+    )
+    assert data.to_dict() == {"x": 0, "y": 1 - 10**5000, "m": [[2**64, -3]]}
+    assert data["m", 0] == [2**64, -3]
+    assert data["m", 0, 0] == 2**64
+    document = json.loads(data.to_json())
+    assert document["schema"]["record"][0] == ["x", "bigint"]
+    assert document["data"]["m"]["rows"] == [["18446744073709551616", "-3"]]
+
+
+@pytest.mark.parametrize("length", [18, 19, 20, 36, 37, 38, 72, 73, 300])
+def test_bigints_convert_exactly_at_chunk_boundaries(length: int) -> None:
+    text = ("9876543210" * 30)[:length]
+    data = iris.Spec.parse("x: bigint\ny: bigint").read(f"{text} -{text}".encode())
+    assert data["x"] == int(text)
+    assert data["y"] == -int(text)
+
+
+def test_a_long_bigint_converts_exactly() -> None:
+    # 200,000 digits, beyond Python's limit on int(str), with runs of zeros
+    # at the start of the low halves.
+    repeated = "1234567890" * 20_000
+    sparse = "-1" + "0" * 199_998 + "7"
+    data = iris.Spec.parse("x: bigint\ny: bigint").read(f"{repeated} {sparse}".encode())
+    assert data["x"] == 1234567890 * (10**200_000 - 1) // (10**10 - 1)
+    assert data["y"] == -(10**199_999 + 7)
+
+
+COSTS = 'costs: [] choice {\n  "h" => hard {}\n  otherwise => soft { weight: int }\n}'
+
+
+def test_a_variant_copies_into_its_arm_fields_after_the_tag() -> None:
+    data = iris.Spec.parse(COSTS).read(b"4 h 5")
+    assert data["costs"] == [
+        {"$tag": "soft", "weight": 4},
+        {"$tag": "hard"},
+        {"$tag": "soft", "weight": 5},
+    ]
+    first = data["costs", 0]
+    assert isinstance(first, dict)
+    assert list(first) == ["$tag", "weight"]
+    assert data["costs", 1, "$tag"] == "hard"
+    assert data["costs", 2, "weight"] == 5
+    with pytest.raises(KeyError, match="not selected"):
+        data["costs", 1, "weight"]
+    document = json.loads(data.to_json())
+    assert document["data"]["costs"][1] == {"$tag": "hard"}
+
+
+def test_a_projection_crosses_a_variant_only_when_it_has_one_arm() -> None:
+    with pytest.raises(KeyError, match="cannot pass through a variant of several arms"):
+        iris.Spec.parse(COSTS).read(b"4 5").project("costs", "weight")
+    narrowed = iris.Spec.parse(f'{COSTS}\ncheck all(c in costs: c is soft) "hard"')
+    assert narrowed.read(b"4 5").project("costs", "weight") == [4, 5]
+
+
 def test_a_copy_is_independent_of_the_data(data: iris.Data) -> None:
     copy = data["jobs"]
     assert isinstance(copy, list)

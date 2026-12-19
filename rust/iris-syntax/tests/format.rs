@@ -25,7 +25,7 @@ fn guide_examples() {
             blocks.push((width, block));
         }
     }
-    assert_eq!(blocks.len(), 34);
+    assert_eq!(blocks.len(), 36);
     let mut failures = Vec::new();
     for (index, pair) in blocks.as_chunks::<2>().0.iter().enumerate() {
         let (width, before) = &pair[0];
@@ -303,5 +303,25 @@ fn readers_added_in_1_0_wrap_at_their_own_breaks() {
         ),
     ] {
         assert_eq!(checked(source, width), expected, "{source} at {width}");
+    }
+}
+
+#[test]
+fn choices_put_each_branch_on_its_own_line() {
+    let source = "x: [] line choice { \"a {n:int}\" => a {}, otherwise => b { w: 1n.. } }\n\
+                  check x[0] is a || -2n < 18446744073709551615n \"tag\"\n";
+    let expected = "x: [] line choice {\n  \"a {n:int}\" => a {},\n  otherwise => b {\n    w: 1n..\n  }\n}\n\
+                    check x[0] is a || -2n < 18446744073709551615n \"tag\"\n";
+    for width in [40, 80, 100] {
+        let output = checked(source, width);
+        if width == 40 {
+            assert_eq!(
+                output,
+                "x: [] line choice {\n  \"a {n:int}\" => a {},\n  otherwise => b {\n    w: 1n..\n  }\n}\n\
+                 check x[0] is a ||\n  -2n < 18446744073709551615n\n  \"tag\"\n"
+            );
+        } else {
+            assert_eq!(output, expected);
+        }
     }
 }

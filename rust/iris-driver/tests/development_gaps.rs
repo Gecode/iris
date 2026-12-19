@@ -31,7 +31,7 @@ fn every_draft_case_runs_and_every_gap_has_an_owner() {
         assert!(
             matches!(
                 entry.gap.task.as_str(),
-                "v1-021" | "v1-022" | "v1-023" | "v1-024" | "v1-025" | "v1-026" | "v1-027"
+                "v1-021" | "v1-022" | "v1-023" | "v1-024" | "v1-026" | "v1-027"
             ),
             "{} names {}",
             entry.path,

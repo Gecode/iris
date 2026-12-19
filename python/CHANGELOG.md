@@ -14,6 +14,13 @@
   new `Error.input_span` and `Error.spec_span` give byte ranges.
   `Spec.catalog` and `Data.to_dzn` raise `NotImplementedError` until the
   Rust reader supports them, and the spec builder still writes Iris 0.1.
+- `Data` reads `bigint` values and the variants of `choice` readers. A
+  bigint copies into an exact `int` of any size, beyond Python's limit on
+  converting long digit strings too. A variant copies into the `dict` of its
+  selected arm's record with the arm's tag at `"$tag"` first, as in the
+  canonical JSON document. `data[..., "$tag"]` selects the tag, and a field
+  that only another arm declares, or a projection through a variant of more
+  than one arm, raises `KeyError`.
 
 - The views that `iris gen --lang python` prints give a required handle to an
   entry that an `if` defines on every path through it, such as `x` after

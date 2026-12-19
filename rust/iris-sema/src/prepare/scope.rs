@@ -4,7 +4,10 @@
 //! sees only what was visible where it was defined: at its use, scopes
 //! between the definition and the use are hidden and the defining scopes are
 //! cut back to their length at the definition.
-use super::{LayoutTable, LineContext, Reader, Schema, facts::Alias};
+use super::{
+    LayoutTable, LineContext, Reader, Schema,
+    facts::{Alias, Path},
+};
 use gecode_iris_syntax::SyntaxNode;
 use std::{collections::HashMap, sync::Arc};
 
@@ -33,13 +36,19 @@ struct Scope {
     visible: usize,
     /// One entry per value slot.
     known: Vec<Known>,
+    /// The tag facts that hold from where they were established to the end
+    /// of the scope.
+    tags: Vec<Path>,
+    /// The number of tag facts a lookup sees.
+    visible_tags: usize,
 }
 /// A named reader: its definition and the expansions made so far, keyed by
 /// the level and line context of the use.
 pub(super) struct Definition {
     pub node: SyntaxNode,
-    /// The visible length of every scope up to the defining one.
-    snapshot: Vec<usize>,
+    /// The visible length of the entries and of the tag facts of every
+    /// scope up to the defining one.
+    snapshot: Vec<(usize, usize)>,
     expansions: HashMap<(usize, LineContext), Arc<Reader>>,
 }
 #[derive(Default)]
@@ -51,6 +60,7 @@ impl Scopes {
     pub fn push(&mut self) {
         self.scopes.push(Scope {
             visible: usize::MAX,
+            visible_tags: usize::MAX,
             ..Scope::default()
         });
     }
@@ -90,13 +100,38 @@ impl Scopes {
     pub fn known(&self, level: usize, slot: usize) -> Option<&Known> {
         self.scopes.get(level)?.known.get(slot)
     }
+    /// Establish tag facts in the innermost scope until it ends or until
+    /// [`forget`](Self::forget) drops them.
+    pub fn assume(&mut self, tags: Vec<Path>) {
+        self.scopes.last_mut().expect("a scope").tags.extend(tags);
+    }
+    /// The number of tag facts of the innermost scope, to
+    /// [`forget`](Self::forget) the later ones.
+    pub fn assumptions(&self) -> usize {
+        self.scopes.last().expect("a scope").tags.len()
+    }
+    /// Drop the tag facts of the innermost scope after the first `kept`.
+    pub fn forget(&mut self, kept: usize) {
+        self.scopes.last_mut().expect("a scope").tags.truncate(kept);
+    }
+    /// The visible tag facts.
+    pub fn tags(&self) -> impl Iterator<Item = &Path> {
+        self.scopes
+            .iter()
+            .flat_map(|scope| &scope.tags[..scope.visible_tags.min(scope.tags.len())])
+    }
     /// Define a named reader in the innermost scope, seeing what is visible
     /// now and not itself.
     pub fn define(&mut self, name: &str, node: SyntaxNode) {
         let snapshot = self
             .scopes
             .iter()
-            .map(|scope| scope.visible.min(scope.entries.len()))
+            .map(|scope| {
+                (
+                    scope.visible.min(scope.entries.len()),
+                    scope.visible_tags.min(scope.tags.len()),
+                )
+            })
             .collect();
         let index = self.definitions.len();
         self.definitions.push(Definition {
@@ -134,17 +169,21 @@ impl Scopes {
     }
     /// Restrict visibility to the definition's view and return what to
     /// restore afterwards.
-    pub fn enter_definition(&mut self, index: usize) -> Vec<usize> {
-        let saved = self.scopes.iter().map(|scope| scope.visible).collect();
+    pub fn enter_definition(&mut self, index: usize) -> Vec<(usize, usize)> {
+        let saved = self
+            .scopes
+            .iter()
+            .map(|scope| (scope.visible, scope.visible_tags))
+            .collect();
         let snapshot = &self.definitions[index].snapshot;
         for (level, scope) in self.scopes.iter_mut().enumerate() {
-            scope.visible = snapshot.get(level).copied().unwrap_or(0);
+            (scope.visible, scope.visible_tags) = snapshot.get(level).copied().unwrap_or((0, 0));
         }
         saved
     }
-    pub fn leave_definition(&mut self, saved: Vec<usize>) {
+    pub fn leave_definition(&mut self, saved: Vec<(usize, usize)>) {
         for (scope, visible) in self.scopes.iter_mut().zip(saved) {
-            scope.visible = visible;
+            (scope.visible, scope.visible_tags) = visible;
         }
     }
 }

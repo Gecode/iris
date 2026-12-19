@@ -242,6 +242,63 @@ test("float matrices copy their cells as numbers", () => {
   );
 });
 
+test("bigints are exact integers of any size and strings in JSON", () => {
+  const read = Spec.parse("x: bigint\ny: bigint\nm: matrix[1, 2] bigint").read(
+    "-0 7\n18446744073709551616 -3\n",
+  );
+  assert.equal(read.get(["y"]), 7);
+  assert.throws(() => read.get(["m"]), RangeError);
+  assert.deepEqual(read.toObject({ bigint: true }), { x: 0n, y: 7n, m: [[2n ** 64n, -3n]] });
+  assert.equal(read.get(["m", 0, 0], { bigint: true }), 2n ** 64n);
+  assert.equal(
+    read.toJSON(),
+    '{"iris":"1.0","schema":{"record":[["x","bigint"],["y","bigint"],["m",{"matrix":"bigint"}]]},' +
+      '"data":{"x":"0","y":"7","m":{"shape":[1,2],"rows":[["18446744073709551616","-3"]]}}}\n',
+  );
+});
+
+const COSTS = 'costs: [] choice {\n  "h" => hard {}\n  otherwise => soft { weight: int }\n}';
+const costs = Spec.parse(COSTS).read("4 h 5");
+
+test("a variant copies into its arm's fields after the arm's tag", () => {
+  const object = costs.toObject();
+  assert.deepEqual(object, {
+    costs: [{ $tag: "soft", weight: 4 }, { $tag: "hard" }, { $tag: "soft", weight: 5 }],
+  });
+  const first = costs.get(["costs", 0]);
+  assert.ok(typeof first === "object" && first !== null && !Array.isArray(first));
+  assert.deepEqual(Object.keys(first), ["$tag", "weight"]);
+  assert.equal(
+    costs.toJSON(),
+    '{"iris":"1.0","schema":{"record":[["costs",{"array":{"variant":[["hard",{"record":[]}],' +
+      '["soft",{"record":[["weight","int"]]}]]}}]]},"data":{"costs":[{"$tag":"soft","weight":4},' +
+      '{"$tag":"hard"},{"$tag":"soft","weight":5}]}}\n',
+  );
+});
+
+test("a path selects the tag and the fields of the selected arm only", () => {
+  assert.equal(costs.get(["costs", 1, "$tag"]), "hard");
+  assert.equal(costs.get(["costs", 2, "weight"]), 5);
+  assert.throws(() => costs.get(["costs", 1, "weight"]), {
+    name: "RangeError",
+    message: "costs[1].weight: the field belongs to an arm that is not selected",
+  });
+  assert.throws(() => costs.get(["costs", 1, "cost"]), {
+    name: "RangeError",
+    message: "costs[1].cost: no such field",
+  });
+  assert.throws(() => costs.get(["costs", "$tag"]), TypeError);
+});
+
+test("a projection crosses a variant only when it has one arm", () => {
+  assert.throws(() => costs.project(["costs", "weight"]), {
+    name: "RangeError",
+    message: "projection costs.weight: a projection cannot pass through a variant of several arms",
+  });
+  const narrowed = Spec.parse(`${COSTS}\ncheck all(c in costs: c is soft) "hard"`).read("4 5");
+  assert.deepEqual(narrowed.project(["costs", "weight"]), [4, 5]);
+});
+
 test("strings keep U+FEFF after the start and other characters", () => {
   const words = Spec.parse("a: word\nb: word").read("hé✓ \uFEFFx");
   assert.deepEqual(words.toObject(), { a: "hé✓", b: "\uFEFFx" });

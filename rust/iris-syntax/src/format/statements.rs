@@ -81,7 +81,19 @@ impl Layout<'_> {
             match child.kind() {
                 K::Block => self.prepare_body(&child, indent),
                 K::Layouts => self.prepare_layouts(&child, indent),
+                K::Choice => self.prepare_choice(&child, indent),
                 _ => self.prepare_reader(&child, indent),
+            }
+        }
+    }
+    /// A choice keeps each branch on its own line, like a body, and lays out
+    /// the block of each branch one level deeper.
+    fn prepare_choice(&mut self, node: &SyntaxNode, indent: usize) {
+        self.prepare_body(node, indent);
+        for branch in node.children().filter(|child| child.kind() == K::Branch) {
+            self.set_line(self.atom_range(&branch).start, indent + 2);
+            for block in branch.children().filter(|child| child.kind() == K::Block) {
+                self.prepare_body(&block, indent + 2);
             }
         }
     }
@@ -97,7 +109,13 @@ impl Layout<'_> {
             self.format_else_after_block(node, indent);
         }
         for child in node.children() {
-            if child.kind() == K::Block {
+            if child.kind() == K::Branch {
+                for block in child.children().filter(|child| child.kind() == K::Block) {
+                    for statement in block.children() {
+                        self.format_statement(&statement, indent + 4);
+                    }
+                }
+            } else if child.kind() == K::Block {
                 for statement in child.children() {
                     self.format_statement(&statement, indent + 2);
                 }

@@ -4,6 +4,7 @@
 //! expands named readers at each use, and classifies how each open
 //! repetition looks for its next element. Execution then follows the plan
 //! without consulting the source tree.
+mod choices;
 mod expressions;
 mod facts;
 mod patterns;
@@ -13,7 +14,7 @@ mod sections;
 mod settings;
 mod statements;
 
-use crate::{Error, ErrorCode};
+use crate::{BigInt, Error, ErrorCode};
 use gecode_iris_syntax::{
     Parse, SourceLocation, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange,
 };
@@ -22,6 +23,8 @@ use std::sync::Arc;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Schema {
     Int,
+    /// An exact signed integer of any size.
+    BigInt,
     Bool,
     String,
     /// A finite IEEE 754 binary64 number.
@@ -37,6 +40,8 @@ pub enum Schema {
     Record(Vec<Field>),
     /// A value that may be absent, such as an optional section arm.
     Optional(Box<Schema>),
+    /// A record of one of several tagged arms, as a `choice` reads it.
+    Variant(Vec<VariantArm>),
 }
 impl Schema {
     /// This schema, or the schema it makes optional.
@@ -69,12 +74,12 @@ impl Schema {
             Self::Array(element) => Self::Array(Box::new(element.unscaled())),
             Self::Matrix(element) => Self::Matrix(Box::new(element.unscaled())),
             Self::Optional(element) => Self::Optional(Box::new(element.unscaled())),
-            Self::Record(fields) => Self::Record(
-                fields
-                    .iter()
-                    .map(|field| Field {
-                        name: field.name.clone(),
-                        schema: field.schema.unscaled(),
+            Self::Record(fields) => Self::Record(unscaled_fields(fields)),
+            Self::Variant(arms) => Self::Variant(
+                arms.iter()
+                    .map(|arm| VariantArm {
+                        tag: arm.tag.clone(),
+                        fields: unscaled_fields(&arm.fields),
                     })
                     .collect(),
             ),
@@ -82,10 +87,26 @@ impl Schema {
         }
     }
 }
+/// `fields` with every decimal as a plain int.
+fn unscaled_fields(fields: &[Field]) -> Vec<Field> {
+    fields
+        .iter()
+        .map(|field| Field {
+            name: field.name.clone(),
+            schema: field.schema.unscaled(),
+        })
+        .collect()
+}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Field {
     pub name: String,
     pub schema: Schema,
+}
+/// One arm of a variant: its tag and the fields of its record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VariantArm {
+    pub tag: String,
+    pub fields: Vec<Field>,
 }
 #[derive(Debug, Clone)]
 pub struct Prepared {
@@ -283,6 +304,12 @@ pub enum ReaderKind {
         exclusive: bool,
         adjustment: Option<Adjustment>,
     },
+    /// An exact signed integer, optionally bounded by bigint expressions.
+    BigInt {
+        lower: Option<Expression>,
+        upper: Option<Expression>,
+        exclusive: bool,
+    },
     /// A finite binary64 number, optionally bounded by float expressions.
     Float {
         lower: Option<Expression>,
@@ -340,8 +367,39 @@ pub enum ReaderKind {
         keyword: TextRange,
         pattern: Pattern,
     },
+    /// `choice { ... }`: the record of the first branch whose pattern
+    /// matches the next item, tagged with its arm.
+    Choice(Box<Choice>),
     /// A named reader, expanded where it is used.
     Named(Arc<Reader>),
+}
+/// `choice { BRANCH ... }`. Branch `i` reads arm `i` of the variant.
+#[derive(Debug, Clone)]
+pub struct Choice {
+    /// The `choice` keyword, which locates a missing or unknown item.
+    pub keyword: TextRange,
+    /// What the patterns inspect.
+    pub scope: ChoiceScope,
+    /// The branches in source order. Only a final `otherwise` has no
+    /// pattern.
+    pub branches: Vec<Branch>,
+}
+/// The item a choice inspects without consuming it until a branch commits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChoiceScope {
+    /// The next token, which a matching pattern consumes.
+    Token,
+    /// The next line without its padding, which a matching pattern
+    /// consumes before its body reads the following lines.
+    Line,
+}
+#[derive(Debug, Clone)]
+pub struct Branch {
+    /// The pattern of the item, or `None` for `otherwise`, which reads from
+    /// the untouched item.
+    pub pattern: Option<Pattern>,
+    /// The arm's record: the pattern's captures, then the body's fields.
+    pub block: Block,
 }
 /// One end of a decimal reader's range, in its stored units.
 #[derive(Debug, Clone)]
@@ -451,11 +509,12 @@ pub enum Count {
     /// Elements until a token converts to the sentinel.
     Sentinel { value: Constant, keyword: TextRange },
 }
-/// An int or string literal of the reader spec, such as a sentinel or a
+/// An int, bigint or string literal of the reader spec, such as a sentinel or a
 /// default.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Constant {
     Int(i64),
+    BigInt(BigInt),
     String(String),
 }
 /// The first input operation of a reader: a token, or a physical line.
@@ -495,6 +554,7 @@ pub struct Expression {
 #[derive(Debug, Clone)]
 pub enum ExpressionKind {
     Int(i64),
+    BigInt(BigInt),
     Float(f64),
     Bool(bool),
     String(String),
@@ -506,6 +566,17 @@ pub enum ExpressionKind {
     Field {
         base: Box<Expression>,
         slot: usize,
+    },
+    /// A field of the arms of a variant, projected through arrays like a
+    /// record field. It is absent where the selected arm lacks it.
+    Member {
+        base: Box<Expression>,
+        member: Arc<Member>,
+    },
+    /// `value is tag`: whether a present variant has the arm `arm`.
+    TagTest {
+        operand: Box<Expression>,
+        arm: usize,
     },
     Index {
         subscript: TextRange,
@@ -556,6 +627,23 @@ pub enum ExpressionKind {
         filter: Option<Box<Expression>>,
         body: Box<Expression>,
     },
+    /// `sum(x in xs [where filter]: body)`: the sum of the numeric body
+    /// over the selected elements, in order from zero like `sum`. The
+    /// binder is slot 0 of scope `level`.
+    Summation {
+        name_span: TextRange,
+        level: usize,
+        source: Box<Expression>,
+        filter: Option<Box<Expression>>,
+        body: Box<Expression>,
+    },
+}
+/// A field name of a variant and its slot in the record of each arm that
+/// can supply it, by arm.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Member {
+    pub name: String,
+    pub slots: Vec<Option<usize>>,
 }
 /// How `floor`, `ceil` and `round` choose an int.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -584,7 +672,7 @@ pub enum Quantifier {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnaryOperator {
-    /// `-`, on an int.
+    /// `-`, on an int, a bigint or a float.
     Negate,
     /// `!`, on a bool.
     Not,
@@ -599,8 +687,9 @@ pub enum BinaryOperator {
     /// From like scalars to a bool: equality on any, order on numbers and
     /// strings.
     Comparison(ComparisonOperator),
-    /// From numbers to a number of their type: checked on ints, rounded
-    /// once and finite on floats. The remainder takes ints only.
+    /// From numbers to a number of their type: checked on ints, exact on
+    /// bigints, rounded once and finite on floats. Bigints take only
+    /// addition and subtraction, and the remainder takes ints only.
     Arithmetic(ArithmeticOperator),
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -633,7 +722,7 @@ pub enum Function {
     /// Whether no two int elements are equal.
     Distinct,
     /// The sum of numeric elements in order from zero: checked on ints,
-    /// rounded at each step and finite on floats.
+    /// exact on bigints, rounded at each step and finite on floats.
     Sum,
     /// The first least numeric element, failing when empty.
     Min,
