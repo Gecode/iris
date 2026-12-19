@@ -3,6 +3,7 @@
 //! Standard output carries only results, so diagnostics in either format go to
 //! standard error, and `read --json` output stays a data document.
 use clap::{Args, ValueEnum};
+use gecode_iris_core::Library;
 use std::{fmt, io};
 
 /// The `--error-format` option of the commands that report Iris errors. The
@@ -55,6 +56,34 @@ impl ErrorOutput {
     }
 }
 
+/// Prints the usage error `message` of `iris COMMAND` on standard error and
+/// returns its exit status, 2. A usage error is found before any file is read.
+pub(super) fn usage_error(command: &str, message: impl fmt::Display) -> u8 {
+    eprintln!("iris {command}: {message}");
+    2
+}
+
+/// The texts that a failure's excerpts come from: the reader spec's, and each
+/// library's under its origin.
+#[derive(Clone, Copy)]
+pub(super) struct SpecTexts<'a> {
+    pub(super) spec: &'a [u8],
+    pub(super) libraries: &'a [Library],
+}
+impl<'a> SpecTexts<'a> {
+    /// The text of the file named `origin`: a library's, or else the reader
+    /// spec's.
+    fn of(self, origin: Option<&str>) -> &'a [u8] {
+        origin
+            .and_then(|origin| {
+                self.libraries
+                    .iter()
+                    .find(|library| library.origin() == origin)
+            })
+            .map_or(self.spec, |library| library.declaration().as_bytes())
+    }
+}
+
 /// Appends `[CODE]` to the first line of an error's text, the line that names
 /// its location and message.
 fn with_code(text: &str, code: &str) -> String {
@@ -82,16 +111,35 @@ impl Failure {
             error: gecode_iris_core::Error::from_spec(error),
         }
     }
-    /// The failure of an operation on the reader spec that `spec` holds, shown
-    /// with the excerpt of the spec that `check` would show, and with the
-    /// input excerpt of a read-time error.
-    pub(super) fn with_spec(failure: gecode_iris_core::Failure, spec: &[u8]) -> Self {
+    /// The failure of a reader spec or one of its libraries, shown with the
+    /// excerpt of the file the error names.
+    pub(super) fn of_spec(error: &gecode_iris_sema::Error, texts: SpecTexts<'_>) -> Self {
+        Self::spec(error, texts.of(Some(&error.location.origin)))
+    }
+    /// The failure of an operation on the file named `subject`, shown with
+    /// the excerpt of the reader spec or library that `check` would show,
+    /// and with the input excerpt of a read-time error. An error that names
+    /// no file, such as a selection that matches no instance, is prefixed
+    /// with `subject`, as is a failure outside the language.
+    pub(super) fn of_operation(
+        failure: gecode_iris_core::Failure,
+        texts: SpecTexts<'_>,
+        subject: &str,
+    ) -> Self {
         match failure {
             gecode_iris_core::Failure::Language(error) => {
-                let text = error.with_spec(spec).to_string();
+                let origin = error
+                    .spec_location()
+                    .and_then(|location| location.origin.as_deref());
+                let text = error.with_spec(texts.of(origin)).to_string();
+                let text = if error.spec_location().is_none() && error.input_location().is_none() {
+                    format!("{subject}: {text}")
+                } else {
+                    text
+                };
                 Self::Language { error, text }
             }
-            other => Self::Other(other.to_string()),
+            other => Self::Other(format!("{subject}: {other}")),
         }
     }
     pub(super) fn other(message: impl fmt::Display) -> Self {

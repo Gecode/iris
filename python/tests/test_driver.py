@@ -133,7 +133,7 @@ def test_read_all_and_catalog_answer_with_their_documents(keyed: tuple[str, str]
     assert [entry["key"]["value"] for entry in json.loads(catalog.stdout)["catalog"]] == ["a", "b"]
     dzn = run_driver("catalog", *keyed, "--format", "dzn")
     assert (dzn.returncode, dzn.stdout) == (2, b"")
-    assert b"v1-065" in dzn.stderr
+    assert b"no dzn form" in dzn.stderr
 
 
 def test_dzn_renders_the_selected_instance(keyed: tuple[str, str]) -> None:

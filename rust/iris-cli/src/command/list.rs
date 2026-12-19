@@ -1,7 +1,8 @@
+//! `iris list`: the catalog of each input's instances.
 use super::{
     diagnostics::{ErrorOutput, Failure},
-    operand::Stdin,
-    read::{parse_spec, with_input},
+    operand::Sources,
+    read::{Limits, LoadedSpec, Parameters},
 };
 use clap::Args;
 use gecode_iris_core::{Catalog, InstanceKey};
@@ -18,45 +19,57 @@ pub struct Arguments {
     #[arg(required = true, num_args = 1..)]
     input: Vec<PathBuf>,
     #[command(flatten)]
-    params: super::read::Parameters,
+    params: Parameters,
     #[command(flatten)]
-    stdin: Stdin,
-    /// Render catalog data as dzn instead of the instance listing.
+    sources: Sources,
+    #[command(flatten)]
+    limits: Limits,
+    /// Print the canonical catalog document of each input, one per line,
+    /// instead of the listing.
     #[arg(long)]
-    dzn: bool,
+    json: bool,
     #[command(flatten)]
     errors: ErrorOutput,
 }
 pub fn run(arguments: Arguments) -> u8 {
     let operands = std::iter::once(&arguments.spec).chain(&arguments.input);
     if let Err(status) = arguments
-        .stdin
+        .sources
         .check_operands("list", operands.map(PathBuf::as_path))
     {
         return status;
     }
-    match list(&arguments) {
-        Ok(()) => 0,
+    let params = match arguments.params.params("list") {
+        Ok(params) => params,
+        Err(status) => return status,
+    };
+    match list(&arguments, &params) {
+        Ok(document) => match io::stdout().lock().write_all(&document) {
+            Ok(()) => 0,
+            Err(error) => {
+                eprintln!("iris list: {error}");
+                1
+            }
+        },
         Err(failure) => arguments.errors.report(failure),
     }
 }
-fn list(arguments: &Arguments) -> Result<(), Failure> {
-    if arguments.dzn {
-        return Err(Failure::other(
-            "catalog dzn has no form in the Specification yet; its command line is task v1-065",
-        ));
-    }
-    let stdin = &arguments.stdin;
-    let (source, spec) = parse_spec(&arguments.spec, stdin)?;
-    let params = arguments.params.params();
-    let mut out = io::stdout().lock();
+/// The listing or catalog documents of every input, once all are read.
+fn list(arguments: &Arguments, params: &gecode_iris_core::Params) -> Result<Vec<u8>, Failure> {
+    let sources = &arguments.sources;
+    let loaded = LoadedSpec::load(&arguments.spec, sources, &arguments.limits)?;
+    let mut document = vec![];
     for input in &arguments.input {
-        let catalog = with_input(&source, input, stdin, |bytes, origin| {
-            spec.catalog(bytes, origin, &params)
+        let catalog = loaded.with_input(input, sources, |spec, bytes, origin, options| {
+            spec.catalog_with_options(bytes, origin, params, options)
         })?;
-        write_catalog(&mut out, &stdin.name(input), &catalog)?;
+        if arguments.json {
+            catalog.write_json(&mut document)?;
+        } else {
+            write_catalog(&mut document, &sources.name(input), &catalog)?;
+        }
     }
-    Ok(())
+    Ok(document)
 }
 /// Prints the instance count, then one line for each instance with a key or
 /// a rejection: its zero-based index, its key and its rejection message.

@@ -4,10 +4,10 @@
 //! catalog or dzn, or an error with the same code, path and input span. Spec spans
 //! move, so they are not compared, in a catalog's rejections either. The corpus grows by itself: a case joins it when the Rust reader
 //! passes it. Every case outside `conformance/gaps/rust.json` must be compared,
-//! unless it expects an error and the formatter refuses its syntax errors.
+//! unless the formatter refuses its syntax errors and it expects a source
+//! error. Once that manifest is empty, every case is compared or refused.
 use gecode_iris_cli::{CheckFailure, check_spec_with_libraries, protocol};
 use gecode_iris_conformance::{
-    canonical,
     case::{self, Case, Operation},
     gaps,
 };
@@ -67,13 +67,14 @@ fn formatting_preserves_every_case_outcome_at_every_width() {
                 matches!(error, FormatError::Syntax(_) | FormatError::Source(_)),
                 "{name}: {error}"
             );
-            if supported
-                && !matches!(
-                    case.expected,
-                    canonical::Outcome::DraftError(_) | canonical::Outcome::Error(_)
-                )
-            {
-                uncovered.push(format!("{name}: refused a spec that reads"));
+            // The formatter refuses only text that no operation accepts, so
+            // the case must expect a source error.
+            let code = case.expected.error_code().unwrap_or("");
+            if supported && !(code.starts_with("E-SOURCE-") || code == "E-SPEC-UTF8") {
+                uncovered.push(format!(
+                    "{name}: refused a spec whose case expects {:?}",
+                    case.expected.error_code()
+                ));
             }
             refused += 1;
             continue;
@@ -100,11 +101,11 @@ fn formatting_preserves_every_case_outcome_at_every_width() {
         }
         compared += 1;
     }
+    let unsupported = paths.len() - compared - refused;
     println!(
         "format conformance: cases={}, compared={compared}, refused for syntax errors={refused}, \
-         unsupported={}, width checks={}",
+         unsupported={unsupported}, width checks={}",
         paths.len(),
-        paths.len() - compared - refused,
         compared * WIDTHS.len()
     );
     assert!(
@@ -112,6 +113,10 @@ fn formatting_preserves_every_case_outcome_at_every_width() {
         "supported cases this test cannot compare:\n{}",
         uncovered.join("\n")
     );
+    // With no development gap left, every case is compared or refused.
+    if manifest.cases.is_empty() {
+        assert_eq!(unsupported, 0, "cases neither compared nor refused");
+    }
 }
 
 fn format_spec(source: &[u8], line_width: usize) -> Result<String, FormatError> {

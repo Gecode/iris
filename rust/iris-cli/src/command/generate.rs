@@ -2,7 +2,7 @@
 use super::{
     check::load_spec,
     diagnostics::{ErrorOutput, Failure},
-    operand::Stdin,
+    operand::Sources,
 };
 use crate::CheckedSpec;
 use clap::{
@@ -29,7 +29,7 @@ pub(super) struct Arguments {
     #[arg(required = true)]
     spec: Option<PathBuf>,
     #[command(flatten)]
-    stdin: Stdin,
+    stdin: Sources,
 }
 
 #[derive(Subcommand)]
@@ -42,7 +42,7 @@ enum Command {
         /// The reader spec; - reads standard input.
         spec: PathBuf,
         #[command(flatten)]
-        stdin: Stdin,
+        stdin: Sources,
     },
 }
 
@@ -124,7 +124,7 @@ pub(super) fn run(arguments: Arguments) -> u8 {
 /// for `-`, once the spec is checked.
 fn print_code(
     path: &Path,
-    stdin: &Stdin,
+    stdin: &Sources,
     generate: impl FnOnce(&CheckedSpec) -> Result<String, ViewError>,
 ) -> u8 {
     if let Err(status) = stdin.check_operands("gen", [path]) {
@@ -144,7 +144,7 @@ fn print_code(
 }
 fn generated_code(
     path: &Path,
-    stdin: &Stdin,
+    stdin: &Sources,
     generate: impl FnOnce(&CheckedSpec) -> Result<String, ViewError>,
 ) -> Result<String, Failure> {
     let (checked, source) = load_spec(path, stdin)?;

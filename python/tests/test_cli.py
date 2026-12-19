@@ -101,6 +101,99 @@ def test_list_names_the_instances() -> None:
     assert (result.returncode, result.stdout.decode(), result.stderr) == (0, listing, b"")
 
 
+@pytest.fixture
+def keyed(tmp_path: Path) -> tuple[str, str]:
+    """Return a reader spec with a string key and an input with a repeated key."""
+    spec = tmp_path / "keys.iris"
+    spec.write_text("instances key name { name: word\n  v: int }\n", newline="\n")
+    data = tmp_path / "keys.txt"
+    data.write_text("A 1\nB 2\nA 3\n", newline="\n")
+    return str(spec), str(data)
+
+
+def test_read_selects_by_index_and_by_key(keyed: tuple[str, str]) -> None:
+    by_index = iris("read", *keyed, "--index", "1", "--json")
+    by_key = iris("read", *keyed, "--key", "B", "--json")
+    for result in (by_index, by_key):
+        assert (result.returncode, result.stdout, result.stderr) == (
+            0,
+            b'{"name":"B","v":2}\n',
+            b"",
+        )
+
+
+def test_read_refuses_a_key_of_two_instances(keyed: tuple[str, str]) -> None:
+    result = iris("read", *keyed, "--key", "A")
+    assert (result.returncode, result.stdout) == (1, b"")
+    assert result.stderr.decode() == (
+        f'{keyed[1]}: 2 instances have the key "A"; select one by index [E-CALL-SELECTION]\n'
+    )
+
+
+def test_read_all_prints_an_array_of_records(keyed: tuple[str, str], tmp_path: Path) -> None:
+    empty = tmp_path / "empty.txt"
+    empty.write_bytes(b"")
+    result = iris("read", keyed[0], keyed[1], str(empty), "--all", "--json")
+    assert (result.returncode, result.stderr) == (0, b"")
+    assert result.stdout == (b'[{"name":"A","v":1},{"name":"B","v":2},{"name":"A","v":3}]\n[]\n')
+
+
+def test_read_dzn_renders_the_selected_instance(keyed: tuple[str, str]) -> None:
+    result = iris("read", *keyed, "--index", "2", "--dzn")
+    assert (result.returncode, result.stdout, result.stderr) == (0, b'name = "A";\nv = 3;\n', b"")
+
+
+def test_list_json_prints_the_catalog_document(keyed: tuple[str, str]) -> None:
+    result = iris("list", *keyed, "--json")
+    assert (result.returncode, result.stderr) == (0, b"")
+    catalog = json.loads(result.stdout)
+    assert catalog["iris"] == "1.0"
+    assert [entry["key"]["value"] for entry in catalog["catalog"]] == ["A", "B", "A"]
+
+
+def test_read_registers_a_library() -> None:
+    case = "conformance/cases/1.0/spec-examples/operations--library-limit"
+    result = iris(
+        "read",
+        f"{case}/spec.iris",
+        f"{case}/input.bin",
+        "--library",
+        f"{case}/library-0.iris-library",
+        "--json",
+    )
+    assert (result.returncode, result.stderr) == (0, b"")
+    assert json.loads(result.stdout) == {"n": 2, "values": [5, 7]}
+
+
+def test_a_repeated_parameter_is_a_usage_error() -> None:
+    result = iris("read", SPEC, f"{OPENING}/input.bin", "--param", "n=1", "--param", "n=2")
+    assert (result.returncode, result.stdout, result.stderr) == (
+        2,
+        b"",
+        b"iris read: the parameter 'n' is given more than once\n",
+    )
+
+
+def test_a_read_stops_at_the_work_limit() -> None:
+    data = f"{OPENING}/input.bin"
+    result = iris("read", SPEC, data, "--max-work", "1", "--error-format", "json")
+    assert (result.returncode, result.stdout) == (1, b"")
+    assert result.stderr.decode() == (
+        f"{data}: stopped at the work limit of 1 unit (raise it with --max-work)\n"
+    )
+
+
+def test_completions_and_man_pages_name_the_new_options(tmp_path: Path) -> None:
+    completions = iris("completions", "bash")
+    assert completions.returncode == 0
+    assert b"--library" in completions.stdout
+    assert b"--max-work" in completions.stdout
+    pages = tmp_path / "man1"
+    result = iris("man-pages", str(pages))
+    assert (result.returncode, result.stderr) == (0, b"")
+    assert b"\\-\\-index" in (pages / "iris-read.1").read_bytes()
+
+
 def test_fmt_check_accepts_a_formatted_spec() -> None:
     result = iris("fmt", "--check", SPEC)
     assert (result.returncode, result.stdout, result.stderr) == (0, b"", b"")

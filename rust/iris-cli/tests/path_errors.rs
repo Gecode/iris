@@ -53,6 +53,20 @@ fn input_files() {
 }
 
 #[test]
+fn library_files() {
+    for path in [MISSING, DIRECTORY] {
+        fails_naming(&["check", SPEC, "--library", path], path);
+        fails_naming(&["read", SPEC, INPUT, "--library", path], path);
+        fails_naming(&["list", SPEC, INPUT, "--library", path], path);
+        fails_naming(&["gen", "--lang", "rust", SPEC, "--library", path], path);
+        fails_naming(
+            &["gen", "builder", "--lang", "rust", SPEC, "--library", path],
+            path,
+        );
+    }
+}
+
+#[test]
 fn fmt_operands() {
     fails_naming(&["fmt", "--check", MISSING], MISSING);
 }

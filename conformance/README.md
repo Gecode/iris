@@ -648,6 +648,9 @@ The draft driver transport uses the existing argv protocol, plus
 one of `index`, `key_int` or `key_string`. `requested_version` replaces only
 the driver's `--version` value, allowing an unsupported-version test without
 changing the selected suite or expectation schema. Catalog takes no selector.
+`catalog --format dzn` is driver misuse (exit 2), since Iris 1.0 gives catalog
+data no dzn form; `iris read --index N`, `--key K`, `--all` and `--library
+FILE` and `iris list --json` pose the same requests from the command line.
 The existing 0.1 argv protocol and comparison remain unchanged.
 
 Document validation rejects duplicate JSON members, wrong versions, unknown

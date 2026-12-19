@@ -26,8 +26,8 @@ end
 
 complete -c iris -n "__fish_iris_needs_command" -s h -l help -d 'Print help'
 complete -c iris -n "__fish_iris_needs_command" -s V -l version -d 'Print version'
-complete -c iris -n "__fish_iris_needs_command" -f -a "read" -d 'Read input and print a summary or plain record JSON'
-complete -c iris -n "__fish_iris_needs_command" -f -a "list" -d 'List instances and rejections (unavailable in this 1.0 draft)'
+complete -c iris -n "__fish_iris_needs_command" -f -a "read" -d 'Read input and print a summary, plain record JSON or MiniZinc data'
+complete -c iris -n "__fish_iris_needs_command" -f -a "list" -d 'List the instances of each input with their keys and rejections'
 complete -c iris -n "__fish_iris_needs_command" -f -a "check" -d 'Check a reader spec without reading input'
 complete -c iris -n "__fish_iris_needs_command" -f -a "fmt" -d 'Format reader specs in place, or preview changes'
 complete -c iris -n "__fish_iris_needs_command" -f -a "gen" -d 'Generate code from a reader spec'
@@ -36,21 +36,32 @@ complete -c iris -n "__fish_iris_needs_command" -f -a "conformance" -d 'Run conf
 complete -c iris -n "__fish_iris_needs_command" -f -a "completions" -d 'Print a shell completion script'
 complete -c iris -n "__fish_iris_needs_command" -f -a "man-pages" -d 'Write man pages for iris and its commands to a directory'
 complete -c iris -n "__fish_iris_needs_command" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c iris -n "__fish_iris_using_subcommand read" -l param -d 'Supply an exact string value; repeated keys replace earlier values' -r
+complete -c iris -n "__fish_iris_using_subcommand read" -l index -d 'Read the instance at the zero-based index N of each input' -r
+complete -c iris -n "__fish_iris_using_subcommand read" -l key -d 'Read the instance whose key is K in each input. K is an int when the declared key is an int and K spells one, and a string otherwise' -r
+complete -c iris -n "__fish_iris_using_subcommand read" -l param -d 'Supply an exact string value; each name may be given once' -r
 complete -c iris -n "__fish_iris_using_subcommand read" -l stdin-filepath -d 'Name standard input PATH in diagnostics and output; requires the operand -' -r -F
+complete -c iris -n "__fish_iris_using_subcommand read" -l library -d 'Register the library declared in FILE before the spec\'s names resolve; repeat to register several in order. - reads standard input' -r -F
+complete -c iris -n "__fish_iris_using_subcommand read" -l max-file-bytes -d 'Refuse a reader spec, library or input longer than BYTES' -r
+complete -c iris -n "__fish_iris_using_subcommand read" -l max-work -d 'Stop the operation on an input after UNITS units of work, which covers parameters, every instance, and the catalog or dzn output' -r
 complete -c iris -n "__fish_iris_using_subcommand read" -l error-format -d 'Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error' -r -f -a "human\t''
 json\t''"
+complete -c iris -n "__fish_iris_using_subcommand read" -l all -d 'Read every instance of each input'
 complete -c iris -n "__fish_iris_using_subcommand read" -l summary -d 'Print names, types, scalar values, and array shapes (the default)'
-complete -c iris -n "__fish_iris_using_subcommand read" -l json -d 'Print plain record JSON'
-complete -c iris -n "__fish_iris_using_subcommand read" -l dzn -d 'Print MiniZinc data (unavailable in this 1.0 draft)'
+complete -c iris -n "__fish_iris_using_subcommand read" -l json -d 'Print plain record JSON, one document per input; with --all, an array of records'
+complete -c iris -n "__fish_iris_using_subcommand read" -l dzn -d 'Print MiniZinc data of the instance read'
 complete -c iris -n "__fish_iris_using_subcommand read" -s h -l help -d 'Print help'
-complete -c iris -n "__fish_iris_using_subcommand list" -l param -d 'Supply an exact string value; repeated keys replace earlier values' -r
+complete -c iris -n "__fish_iris_using_subcommand list" -l param -d 'Supply an exact string value; each name may be given once' -r
 complete -c iris -n "__fish_iris_using_subcommand list" -l stdin-filepath -d 'Name standard input PATH in diagnostics and output; requires the operand -' -r -F
+complete -c iris -n "__fish_iris_using_subcommand list" -l library -d 'Register the library declared in FILE before the spec\'s names resolve; repeat to register several in order. - reads standard input' -r -F
+complete -c iris -n "__fish_iris_using_subcommand list" -l max-file-bytes -d 'Refuse a reader spec, library or input longer than BYTES' -r
+complete -c iris -n "__fish_iris_using_subcommand list" -l max-work -d 'Stop the operation on an input after UNITS units of work, which covers parameters, every instance, and the catalog or dzn output' -r
 complete -c iris -n "__fish_iris_using_subcommand list" -l error-format -d 'Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error' -r -f -a "human\t''
 json\t''"
-complete -c iris -n "__fish_iris_using_subcommand list" -l dzn -d 'Render catalog data as dzn instead of the instance listing'
+complete -c iris -n "__fish_iris_using_subcommand list" -l json -d 'Print the canonical catalog document of each input, one per line, instead of the listing'
 complete -c iris -n "__fish_iris_using_subcommand list" -s h -l help -d 'Print help'
 complete -c iris -n "__fish_iris_using_subcommand check" -l stdin-filepath -d 'Name standard input PATH in diagnostics and output; requires the operand -' -r -F
+complete -c iris -n "__fish_iris_using_subcommand check" -l library -d 'Register the library declared in FILE before the spec\'s names resolve; repeat to register several in order. - reads standard input' -r -F
+complete -c iris -n "__fish_iris_using_subcommand check" -l max-file-bytes -d 'Refuse a reader spec, library or input longer than BYTES' -r
 complete -c iris -n "__fish_iris_using_subcommand check" -l error-format -d 'Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error' -r -f -a "human\t''
 json\t''"
 complete -c iris -n "__fish_iris_using_subcommand check" -s h -l help -d 'Print help'
@@ -62,6 +73,8 @@ complete -c iris -n "__fish_iris_using_subcommand gen; and not __fish_seen_subco
 python\t''
 typescript\t''"
 complete -c iris -n "__fish_iris_using_subcommand gen; and not __fish_seen_subcommand_from builder help" -l stdin-filepath -d 'Name standard input PATH in diagnostics and output; requires the operand -' -r -F
+complete -c iris -n "__fish_iris_using_subcommand gen; and not __fish_seen_subcommand_from builder help" -l library -d 'Register the library declared in FILE before the spec\'s names resolve; repeat to register several in order. - reads standard input' -r -F
+complete -c iris -n "__fish_iris_using_subcommand gen; and not __fish_seen_subcommand_from builder help" -l max-file-bytes -d 'Refuse a reader spec, library or input longer than BYTES' -r
 complete -c iris -n "__fish_iris_using_subcommand gen; and not __fish_seen_subcommand_from builder help" -s h -l help -d 'Print help'
 complete -c iris -n "__fish_iris_using_subcommand gen; and not __fish_seen_subcommand_from builder help" -a "builder" -d 'Generate a builder program that prints the reader spec (Rust, Python and TypeScript for Iris 1.0)'
 complete -c iris -n "__fish_iris_using_subcommand gen; and not __fish_seen_subcommand_from builder help" -a "help" -d 'Print this message or the help of the given subcommand(s)'
@@ -72,6 +85,8 @@ java\t''
 kotlin\t''
 typescript\t''"
 complete -c iris -n "__fish_iris_using_subcommand gen; and __fish_seen_subcommand_from builder" -l stdin-filepath -d 'Name standard input PATH in diagnostics and output; requires the operand -' -r -F
+complete -c iris -n "__fish_iris_using_subcommand gen; and __fish_seen_subcommand_from builder" -l library -d 'Register the library declared in FILE before the spec\'s names resolve; repeat to register several in order. - reads standard input' -r -F
+complete -c iris -n "__fish_iris_using_subcommand gen; and __fish_seen_subcommand_from builder" -l max-file-bytes -d 'Refuse a reader spec, library or input longer than BYTES' -r
 complete -c iris -n "__fish_iris_using_subcommand gen; and __fish_seen_subcommand_from builder" -s h -l help -d 'Print help'
 complete -c iris -n "__fish_iris_using_subcommand gen; and __fish_seen_subcommand_from help" -f -a "builder" -d 'Generate a builder program that prints the reader spec (Rust, Python and TypeScript for Iris 1.0)'
 complete -c iris -n "__fish_iris_using_subcommand gen; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
@@ -85,8 +100,8 @@ complete -c iris -n "__fish_iris_using_subcommand conformance" -l counts-json -d
 complete -c iris -n "__fish_iris_using_subcommand conformance" -s h -l help -d 'Print help'
 complete -c iris -n "__fish_iris_using_subcommand completions" -s h -l help -d 'Print help'
 complete -c iris -n "__fish_iris_using_subcommand man-pages" -s h -l help -d 'Print help'
-complete -c iris -n "__fish_iris_using_subcommand help; and not __fish_seen_subcommand_from read list check fmt gen lsp conformance completions man-pages help" -f -a "read" -d 'Read input and print a summary or plain record JSON'
-complete -c iris -n "__fish_iris_using_subcommand help; and not __fish_seen_subcommand_from read list check fmt gen lsp conformance completions man-pages help" -f -a "list" -d 'List instances and rejections (unavailable in this 1.0 draft)'
+complete -c iris -n "__fish_iris_using_subcommand help; and not __fish_seen_subcommand_from read list check fmt gen lsp conformance completions man-pages help" -f -a "read" -d 'Read input and print a summary, plain record JSON or MiniZinc data'
+complete -c iris -n "__fish_iris_using_subcommand help; and not __fish_seen_subcommand_from read list check fmt gen lsp conformance completions man-pages help" -f -a "list" -d 'List the instances of each input with their keys and rejections'
 complete -c iris -n "__fish_iris_using_subcommand help; and not __fish_seen_subcommand_from read list check fmt gen lsp conformance completions man-pages help" -f -a "check" -d 'Check a reader spec without reading input'
 complete -c iris -n "__fish_iris_using_subcommand help; and not __fish_seen_subcommand_from read list check fmt gen lsp conformance completions man-pages help" -f -a "fmt" -d 'Format reader specs in place, or preview changes'
 complete -c iris -n "__fish_iris_using_subcommand help; and not __fish_seen_subcommand_from read list check fmt gen lsp conformance completions man-pages help" -f -a "gen" -d 'Generate code from a reader spec'

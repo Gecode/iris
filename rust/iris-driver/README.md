@@ -8,7 +8,12 @@ libraries, parameters and dzn, must pass. It answers `parse`, `read`,
 `read_all`, `catalog` and `dzn`, takes `--selector` for `read` and `dzn`, and
 registers each `--library FILE` in order for every operation. `catalog
 --format dzn` exits with status 2: the Specification gives catalog data no dzn
-form yet, and its command line is task v1-065.
+form. The `cli` test compares `iris check`, `read` and `list` with the driver
+on every case of `conformance/cases/1.0` and `formats`, and prints the counts:
+
+```sh
+cargo test --locked -p iris-driver --test cli -- --nocapture
+```
 
 See [development checks](../../conformance/gaps/README.md) for active checks,
 unfinished cases and the saved 0.1 test run. The API descriptions and examples

@@ -310,11 +310,16 @@ with ruff, ty, pyright and mypy, and reads each case through them; see
 ## The `iris` command
 
 The package installs an `iris` console script, the same command as the Rust
-`iris` binary: `iris check`, `read`, `list`, `fmt`, `lsp` and `conformance`
-take the same options and produce the same output and exit statuses (2 for a
-usage error, 1 for a spec or instance error). Installing the package into an
-environment, or running `uvx --from gecode-iris iris`, is enough to use it
-without a Rust toolchain.
+`iris` binary: `iris check`, `read`, `list`, `fmt`, `gen`, `lsp` and
+`conformance` take the same options and produce the same output and exit
+statuses (2 for a usage error, 1 for an Iris error or a failure to read a
+file). `iris read` selects an instance with `--index N` or `--key K`, reads
+every instance with `--all`, takes `--param NAME=VALUE` and `--library FILE`,
+and stops at the limits of `--max-work` and `--max-file-bytes`; `iris list
+--json` prints the catalog document. The [CLI
+README](../rust/iris-cli/README.md#reading-input) describes them.
+Installing the package into an environment, or running `uvx --from
+gecode-iris iris`, is enough to use it without a Rust toolchain.
 
 The command line is the Rust library function `gecode_iris_cli::run`, which the
 extension exposes as `gecode_iris._native.run_cli(argv)`. The script,

@@ -110,9 +110,7 @@ def outcome(request: Request, load: Load) -> tuple[int, str]:
 def success_document(request: Request, load: Load) -> str:
     """Return the success document: parse JSON, data JSON or dzn text."""
     if request.operation == "catalog" and request.dzn:
-        raise NotImplementedError(
-            "catalog dzn has no form in the Specification yet; its command line is task v1-065"
-        )
+        raise NotImplementedError("catalog data has no dzn form in Iris 1.0 (spec/1.0/data.md)")
     libraries = [iris.Library.parse(Path(path).read_bytes(), path) for path in request.libraries]
     spec = load(request.spec, libraries)
     if request.input is None:

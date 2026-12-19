@@ -30,12 +30,18 @@ _iris() {
         case $line[1] in
             (read)
 _arguments "${_arguments_options[@]}" : \
-'*--param=[Supply an exact string value; repeated keys replace earlier values]:NAME=VALUE:_default' \
+'--index=[Read the instance at the zero-based index N of each input]:N:_default' \
+'--key=[Read the instance whose key is K in each input. K is an int when the declared key is an int and K spells one, and a string otherwise]:K:_default' \
+'*--param=[Supply an exact string value; each name may be given once]:NAME=VALUE:_default' \
 '--stdin-filepath=[Name standard input PATH in diagnostics and output; requires the operand -]:PATH:_files' \
+'*--library=[Register the library declared in FILE before the spec'\''s names resolve; repeat to register several in order. - reads standard input]:FILE:_files' \
+'--max-file-bytes=[Refuse a reader spec, library or input longer than BYTES]:BYTES:_default' \
+'--max-work=[Stop the operation on an input after UNITS units of work, which covers parameters, every instance, and the catalog or dzn output]:UNITS:_default' \
 '--error-format=[Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error]:FORMAT:(human json)' \
+'--all[Read every instance of each input]' \
 '--summary[Print names, types, scalar values, and array shapes (the default)]' \
-'--json[Print plain record JSON]' \
-'--dzn[Print MiniZinc data (unavailable in this 1.0 draft)]' \
+'--json[Print plain record JSON, one document per input; with --all, an array of records]' \
+'(--all)--dzn[Print MiniZinc data of the instance read]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':spec -- The reader spec; - reads standard input:_files' \
@@ -44,10 +50,13 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (list)
 _arguments "${_arguments_options[@]}" : \
-'*--param=[Supply an exact string value; repeated keys replace earlier values]:NAME=VALUE:_default' \
+'*--param=[Supply an exact string value; each name may be given once]:NAME=VALUE:_default' \
 '--stdin-filepath=[Name standard input PATH in diagnostics and output; requires the operand -]:PATH:_files' \
+'*--library=[Register the library declared in FILE before the spec'\''s names resolve; repeat to register several in order. - reads standard input]:FILE:_files' \
+'--max-file-bytes=[Refuse a reader spec, library or input longer than BYTES]:BYTES:_default' \
+'--max-work=[Stop the operation on an input after UNITS units of work, which covers parameters, every instance, and the catalog or dzn output]:UNITS:_default' \
 '--error-format=[Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error]:FORMAT:(human json)' \
-'--dzn[Render catalog data as dzn instead of the instance listing]' \
+'--json[Print the canonical catalog document of each input, one per line, instead of the listing]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':spec -- The reader spec; - reads standard input:_files' \
@@ -57,6 +66,8 @@ _arguments "${_arguments_options[@]}" : \
 (check)
 _arguments "${_arguments_options[@]}" : \
 '--stdin-filepath=[Name standard input PATH in diagnostics and output; requires the operand -]:PATH:_files' \
+'*--library=[Register the library declared in FILE before the spec'\''s names resolve; repeat to register several in order. - reads standard input]:FILE:_files' \
+'--max-file-bytes=[Refuse a reader spec, library or input longer than BYTES]:BYTES:_default' \
 '--error-format=[Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error]:FORMAT:(human json)' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -77,6 +88,8 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--lang=[The language of the generated views]:LANG:(rust python typescript)' \
 '--stdin-filepath=[Name standard input PATH in diagnostics and output; requires the operand -]:PATH:_files' \
+'*--library=[Register the library declared in FILE before the spec'\''s names resolve; repeat to register several in order. - reads standard input]:FILE:_files' \
+'--max-file-bytes=[Refuse a reader spec, library or input longer than BYTES]:BYTES:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':spec -- Generate typed record views and handles for this reader spec. Use - for standard input:_files' \
@@ -94,6 +107,8 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--lang=[The language of the program]:LANG:(rust python cpp java kotlin typescript)' \
 '--stdin-filepath=[Name standard input PATH in diagnostics and output; requires the operand -]:PATH:_files' \
+'*--library=[Register the library declared in FILE before the spec'\''s names resolve; repeat to register several in order. - reads standard input]:FILE:_files' \
+'--max-file-bytes=[Refuse a reader spec, library or input longer than BYTES]:BYTES:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':spec -- The reader spec; - reads standard input:_files' \
@@ -241,8 +256,8 @@ esac
 (( $+functions[_iris_commands] )) ||
 _iris_commands() {
     local commands; commands=(
-'read:Read input and print a summary or plain record JSON' \
-'list:List instances and rejections (unavailable in this 1.0 draft)' \
+'read:Read input and print a summary, plain record JSON or MiniZinc data' \
+'list:List the instances of each input with their keys and rejections' \
 'check:Check a reader spec without reading input' \
 'fmt:Format reader specs in place, or preview changes' \
 'gen:Generate code from a reader spec' \
@@ -308,8 +323,8 @@ _iris__subcmd__gen__subcmd__help__subcmd__help_commands() {
 (( $+functions[_iris__subcmd__help_commands] )) ||
 _iris__subcmd__help_commands() {
     local commands; commands=(
-'read:Read input and print a summary or plain record JSON' \
-'list:List instances and rejections (unavailable in this 1.0 draft)' \
+'read:Read input and print a summary, plain record JSON or MiniZinc data' \
+'list:List the instances of each input with their keys and rejections' \
 'check:Check a reader spec without reading input' \
 'fmt:Format reader specs in place, or preview changes' \
 'gen:Generate code from a reader spec' \

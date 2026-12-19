@@ -156,8 +156,7 @@ fn read_document(
     if matches!(request.operation, Operation::Catalog { .. }) && request.dzn {
         return Err((
             2,
-            "catalog dzn has no form in the Specification yet; its command line is task v1-065"
-                .into(),
+            "catalog data has no dzn form in Iris 1.0 (spec/1.0/data.md)".into(),
         ));
     }
     let input = match &request.operation {

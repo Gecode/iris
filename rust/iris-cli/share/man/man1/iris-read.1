@@ -2,27 +2,45 @@
 .el .ds Aq '
 .TH iris-read 1  iris 
 .SH NAME
-iris\-read \- Read input and print a summary or plain record JSON
+iris\-read \- Read input and print a summary, plain record JSON or MiniZinc data
 .SH SYNOPSIS
-\fBiris read\fR [\fB\-\-param\fR] [\fB\-\-stdin\-filepath\fR] [\fB\-\-summary\fR] [\fB\-\-json\fR] [\fB\-\-dzn\fR] [\fB\-\-error\-format\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fISPEC\fR> <\fIINPUT\fR> 
+\fBiris read\fR [\fB\-\-index\fR] [\fB\-\-key\fR] [\fB\-\-all\fR] [\fB\-\-param\fR] [\fB\-\-stdin\-filepath\fR] [\fB\-\-library\fR] [\fB\-\-max\-file\-bytes\fR] [\fB\-\-max\-work\fR] [\fB\-\-summary\fR] [\fB\-\-json\fR] [\fB\-\-dzn\fR] [\fB\-\-error\-format\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fISPEC\fR> <\fIINPUT\fR> 
 .SH DESCRIPTION
-Read input and print a summary or plain record JSON
+Read input and print a summary, plain record JSON or MiniZinc data
 .SH OPTIONS
 .TP
+\fB\-\-index\fR \fI<N>\fR
+Read the instance at the zero\-based index N of each input
+.TP
+\fB\-\-key\fR \fI<K>\fR
+Read the instance whose key is K in each input. K is an int when the declared key is an int and K spells one, and a string otherwise
+.TP
+\fB\-\-all\fR
+Read every instance of each input
+.TP
 \fB\-\-param\fR \fI<NAME=VALUE>\fR
-Supply an exact string value; repeated keys replace earlier values
+Supply an exact string value; each name may be given once
 .TP
 \fB\-\-stdin\-filepath\fR \fI<PATH>\fR
 Name standard input PATH in diagnostics and output; requires the operand \-
+.TP
+\fB\-\-library\fR \fI<FILE>\fR
+Register the library declared in FILE before the spec\*(Aqs names resolve; repeat to register several in order. \- reads standard input
+.TP
+\fB\-\-max\-file\-bytes\fR \fI<BYTES>\fR [default: 67108864]
+Refuse a reader spec, library or input longer than BYTES
+.TP
+\fB\-\-max\-work\fR \fI<UNITS>\fR [default: 10000000]
+Stop the operation on an input after UNITS units of work, which covers parameters, every instance, and the catalog or dzn output
 .TP
 \fB\-\-summary\fR
 Print names, types, scalar values, and array shapes (the default)
 .TP
 \fB\-\-json\fR
-Print plain record JSON
+Print plain record JSON, one document per input; with \-\-all, an array of records
 .TP
 \fB\-\-dzn\fR
-Print MiniZinc data (unavailable in this 1.0 draft)
+Print MiniZinc data of the instance read
 .TP
 \fB\-\-error\-format\fR \fI<FORMAT>\fR [default: human]
 Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error

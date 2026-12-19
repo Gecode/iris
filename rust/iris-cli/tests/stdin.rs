@@ -55,4 +55,55 @@ fn invalid_stdin_names_its_origin_and_duplicate_stdin_is_rejected() {
     assert_eq!(error["code"], "E-SOURCE-SYNTAX");
     let duplicate = iris(&["read", "-", "-"], b"x:int");
     assert_eq!(duplicate.status.code(), Some(2));
+    // A library from standard input counts as its one use.
+    for args in [
+        &["check", "-", "--library", "-"][..],
+        &["read", "spec.iris", "-", "--library", "-"],
+        &["list", "-", "input.txt", "--library", "-"],
+        &["gen", "--lang", "rust", "-", "--library", "-"],
+        &["gen", "builder", "--lang", "rust", "-", "--library", "-"],
+        &["check", "spec.iris", "--library", "-", "--library", "-"],
+    ] {
+        let output = iris(args, b"library Shop\nlet n = 1\n");
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("at most one operand may be -"),
+            "{args:?}"
+        );
+    }
+    let named = iris(
+        &[
+            "check",
+            "-",
+            "--stdin-filepath",
+            "shop.iris",
+            "--library",
+            "-",
+        ],
+        b"",
+    );
+    assert_eq!(named.status.code(), Some(2));
+}
+#[test]
+fn a_library_from_standard_input_takes_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = dir.path().join("reader.iris");
+    std::fs::write(&spec, b"n: 0..Shop.limit").unwrap();
+    let checked = iris(
+        &[
+            "check",
+            spec.to_str().unwrap(),
+            "--library",
+            "-",
+            "--stdin-filepath",
+            "shop.iris",
+        ],
+        b"library Shop\nlet limit =\n",
+    );
+    assert_eq!(checked.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&checked.stderr).starts_with("shop.iris:3:1: "),
+        "{checked:?}"
+    );
 }

@@ -1,8 +1,8 @@
 use super::{
-    diagnostics::{ErrorOutput, Failure},
-    operand::Stdin,
+    diagnostics::{ErrorOutput, Failure, SpecTexts},
+    operand::Sources,
 };
-use crate::{CheckFailure, CheckedSpec, check_spec, format_name};
+use crate::{CheckFailure, CheckedSpec, check_spec_with_libraries, format_name};
 use clap::Args;
 use std::path::{Path, PathBuf};
 
@@ -11,18 +11,18 @@ pub struct Arguments {
     /// The reader spec; - reads standard input.
     spec: PathBuf,
     #[command(flatten)]
-    stdin: Stdin,
+    sources: Sources,
     #[command(flatten)]
     errors: ErrorOutput,
 }
 pub fn run(arguments: Arguments) -> u8 {
     if let Err(status) = arguments
-        .stdin
+        .sources
         .check_operands("check", [arguments.spec.as_path()])
     {
         return status;
     }
-    match check(&arguments.spec, &arguments.stdin) {
+    match check(&arguments.spec, &arguments.sources) {
         Ok(report) => {
             println!("{report}");
             0
@@ -31,21 +31,29 @@ pub fn run(arguments: Arguments) -> u8 {
     }
 }
 /// Checks the reader spec at `path` and returns the line that reports success.
-fn check(path: &Path, stdin: &Stdin) -> Result<String, Failure> {
-    let (checked, _) = load_spec(path, stdin)?;
+fn check(path: &Path, sources: &Sources) -> Result<String, Failure> {
+    let (checked, _) = load_spec(path, sources)?;
     let suffix = format_name(&checked.parsed)
         .filter(|n| !n.is_empty())
         .map_or_else(String::new, |n| format!(" (format {n})"));
-    Ok(format!("{}: ok{suffix}", stdin.name(path)))
+    Ok(format!("{}: ok{suffix}", sources.name(path)))
 }
-/// Reads the reader spec at `path`, or standard input for `-`, and checks it,
-/// returning the checked spec and its source.
-pub(super) fn load_spec(path: &Path, stdin: &Stdin) -> Result<(CheckedSpec, Vec<u8>), Failure> {
-    let origin = stdin.name(path);
-    let source = stdin.read(path)?;
-    match check_spec(&source, &origin) {
+/// Reads the libraries and the reader spec at `path`, or standard input for
+/// `-`, and checks the spec with the libraries, returning the checked spec
+/// and its source.
+pub(super) fn load_spec(path: &Path, sources: &Sources) -> Result<(CheckedSpec, Vec<u8>), Failure> {
+    let libraries = sources.libraries()?;
+    let origin = sources.name(path);
+    let source = sources.read(path)?;
+    match check_spec_with_libraries(&source, &origin, &libraries) {
         Ok(checked) => Ok((checked, source)),
-        Err(CheckFailure::Language(error)) => Err(Failure::spec(&error, &source)),
+        Err(CheckFailure::Language(error)) => Err(Failure::of_spec(
+            &error,
+            SpecTexts {
+                spec: &source,
+                libraries: &libraries,
+            },
+        )),
         Err(error) => Err(Failure::other(format!("{origin}: {error}"))),
     }
 }

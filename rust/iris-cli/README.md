@@ -1,17 +1,22 @@
 # gecode-iris-cli
 
-The live CLI reports Iris 1.0. Checking, reading, diagnostics, formatting and
-Rust view generation share the new preparation path. `iris gen builder --lang
-rust SPEC` prints a Rust builder program of a 1.0 spec and `iris gen --lang rust
-SPEC` its record views and handles, named by result path; the other languages
-exit 1 naming the task that ports them. `tests/fixtures/jobshop-builder.rs` and
-`jobshop-view.rs` record the output for the opening job shop. `read --json` writes plain
-record data. Reads have a finite host work limit. Unavailable commands and
-output forms fail explicitly.
+The live CLI reads Iris 1.0. `iris --version` prints `iris VERSION
+(languages: 1.0)`. `iris check`, `read`, `list`, `fmt` and `gen` work on 1.0
+reader specs through one preparation path, with libraries, parameters,
+instance selection, read-all and finite limits; [Error output](#error-output),
+[Standard input](#standard-input) and [Reading input](#reading-input) describe
+them. `iris gen builder --lang LANG SPEC` prints a builder program of a 1.0
+spec and `iris gen --lang LANG SPEC` its views and handles, named by result
+path, for `rust`, `python` and `typescript`. For the other languages, `gen
+builder` exits 1 naming the task that ports it, and `gen` exits 2.
+`tests/fixtures/jobshop-builder.rs`, `.py` and `.ts` and the matching
+`jobshop-view` files record the output for the opening job shop. There is no
+migration command.
 
 See [development checks](../../conformance/gaps/README.md) for active checks,
-unfinished cases and the saved 0.1 test run. The API descriptions and examples
-below describe revision `e32d9f308c9593116505843ef1f3cb432250cd56`.
+unfinished cases and the saved 0.1 test run. The [archived 0.1
+API](#archived-01-api) and the [conformance driver](#conformance-driver)
+sections describe revision `e32d9f308c9593116505843ef1f3cb432250cd56`.
 
 ## Archived 0.1 API
 
@@ -65,62 +70,88 @@ virtual capture lines remain in the header; the excerpt uses the raw source.
 The renderer escapes control characters in diagnostic text and excerpts.
 Usage errors exit 2; file acquisition and resource failures exit 1.
 `iris --version` reports the Cargo package version and supported language versions
-(currently `iris 0.1.0 (languages: 0.1)`).
+(`iris 0.1.0 (languages: 0.1)` at that revision; the live CLI lists 1.0).
 
 ## Error output
 
-`iris check`, `read` and `list` print diagnostics on standard error, so standard
-output carries only results. `--error-format human`, the default, prints the
-text described here, whose first line ends with the error code, such as
-`[E-EXPECTED-VALUE]`; `iris gen` prints a rejected spec's error the same way. `--error-format json` prints the canonical error document
+`iris check`, `read`, `list` and `gen` print diagnostics on standard error, so
+standard output carries only results. `--error-format human`, the default,
+prints a location and message whose first line ends with the error code, such
+as `[E-INPUT-MISSING]`, followed by excerpts of the input and of the reader
+spec or library the error names. An error that names no file, such as a
+selection that matches no instance, is prefixed with the input's name:
+`keys.txt: 2 instances have the key "A"; select one by index
+[E-CALL-SELECTION]`. `--error-format json` prints the canonical error document
 that the conformance driver writes, on one line, matching
-[error.schema.json](../../spec/schema/error.schema.json); the commands stop at
-the first error, so there is at most one. A failure outside the language, such
-as an unreadable file or a write error, has no code and prints as text in both
-formats. The option is not called `--json` because `read --json` already
-selects the data output, and the two combine: `read --json --error-format json`
-prints a data document on success and an error document on failure. Clap's
-help and usage errors are text.
+[error.schema.json](../../spec/schema/1.0/error.schema.json); the commands
+stop at the first error, so there is at most one. `iris gen` has no
+`--error-format` and prints the text. The option is not called `--json`
+because `read --json` and `list --json` already select the data output, and
+the two combine: `read --json --error-format json` prints a data document on
+success and an error document on failure. Clap's help and usage errors are
+text.
+
+A failure outside the language has no code and prints as one line of text in
+both formats, naming the file: a file that cannot be read, a file longer than
+`--max-file-bytes`, an operation stopped at `--max-work`, and a failed write.
+A stop at a limit names the option that raises it, as in `in.txt: stopped at
+the work limit of 10000000 units (raise it with --max-work)`, and never prints
+an error document.
 
 | Status | Meaning |
 |---|---|
-| 0 | Success. |
-| 1 | An Iris error, or a file, resource or output failure. |
-| 2 | A usage error, such as a missing operand or an unknown option value. |
+| 0 | Success, or help and version output. |
+| 1 | An Iris error, such as a source, library, caller, input, check or export error, or a failure outside the language. |
+| 2 | A usage error. Nothing is read and nothing goes to standard output. |
+
+These are usage errors, each found before any file is read:
+
+- an unknown option, a missing operand or an option value that does not
+  parse: `--index` that is not an integer from 0 to 2^63 - 1, `--max-work` or
+  `--max-file-bytes` that is not an integer from 1 to 2^64 - 1, and `--param`
+  without `=` or with an empty name;
+- options that exclude each other: `--index`, `--key` and `--all`; two of
+  `--summary`, `--json` and `--dzn`; `--all` with `--dzn`;
+- `iris list --dzn`, which does not exist, since the Specification gives
+  catalog data no dzn form;
+- `-` given more than once among the reader spec, the libraries and the
+  inputs, and `--stdin-filepath` without a `-`;
+- the same `--param` name given twice. The Specification rejects duplicate
+  arguments, so a later value no longer replaces an earlier one.
 
 `tests/diagnostics.rs` checks the codes in the text and validates the JSON
-against the schema.
+documents, and `tests/operations.rs` checks every usage error and limit.
 
 ## Standard input
 
 `iris check`, `read`, `list`, `gen` and `gen builder` read standard input for
 the operand `-`, in place of a file, as `iris fmt -` does. It may stand for
-the reader spec or for one input: `iris read - input.txt < spec.iris` and
-`iris read spec.iris a.txt - < b.txt` both work. Standard input can be read
-only once, so a second `-`, as in `iris read - -` or `iris read spec.iris - -`,
-is a usage error that exits 2 with the message `iris read: standard input can
-be read only once, so at most one operand may be -`, before anything is read.
-To name a file called `-`, write a path such as `./-`.
+the reader spec, for a library of `--library` or for one input: `iris read -
+input.txt < spec.iris`, `iris read spec.iris a.txt - < b.txt` and `iris read
+spec.iris input.txt --library - < limits.iris` all work. Standard input can be
+read only once, so a second `-`, as in `iris read - -` or `iris read - input.txt
+--library -`, is a usage error that exits 2 with the message `iris read:
+standard input can be read only once, so at most one operand may be -`, before
+anything is read. To name a file called `-`, write a path such as `./-`.
 
 Diagnostics and output name standard input `<stdin>`, the name `iris fmt`
-uses: in the location of an error and in its excerpt header, in the `origin`
-of `input_location` or `spec_location` in a `--error-format json` document (a
-string, as the schema requires), in the line of `iris check`, and in the file
-headers of a summary and a listing. `--stdin-filepath PATH` gives standard
-input that name instead, so a buffer piped from an editor is reported under its
-own path. The path is only a name: it need not exist, and it is never read.
-`iris gen` takes its name for the generated module, namespace or class from
-it too, so `iris gen --lang java - --stdin-filepath jobshop.iris` prints
-`class Jobshop`, where `<stdin>` gives `class Stdin`. The option requires the
-operand `-`; without one it is a usage error that exits 2. A failure to read
-standard input exits 1 and names it like a file.
+uses: in the location of an error and in its excerpt header, in the line of
+`iris check`, and in the file headers of a summary and a listing.
+`--stdin-filepath PATH` gives standard input that name instead, so a buffer
+piped from an editor is reported under its own path. The path is only a name:
+it need not exist, and it is never read. The Rust, Python and TypeScript
+output of `iris gen` does not depend on it. The option requires the operand `-`; without one it is a usage
+error that exits 2. A failure to read standard input exits 1 and names it like
+a file, and so does standard input longer than `--max-file-bytes`. The spans
+of a `--error-format json` document locate the error by line, column and
+byte; their `origin` is null.
 
 `iris lsp` speaks LSP on standard input, so it takes no file. `iris
 conformance` takes a driver command and directories of cases, which standard
 input cannot stand for. `iris completions` and `iris man-pages` read nothing.
 
 `tests/stdin.rs` checks the commands and the usage errors, and
-`tests/diagnostics.rs` validates errors from standard input against the schema.
+`tests/diagnostics.rs` validates errors from standard input.
 
 The command runs in the library: `gecode_iris_cli::run(args)` takes the process
 arguments, program name first, and returns the exit status as a `u8`. It
@@ -133,38 +164,79 @@ README](../../python/README.md#the-iris-command)).
 
 ## Reading input
 
-`iris read SPEC FILE... [--summary|--json|--dzn] [--param NAME=VALUE]...
-[--stdin-filepath PATH] [--error-format human|json]`
-defaults to `--summary`. Each file has a header with its path and optional
-format name. Entries follow in definition order: name, value type, scalar
-value or array shape. As in `gecode-instance -summary`, arrays show the outer
-size, then the minimum and maximum second-level row lengths (0 for an empty
-outer array), then `x ...` for every deeper dimension. Scalar strings use
-escaped quotes and control characters. Rendering is iterative, takes linear
-work in stored data and output bytes, and copies no subtrees.
+```sh
+iris read SPEC INPUT... [--summary | --json | --dzn] [--index N | --key K | --all]
+    [--param NAME=VALUE]... [--library FILE]... [--max-work UNITS]
+    [--max-file-bytes BYTES] [--stdin-filepath PATH] [--error-format human|json]
+iris list SPEC INPUT... [--json] [--param NAME=VALUE]... [--library FILE]...
+    [--max-work UNITS] [--max-file-bytes BYTES] [--stdin-filepath PATH]
+    [--error-format human|json]
+iris check SPEC [--library FILE]... [--max-file-bytes BYTES] [--stdin-filepath PATH]
+    [--error-format human|json]
+```
 
-Output options are mutually exclusive. `--json` uses
-canonical JSON; `--dzn` uses the exact bytes in [Specification appendix
-B](../../spec/0.1/appendix-b-dzn.md), including its float spelling, type
-comments, and final LF rules. Multiple files concatenate JSON or dzn documents
-without headers or extra separators; summaries retain each file's header.
-Output is buffered until all files have been read successfully. Split assignments at the first `=`; the remainder is the exact
-string value. Repeated keys replace their earlier values without moving their
-supplied positions. Parameters apply to every file. Runtime language errors
-exit 1 with an input location, message and code, bounded excerpt, caret,
-and active reader-spec line. No partial read data is printed. File/serialization failures
-exit 1; usage errors exit 2.
+`iris read` reads each input through the reader spec and prints, after every
+input has been read, one result per input:
 
-`iris list SPEC FILE... [--param NAME=VALUE] [--stdin-filepath PATH]
-[--error-format human|json]`
-matches Gecode's `-list`: print each file's instance count, then numbered names
-when all are usable, with first rejection summaries in `(failed: MESSAGE)`. Without usable names, only failed
-instances get individual lines. Catalog traverses every instance even when the
-caller supplies a selector. Add `--dzn` to render that catalog data with the
-same writer as `iris-driver catalog --format dzn`, without listing headers. The
-plain listing keeps Gecode's command-line behavior; catalog dzn is an
-additional CLI representation (Gecode's `-list` and `-dzn` select separate
-modes).
+- `--summary`, the default: a header with the input's name and the spec's
+  format name, then each top-level field in definition order with its type
+  and its value: `int 3`, a quoted string with its control characters
+  escaped, `array N` with the length, `matrix RxC`, `record`, `variant TAG`
+  for a choice, or `absent`;
+- `--json`: the plain record JSON, one document per line, in which a matrix
+  is its rows and an absent value has no member;
+- `--dzn`: MiniZinc data, the translation of the [Specification's dzn
+  section](../../spec/1.0/data.md#dzn), or an `E-EXPORT-*` error when the
+  result has no dzn form.
+
+Selection follows the Specification's [one file, several
+instances](../../spec/1.0/operations.md#one-file-several-instances). Without
+a selector a read needs a file of one instance. `--index N` reads the
+instance at the zero-based index N. `--key K` reads the only instance whose
+key is K: K is an int when the declared key is an int, possibly optional, and
+K spells a signed 64-bit integer, and a string otherwise, so `--key 1` on a
+string key selects the string `"1"` and never an index. A key of the wrong
+type, or a key where the spec declares none, fails with `E-CALL-SELECTOR`;
+no match, two instances of one key and a file of several instances without a
+selector fail with `E-CALL-SELECTION`. `--all` reads every instance: `--json`
+prints an array of plain records on one line per input, `[]` for none, and the
+summary prints `INPUT: N instances` and then each instance's summary under
+the header `INPUT instance I`. A rejected instance fails `--all` with the
+first rejection. The selector applies to every input.
+
+`--param NAME=VALUE` gives the parameter NAME the exact text after the first
+`=`, which may be empty or contain `=`. The arguments apply to every input
+and to `list`. An unknown name, a missing required argument and a value that
+does not convert fail with `E-CALL-PARAMETER`. Giving a name twice is a usage
+error.
+
+`--library FILE` registers the [library](../../spec/1.0/operations.md#prepare-once)
+declared in FILE before the spec's names resolve; repeat it to register
+several, in order. `check`, `read`, `list`, `gen` and `gen builder` take it.
+A library that does not parse fails with its `E-LIBRARY-*` error, and a
+namespace given twice with `E-SOURCE-LIBRARY`, each shown with an excerpt of
+that library.
+
+Reads have finite limits. `--max-work UNITS`, 10000000 by default, the budget
+of the language server and the conformance driver, bounds the work of one
+operation on one input: parameters, every instance, skipped ones too, and
+the catalog or dzn output. `--max-file-bytes BYTES`, 64 MiB (67108864) by
+default, bounds each file read: the reader spec, each library, each input and
+standard input. Either stop exits 1 with text that names the file and the
+option to raise. Both values are at least 1, and neither has an unlimited
+setting.
+
+`iris list` prints each input's instance count, then a line for each
+instance with a key or a rejection: its index, its key and `(rejected:
+MESSAGE)` for its first failed check. `--json` prints the canonical catalog
+document `{"iris":"1.0","catalog":[...]}` of each input, one per line, as
+`iris-driver catalog` does. The Specification gives catalog data no dzn form,
+so `list` has no `--dzn`.
+
+`tests/operations.rs` checks selection, duplicate keys, read-all, catalogs,
+parameters, libraries, limits, overflow and truncated input, and iris-driver's
+`cli` test compares `check`, `read` and `list` with the driver on every case
+of `conformance/cases/1.0` and `formats`.
 
 ## Conformance
 

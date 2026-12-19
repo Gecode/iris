@@ -62,3 +62,59 @@ fn host_failures_do_not_fabricate_language_documents() {
     assert_eq!(output.status.code(), Some(1));
     assert!(serde_json::from_slice::<serde_json::Value>(&output.stderr).is_err());
 }
+#[test]
+fn library_and_caller_errors_are_canonical_documents() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+    std::fs::write(path("reader.iris"), "n: 0..Shop.limit").unwrap();
+    std::fs::write(path("keys.iris"), "instances key k { k: word }").unwrap();
+    std::fs::write(path("bad.iris"), "library Shop\nlet limit = x\n").unwrap();
+    std::fs::write(path("input.txt"), "a b").unwrap();
+    for (args, code, class) in [
+        (
+            vec![
+                "check",
+                &path("reader.iris"),
+                "--library",
+                &path("bad.iris"),
+            ],
+            "E-LIBRARY-SYNTAX",
+            "source",
+        ),
+        (
+            vec!["read", &path("reader.iris"), &path("input.txt")],
+            "E-SOURCE-LIBRARY",
+            "source",
+        ),
+        (
+            vec!["read", &path("keys.iris"), &path("input.txt")],
+            "E-CALL-SELECTION",
+            "caller",
+        ),
+        (
+            vec![
+                "list",
+                &path("keys.iris"),
+                &path("input.txt"),
+                "--param",
+                "n=1",
+            ],
+            "E-CALL-PARAMETER",
+            "caller",
+        ),
+    ] {
+        let args = [&args[..], &["--error-format", "json"]].concat();
+        let output = iris(&args, b"");
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+        gecode_iris_conformance::canonical::Outcome::decode(
+            gecode_iris_conformance::canonical::OutcomeKind::Error,
+            &output.stderr,
+            "1.0",
+        )
+        .unwrap();
+        let document: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(document["code"], code, "{args:?}");
+        assert_eq!(document["class"], class, "{args:?}");
+    }
+}

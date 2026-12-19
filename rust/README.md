@@ -2,10 +2,14 @@
 
 Development now targets Iris 1.0. Start with the
 [implementation sequence](../docs/1.0-implementation.md) and
-[development checks](../conformance/gaps/README.md). The live reader supports
-the opening job shop through preparation, reading, borrowed record access,
-Rust view generation and the CLI. Later operations report that they are
-unavailable. The Rust spec builder, `iris gen builder --lang rust`,
+[development checks](../conformance/gaps/README.md). The live reader passes
+the 1.0 suite through preparation, reading, borrowed record access and Rust
+view generation. The `iris` command checks, reads, lists, formats and
+generates from 1.0 reader specs, with instance selection, read-all,
+libraries, parameters and finite limits; the
+[gecode-iris-cli README](iris-cli/README.md#reading-input) describes them.
+The live `iris list` has no `--dzn`, since Iris 1.0 gives catalog data no dzn
+form. The Rust spec builder, `iris gen builder --lang rust`,
 `iris gen --lang rust` and `iris!` build and generate Iris 1.0; their checks
 are in the [gecode-iris-build](iris-build/README.md),
 [gecode-iris-gen](iris-gen/README.md) and

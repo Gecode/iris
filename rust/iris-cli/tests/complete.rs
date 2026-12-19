@@ -57,7 +57,13 @@ fn output_modes_and_subcommand_usage_exit_two() {
         vec!["read", "spec", "input", "--summary", "--dzn"],
         vec!["read", "spec", "input", "--json", "--dzn"],
         vec!["read", "spec", "input", "--param", "bad"],
+        vec!["read", "spec", "input", "--index", "0", "--key", "a"],
+        vec!["read", "spec", "input", "--all", "--dzn"],
+        vec!["read", "spec", "input", "--max-work", "0"],
+        vec!["read", "spec", "input", "--param", "n=1", "--param", "n=2"],
         vec!["list"],
+        vec!["list", "spec", "input", "--dzn"],
+        vec!["check", "spec", "--max-file-bytes", "0"],
         vec!["check"],
         vec!["fmt"],
         vec!["lsp", "extra"],
@@ -93,5 +99,5 @@ fn default_limits_stop_a_huge_count_without_a_language_error() {
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
     assert!(serde_json::from_slice::<serde_json::Value>(&output.stderr).is_err());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("resource"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("raise it with --max-work"));
 }

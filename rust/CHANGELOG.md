@@ -327,12 +327,25 @@
 
 ### CLI
 
+- `iris read` selects an instance with `--index N` or `--key K`, where K is
+  an int when the declared key is an int and K spells one, and reads every
+  instance with `--all`: `--json` prints an array of plain records and the
+  summary each instance under `INPUT instance I`. `iris list --json` prints
+  the canonical catalog document. `check`, `read`, `list`, `gen` and `gen
+  builder` register each `--library FILE` in order, and a library error is
+  shown with an excerpt of that library. Reads and catalogs stop at
+  `--max-work UNITS`, 10000000 by default, and every file read stops at
+  `--max-file-bytes BYTES`, 64 MiB by default; a stop exits 1 with text that
+  names the file and the option, and `iris list` now honours the work
+  limit. A caller error without a location names its input. Breaking: a
+  `--param` name given twice is a usage error (exit 2), where a later value
+  used to replace an earlier one, and `iris list --dzn` is removed, since
+  Iris 1.0 gives catalog data no dzn form; iris-driver's `catalog --format
+  dzn` still exits 2 and now says so.
 - `iris read --dzn` renders the record translation and reports an export
-  error like any other error. `iris list --dzn` still refuses, now because
-  the Specification gives catalog data no dzn form yet, and a `--library`
-  option for the CLI is task v1-065. iris-driver
-  registers each `--library FILE` in order for every operation and answers
-  `dzn`, with `--selector`; `catalog --format dzn` exits with status 2.
+  error like any other error. iris-driver registers each `--library FILE`
+  in order for every operation and answers `dzn`, with `--selector`;
+  `catalog --format dzn` exits with status 2.
 - `iris lsp` answers hover, completion, definitions, references, rename,
   semantic tokens and declaration shape hints for Iris 1.0 reader specs,
   through reused named readers, library constants, locals, binders,

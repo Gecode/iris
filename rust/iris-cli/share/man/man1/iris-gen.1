@@ -4,7 +4,7 @@
 .SH NAME
 iris\-gen \- Generate code from a reader spec
 .SH SYNOPSIS
-\fBiris gen\fR [\fB\-\-stdin\-filepath\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fB\-\-lang\fR> <\fISPEC\fR> [\fIsubcommands\fR]
+\fBiris gen\fR [\fB\-\-stdin\-filepath\fR] [\fB\-\-library\fR] [\fB\-\-max\-file\-bytes\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fB\-\-lang\fR> <\fISPEC\fR> [\fIsubcommands\fR]
 .SH DESCRIPTION
 Generate code from a reader spec
 .SH OPTIONS
@@ -26,6 +26,12 @@ typescript
 .TP
 \fB\-\-stdin\-filepath\fR \fI<PATH>\fR
 Name standard input PATH in diagnostics and output; requires the operand \-
+.TP
+\fB\-\-library\fR \fI<FILE>\fR
+Register the library declared in FILE before the spec\*(Aqs names resolve; repeat to register several in order. \- reads standard input
+.TP
+\fB\-\-max\-file\-bytes\fR \fI<BYTES>\fR [default: 67108864]
+Refuse a reader spec, library or input longer than BYTES
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help
