@@ -40,6 +40,10 @@ struct Column {
   Seq<std::size_t> offsets;
   Seq<Shape> shapes;
   std::size_t records = 0;
+  /// Whether each value is present, for a column whose values may be
+  /// absent. An absent value has a placeholder: 0, an empty string, array
+  /// or matrix, or a record of placeholders.
+  Seq<bool> present;
 
   /// Append the string `text` to a string column
   void push_text(std::string_view text) {
@@ -88,6 +92,8 @@ struct Selection {
   std::size_t last{};
   /// Whether it selects the single value at `first`
   bool single = true;
+  /// Whether the path to it crosses an optional schema
+  bool optional = false;
 
   /// Select field `field` of the selected records
   void field(const Columns &columns, std::size_t field);
@@ -96,8 +102,10 @@ struct Selection {
   std::span<const std::size_t> cross(const Columns &columns);
 };
 
-/// Return the path of row `row` of column `column`, from the root record
-Path path_of(const Columns &columns, std::size_t column, std::size_t row);
+/// Return the path of row `row` of column `column` from the column `root`,
+/// by default the root record
+Path path_of(const Columns &columns, std::size_t column, std::size_t row,
+             std::size_t root = 0);
 
 /// Make the public views of the internal representation
 struct DataAccess {
@@ -114,7 +122,8 @@ struct DataAccess {
   static Projection
   projection(const Columns *columns, const Selection &at,
              std::pmr::vector<std::span<const std::size_t>> levels) {
-    return {columns, at.column, at.first, at.last, std::move(levels)};
+    return {columns, at.column,         at.first,
+            at.last, std::move(levels), at.optional};
   }
   static const Columns *columns(const Value &value) { return value.columns_; }
   static Selection selection(const Value &value) {

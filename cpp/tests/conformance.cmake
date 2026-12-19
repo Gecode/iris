@@ -5,7 +5,8 @@
 #
 # MODE required runs the cases of the finished steps of
 # docs/1.0-reader-cases.md, the opening job shop, DIMACS CNF and PSPLIB,
-# and QAPLIB and time windows, with the hand-written cases in
+# QAPLIB and time windows, and Nonogram and DIMACS colouring, with the
+# hand-written cases in
 # conformance/cases/1.0/read, and fails unless every one passes.
 # MODE gaps runs every case in conformance/cases/1.0 and accounts for each
 # failure with conformance/gaps/cpp.json, which is development accounting,
@@ -49,8 +50,8 @@ endif()
 
 # The example IDs of the finished steps are the code spans of their section
 # of the reader-case table.
-set(required_steps 3)
-set(required_count 113)
+set(required_steps 4)
+set(required_count 143)
 file(READ "${REPOSITORY}/docs/1.0-reader-cases.md" table)
 string(FIND "${table}" "\n## 0. " start)
 math(EXPR next "${required_steps}")

@@ -3,13 +3,17 @@
 #include "numbers.hpp"
 
 #include <algorithm>
+#include <string>
 #include <utility>
 
 namespace iris::detail {
 
 // Expressions (spec/1.0/values.md): checked integer arithmetic, comparisons,
-// short-circuit logic, paths and the functions of arrays, with the value
-// that a failed check reports.
+// short-circuit logic, paths, presence, the functions of arrays and
+// quantifiers, with the value that a failed check reports. An optional
+// value resolves to its value or to absence when it is selected; a use
+// that needs a value demands it and fails at the demanding expression when
+// it is absent.
 
 namespace {
 
@@ -38,6 +42,22 @@ std::int64_t scalars(std::string_view text) {
   });
 }
 
+/// Return whether `expr` uses the binding of scope level `level`, a
+/// subscript included
+bool mentions(const PlanExpr &expr, std::size_t level) {
+  if (expr.kind == PlanExprKind::Path) {
+    if (expr.level == level)
+      return true;
+    return std::ranges::any_of(expr.steps, [&](const PlanPathStep &step) {
+      return step.subscript && mentions(*step.subscript, level);
+    });
+  }
+  for (const Node<PlanExpr> *operand : {&expr.left, &expr.right, &expr.filter})
+    if (*operand && mentions(**operand, level))
+      return true;
+  return false;
+}
+
 } // namespace
 
 Evaluated Executor::evaluate(const PlanExpr &expr) {
@@ -47,6 +67,8 @@ Evaluated Executor::evaluate(const PlanExpr &expr) {
     return {.integer = expr.value};
   case PlanExprKind::String:
     return {.text = expr.text};
+  case PlanExprKind::Bool:
+    return {.truth = expr.truth};
   case PlanExprKind::Path:
     return path(expr);
   case PlanExprKind::Negate: {
@@ -56,26 +78,54 @@ Evaluated Executor::evaluate(const PlanExpr &expr) {
                              expr.op);
     return {.integer = *value};
   }
+  case PlanExprKind::Not: {
+    Evaluated operand = value(*expr.left);
+    operand.truth = !operand.truth;
+    return operand;
+  }
   case PlanExprKind::Arithmetic:
     return arithmetic(expr);
   case PlanExprKind::Compare:
     return compare(expr);
   case PlanExprKind::Logical: {
-    Evaluated left = evaluate(*expr.left);
+    Evaluated left = value(*expr.left);
     const bool decided =
         (expr.logical == Logical::And) ? !left.truth : left.truth;
-    return decided ? left : evaluate(*expr.right);
+    return decided ? left : value(*expr.right);
   }
   case PlanExprKind::Length: {
-    const Evaluated value = evaluate(*expr.left);
-    const std::string_view text = text_of(value);
+    const std::string_view text = text_of(value(*expr.left));
     work_.charge(text.size());
     return {.integer = scalars(text)};
   }
   case PlanExprKind::Aggregate:
     return aggregate(expr);
+  case PlanExprKind::Present: {
+    const Evaluated operand = evaluate(*expr.left);
+    Evaluated present{.truth = !operand.absent};
+    if (witnesses(*expr.left))
+      present.witness = location(operand);
+    return present;
+  }
+  case PlanExprKind::Flatten:
+    return flatten(expr);
+  case PlanExprKind::Quantifier:
+    return quantifier(expr);
   }
   std::unreachable();
+}
+
+Evaluated Executor::value(const PlanExpr &expr) {
+  return demand(evaluate(expr), expr.range);
+}
+
+Evaluated Executor::demand(Evaluated value, Bytes range) const {
+  if (value.absent)
+    throw make_error(
+        ErrorCode::EvalAbsent, "the value is absent",
+        {.spec_span = span_in(spec_, range), .path = value_path(value.cell())},
+        spec_, &input_);
+  return value;
 }
 
 std::string_view Executor::text_of(const Evaluated &value) const {
@@ -84,62 +134,144 @@ std::string_view Executor::text_of(const Evaluated &value) const {
   return value.text;
 }
 
-Selection Executor::select(const PlanExpr &expr) {
-  // A path that selects rows starts from a stored binding
-  const Cell cell =
-      bindings_[frames_[expr.level] + expr.slot].stored.value_or(Cell{});
-  Selection at{.column = cell.column, .first = cell.row, .last = cell.row + 1};
-  for (const PlanPathStep &step : expr.steps) {
-    switch (step.kind) {
-    case PathStepKind::Field:
-      at.field(columns_, step.field);
-      break;
-    case PathStepKind::Cross:
-      static_cast<void>(at.cross(columns_));
-      break;
-    case PathStepKind::Subscript: {
-      const std::int64_t index = integer(*step.subscript);
-      const Seq<std::size_t> &offsets = columns_.columns[at.column].offsets;
-      const std::size_t first = offsets[at.first];
-      const std::size_t size = offsets[at.first + 1] - first;
-      if ((index < 0) || std::cmp_greater_equal(index, size))
-        throw evaluation_error(ErrorCode::EvalIndex, "index out of range",
-                               step.range);
-      const std::size_t row = first + static_cast<std::size_t>(index);
-      at = {.column = columns_.node(at.column).children.front(),
-            .first = row,
-            .last = row + 1};
-      break;
-    }
-    }
-  }
-  return at;
+/*
+ * Stored values
+ */
+
+Evaluated Executor::resolve(Cell cell) const {
+  const SchemaNode &node = columns_.node(cell.column);
+  const Column &values = columns_.columns[cell.column];
+  if (node.may_be_absent && !values.present[cell.row])
+    return {.stored = cell, .absent = true};
+  Evaluated value{.stored = cell};
+  if (node.kind == Kind::Int)
+    value.integer = values.ints[cell.row];
+  return value;
 }
 
+Evaluated Executor::field(Evaluated value, std::size_t field) const {
+  if (value.absent)
+    return value;
+  if (value.gathered) {
+    auto elements = make_shared<Seq<Evaluated>>();
+    for (const Evaluated &element : *value.gathered)
+      elements->push_back(this->field(element, field));
+    return {.gathered = std::move(elements)};
+  }
+  const Cell cell = value.cell();
+  const SchemaNode &node = columns_.node(cell.column);
+  if (node.kind == Kind::Record)
+    return resolve({.column = node.children[field], .row = cell.row});
+  // A field of the elements of an array: the fields of a record are
+  // aligned with its rows unless the record may be absent
+  const std::size_t element =
+      (value.element == no_node) ? node.children.front() : value.element;
+  const SchemaNode &holder = columns_.node(element);
+  if (value.fields.empty() && (holder.kind == Kind::Record) &&
+      !holder.may_be_absent)
+    value.element = holder.children[field];
+  else
+    value.fields.push_back(field);
+  return value;
+}
+
+std::size_t Executor::size_of(const Evaluated &array) const {
+  if (array.gathered)
+    return array.gathered->size();
+  const Cell cell = array.cell();
+  const Seq<std::size_t> &offsets = columns_.columns[cell.column].offsets;
+  return offsets[cell.row + 1] - offsets[cell.row];
+}
+
+Evaluated Executor::element_of(const Evaluated &array,
+                               std::size_t index) const {
+  if (array.gathered)
+    return (*array.gathered)[index];
+  const Cell cell = array.cell();
+  const std::size_t element = (array.element == no_node)
+                                  ? columns_.node(cell.column).children.front()
+                                  : array.element;
+  const std::size_t row = columns_.columns[cell.column].offsets[cell.row];
+  Evaluated value = resolve({.column = element, .row = row + index});
+  for (const std::size_t field : array.fields)
+    value = this->field(std::move(value), field);
+  return value;
+}
+
+std::optional<Cell> Executor::location(const Evaluated &value) const {
+  if (!value.stored)
+    return value.witness;
+  if (value.absent)
+    return value.stored;
+  return location_at(*value.stored);
+}
+
+std::optional<Cell> Executor::location_at(Cell cell) const {
+  if (!plan_.kept[cell.column] || (cell.row >= origins_[cell.column].size()))
+    return cell;
+  const Origin &origin = origins_[cell.column][cell.row];
+  switch (origin.kind) {
+  case OriginKind::Value:
+    return origin.cell;
+  case OriginKind::None:
+    return std::nullopt;
+  default:
+    return cell;
+  }
+}
+
+bool Executor::witnesses(const PlanExpr &expr) const {
+  return binders_.empty() || mentions(expr, binders_.back());
+}
+
+/*
+ * Operations
+ */
+
 Evaluated Executor::path(const PlanExpr &expr) {
-  const Evaluated &bound = bindings_[frames_[expr.level] + expr.slot];
-  if (!bound.stored)
-    return bound;
-  const Selection at = select(expr);
-  const Cell cell{.column = at.column, .row = at.first};
-  Evaluated value{.stored = cell, .witness = cell};
-  if (columns_.node(at.column).kind == Kind::Int)
-    value.integer = columns_.columns[at.column].ints[at.first];
+  Evaluated value = bindings_[frames_[expr.level] + expr.slot];
+  // An outer boolean cannot locate a failure inside a quantifier
+  if (!value.stored && !witnesses(expr))
+    value.witness.reset();
+  for (const PlanPathStep &step : expr.steps) {
+    if (step.kind == PathStepKind::Field) {
+      value = field(std::move(value), step.field);
+      continue;
+    }
+    value = demand(std::move(value), step.base);
+    const std::int64_t index = integer(*step.subscript);
+    if ((index < 0) || std::cmp_greater_equal(index, size_of(value)))
+      throw evaluation_error(ErrorCode::EvalIndex, "index out of range",
+                             step.range);
+    value = element_of(value, static_cast<std::size_t>(index));
+  }
   return value;
 }
 
 Evaluated Executor::compare(const PlanExpr &expr) {
-  const Evaluated left = evaluate(*expr.left);
-  const Evaluated right = evaluate(*expr.right);
-  // A failed comparison reports the operand read from the input, if any
-  std::optional<Cell> witness;
-  for (const Evaluated *operand : {&left, &right})
-    if (operand->witness && !witness && from_token(*operand->witness))
-      witness = operand->witness;
-  if (!witness)
-    witness = left.witness ? left.witness : right.witness;
+  const Evaluated left = value(*expr.left);
+  const Evaluated right = value(*expr.right);
+  // A failed comparison reports an operand read from the input, if any.
+  // Inside a quantifier only an operand that is a path depending on its
+  // binder can.
+  std::optional<Cell> first;
+  std::optional<Cell> token;
+  for (const auto &[operand, evaluated] :
+       {std::pair{expr.left.get(), &left},
+        std::pair{expr.right.get(), &right}}) {
+    if (!binders_.empty() &&
+        ((operand->kind != PlanExprKind::Path) || !witnesses(*operand)))
+      continue;
+    const std::optional<Cell> at = location(*evaluated);
+    if (!at)
+      continue;
+    if (!first)
+      first = at;
+    if (!token && from_token(*at))
+      token = at;
+  }
   return {.truth = holds(expr.comparison, left.integer, right.integer),
-          .witness = witness};
+          .witness = token ? token : first};
 }
 
 Evaluated Executor::arithmetic(const PlanExpr &expr) {
@@ -175,17 +307,20 @@ Evaluated Executor::arithmetic(const PlanExpr &expr) {
   return {.integer = *value};
 }
 
+/// Each element is demanded at the argument
 Evaluated Executor::aggregate(const PlanExpr &expr) {
-  const Selection at = select(*expr.left);
-  const Seq<std::int64_t> &values = columns_.columns[at.column].ints;
+  const Evaluated array = value(*expr.left);
+  const Bytes range = expr.left->range;
+  const std::size_t size = size_of(array);
   switch (expr.function) {
   case Function::Size:
-    return {.integer = static_cast<std::int64_t>(at.last - at.first)};
+    return {.integer = static_cast<std::int64_t>(size)};
   case Function::Sum: {
     std::int64_t sum = 0;
-    for (std::size_t row = at.first; row < at.last; row++) {
+    for (std::size_t index = 0; index < size; index++) {
       work_.charge();
-      const std::optional<std::int64_t> next = checked_add(sum, values[row]);
+      const std::optional<std::int64_t> next =
+          checked_add(sum, demand(element_of(array, index), range).integer);
       if (!next)
         throw evaluation_error(ErrorCode::EvalOverflow, "integer overflow",
                                expr.op);
@@ -195,31 +330,46 @@ Evaluated Executor::aggregate(const PlanExpr &expr) {
   }
   case Function::Min:
   case Function::Max: {
-    if (at.first == at.last)
+    std::optional<Evaluated> best;
+    for (std::size_t index = 0; index < size; index++) {
+      work_.charge();
+      Evaluated element = demand(element_of(array, index), range);
+      if (!best || ((expr.function == Function::Min)
+                        ? (element.integer < best->integer)
+                        : (element.integer > best->integer)))
+        best = std::move(element);
+    }
+    if (!best)
       throw evaluation_error(ErrorCode::EvalEmpty, "the array has no elements",
                              expr.op);
-    std::size_t best = at.first;
-    for (std::size_t row = at.first + 1; row < at.last; row++) {
-      work_.charge();
-      if ((expr.function == Function::Min) ? (values[row] < values[best])
-                                           : (values[row] > values[best]))
-        best = row;
-    }
-    const Cell cell{.column = at.column, .row = best};
-    return {.stored = cell, .integer = values[best], .witness = cell};
+    return std::move(*best);
   }
-  case Function::Distinct:
-    return distinct(at);
+  case Function::Distinct: {
+    Evaluated distinct = this->distinct(array, range);
+    if (!witnesses(*expr.left))
+      distinct.witness.reset();
+    return distinct;
   }
-  std::unreachable();
+  default:
+    std::unreachable();
+  }
 }
 
-Evaluated Executor::distinct(const Selection &at) {
-  const Seq<std::int64_t> &values = columns_.columns[at.column].ints;
+/// Return whether the integers of `array` are distinct, with the first
+/// repeated one as witness when they are not. The elements are demanded in
+/// order, so a repeat before the first absent element decides.
+Evaluated Executor::distinct(const Evaluated &array, Bytes range) {
   scratch_.clear();
-  for (std::size_t row = at.first; row < at.last; row++) {
+  std::optional<Evaluated> absent;
+  const std::size_t size = size_of(array);
+  for (std::size_t index = 0; index < size; index++) {
     work_.charge();
-    scratch_.emplace_back(values[row], row);
+    Evaluated element = element_of(array, index);
+    if (element.absent) {
+      absent = std::move(element);
+      break;
+    }
+    scratch_.emplace_back(element.integer, index);
   }
   std::ranges::sort(scratch_);
   std::optional<std::size_t> repeated;
@@ -230,40 +380,126 @@ Evaluated Executor::distinct(const Selection &at) {
         (!repeated || (scratch_[i].second < *repeated)))
       repeated = scratch_[i].second;
   }
-  if (!repeated)
-    return {.truth = true};
-  return {.truth = false,
-          .witness = Cell{.column = at.column, .row = *repeated}};
+  if (repeated)
+    return {.truth = false, .witness = location(element_of(array, *repeated))};
+  if (absent)
+    static_cast<void>(demand(std::move(*absent), range));
+  return {.truth = true};
+}
+
+/// Return the present elements of an array of optional values, or the
+/// elements of the inner arrays of an array of arrays
+Evaluated Executor::flatten(const PlanExpr &expr) {
+  const Evaluated array = value(*expr.left);
+  auto elements = make_shared<Seq<Evaluated>>();
+  const std::size_t size = size_of(array);
+  for (std::size_t index = 0; index < size; index++) {
+    work_.charge();
+    Evaluated element = element_of(array, index);
+    if (expr.layer == Layer::Optional) {
+      if (!element.absent)
+        elements->push_back(std::move(element));
+      continue;
+    }
+    element = demand(std::move(element), expr.left->range);
+    const std::size_t inner = size_of(element);
+    for (std::size_t at = 0; at < inner; at++) {
+      work_.charge();
+      elements->push_back(element_of(element, at));
+    }
+  }
+  return {.gathered = std::move(elements)};
+}
+
+/// Return whether all or any of the elements of an array satisfy the
+/// condition, each bound in a scope of its own. A failing `all` is located
+/// by its condition's witness, or else by the failing element; a failing
+/// `any` by the array.
+Evaluated Executor::quantifier(const PlanExpr &expr) {
+  const Evaluated array = value(*expr.left);
+  const bool all = expr.function == Function::All;
+  Evaluated result{.truth = all};
+  const std::size_t size = size_of(array);
+  for (std::size_t index = 0; index < size; index++) {
+    work_.charge();
+    const Evaluated element = element_of(array, index);
+    push_frame();
+    bindings_.push_back(element);
+    binders_.push_back(expr.level);
+    const bool selected = !expr.filter || value(*expr.filter).truth;
+    Evaluated condition;
+    if (selected)
+      condition = value(*expr.right);
+    binders_.pop_back();
+    pop_frame();
+    if (!selected || (condition.truth == all))
+      continue;
+    if (!all)
+      return {.truth = true};
+    result = {.truth = false,
+              .witness =
+                  condition.witness ? condition.witness : location(element)};
+    break;
+  }
+  if (!all && !result.truth)
+    result.witness = location(array);
+  if (!witnesses(*expr.left))
+    result.witness.reset();
+  return result;
 }
 
 bool Executor::from_token(Cell cell) const {
-  while (!sources_[cell.column].empty()) {
-    const std::optional<Cell> alias = sources_[cell.column][cell.row].alias;
-    if (!alias)
-      return false;
-    cell = *alias;
+  while (plan_.kept[cell.column] && (cell.row < origins_[cell.column].size())) {
+    const Origin &origin = origins_[cell.column][cell.row];
+    if (origin.kind != OriginKind::Value)
+      return origin.kind == OriginKind::Token;
+    cell = origin.cell;
   }
   return true;
+}
+
+Path Executor::value_path(Cell cell) const {
+  // The payloads of a keyed arm continue the path before them
+  for (std::size_t at = path_.size(); at-- > 0;) {
+    const auto *temporary = std::get_if<Temporary>(&path_[at]);
+    if (temporary == nullptr)
+      continue;
+    std::size_t column = cell.column;
+    while ((column != temporary->root) &&
+           (columns_.node(column).parent != no_node))
+      column = columns_.node(column).parent;
+    if (column != temporary->root)
+      continue;
+    Path path;
+    for (std::size_t part = 0; part < at; part++) {
+      if (const auto *name = std::get_if<std::string_view>(&path_[part]))
+        path.emplace_back(std::string(*name));
+      else if (const auto *index = std::get_if<std::size_t>(&path_[part]))
+        path.emplace_back(*index);
+    }
+    for (PathElement &element :
+         path_of(columns_, cell.column, cell.row, temporary->root))
+      path.push_back(std::move(element));
+    return path;
+  }
+  return path_of(columns_, cell.column, cell.row);
 }
 
 Error Executor::check_failed(const PlanStmt &statement,
                              std::optional<Cell> witness) const {
   ErrorDetails details{.spec_span = span_in(spec_, statement.keyword)};
   if (witness) {
+    details.path = value_path(*witness);
     Cell cell = *witness;
-    while (true) {
-      if (!sources_[cell.column].empty()) {
-        const Source &source = sources_[cell.column][cell.row];
-        if (source.alias) {
-          cell = *source.alias;
-          continue;
-        }
-        details.input_span =
-            span_in(input_, {source.record_start, source.record_start});
-      } else {
-        details.input_span = span_in(input_, spans_[cell.column][cell.row]);
+    while (plan_.kept[cell.column] &&
+           (cell.row < origins_[cell.column].size())) {
+      const Origin &origin = origins_[cell.column][cell.row];
+      if (origin.kind == OriginKind::Value) {
+        cell = origin.cell;
+        continue;
       }
-      details.path = path_of(columns_, cell.column, cell.row);
+      if (origin.kind != OriginKind::None)
+        details.input_span = span_in(input_, origin.bytes);
       break;
     }
   } else {

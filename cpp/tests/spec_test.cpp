@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <exception>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -114,8 +115,101 @@ void names_the_task_of_later_forms() {
   const iris::Error real = prepare_error("x: float\n");
   check(real.code() == iris::ErrorCode::SourceSyntax, "a later reader");
   check(real.message().contains("v1-032"), "names the task that brings it");
-  const iris::Error sections = prepare_error("sections {}\n");
-  check(sections.code() == iris::ErrorCode::SourceSyntax, "a later statement");
+  const iris::Error instances = prepare_error("instances {}\n");
+  check(instances.code() == iris::ErrorCode::SourceSyntax &&
+            instances.message().contains("v1-034"),
+        "a later statement");
+}
+
+void checks_sections_before_reading() {
+  const iris::Error many = prepare_error(
+      "sections until eof { many a: \"a\" int\n b: \"b\" [size(a)] int }\n");
+  check(source_error_at(many, iris::ErrorCode::SourceContext, 51, 52),
+        "a payload that uses an arm of many values, at the use");
+  const iris::Error modifier =
+      prepare_error("sections until eof { optional n: \"n\" int default 2 }");
+  check(source_error_at(modifier, iris::ErrorCode::SourceContext, 49, 50),
+        "an optional arm with a default, at the default");
+  const iris::Error keyed =
+      prepare_error("sections until eof { many w: \"w\" keyed 1..2 of int }");
+  check(source_error_at(keyed, iris::ErrorCode::SourceContext, 21, 25),
+        "a keyed arm with a modifier, at the modifier");
+  // A default is a bare literal: a signed one is no atom, and parentheses
+  // make one no literal
+  const iris::Error negative =
+      prepare_error("sections until eof { n: \"N\" int default -1 }");
+  check(source_error_at(negative, iris::ErrorCode::SourceSyntax, 40, 41),
+        "a negative default, at the sign");
+  const iris::Error grouped =
+      prepare_error("sections until eof { n: \"N\" int default (1) }");
+  check(source_error_at(grouped, iris::ErrorCode::SourceType, 40, 43),
+        "a parenthesised default, at the parentheses");
+}
+
+/// Whether `read` failed with `code` at input bytes `start` to `end`, the
+/// spec's bytes `spec_start` to `spec_end`, with `path`
+bool read_error_at(const std::expected<iris::Data, iris::Error> &read,
+                   iris::ErrorCode code, std::size_t start, std::size_t end,
+                   std::size_t spec_start, std::size_t spec_end,
+                   const iris::Path &path) {
+  if (read)
+    return false;
+  const iris::Error &error = read.error();
+  return (error.code() == code) && error.input_span() &&
+         (error.input_span()->start == start) &&
+         (error.input_span()->end == end) && error.spec_span() &&
+         (error.spec_span()->start == spec_start) &&
+         (error.spec_span()->end == spec_end) && (error.path() == path);
+}
+
+void locates_keyed_payloads() {
+  // The path of a payload continues from its key's slot
+  const iris::Spec single =
+      iris::Spec::parse("sections until eof { w: \"n\" keyed 1..3 of int }");
+  check(read_error_at(single.try_read_text("n 2\n"),
+                      iris::ErrorCode::InputMissing, 3, 3, 42, 45,
+                      iris::Path{"w", std::size_t{1}}),
+        "a missing payload under a fresh key");
+  const iris::Spec pair = iris::Spec::parse(
+      "sections until eof { w: \"n\" keyed 1..3 of { a: int, b: int } }");
+  check(read_error_at(pair.try_read_text("n 2 1 x\n"),
+                      iris::ErrorCode::InputToken, 6, 7, 55, 58,
+                      iris::Path{"w", std::size_t{1}, "b"}),
+        "a malformed payload under a fresh key");
+}
+
+void settles_defaults_and_keys() {
+  const auto outside =
+      iris::Spec::parse("sections until eof { n: \"n\" 1..3 default 7 }")
+          .try_read_text("");
+  check(!outside && (outside.error().code() == iris::ErrorCode::InputBounds) &&
+            outside.error().spec_span() &&
+            (outside.error().spec_span()->start == 41) &&
+            !outside.error().input_span() &&
+            (outside.error().path() == iris::Path{"n"}),
+        "a default outside its range, at the default");
+  const auto overflow =
+      iris::Spec::parse(
+          "sections until eof { n: \"n\" int subtract iris.min_int default 1 }")
+          .try_read_text("");
+  check(!overflow &&
+            (overflow.error().code() == iris::ErrorCode::EvalOverflow) &&
+            overflow.error().spec_span() &&
+            (overflow.error().spec_span()->start == 32) &&
+            (overflow.error().spec_span()->end == 40),
+        "a default that its adjustment overflows, at the adjustment");
+  // A reversed range has no keys
+  const iris::Spec reversed = iris::Spec::parse(
+      "sections until eof { w: \"w\" keyed 3..1 of int default 1, many v: "
+      "\"v\" int }");
+  check(reversed.read_text("v 1\n")["w"].size() == 0, "no keys");
+  const auto key = reversed.try_read_text("w 2 5\n");
+  check(!key && (key.error().code() == iris::ErrorCode::StructureKey) &&
+            key.error().input_span() &&
+            (key.error().input_span()->start == 2) &&
+            (key.error().input_span()->end == 3) &&
+            (key.error().path() == iris::Path{"w"}),
+        "a key outside a reversed range");
 }
 
 void checks_matrices_before_reading() {
@@ -404,6 +498,9 @@ int main() {
     reports_source_errors_before_reading();
     names_the_task_of_later_forms();
     checks_matrices_before_reading();
+    checks_sections_before_reading();
+    locates_keyed_payloads();
+    settles_defaults_and_keys();
     locates_matrix_failures();
     evaluates_check_locations_on_failure();
     locates_captures_inside_patterns();

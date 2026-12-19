@@ -11,6 +11,7 @@ namespace iris::detail {
 // reserves storage.
 
 std::size_t Executor::matrix(const PlanReader &reader) {
+  const std::size_t entry = cursor_.offset();
   const std::size_t rows = dimension(*reader.row_count);
   const std::size_t columns = dimension(*reader.column_count);
   for (std::size_t row = 0; row < rows; row++) {
@@ -23,6 +24,7 @@ std::size_t Executor::matrix(const PlanReader &reader) {
   Column &values = columns_.columns[reader.column];
   values.shapes.push_back({.rows = rows, .columns = columns});
   values.offsets.push_back(columns_.size(reader.element->column));
+  finish_collection(reader.column, entry);
   return values.shapes.size() - 1;
 }
 

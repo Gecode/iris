@@ -273,8 +273,23 @@ std::string encode_path(const Path &path) {
   return out + ']';
 }
 
-/// Append the canonical JSON of `schema` to `out`
+/// Append the canonical JSON of the values that `schema` describes when
+/// they are present to `out`
+void append_payload_schema(std::string &out, const Schema &schema);
+
+/// Append the canonical JSON of `schema` to `out`: `{"optional": S}` when
+/// its values may be absent
 void append_schema(std::string &out, const Schema &schema) {
+  if (!schema.optional()) {
+    append_payload_schema(out, schema);
+    return;
+  }
+  out += "{\"optional\":";
+  append_payload_schema(out, schema);
+  out += '}';
+}
+
+void append_payload_schema(std::string &out, const Schema &schema) {
   switch (schema.kind()) {
   case Kind::Int:
     out += "\"int\"";
@@ -328,8 +343,12 @@ void append_matrix(std::string &out, const IntMatrix &matrix) {
   out += "]}";
 }
 
-/// Append the canonical JSON of `value` to `out`
+/// Append the canonical JSON of `value` to `out`: `null` when it is absent
 void append_value(std::string &out, const Value &value) {
+  if (!value.present()) {
+    out += "null";
+    return;
+  }
   switch (value.kind()) {
   case Kind::Int:
     out += std::to_string(value.integer());
@@ -356,6 +375,9 @@ void append_value(std::string &out, const Value &value) {
     out += '{';
     bool first = true;
     for (const Field field : value.fields()) {
+      // An absent field is left out
+      if (!field.value.present())
+        continue;
       if (!first)
         out += ',';
       first = false;

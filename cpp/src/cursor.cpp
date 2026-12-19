@@ -188,6 +188,21 @@ Bytes Cursor::trimmed_rest() const {
   return {.start = start, .end = end};
 }
 
+Bytes Cursor::trimmed_line() {
+  const Line &line = line_at(offset_);
+  const std::size_t start = skip_padding(offset_, line.content_end);
+  std::size_t end = line.content_end;
+  while ((end > start) && is_padding(bytes_[end - 1]))
+    end--;
+  return {.start = start, .end = end};
+}
+
+std::size_t Cursor::token_end(std::size_t at, std::size_t limit) const {
+  while (!boundary(at, limit))
+    at += scalar_size(bytes_[at]);
+  return at;
+}
+
 bool Cursor::blank_line() {
   const Line &line = line_at(offset_);
   return skip_padding(offset_, line.content_end) == line.content_end;

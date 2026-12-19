@@ -11,7 +11,7 @@ namespace iris::detail {
 
 /*
  * The syntax tree of the reader specs this reader implements: the forms of
- * steps 0 to 2 of docs/1.0-reader-cases.md. The parser rejects every other
+ * steps 0 to 3 of docs/1.0-reader-cases.md. The parser rejects every other
  * valid form with an error that names the task that owns it.
  */
 
@@ -37,19 +37,33 @@ enum class Arithmetic { Add, Subtract, Multiply, Divide, Remainder };
 /// A short-circuit logical operator
 enum class Logical { And, Or };
 
-/// A function of an array or string
-enum class Function { Size, Sum, Min, Max, Distinct };
+/// A function: of an array or string, of a value's presence, or a
+/// quantifier over the elements of an array
+enum class Function {
+  Size,
+  Sum,
+  Min,
+  Max,
+  Distinct,
+  Present, ///< Whether an optional value is present
+  Flatten, ///< The present values, or the elements of the inner arrays
+  All,     ///< Whether a condition holds for every element
+  Any,     ///< Whether a condition holds for some element
+};
 
 /// The kind of an expression
 enum class ExprKind {
   Int,        ///< An integer literal
   String,     ///< A string literal
+  Bool,       ///< `true` or `false`
   Path,       ///< A name followed by fields and subscripts, such as `xs[0].y`
   Negate,     ///< `-e` on anything but an integer literal
+  Not,        ///< `!e` on a boolean
   Arithmetic, ///< An arithmetic operation on two integers
   Compare,    ///< A comparison of two integers
   Logical,    ///< `&&` or `||` on two booleans
-  Call,       ///< A function applied to one argument
+  Call,       ///< A function applied to one argument, or a quantifier
+              ///< `all(x in a [where p]: q)` over its binder
 };
 
 struct Expr;
@@ -73,6 +87,8 @@ struct Expr {
   std::int64_t value = 0;
   /// The decoded text of a string literal
   String text{};
+  /// The value of a boolean literal
+  bool truth = false;
   /// The first name of a path and the steps after it
   Name head{};
   Seq<PathStep> steps{};
@@ -85,26 +101,40 @@ struct Expr {
   /// The operator of an operation, or the function name of a call
   Bytes op{};
   /// The operands of an operation, or the operand of a negation or the
-  /// argument of a call in `left`
+  /// argument of a call in `left`; the array of a quantifier in `left` and
+  /// its condition in `right`
   Node<Expr> left{};
   Node<Expr> right{};
+  /// The binder of a quantifier and its `where` filter, if it has one
+  std::optional<Name> binder{};
+  Node<Expr> filter{};
 };
 
 struct Stmt;
 struct PatternPart;
 
+/// A quoted string that a line starts with: a label of a section, or a
+/// word of a vocabulary
+struct Label {
+  /// The decoded text
+  String text{};
+  /// The quoted string
+  Bytes range{};
+};
+
 /// The kind of a reader
 enum class ReaderKind {
-  Int,     ///< `int`, or an integer range such as `0..<m`
-  Word,    ///< `word`
-  Rest,    ///< `rest`
-  Raw,     ///< `raw`
-  Named,   ///< A reader named by `type`
-  Block,   ///< `{ ... }`
-  Repeat,  ///< `[...] element`
-  Line,    ///< `line element`
-  Pattern, ///< `line "pattern"`, a record of the captures
-  Matrix,  ///< `matrix[r, c] element`, with a row boundary
+  Int,        ///< `int`, or an integer range such as `0..<m`
+  Word,       ///< `word`
+  Rest,       ///< `rest`
+  Raw,        ///< `raw`
+  Named,      ///< A reader named by `type`
+  Block,      ///< `{ ... }`
+  Repeat,     ///< `[...] element`
+  Line,       ///< `line element`
+  Pattern,    ///< `line "pattern"`, a record of the captures
+  Matrix,     ///< `matrix[r, c] element`, with a row boundary
+  Vocabulary, ///< `one of "a" | "b"`: one of the listed words, as a string
 };
 
 /// How a matrix bounds its rows to the lines of the input
@@ -168,6 +198,8 @@ struct Reader {
   /// The quoted string of a pattern and its parts
   Bytes literal{};
   Seq<PatternPart> parts{};
+  /// The words of a vocabulary
+  Seq<Label> words{};
 };
 
 /// The kind of a part of a pattern
@@ -201,6 +233,38 @@ enum class StmtKind {
   SkipBlankLines, ///< `skip blank lines`
   LineOf,         ///< `line of "*"`
   Line,           ///< `line { ... }` or `line "pattern"`, adding its fields
+  Sections,       ///< `sections until ... { arms }`, adding the fields of
+                  ///< its arms and terminator
+};
+
+/// How often the section of an arm may occur, as its modifier says
+enum class ArmModifier {
+  None,     ///< Once, or once per key of a keyed arm
+  Optional, ///< `optional`: at most once
+  Many,     ///< `many`: any number of times
+};
+
+/// An arm of a `sections` statement (spec/1.0/reading.md, sections)
+struct Arm {
+  /// The modifier and its keyword
+  ArmModifier modifier = ArmModifier::None;
+  Bytes modifier_range{};
+  /// The field it declares, `_` to discard what it reads
+  Name name{};
+  /// The labels that start its header lines
+  Seq<Label> labels{};
+  /// Whether the payload follows the header line, after `after`
+  bool after = false;
+  /// The reader of the payload, of each key's payload for a keyed arm
+  Node<Reader> reader{};
+  /// The atom after `default`, if it has one, and its text with any
+  /// parentheses around it
+  Node<Expr> default_value{};
+  Bytes default_range{};
+  /// The `keyed` keyword of a keyed arm and the bounds of its keys
+  Bytes keyed{};
+  Node<Expr> lower{};
+  Node<Expr> upper{};
 };
 
 /// A statement
@@ -222,6 +286,12 @@ struct Stmt {
   /// The decoded literal of `expect` or `line of`, and its quoted string
   String text{};
   Bytes literal{};
+  /// The `until` keyword of `sections`, its terminator line, absent for
+  /// `until eof`, whether it skips other lines, and its arms
+  Bytes until{};
+  Node<Reader> terminator{};
+  bool skip_other = false;
+  Seq<Arm> arms{};
 };
 
 /// The settings that shape the input (spec/1.0/reading.md, cursor)

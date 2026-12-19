@@ -78,6 +78,17 @@ public:
   }
   /// Return the rest of the bounded line without its outer spaces and tabs
   [[nodiscard]] Bytes trimmed_rest() const;
+  /// Return the line at the cursor, which is at a line start, without its
+  /// outer spaces and tabs
+  Bytes trimmed_line();
+  /// Return whether a token ends at `at` in a line whose content ends at
+  /// `limit`: there, or before a space, tab or listed separator
+  [[nodiscard]] bool boundary(std::size_t at, std::size_t limit) const {
+    return (at >= limit) || (separator(at) > 0);
+  }
+  /// Return the end of the token that starts at `at` in a line whose
+  /// content ends at `limit`
+  [[nodiscard]] std::size_t token_end(std::size_t at, std::size_t limit) const;
   /// Return whether the line at the cursor, which is at a line start, is
   /// blank
   bool blank_line();

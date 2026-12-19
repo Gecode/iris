@@ -1,6 +1,6 @@
 // Tests of the public API for data: values, schemas and projections of the
-// opening job shop, strings and discarded reads, matrices, the misuse that
-// AccessError reports, and the driver's JSON of data.
+// opening job shop, strings and discarded reads, matrices, absent values, the
+// misuse that AccessError reports, and the driver's JSON of data.
 
 #include <iris/iris.hpp>
 
@@ -253,6 +253,90 @@ void reads_matrices() {
         "the driver's JSON of matrices");
 }
 
+/// A reader whose optional arms and keyed rows leave values absent
+constexpr std::string_view sparse = R"(sections until "END" {
+  optional title: "t" rest
+  optional values: "v" [] int
+  optional grid: "g" matrix[1, 2] int
+  optional point: "p" { x: int, y: int }
+  weights: "w" keyed 1..2 of int
+}
+pts: [2] {
+  sections until "END" { optional p: "p" { x: int } }
+}
+)";
+
+void reads_absent_values() {
+  const iris::Data data = iris::Spec::parse(sparse, "sparse.iris")
+                              .read_text("w 1 5\nEND\np 3\nEND\nEND\n");
+  // An absent value keeps its kind and schema, but has no payload
+  const iris::Value title = data["title"];
+  check(title.schema().optional() && (title.kind() == iris::Kind::String),
+        "optional schema of an absent string");
+  check(!title.present(), "absent string");
+  check(misuse([&] { static_cast<void>(title.text()); }), "text of absent");
+  const iris::Value values = data["values"];
+  check(misuse([&] { static_cast<void>(values.size()); }), "size of absent");
+  check(misuse([&] { static_cast<void>(values[0]); }), "element of absent");
+  check(misuse([&] { static_cast<void>(values.begin()); }),
+        "iteration of absent");
+  check(misuse([&] { static_cast<void>(data["grid"].int_matrix()); }),
+        "matrix of absent");
+  const iris::Value point = data["point"];
+  check(misuse([&] { static_cast<void>(point["x"]); }), "field of absent");
+  check(misuse([&] { static_cast<void>(point.fields()); }), "fields of absent");
+  check(misuse([&] { static_cast<void>(point.project("x")); }),
+        "projection of absent");
+  const iris::Value weights = data["weights"];
+  check(!weights.schema().optional() && weights.schema().element().optional(),
+        "optional elements");
+  check(weights[0].present() && (weights[0].integer() == 5), "present weight");
+  check(misuse([&] { static_cast<void>(weights[1].integer()); }),
+        "integer of absent");
+  // A field of an absent record is absent too
+  const iris::Projection xs = data.project("pts.p.x");
+  check(xs.optional(), "optional projection");
+  check(misuse([&] { static_cast<void>(xs.ints()); }),
+        "integers of an optional projection");
+  check(data.project("pts.p").optional(),
+        "a projection ending at an optional schema");
+  check(xs[0].present() && (xs[0].integer() == 3) && !xs[1].present(),
+        "values of an optional projection");
+  check(!data.project("pts").optional(), "projection without optional");
+  check(
+      iris::driver::encode_data(data) ==
+          R"({"iris":"1.0","schema":{"record":[["title",{"optional":"string"}],)"
+          R"(["values",{"optional":{"array":"int"}}],)"
+          R"(["grid",{"optional":{"matrix":"int"}}],)"
+          R"(["point",{"optional":{"record":[["x","int"],["y","int"]]}}],)"
+          R"(["weights",{"array":{"optional":"int"}}],)"
+          R"(["pts",{"array":{"record":[["p",{"optional":{"record":[["x","int"]]}}]]}}]]},)"
+          R"("data":{"weights":[5,null],"pts":[{"p":{"x":3}},{}]}})"
+          "\n",
+      "JSON of absent values");
+}
+
+/// Whether checking `check` after an optional arm of rows leaves the arm
+/// optional
+bool leaves_rows_optional(std::string_view check) {
+  const std::string text = "sections until eof {\n"
+                           "  optional rows: after \"R\" [] line { x: int }\n"
+                           "}\n" +
+                           std::string(check) + " \"r\"\n";
+  const iris::Data data = iris::Spec::parse(text).read_text("R\n1\n2\n");
+  return data.schema().field("rows").optional();
+}
+
+void keeps_optional_through_projections() {
+  // A check establishes the presence of fixed field paths only: a
+  // projection through an array is none
+  check(leaves_rows_optional("check present(rows.x)"),
+        "presence of a projection");
+  check(leaves_rows_optional("check all(v in rows.x: v > 0)"),
+        "a quantifier over a projection");
+  check(!leaves_rows_optional("check present(rows)"), "presence of the arm");
+}
+
 void outlives_the_spec_and_later_reads() {
   std::optional<iris::Data> kept;
   {
@@ -323,6 +407,8 @@ int main() {
     reports_misuse();
     reads_strings_and_discards();
     reads_matrices();
+    reads_absent_values();
+    keeps_optional_through_projections();
     outlives_the_spec_and_later_reads();
     encodes_json();
     reads_on_threads();

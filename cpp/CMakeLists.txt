@@ -44,6 +44,7 @@ add_library(iris::iris ALIAS iris)
 target_sources(iris
   PRIVATE
     src/columns.cpp
+    src/copy.cpp
     src/cursor.cpp
     src/data.cpp
     src/diagnostics.cpp
@@ -51,6 +52,7 @@ target_sources(iris
     src/evaluate.cpp
     src/excerpt.cpp
     src/execute.cpp
+    src/facts.cpp
     src/lexer.cpp
     src/matrix.cpp
     src/narrow.cpp
@@ -60,7 +62,9 @@ target_sources(iris
     src/pattern.cpp
     src/prepare.cpp
     src/prepare_expressions.cpp
+    src/prepare_sections.cpp
     src/repeat.cpp
+    src/sections.cpp
     src/spec.cpp
     src/text.cpp
   PUBLIC

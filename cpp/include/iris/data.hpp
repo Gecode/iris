@@ -104,13 +104,19 @@ private:
  * A borrowed view of a schema: a record of named fields, an array of
  * elements, a matrix of cells, an integer or a string
  *
- * It stays valid while the Spec or Data it came from, or a copy of it,
- * exists.
+ * A schema may be optional: its values may be absent (spec/1.0/values.md,
+ * optional values). kind(), size(), field() and element() then describe the
+ * values that are present. It stays valid while the Spec or Data it came
+ * from, or a copy of it, exists.
  */
 class Schema {
 public:
   /// Return the kind
   [[nodiscard]] IRIS_API Kind kind() const;
+  /// Return whether the values may be absent, which the canonical schema
+  /// shows as `{"optional": S}`. A successful check that establishes their
+  /// presence makes them not optional.
+  [[nodiscard]] IRIS_API bool optional() const;
   /// Return the number of fields of a record
   [[nodiscard]] IRIS_API std::size_t size() const;
   /// Return the name of field `i` of a record, in declaration order
@@ -145,6 +151,9 @@ class IntMatrix;
  * It stays valid while the Data, or a copy of it, exists, whatever happens
  * to the Spec that read it. An access that does not fit the kind of the
  * value throws AccessError. An array is a range of its elements.
+ *
+ * A value of an optional schema may be absent. kind() and schema() describe
+ * an absent value too, but every other access to it throws AccessError.
  */
 class Value {
 public:
@@ -159,6 +168,9 @@ public:
   [[nodiscard]] IRIS_API Kind kind() const;
   /// Return the schema
   [[nodiscard]] IRIS_API Schema schema() const;
+  /// Return whether the value is present, which it always is unless its
+  /// schema, or that of a record that holds it, is optional
+  [[nodiscard]] IRIS_API bool present() const;
   /// Return the number of elements of an array, or of fields of a record
   [[nodiscard]] IRIS_API std::size_t size() const;
   /// Return element `i` of an array
@@ -323,6 +335,10 @@ private:
  * In a job shop, `jobs.steps.duration` has rank 2: one row of durations per
  * job, empty rows included, as `jobs[i].steps[j].duration` is element j of
  * row i. A projection borrows the data like Value; it copies no values.
+ *
+ * A projection through an optional schema is optional: its values may be
+ * absent, so it has no contiguous integers, and ints() and int_rows() throw
+ * AccessError.
  */
 class Projection {
 public:
@@ -334,14 +350,18 @@ public:
   }
   /// Return the kind of the selected values
   [[nodiscard]] IRIS_API Kind kind() const;
-  /// Return value `i` of a projection of rank 1
+  /// Return whether the path crosses or ends at an optional schema, so that
+  /// a selected value may be absent
+  [[nodiscard]] bool optional() const { return optional_; }
+  /// Return value `i` of a projection of rank 1, which may be absent
   [[nodiscard]] IRIS_API Value operator[](std::size_t i) const;
   /// Return row `i` of a projection of rank 2 or more, a projection of one
   /// rank less
   [[nodiscard]] IRIS_API Projection row(std::size_t i) const;
-  /// Return the integers of a projection of rank 1
+  /// Return the integers of a projection of rank 1 that is not optional
   [[nodiscard]] IRIS_API std::span<const std::int64_t> ints() const;
-  /// Return the rows of integers of a projection of rank 2
+  /// Return the rows of integers of a projection of rank 2 that is not
+  /// optional
   [[nodiscard]] IRIS_API IntRows int_rows() const;
 
 private:
@@ -349,9 +369,10 @@ private:
 
   Projection(const detail::Columns *columns, std::size_t column,
              std::size_t first, std::size_t last,
-             std::pmr::vector<std::span<const std::size_t>> levels)
+             std::pmr::vector<std::span<const std::size_t>> levels,
+             bool optional)
       : columns_(columns), column_(column), first_(first), last_(last),
-        levels_(std::move(levels)) {}
+        levels_(std::move(levels)), optional_(optional) {}
 
   const detail::Columns *columns_;
   /// The column of the selected values
@@ -362,6 +383,8 @@ private:
   /// For each layer but the innermost, the offsets that divide the items of
   /// the next layer among its items
   std::pmr::vector<std::span<const std::size_t>> levels_;
+  /// Whether a selected value may be absent
+  bool optional_;
 };
 
 /**

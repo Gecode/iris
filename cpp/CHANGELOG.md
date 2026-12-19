@@ -49,6 +49,22 @@
   layouts, indexing matrices and functions of them, and a location at an
   array or record are `E-SOURCE-SYNTAX` errors naming their tasks.
 
+- The 1.0 library reads Nonogram and DIMACS colouring: `sections` with
+  `until eof` or a line pattern and `skip other`, arms with label aliases,
+  `after` labels, the modifiers `optional` and `many`, and `keyed lo..hi
+  of` arms with an optional `default`; the vocabulary reader `one of "a" |
+  "b"`; and `true`, `false`, `!`, `present`, `flatten`, and `all` and `any`
+  with a binder `x in path` and an optional `where` filter. A check that
+  establishes presence makes a value no longer optional, and a value that
+  stays optional may be absent. `Schema::optional()` says whether values
+  may be absent, `Value::present()` whether one is present, and
+  `Projection::optional()` whether a projection crosses an optional
+  schema. Every access to the payload of an absent value throws
+  `iris::AccessError`, and so do `ints()` and `int_rows()` on an optional
+  projection. A computed array or record that is not a projection,
+  computed booleans and `required when` are `E-SOURCE-SYNTAX` errors naming
+  their tasks.
+
 - Convert the integers of a 1.0 result to a narrower host type with
   `<iris/narrow.hpp>`: `iris::narrow<int>(value)` converts one integer, and
   the same with a `std::span` of integers or `iris::IntRows` copies them,

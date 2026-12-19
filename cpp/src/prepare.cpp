@@ -65,6 +65,7 @@ std::optional<Start> start_of(const PlanStmt &stmt) {
   case PlanStmtKind::LineOf:
   case PlanStmtKind::LineBlock:
   case PlanStmtKind::LinePattern:
+  case PlanStmtKind::Sections:
     return Start{.mode = StartMode::Line, .keyword = stmt.keyword};
   case PlanStmtKind::Compute:
   case PlanStmtKind::Let:
@@ -197,8 +198,72 @@ std::size_t Preparer::add_node(Kind kind) {
 void Preparer::add_field(std::size_t record, std::string_view name,
                          std::size_t child) {
   schema_.nodes[record].names.emplace_back(name);
-  schema_.nodes[record].children.push_back(child);
-  schema_.nodes[child].parent = record;
+  add_element(record, child);
+}
+
+void Preparer::add_element(std::size_t collection, std::size_t element) {
+  schema_.nodes[collection].children.push_back(element);
+  schema_.nodes[element].parent = collection;
+}
+
+void Preparer::make_optional(std::size_t node) {
+  schema_.nodes[node].may_be_absent = true;
+  schema_.nodes[node].optional = true;
+}
+
+std::size_t Preparer::copy_node(std::size_t node, bool declared) {
+  const std::size_t copy = add_node(this->node(node).kind);
+  kept_[copy] = true;
+  schema_.nodes[copy].may_be_absent = this->node(node).may_be_absent;
+  schema_.nodes[copy].optional =
+      declared ? this->node(node).may_be_absent : this->node(node).optional;
+  schema_.nodes[copy].names = this->node(node).names;
+  // The schema grows while the children are copied, so the children are
+  // taken by index
+  const std::size_t children = this->node(node).children.size();
+  for (std::size_t i = 0; i < children; i++)
+    add_element(copy, copy_node(this->node(node).children[i], declared));
+  return copy;
+}
+
+std::size_t Preparer::type_node(const Type &type, std::size_t layer) {
+  if (layer == type.layers.size()) {
+    std::size_t copy = 0;
+    if (type.node == no_node) {
+      copy = add_node(type.string ? Kind::String : Kind::Int);
+      kept_[copy] = true;
+    } else {
+      copy = copy_node(type.node, true);
+      schema_.nodes[copy].may_be_absent = false;
+      schema_.nodes[copy].optional = false;
+    }
+    return copy;
+  }
+  if (type.layers[layer] == Layer::Optional) {
+    const std::size_t value = type_node(type, layer + 1);
+    make_optional(value);
+    return value;
+  }
+  const std::size_t array = add_node(Kind::Array);
+  kept_[array] = true;
+  add_element(array, type_node(type, layer + 1));
+  return array;
+}
+
+void Preparer::keep(std::size_t node) {
+  while (true) {
+    kept_[node] = true;
+    const Kind kind = this->node(node).kind;
+    if ((kind != Kind::Array) && (kind != Kind::Matrix))
+      return;
+    node = this->node(node).children.front();
+  }
+}
+
+void Preparer::keep_tree(std::size_t node) {
+  kept_[node] = true;
+  for (const std::size_t child : this->node(node).children)
+    keep_tree(child);
 }
 
 const Entry *Preparer::lookup(std::string_view name, std::size_t &level) const {
@@ -218,8 +283,26 @@ const Entry *Preparer::lookup(std::string_view name, std::size_t &level) const {
 std::size_t Preparer::bind_value(std::string_view name, Type type) {
   Scope &scope = scopes_.back();
   const std::size_t slot = scope.values++;
-  scope.entries.push_back({.name = name, .type = type, .slot = slot});
+  scope.entries.push_back(
+      {.name = name, .type = std::move(type), .slot = slot});
   return slot;
+}
+
+Entry &Preparer::declare_field(std::string_view name, std::size_t record,
+                               std::size_t node) {
+  add_field(record, name, node);
+  bind_value(name, node_type(node));
+  Entry &entry = scopes_.back().entries.back();
+  entry.record = record;
+  entry.field = this->node(record).children.size() - 1;
+  return entry;
+}
+
+const Entry *Preparer::entry_at(std::size_t level, std::size_t slot) const {
+  for (const Entry &entry : scopes_[level].entries)
+    if (!entry.definition && (entry.slot == slot))
+      return &entry;
+  return nullptr;
 }
 
 void Preparer::bindable(const Name &name) const {
@@ -271,7 +354,7 @@ Node<PlanStmt> Preparer::statement(const Stmt &stmt, const Target &target,
     define(stmt, target);
     return nullptr;
   case StmtKind::Check:
-    return check(stmt);
+    return check(stmt, target);
   case StmtKind::Expect:
     return make_node<PlanStmt>(PlanStmt{.kind = PlanStmtKind::Expect,
                                         .keyword = stmt.keyword,
@@ -296,6 +379,8 @@ Node<PlanStmt> Preparer::statement(const Stmt &stmt, const Target &target,
   }
   case StmtKind::Line:
     return line_statement(stmt, target, context);
+  case StmtKind::Sections:
+    return sections(stmt, target, context);
   }
   std::unreachable();
 }
@@ -314,13 +399,14 @@ Node<PlanStmt> Preparer::read(const Stmt &stmt, const Target &target,
     schema_.nodes[column].parent = target.record;
   } else {
     plan->name = stmt.name.text;
-    add_field(target.record, stmt.name.text, column);
-    bind_value(stmt.name.text, {.node = column});
+    declare_field(stmt.name.text, target.record, column);
   }
   return plan;
 }
 
-/// Prepare a computed field `name = expr` or a binding `let name = expr`
+/// Prepare a computed field `name = expr` or a binding `let name = expr`.
+/// A computed field copies its value, an array of scalars included, into
+/// columns of its own; a binding of a boolean keeps what it establishes.
 Node<PlanStmt> Preparer::computed(const Stmt &stmt, const Target &target) {
   if (stmt.name.text == "_")
     fail(ErrorCode::SourceName, "only a read can discard its result",
@@ -331,28 +417,49 @@ Node<PlanStmt> Preparer::computed(const Stmt &stmt, const Target &target) {
       PlanStmt{.kind = field ? PlanStmtKind::Compute : PlanStmtKind::Let,
                .name = stmt.name.text});
   Typed typed = expression(*stmt.expr);
-  const Type type = typed.type;
-  if (type.boolean)
+  const Type &type = typed.type;
+  if (type.boolean && field)
     throw unsupported("a computed boolean", "v1-033", spec_, stmt.expr->range);
-  if (!is_integer(type) && !is_string(type))
+  const bool scalar = type.boolean || is_integer(type) || is_string(type);
+  if (!scalar && (!field || !copyable(type)))
     throw unsupported("a computed array or record", "v1-035", spec_,
                       stmt.expr->range);
   plan->expr = std::move(typed.expr);
-  mark(*plan->expr);
   if (!field) {
     bind_value(stmt.name.text, type);
+    Entry &entry = scopes_.back().entries.back();
+    if (type.boolean)
+      entry.test = std::move(typed.facts);
+    else
+      entry.alias = std::move(typed.direct);
     return plan;
   }
-  plan->column = add_node(is_integer(type) ? Kind::Int : Kind::String);
-  kept_[plan->column] = true;
-  add_field(target.record, stmt.name.text, plan->column);
-  bind_value(stmt.name.text, {.node = plan->column});
+  plan->column = type_node(type, 0);
+  declare_field(stmt.name.text, target.record, plan->column).alias =
+      std::move(typed.direct);
   return plan;
 }
 
+/// Return whether a computed field can copy a value of `type`: a scalar,
+/// or arrays of scalars, without records or matrices
+bool Preparer::copyable(const Type &type) const {
+  if (type.node == no_node)
+    return true;
+  Seq<std::size_t> nodes{type.node};
+  while (!nodes.empty()) {
+    const SchemaNode &at = node(nodes.back());
+    nodes.pop_back();
+    if ((at.kind == Kind::Record) || (at.kind == Kind::Matrix))
+      return false;
+    nodes.insert(nodes.end(), at.children.begin(), at.children.end());
+  }
+  return true;
+}
+
 /// Prepare `check condition "message"`, with the `at` path that locates
-/// its failure if it names one
-Node<PlanStmt> Preparer::check(const Stmt &stmt) {
+/// its failure if it names one. What the condition guarantees present when
+/// it holds is required in the schema of the fields of `target`.
+Node<PlanStmt> Preparer::check(const Stmt &stmt, const Target &target) {
   auto plan = make_node<PlanStmt>(PlanStmt{.kind = PlanStmtKind::Check,
                                            .keyword = stmt.keyword,
                                            .message = stmt.message});
@@ -361,9 +468,9 @@ Node<PlanStmt> Preparer::check(const Stmt &stmt) {
     fail(ErrorCode::SourceType, "a check needs a boolean condition",
          stmt.expr->range);
   plan->expr = std::move(typed.expr);
-  mark(*plan->expr);
   if (stmt.at)
     plan->at = check_location(*stmt.at);
+  narrow(typed.facts, target);
   return plan;
 }
 
@@ -377,7 +484,6 @@ Node<PlanExpr> Preparer::check_location(const Expr &expr) {
   if (!is_integer(typed.type) && !is_string(typed.type))
     throw unsupported("a check location at a collection or record", "v1-035",
                       spec_, expr.range);
-  mark(*typed.expr);
   return std::move(typed.expr);
 }
 
@@ -422,18 +528,19 @@ Node<PlanStmt> Preparer::line_statement(const Stmt &stmt, const Target &target,
     plan->kind = PlanStmtKind::LineBlock;
     plan->body = statements(line.element->body, inner, LineContext::Bounded);
   }
-  // The names of the schema move as it grows; those of the syntax do not
-  Seq<std::string_view> names;
-  const SchemaNode &record = node(target.record);
-  for (std::size_t i = first; i < record.names.size(); i++) {
+  // The fields are bound in the enclosing scope after the line
+  Seq<Entry> fields;
+  for (std::size_t i = first; i < node(target.record).names.size(); i++) {
     std::size_t at = 0;
-    const Entry *entry = lookup(record.names[i], at);
+    const Entry *entry = lookup(node(target.record).names[i], at);
     plan->exports.push_back(entry->slot);
-    names.push_back(entry->name);
+    fields.push_back(*entry);
   }
   pop_scope();
-  for (std::size_t i = 0; i < names.size(); i++)
-    bind_value(names[i], {.node = node(target.record).children[first + i]});
+  for (Entry &entry : fields) {
+    entry.slot = scopes_.back().values++;
+    scopes_.back().entries.push_back(std::move(entry));
+  }
   return plan;
 }
 
@@ -480,8 +587,27 @@ Node<PlanReader> Preparer::reader(const Reader &reader, LineContext context) {
   }
   case ReaderKind::Pattern:
     return pattern_reader(reader, context);
+  case ReaderKind::Vocabulary:
+    return vocabulary(reader);
   }
   std::unreachable();
+}
+
+/// Prepare `one of "a" | "b"`, which reads a token that is one of the
+/// words, as a string
+Node<PlanReader> Preparer::vocabulary(const Reader &reader) {
+  auto plan =
+      make_node<PlanReader>(PlanReader{.kind = PlanReaderKind::Scalar,
+                                       .range = reader.range,
+                                       .scalar = ScalarKind::Vocabulary});
+  for (const Label &word : reader.words) {
+    if (std::ranges::find(plan->words, word.text) != plan->words.end())
+      fail(ErrorCode::SourceDuplicate, "this word is already in the vocabulary",
+           word.range);
+    plan->words.push_back(word.text);
+  }
+  plan->column = add_node(Kind::String);
+  return plan;
 }
 
 /// Prepare a scalar reader, which writes a column if `stored`
@@ -703,8 +829,7 @@ Seq<PlanPatternPart> Preparer::pattern(const Reader &reader,
         schema_.nodes[capture.column].parent = target.record;
       } else {
         plan.name = part.name.text;
-        add_field(target.record, part.name.text, capture.column);
-        bind_value(part.name.text, {.node = capture.column});
+        declare_field(part.name.text, target.record, capture.column);
       }
     }
     parts.push_back(std::move(plan));

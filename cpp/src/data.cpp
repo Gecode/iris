@@ -119,6 +119,8 @@ const detail::SchemaNode &node_of(const detail::SchemaTable *table,
 
 Kind Schema::kind() const { return node_of(table_, node_).kind; }
 
+bool Schema::optional() const { return node_of(table_, node_).optional; }
+
 std::size_t Schema::size() const {
   const detail::SchemaNode &node = node_of(table_, node_);
   if (node.kind != Kind::Record)
@@ -163,6 +165,32 @@ const detail::Columns &columns_of(const detail::Columns *columns) {
   return *columns;
 }
 
+/// Return whether row `row` of column `column` is present: whether every
+/// column that keeps presence says so, on the chain from the column through
+/// the records that hold it to the nearest array or matrix
+bool is_present(const detail::Columns &columns, std::size_t column,
+                std::size_t row) {
+  while (true) {
+    const detail::SchemaNode &node = columns.node(column);
+    if (node.may_be_absent && !columns.columns[column].present[row])
+      return false;
+    if ((node.parent == detail::no_node) ||
+        (columns.node(node.parent).kind != Kind::Record))
+      return true;
+    column = node.parent;
+  }
+}
+
+/// Return the columns of a value view whose value is present; throws
+/// AccessError for an empty view or an absent value
+const detail::Columns &payload_of(const detail::Columns *columns,
+                                  std::size_t column, std::size_t row) {
+  const detail::Columns &values = columns_of(columns);
+  if (!is_present(values, column, row))
+    throw AccessError("the value is absent");
+  return values;
+}
+
 } // namespace
 
 Kind Value::kind() const { return columns_of(columns_).node(column_).kind; }
@@ -171,8 +199,12 @@ Schema Value::schema() const {
   return detail::DataAccess::schema(columns_of(columns_).schema.get(), column_);
 }
 
+bool Value::present() const {
+  return is_present(columns_of(columns_), column_, row_);
+}
+
 std::size_t Value::size() const {
-  const detail::Columns &columns = columns_of(columns_);
+  const detail::Columns &columns = payload_of(columns_, column_, row_);
   const detail::SchemaNode &node = columns.node(column_);
   switch (node.kind) {
   case Kind::Record:
@@ -190,14 +222,14 @@ std::size_t Value::size() const {
 }
 
 Value Value::elements() const {
-  const Kind kind = this->kind();
+  const Kind kind = payload_of(columns_, column_, row_).node(column_).kind;
   if (kind != Kind::Array)
     wrong_kind(kind, "an array");
   return *this;
 }
 
 Value Value::operator[](std::size_t i) const {
-  const detail::Columns &columns = columns_of(columns_);
+  const detail::Columns &columns = payload_of(columns_, column_, row_);
   const detail::SchemaNode &node = columns.node(column_);
   if (node.kind != Kind::Array)
     wrong_kind(node.kind, "an array");
@@ -207,7 +239,7 @@ Value Value::operator[](std::size_t i) const {
 }
 
 Value Value::operator[](std::string_view name) const {
-  const detail::Columns &columns = columns_of(columns_);
+  const detail::Columns &columns = payload_of(columns_, column_, row_);
   const detail::SchemaNode &node = columns.node(column_);
   if (node.kind != Kind::Record)
     wrong_kind(node.kind, "a record");
@@ -222,14 +254,14 @@ Field Value::field_at(std::size_t i) const {
 }
 
 Fields Value::fields() const {
-  const Kind kind = this->kind();
+  const Kind kind = payload_of(columns_, column_, row_).node(column_).kind;
   if (kind != Kind::Record)
     wrong_kind(kind, "a record");
   return Fields(*this);
 }
 
 std::int64_t Value::integer() const {
-  const detail::Columns &columns = columns_of(columns_);
+  const detail::Columns &columns = payload_of(columns_, column_, row_);
   const Kind kind = columns.node(column_).kind;
   if (kind != Kind::Int)
     wrong_kind(kind, "an int");
@@ -237,7 +269,7 @@ std::int64_t Value::integer() const {
 }
 
 std::string_view Value::text() const {
-  const detail::Columns &columns = columns_of(columns_);
+  const detail::Columns &columns = payload_of(columns_, column_, row_);
   const Kind kind = columns.node(column_).kind;
   if (kind != Kind::String)
     wrong_kind(kind, "a string");
@@ -245,7 +277,7 @@ std::string_view Value::text() const {
 }
 
 IntMatrix Value::int_matrix() const {
-  const detail::Columns &columns = columns_of(columns_);
+  const detail::Columns &columns = payload_of(columns_, column_, row_);
   const detail::SchemaNode &node = columns.node(column_);
   if (node.kind != Kind::Matrix)
     wrong_kind(node.kind, "a matrix");
@@ -259,7 +291,7 @@ IntMatrix Value::int_matrix() const {
 }
 
 Projection Value::project(std::string_view path) const {
-  const detail::Columns &columns = columns_of(columns_);
+  const detail::Columns &columns = payload_of(columns_, column_, row_);
   detail::Selection at = detail::DataAccess::selection(*this);
   std::pmr::vector<std::span<const std::size_t>> levels(columns.memory);
   if (path.empty())
@@ -323,13 +355,15 @@ Projection Projection::row(std::size_t i) const {
     lo = sub.front();
     hi = sub.back();
   }
-  return {columns_, column_, lo, hi, std::move(levels)};
+  return {columns_, column_, lo, hi, std::move(levels), optional_};
 }
 
 std::span<const std::int64_t> Projection::ints() const {
   if (rank() != 1)
     throw AccessError("a projection of rank " + std::to_string(rank()) +
                       " has rows, not integers");
+  if (optional_)
+    throw AccessError("the projection is optional, so a value may be absent");
   const Kind kind = this->kind();
   if (kind != Kind::Int)
     wrong_kind(kind, "an int");
@@ -341,6 +375,8 @@ IntRows Projection::int_rows() const {
   if (rank() != 2)
     throw AccessError("a projection of rank " + std::to_string(rank()) +
                       " is not rows of integers");
+  if (optional_)
+    throw AccessError("the projection is optional, so a value may be absent");
   const Kind kind = this->kind();
   if (kind != Kind::Int)
     wrong_kind(kind, "an int");

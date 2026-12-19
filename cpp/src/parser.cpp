@@ -40,8 +40,7 @@ struct Pending {
 };
 
 /// Readers that start with a keyword and are still to come
-constexpr std::array<Pending, 9> pending_readers{{
-    {"one", "a vocabulary reader", "v1-031"},
+constexpr std::array<Pending, 8> pending_readers{{
     {"float", "the `float` reader", "v1-032"},
     {"decimal", "the `decimal` reader", "v1-032"},
     {"layouts", "a layout reader", "v1-032"},
@@ -53,19 +52,14 @@ constexpr std::array<Pending, 9> pending_readers{{
 }};
 
 /// Statements that start with a keyword and are still to come
-constexpr std::array<Pending, 4> pending_statements{{
-    {"sections", "a `sections` statement", "v1-031"},
+constexpr std::array<Pending, 3> pending_statements{{
     {"instances", "an `instances` block", "v1-034"},
     {"param", "a parameter", "v1-035"},
     {"library", "a library declaration", "v1-035"},
 }};
 
 /// Functions that are still to come
-constexpr std::array<Pending, 7> pending_functions{{
-    {"present", "the function `present`", "v1-031"},
-    {"flatten", "the function `flatten`", "v1-031"},
-    {"all", "the function `all`", "v1-031"},
-    {"any", "the function `any`", "v1-031"},
+constexpr std::array<Pending, 3> pending_functions{{
     {"floor", "the function `floor`", "v1-032"},
     {"ceil", "the function `ceil`", "v1-032"},
     {"round", "the function `round`", "v1-032"},
@@ -77,13 +71,17 @@ struct NamedFunction {
   Function function;
 };
 
-/// The functions of an array or string
-constexpr std::array<NamedFunction, 5> functions{{
+/// The functions
+constexpr std::array<NamedFunction, 9> functions{{
     {"size", Function::Size},
     {"sum", Function::Sum},
     {"min", Function::Min},
     {"max", Function::Max},
     {"distinct", Function::Distinct},
+    {"present", Function::Present},
+    {"flatten", Function::Flatten},
+    {"all", Function::All},
+    {"any", Function::Any},
 }};
 
 /// Return the entry of `word` in `table`, or null
@@ -348,6 +346,8 @@ private:
       return skip();
     if (word == "line")
       return line_statement();
+    if (word == "sections")
+      return sections();
     if (in_block &&
         (std::ranges::find(setting_words, word) != setting_words.end()))
       throw source_error(ErrorCode::SourceContext,
@@ -437,6 +437,93 @@ private:
     return stmt;
   }
 
+  /// Parse `sections until (eof | "pattern") [skip other] { arms }`
+  Node<Stmt> sections() {
+    auto stmt = make_node<Stmt>(
+        Stmt{.kind = StmtKind::Sections, .keyword = take().range});
+    if (!at_name("until"))
+      syntax("expected `until`");
+    stmt->until = take().range;
+    if (at_name("eof")) {
+      take();
+    } else {
+      const Bytes literal = string().range;
+      stmt->terminator =
+          make_node<Reader>(Reader{.kind = ReaderKind::Pattern,
+                                   .range = stmt->until,
+                                   .literal = literal,
+                                   .parts = parse_pattern(spec_, literal)});
+    }
+    if (at_name("skip")) {
+      take();
+      expect_word("other");
+      stmt->skip_other = true;
+    }
+    expect("{");
+    while (!at_punct("}")) {
+      if (peek().kind == TokenKind::End)
+        syntax("expected `}`");
+      stmt->arms.push_back(arm());
+      separator(true);
+    }
+    take();
+    return stmt;
+  }
+
+  /// Parse an arm of `sections`. Its modifiers are contextual: a field may
+  /// be named `optional` or `many`.
+  Arm arm() {
+    const Depth depth(depth_);
+    Arm arm;
+    if ((at_name("optional") || at_name("many")) &&
+        (peek(1).kind == TokenKind::Name)) {
+      arm.modifier =
+          at_name("optional") ? ArmModifier::Optional : ArmModifier::Many;
+      arm.modifier_range = take().range;
+    } else if (at_name("required") && at_name("when", 1)) {
+      pending({"required", "a conditionally required section", "v1-032"},
+              peek().range);
+    }
+    arm.name = name();
+    expect(":");
+    if (at_name("after") && (peek(1).kind == TokenKind::String)) {
+      take();
+      arm.after = true;
+      arm.labels = labels();
+      arm.reader = reader();
+      return arm;
+    }
+    arm.labels = labels();
+    if (at_name("keyed")) {
+      arm.keyed = take().range;
+      arm.lower = sum();
+      expect("..");
+      arm.upper = sum();
+      expect_word("of");
+    }
+    arm.reader = reader();
+    if (at_name("default") && !peek().after_break) {
+      take();
+      // An atom, of which preparation accepts only a bare literal
+      const std::size_t start = peek().range.start;
+      arm.default_value = atom();
+      arm.default_range = {.start = start, .end = tokens_[at_ - 1].range.end};
+    }
+    return arm;
+  }
+
+  /// Parse one or more strings separated by `|`
+  Seq<Label> labels() {
+    Seq<Label> labels;
+    do {
+      if (!labels.empty())
+        take();
+      Token &label = string();
+      labels.push_back({.text = std::move(label.text), .range = label.range});
+    } while (at_punct("|"));
+    return labels;
+  }
+
   Node<Reader> reader() {
     const Depth depth(depth_);
     const Token &first = peek();
@@ -461,6 +548,8 @@ private:
         return line();
       if (word == "matrix")
         return matrix();
+      if (word == "one")
+        return vocabulary();
       if (const Pending *entry = find_pending(pending_readers, word))
         pending(*entry, first.range);
     }
@@ -482,6 +571,19 @@ private:
                                       .name = std::move(lower->head)});
     throw source_error(ErrorCode::SourceSyntax, "expected a reader", spec_,
                        lower->range);
+  }
+
+  /// Parse `one of "a" | "b"`
+  Node<Reader> vocabulary() {
+    const std::size_t start = take().range.start;
+    expect_word("of");
+    auto reader = make_node<Reader>(
+        Reader{.kind = ReaderKind::Vocabulary, .words = labels()});
+    reader->range = {start, reader->words.back().range.end};
+    if (at_name("as") && !peek().after_break)
+      pending({"as", "reading a vocabulary as indices", "v1-034"},
+              peek().range);
+    return reader;
   }
 
   /// Parse the adjustment `subtract k` of an integer reader, if it has one
@@ -756,8 +858,15 @@ private:
 
   Node<Expr> unary() {
     const Depth depth(depth_);
-    if (at_punct("!"))
-      pending({"!", "negation", "v1-031"}, peek().range);
+    if (at_punct("!")) {
+      const Bytes bang = take().range;
+      Node<Expr> operand = unary();
+      auto e = make_node<Expr>(Expr{.kind = ExprKind::Not,
+                                    .range = {bang.start, operand->range.end},
+                                    .op = bang});
+      e->left = std::move(operand);
+      return e;
+    }
     if (!at_punct("-"))
       return atom();
     const Bytes minus = take().range;
@@ -820,8 +929,11 @@ private:
       }
       break;
     case TokenKind::Name:
-      if (at_name("true") || at_name("false"))
-        pending({"", "a boolean literal", "v1-031"}, token.range);
+      if (at_name("true") || at_name("false")) {
+        const bool truth = at_name("true");
+        return make_node<Expr>(Expr{
+            .kind = ExprKind::Bool, .range = take().range, .truth = truth});
+      }
       if (at_punct("(", 1))
         return call();
       return path();
@@ -844,16 +956,42 @@ private:
       throw source_error(ErrorCode::SourceName, "unknown function", spec_,
                          name_range);
     }
-    if ((peek().kind == TokenKind::Name) && at_name("in", 1))
-      pending({"", "an expression binder", "v1-031"}, peek().range);
     auto e = make_node<Expr>(Expr{
         .kind = ExprKind::Call, .function = known->function, .op = name_range});
-    e->left = expression();
+    const bool quantifier = (known->function == Function::All) ||
+                            (known->function == Function::Any);
+    if ((peek().kind == TokenKind::Name) && at_name("in", 1)) {
+      if (known->function == Function::Sum)
+        pending({"", "a sum over a binder", "v1-033"}, name_range);
+      if (!quantifier)
+        throw source_error(ErrorCode::SourceType,
+                           "the function takes no binder", spec_, name_range);
+      binder(*e);
+    } else if (quantifier) {
+      throw source_error(ErrorCode::SourceType,
+                         "the function needs a binder, as in `all(x in a: p)`",
+                         spec_, name_range);
+    } else {
+      e->left = expression();
+    }
     if (at_punct(","))
       throw source_error(ErrorCode::SourceType,
                          "the function takes one argument", spec_, name_range);
     e->range = {name_range.start, expect(")").range.end};
     return e;
+  }
+
+  /// Parse `x in a [where p]: q` of a quantifier `e`
+  void binder(Expr &e) {
+    e.binder = name();
+    take();
+    e.left = expression();
+    if (at_name("where")) {
+      take();
+      e.filter = expression();
+    }
+    expect(":");
+    e.right = expression();
   }
 
   Node<Expr> path() {

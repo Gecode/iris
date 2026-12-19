@@ -33,6 +33,7 @@ std::size_t Columns::size(std::size_t column) const {
 
 void Selection::field(const Columns &columns, std::size_t field) {
   column = columns.node(column).children[field];
+  optional = optional || columns.node(column).optional;
 }
 
 std::span<const std::size_t> Selection::cross(const Columns &columns) {
@@ -41,15 +42,17 @@ std::span<const std::size_t> Selection::cross(const Columns &columns) {
       single ? std::span<const std::size_t>()
              : offsets.subspan(first, last - first + 1);
   column = columns.node(column).children.front();
+  optional = optional || columns.node(column).optional;
   first = offsets[first];
   last = offsets[last];
   single = false;
   return divides;
 }
 
-Path path_of(const Columns &columns, std::size_t column, std::size_t row) {
+Path path_of(const Columns &columns, std::size_t column, std::size_t row,
+             std::size_t root) {
   Path path;
-  while (columns.node(column).parent != no_node) {
+  while ((column != root) && (columns.node(column).parent != no_node)) {
     const std::size_t parent = columns.node(column).parent;
     const SchemaNode &holder = columns.node(parent);
     if (holder.kind == Kind::Record) {

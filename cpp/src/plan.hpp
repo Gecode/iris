@@ -24,9 +24,21 @@ inline constexpr std::size_t no_node = std::numeric_limits<std::size_t>::max();
 ///
 /// The result of a discarded read `_: R` has nodes too, so that the paths of
 /// its values can be found, but its record does not list it: its `parent`
-/// is set, and it is not among the `children` of the parent.
+/// is set, and it is not among the `children` of the parent. So do the
+/// payloads of a keyed arm before they move to their keys.
+///
+/// A node whose values may be absent, an optional value in
+/// spec/1.0/values.md, has `may_be_absent`, and its column keeps whether
+/// each value is present. Its schema in the data is optional until a check
+/// establishes that the values are present: `optional` is the schema the
+/// data shows, which a check can clear (spec/1.0/values.md, what a
+/// successful check establishes).
 struct SchemaNode {
   Kind kind{};
+  /// Whether a value may be absent, as declared
+  bool may_be_absent = false;
+  /// Whether the schema of the data shows the values as optional
+  bool optional = false;
   /// The record, array or matrix that holds this node, or no_node for the
   /// root
   std::size_t parent = no_node;
@@ -47,9 +59,9 @@ struct PlanExpr;
 
 /// The kind of a step of a resolved path
 enum class PathStepKind {
-  Field,     ///< Select field `field` of the selected records
-  Cross,     ///< Enter the elements of the selected arrays
-  Subscript, ///< Select the element of a single array that `subscript` gives
+  Field,     ///< Select field `field` of a record, of the records of an
+             ///< array or of a present optional record
+  Subscript, ///< Select the element of an array that `subscript` gives
 };
 
 /// A step of a resolved path
@@ -59,14 +71,24 @@ struct PlanPathStep {
   /// The subscript and its brackets, which a bad index reports
   Node<PlanExpr> subscript{};
   Bytes range{};
+  /// The path before a subscript, which must be present
+  Bytes base{};
+};
+
+/// A layer of a value around its elements or its present value
+enum class Layer {
+  Array,    ///< An array of values
+  Optional, ///< A value that may be absent
 };
 
 /// The kind of a prepared expression
 enum class PlanExprKind {
   Int,        ///< An integer known at preparation
   String,     ///< A string literal
+  Bool,       ///< A boolean literal
   Path,       ///< A binding followed by steps through records and arrays
   Negate,     ///< Negation of an integer
+  Not,        ///< Negation of a boolean
   Arithmetic, ///< Checked arithmetic on two integers
   Compare,    ///< A comparison of two integers
   Logical,    ///< `&&` or `||`, which evaluates its right operand only when
@@ -74,6 +96,11 @@ enum class PlanExprKind {
   Length,     ///< The number of Unicode scalar values of a string
   Aggregate,  ///< A function of the elements of one array level: `size`,
               ///< `sum`, `min`, `max` or `distinct`
+  Present,    ///< Whether a value is present
+  Flatten,    ///< The present elements of an array of optional values, or
+              ///< the elements of an array of arrays
+  Quantifier, ///< `all` or `any` over the elements of an array, each bound
+              ///< in a scope of its own
 };
 
 /// A prepared expression
@@ -84,26 +111,31 @@ struct PlanExpr {
   std::int64_t value = 0;
   /// The text of a string literal
   String text{};
-  /// The scope level and slot of the binding a path starts from
+  /// The value of a boolean literal
+  bool truth = false;
+  /// The scope level and slot of the binding a path starts from, or the
+  /// scope level of the binder of a quantifier
   std::size_t level = 0;
   std::size_t slot = 0;
   /// The steps of a path
   Seq<PlanPathStep> steps{};
-  /// The scalar column that a path ends at, or the column of the elements
-  /// of an aggregate, or no_node
-  std::size_t column = no_node;
   /// The operator of an operation
   Comparison comparison = Comparison::Equal;
   Arithmetic arithmetic = Arithmetic::Add;
   Logical logical = Logical::And;
-  /// The function of an aggregate
+  /// The function of an aggregate or quantifier
   Function function = Function::Sum;
+  /// The layer that a flatten removes from the elements of its array
+  Layer layer = Layer::Array;
   /// The operator, or the function name of a call
   Bytes op{};
   /// The operands of an operation, or the operand of a negation, the
-  /// string of a length or the path of an aggregate in `left`
+  /// string of a length or the argument of a function in `left`; the array
+  /// of a quantifier in `left` and its condition in `right`
   Node<PlanExpr> left{};
   Node<PlanExpr> right{};
+  /// The `where` filter of a quantifier, if it has one
+  Node<PlanExpr> filter{};
 };
 
 struct PlanStmt;
@@ -122,10 +154,11 @@ enum class PlanReaderKind {
 
 /// What a scalar reader reads and how it converts it
 enum class ScalarKind {
-  Int,  ///< A token, converted to an integer
-  Word, ///< A token, as a string
-  Rest, ///< The rest of a bounded line, without its outer blanks
-  Raw,  ///< The rest of a bounded line as it is
+  Int,        ///< A token, converted to an integer
+  Word,       ///< A token, as a string
+  Rest,       ///< The rest of a bounded line, without its outer blanks
+  Raw,        ///< The rest of a bounded line as it is
+  Vocabulary, ///< A token that must be one of the words, as a string
 };
 
 /// Where an element of an open repetition starts reading, which decides
@@ -180,6 +213,8 @@ struct PlanReader {
   /// The quoted string and the parts of a pattern
   Bytes literal{};
   Seq<PlanPatternPart> parts{};
+  /// The words of a vocabulary
+  Seq<String> words{};
   /// The column the reader writes, or no_node for a count
   std::size_t column = no_node;
 };
@@ -208,7 +243,10 @@ enum class PlanStmtKind {
   LineOf,         ///< Consume a line of copies of one scalar
   LineBlock,      ///< Read a block bounded to one line into the record
   LinePattern,    ///< Match a line pattern into the record
+  Sections,       ///< Read sections into the record
 };
+
+struct PlanSections;
 
 /// A prepared statement
 struct PlanStmt {
@@ -238,6 +276,77 @@ struct PlanStmt {
   Seq<std::size_t> exports{};
   /// The column of a computed field
   std::size_t column = no_node;
+  /// The arms and terminator of `sections`
+  Node<PlanSections> sections{};
+};
+
+/// How often the section of an arm occurs (spec/1.0/reading.md, sections)
+enum class Occurrence {
+  Required, ///< Exactly once
+  Default,  ///< At most once, with a default value otherwise
+  Optional, ///< At most once, its value absent otherwise
+  Many,     ///< Any number of times, into an array
+  Keyed,    ///< At most once for each key in a range, into an array whose
+            ///< element for a missing key is the default or absent
+};
+
+/// A label of an arm, with its runs of blanks normalized
+struct PlanLabel {
+  String text{};
+  /// The quoted string
+  Bytes range{};
+};
+
+/// The literal of `default`: an integer or a string
+struct DefaultValue {
+  bool integer = false;
+  std::int64_t value = 0;
+  String text{};
+  Bytes range{};
+};
+
+/// A prepared arm of `sections`
+struct PlanArm {
+  Occurrence occurrence{};
+  /// The field name, or empty when the arm discards what it reads
+  String name{};
+  /// The column of the field: the column of the reader, or of the array
+  /// of a many or keyed arm
+  std::size_t column = no_node;
+  Seq<PlanLabel> labels{};
+  /// Whether the payload follows the header line
+  bool after = false;
+  /// The reader of the payload. The payloads of a keyed arm go to columns
+  /// of their own, which move to the keyed array when the sections close.
+  Node<PlanReader> reader{};
+  std::optional<DefaultValue> default_value{};
+  /// The `keyed` keyword and the bounds of the keys of a keyed arm
+  Bytes keyed{};
+  Node<PlanExpr> lower{};
+  Node<PlanExpr> upper{};
+  /// The earlier arms whose values this arm uses, which must occur or
+  /// settle before its header
+  Seq<std::size_t> prerequisites{};
+};
+
+/// How a line commits to the terminator of `sections`
+enum class Commit {
+  Word,    ///< Its first token, up to a colon, is the word
+  Integer, ///< Its first token is an integer
+};
+
+/// A prepared `sections` statement
+struct PlanSections {
+  /// The `sections` keyword
+  Bytes keyword{};
+  /// The terminator line, its `until` keyword, and how a line commits to
+  /// it; no pattern for `until eof`
+  Node<PlanReader> terminator{};
+  Bytes until{};
+  Commit commit = Commit::Word;
+  String commit_word{};
+  bool skip_other = false;
+  Seq<PlanArm> arms{};
 };
 
 /// A prepared reader spec: what reading executes, and the schema of what it

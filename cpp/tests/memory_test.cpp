@@ -213,6 +213,45 @@ groups: [until blank or eof] line [] int
   check(memory.outstanding() == 0, "all memory of strings returned");
 }
 
+/// Read sections with keyed rows, absent values and their placeholders,
+/// and evaluate presence, flatten and quantifiers, with `memory` as the
+/// only heap
+void reads_sections_with_resource() {
+  CountingResource memory;
+  {
+    const ForbidGlobalHeap forbid;
+    const iris::Spec spec = iris::Spec::parse(R"(stations: [2] {
+  sections until "END" {
+    optional name: "name" rest
+    optional samples: "S" { row: [] int }
+  }
+}
+sections until eof skip other {
+  many edges: "e" { u: int, v: int }
+  weights: "n" keyed 1..4 of 1..
+  labels: "l" keyed 1..2 of word default "a-default-longer-than-a-short-string"
+}
+known = flatten(weights)
+rows = flatten(stations.samples.row)
+check all(s in stations where present(s.name): size(s.name) > 0) "unnamed"
+check any(w in known: w > 1) "too light"
+)",
+                                              "sections.iris", {}, memory);
+    const iris::Data data = spec.read_text(
+        "name a station name longer than a short string\nS 1 2\nEND\nEND\n"
+        "e 1 2\nn 4 2\nn 1 2\nx skipped\nl 2 a-label-longer-than-a-short\n",
+        "sections");
+    check(!data["stations"][1]["name"].present(), "an absent name");
+    check(data["known"].size() == 2 && data["rows"].size() == 1,
+          "flattened values");
+    check(data["labels"][0].text() == "a-default-longer-than-a-short-string",
+          "a default string");
+    check(data.project("stations.name").optional(), "an optional projection");
+  }
+  check(forbidden_allocations == 0, "no global allocation for sections");
+  check(memory.outstanding() == 0, "all memory of sections returned");
+}
+
 /// A large declared count or matrix reserves nothing before its elements
 /// are read
 void allocates_no_declared_count() {
@@ -501,6 +540,7 @@ int main() {
     static_cast<void>(libraries());
     run("reads_with_resource", reads_with_resource);
     run("reads_strings_with_resource", reads_strings_with_resource);
+    run("reads_sections_with_resource", reads_sections_with_resource);
     run("allocates_no_declared_count", allocates_no_declared_count);
     run("accesses_without_allocating", accesses_without_allocating);
     run("reads_files_with_resource", reads_files_with_resource);

@@ -42,7 +42,7 @@ Executor::Executor(const Plan &plan, const Text &spec, const Text &input)
     : plan_(plan), spec_(spec), input_(input),
       work_(work_limit(plan, input.bytes.size())),
       cursor_(input, spec, plan.input, work_), columns_(plan.schema),
-      spans_(columns_.columns.size()), sources_(columns_.columns.size()) {}
+      origins_(columns_.columns.size()) {}
 
 Columns Executor::run() {
   reader(*plan_.root);
@@ -60,12 +60,13 @@ Columns Executor::run() {
  */
 
 Path Executor::current_path() const {
+  // A keyed payload continues the path before its temporary part
   Path path;
   for (const auto &part : path_) {
     if (const auto *name = std::get_if<std::string_view>(&part))
       path.emplace_back(std::string(*name));
-    else
-      path.emplace_back(std::get<std::size_t>(part));
+    else if (const auto *index = std::get_if<std::size_t>(&part))
+      path.emplace_back(*index);
   }
   return path;
 }
@@ -119,23 +120,16 @@ void Executor::statement(const PlanStmt &statement) {
     const std::size_t row = reader(*statement.reader);
     path_.pop_back();
     bindings_.push_back(
-        {.stored = Cell{.column = statement.reader->column, .row = row}});
+        resolve({.column = statement.reader->column, .row = row}));
     break;
   }
   case PlanStmtKind::Compute: {
     path_.emplace_back(std::string_view(statement.name));
     const Evaluated value = evaluate(*statement.expr);
+    copy(value, statement.column, CopyMode::Alias, statement.expr->range);
     path_.pop_back();
-    Column &column = columns_.columns[statement.column];
-    if (columns_.node(statement.column).kind == Kind::Int)
-      column.ints.push_back(value.integer);
-    else
-      column.push_text(text_of(value));
-    sources_[statement.column].push_back(
-        {.alias = value.witness, .record_start = records_.back().start()});
-    bindings_.push_back(
-        {.stored = Cell{.column = statement.column,
-                        .row = columns_.size(statement.column) - 1}});
+    bindings_.push_back(resolve({.column = statement.column,
+                                 .row = columns_.size(statement.column) - 1}));
     break;
   }
   case PlanStmtKind::Let: {
@@ -146,12 +140,12 @@ void Executor::statement(const PlanStmt &statement) {
     break;
   }
   case PlanStmtKind::Check: {
-    const Evaluated value = evaluate(*statement.expr);
+    const Evaluated value = this->value(*statement.expr);
     if (value.truth)
       break;
     // The location is evaluated only when the check fails
     const std::optional<Cell> witness =
-        statement.at ? evaluate(*statement.at).witness : value.witness;
+        statement.at ? location(evaluate(*statement.at)) : value.witness;
     throw check_failed(statement, witness);
   }
   case PlanStmtKind::Expect:
@@ -167,6 +161,9 @@ void Executor::statement(const PlanStmt &statement) {
   case PlanStmtKind::LineBlock:
   case PlanStmtKind::LinePattern:
     line_statement(statement);
+    break;
+  case PlanStmtKind::Sections:
+    sections(statement);
     break;
   }
 }
@@ -233,11 +230,12 @@ std::size_t Executor::reader(const PlanReader &reader) {
     return row;
   }
   case PlanReaderKind::Pattern: {
-    Column &column = columns_.columns[reader.column];
     push_frame();
+    records_.push_back({.entry = cursor_.offset()});
     pattern(reader);
+    const std::size_t start = close_record();
     pop_frame();
-    return column.records++;
+    return finish_record(reader.column, start);
   }
   }
   std::unreachable();
@@ -247,12 +245,23 @@ std::size_t Executor::block(const PlanReader &reader) {
   push_frame();
   records_.push_back({.entry = cursor_.offset()});
   statements(reader.body);
+  const std::size_t start = close_record();
+  pop_frame();
+  return finish_record(reader.column, start);
+}
+
+std::size_t Executor::close_record() {
   const RecordStart done = records_.back();
   records_.pop_back();
   if (!records_.empty() && !records_.back().first_token)
     records_.back().first_token = done.first_token;
-  pop_frame();
-  return columns_.columns[reader.column].records++;
+  return done.start();
+}
+
+std::size_t Executor::finish_record(std::size_t column, std::size_t start) {
+  added(column,
+        {.kind = OriginKind::Start, .bytes = {.start = start, .end = start}});
+  return columns_.columns[column].records++;
 }
 
 void Executor::pattern(const PlanReader &reader) {
@@ -278,8 +287,7 @@ void Executor::pattern(const PlanReader &reader) {
     const std::size_t row = store(scalar, limits, bytes);
     if (named) {
       path_.pop_back();
-      bindings_.push_back(
-          {.stored = Cell{.column = scalar.column, .row = row}});
+      bindings_.push_back(resolve({.column = scalar.column, .row = row}));
     }
   }
   cursor_.consume(cursor_.rest_of_line().end);
@@ -327,6 +335,7 @@ std::size_t Executor::scalar(const PlanReader &reader) {
     break;
   case ScalarKind::Int:
   case ScalarKind::Word:
+  case ScalarKind::Vocabulary:
     bytes = token(reader);
     end = bytes.end;
     break;
@@ -350,16 +359,22 @@ Limits Executor::limits(const PlanReader &reader) {
 Bytes Executor::token(const PlanReader &reader) {
   const std::optional<Bytes> token = cursor_.next_token();
   if (!token)
-    throw cursor_error(ErrorCode::InputMissing,
-                       (reader.scalar == ScalarKind::Int)
-                           ? "expected an integer"
-                           : "expected a word",
-                       reader.range);
+    throw cursor_error(
+        ErrorCode::InputMissing,
+        (reader.scalar == ScalarKind::Int)          ? "expected an integer"
+        : (reader.scalar == ScalarKind::Vocabulary) ? "expected a listed word"
+                                                    : "expected a word",
+        reader.range);
   return *token;
 }
 
 std::size_t Executor::store(const PlanReader &reader, const Limits &limits,
                             Bytes bytes) {
+  if ((reader.scalar == ScalarKind::Vocabulary) &&
+      (std::ranges::find(reader.words, input_text(bytes)) ==
+       reader.words.end()))
+    throw input_error(ErrorCode::InputSymbol,
+                      "the word is not in the vocabulary", reader.range, bytes);
   if (reader.scalar != ScalarKind::Int)
     return store_text(reader.column, bytes);
   const std::int64_t value =
@@ -405,8 +420,7 @@ std::size_t Executor::store_integer(std::size_t column, std::int64_t value,
                                     Bytes bytes) {
   Column &values = columns_.columns[column];
   values.ints.push_back(value);
-  if (plan_.kept[column])
-    spans_[column].push_back(bytes);
+  added(column, {.kind = OriginKind::Token, .bytes = bytes});
   note_read(bytes.start);
   return values.ints.size() - 1;
 }
@@ -414,8 +428,7 @@ std::size_t Executor::store_integer(std::size_t column, std::int64_t value,
 std::size_t Executor::store_text(std::size_t column, Bytes bytes) {
   Column &values = columns_.columns[column];
   values.push_text(input_text(bytes));
-  if (plan_.kept[column])
-    spans_[column].push_back(bytes);
+  added(column, {.kind = OriginKind::Token, .bytes = bytes});
   note_read(bytes.start);
   return values.offsets.size() - 2;
 }

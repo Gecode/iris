@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -19,27 +20,72 @@ namespace iris::detail {
 struct Cell {
   std::size_t column{};
   std::size_t row{};
+
+  friend bool operator==(const Cell &, const Cell &) = default;
 };
 
-/// Where a computed value comes from
-struct Source {
-  /// The value it aliases, if it has a single input
-  std::optional<Cell> alias{};
-  /// The start of the record that defines it
-  std::size_t record_start{};
+/// Where in the input a value of a kept column comes from
+enum class OriginKind {
+  None,  ///< Nowhere, such as an absent value or a settled default
+  Token, ///< The input `bytes` that a reader read
+  Start, ///< A record, array or matrix that starts at `bytes.start`, or a
+         ///< computed value of the record that starts there
+  Value, ///< A copy of the value at `cell`, whose path and input it keeps
 };
 
-/// The value of an expression or a binding, with the value that a failed
-/// check reports
+/// The origin of a value of a kept column
+struct Origin {
+  OriginKind kind = OriginKind::None;
+  Bytes bytes{};
+  Cell cell{};
+};
+
+/// The value of an expression or a binding
+///
+/// A stored value is a cell of a column, which may be absent. A
+/// projection through an array is the array with the column that its
+/// elements are taken from and the fields each element then selects. An
+/// array that `flatten` computes holds its elements, which keep their own
+/// cells.
 struct Evaluated {
-  /// The stored value it is: a field, an element or a whole record or array
+  /// The stored value, or the place of an absent one
   std::optional<Cell> stored{};
+  bool absent = false;
   std::int64_t integer = 0;
   bool truth = false;
   /// The text of a string literal. The text of a stored string is in its
   /// column, which may move while reading goes on.
   std::string_view text{};
+  /// The value that locates a failed boolean
   std::optional<Cell> witness{};
+  /// The element column of a projection, and the fields that each element
+  /// selects after it
+  std::size_t element = no_node;
+  Seq<std::size_t> fields{};
+  /// The elements of a computed array
+  std::shared_ptr<const Seq<Evaluated>> gathered{};
+
+  /// Return the cell of a stored value, which an absent value and an
+  /// array that is not gathered always have
+  [[nodiscard]] Cell cell() const {
+    if (!stored)
+      std::unreachable();
+    return *stored;
+  }
+};
+
+/// How a copy keeps the inputs of the values it copies
+enum class CopyMode {
+  Alias, ///< A computed field: each value keeps the path and input of the
+         ///< value it copies
+  Move,  ///< A payload of a keyed arm: each value takes the input of the
+         ///< value it moves, with its new path
+};
+
+/// A path part that starts the values of a keyed payload, whose paths
+/// continue from the path before it
+struct Temporary {
+  std::size_t root{};
 };
 
 /// The record being read: where it started and its first token
@@ -66,8 +112,9 @@ struct Limits {
  * Readers write their values to the columns of their schema nodes as they
  * read them; no count reserves storage. Each scope level of the plan has a
  * frame of bindings while it is read: a block, the index of an element, a
- * pattern and the inside of a line statement. Statements, repetition,
- * matrices and expressions are in execute.cpp, repeat.cpp, matrix.cpp and
+ * pattern, the inside of a line statement and the binder of a quantifier.
+ * Statements, repetition, matrices, sections, copies and expressions are
+ * in execute.cpp, repeat.cpp, matrix.cpp, sections.cpp, copy.cpp and
  * evaluate.cpp.
  */
 class Executor {
@@ -113,6 +160,10 @@ private:
   /// Read with `reader` into its column and return the row it wrote
   std::size_t reader(const PlanReader &reader);
   std::size_t block(const PlanReader &reader);
+  /// Finish the innermost record being read and return where it starts
+  std::size_t close_record();
+  /// Count a record of `column` that starts at `start` and return its row
+  std::size_t finish_record(std::size_t column, std::size_t start);
   /// Match one line against the pattern `reader`, writing its captures to
   /// their columns and binding them in the innermost frame
   void pattern(const PlanReader &reader);
@@ -183,24 +234,101 @@ private:
   void cells(const PlanReader &reader, std::size_t columns);
 
   /*
+   * Sections (sections.cpp)
+   */
+
+  struct Keys;
+  struct Progress;
+  struct Reading;
+  struct Header;
+  void sections(const PlanStmt &statement);
+  /// Return whether the trimmed `line` is the terminator line of `sections`
+  [[nodiscard]] bool commits(const PlanSections &sections, Bytes line) const;
+  /// Return the arm whose label starts the trimmed `line`, if any
+  [[nodiscard]] std::optional<Header> header(const PlanSections &sections,
+                                             Bytes line);
+  /// Return the end of the normalized `label` at the start of `line`
+  [[nodiscard]] std::optional<std::size_t> label_end(std::string_view label,
+                                                     Bytes line) const;
+  void admit(Reading &reading, const Header &header);
+  void arm(Reading &reading, const Header &header);
+  [[nodiscard]] Error arm_error(const PlanArm &arm, ErrorCode code,
+                                std::string_view message, const Header &header);
+  void settle(Reading &reading, std::size_t index);
+  /// Return the keys of the keyed arm `index`, evaluated on first use
+  Keys &keys_of(Reading &reading, std::size_t index);
+  void keyed(Reading &reading, std::size_t index);
+  void close(Reading &reading, Bytes input, std::size_t entry);
+  void finish_arm(Reading &reading, std::size_t index, std::size_t entry);
+  /// Return the integer default of the scalar under `reader`, checked
+  /// against its bounds and adjusted
+  std::int64_t default_integer(const PlanReader &reader,
+                               const DefaultValue &value);
+  /// Append the default `value` of the scalar `reader` to `column`
+  void push_default(std::size_t column, const PlanReader &reader,
+                    const DefaultValue &value);
+
+  /*
+   * Stored values (copy.cpp)
+   */
+
+  /// Note a value appended to `column`: present, from `origin`
+  void added(std::size_t column, const Origin &origin);
+  /// Append an absent value to `column`, with placeholders below it
+  void placeholder(std::size_t column);
+  /// Append `value` to `column`, whose schema it has; an absent value
+  /// fills only an optional place and elsewhere fails at `range`
+  void copy(const Evaluated &value, std::size_t column, CopyMode mode,
+            Bytes range);
+  [[nodiscard]] Origin copied(std::optional<Cell> location,
+                              CopyMode mode) const;
+  /// Note the array that `column` just appended, which starts at its
+  /// first element or else at `entry`
+  void finish_collection(std::size_t column, std::size_t entry);
+  /// Return where the input of a value starts, if it is known
+  [[nodiscard]] std::optional<std::size_t> start(Cell cell) const;
+  /// Return whether `column` holds the payloads of a keyed arm or a
+  /// discarded read, outside the fields of its record
+  [[nodiscard]] bool detached(std::size_t column) const;
+
+  /*
    * Expressions (evaluate.cpp)
    */
 
   Evaluated evaluate(const PlanExpr &expr);
-  std::int64_t integer(const PlanExpr &expr) { return evaluate(expr).integer; }
+  /// Evaluate `expr` and demand its value
+  Evaluated value(const PlanExpr &expr);
+  std::int64_t integer(const PlanExpr &expr) { return value(expr).integer; }
+  /// Return `value`, or fail at `range` when it is absent
+  [[nodiscard]] Evaluated demand(Evaluated value, Bytes range) const;
   /// Return the text of the string `value`
   [[nodiscard]] std::string_view text_of(const Evaluated &value) const;
+  /// Return the value at `cell`: absent, or present
+  [[nodiscard]] Evaluated resolve(Cell cell) const;
+  /// Return field `field` of a record value, of each element of an array
+  /// or of an absent value
+  [[nodiscard]] Evaluated field(Evaluated value, std::size_t field) const;
+  [[nodiscard]] std::size_t size_of(const Evaluated &array) const;
+  [[nodiscard]] Evaluated element_of(const Evaluated &array,
+                                     std::size_t index) const;
+  /// Return the value that locates `value`, if any
+  [[nodiscard]] std::optional<Cell> location(const Evaluated &value) const;
+  [[nodiscard]] std::optional<Cell> location_at(Cell cell) const;
+  /// Return whether a location found in `expr` can locate a failure:
+  /// outside a quantifier always, inside one only when `expr` depends on
+  /// its binder
+  [[nodiscard]] bool witnesses(const PlanExpr &expr) const;
   Evaluated path(const PlanExpr &expr);
-  /// Return the rows that the path `expr`, whose binding is stored, selects
-  Selection select(const PlanExpr &expr);
   Evaluated compare(const PlanExpr &expr);
   Evaluated arithmetic(const PlanExpr &expr);
   Evaluated aggregate(const PlanExpr &expr);
-  /// Return whether the integers of `at` are distinct, with the first
-  /// repeated one as witness when they are not
-  Evaluated distinct(const Selection &at);
+  Evaluated distinct(const Evaluated &array, Bytes range);
+  Evaluated flatten(const PlanExpr &expr);
+  Evaluated quantifier(const PlanExpr &expr);
   /// Return whether the effective source of `cell` is an input token
   [[nodiscard]] bool from_token(Cell cell) const;
+  /// Return the path of the value at `cell`
+  [[nodiscard]] Path value_path(Cell cell) const;
   /// Return the error of the failed check `statement` whose witness is
   /// `witness`, or the current record without one
   [[nodiscard]] Error check_failed(const PlanStmt &statement,
@@ -212,17 +340,17 @@ private:
   Work work_;
   Cursor cursor_;
   Columns columns_;
-  /// The input of each value of a kept column that a reader writes
-  Seq<Seq<Bytes>> spans_;
-  /// The source of each value of a computed column
-  Seq<Seq<Source>> sources_;
+  /// The origin of each value of a kept column
+  Seq<Seq<Origin>> origins_;
   /// The values of the bindings in scope, and where each frame starts
   Seq<Evaluated> bindings_;
   Seq<std::size_t> frames_;
+  /// The scope levels of the quantifiers being evaluated, innermost last
+  Seq<std::size_t> binders_;
   /// The records being read, innermost last
   Seq<RecordStart> records_;
   /// The path being read; a discarded read adds nothing
-  Seq<std::variant<std::string_view, std::size_t>> path_;
+  Seq<std::variant<std::string_view, std::size_t, Temporary>> path_;
   /// The captures of the pattern being matched
   Seq<Bytes> captures_;
   /// Room for sorting the values of `distinct`

@@ -1,8 +1,10 @@
 // Reads the opening job shop with the installed or fetched library, with the
 // count of jobs bounded by a constant of a library the host binds, and the
-// DIMACS CNF, PSPLIB, QAPLIB and TSPTW readers of spec/1.0/formats.md, whose
-// clauses wrap lines, whose successor rows are ragged, whose matrix rows
-// wrap lines, and whose time windows are checked at an explicit location.
+// DIMACS CNF, PSPLIB, QAPLIB, TSPTW, Nonogram and DIMACS colouring readers of
+// spec/1.0/formats.md, whose clauses wrap lines, whose successor rows are
+// ragged, whose matrix rows wrap lines, whose time windows are checked at an
+// explicit location, and whose sections have label aliases and keyed rows,
+// with and without a default.
 
 #include <iris/iris.hpp>
 
@@ -88,6 +90,115 @@ check nodes[0].ready == 0 "depot must open at zero"
       (reversed.error().input_span()->start != 27) ||
       (reversed.error().input_span()->end != 28)) {
     std::cerr << "unexpected reversed window\n";
+    return false;
+  }
+  return true;
+}
+
+/// Return the integers of the array `values`, which are all present
+std::vector<std::int64_t> integers(const iris::Value values) {
+  std::vector<std::int64_t> out;
+  for (const iris::Value value : values)
+    out.push_back(value.integer());
+  return out;
+}
+
+/// Read a Nonogram, DIMACS colouring and sparse keyed rows, and report what
+/// is unexpected on the standard error. Return whether everything is as
+/// expected.
+bool reads_sections_as_expected() {
+  const iris::Spec nonogram = iris::Spec::parse(R"(separators ","
+type Size = 1..
+sections until eof skip other {
+  width: "width" | "columns" Size
+  height: "height" | "rows" Size
+  rows: after "rows"
+    [height] line [] 0..
+  cols: after "columns"
+    [width] line [] 0..
+}
+check all(r in rows: sum(r) + size(r) - 1 <= width) "row does not fit"
+)",
+                                                "nonogram.iris");
+  // `columns 3` sets the width through its alias, and a bare `rows` line
+  // starts the row clues
+  const iris::Data board = nonogram.read_text(
+      "columns 3\nrows 2\nrows\n1\n1, 1\ncolumns\n2\n0\n1\n", "board.txt");
+  std::vector<std::vector<std::int64_t>> rows;
+  for (const iris::Value row : board["rows"])
+    rows.push_back(integers(row));
+  if ((board["width"].integer() != 3) || (board["height"].integer() != 2) ||
+      (rows != std::vector<std::vector<std::int64_t>>{{1}, {1, 1}}) ||
+      (board["cols"].size() != 3)) {
+    std::cerr << "unexpected Nonogram\n";
+    return false;
+  }
+
+  const iris::Spec colouring = iris::Spec::parse(R"(comment "c"
+ignore blank lines
+type Kind = one of "edge" | "edges"
+line "p {_:Kind} {nodes:0..} {n:0..}"
+type Node = 1..nodes
+sections until eof {
+  many edges: "e" { u: Node, v: Node }
+  weights: "n" keyed 1..nodes of 1.. default 1
+}
+check size(edges) == n "wrong number of edges"
+)",
+                                                 "colouring.iris");
+  // Node 3 has no weight line and takes the default
+  const iris::Data graph = colouring.read_text(
+      "c a path\np edge 4 2\ne 1 2\ne 2 3\nn 1 2\nn 2 3\nn 4 2\n", "graph.col");
+  if ((graph["edges"].size() != 2) || (graph["edges"][1]["v"].integer() != 3) ||
+      graph.schema().field("weights").element().optional() ||
+      (integers(graph["weights"]) != std::vector<std::int64_t>{2, 3, 1, 2})) {
+    std::cerr << "unexpected colouring\n";
+    return false;
+  }
+  // A key repeats before its malformed weight: the repeated key is the
+  // error, at the key's token
+  const auto repeated =
+      colouring.try_read_text("p edge 4 0\nn 1 2\nn 1 bad\n", "repeated.col");
+  if (repeated || (repeated.error().code() != iris::ErrorCode::StructureKey) ||
+      (repeated.error().path() != iris::Path{std::string("weights")}) ||
+      !repeated.error().input_span() ||
+      (repeated.error().input_span()->start != 19) ||
+      (repeated.error().input_span()->end != 20)) {
+    std::cerr << "unexpected repeated key\n";
+    return false;
+  }
+
+  // Without a default, a key without a line has an absent value
+  const iris::Spec sparse = iris::Spec::parse(R"(sections until eof {
+  weights: "n" keyed 1..4 of 1..
+  sites: "s" keyed 1..2 of { x: int }
+}
+known = flatten(weights)
+)",
+                                              "sparse.iris");
+  const iris::Data spread =
+      sparse.read_text("n 4 2\nn 1 2\nn 2 3\ns 2 7\n", "sparse.txt");
+  const iris::Value weights = spread["weights"];
+  bool refused = false;
+  try {
+    static_cast<void>(weights[2].integer());
+  } catch (const iris::AccessError &) {
+    refused = true;
+  }
+  const iris::Projection xs = spread.project("sites.x");
+  bool optional_refused = false;
+  try {
+    static_cast<void>(xs.ints());
+  } catch (const iris::AccessError &) {
+    optional_refused = true;
+  }
+  if (!weights.schema().element().optional() || (weights.size() != 4) ||
+      !weights[0].present() || (weights[1].integer() != 3) ||
+      weights[2].present() || !refused || (weights[3].integer() != 2) ||
+      (integers(spread["known"]) != std::vector<std::int64_t>{2, 3, 2}) ||
+      !xs.optional() || !optional_refused || xs[0].present() ||
+      (xs[1].integer() != 7)) {
+    std::cerr << "unexpected sparse weights\n";
     return false;
   }
   return true;
@@ -279,7 +390,7 @@ RESOURCEAVAILABILITIES:
     std::cerr << "unexpected short successors\n";
     return EXIT_FAILURE;
   }
-  if (!reads_matrices_as_expected())
+  if (!reads_matrices_as_expected() || !reads_sections_as_expected())
     return EXIT_FAILURE;
   const iris::Data named =
       iris::Spec::parse("name: word\n").read_text("jobshop\n");

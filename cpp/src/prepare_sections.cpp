@@ -1,0 +1,337 @@
+#include "preparer.hpp"
+
+#include <algorithm>
+#include <string_view>
+#include <utility>
+
+namespace iris::detail {
+
+// `sections` (spec/1.0/reading.md, sections): arms with labels,
+// occurrences, defaults and prerequisites, and the terminator that closes
+// them. The arms write fields of the enclosing record in declaration order
+// and bind them in the enclosing scope, so a later arm can use an earlier
+// one. Such a use makes the earlier arm a prerequisite of the later arm's
+// header.
+
+namespace {
+
+/// Return `label` with runs of spaces and tabs as one space and none at
+/// its ends or beside a colon, the padding a match allows
+String normalized(std::string_view label) {
+  String words;
+  std::size_t at = 0;
+  while (at < label.size()) {
+    if ((label[at] == ' ') || (label[at] == '\t')) {
+      at++;
+      continue;
+    }
+    std::size_t end = at;
+    while ((end < label.size()) && (label[end] != ' ') && (label[end] != '\t'))
+      end++;
+    if (!words.empty())
+      words += ' ';
+    words += label.substr(at, end - at);
+    at = end;
+  }
+  String text;
+  for (std::size_t i = 0; i < words.size(); i++) {
+    const bool beside_colon =
+        (words[i] == ' ') &&
+        (((i > 0) && (words[i - 1] == ':')) ||
+         ((i + 1 < words.size()) && (words[i + 1] == ':')));
+    if (!beside_colon)
+      text += words[i];
+  }
+  return text;
+}
+
+/// Return whether a line that matches the normalized label `long_label`
+/// also matches `short_label`: equal, or `short_label` followed by a token
+/// boundary or a colon
+bool covers(std::string_view long_label, std::string_view short_label) {
+  if (!long_label.starts_with(short_label))
+    return false;
+  const std::string_view rest = long_label.substr(short_label.size());
+  return rest.empty() || short_label.ends_with(':') || rest.starts_with(' ') ||
+         rest.starts_with(':');
+}
+
+/// Return the first word of a normalized label or literal, up to a space
+/// or colon
+std::string_view first_word(std::string_view text) {
+  return text.substr(0, std::min(text.find(' '), text.find(':')));
+}
+
+/// Return whether `text` is an integer: digits after an optional sign
+bool is_integer_text(std::string_view text) {
+  if (!text.empty() && ((text[0] == '+') || (text[0] == '-')))
+    text.remove_prefix(1);
+  return !text.empty() && std::ranges::all_of(text, [](char c) {
+    return (c >= '0') && (c <= '9');
+  });
+}
+
+/// Return the scalar reader under the lines of `reader`, if it is one
+const PlanReader *base_scalar(const PlanReader &reader) {
+  const PlanReader *at = &reader;
+  while (at->kind == PlanReaderKind::Line)
+    at = at->element.get();
+  return (at->kind == PlanReaderKind::Scalar) ? at : nullptr;
+}
+
+} // namespace
+
+Node<PlanStmt> Preparer::sections(const Stmt &stmt, const Target &target,
+                                  LineContext context) {
+  line_boundary(stmt.keyword, context);
+  auto plan =
+      make_node<PlanSections>(PlanSections{.keyword = stmt.keyword,
+                                           .until = stmt.until,
+                                           .skip_other = stmt.skip_other});
+  Seq<Seq<Use>> uses;
+  Seq<std::optional<std::size_t>> slots;
+  for (const Arm &arm : stmt.arms) {
+    // Collect the uses of this arm, which an enclosing arm has too
+    Seq<Use> outer = std::move(uses_);
+    uses_.clear();
+    const std::size_t slot = scopes_.back().values;
+    collecting_++;
+    PlanArm prepared = this->arm(arm, target, context);
+    collecting_--;
+    Seq<Use> own = std::move(uses_);
+    uses_ = std::move(outer);
+    if (collecting_ > 0)
+      uses_.insert(uses_.end(), own.begin(), own.end());
+    slots.push_back(prepared.name.empty() ? std::nullopt
+                                          : std::optional<std::size_t>(slot));
+    uses.push_back(std::move(own));
+    plan->arms.push_back(std::move(prepared));
+  }
+  disjoint(plan->arms);
+  prerequisites(plan->arms, uses, slots);
+  if (stmt.terminator) {
+    const Reader &line = *stmt.terminator;
+    plan->terminator =
+        make_node<PlanReader>(PlanReader{.kind = PlanReaderKind::Pattern,
+                                         .range = stmt.until,
+                                         .literal = line.literal,
+                                         .parts = pattern(line, target),
+                                         .column = target.record});
+    commit(*plan, line.literal);
+  }
+  return make_node<PlanStmt>(PlanStmt{.kind = PlanStmtKind::Sections,
+                                      .keyword = stmt.keyword,
+                                      .sections = std::move(plan)});
+}
+
+/// Prepare an arm, which declares its field in the record of `target`
+/// unless it discards what it reads
+PlanArm Preparer::arm(const Arm &arm, const Target &target,
+                      LineContext context) {
+  PlanArm plan{.after = arm.after};
+  for (const Label &label : arm.labels)
+    plan.labels.push_back(
+        {.text = normalized(label.text), .range = label.range});
+  const bool discarded = arm.name.text == "_";
+  if (!discarded)
+    declarable(arm.name, target);
+  if (arm.lower) {
+    if (arm.modifier != ArmModifier::None)
+      fail(ErrorCode::SourceContext,
+           "a keyed arm occurs once per key and takes no modifier",
+           arm.modifier_range);
+    keyed(arm, plan);
+    // The payloads belong to the record without being a field of it
+    schema_.nodes[plan.reader->column].parent = target.record;
+    if (discarded)
+      return plan;
+  } else {
+    // An inline arm reads the rest of its header line
+    plan.reader =
+        reader(*arm.reader, arm.after ? context : LineContext::Bounded);
+    if (arm.default_value)
+      plan.default_value = default_value(arm, *plan.reader);
+    if ((arm.modifier != ArmModifier::None) && plan.default_value)
+      fail(ErrorCode::SourceContext, "an arm with a default takes no modifier",
+           plan.default_value->range);
+    plan.column = plan.reader->column;
+    switch (arm.modifier) {
+    case ArmModifier::None:
+      plan.occurrence =
+          plan.default_value ? Occurrence::Default : Occurrence::Required;
+      break;
+    case ArmModifier::Optional:
+      plan.occurrence = Occurrence::Optional;
+      make_optional(plan.column);
+      break;
+    case ArmModifier::Many:
+      plan.occurrence = Occurrence::Many;
+      plan.column = add_node(Kind::Array);
+      add_element(plan.column, plan.reader->column);
+      break;
+    }
+    if (discarded) {
+      schema_.nodes[plan.reader->column].parent = target.record;
+      return plan;
+    }
+  }
+  plan.name = arm.name.text;
+  declare_field(arm.name.text, target.record, plan.column);
+  return plan;
+}
+
+/// Prepare `keyed LOWER..UPPER of PAYLOAD [default VALUE]`. The payloads
+/// are read into columns of their own, which a missing key leaves out, and
+/// moved into the array of the field in key order when the sections close.
+void Preparer::keyed(const Arm &arm, PlanArm &plan) {
+  plan.occurrence = Occurrence::Keyed;
+  plan.keyed = arm.keyed;
+  plan.lower = integer(*arm.lower, arm.lower->range);
+  plan.upper = integer(*arm.upper, arm.upper->range);
+  plan.reader = reader(*arm.reader, LineContext::Bounded);
+  const std::size_t payload = plan.reader->column;
+  if (arm.default_value)
+    plan.default_value = default_value(arm, *plan.reader);
+  // The payloads are moved with their inputs
+  keep_tree(payload);
+  if (arm.name.text == "_")
+    return;
+  plan.column = add_node(Kind::Array);
+  const std::size_t element = copy_node(payload, false);
+  if (!plan.default_value)
+    make_optional(element);
+  add_element(plan.column, element);
+  kept_[plan.column] = true;
+}
+
+/// Return the literal `default VALUE` of `arm`, of the type of its scalar
+/// `reader`. Its bounds are checked when the default is used.
+DefaultValue Preparer::default_value(const Arm &arm,
+                                     const PlanReader &reader) const {
+  const Expr &literal = *arm.default_value;
+  DefaultValue value{.range = arm.default_range};
+  // A parenthesised literal is no literal
+  if (arm.default_range.start != literal.range.start) {
+    fail(ErrorCode::SourceType, "expected an int or a string literal",
+         arm.default_range);
+  } else if (literal.kind == ExprKind::Int) {
+    value.integer = true;
+    value.value = literal.value;
+  } else if (literal.kind == ExprKind::String) {
+    value.text = literal.text;
+  } else {
+    fail(ErrorCode::SourceType, "expected an int or a string literal",
+         literal.range);
+  }
+  const PlanReader *scalar = base_scalar(reader);
+  bool fits = false;
+  if (scalar != nullptr) {
+    switch (scalar->scalar) {
+    case ScalarKind::Int:
+      fits = value.integer;
+      break;
+    case ScalarKind::Vocabulary:
+      fits = !value.integer && (std::ranges::find(scalar->words, value.text) !=
+                                scalar->words.end());
+      break;
+    default:
+      fits = !value.integer;
+      break;
+    }
+  }
+  if (!fits)
+    fail(ErrorCode::SourceType,
+         "the default does not fit the arm's scalar reader", literal.range);
+  return value;
+}
+
+/// Fail at the later of two labels that one line could match, except that
+/// an `after` label may equal an inline one: it wins on a bare line
+void Preparer::disjoint(const Seq<PlanArm> &arms) const {
+  Seq<std::pair<const PlanLabel *, bool>> labels;
+  for (const PlanArm &arm : arms)
+    for (const PlanLabel &label : arm.labels)
+      labels.emplace_back(&label, arm.after);
+  for (std::size_t at = 0; at < labels.size(); at++) {
+    const auto [label, after] = labels[at];
+    const std::string_view text = label->text;
+    for (std::size_t earlier = 0; earlier < at; earlier++) {
+      const std::string_view other = labels[earlier].first->text;
+      const bool earlier_after = labels[earlier].second;
+      bool overlap = false;
+      if (after == earlier_after)
+        overlap = after ? (text == other)
+                        : (covers(text, other) || covers(other, text));
+      else if (after)
+        overlap = (text != other) && covers(text, other);
+      else
+        overlap = (text != other) && covers(other, text);
+      if (overlap)
+        fail(ErrorCode::SourceDuplicate,
+             "this label overlaps an earlier label of these sections",
+             label->range);
+    }
+  }
+}
+
+/// Record the earlier arms that each arm uses, which must occur exactly
+/// once: required, or with a default
+void Preparer::prerequisites(
+    Seq<PlanArm> &arms, const Seq<Seq<Use>> &uses,
+    const Seq<std::optional<std::size_t>> &slots) const {
+  for (std::size_t index = 0; index < arms.size(); index++) {
+    Seq<std::size_t> &prerequisites = arms[index].prerequisites;
+    for (const Use &use : uses[index]) {
+      if (use.level != level())
+        continue;
+      const auto bound = std::ranges::find(slots, use.slot);
+      if (bound == slots.end())
+        continue;
+      const auto earlier = static_cast<std::size_t>(bound - slots.begin());
+      const Occurrence occurrence = arms[earlier].occurrence;
+      if ((occurrence != Occurrence::Required) &&
+          (occurrence != Occurrence::Default))
+        fail(ErrorCode::SourceContext,
+             "a section arm can only use an earlier arm that occurs exactly "
+             "once",
+             use.range);
+      if (std::ranges::find(prerequisites, earlier) == prerequisites.end())
+        prerequisites.push_back(earlier);
+    }
+    std::ranges::sort(prerequisites);
+  }
+}
+
+/// Decide how a line commits to the terminator of `plan`, whose pattern is
+/// the string `literal`: its leading literal word, or a leading int
+/// capture. No label may start such a line.
+void Preparer::commit(PlanSections &plan, Bytes literal) const {
+  const Seq<PlanPatternPart> &parts = plan.terminator->parts;
+  bool committed = false;
+  if (!parts.empty() && (parts.front().kind == PatternPartKind::Literal)) {
+    plan.commit = Commit::Word;
+    plan.commit_word = first_word(normalized(parts.front().text));
+    committed = !plan.commit_word.empty();
+  } else if (!parts.empty() &&
+             (parts.front().kind == PatternPartKind::Capture) &&
+             (parts.front().reader->scalar == ScalarKind::Int)) {
+    plan.commit = Commit::Integer;
+    committed = true;
+  }
+  if (!committed)
+    fail(ErrorCode::SourcePattern,
+         "a section terminator starts with a literal word or an int capture",
+         literal);
+  for (const PlanArm &arm : plan.arms)
+    for (const PlanLabel &label : arm.labels) {
+      const std::string_view first = first_word(label.text);
+      const bool closes = (plan.commit == Commit::Word)
+                              ? (first == std::string_view(plan.commit_word))
+                              : is_integer_text(first);
+      if (closes)
+        fail(ErrorCode::SourceDuplicate,
+             "the section terminator closes on this label", label.range);
+    }
+}
+
+} // namespace iris::detail

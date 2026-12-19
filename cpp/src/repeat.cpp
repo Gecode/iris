@@ -9,6 +9,7 @@ namespace iris::detail {
 // appended as they are read; no count reserves storage.
 
 std::size_t Executor::repeat(const PlanReader &reader) {
+  const std::size_t entry = cursor_.offset();
   switch (reader.form) {
   case RepeatForm::Count: {
     const std::int64_t count = integer(*reader.count);
@@ -27,9 +28,9 @@ std::size_t Executor::repeat(const PlanReader &reader) {
   }
   case RepeatForm::Open:
     for (std::size_t at = 0; has_next(reader); at++) {
-      const std::size_t entry = cursor_.offset();
+      const std::size_t before = cursor_.offset();
       element(reader, at);
-      if (cursor_.offset() == entry) {
+      if (cursor_.offset() == before) {
         path_.emplace_back(at);
         throw cursor_error(ErrorCode::NoProgress,
                            "an element of an open repetition read no input",
@@ -49,6 +50,7 @@ std::size_t Executor::repeat(const PlanReader &reader) {
   }
   Column &column = columns_.columns[reader.column];
   column.offsets.push_back(columns_.size(reader.element->column));
+  finish_collection(reader.column, entry);
   return column.offsets.size() - 2;
 }
 

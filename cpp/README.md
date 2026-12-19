@@ -9,21 +9,26 @@ The [implementation plan](../docs/1.0-implementation.md) and the
 the work.
 
 `iris::Spec::language_version()` is `"1.0"`. The library reads the opening
-job shop, DIMACS CNF, PSPLIB, QAPLIB and TSP with time windows of the
-[Specification](../spec/1.0/README.md):
+job shop, DIMACS CNF, PSPLIB, QAPLIB, TSP with time windows, Nonogram and
+DIMACS colouring of the [Specification](../spec/1.0/README.md):
 the settings `format`, `comment`, `stop`, `separators` and `ignore blank
 lines`; fields read with `int`, integer ranges such as `0..<m` with
-`subtract`, `word`, `rest` and `raw`, and discarded reads `_: reader`;
+`subtract`, `word`, `rest`, `raw` and the vocabulary reader `one of "a" |
+"b"`, and discarded reads `_: reader`;
 blocks, `line` readers, line patterns such as `line "p cnf {vars:0..}
 {n:0..}"` and readers named with `type`; repetitions with a count, a read
 count `[0..]`, an open `[]`, `until blank`, `until blank or eof` or a
 sentinel, and an index `as i`; integer matrices `matrix[r, c] int` with
 free, `strict` or `wrapped` rows; `expect`, `skip blank lines`, `line of`
-and bare `line` statements; computed fields, `let` bindings and `check`
-statements, with an explicit location `at path`; integer and string literals, names, field paths with
-subscripts, checked arithmetic, comparisons, `&&` and `||`, `size`, `sum`,
-`min`, `max` and `distinct`, and the integer constants of host libraries,
-such as `Gecode.max_int`, and of the intrinsic `iris` namespace.
+and bare `line` statements; `sections` until `eof` or a line pattern,
+with `skip other`, label aliases, `after` labels, `optional` and `many`
+arms and `keyed` arms with a `default`; computed fields, `let` bindings
+and `check` statements, with an explicit location `at path`; integer and
+string literals, `true`, `false`, names, field paths with subscripts,
+checked arithmetic, comparisons, `!`, `&&` and `||`, `size`, `sum`, `min`,
+`max`, `distinct`, `present`, `flatten`, and `all` and `any` with a binder
+and a `where` filter, and the integer constants of host libraries, such as
+`Gecode.max_int`, and of the intrinsic `iris` namespace.
 Preparing a reader spec that uses another form of the language fails with
 `E-SOURCE-SYNTAX`, whose message names the task that brings the form, so
 no valid reader spec is misread. The released 0.1.0 and the saved revision
@@ -73,6 +78,24 @@ records, arrays, matrices, integers and strings in declaration order;
 `IntMatrix` and `Projection` are views into `Data` that stay valid while a
 copy of it lives. Misuse of a view, such as a field of an integer or an index out of
 range, throws `iris::AccessError`.
+
+A value of an optional schema, such as an `optional` arm of `sections` or
+an element of a `keyed` array without a default, may be absent.
+`Schema::optional()` says that the values may be absent, which the
+canonical schema shows as `{"optional": S}`, and a check that establishes
+their presence clears it. `Value::present()` says whether one value is
+present; `kind()` and `schema()` describe an absent value, and every other
+access to it throws `AccessError`. A projection through an optional schema
+has `Projection::optional()`, and its `ints()` and `int_rows()` throw
+`AccessError`, since its values are not all there; its `operator[]` and
+`row()` still give each value, absent ones included.
+
+```cpp
+iris::Data colouring = sparse.read("graph.col"); // weights: "n" keyed 1..4 of 1..
+iris::Value weights = colouring["weights"];
+if (weights[2].present())
+  use(weights[2].integer());
+```
 
 `<iris/narrow.hpp>` converts the integers of a result to a narrower host
 type, such as the `int` of a Gecode model. `iris::narrow<int>(value)`
@@ -338,11 +361,13 @@ ctest --preset dev
 and spans, the library constants and the `iris` namespace, the errors of
 reads, files and parameters, two reads with one spec, and the resource
 stop, the spans of pattern captures and the cursor's settings, the source
-and read errors of matrices, and check locations that are evaluated only
-when the check fails. `data-api`
+and read errors of matrices, check locations that are evaluated only
+when the check fails, the preparation errors of sections, and defaults and
+keys that settle while reading. `data-api`
 checks the values, schemas and projections of the opening job shop,
 including the empty job and rows `[[4, 3], []]`, strings and discarded
-reads, matrices with and without rows, the misuse that
+reads, matrices with and without rows, absent values and optional
+projections, the misuse that
 `AccessError` reports, data that outlives its spec, reads on threads, and
 the driver's JSON against the opening case. `narrow` checks narrowing at
 the bounds of 8-, 32- and 64-bit targets, negative values to unsigned
@@ -356,7 +381,7 @@ lexer's tokens and the parser's nesting limit through the internal headers.
 `excerpt` checks the excerpts of diagnostics. `memory` checks the
 allocation hook: it replaces the global `operator new` and checks that
 preparing, loading, reading and projecting with a counting resource
-allocate from it alone, also for strings and on several threads and with
+allocate from it alone, also for strings and sections, on several threads and with
 the default resource, that a large declared count or matrix allocates
 nothing before its elements, that accessing values allocates nothing, and that all of it is
 returned. `headers-compile-alone` compiles each public header by itself,
@@ -368,9 +393,10 @@ project's `main.cpp` with the flags that `iris.pc` gives in that prefix,
 and with `--static` for a static library; otherwise it says that it skips
 that part. `consumer-find-package` then builds and runs the project in
 `tests/consumer`, which reads the opening job shop with a bound library,
-DIMACS CNF with a wrapped clause, PSPLIB, QAPLIB with wrapped rows and TSP
-with time windows with a window that fails its check,
-against it with `find_package(iris)`, and `consumer-fetch-content` builds
+DIMACS CNF with a wrapped clause, PSPLIB, QAPLIB with wrapped rows, TSP
+with time windows with a window that fails its check, a Nonogram with label
+aliases, DIMACS colouring with defaulted weights and sparse weights with an
+absent value and a duplicate key, against it with `find_package(iris)`, and `consumer-fetch-content` builds
 and runs it with FetchContent of this source tree. `jobshop-consumer`
 builds and runs the project in `tests/jobshop-consumer` against the same
 prefix, the way a Gecode-style application would use the package: with
@@ -388,8 +414,9 @@ every file in `conformance/cases/1.0`.
 
 `conformance-required` runs the cases of the finished steps of the
 [reader-case table](../docs/1.0-reader-cases.md), the opening job shop,
-DIMACS CNF and PSPLIB, and QAPLIB and time windows, with the hand-written
-cases in `conformance/cases/1.0/read`: 113 cases, which
+DIMACS CNF and PSPLIB, QAPLIB and time windows, and Nonogram and DIMACS
+colouring, with the hand-written cases in `conformance/cases/1.0/read`: 143
+cases, which
 must all pass. `conformance-gaps` runs every case in `conformance/cases/1.0`
 with `--gaps ../conformance/gaps/cpp.json`, which accounts for each
 failure with the task that owns it and fails on an unlisted failure, a
