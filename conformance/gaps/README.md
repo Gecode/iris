@@ -7,10 +7,11 @@ TypeScript bindings read 1.0 records through the Rust reader.
 `rust.json` names every unfinished 1.0 case by its exact repository path.
 Each entry gives a reason and the task that owns the missing behavior.
 The Rust driver test executes every case and rejects stale entries,
-unexpected passes and failures with no entry. All 246 cases of the opening
-job shop, DIMACS CNF and PSPLIB, QAPLIB and time windows, Nonogram and
-DIMACS colouring, TSPLIB and CVRPLIB, WCNF and ordered choices, and whole
-files and instances steps must pass without an entry. Transport
+unexpected passes and failures with no entry. The Rust reader has finished
+every step, so the file has no entries: all 271 cases of the opening job
+shop, DIMACS CNF and PSPLIB, QAPLIB and time windows, Nonogram and DIMACS
+colouring, TSPLIB and CVRPLIB, WCNF and ordered choices, whole files and
+instances, and libraries, parameters and dzn steps must pass. Transport
 gaps are distinct from language mismatches. Crashes, timeouts, malformed
 output and host failures fail the check. Runner failure kinds identify them without examining message text.
 This development accounting is separate from conformance success and the

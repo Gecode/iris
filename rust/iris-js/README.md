@@ -9,15 +9,20 @@ gecode-iris-core.
 
 The crate adds no semantics. Parsing, reading and errors come from
 gecode-iris-core; the crate encodes the record of a read so that JavaScript can
-copy it, and the package writes the canonical JSON from that copy. Dzn waits
-for the Rust reader (task v1-027).
+copy it, and the package writes the canonical JSON from that copy. Dzn text
+is rendered in Rust by `dzn`, since the copy keeps no handle.
 
 See [development checks](../../conformance/gaps/README.md) for active checks
 and unfinished cases.
 
 ## Boundary contract
 
-- `SpecHandle.parse(source, origin)` parses and checks a reader spec once.
+- `SpecHandle.parse(source, origin, libraries)` parses the host libraries,
+  then parses and checks a reader spec once. `libraries` is a frame of
+  unsigned 32-bit little-endian lengths and bytes, `(origin-length origin
+  text-length text)*`, registered in frame order; an empty frame registers
+  none. A library that fails to parse is a language failure, and a malformed
+  frame an `internal` one.
 - `read(input, origin, params, selector)` returns the root record in the
   transfer layout. `params` is a flat list of name/value pairs in caller
   order. `selector` is `{"index":N}`, `{"key_int":N}` or `{"key_string":S}`
@@ -27,6 +32,9 @@ and unfinished cases.
   little-endian numbers and bytes: the instance count, the length and text of
   the canonical schema JSON of one instance, then the length and transfer
   bytes of each instance.
+- `dzn(input, origin, params, selector)` reads one instance as `read` does
+  and returns the dzn text of the Specification's export; an export error
+  is a language failure.
 - `catalog(input, origin, params)` returns JSON text
   `{"document":D,"entries":[{"index":I,"key":K,"rejection":R}]}`, with the
   canonical catalog document `D` as text, `K` as `{"int":"DIGITS"}`,
@@ -46,7 +54,7 @@ and unfinished cases.
   from its published declarations. It returns the instance's
   `WebAssembly.Memory`, which the package measures after each call.
 - The off-by-default `fault-injection` feature adds the internal export
-  `armTrap()`, which makes the next `parse`, `read` or `catalog` trap with
+  `armTrap()`, which makes the next `parse`, `read`, `dzn` or `catalog` trap with
   `unreachable`, as a panic does. Only the package's test build enables it,
   so the published module has no such export.
 

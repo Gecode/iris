@@ -18,9 +18,17 @@
   `context` as a list of `Witness` values, in place of `inputLocation`,
   `specLocation`, `recordPath` and the context string.
 - The package writes `Data.toJSON()` from the copied record, so it no longer
-  calls into WebAssembly. `Data.toDzn` throws a `DOMException` named
-  `NotSupportedError` until the Rust reader supports it, and the spec builder
-  still writes Iris 0.1.
+  calls into WebAssembly. `Data.toDzn` is gone: the copied record keeps no
+  handle into the module, so the new `Spec.dzn(input, origin, options)` reads
+  one instance, with the options of `read`, and returns the dzn text of the
+  Specification's export, rendered in Rust; a schema without a dzn form
+  throws `E-EXPORT-SCHEMA`. The spec builder still writes Iris 0.1.
+- `Spec.parse` takes `{ libraries }`, an iterable of `[text, origin]` pairs,
+  each a portable library declaration registered in order before the spec's
+  names resolve, whose constants the spec uses through qualified names such
+  as `Gecode.max_int`.
+  `Spec.dzn` and `libraries` are the minimal surfaces of the conformance
+  driver; task v1-054 settles the final dzn and library APIs.
 - `Spec.catalog` returns a `Catalog` of `CatalogEntry` objects, each with its
   `index`, `key` and `rejection`, an `IrisError` or `null`, in place of a
   `Data`. The new `Spec.readAll` returns every instance as `Instances`, and

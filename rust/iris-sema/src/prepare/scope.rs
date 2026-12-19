@@ -5,8 +5,9 @@
 //! between the definition and the use are hidden and the defining scopes are
 //! cut back to their length at the definition.
 use super::{
-    LayoutTable, LineContext, Reader, Schema,
+    LineContext, Reader, Schema,
     facts::{Alias, Path},
+    readers::LayoutTree,
 };
 use gecode_iris_syntax::SyntaxNode;
 use std::{collections::HashMap, sync::Arc};
@@ -24,9 +25,9 @@ pub(super) struct Known {
     pub field: Option<(usize, usize)>,
     /// The direct path or boolean test the name stands for in a fact.
     pub alias: Option<Alias>,
-    /// The layout table of a value read by a `layouts` reader, which a
-    /// matrix `layout` can select from.
-    pub layouts: Option<Arc<LayoutTable>>,
+    /// Where the value carries the layout tables of `layouts` readers, which
+    /// a matrix `layout` path can select from.
+    pub layouts: Option<LayoutTree>,
 }
 #[derive(Default)]
 struct Scope {
@@ -36,17 +37,17 @@ struct Scope {
     visible: usize,
     /// One entry per value slot.
     known: Vec<Known>,
-    /// The tag facts that hold from where they were established to the end
-    /// of the scope.
-    tags: Vec<Path>,
-    /// The number of tag facts a lookup sees.
-    visible_tags: usize,
+    /// The tag and literal facts that hold from where they were established
+    /// to the end of the scope.
+    facts: Vec<Path>,
+    /// The number of facts a lookup sees.
+    visible_facts: usize,
 }
 /// A named reader: its definition and the expansions made so far, keyed by
 /// the level and line context of the use.
 pub(super) struct Definition {
     pub node: SyntaxNode,
-    /// The visible length of the entries and of the tag facts of every
+    /// The visible length of the entries and of the facts of every
     /// scope up to the defining one.
     snapshot: Vec<(usize, usize)>,
     expansions: HashMap<(usize, LineContext), Arc<Reader>>,
@@ -60,7 +61,7 @@ impl Scopes {
     pub fn push(&mut self) {
         self.scopes.push(Scope {
             visible: usize::MAX,
-            visible_tags: usize::MAX,
+            visible_facts: usize::MAX,
             ..Scope::default()
         });
     }
@@ -100,25 +101,29 @@ impl Scopes {
     pub fn known(&self, level: usize, slot: usize) -> Option<&Known> {
         self.scopes.get(level)?.known.get(slot)
     }
-    /// Establish tag facts in the innermost scope until it ends or until
-    /// [`forget`](Self::forget) drops them.
-    pub fn assume(&mut self, tags: Vec<Path>) {
-        self.scopes.last_mut().expect("a scope").tags.extend(tags);
+    /// Establish tag and literal facts in the innermost scope until it ends
+    /// or until [`forget`](Self::forget) drops them.
+    pub fn assume(&mut self, facts: Vec<Path>) {
+        self.scopes.last_mut().expect("a scope").facts.extend(facts);
     }
-    /// The number of tag facts of the innermost scope, to
+    /// The number of facts of the innermost scope, to
     /// [`forget`](Self::forget) the later ones.
     pub fn assumptions(&self) -> usize {
-        self.scopes.last().expect("a scope").tags.len()
+        self.scopes.last().expect("a scope").facts.len()
     }
-    /// Drop the tag facts of the innermost scope after the first `kept`.
+    /// Drop the facts of the innermost scope after the first `kept`.
     pub fn forget(&mut self, kept: usize) {
-        self.scopes.last_mut().expect("a scope").tags.truncate(kept);
+        self.scopes
+            .last_mut()
+            .expect("a scope")
+            .facts
+            .truncate(kept);
     }
-    /// The visible tag facts.
-    pub fn tags(&self) -> impl Iterator<Item = &Path> {
+    /// The visible tag and literal facts.
+    pub fn facts(&self) -> impl Iterator<Item = &Path> {
         self.scopes
             .iter()
-            .flat_map(|scope| &scope.tags[..scope.visible_tags.min(scope.tags.len())])
+            .flat_map(|scope| &scope.facts[..scope.visible_facts.min(scope.facts.len())])
     }
     /// Define a named reader in the innermost scope, seeing what is visible
     /// now and not itself.
@@ -129,7 +134,7 @@ impl Scopes {
             .map(|scope| {
                 (
                     scope.visible.min(scope.entries.len()),
-                    scope.visible_tags.min(scope.tags.len()),
+                    scope.visible_facts.min(scope.facts.len()),
                 )
             })
             .collect();
@@ -173,17 +178,17 @@ impl Scopes {
         let saved = self
             .scopes
             .iter()
-            .map(|scope| (scope.visible, scope.visible_tags))
+            .map(|scope| (scope.visible, scope.visible_facts))
             .collect();
         let snapshot = &self.definitions[index].snapshot;
         for (level, scope) in self.scopes.iter_mut().enumerate() {
-            (scope.visible, scope.visible_tags) = snapshot.get(level).copied().unwrap_or((0, 0));
+            (scope.visible, scope.visible_facts) = snapshot.get(level).copied().unwrap_or((0, 0));
         }
         saved
     }
     pub fn leave_definition(&mut self, saved: Vec<(usize, usize)>) {
         for (scope, visible) in self.scopes.iter_mut().zip(saved) {
-            (scope.visible, scope.visible_tags) = visible;
+            (scope.visible, scope.visible_facts) = visible;
         }
     }
 }

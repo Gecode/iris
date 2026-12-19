@@ -104,21 +104,21 @@ fn read(arguments: &Arguments) -> Result<Vec<u8>, Failure> {
     } else {
         spec.format_name().filter(|name| !name.is_empty())
     };
+    let options = gecode_iris_core::ReadOptions {
+        max_work: Some(MAX_WORK),
+        cancellation: None,
+    };
     let mut document = vec![];
     for input in &arguments.input {
         let data = with_input(&source, input, stdin, |bytes, origin| {
-            spec.read_with_options(
-                bytes,
-                origin,
-                &params,
-                &gecode_iris_core::ReadOptions {
-                    max_work: Some(MAX_WORK),
-                    cancellation: None,
-                },
-            )
+            spec.read_with_options(bytes, origin, &params, &options)
         })?;
         if arguments.dzn {
-            data.write_dzn(&mut document)?;
+            // Rendering continues the read's work budget.
+            let dzn = data
+                .to_dzn_with_options(&options)
+                .map_err(|failure| Failure::with_spec(failure, &source))?;
+            document.extend_from_slice(dzn.as_bytes());
         } else if arguments.json {
             let record = data.record().expect("prepared reader returns record data");
             serde_json::to_writer(&mut document, &record.to_json())?;

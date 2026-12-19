@@ -5,10 +5,11 @@
 // python/tests/conformance_driver.py and rust/iris-cli's iris-driver:
 //
 //   node test/conformance-driver.ts read SPEC INPUT --params '{"n": "3"}'
+//   node test/conformance-driver.ts parse SPEC --library LIB --library LIB
 //
 // test/format-builder-driver.ts runs `main` with another way to load a spec.
 import { readFileSync } from "node:fs";
-import { IrisError, languageVersion, Spec, type Selector } from "gecode-iris";
+import { IrisError, languageVersion, Spec, type Library, type Selector } from "gecode-iris";
 
 const SUPPORTED_VERSION = languageVersion();
 const PARSE_SUCCESS = `{"iris":"${SUPPORTED_VERSION}","parsed":true}\n`;
@@ -44,6 +45,8 @@ interface Request {
   /** The input path; `undefined` exactly for parse. */
   readonly input: string | undefined;
   readonly params: readonly (readonly [string, string])[];
+  /** The library paths, in the order given. */
+  readonly libraries: readonly string[];
   readonly dzn: boolean;
   /** The instance a read selects, or `undefined` for the only one. */
   readonly selector: Selector | undefined;
@@ -51,12 +54,12 @@ interface Request {
   readonly version: string;
 }
 
-/** Loads the reader spec at a path. */
-export type SpecLoader = (path: string) => Spec;
+/** Loads the reader spec at a path with the host libraries. */
+export type SpecLoader = (path: string, libraries: readonly Library[]) => Spec;
 
 /** Parses the reader spec at `path`, as `Spec.parse` reads a file. */
-function parseFile(path: string): Spec {
-  return Spec.parse(readFileSync(path), path);
+function parseFile(path: string, libraries: readonly Library[]): Spec {
+  return Spec.parse(readFileSync(path), path, { libraries });
 }
 
 /** Answers one request, reading its reader spec with `load`. */
@@ -96,28 +99,30 @@ export function main(args: readonly string[], load: SpecLoader = parseFile): voi
 
 /** The success document: parse JSON, data JSON or dzn text. */
 function successDocument(request: Request, load: SpecLoader): string {
-  const spec = load(request.spec);
+  if (request.operation === "catalog" && request.dzn) {
+    throw new DOMException(
+      "catalog dzn has no form in the Specification yet; its command line is task v1-065",
+      "NotSupportedError",
+    );
+  }
+  const libraries = request.libraries.map((path): Library => [readFileSync(path), path]);
+  const spec = load(request.spec, libraries);
   if (request.input === undefined) {
     return PARSE_SUCCESS;
   }
   const input = readFileSync(request.input);
   const options = { params: request.params };
   if (request.operation === "catalog") {
-    const catalog = spec.catalog(input, request.input, options);
-    if (request.dzn) {
-      throw new DOMException("catalog dzn is not implemented yet (v1-027)", "NotSupportedError");
-    }
-    return catalog.toJSON();
+    return spec.catalog(input, request.input, options).toJSON();
   }
   if (request.operation === "read_all") {
     return spec.readAll(input, request.input, options).toJSON();
   }
-  const data = spec.read(
-    input,
-    request.input,
-    request.selector === undefined ? options : { ...options, selector: request.selector },
-  );
-  return request.dzn ? data.toDzn() : data.toJSON();
+  const selected =
+    request.selector === undefined ? options : { ...options, selector: request.selector };
+  return request.dzn
+    ? spec.dzn(input, request.input, selected)
+    : spec.read(input, request.input, selected).toJSON();
 }
 
 function parseRequest(args: readonly string[]): Request {
@@ -134,10 +139,11 @@ function parseRequest(args: readonly string[]): Request {
   const allowed = new Set([
     "--params",
     "--version",
+    "--library",
     ...(operation === "catalog" ? ["--format"] : []),
     ...(SELECTING_OPERATIONS.has(operation) ? ["--selector"] : []),
   ]);
-  const options = parseOptions(rest.slice(arity), allowed);
+  const { options, libraries } = parseOptions(rest.slice(arity), allowed);
 
   const params = parseParams(options.get("--params") ?? "{}");
   if (operation === "parse" && params.length > 0) {
@@ -153,6 +159,7 @@ function parseRequest(args: readonly string[]): Request {
     spec,
     input: arity === 2 ? input : undefined,
     params,
+    libraries,
     dzn: operation === "dzn" || output === "dzn",
     selector: options.has("--selector")
       ? parseSelector(options.get("--selector") ?? "")
@@ -161,9 +168,16 @@ function parseRequest(args: readonly string[]): Request {
   };
 }
 
-/** Reads `--name value` pairs, each allowed name at most once. */
-function parseOptions(args: readonly string[], allowed: ReadonlySet<string>): Map<string, string> {
+/**
+ * Reads `--name value` pairs, each allowed name at most once but the
+ * repeatable `--library`, whose values are kept in order.
+ */
+function parseOptions(
+  args: readonly string[],
+  allowed: ReadonlySet<string>,
+): { options: Map<string, string>; libraries: string[] } {
   const options = new Map<string, string>();
+  const libraries: string[] = [];
   for (let index = 0; index < args.length; index += 2) {
     const name = args[index] ?? "";
     if (!allowed.has(name)) {
@@ -176,9 +190,13 @@ function parseOptions(args: readonly string[], allowed: ReadonlySet<string>): Ma
     if (value === undefined) {
       throw new Misuse(`missing value for ${name}`);
     }
-    options.set(name, value);
+    if (name === "--library") {
+      libraries.push(value);
+    } else {
+      options.set(name, value);
+    }
   }
-  return options;
+  return { options, libraries };
 }
 
 /**

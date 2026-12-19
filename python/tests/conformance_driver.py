@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
 import gecode_iris as iris
 
@@ -66,9 +67,20 @@ class Request:
     key: int | str | None
     # The language version the caller asks for.
     version: str
+    # The paths of the library declarations, in registration order.
+    libraries: tuple[str, ...] = ()
 
 
-def main(args: list[str], load: Callable[[str], iris.Spec] = iris.Spec.load) -> int:
+# Turns a spec path and the (declaration, origin) pairs of its libraries into
+# a spec.
+Load = Callable[[str, Sequence[tuple[bytes, str]]], iris.Spec]
+
+
+def load_spec(path: str, libraries: Sequence[tuple[bytes, str]]) -> iris.Spec:
+    return iris.Spec.load(path, libraries=libraries)
+
+
+def main(args: list[str], load: Load = load_spec) -> int:
     """Answer the request in ``args``, with ``load`` turning its spec path into a
     spec; tests/format_builder_driver.py builds the spec instead."""
     try:
@@ -88,7 +100,7 @@ def main(args: list[str], load: Callable[[str], iris.Spec] = iris.Spec.load) -> 
     return status
 
 
-def outcome(request: Request, load: Callable[[str], iris.Spec]) -> tuple[int, str]:
+def outcome(request: Request, load: Load) -> tuple[int, str]:
     """Return the exit status and its document; a language error is a result."""
     try:
         return EXIT_SUCCESS, success_document(request, load)
@@ -96,16 +108,18 @@ def outcome(request: Request, load: Callable[[str], iris.Spec]) -> tuple[int, st
         return EXIT_LANGUAGE_ERROR, error.to_json()
 
 
-def success_document(request: Request, load: Callable[[str], iris.Spec]) -> str:
+def success_document(request: Request, load: Load) -> str:
     """Return the success document: parse JSON, data JSON or dzn text."""
-    spec = load(request.spec)
+    if request.operation == "catalog" and request.dzn:
+        raise NotImplementedError(
+            "catalog dzn has no form in the Specification yet; its command line is task v1-065"
+        )
+    libraries = [(Path(path).read_bytes(), path) for path in request.libraries]
+    spec = load(request.spec, libraries)
     if request.input is None:
         return PARSE_SUCCESS
     if request.operation == "catalog":
-        catalog = spec.catalog(request.input, params=request.params)
-        if request.dzn:
-            raise NotImplementedError("catalog dzn is not implemented yet (v1-027)")
-        return catalog.to_json()
+        return spec.catalog(request.input, params=request.params).to_json()
     if request.operation == "read_all":
         return spec.read_all(request.input, params=request.params).to_json()
     data = spec.read(request.input, params=request.params, index=request.index, key=request.key)
@@ -121,10 +135,12 @@ def parse_request(args: list[str]) -> Request:
     if len(paths) < arity or any(path.startswith("--") for path in paths):
         expected = "a reader-spec path and an input path" if arity == 2 else "a reader-spec path"
         raise Misuse(f"{operation} requires {expected}")
-    allowed = {"--params", "--version"} | ({"--format"} if operation == "catalog" else set())
+    allowed = {"--params", "--version", "--library"} | (
+        {"--format"} if operation == "catalog" else set()
+    )
     if operation in SELECTING_OPERATIONS:
         allowed.add("--selector")
-    options = parse_options(rest[arity:], allowed)
+    options, libraries = parse_options(rest[arity:], allowed)
 
     params = parse_params(options.get("--params", "{}"))
     if operation == "parse" and params:
@@ -142,12 +158,15 @@ def parse_request(args: list[str]) -> Request:
         index=selector.index,
         key=selector.key,
         version=options.get("--version", SUPPORTED_VERSION),
+        libraries=tuple(libraries),
     )
 
 
-def parse_options(args: list[str], allowed: set[str]) -> dict[str, str]:
-    """Read ``--name value`` pairs, each allowed name at most once."""
+def parse_options(args: list[str], allowed: set[str]) -> tuple[dict[str, str], list[str]]:
+    """Read ``--name value`` pairs, each allowed name at most once but
+    ``--library``, whose values come back in order."""
     options: dict[str, str] = {}
+    libraries: list[str] = []
     pairs = iter(args)
     for name in pairs:
         if name not in allowed:
@@ -157,8 +176,11 @@ def parse_options(args: list[str], allowed: set[str]) -> dict[str, str]:
         value = next(pairs, None)
         if value is None:
             raise Misuse(f"missing value for {name}")
-        options[name] = value
-    return options
+        if name == "--library":
+            libraries.append(value)
+        else:
+            options[name] = value
+    return options, libraries
 
 
 def parse_params(text: str) -> dict[str, str]:

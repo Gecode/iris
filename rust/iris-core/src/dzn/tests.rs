@@ -4,6 +4,7 @@ use crate::{Entry, value::ArrayLevel};
 fn data(value: Value) -> Data {
     Data {
         record: None,
+        work: 0,
         entries: vec![Entry {
             name: "x".into(),
             value,
@@ -34,7 +35,7 @@ fn deeply_nested_dzn_uses_no_call_stack() {
         .spawn(|| {
             let depth = 65_536;
             for empty in [false, true] {
-                let output = deep(depth, empty).to_dzn().unwrap();
+                let output = deep(depth, empty).to_dzn().unwrap().into_bytes();
                 let mut expected = b"% x: ".to_vec();
                 expected.extend("array[int] of tuple(".repeat(depth - 1).bytes());
                 expected.extend_from_slice(b"array[int] of int");
@@ -69,6 +70,7 @@ fn dzn_work_scales_linearly() {
         let sample = |n| match family {
             "entries" => Data {
                 record: None,
+                work: 0,
                 entries: (0..n)
                     .map(|i| Entry {
                         name: format!("x{i}"),
@@ -136,12 +138,14 @@ fn dzn_propagates_output_failures() {
     let document = deep(10, false);
     let length = document.to_dzn().unwrap().len();
     for remaining in 0..length {
-        assert_eq!(
-            document
-                .write_dzn(&mut Fails { remaining })
-                .unwrap_err()
-                .kind(),
-            io::ErrorKind::BrokenPipe
+        let failure = document.write_dzn(&mut Fails { remaining }).unwrap_err();
+        assert!(
+            matches!(
+                &failure,
+                crate::Failure::Host(crate::HostError::Io(error))
+                    if error.kind() == io::ErrorKind::BrokenPipe
+            ),
+            "{failure:?}"
         );
     }
     assert!(Data::default().to_dzn().unwrap().is_empty());

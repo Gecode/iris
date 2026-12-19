@@ -1,4 +1,7 @@
-use crate::{Data, Value, value::LeafStorage};
+use crate::{
+    Data, Error, ErrorCode, Failure, HostError, PathElement, ReadOptions, Value,
+    cancellation::Work, value::LeafStorage,
+};
 use std::{
     io::{self, Write},
     ops::Range,
@@ -7,41 +10,61 @@ use std::{
 mod float;
 #[cfg(test)]
 mod tests;
+mod translation;
 
 impl Data {
-    /// Render the exact dzn bytes defined by Specification appendix B.
+    /// The dzn document of this data.
     ///
-    /// Entries retain definition order. Traversal is iterative and linear in
-    /// stored data and output size, with O(depth) temporary storage. Rendering
-    /// performs no execution and consumes no language work budget.
-    /// I/O errors propagate; the destination may contain a partial document.
-    /// Buffer the destination when partial output must not be published.
+    /// Read data follows the translation of the Specification's dzn section,
+    /// chosen once from the result schema. A schema outside the export subset
+    /// fails with `E-EXPORT-SCHEMA` and an unusable or colliding name with
+    /// `E-EXPORT-NAME`, at the first such schema path and before anything is
+    /// rendered. This renders without a work budget or cancellation; see
+    /// [`Data::to_dzn_with_options`].
     ///
-    /// Read data has only Iris names, which appendix B.2 spells. A name that
-    /// the host gave and that is not an identifier `[A-Za-z][A-Za-z0-9_]*`
-    /// is quoted like an underscore-leading name, as MiniZinc allows for any
-    /// nonempty name without an apostrophe, line feed, carriage return, or
-    /// NUL. Any other name fails with [`io::ErrorKind::InvalidInput`] before
-    /// anything is written.
-    pub fn write_dzn(&self, out: &mut impl Write) -> io::Result<()> {
-        if self.record.is_some() {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "record dzn export is not implemented yet (v1-027)",
-            ));
-        }
-        if let Some(entry) = self.entries.iter().find(|entry| !is_quotable(&entry.name)) {
-            return Err(unquotable_name(&entry.name));
-        }
-        Writer::new(out).write_data(self)
+    /// Data that a host built from flat entries renders as the 0.1 appendix
+    /// B did: entries in definition order, a name that is not an identifier
+    /// `[A-Za-z][A-Za-z0-9_]*` quoted, and one that MiniZinc cannot quote
+    /// (empty, or with an apostrophe, line feed, carriage return or NUL)
+    /// failing with `E-EXPORT-NAME`.
+    pub fn to_dzn(&self) -> Result<String, Error> {
+        self.to_dzn_with_options(&ReadOptions::default())
+            .map_err(|failure| match failure {
+                Failure::Language(error) => error,
+                other => unreachable!("rendering without limits cannot stop: {other}"),
+            })
     }
 
-    /// Render dzn into an owned byte vector, like [`Data::to_json`]. Names
-    /// fail as for [`Data::write_dzn`].
-    pub fn to_dzn(&self) -> io::Result<Vec<u8>> {
+    /// [`Data::to_dzn`] within the work budget and cancellation of
+    /// `options`. The budget continues from the work that the read of this
+    /// data charged, so the read's options bound the whole operation, as a
+    /// dzn command performs it. Rendering charges one unit for every value
+    /// it reaches and every value it writes; a spent budget fails with
+    /// [`HostError::ResourceLimit`] and a cancellation with
+    /// [`HostError::Cancelled`], and no partial text is returned. Data built
+    /// from entries is checked once before it renders.
+    pub fn to_dzn_with_options(&self, options: &ReadOptions) -> Result<String, Failure> {
+        let mut work = Work::resumed(options, self.work);
+        if let Some(record) = &self.record {
+            return translation::render(record, &mut work);
+        }
+        work.charge()?;
+        if let Some(entry) = self.entries.iter().find(|entry| !is_quotable(&entry.name)) {
+            return Err(unquotable_name(&entry.name).into());
+        }
         let mut out = Vec::new();
-        self.write_dzn(&mut out)?;
-        Ok(out)
+        Writer::new(&mut out)
+            .write_data(self)
+            .expect("writing to a vector cannot fail");
+        Ok(String::from_utf8(out).expect("dzn of UTF-8 names and strings is UTF-8"))
+    }
+
+    /// Write [`Data::to_dzn`] to `out`. Nothing is written when export
+    /// fails; an I/O failure is [`HostError::Io`].
+    pub fn write_dzn(&self, out: &mut impl Write) -> Result<(), Failure> {
+        let document = self.to_dzn()?;
+        out.write_all(document.as_bytes())
+            .map_err(|error| HostError::Io(error).into())
     }
 }
 
@@ -63,19 +86,36 @@ fn is_quotable(name: &str) -> bool {
 
 /// The error for an entry name that dzn cannot spell, showing the name as a
 /// dzn string.
-fn unquotable_name(name: &str) -> io::Error {
-    let mut shown = Vec::new();
-    Writer::new(&mut shown)
-        .write_string(name)
-        .expect("writing to a vector cannot fail");
-    io::Error::new(
-        io::ErrorKind::InvalidInput,
+fn unquotable_name(name: &str) -> Error {
+    let mut error = Error::new(
+        ErrorCode::Registered("E-EXPORT-NAME"),
         format!(
             "entry name {} has no dzn form: a quoted name must be nonempty and contain no \
              apostrophe, line feed, carriage return, or NUL",
-            String::from_utf8_lossy(&shown)
+            quoted(name)
         ),
-    )
+    );
+    error.details.path = Some(vec![PathElement::Field(name.into())]);
+    error
+}
+
+/// `text` as a quoted MiniZinc string, with backslash, quote and control
+/// escapes.
+fn quoted(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for symbol in text.chars() {
+        match symbol {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\0'..='\u{1f}' => out.push_str(&format!("\\x{:02x}", u32::from(symbol))),
+            _ => out.push(symbol),
+        }
+    }
+    out.push('"');
+    out
 }
 
 struct Writer<'a, W> {
@@ -248,27 +288,7 @@ impl<'a, W: Write> Writer<'a, W> {
         }
     }
     fn write_string(&mut self, text: &str) -> io::Result<()> {
-        self.write_bytes(b"\"")?;
-        for byte in text.bytes() {
-            self.count_work(1);
-            match byte {
-                b'"' => self.write_bytes(b"\\\"")?,
-                b'\\' => self.write_bytes(b"\\\\")?,
-                b'\n' => self.write_bytes(b"\\n")?,
-                b'\t' => self.write_bytes(b"\\t")?,
-                0..=31 => {
-                    const HEX: &[u8; 16] = b"0123456789abcdef";
-                    self.write_bytes(&[
-                        b'\\',
-                        b'x',
-                        HEX[(byte / 16) as usize],
-                        HEX[(byte % 16) as usize],
-                    ])?;
-                }
-                _ => self.write_bytes(&[byte])?,
-            }
-        }
-        self.write_bytes(b"\"")
+        self.write_bytes(quoted(text).as_bytes())
     }
 }
 

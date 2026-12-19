@@ -12,8 +12,16 @@
   into `bool`. `Data.entries`, `Data.ints`, `Data.array`, the `Entry` type and
   float values are gone. `Error.path` holds field names and indices, and the
   new `Error.input_span` and `Error.spec_span` give byte ranges.
-  `Data.to_dzn` raises `NotImplementedError` until the Rust reader supports
-  it, and the spec builder still writes Iris 0.1.
+  `Data.to_dzn` renders the record as the Specification's dzn export and
+  raises a `gecode_iris.Error` with code `E-EXPORT-SCHEMA` or
+  `E-EXPORT-NAME` when the schema has no dzn form, and the spec builder
+  still writes Iris 0.1.
+- `Spec.parse` and `Spec.load` take `libraries=`, a sequence of
+  `(text, origin)` pairs, each a portable library declaration registered in
+  the order given, whose constants the spec uses through qualified names
+  such as `Gecode.max_int`. `Spec.read` passes `params=` to the spec's
+  `param` declarations; the default of a missing parameter is evaluated
+  once, in declaration order, before any input is read.
 - `Spec.catalog` returns a `Catalog` of `CatalogEntry` objects, each with
   its `index`, `key` and `rejection`, a `gecode_iris.Error` or `None`, in
   place of a `Data`. The new `Spec.read_all` returns every instance as an

@@ -194,10 +194,11 @@ than the read language.
   with a decimal point and at least one fractional digit, string as a
   quoted MiniZinc string with backslash, quote and control escapes.
   Index mappings and exact decimals are already ints.
-- For unsupported shapes such as optional collections
-  or nested matrices, fail export with the first unsupported schema
-  path, even if this particular value would fit. A host may project
-  supported fields before export.
+- For unsupported shapes such as optional collections, nested
+  matrices, empty records, which MiniZinc cannot write, or a top-level
+  record that is not a record of scalars, fail export with the first
+  unsupported schema path, even if this particular value would fit. A
+  host may project supported fields before export.
 
 ### Job shop
 

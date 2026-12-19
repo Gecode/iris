@@ -1,16 +1,17 @@
 //! Blocks and statements: declarations, checks, literals, line statements
 //! and the splicing of inline blocks and patterns into the enclosing record.
 use super::{
-    Block, Expression, ExpressionKind, Field, Instances, LayoutTable, LineContext, Reader,
+    Block, Expression, ExpressionKind, Field, Instances, LineContext, Parameter, Reader,
     ReaderKind, Resolver, Schema, Settings, Statement, Target, keyword,
-    readers::{block_start, layout_table, public},
+    readers::{LayoutTree, block_start, layout_tree, public},
     scope::{Entry, Known},
     settings::Placement,
     span, tokens,
 };
 use crate::{Error, ErrorCode};
-use gecode_iris_syntax::{DecodedString, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange};
-use std::sync::Arc;
+use gecode_iris_syntax::{
+    DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange,
+};
 
 /// Names that a declaration or `let` may not bind.
 const RESERVED_NAMES: &[&str] = &[
@@ -113,6 +114,18 @@ impl Resolver<'_> {
         for child in node.children() {
             if super::settings::is_setting(&child) {
                 self.setting(&child, &mut placement)?;
+                continue;
+            }
+            if child.kind() == K::Param {
+                if placement.started() {
+                    return Err(self.error(
+                        ErrorCode::Context,
+                        tokens(&child)[0].text_range(),
+                        "parameters come before the first executable statement",
+                    ));
+                }
+                placement.statement(&child);
+                statements.push(self.parameter(&child, &fields.target())?);
                 continue;
             }
             placement.statement(&child);
@@ -252,9 +265,102 @@ impl Resolver<'_> {
                 Statement::SkipBlankLines { keyword }
             }
             K::Line => self.line_statement(node, target, context)?,
-            _ => return Err(self.unsupported(span(node), "this statement")),
+            K::Param => {
+                return Err(self.error(
+                    ErrorCode::Context,
+                    tokens(node)[0].text_range(),
+                    "parameters belong at the top level",
+                ));
+            }
+            K::Format | K::Setting | K::Instances => {
+                return Err(self.error(
+                    ErrorCode::Context,
+                    tokens(node)[0].text_range(),
+                    "settings and instances belong at the top level",
+                ));
+            }
+            _ => {
+                return Err(self.error(
+                    ErrorCode::Syntax(DiagnosticCode::Syntax),
+                    span(node),
+                    "expected a statement",
+                ));
+            }
         };
         Ok(Some(statement))
+    }
+    /// `param NAME: SCALAR [= DEFAULT]`, bound in the top-level scope
+    /// without a field. The default sees earlier parameters and library
+    /// constants, but not the parameter itself.
+    fn parameter(&mut self, node: &SyntaxNode, target: &Fields<'_>) -> Result<Statement, Error> {
+        let name = tokens(node)[1].clone();
+        self.declarable(&name, target)?;
+        let mut children = node.children();
+        let declared = children.next().expect("parameter reader");
+        let reader = self.reader(&declared, LineContext::Unbounded)?;
+        self.parameter_reader(&reader, &declared)?;
+        let default = children
+            .next()
+            .map(|node| {
+                let default = self.expression(&node)?;
+                self.require(&default, &reader.schema)?;
+                Ok::<_, Error>(default)
+            })
+            .transpose()?;
+        let slot = self.scopes.bind_value(name.text(), reader.schema.clone());
+        self.scopes.know(
+            slot,
+            Known {
+                field: None,
+                alias: None,
+                layouts: None,
+            },
+        );
+        Ok(Statement::Param(Box::new(Parameter {
+            name: name.text().into(),
+            name_span: name.text_range(),
+            reader,
+            default,
+        })))
+    }
+    /// Fail unless a parameter's reader converts one token to a fixed
+    /// type, so that a textual and a typed argument agree. An adjustment,
+    /// exact decimal or index mapping fails at its keyword when the
+    /// parameter spells it, and otherwise at the reader's name.
+    fn parameter_reader(&self, reader: &Reader, declared: &SyntaxNode) -> Result<(), Error> {
+        let keyword = match &reader.base().kind {
+            ReaderKind::Int {
+                adjustment: Some(adjustment),
+                ..
+            } => return Err(self.parameter_context(adjustment.keyword)),
+            ReaderKind::Int { .. }
+            | ReaderKind::BigInt { .. }
+            | ReaderKind::Float { .. }
+            | ReaderKind::Word
+            | ReaderKind::OneOf { base: None, .. } => return Ok(()),
+            ReaderKind::Decimal { .. } => "decimal",
+            ReaderKind::OneOf { base: Some(_), .. } => "as",
+            _ => {
+                return Err(self.error(
+                    ErrorCode::Type,
+                    reader.span,
+                    "a parameter reads one token scalar",
+                ));
+            }
+        };
+        let at = declared
+            .descendants_with_tokens()
+            .filter_map(|element| element.into_token())
+            .find(|token| token.text() == keyword)
+            .map_or(reader.span, |token| token.text_range());
+        Err(self.parameter_context(at))
+    }
+    fn parameter_context(&self, at: TextRange) -> Error {
+        self.error(
+            ErrorCode::Context,
+            at,
+            "a parameter has no adjustment, exact decimal or index mapping",
+        )
     }
     /// Fail when an operation that starts a physical line is inside a
     /// bounded line.
@@ -303,7 +409,7 @@ impl Resolver<'_> {
         name: &str,
         schema: &Schema,
         public: Schema,
-        layouts: Option<Arc<LayoutTable>>,
+        layouts: Option<LayoutTree>,
         target: &mut Fields<'_>,
     ) -> usize {
         target.fields.push(Field {
@@ -353,7 +459,7 @@ impl Resolver<'_> {
                     name.text(),
                     &reader.schema,
                     public(&reader),
-                    layout_table(&reader),
+                    layout_tree(&reader),
                     target,
                 ),
             });
@@ -392,9 +498,9 @@ impl Resolver<'_> {
         let expression = self.expression(&condition)?;
         self.require(&expression, &Schema::Bool)?;
         self.narrow(&expression, target);
-        // Reading ends where the check fails, so its tags hold afterwards.
-        let tags = self.tags(&expression, true);
-        self.scopes.assume(tags);
+        // Reading ends where the check fails, so its facts hold afterwards.
+        let facts = self.established(&expression, true);
+        self.scopes.assume(facts);
         let at = children
             .next()
             .map(|path| self.check_location(&path))
@@ -407,7 +513,9 @@ impl Resolver<'_> {
             span: tokens(node)[0].text_range(),
         })
     }
-    /// The `at` path of a check, which must name a scalar value.
+    /// The `at` path of a check, which names a value: a scalar locates a
+    /// failure at its token, and a collection or record at the zero-width
+    /// start of its input.
     fn check_location(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
         let path = self.expression(node)?;
         if !matches!(
@@ -421,14 +529,6 @@ impl Resolver<'_> {
                 path.span,
                 "a check location must name a value",
             ));
-        }
-        if matches!(
-            path.schema.required(),
-            Schema::Array(_) | Schema::Matrix(_) | Schema::Record(_)
-        ) {
-            // Their effective source, the start of their first element, is
-            // not tracked yet.
-            return Err(self.unsupported(path.span, "a check location at a collection or record"));
         }
         Ok(path)
     }

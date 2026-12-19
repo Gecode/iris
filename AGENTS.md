@@ -84,11 +84,11 @@ The conformance suite in `conformance/` is the contract between them.
 
 The live Rust workspace reads Iris 1.0 only. Run its workspace checks and
 `cargo test --locked -p iris-driver --test read_conformance --test development_gaps`
-in `rust/`. The first test requires the 246 cases of the opening job shop,
+in `rust/`. The first test requires the 271 cases of the opening job shop,
 DIMACS CNF and PSPLIB, QAPLIB and time windows, Nonogram and DIMACS
-colouring, TSPLIB and CVRPLIB, WCNF and ordered choices, and whole files and
-instances steps. The second
-executes all draft cases and validates the exact development gaps. Native
+colouring, TSPLIB and CVRPLIB, WCNF and ordered choices, whole files and
+instances, and libraries, parameters and dzn steps. The second
+executes all draft cases and checks that no development gap remains. Native
 Java reads Iris 1.0 too: in `java/`, `./gradlew build` runs the development
 accounting of `conformance/gaps/java.json`, which requires the opening job
 shop cases.

@@ -21,6 +21,10 @@ impl Placement {
         }
         self.preceded = true;
     }
+    /// Whether an executable statement came before.
+    pub fn started(&self) -> bool {
+        self.started
+    }
 }
 impl Resolver<'_> {
     /// Resolve a `format` or setting statement at the top level.

@@ -3,37 +3,12 @@
 //!
 //! Every physical line is checked for UTF-8 when the cursor first reaches
 //! it, so later scans can step by scalar.
-use crate::{
-    Error, ErrorCode, Failure, HostError, InputSpan, Location, ReadOptions, cancellation::Control,
-};
+use crate::{Error, ErrorCode, Failure, InputSpan, Location, ReadOptions, cancellation::Work};
 use gecode_iris_sema::prepare::Settings;
 use std::ops::Range;
 
 const BOM: &[u8] = b"\xef\xbb\xbf";
 
-/// The work budget and the host's cancellation.
-pub(super) struct Work {
-    control: Control,
-    remaining: Option<u64>,
-}
-impl Work {
-    pub fn new(options: &ReadOptions) -> Self {
-        Self {
-            control: Control::new(options),
-            remaining: options.max_work,
-        }
-    }
-    pub fn charge(&mut self) -> Result<(), Failure> {
-        self.control.check()?;
-        if let Some(remaining) = &mut self.remaining {
-            if *remaining == 0 {
-                return Err(HostError::ResourceLimit.into());
-            }
-            *remaining -= 1;
-        }
-        Ok(())
-    }
-}
 /// The physical line the cursor is in.
 #[derive(Clone, Copy)]
 struct Line {
@@ -56,7 +31,7 @@ pub(super) struct Cursor<'a> {
     line: Line,
     /// Lines starting before this offset are valid UTF-8.
     validated: usize,
-    settings: &'a Settings,
+    pub(super) settings: &'a Settings,
     pub work: Work,
 }
 impl<'a> Cursor<'a> {

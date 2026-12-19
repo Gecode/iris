@@ -324,6 +324,30 @@ impl<'a> RecordRef<'a> {
             _ => Err(AccessError::ExpectedVariant),
         }
     }
+    /// The field at `position` of a record, in declaration order, without
+    /// a search by name.
+    pub(crate) fn field_at(self, position: usize) -> Option<Self> {
+        let (Schema::Record(schema), Column::Record { fields, .. }) =
+            (self.schema, &self.columns[self.column])
+        else {
+            return None;
+        };
+        Some(Self {
+            schema: &schema.get(position)?.schema,
+            column: *fields.get(position)?,
+            ..self
+        })
+    }
+    /// The selected arm of a variant and its position among the variant's
+    /// arms.
+    pub(crate) fn selected_arm(self) -> Result<(&'a VariantArm, usize), AccessError> {
+        match (self.schema, &self.columns[self.column]) {
+            (Schema::Variant(arms), Column::Variant { tags, .. }) => {
+                Ok((&arms[tags[self.row]], tags[self.row]))
+            }
+            _ => Err(AccessError::ExpectedVariant),
+        }
+    }
     pub fn index(self, index: usize) -> Result<Self, AccessError> {
         let (Schema::Array(schema), Column::Array { offsets, element }) =
             (self.schema, &self.columns[self.column])

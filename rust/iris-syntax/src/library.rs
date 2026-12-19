@@ -1,0 +1,370 @@
+//! Portable library declarations: `library NAME` and then `let NAME =
+//! LITERAL` lines, as `library_file` in the Specification's grammar
+//! recognizes them.
+use std::{ops::Range, sync::Arc};
+
+use crate::{
+    Diagnostic, DiagnosticCode, DiagnosticPhase, SourceLocation, SyntaxKind as K, TextRange,
+    diagnostic::text_range,
+    lexer::{self, Token},
+};
+
+/// A parsed portable library declaration.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LibraryDeclaration {
+    pub namespace: String,
+    /// The namespace name after `library`.
+    pub namespace_range: TextRange,
+    /// The constants in declaration order, with distinct names.
+    pub constants: Vec<DeclaredConstant>,
+}
+/// One `let NAME = LITERAL` of a library declaration.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeclaredConstant {
+    pub name: String,
+    pub name_range: TextRange,
+    pub value: LiteralValue,
+    /// The literal, including its sign.
+    pub value_range: TextRange,
+}
+/// The value of a library literal, typed by its spelling.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LiteralValue {
+    Int(i64),
+    /// An exact integer: an optional minus sign and decimal digits, without
+    /// the `n` suffix or leading zeros.
+    BigInt(String),
+    /// A finite float.
+    Float(f64),
+    String(String),
+    Bool(bool),
+}
+
+/// Parse a portable library declaration. A malformed declaration fails with
+/// `E-LIBRARY-SYNTAX` at its first unexpected token, or at the zero-width end
+/// for a missing one. A literal that its type cannot represent, or a second
+/// constant of one name, fails with `E-LIBRARY-CONSTANT`. Invalid UTF-8
+/// fails with `E-SPEC-UTF8`, as in a reader spec.
+pub fn parse_library(source: &[u8], origin: &str) -> Result<LibraryDeclaration, Diagnostic> {
+    let origin: Arc<str> = origin.into();
+    let text = match std::str::from_utf8(source) {
+        Ok(text) => text,
+        Err(error) => {
+            let start = error.valid_up_to();
+            let end = start + error.error_len().unwrap_or(source.len() - start);
+            let prefix = String::from_utf8_lossy(&source[..start]);
+            return Err(LibraryParser::located(
+                &prefix,
+                &origin,
+                DiagnosticCode::Utf8,
+                "library declaration is not valid UTF-8",
+                start..end,
+            ));
+        }
+    };
+    let lexed = lexer::lex(text, origin.clone());
+    let tokens = lexed
+        .tokens
+        .into_iter()
+        .filter(|token| !token.is_trivia())
+        .collect();
+    LibraryParser {
+        text,
+        origin,
+        tokens,
+        pos: 0,
+    }
+    .declaration()
+}
+
+struct LibraryParser<'a> {
+    text: &'a str,
+    origin: Arc<str>,
+    /// The significant tokens.
+    tokens: Vec<Token>,
+    pos: usize,
+}
+impl LibraryParser<'_> {
+    fn declaration(mut self) -> Result<LibraryDeclaration, Diagnostic> {
+        self.keyword("library")?;
+        let (namespace, namespace_range) = self.name()?;
+        self.separator()?;
+        let mut constants: Vec<DeclaredConstant> = Vec::new();
+        while self.pos < self.tokens.len() {
+            self.keyword("let")?;
+            let (name, name_range) = self.name()?;
+            if constants.iter().any(|constant| constant.name == name) {
+                return Err(self.error(
+                    DiagnosticCode::LibraryConstant,
+                    "the library already declares this constant",
+                    range(name_range),
+                ));
+            }
+            self.punctuation("=")?;
+            let (value, value_range) = self.literal()?;
+            constants.push(DeclaredConstant {
+                name,
+                name_range,
+                value,
+                value_range,
+            });
+            if self.pos < self.tokens.len() {
+                self.separator()?;
+            }
+        }
+        Ok(LibraryDeclaration {
+            namespace,
+            namespace_range,
+            constants,
+        })
+    }
+    fn keyword(&mut self, word: &str) -> Result<(), Diagnostic> {
+        match self.token() {
+            Some(token) if token.kind == K::Ident && self.spelling(token) == word => {
+                self.pos += 1;
+                Ok(())
+            }
+            _ => Err(self.unexpected(&format!("expected '{word}'"))),
+        }
+    }
+    fn punctuation(&mut self, punct: &str) -> Result<(), Diagnostic> {
+        match self.token() {
+            Some(token) if token.kind == K::Punct && self.spelling(token) == punct => {
+                self.pos += 1;
+                Ok(())
+            }
+            _ => Err(self.unexpected(&format!("expected '{punct}'"))),
+        }
+    }
+    fn name(&mut self) -> Result<(String, TextRange), Diagnostic> {
+        match self.token() {
+            Some(token) if token.kind == K::Ident && lexer::is_name(self.spelling(token)) => {
+                let name = self.spelling(token).to_owned();
+                let range = text_range(token.range.start, token.range.end);
+                self.pos += 1;
+                Ok((name, range))
+            }
+            _ => Err(self.unexpected("expected a name")),
+        }
+    }
+    /// A newline, or a comma with an optional newline after it.
+    fn separator(&mut self) -> Result<(), Diagnostic> {
+        let previous = self.tokens[self.pos - 1].range.end;
+        if let Some(token) = self.token()
+            && token.kind == K::Punct
+            && self.spelling(token) == ","
+        {
+            self.pos += 1;
+            return Ok(());
+        }
+        let next = self
+            .token()
+            .map_or(self.text.len(), |token| token.range.start);
+        if self.text[previous..next].contains('\n') {
+            return Ok(());
+        }
+        Err(self.unexpected("expected a new line or a comma"))
+    }
+    /// A signed number, a string or a boolean, on one line.
+    fn literal(&mut self) -> Result<(LiteralValue, TextRange), Diagnostic> {
+        let Some(first) = self.token().cloned() else {
+            return Err(self.unexpected("expected a literal"));
+        };
+        if first.line != self.tokens[self.pos - 1].line {
+            return Err(self.unexpected("expected a literal on the same line"));
+        }
+        let spelling = self.spelling(&first).to_owned();
+        let single = text_range(first.range.start, first.range.end);
+        match first.kind {
+            K::String => {
+                self.pos += 1;
+                return Ok((
+                    LiteralValue::String(lexer::decode_string(&spelling).0),
+                    single,
+                ));
+            }
+            K::Ident if spelling == "true" || spelling == "false" => {
+                self.pos += 1;
+                return Ok((LiteralValue::Bool(spelling == "true"), single));
+            }
+            _ => {}
+        }
+        let signed = first.kind == K::Punct && (spelling == "+" || spelling == "-");
+        if signed {
+            self.pos += 1;
+        }
+        let number = match self.token() {
+            Some(token)
+                if token.line == first.line
+                    && matches!(
+                        token.kind,
+                        K::Integer | K::BigInteger | K::Float | K::Invalid
+                    ) =>
+            {
+                token.clone()
+            }
+            _ => return Err(self.unexpected("expected a literal")),
+        };
+        let digits = self.spelling(&number);
+        let negative = signed && spelling == "-";
+        let whole = first.range.start..number.range.end;
+        let unrepresentable = |parser: &Self| {
+            parser.error(
+                DiagnosticCode::LibraryConstant,
+                "the literal is not representable",
+                whole.clone(),
+            )
+        };
+        let value = match number.kind {
+            K::Integer => {
+                let text = format!("{}{digits}", if negative { "-" } else { "" });
+                LiteralValue::Int(text.parse().map_err(|_| unrepresentable(self))?)
+            }
+            K::BigInteger => {
+                let digits = digits.trim_end_matches('n').trim_start_matches('0');
+                LiteralValue::BigInt(match digits {
+                    "" => "0".into(),
+                    _ if negative => format!("-{digits}"),
+                    _ => digits.into(),
+                })
+            }
+            K::Float => {
+                let value: f64 = digits.parse().expect("the lexer accepts float spellings");
+                LiteralValue::Float(if negative { -value } else { value })
+            }
+            // The lexer rejects a number spelling that is not finite or that
+            // underflows, as it does in a reader spec.
+            _ if is_number_spelling(digits) => return Err(unrepresentable(self)),
+            _ => return Err(self.unexpected("expected a literal")),
+        };
+        self.pos += 1;
+        Ok((value, text_range(whole.start, whole.end)))
+    }
+    fn token(&self) -> Option<&Token> {
+        self.tokens.get(self.pos)
+    }
+    fn spelling(&self, token: &Token) -> &str {
+        &self.text[token.range.clone()]
+    }
+    /// A syntax error at the current token, or at the zero-width end.
+    fn unexpected(&self, message: &str) -> Diagnostic {
+        let at = match self.token() {
+            Some(token) => token.range.clone(),
+            None => self.text.len()..self.text.len(),
+        };
+        self.error(DiagnosticCode::LibrarySyntax, message, at)
+    }
+    fn error(&self, code: DiagnosticCode, message: &str, at: Range<usize>) -> Diagnostic {
+        Self::located(&self.text[..at.start], &self.origin, code, message, at)
+    }
+    fn located(
+        prefix: &str,
+        origin: &Arc<str>,
+        code: DiagnosticCode,
+        message: &str,
+        at: Range<usize>,
+    ) -> Diagnostic {
+        Diagnostic {
+            code,
+            message: message.into(),
+            range: text_range(at.start, at.end),
+            location: SourceLocation {
+                origin: origin.clone(),
+                line: prefix.bytes().filter(|&byte| byte == b'\n').count() + 1,
+                column: Some(prefix.rsplit('\n').next().unwrap_or("").len() + 1),
+            },
+            phase: DiagnosticPhase::Parsing,
+        }
+    }
+}
+fn range(range: TextRange) -> Range<usize> {
+    usize::from(range.start())..usize::from(range.end())
+}
+/// Whether `text` is spelled like an int or float literal: digits,
+/// optionally a point and digits, then optionally an exponent.
+fn is_number_spelling(text: &str) -> bool {
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    let (mantissa, exponent) = match text.split_once(['e', 'E']) {
+        Some((mantissa, exponent)) => (mantissa, Some(exponent)),
+        None => (text, None),
+    };
+    let mantissa = match mantissa.split_once('.') {
+        Some((whole, fraction)) => digits(whole) && digits(fraction),
+        None => digits(mantissa),
+    };
+    mantissa
+        && exponent
+            .is_none_or(|exponent| digits(exponent.strip_prefix(['+', '-']).unwrap_or(exponent)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn failure(source: &str) -> (DiagnosticCode, Range<usize>) {
+        let error = parse_library(source.as_bytes(), "lib").unwrap_err();
+        (error.code, range(error.range))
+    }
+
+    #[test]
+    fn reads_every_literal_type_and_separator() {
+        let library = parse_library(
+            b"# limits\nlibrary Limits, let a = -7, let b = 018n\nlet c = -0.0 # note\n\nlet d = \"q\\n\"\nlet e = true,",
+            "lib",
+        )
+        .unwrap();
+        assert_eq!(library.namespace, "Limits");
+        let values: Vec<_> = library.constants.iter().map(|c| c.value.clone()).collect();
+        assert_eq!(
+            values,
+            [
+                LiteralValue::Int(-7),
+                LiteralValue::BigInt("18".into()),
+                LiteralValue::Float(-0.0),
+                LiteralValue::String("q\n".into()),
+                LiteralValue::Bool(true),
+            ]
+        );
+        assert!(
+            matches!(library.constants[2].value, LiteralValue::Float(zero) if zero.is_sign_negative())
+        );
+        assert_eq!(range(library.constants[0].value_range), 33..35);
+    }
+
+    #[test]
+    fn locates_syntax_and_constant_failures() {
+        use DiagnosticCode::{LibraryConstant, LibrarySyntax};
+        assert_eq!(failure("library A"), (LibrarySyntax, 9..9));
+        assert_eq!(failure("library A let x = 1"), (LibrarySyntax, 10..13));
+        assert_eq!(failure("library A\nlet x =\n1"), (LibrarySyntax, 18..19));
+        assert_eq!(failure("library A\nlet x = -\n1"), (LibrarySyntax, 20..21));
+        assert_eq!(failure("library A\nlet x = 1e\n"), (LibrarySyntax, 18..20));
+        assert_eq!(
+            failure("library A\nlet x = -1e999\n"),
+            (LibraryConstant, 18..24)
+        );
+        assert_eq!(
+            failure("library A\nlet x = 1e-400\n"),
+            (LibraryConstant, 18..24)
+        );
+        assert_eq!(
+            failure("library A\nlet x = -9223372036854775809\n"),
+            (LibraryConstant, 18..38)
+        );
+        assert_eq!(
+            failure("library A\nlet x = 1,, let y = 2"),
+            (LibrarySyntax, 20..21)
+        );
+        assert_eq!(
+            failure("library A\nlet x = 1\nlet x = 2"),
+            (LibraryConstant, 24..25)
+        );
+        assert_eq!(failure("library A\n\u{0}"), (LibrarySyntax, 10..11));
+        assert_eq!(
+            parse_library(b"library A\n\xff", "lib").unwrap_err().code,
+            DiagnosticCode::Utf8
+        );
+        let minimum = parse_library(b"library A\nlet x = -9223372036854775808", "lib").unwrap();
+        assert_eq!(minimum.constants[0].value, LiteralValue::Int(i64::MIN));
+    }
+}

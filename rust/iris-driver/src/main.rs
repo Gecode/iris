@@ -1,5 +1,7 @@
-use gecode_iris_cli::{CheckFailure, check_spec, protocol};
-use gecode_iris_core::{Failure, HostError, LanguageVersion, Params, ReadOptions, Selector, Spec};
+use gecode_iris_cli::{CheckFailure, check_spec_with_libraries, protocol};
+use gecode_iris_core::{
+    Error, Failure, HostError, LanguageVersion, Library, Params, ReadOptions, Selector, Spec,
+};
 use std::{
     ffi::OsString,
     io::{self, Write},
@@ -18,6 +20,8 @@ struct Request {
     unsupported_version: bool,
     operation: Operation,
     spec: PathBuf,
+    /// The host libraries, in registration order.
+    libraries: Vec<PathBuf>,
     params: Params,
     selector: Option<Selector>,
     dzn: bool,
@@ -57,11 +61,18 @@ fn parse_request() -> Result<Request, String> {
     let mut format_seen = false;
     let mut selector_seen = false;
     let mut params = Params::new();
+    let mut libraries = Vec::new();
     let mut selector = None;
     let selects = matches!(operation, Operation::Read { .. } | Operation::Dzn { .. });
     let mut dzn = matches!(operation, Operation::Dzn { .. });
     while let Some(option) = args.next() {
         let option = option.to_str().ok_or("options must be Unicode")?;
+        if option == "--library" {
+            libraries.push(PathBuf::from(
+                args.next().ok_or("missing value for --library")?,
+            ));
+            continue;
+        }
         let seen = match option {
             "--version" => &mut version_seen,
             "--params" => &mut params_seen,
@@ -110,6 +121,7 @@ fn parse_request() -> Result<Request, String> {
         unsupported_version,
         operation,
         spec,
+        libraries,
         params,
         selector,
         dzn,
@@ -124,9 +136,29 @@ fn required_path(
         .map(PathBuf::from)
         .ok_or_else(|| format!("operation requires {description}"))
 }
-fn read_document(request: &Request, bytes: &[u8]) -> Result<(u8, Vec<u8>), (u8, String)> {
-    if matches!(request.operation, Operation::Dzn { .. }) || request.dzn {
-        return Err((2, "dzn export is not implemented yet (v1-027)".into()));
+/// The libraries of `request`, parsed in order, or the first failure.
+fn libraries(request: &Request) -> Result<Result<Vec<Library>, Error>, (u8, String)> {
+    let mut libraries = Vec::new();
+    for path in &request.libraries {
+        let bytes = std::fs::read(path).map_err(|e| (3, format!("{}: {e}", path.display())))?;
+        match Library::parse(&bytes, &path.to_string_lossy()) {
+            Ok(library) => libraries.push(library),
+            Err(error) => return Ok(Err(Error::from_spec(&error))),
+        }
+    }
+    Ok(Ok(libraries))
+}
+fn read_document(
+    request: &Request,
+    bytes: &[u8],
+    libraries: &[Library],
+) -> Result<(u8, Vec<u8>), (u8, String)> {
+    if matches!(request.operation, Operation::Catalog { .. }) && request.dzn {
+        return Err((
+            2,
+            "catalog dzn has no form in the Specification yet; its command line is task v1-065"
+                .into(),
+        ));
     }
     let input = match &request.operation {
         Operation::Read { input }
@@ -139,7 +171,8 @@ fn read_document(request: &Request, bytes: &[u8]) -> Result<(u8, Vec<u8>), (u8, 
         max_work: Some(10_000_000),
         cancellation: None,
     };
-    let document = Spec::parse(bytes, &request.spec.to_string_lossy()).and_then(|spec| {
+    let origin = request.spec.to_string_lossy();
+    let document = Spec::parse_with_libraries(bytes, &origin, libraries).and_then(|spec| {
         let bytes = std::fs::read(input).map_err(|error| HostError::File {
             path: input.clone(),
             error,
@@ -153,12 +186,19 @@ fn read_document(request: &Request, bytes: &[u8]) -> Result<(u8, Vec<u8>), (u8, 
             (Operation::ReadAll { .. }, _) => spec
                 .read_all_with_options(&bytes, &origin, params, &options)?
                 .to_json(),
-            (_, Some(selector)) => spec
-                .read_instance(&bytes, &origin, params, selector, &options)?
-                .to_json(),
-            (_, None) => spec
-                .read_with_options(&bytes, &origin, params, &options)?
-                .to_json(),
+            (operation, selector) => {
+                let data = match selector {
+                    Some(selector) => {
+                        spec.read_instance(&bytes, &origin, params, selector, &options)?
+                    }
+                    None => spec.read_with_options(&bytes, &origin, params, &options)?,
+                };
+                if matches!(operation, Operation::Dzn { .. }) {
+                    Ok(data.to_dzn_with_options(&options)?.into_bytes())
+                } else {
+                    data.to_json()
+                }
+            }
         })
     });
     match document {
@@ -177,23 +217,35 @@ fn run() -> Result<u8, (u8, String)> {
     }
     let bytes = std::fs::read(&request.spec)
         .map_err(|e| (3, format!("{}: {e}", request.spec.display())))?;
+    let libraries = match libraries(&request)? {
+        Ok(libraries) => libraries,
+        Err(error) => {
+            let document = error.to_json().map_err(|e| (3, e.to_string()))?;
+            return write_document(1, &document);
+        }
+    };
     let (status, document) = match request.operation {
-        Operation::Parse => match check_spec(&bytes, &request.spec.to_string_lossy()) {
-            Ok(_) => (0, protocol::parse_success()),
-            Err(CheckFailure::Language(error)) => (
-                1,
-                protocol::error_json(&error).map_err(|e| (3, e.to_string()))?,
-            ),
-            Err(error) => return Err((3, error.to_string())),
-        },
+        Operation::Parse => {
+            match check_spec_with_libraries(&bytes, &request.spec.to_string_lossy(), &libraries) {
+                Ok(_) => (0, protocol::parse_success()),
+                Err(CheckFailure::Language(error)) => (
+                    1,
+                    protocol::error_json(&error).map_err(|e| (3, e.to_string()))?,
+                ),
+                Err(error) => return Err((3, error.to_string())),
+            }
+        }
         Operation::Read { .. }
         | Operation::ReadAll { .. }
         | Operation::Catalog { .. }
-        | Operation::Dzn { .. } => read_document(&request, &bytes)?,
+        | Operation::Dzn { .. } => read_document(&request, &bytes, &libraries)?,
     };
+    write_document(status, &document)
+}
+fn write_document(status: u8, document: &[u8]) -> Result<u8, (u8, String)> {
     io::stdout()
         .lock()
-        .write_all(&document)
+        .write_all(document)
         .map_err(|e| (3, e.to_string()))?;
     Ok(status)
 }

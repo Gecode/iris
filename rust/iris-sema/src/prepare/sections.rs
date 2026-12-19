@@ -7,13 +7,15 @@
 use super::{
     Arm, Commit, Constant, Count, DefaultValue, Expression, ExpressionKind as E, Label,
     LineContext, Occurrence, Pattern, PatternItem, Reader, ReaderKind, Resolver, Schema, Sections,
-    Statement, Target, Terminator, keyword,
-    readers::{layout_table, public},
+    Statement, Target, Terminator,
+    facts::Requirement,
+    keyword,
+    readers::{layout_tree, public},
     span,
     statements::Fields,
     tokens,
 };
-use crate::{Error, ErrorCode};
+use crate::{Error, ErrorCode, decimal_units};
 use gecode_iris_syntax::{DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode, TextRange};
 
 /// A use of the value in `slot` of scope `level`, at `span`.
@@ -87,6 +89,9 @@ impl Resolver<'_> {
                 }
             }
         };
+        // Facts that hold before the sections can decide a `required when`
+        // condition, guaranteeing its arm once the sections close.
+        self.require_decided(&[], target);
         Ok(Statement::Sections(Box::new(Sections {
             keyword: sections_keyword,
             terminator,
@@ -192,11 +197,18 @@ impl Resolver<'_> {
             };
             (reader, occurrence, schema, public)
         };
-        let layouts = layout_table(&reader);
+        let layouts = layout_tree(&reader);
+        let record = target.record;
         let target = (!discarded).then(|| Target {
             name: name.text().into(),
             field: self.declare_field(name.text(), &schema, public, layouts, target),
         });
+        if let (Some(arm), Occurrence::RequiredWhen(condition)) = (&target, &occurrence) {
+            self.requirements.push(Requirement {
+                condition: condition.clone(),
+                field: (record, arm.field),
+            });
+        }
         Ok(Arm {
             target,
             labels,
@@ -251,15 +263,38 @@ impl Resolver<'_> {
     /// are checked when the default is used.
     fn default_value(&self, node: &SyntaxNode, reader: &Reader) -> Result<DefaultValue, Error> {
         let literal = node.first_child().expect("default value");
-        if let ReaderKind::Float { .. } | ReaderKind::Decimal { .. } = reader.base().kind {
-            return Err(self.deferred(
+        let value = match reader.base().kind {
+            // The literal converts as the reader would convert its text.
+            ReaderKind::Float { .. } => numeric_spelling(&literal)
+                .and_then(|text| text.parse::<f64>().ok())
+                .filter(|value| value.is_finite())
+                .map(Constant::Float),
+            ReaderKind::Decimal { places, .. } => numeric_spelling(&literal)
+                .and_then(|text| decimal_units(&text, places).ok())
+                .map(Constant::Int),
+            _ => Some(self.constant(&literal)?),
+        };
+        let fits = match (value.as_ref(), &reader.base().kind) {
+            (None, _) => false,
+            (Some(Constant::Float(_)), ReaderKind::Float { .. })
+            | (Some(Constant::Int(_)), ReaderKind::Decimal { .. }) => true,
+            (Some(value), kind) => Self::fits(value, kind),
+        };
+        if !fits {
+            return Err(self.error(
+                ErrorCode::Type,
                 span(&literal),
-                "a default of a float or decimal reader",
-                "v1-027",
+                "the default does not fit the arm's scalar reader",
             ));
         }
-        let value = self.constant(&literal)?;
-        let fits = match (&value, &reader.base().kind) {
+        Ok(DefaultValue {
+            value: value.expect("a fitting default"),
+            span: span(&literal),
+        })
+    }
+    /// Whether the literal `value` is a value of the scalar reader `kind`.
+    fn fits(value: &Constant, kind: &ReaderKind) -> bool {
+        match (value, kind) {
             (Constant::Int(_), ReaderKind::Int { .. })
             | (Constant::BigInt(_), ReaderKind::BigInt { .. }) => true,
             (Constant::String(word), ReaderKind::OneOf { words, base: None }) => {
@@ -278,18 +313,7 @@ impl Resolver<'_> {
             (Constant::String(word), ReaderKind::Layouts(table)) => table.order(word).is_some(),
             (Constant::String(_), ReaderKind::Word | ReaderKind::Rest | ReaderKind::Raw) => true,
             _ => false,
-        };
-        if !fits {
-            return Err(self.error(
-                ErrorCode::Type,
-                span(&literal),
-                "the default does not fit the arm's scalar reader",
-            ));
         }
-        Ok(DefaultValue {
-            value,
-            span: span(&literal),
-        })
     }
     /// Fail at the later of two labels that one line could match, except
     /// that an `after` label may equal an inline one: it wins on a bare line.
@@ -501,6 +525,12 @@ fn statement_uses(statement: &Statement, uses: &mut Vec<Use>) {
                 pattern_uses(pattern, uses);
             }
         }
+        Statement::Param(parameter) => {
+            reader_uses(&parameter.reader, uses);
+            if let Some(default) = &parameter.default {
+                expression_uses(default, uses);
+            }
+        }
         Statement::Expect { .. } | Statement::LineOf { .. } | Statement::SkipBlankLines { .. } => {}
     }
 }
@@ -548,4 +578,18 @@ fn expression_uses(expression: &Expression, uses: &mut Vec<Use>) {
             expression_uses(body, uses);
         }
     }
+}
+/// The text of a numeric literal with its optional minus, as a reader would
+/// see it in the input, or `None` for any other literal.
+fn numeric_spelling(node: &SyntaxNode) -> Option<String> {
+    let (sign, literal) = if node.kind() == K::Unary {
+        if tokens(node).first()?.text() != "-" {
+            return None;
+        }
+        ("-", node.first_child()?)
+    } else {
+        ("", node.clone())
+    };
+    let token = tokens(&literal).into_iter().next()?;
+    matches!(token.kind(), K::Integer | K::Float).then(|| format!("{sign}{}", token.text()))
 }

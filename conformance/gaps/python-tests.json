@@ -78,7 +78,7 @@
     },
     "python/examples/output.py": {
       "task": "v1-051",
-      "reason": "The saved example renders dzn, which needs record export. The owning task binds it after v1-027.",
+      "reason": "The saved example lists instances before it renders dzn. The owning task ports it with catalog and instance selection.",
       "replacement": "python/examples/access.py"
     },
     "python/examples/view.sh": {

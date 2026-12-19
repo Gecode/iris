@@ -32,6 +32,9 @@ pub struct Entry {
 pub struct Data {
     pub(crate) record: Option<crate::record::RecordData>,
     pub(crate) entries: Vec<Entry>,
+    /// The work units the read of this data charged, from which rendering
+    /// for the same operation continues; 0 for other data.
+    pub(crate) work: u64,
 }
 /// An invalid entry lookup, path, or requested value type in successfully read data.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,6 +154,7 @@ impl Data {
         Self {
             record: Some(record),
             entries: Vec::new(),
+            work: 0,
         }
     }
     pub fn record(&self) -> Option<&crate::record::RecordData> {
@@ -167,6 +171,7 @@ impl Data {
         Ok(Self {
             entries,
             record: None,
+            work: 0,
         })
     }
     /// Only data constructed with [`Self::from_entries`] has flat columns.

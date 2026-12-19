@@ -49,7 +49,7 @@ def main(args: list[str]) -> int:
         return driver.report(driver.EXIT_MISUSE, "expected a format name")
     format_name, rest = args[0], args[1:]
     spec = built_spec(format_name)
-    status: int = driver.main(rest, load=lambda _path: spec)
+    status: int = driver.main(rest, load=lambda _path, _libraries: spec)
     return status
 
 

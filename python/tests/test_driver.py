@@ -49,7 +49,7 @@ def run_driver(*args: str) -> subprocess.CompletedProcess[bytes]:
         pytest.param(["--selector", '{"key_string": 1}'], id="int string key"),
         pytest.param(["--selector", '{"key": "a"}'], id="unknown selector"),
         pytest.param(["--selector", "[0]"], id="selector array"),
-        pytest.param(["--library", "lib.iris"], id="library"),
+        pytest.param(["--library"], id="missing library"),
         pytest.param(["--params", '{"p": 1}'], id="non-string parameter"),
         pytest.param(["--params", '{"p": "\\ud800"}'], id="lone surrogate"),
     ],
@@ -133,3 +133,27 @@ def test_read_all_and_catalog_answer_with_their_documents(keyed: tuple[str, str]
     assert [entry["key"]["value"] for entry in json.loads(catalog.stdout)["catalog"]] == ["a", "b"]
     dzn = run_driver("catalog", *keyed, "--format", "dzn")
     assert (dzn.returncode, dzn.stdout) == (2, b"")
+    assert b"v1-065" in dzn.stderr
+
+
+def test_dzn_renders_the_selected_instance(keyed: tuple[str, str]) -> None:
+    result = run_driver("dzn", *keyed, "--selector", '{"index": 1}')
+    assert (result.returncode, result.stdout) == (0, b'name = "b";\nn = 2;\n')
+
+
+def test_libraries_register_in_order(tmp_path: Path, instance: str) -> None:
+    reader = tmp_path / "bounded.iris"
+    reader.write_text("n: 0..Shop.max_jobs\n", newline="\n")
+    shop = tmp_path / "shop.iris"
+    shop.write_text("library Shop\nlet max_jobs = 3\n", newline="\n")
+    again = tmp_path / "again.iris"
+    again.write_text("library Shop\nlet max_jobs = 9\n", newline="\n")
+    parsed = run_driver("parse", str(reader), "--library", str(shop))
+    assert parsed.returncode == 0
+    read = run_driver("dzn", str(reader), instance, "--library", str(shop))
+    assert (read.returncode, read.stdout) == (0, b"n = 3;\n")
+    twice = run_driver("parse", str(reader), "--library", str(shop), "--library", str(again))
+    assert twice.returncode == 1
+    assert json.loads(twice.stdout)["code"] == "E-SOURCE-LIBRARY"
+    missing = run_driver("parse", str(reader))
+    assert json.loads(missing.stdout)["code"] == "E-SOURCE-LIBRARY"

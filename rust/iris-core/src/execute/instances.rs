@@ -277,7 +277,7 @@ impl<'a> Execution<'a> {
             let Some(key) = &instances.key else {
                 return Ok(None);
             };
-            Ok(match this.evaluate(key)? {
+            Ok(match this.compute(key)? {
                 Evaluated::Absent(_) => None,
                 value => Some(match this.scalar_value(&value) {
                     super::scalar::Scalar::Int(value) => InstanceKey::Int(value),

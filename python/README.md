@@ -44,15 +44,19 @@ commands; its build checks that they still appear here.
 `LANGUAGE_VERSION: str`, exported by `gecode_iris`, reports `"1.0"` from the
 Rust reader. The package reads this one language. The conformance driver
 answers any other `--version` with the `E-CALL-VERSION` error document and
-exit 1, as the Rust driver does. Dzn output of records waits for the Rust
-reader; until then it raises `NotImplementedError`. The spec builder in `gecode_iris.build` and the files that
+exit 1, as the Rust driver does. The spec builder in `gecode_iris.build` and the files that
 [`python-tests.json`](../conformance/gaps/python-tests.json) lists still use
 the 0.1 data API and wait for their tasks there.
 
-- `Spec.parse(text, origin="<string>")` parses a reader spec. A `str` is
-  encoded as UTF-8; `bytes` are used as given, so invalid UTF-8 is a
-  language error. `Spec.load(path)` reads a file and uses the path as the
-  origin.
+- `Spec.parse(text, origin="<string>", *, libraries=())` parses a reader
+  spec. A `str` is encoded as UTF-8; `bytes` are used as given, so invalid
+  UTF-8 is a language error. `Spec.load(path, *, libraries=())` reads a file
+  and uses the path as the origin. `libraries` is a sequence of
+  `(text, origin)` pairs, each a host library whose constants qualified
+  names such as `Gecode.max_int` use, registered in order; a library that
+  fails to parse raises its `gecode_iris.Error` first. The spec keeps the
+  library sources, since it parses again for each read. This argument is the
+  minimal 1.0 surface; task v1-051 settles the final library API.
 - `spec.read(source, params=None, *, origin=None)` reads one input.
   `source` is either input bytes, whose origin defaults to `"<input>"`, or a
   path as `str` or `os.PathLike`. A `str` is always a path, never input text.
@@ -103,6 +107,9 @@ the 0.1 data API and wait for their tasks there.
   array or matrix, and `TypeError` for a step that does not fit the value, such as an
   index into a record or a field of an integer.
 - `data.to_json()` returns the canonical JSON document, ending in a newline.
+  `data.to_dzn()` returns the dzn text of the Specification's export, and
+  raises `gecode_iris.Error` with `E-EXPORT-SCHEMA` for a schema without a
+  dzn form or `E-EXPORT-NAME` for colliding names.
 - A language error raises `gecode_iris.Error`, with the attributes `code`,
   `message`, `line`, `column`, `path` and `origin`. `path` is the record
   path as a tuple of field names and indices, such as

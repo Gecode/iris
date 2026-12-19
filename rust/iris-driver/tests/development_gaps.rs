@@ -26,16 +26,14 @@ fn every_draft_case_runs_and_every_gap_has_an_owner() {
     println!("{}", accounting.render());
     assert!(accounting.problems.is_empty(), "{:#?}", accounting.problems);
     assert_eq!(accounting.executed, DRAFT_CASES);
-    // The Rust reader's remaining steps belong to these tasks.
-    for entry in &accounting.unfinished {
-        assert!(
-            matches!(
-                entry.gap.task.as_str(),
-                "v1-021" | "v1-022" | "v1-023" | "v1-024" | "v1-027"
-            ),
-            "{} names {}",
-            entry.path,
-            entry.gap.task
-        );
-    }
+    // The Rust reader has finished every step.
+    assert!(
+        accounting.unfinished.is_empty(),
+        "{:#?}",
+        accounting
+            .unfinished
+            .iter()
+            .map(|entry| (&entry.path, &entry.gap.task))
+            .collect::<Vec<_>>()
+    );
 }

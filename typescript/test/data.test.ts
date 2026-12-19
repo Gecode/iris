@@ -304,18 +304,6 @@ test("strings keep U+FEFF after the start and other characters", () => {
   assert.deepEqual(words.toObject(), { a: "hé✓", b: "\uFEFFx" });
 });
 
-test("toDzn is not supported for records yet", () => {
-  assert.throws(
-    () => data.toDzn(),
-    (error: unknown) => {
-      assert.ok(error instanceof DOMException);
-      assert.equal(error.name, "NotSupportedError");
-      assert.match(error.message, /v1-027/);
-      return true;
-    },
-  );
-});
-
 const WEIGHTS = "n 4 2\nn 1 2\nn 2 3\n";
 const sparse = Spec.parse('sections until eof { weights: "n" keyed 1..4 of 1.. }').read(WEIGHTS);
 const defaulted = Spec.parse(

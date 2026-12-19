@@ -7,7 +7,9 @@ use super::{
     tokens,
 };
 use crate::{Error, ErrorCode};
-use gecode_iris_syntax::{DecodedString, SyntaxKind as K, SyntaxNode, TextRange, TextSize};
+use gecode_iris_syntax::{
+    DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode, TextRange, TextSize,
+};
 use std::sync::Arc;
 
 impl Resolver<'_> {
@@ -58,7 +60,7 @@ impl Resolver<'_> {
                     self.inside_line(reader_span, context)?;
                     (ReaderKind::Raw, Schema::String)
                 }
-                _ => return Err(self.unsupported(reader_span, "this reader")),
+                _ => return Err(self.error(ErrorCode::Name, reader_span, "unknown reader")),
             },
             K::Range => self.range(&node, adjustment.as_ref())?,
             K::Decimal => self.decimal(&node)?,
@@ -86,7 +88,13 @@ impl Resolver<'_> {
                 let schema = Schema::Record(block.fields.clone());
                 (ReaderKind::Record(block), schema)
             }
-            _ => return Err(self.unsupported(reader_span, "this reader")),
+            _ => {
+                return Err(self.error(
+                    ErrorCode::Syntax(DiagnosticCode::Syntax),
+                    reader_span,
+                    "expected a reader",
+                ));
+            }
         };
         Ok(Reader {
             kind,
@@ -284,8 +292,8 @@ impl Resolver<'_> {
         self.require(&condition, &Schema::Bool)?;
         let mut branch = |resolver: &mut Self, holds: bool| {
             let kept = resolver.scopes.assumptions();
-            let tags = resolver.tags(&condition, holds);
-            resolver.scopes.assume(tags);
+            let facts = resolver.established(&condition, holds);
+            resolver.scopes.assume(facts);
             let reader = resolver.reader(&children.next().expect("conditional reader"), context);
             resolver.scopes.forget(kept);
             reader
@@ -377,9 +385,6 @@ impl Resolver<'_> {
     fn matrix_layout(&mut self, node: &SyntaxNode) -> Result<MatrixLayout, Error> {
         let keyword = tokens(node)[0].text_range();
         let selector = self.expression(&node.first_child().expect("layout path"))?;
-        let ExpressionKind::Binding { level, slot } = selector.kind else {
-            return Err(self.deferred(selector.span, "a layout path through fields", "v1-027"));
-        };
         if selector.schema != Schema::String {
             return Err(self.error(
                 ErrorCode::Type,
@@ -387,22 +392,34 @@ impl Resolver<'_> {
                 "a layout needs a present string",
             ));
         }
-        let table = self
-            .scopes
-            .known(level, slot)
-            .and_then(|known| known.layouts.clone())
-            .ok_or_else(|| {
-                self.error(
-                    ErrorCode::Type,
-                    selector.span,
-                    "a layout needs a field read by one layouts reader",
-                )
-            })?;
+        let table = match self.layout_of(&selector) {
+            Some(LayoutTree::Table(table)) => Some(table),
+            _ => None,
+        }
+        .ok_or_else(|| {
+            self.error(
+                ErrorCode::Type,
+                selector.span,
+                "a layout needs a field read by one layouts reader",
+            )
+        })?;
         Ok(MatrixLayout {
             keyword,
             selector,
             table,
         })
+    }
+    /// The layout tables that the values of a path carry: a binding, its
+    /// fields and its elements.
+    fn layout_of(&self, path: &Expression) -> Option<LayoutTree> {
+        match &path.kind {
+            ExpressionKind::Binding { level, slot } => {
+                self.scopes.known(*level, *slot)?.layouts.clone()
+            }
+            ExpressionKind::Field { base, slot } => self.layout_of(base)?.field(*slot),
+            ExpressionKind::Index { base, .. } => self.layout_of(base)?.elements(),
+            _ => None,
+        }
     }
     /// `one of "a" | "b"`: distinct words read as text, or as the base
     /// plus their zero-based positions.
@@ -832,20 +849,110 @@ pub(super) fn public(reader: &Reader) -> Schema {
         _ => reader.schema.clone(),
     }
 }
-/// The layout table of the words `reader` reads: one table on every
-/// branch.
-pub(super) fn layout_table(reader: &Reader) -> Option<Arc<LayoutTable>> {
+/// Where the values a reader reads carry the layout table of a `layouts`
+/// reader, which a matrix `layout` path can select.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum LayoutTree {
+    /// A word read by a `layouts` reader.
+    Table(Arc<LayoutTable>),
+    /// The fields of a record that carry tables, by field index.
+    Record(Vec<(usize, LayoutTree)>),
+    /// Every element of an array.
+    Elements(Box<LayoutTree>),
+}
+impl LayoutTree {
+    /// The tree of the record field at `index`.
+    pub(super) fn field(self, index: usize) -> Option<LayoutTree> {
+        match self {
+            Self::Record(fields) => fields
+                .into_iter()
+                .find_map(|(field, tree)| (field == index).then_some(tree)),
+            _ => None,
+        }
+    }
+    /// The tree of every element of an array.
+    pub(super) fn elements(self) -> Option<LayoutTree> {
+        match self {
+            Self::Elements(tree) => Some(*tree),
+            _ => None,
+        }
+    }
+}
+/// Where the values `reader` reads carry layout tables: one table on every
+/// branch of a conditional.
+pub(super) fn layout_tree(reader: &Reader) -> Option<LayoutTree> {
     match &reader.kind {
-        ReaderKind::Layouts(table) => Some(table.clone()),
-        ReaderKind::Named(inner) => layout_table(inner),
-        ReaderKind::Line { element, .. } => layout_table(element),
+        ReaderKind::Layouts(table) => Some(LayoutTree::Table(table.clone())),
+        ReaderKind::Named(inner) => layout_tree(inner),
+        ReaderKind::Line { element, .. } => layout_tree(element),
         ReaderKind::Conditional {
             then, otherwise, ..
         } => {
-            let table = layout_table(then)?;
-            (layout_table(otherwise)? == table).then_some(table)
+            let tree = layout_tree(then)?;
+            (layout_tree(otherwise)? == tree).then_some(tree)
+        }
+        ReaderKind::Repeat { element, .. } => {
+            Some(LayoutTree::Elements(Box::new(layout_tree(element)?)))
+        }
+        ReaderKind::Record(block) => {
+            let mut fields = Vec::new();
+            block_layouts(&block.statements, &mut fields);
+            (!fields.is_empty()).then_some(LayoutTree::Record(fields))
+        }
+        ReaderKind::Pattern { pattern, .. } => {
+            let mut fields = Vec::new();
+            pattern_layouts(pattern, &mut fields);
+            (!fields.is_empty()).then_some(LayoutTree::Record(fields))
         }
         _ => None,
+    }
+}
+/// The layout trees of the fields that `statements` write.
+fn block_layouts(statements: &[Statement], fields: &mut Vec<(usize, LayoutTree)>) {
+    fn field(
+        fields: &mut Vec<(usize, LayoutTree)>,
+        target: Option<&super::Target>,
+        reader: &Reader,
+    ) {
+        if let (Some(target), Some(tree)) = (target, layout_tree(reader)) {
+            fields.push((target.field, tree));
+        }
+    }
+    for statement in statements {
+        match statement {
+            Statement::Read { reader, target } => field(fields, target.as_ref(), reader),
+            Statement::Sections(sections) => {
+                for arm in &sections.arms {
+                    field(fields, arm.target.as_ref(), &arm.reader);
+                }
+                if let super::Terminator::Line { pattern, .. } = &sections.terminator {
+                    pattern_layouts(pattern, fields);
+                }
+            }
+            Statement::Inline { reader, .. } => match &reader.kind {
+                ReaderKind::Line { element, .. } => {
+                    if let ReaderKind::Record(block) = &element.kind {
+                        block_layouts(&block.statements, fields);
+                    }
+                }
+                ReaderKind::Pattern { pattern, .. } => pattern_layouts(pattern, fields),
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+}
+/// The layout trees of the fields that the captures of `pattern` write.
+fn pattern_layouts(pattern: &super::Pattern, fields: &mut Vec<(usize, LayoutTree)>) {
+    for item in &pattern.items {
+        if let super::PatternItem::Capture {
+            reader,
+            target: Some(target),
+        } = item
+            && let Some(tree) = layout_tree(reader)
+        {
+            fields.push((target.field, tree));
+        }
     }
 }
 /// The span of the first of `words` spelled `text`.
@@ -918,6 +1025,6 @@ pub(super) fn block_start(statements: &[Statement]) -> Option<InputStart> {
         Statement::Sections(sections) => Some(InputStart::Line {
             keyword: sections.keyword,
         }),
-        Statement::Compute { .. } | Statement::Check { .. } => None,
+        Statement::Compute { .. } | Statement::Check { .. } | Statement::Param(_) => None,
     })
 }

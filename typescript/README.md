@@ -19,9 +19,8 @@ data.project(["jobs", "steps", "duration"]); // [[4, 3], []]
 process.stdout.write(data.toJSON());
 ```
 
-`spec.catalog()` and `data.toDzn()` throw until the Rust reader supports
-them for Iris 1.0, and the [spec builder](#spec-builder) still writes Iris
-0.1; see [Development state](#development-state).
+The [spec builder](#spec-builder) still writes Iris 0.1; see
+[Development state](#development-state).
 
 The package is ESM only and needs Node 22.12 or later. It runs in Node,
 browsers, workerd (Cloudflare Workers) and other edge runtimes; see
@@ -168,9 +167,13 @@ policy.
 
 ## API
 
-- `Spec.parse(text, origin = "<string>")` parses and checks a reader spec. A
-  string is encoded as UTF-8; a `Uint8Array` is used as given, so invalid UTF-8
-  throws `E-SPEC-UTF8`.
+- `Spec.parse(text, origin = "<string>", { libraries })` parses and checks a
+  reader spec. A string is encoded as UTF-8; a `Uint8Array` is used as given,
+  so invalid UTF-8 throws `E-SPEC-UTF8`. `libraries` is an iterable of
+  `[text, origin]` pairs, each a host library whose constants qualified names
+  such as `Gecode.max_int` use, registered in order; a library that fails to
+  parse throws its `IrisError` first. This option is the minimal 1.0 surface;
+  task v1-054 settles the final library API.
 - `spec.read(input, origin = "<input>", { params })` reads one instance from a
   string or a `Uint8Array`. `params` is an object of strings or an iterable of
   `[name, value]` pairs, such as a `Map`; pairs are applied in order, and an
@@ -193,6 +196,11 @@ policy.
   `IrisError`, or `null`. `catalog.toJSON()` returns the canonical catalog
   document. These shapes are the minimal 1.0 surface; task v1-054 settles
   the final selection API.
+- `spec.dzn(input, origin, { params, selector })` reads one instance as
+  `spec.read` does and returns the dzn text of the Specification's export,
+  which the WebAssembly module renders, since `Data` keeps no handle into
+  it. A schema without a dzn form throws `E-EXPORT-SCHEMA`, and colliding
+  names `E-EXPORT-NAME`. Task v1-054 settles where dzn output belongs.
 - A read gives `Data`, the root record. A `Path` is an array of field names
   and indices, such as `["jobs", 0, "steps", 1]`; a negative index counts from
   the end. `data.get(path)` returns the value that `path` selects, and
@@ -226,9 +234,7 @@ policy.
   their digits. The package writes it from
   the copied record, in schema order. `JSON.stringify(data)` calls `toJSON`
   and so produces the document as one JSON string; write `data.toJSON()`
-  directly instead. `data.toDzn()` throws a `DOMException` named
-  `NotSupportedError` until the Rust reader exports records as dzn (task
-  v1-027).
+  directly instead. Dzn text comes from `spec.dzn`.
 - Every accessor returns a copy, so changing a returned value never changes
   the data, and a later read never changes data read before it.
 
@@ -542,8 +548,9 @@ Wrangler's usage metrics off.
 
 [`test/conformance-driver.ts`](test/conformance-driver.ts) speaks the
 [driver protocol](../conformance/README.md#four-driver-commands) through the
-public API. It refuses a request that needs `catalog` or `dzn` with exit
-status 2, which the runner reports as a transport gap. From the repository
+public API, with `--library` passed to `Spec.parse` in order and `dzn`
+through `spec.dzn`. It refuses catalog dzn, which has no form in the
+Specification yet, with exit status 2. From the repository
 root:
 
 ```sh

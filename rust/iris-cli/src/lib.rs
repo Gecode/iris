@@ -27,13 +27,22 @@ impl std::fmt::Display for CheckFailure {
 }
 impl std::error::Error for CheckFailure {}
 pub fn check_spec(bytes: &[u8], origin: &str) -> Result<CheckedSpec, CheckFailure> {
+    check_spec_with_libraries(bytes, origin, &[])
+}
+
+/// Check a reader spec whose qualified names may use the host `libraries`.
+pub fn check_spec_with_libraries(
+    bytes: &[u8],
+    origin: &str,
+    libraries: &[gecode_iris_sema::Library],
+) -> Result<CheckedSpec, CheckFailure> {
     let parsed = gecode_iris_syntax::parse(bytes, origin, LanguageVersion::SUPPORTED).map_err(
         |e| match e {
             ParseError::InvalidUtf8(d) => CheckFailure::Language(gecode_iris_sema::Error::from(&d)),
             other => CheckFailure::Host(other),
         },
     )?;
-    let analysis = gecode_iris_sema::analyze(&parsed);
+    let analysis = gecode_iris_sema::analyze_with_libraries(&parsed, libraries);
     if let Some(error) = analysis.first_error() {
         return Err(CheckFailure::Language(error.clone()));
     }

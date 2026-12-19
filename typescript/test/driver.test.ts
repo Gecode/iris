@@ -105,4 +105,42 @@ test("read_all and catalog print their documents, and catalog dzn is misuse", ()
   const dzn = keyed("catalog", "--format", "dzn");
   assert.equal(dzn.status, 2);
   assert.equal(dzn.stdout.length, 0);
+  assert.match(dzn.stderr.toString(), /v1-065/);
+});
+
+test("dzn renders the selected instance and requires a selection", () => {
+  const selected = keyed("dzn", "--selector", '{"index":1}');
+  assert.equal(selected.status, 0, String(selected.stderr));
+  assert.equal(selected.stdout.toString(), 'name = "b";\nn = 2;\n');
+  const unselected = keyed("dzn");
+  assert.equal(unselected.status, 1, String(unselected.stderr));
+  assert.equal(JSON.parse(unselected.stdout.toString()).code, "E-CALL-SELECTION");
+});
+
+test("libraries are registered in the order given", () => {
+  const dir = mkdtempSync(join(tmpdir(), "iris-library-"));
+  try {
+    const spec = join(dir, "spec.iris");
+    const small = join(dir, "small.iris-library");
+    const large = join(dir, "large.iris-library");
+    writeFileSync(spec, "param limit: 1.. = Gecode.max_int\nn: 1..limit\n");
+    writeFileSync(small, "library Gecode\nlet max_int = 2\n");
+    writeFileSync(large, "library Large\nlet max_int = 3\n");
+    const parse = (...libraries: string[]) =>
+      spawnSync(process.execPath, [
+        driver,
+        "parse",
+        spec,
+        ...libraries.flatMap((path) => ["--library", path]),
+      ]);
+    assert.equal(parse(large, small).status, 0, String(parse(large, small).stderr));
+    const missing = parse(large);
+    assert.equal(missing.status, 1);
+    assert.equal(JSON.parse(missing.stdout.toString()).code, "E-SOURCE-LIBRARY");
+    const duplicate = parse(small, small);
+    assert.equal(duplicate.status, 1);
+    assert.equal(JSON.parse(duplicate.stdout.toString()).code, "E-SOURCE-LIBRARY");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

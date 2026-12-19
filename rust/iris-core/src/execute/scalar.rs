@@ -3,7 +3,7 @@
 use super::{Execution, Origin, cursor::Cursor};
 use crate::{Failure, record::Column};
 use gecode_iris_sema::{
-    BigInt,
+    BigInt, DecimalError, decimal_units, is_decimal_spelling,
     prepare::{Constant, DefaultValue, Expression, Reader, ReaderKind as R},
 };
 use gecode_iris_syntax::TextRange;
@@ -23,7 +23,7 @@ struct Limit {
 }
 impl Limits {
     /// Whether `value`, of the bounds' type, lies within them.
-    fn admits(&self, value: &Scalar) -> bool {
+    pub(super) fn admits(&self, value: &Scalar) -> bool {
         let lower = self
             .lower
             .as_ref()
@@ -298,7 +298,7 @@ impl<'a> Execution<'a> {
         let unsigned = text.strip_prefix(['+', '-']).unwrap_or(&text);
         match &reader.kind {
             R::Int { .. } | R::BigInt { .. } => digits(unsigned),
-            R::Decimal { .. } => decimal_spelling(unsigned),
+            R::Decimal { .. } => is_decimal_spelling(unsigned),
             R::Float { .. } => float_spelling(unsigned),
             R::OneOf { words, .. } => words.contains(&text),
             R::Layouts(table) => table.order(&text).is_some(),
@@ -356,8 +356,7 @@ impl<'a> Execution<'a> {
         Ok(value)
     }
     /// The int in units of 10 to the power `-places` that the token at
-    /// `bytes` spells exactly: an optional sign, digits, and optionally a
-    /// point and digits. Only trailing zeros may exceed the places.
+    /// `bytes` spells exactly.
     fn parse_decimal(
         &self,
         places: u8,
@@ -365,31 +364,23 @@ impl<'a> Execution<'a> {
         bytes: Range<usize>,
     ) -> Result<i64, Failure> {
         let text = std::str::from_utf8(&self.cursor.bytes[bytes.clone()]).unwrap_or_default();
-        let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
-        if !decimal_spelling(unsigned) {
-            return Err(self.input_error("E-INPUT-TOKEN", "expected a number", span, bytes));
-        }
-        let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
-        let places = usize::from(places);
-        let (kept, dropped) = fraction.split_at(fraction.len().min(places));
-        let overflow = |message| self.input_error("E-INPUT-OVERFLOW", message, span, bytes.clone());
-        if dropped.bytes().any(|digit| digit != b'0') {
-            return Err(overflow("the decimal has more places than the reader"));
-        }
-        let mut magnitude: i128 = 0;
-        let padding = std::iter::repeat_n(b'0', places - kept.len());
-        for digit in whole.bytes().chain(kept.bytes()).chain(padding) {
-            magnitude = magnitude * 10 + i128::from(digit - b'0');
-            if magnitude > i128::from(i64::MAX) + 1 {
-                return Err(overflow("the decimal is outside the signed 64-bit range"));
+        decimal_units(text, places).map_err(|error| match error {
+            DecimalError::Spelling => {
+                self.input_error("E-INPUT-TOKEN", "expected a number", span, bytes)
             }
-        }
-        let value = if text.starts_with('-') {
-            -magnitude
-        } else {
-            magnitude
-        };
-        i64::try_from(value).map_err(|_| overflow("the decimal is outside the signed 64-bit range"))
+            DecimalError::Places => self.input_error(
+                "E-INPUT-OVERFLOW",
+                "the decimal has more places than the reader",
+                span,
+                bytes,
+            ),
+            DecimalError::Range => self.input_error(
+                "E-INPUT-OVERFLOW",
+                "the decimal is outside the signed 64-bit range",
+                span,
+                bytes,
+            ),
+        })
     }
     /// Fail unless `value` lies within the bounds.
     pub(super) fn check_bounds(
@@ -459,8 +450,12 @@ impl<'a> Execution<'a> {
         let reader = reader.base();
         let value = match &default.value {
             Constant::String(text) => return Ok(Scalar::String(text.clone())),
-            Constant::BigInt(value) => {
-                let value = Scalar::BigInt(value.clone());
+            Constant::BigInt(_) | Constant::Float(_) => {
+                let value = match &default.value {
+                    Constant::BigInt(value) => Scalar::BigInt(value.clone()),
+                    Constant::Float(value) => Scalar::Float(*value),
+                    _ => unreachable!("a bigint or float default"),
+                };
                 if !self.limits(reader)?.admits(&value) {
                     return Err(self.default_bounds(default.span));
                 }
@@ -491,26 +486,19 @@ impl<'a> Execution<'a> {
     }
 }
 /// Whether `text` is one or more ASCII digits.
-fn digits(text: &str) -> bool {
+pub(super) fn digits(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
 }
 /// Whether the unsigned `text` is a decimal spelling, optionally followed
 /// by an exponent.
-fn float_spelling(text: &str) -> bool {
+pub(super) fn float_spelling(text: &str) -> bool {
     let (mantissa, exponent) = match text.split_once(['e', 'E']) {
         Some((mantissa, exponent)) => (mantissa, Some(exponent)),
         None => (text, None),
     };
-    decimal_spelling(mantissa)
+    is_decimal_spelling(mantissa)
         && exponent
             .is_none_or(|exponent| digits(exponent.strip_prefix(['+', '-']).unwrap_or(exponent)))
-}
-/// Whether `text` is digits, optionally followed by a point and digits.
-fn decimal_spelling(text: &str) -> bool {
-    match text.split_once('.') {
-        Some((whole, fraction)) => digits(whole) && digits(fraction),
-        None => digits(text),
-    }
 }
 /// The text of input bytes inside a line already checked for UTF-8.
 pub(super) fn text(cursor: &Cursor<'_>, bytes: Range<usize>) -> String {

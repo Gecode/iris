@@ -3,7 +3,8 @@
 The live Iris 1.0 reader executes prepared operations into columns defined by
 the schema. It reads the opening job shop, DIMACS CNF and PSPLIB,
 QAPLIB and time windows, Nonogram and DIMACS colouring, TSPLIB and
-CVRPLIB, and WCNF and ordered choices steps: comments, stop lines, separators, blank lines, patterns,
+CVRPLIB, WCNF and ordered choices, whole files and instances, and
+libraries, parameters and dzn steps: comments, stop lines, separators, blank lines, patterns,
 every repetition form those steps use, free, strict and wrapped int,
 decimal and float matrices with full or packed layouts, conditional readers, dense
 keyed rows moved into key order, exact decimals stored as scaled `i64`
@@ -12,7 +13,8 @@ values, finite binary64 arithmetic with checked `round`, `floor` and
 and sparse keyed arms, exact `bigint` values, and ordered `choice` readers
 that commit to the first arm whose pattern the next token or line spells
 and never retry a later one. A failed check reports the elements of its
-enclosing `all` and `any` binders as context. An optional value is
+enclosing `all` and `any` binders as context, followed by the input values
+that computed dynamic subscripts on the selected path, in evaluation order. An optional value is
 read with `optional()`, and an absent field has no member in JSON. Each loop over input, and each matrix row,
 charges the work budget. Record lookup, indexing and projection borrow that storage.
 `Spec::parse` prepares one reusable reader and each `read` returns owned data.
@@ -44,8 +46,20 @@ through the catalog, and Taillard keys and rejections with their spans.
 key, `Spec::read_all` returns every instance as `Instances`, and
 `Spec::catalog` lists each instance's index, key and first failed check as a
 `Catalog`; each streams the file once and holds one instance at a time.
-Library resource limits are optional host stops. Dzn, including bigints and
-variants, belongs to task v1-027.
+Library resource limits are optional host stops.
+`Spec::parse_with_libraries` registers host libraries, each a
+`Library::parse` of a portable declaration or a `Library::new` typed table,
+in order before any name resolves; a spec uses their constants through
+qualified names such as `Gecode.max_int`. Parameters are settled in
+declaration order before any input: a supplied one is read with its token
+reader, and a missing one evaluates its default once. `Data::to_dzn` renders the translation of the Specification's dzn
+section, planned from the result schema before anything is rendered:
+`E-EXPORT-SCHEMA` or `E-EXPORT-NAME` names the first unsupported or colliding
+path, and `Data::write_dzn` writes nothing then.
+`Data::to_dzn_with_options` renders under the read's `ReadOptions`: it
+continues the work budget the read left and stops with
+`HostError::ResourceLimit` or `HostError::Cancelled`. Data a host builds from
+entries keeps the 0.1 writer.
 
 See [development checks](../../conformance/gaps/README.md) for active checks,
 unfinished cases and the saved 0.1 test run. The API descriptions and examples

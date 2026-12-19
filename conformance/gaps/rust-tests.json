@@ -278,15 +278,12 @@
     "rust/iris-lsp/src/assist.rs#sample_hint_tests": {
       "task": "v1-066",
       "reason": "Declaration hint merging belongs to the new editor model. The saved source retains its exact test. Live sample hover, field counts and sample hints are checked in tests/sample.rs."
-    },
-    "rust/iris-sema/src/model.rs and its 0.1 checker modules": {
-      "task": "v1-027",
-      "reason": "The saved source retains the old conservative model and checker tests. Live lexical preparation, resolved slots and ordered schemas replace that model. Complete preparation belongs to step 7."
     }
   },
   "active": {
     "gecode-iris": [
       "tests/build_types.rs",
+      "tests/dzn_export.rs",
       "tests/opening_consumer.rs"
     ],
     "iris-build": [

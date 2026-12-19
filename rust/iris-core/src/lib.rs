@@ -14,8 +14,8 @@ mod value;
 pub use call_site::{CallSite, CallSites};
 pub use cancellation::{CancellationToken, ReadOptions};
 pub use error::{ContextWitness, Error, ErrorCode, InputSpan, Location, PathElement};
-use gecode_iris_sema::Analysis;
-pub use gecode_iris_sema::{BigInt, ParseBigIntError, TryFromBigIntError};
+use gecode_iris_sema::{Analysis, prepare::Statement};
+pub use gecode_iris_sema::{BigInt, Library, LibraryValue, ParseBigIntError, TryFromBigIntError};
 pub use gecode_iris_syntax::LanguageVersion;
 use gecode_iris_syntax::{Parse, ParseError};
 pub use handle::Handle;
@@ -33,6 +33,16 @@ pub struct Spec {
 }
 impl Spec {
     pub fn parse(source: &[u8], origin: &str) -> Result<Self, Failure> {
+        Self::parse_with_libraries(source, origin, &[])
+    }
+
+    /// Parse a reader spec whose qualified names may use the constants of
+    /// the host `libraries`, registered in order before names resolve.
+    pub fn parse_with_libraries(
+        source: &[u8],
+        origin: &str,
+        libraries: &[Library],
+    ) -> Result<Self, Failure> {
         let parsed = gecode_iris_syntax::parse(source, origin, LanguageVersion::SUPPORTED)
             .map_err(|error| match error {
                 ParseError::InvalidUtf8(diagnostic) => Failure::Language(Error::from_spec(
@@ -42,7 +52,7 @@ impl Spec {
                     Failure::Host(HostError::SourceTooLarge { len })
                 }
             })?;
-        let analysis = gecode_iris_sema::analyze(&parsed);
+        let analysis = gecode_iris_sema::analyze_with_libraries(&parsed, libraries);
         if let Some(error) = analysis.first_error() {
             return Err(Error::from_spec(error).into());
         }
@@ -134,7 +144,10 @@ impl Spec {
             options,
             execute::Collect::Select(selector),
         )? {
-            execute::Outcome::Selected(record) => Ok(Data::from_record(record)),
+            (execute::Outcome::Selected(record), work) => Ok(Data {
+                work,
+                ..Data::from_record(record)
+            }),
             _ => unreachable!("a selection selects one record"),
         }
     }
@@ -158,7 +171,10 @@ impl Spec {
         params: &Params,
         options: &ReadOptions,
     ) -> Result<Instances, Failure> {
-        match self.run(input, origin, params, options, execute::Collect::All)? {
+        match self
+            .run(input, origin, params, options, execute::Collect::All)?
+            .0
+        {
             execute::Outcome::All(items) => Ok(Instances {
                 schema: self.schema().clone(),
                 items,
@@ -190,7 +206,10 @@ impl Spec {
         params: &Params,
         options: &ReadOptions,
     ) -> Result<Catalog, Failure> {
-        match self.run(input, origin, params, options, execute::Collect::Catalog)? {
+        match self
+            .run(input, origin, params, options, execute::Collect::Catalog)?
+            .0
+        {
             execute::Outcome::Catalog(entries) => Ok(Catalog { entries }),
             _ => unreachable!("a catalog lists the instances"),
         }
@@ -230,7 +249,7 @@ impl Spec {
     }
 
     /// Run a whole-file operation after admitting the caller's parameters
-    /// and selector.
+    /// and selector, with the work units it charged.
     fn run(
         &self,
         input: &[u8],
@@ -238,7 +257,7 @@ impl Spec {
         params: &Params,
         options: &ReadOptions,
         collect: execute::Collect<'_>,
-    ) -> Result<execute::Outcome, Failure> {
+    ) -> Result<(execute::Outcome, u64), Failure> {
         let result = (|| {
             let control = cancellation::Control::new(options);
             control.check()?;
@@ -250,8 +269,11 @@ impl Spec {
                 self.prepared(),
                 &self.source,
                 self.parsed.origin(),
-                input,
-                origin,
+                execute::Input {
+                    bytes: input,
+                    origin,
+                },
+                params,
                 options,
                 collect,
             )
@@ -303,7 +325,21 @@ impl Spec {
         params: &Params,
         control: &cancellation::Control,
     ) -> Result<(), Failure> {
-        if let Some((name, _)) = params.pairs.first() {
+        let declared = self
+            .prepared()
+            .body
+            .statements
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::Param(parameter) => Some(parameter.name.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if let Some((name, _)) = params
+            .pairs
+            .iter()
+            .find(|(name, _)| !declared.contains(&name.as_str()))
+        {
             control.check()?;
             return Err(Error::unknown_param(name, self.parsed.origin()).into());
         }

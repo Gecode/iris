@@ -1,23 +1,17 @@
 use gecode_iris_conformance::{RunOptions, case};
 use std::{path::PathBuf, time::Duration};
 
-/// The required cases so far: the reader-case table's steps 0 to 6, the
-/// opening job shop, DIMACS CNF and PSPLIB, QAPLIB and time windows,
-/// Nonogram and DIMACS colouring, TSPLIB and CVRPLIB, WCNF and ordered
-/// choices, and whole files and instances.
-const REQUIRED_CASES: usize = 246;
+/// The required cases: every step of the reader-case table, the opening job
+/// shop, DIMACS CNF and PSPLIB, QAPLIB and time windows, Nonogram and DIMACS
+/// colouring, TSPLIB and CVRPLIB, WCNF and ordered choices, whole files and
+/// instances, and libraries, parameters and dzn, with the two read cases.
+const REQUIRED_CASES: usize = 271;
 
 #[test]
 fn all_cases_of_finished_steps_pass_without_gaps() {
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let table = std::fs::read_to_string(repo.join("docs/1.0-reader-cases.md")).unwrap();
-    let steps = table
-        .split("## 0. Opening job shop")
-        .nth(1)
-        .unwrap()
-        .split("## 7.")
-        .next()
-        .unwrap();
+    let steps = table.split("## 0. Opening job shop").nth(1).unwrap();
     let ids: Vec<_> = steps
         .split('`')
         .enumerate()

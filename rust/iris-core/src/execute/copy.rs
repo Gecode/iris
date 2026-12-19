@@ -1,7 +1,7 @@
 //! Copy evaluated values into columns: computed fields and the payloads of
 //! keyed section arms.
 use super::{Evaluated, Execution, Origin, Selection, ValueLocation};
-use crate::{Failure, UnsupportedFeature, record::Column};
+use crate::{Failure, record::Column};
 use gecode_iris_syntax::TextRange;
 
 /// How a copy keeps the inputs of the values it copies.
@@ -26,28 +26,18 @@ impl Execution<'_> {
         range: TextRange,
     ) -> Result<(), Failure> {
         self.charge()?;
-        match &self.columns[target] {
-            Column::Optional { element, .. } => {
-                let element = *element;
-                if !matches!(value, Evaluated::Absent(_)) {
-                    self.copy(value, element, mode, range)?;
-                }
-                let len = self.columns[element].len();
-                let Column::Optional { offsets, .. } = &mut self.columns[target] else {
-                    unreachable!("optional column")
-                };
-                offsets.push(len);
-                self.origins[target].push(Origin::None);
-                return Ok(());
+        if let Column::Optional { element, .. } = &self.columns[target] {
+            let element = *element;
+            if !matches!(value, Evaluated::Absent(_)) {
+                self.copy(value, element, mode, range)?;
             }
-            Column::Matrix { .. } => {
-                return Err(Failure::Unsupported(UnsupportedFeature {
-                    feature: "copying a matrix",
-                    task: "v1-027",
-                    range,
-                }));
-            }
-            _ => {}
+            let len = self.columns[element].len();
+            let Column::Optional { offsets, .. } = &mut self.columns[target] else {
+                unreachable!("optional column")
+            };
+            offsets.push(len);
+            self.origins[target].push(Origin::None);
+            return Ok(());
         }
         let value = self.demand(value.clone(), range)?;
         match &self.columns[target] {
@@ -75,6 +65,39 @@ impl Execution<'_> {
                         .flatten()
                         .map_or(Origin::None, Origin::Start),
                 };
+                self.origins[target].push(origin);
+            }
+            // The copy has the shape of the matrix and its cells in row order.
+            Column::Matrix { element, .. } => {
+                let element = *element;
+                let Evaluated::Stored(selected) = &value else {
+                    unreachable!("a stored matrix")
+                };
+                let Column::Matrix {
+                    shapes,
+                    offsets,
+                    element: cells,
+                } = &self.columns[selected.column]
+                else {
+                    unreachable!("a matrix column")
+                };
+                let shape = shapes[selected.row];
+                let (cells, range_of_cells) =
+                    (*cells, offsets[selected.row]..offsets[selected.row + 1]);
+                for cell in range_of_cells {
+                    let item = self.resolve(Selection::new(cells, cell));
+                    self.copy(&item, element, mode, range)?;
+                }
+                let len = self.columns[element].len();
+                let Column::Matrix {
+                    shapes, offsets, ..
+                } = &mut self.columns[target]
+                else {
+                    unreachable!("matrix column")
+                };
+                shapes.push(shape);
+                offsets.push(len);
+                let origin = self.copied(self.location(&value), mode);
                 self.origins[target].push(origin);
             }
             // The copy has the arm of the value, with its fields copied

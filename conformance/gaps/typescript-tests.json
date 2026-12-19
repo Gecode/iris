@@ -78,7 +78,7 @@
     },
     "typescript/examples/output.ts": {
       "task": "v1-054",
-      "reason": "The saved example renders dzn. The owning task binds dzn output after v1-027.",
+      "reason": "The saved example renders dzn through Data.toDzn, which Spec.dzn replaced. The owning task settles the dzn API and ports the example.",
       "replacement": "typescript/examples/access.ts"
     },
     "typescript/examples/view.sh": {

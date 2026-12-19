@@ -6,7 +6,7 @@ use gecode_iris::{
 };
 use pyo3::{
     IntoPyObjectExt,
-    exceptions::{PyIndexError, PyKeyError, PyNotImplementedError, PyRuntimeError, PyTypeError},
+    exceptions::{PyIndexError, PyKeyError, PyRuntimeError, PyTypeError},
     prelude::*,
     types::{PyDict, PyList, PyString, PyTuple},
 };
@@ -93,18 +93,13 @@ impl PyData {
         String::from_utf8(document).map_err(rendering_error)
     }
 
-    /// The MiniZinc data text defined in the Specification's appendix B.
+    /// The MiniZinc data text of the Specification's dzn section.
     ///
-    /// Raises ``NotImplementedError`` until the reader exports records.
+    /// Raises ``gecode_iris.Error`` with ``E-EXPORT-SCHEMA`` or
+    /// ``E-EXPORT-NAME`` when the data has no dzn form.
     fn to_dzn(&self, py: Python<'_>) -> PyResult<String> {
-        let document = py.detach(|| self.data().to_dzn()).map_err(|error| {
-            if error.kind() == std::io::ErrorKind::Unsupported {
-                PyNotImplementedError::new_err(error.to_string())
-            } else {
-                rendering_error(error)
-            }
-        })?;
-        String::from_utf8(document).map_err(rendering_error)
+        py.detach(|| self.data().to_dzn())
+            .map_err(|error| crate::error::failure_to_err(py, error.into(), None, None))
     }
 
     fn __repr__(&self) -> PyResult<String> {

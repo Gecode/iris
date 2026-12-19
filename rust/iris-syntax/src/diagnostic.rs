@@ -16,6 +16,12 @@ pub enum DiagnosticCode {
     Nesting,
     Function,
     Constant,
+    /// A portable library declaration that is not `library NAME` followed
+    /// by literal constant declarations.
+    LibrarySyntax,
+    /// A library constant whose name repeats or whose literal is not
+    /// representable.
+    LibraryConstant,
 }
 
 impl DiagnosticCode {
@@ -32,6 +38,8 @@ impl DiagnosticCode {
             Self::Nesting => "E-SOURCE-CONTEXT",
             Self::Function => "E-SOURCE-NAME",
             Self::Constant => "E-SOURCE-LIBRARY",
+            Self::LibrarySyntax => "E-LIBRARY-SYNTAX",
+            Self::LibraryConstant => "E-LIBRARY-CONSTANT",
         }
     }
 }

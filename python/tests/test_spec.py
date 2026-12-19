@@ -235,6 +235,35 @@ def test_params_must_map_str_to_str(params: Any, message: str) -> None:
         spec.read(b"1 1", params=params)
 
 
+def test_a_declared_parameter_takes_a_str_argument_or_its_default() -> None:
+    spec = iris.Spec.parse("param n: 0..5 = 2\nrow: [n] int\n")
+    assert spec.read(b"10 20").to_dict() == {"row": [10, 20]}
+    assert spec.read(b"10", params={"n": "1"}).to_dict() == {"row": [10]}
+    with pytest.raises(iris.Error) as raised:
+        spec.read(b"10", params={"n": "6"})
+    assert raised.value.code == "E-CALL-PARAMETER"
+
+
+def test_libraries_register_in_order_and_load_takes_them(tmp_path: Path) -> None:
+    shop = ("library Shop\nlet max_jobs = 3\n", "shop.iris")
+    bounded = "n: 0..Shop.max_jobs\n"
+    assert iris.Spec.parse(bounded, libraries=[shop]).read(b"3").to_dict() == {"n": 3}
+    path = tmp_path / "bounded.iris"
+    path.write_text(bounded, newline="\n")
+    spec = iris.Spec.load(path, libraries=[(b"library Shop\nlet max_jobs = 1\n", "small")])
+    with pytest.raises(iris.Error) as raised:
+        spec.read(b"3")
+    assert raised.value.code == "E-INPUT-BOUNDS"
+    for libraries, code in [
+        ([], "E-SOURCE-LIBRARY"),
+        ([shop, shop], "E-SOURCE-LIBRARY"),
+        ([("library Shop\nlet max_jobs = 1 + 1\n", "bad")], "E-LIBRARY-SYNTAX"),
+    ]:
+        with pytest.raises(iris.Error) as raised:
+            iris.Spec.parse(bounded, libraries=libraries)
+        assert raised.value.code == code
+
+
 def test_unknown_param_is_a_language_error() -> None:
     with pytest.raises(iris.Error) as raised:
         iris.Spec.parse(ROW_SPEC).read(b"3 10 20 30", params={"m": "1"})

@@ -282,6 +282,7 @@ mod tests {
     fn preview_bounds_output_shape_work_and_unicode_scalars() {
         let make = |n: usize| Data {
             record: None,
+            work: 0,
             entries: (0..n)
                 .map(|i| Entry {
                     name: format!("x{i}"),
@@ -311,6 +312,7 @@ mod tests {
         assert!(larger.contains("448 entries omitted"));
         let data = Data {
             record: None,
+            work: 0,
             entries: (0..100)
                 .map(|_| Entry {
                     name: "é".repeat(10000),
@@ -329,6 +331,7 @@ mod tests {
         );
         let deep = Data {
             record: None,
+            work: 0,
             entries: vec![Entry {
                 name: "deep".into(),
                 value: Value {

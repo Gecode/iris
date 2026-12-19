@@ -369,9 +369,18 @@ def test_deep_arrays_convert_on_a_small_stack(
     assert innermost(on_small_stack(lambda: convert(deep_data)), DEEP) == 7
 
 
-def test_to_dzn_is_not_implemented_for_records(data: iris.Data) -> None:
-    with pytest.raises(NotImplementedError, match="v1-027"):
-        data.to_dzn()
+def test_to_dzn_renders_the_record_translation(data: iris.Data) -> None:
+    assert data.to_dzn() == (
+        "n = 2;\njobs_m = [2, 0];\njobs_steps_offsets = [0, 2, 2];\n"
+        "jobs_steps_machine = [0, 1];\njobs_steps_duration = [4, 3];\n"
+    )
+
+
+def test_to_dzn_raises_an_export_error_for_a_shape_without_dzn() -> None:
+    nested = iris.Spec.parse('items: [0] choice { "a" => a { xs: [0] int } }').read(b"")
+    with pytest.raises(iris.Error) as raised:
+        nested.to_dzn()
+    assert raised.value.code == "E-EXPORT-SCHEMA"
 
 
 def test_repr_lists_field_names(data: iris.Data) -> None:

@@ -24,16 +24,21 @@ export const MEMORY_THRESHOLD: number = 64 * 1024 * 1024;
 export class BoundSpec {
   readonly #source: Uint8Array;
   readonly #origin: string;
+  readonly #libraries: Uint8Array;
   #handle: SpecHandle;
   #generation = 0;
 
-  /** Every handle comes from here, so no other function needs the check. */
-  constructor(source: Uint8Array, origin: string) {
+  /**
+   * Every handle comes from here, so no other function needs the check.
+   * `libraries` is the library frame of rust/iris-js.
+   */
+  constructor(source: Uint8Array, origin: string, libraries: Uint8Array) {
     if (!isLoaded()) {
       throw new Error("the WebAssembly module is not loaded; await initialize() first");
     }
     this.#source = source;
     this.#origin = origin;
+    this.#libraries = libraries;
     this.#handle = call(() => this.#parse());
   }
 
@@ -48,6 +53,11 @@ export class BoundSpec {
     selector: string | undefined,
   ): Uint8Array {
     return call(() => this.#current().read(input, origin, params, selector));
+  }
+
+  /** The dzn text of one instance, with the arguments of `read`. */
+  dzn(input: Uint8Array, origin: string, params: string[], selector: string | undefined): string {
+    return call(() => this.#current().dzn(input, origin, params, selector));
   }
 
   /** The instance count, the schema and one transfer per instance, framed. */
@@ -77,7 +87,7 @@ export class BoundSpec {
   }
 
   #parse(): SpecHandle {
-    const handle = SpecHandle.parse(this.#source, this.#origin);
+    const handle = SpecHandle.parse(this.#source, this.#origin, this.#libraries);
     this.#generation = instanceGeneration();
     return handle;
   }

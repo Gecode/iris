@@ -26,8 +26,13 @@ impl Error {
     /// The error document as a JSON value.
     pub(crate) fn document(&self) -> serde_json::Value {
         let code = self.code.as_str();
-        let class = if code.starts_with("E-SOURCE-") || code == "E-SPEC-UTF8" {
+        let class = if code.starts_with("E-SOURCE-")
+            || code.starts_with("E-LIBRARY-")
+            || code == "E-SPEC-UTF8"
+        {
             "source"
+        } else if code.starts_with("E-EXPORT-") {
+            "export"
         } else if code.starts_with("E-INPUT-") || code == "E-TRAILING-INPUT" {
             "input"
         } else if code.starts_with("E-STRUCTURE-") || code == "E-NO-PROGRESS" {

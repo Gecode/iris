@@ -43,7 +43,7 @@ pub fn run(arguments: Arguments) -> u8 {
 fn list(arguments: &Arguments) -> Result<(), Failure> {
     if arguments.dzn {
         return Err(Failure::other(
-            "catalog dzn is not implemented yet (v1-027, v1-065)",
+            "catalog dzn has no form in the Specification yet; its command line is task v1-065",
         ));
     }
     let stdin = &arguments.stdin;

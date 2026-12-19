@@ -12,6 +12,17 @@ export interface ReadOptions {
 }
 
 /**
+ * A host library: its text or UTF-8 bytes, which declare one `library` and
+ * its constants, and its origin.
+ */
+export type Library = readonly [text: string | Uint8Array, origin: string];
+
+export interface ParseOptions {
+  /** The libraries a spec's qualified names may use, registered in order. */
+  readonly libraries?: Iterable<Library>;
+}
+
+/**
  * The instance a read selects: the one at an index counted from 0, or the
  * one whose key is an int, given as a `number` or `bigint`, or a string.
  */
@@ -46,12 +57,20 @@ export class Spec {
     this.#sites = sites;
   }
 
-  /** Parses and checks a reader spec given as text or UTF-8 bytes. */
-  static parse(text: string | Uint8Array, origin: string = "<string>"): Spec {
+  /**
+   * Parses and checks a reader spec given as text or UTF-8 bytes, after the
+   * libraries of `options.libraries`, each of which may fail first.
+   */
+  static parse(
+    text: string | Uint8Array,
+    origin: string = "<string>",
+    options: ParseOptions = {},
+  ): Spec {
     // A copy, so the caller may reuse the bytes after parsing. The Uint8Array
     // constructor copies; a subclass's slice, such as Buffer's, may not.
     const source = text instanceof Uint8Array ? new Uint8Array(text) : toBytes(text, "spec text");
-    return new Spec(new BoundSpec(source, checkedText(origin, "origin")));
+    const libraries = libraryFrame(options.libraries);
+    return new Spec(new BoundSpec(source, checkedText(origin, "origin"), libraries));
   }
 
   /**
@@ -59,7 +78,10 @@ export class Spec {
    * of its reads, name the call site of their statement.
    */
   static parseBuilt(text: string, origin: string, sites: CallSites): Spec {
-    return located(sites, () => new Spec(new BoundSpec(toBytes(text, "spec text"), origin), sites));
+    return located(
+      sites,
+      () => new Spec(new BoundSpec(toBytes(text, "spec text"), origin, new Uint8Array()), sites),
+    );
   }
 
   /**
@@ -72,6 +94,18 @@ export class Spec {
     const selector = options.selector === undefined ? undefined : selectorJSON(options.selector);
     return this.#run(input, origin, options, (bound, bytes, at, params) =>
       Data.fromTransfer(bound.read(bytes, at, params, selector)),
+    );
+  }
+
+  /**
+   * Reads one instance with the same arguments as `read` and returns the
+   * dzn text of the Specification's export, which the WebAssembly module
+   * renders. A schema without a dzn form throws an `IrisError`.
+   */
+  dzn(input: Uint8Array | string, origin: string = "<input>", options: SelectOptions = {}): string {
+    const selector = options.selector === undefined ? undefined : selectorJSON(options.selector);
+    return this.#run(input, origin, options, (bound, bytes, at, params) =>
+      bound.dzn(bytes, at, params, selector),
     );
   }
 
@@ -178,6 +212,40 @@ function checkedText(text: unknown, name: string): string {
     throw new TypeError(`${name} is not well-formed Unicode`);
   }
   return text;
+}
+
+/**
+ * The library frame of rust/iris-js: each origin and text as UTF-8, after its
+ * unsigned 32-bit little-endian length. Text bytes are copied into the frame.
+ */
+function libraryFrame(libraries: Iterable<Library> | undefined): Uint8Array {
+  if (libraries === undefined) {
+    return new Uint8Array();
+  }
+  if (typeof libraries !== "object" || libraries === null || !(Symbol.iterator in libraries)) {
+    throw new TypeError("libraries must be an iterable of [text, origin] pairs");
+  }
+  const chunks: Uint8Array[] = [];
+  for (const library of libraries) {
+    if (!Array.isArray(library) || library.length !== 2) {
+      throw new TypeError("each library must be a [text, origin] pair");
+    }
+    const [text, origin]: unknown[] = library;
+    if (typeof text !== "string" && !(text instanceof Uint8Array)) {
+      throw new TypeError("library text must be a string or a Uint8Array");
+    }
+    chunks.push(toBytes(checkedText(origin, "a library origin"), "a library origin"));
+    chunks.push(toBytes(text, "library text"));
+  }
+  const frame = new Uint8Array(chunks.reduce((total, chunk) => total + 4 + chunk.length, 0));
+  const view = new DataView(frame.buffer);
+  let at = 0;
+  for (const chunk of chunks) {
+    view.setUint32(at, chunk.length, true);
+    frame.set(chunk, at + 4);
+    at += 4 + chunk.length;
+  }
+  return frame;
 }
 
 function flattenParams(params: Params | undefined): string[] {

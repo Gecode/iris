@@ -14,7 +14,7 @@ mod sections;
 mod settings;
 mod statements;
 
-use crate::{BigInt, Error, ErrorCode};
+use crate::{BigInt, Error, ErrorCode, Library};
 use gecode_iris_syntax::{
     Parse, SourceLocation, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange,
 };
@@ -214,6 +214,21 @@ pub enum Statement {
     /// Read headed sections in any order, writing one field per bound arm
     /// and then the terminator's captures.
     Sections(Box<Sections>),
+    /// Bind a caller's argument, or else the default, without a field.
+    Param(Box<Parameter>),
+}
+/// `param NAME: SCALAR [= DEFAULT]`, which comes before the first executable
+/// statement of the top level.
+#[derive(Debug, Clone)]
+pub struct Parameter {
+    pub name: String,
+    /// The declared name, which locates a missing or invalid argument.
+    pub name_span: TextRange,
+    /// A token scalar reader with a fixed result type: no adjustment,
+    /// exact decimal or index mapping.
+    pub reader: Reader,
+    /// The value when the caller supplies none, evaluated only then.
+    pub default: Option<Expression>,
 }
 /// `sections until TERMINATOR [skip other] { ARMS }`.
 #[derive(Debug, Clone)]
@@ -548,12 +563,14 @@ pub enum Count {
     /// Elements until a token converts to the sentinel.
     Sentinel { value: Constant, keyword: TextRange },
 }
-/// An int, bigint or string literal of the reader spec, such as a sentinel or a
-/// default.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// An int, bigint, float or string literal of the reader spec, such as a
+/// sentinel or a default. A decimal reader's default is an int in its units.
+#[derive(Debug, Clone, PartialEq)]
 pub enum Constant {
     Int(i64),
     BigInt(BigInt),
+    /// A finite float, only as the default of a float reader.
+    Float(f64),
     String(String),
 }
 /// The first input operation of a reader: a token, or a physical line.
@@ -769,12 +786,14 @@ pub enum Function {
     Max,
 }
 
-/// Prepare the reader spec of a parse without diagnostics.
-pub fn prepare(parsed: &Parse) -> Result<Prepared, Error> {
+/// Prepare the reader spec of a parse without diagnostics, after
+/// registering `libraries` in order.
+pub fn prepare(parsed: &Parse, libraries: &[Library]) -> Result<Prepared, Error> {
     if let Some(diagnostic) = parsed.diagnostics().first() {
         return Err(diagnostic.into());
     }
-    let mut resolver = Resolver::new(parsed);
+    register(libraries)?;
+    let mut resolver = Resolver::new(parsed, libraries);
     let (settings, body, instances) = resolver.root(&parsed.syntax())?;
     Ok(Prepared {
         schema: Schema::Record(body.public.clone()),
@@ -783,6 +802,25 @@ pub fn prepare(parsed: &Parse) -> Result<Prepared, Error> {
         instances,
         settings,
     })
+}
+
+/// Fail at the namespace of the first library that repeats an earlier
+/// namespace or claims the intrinsic `iris`.
+fn register(libraries: &[Library]) -> Result<(), Error> {
+    for (index, library) in libraries.iter().enumerate() {
+        let message = if library.namespace() == "iris" {
+            "the iris namespace is reserved"
+        } else if libraries[..index]
+            .iter()
+            .any(|earlier| earlier.namespace() == library.namespace())
+        {
+            "an earlier library has this namespace"
+        } else {
+            continue;
+        };
+        return Err(library.namespace_error(ErrorCode::Library, message));
+    }
+    Ok(())
 }
 
 /// Whether a reader is resolved inside a bounded line. Definitions of named
@@ -795,21 +833,28 @@ enum LineContext {
 }
 struct Resolver<'a> {
     parsed: &'a Parse,
+    /// The registered libraries, whose namespaces form a scope outside the
+    /// reader spec's.
+    libraries: &'a [Library],
     source: String,
     settings: Settings,
     scopes: scope::Scopes,
     /// The number of records whose fields have been resolved so far, which
     /// identifies the record a field belongs to.
     records: usize,
+    /// The `required when` arms resolved so far, which facts can guarantee.
+    requirements: Vec<facts::Requirement>,
 }
 impl<'a> Resolver<'a> {
-    fn new(parsed: &'a Parse) -> Self {
+    fn new(parsed: &'a Parse, libraries: &'a [Library]) -> Self {
         Self {
             parsed,
+            libraries,
             source: parsed.syntax().to_string(),
             settings: Settings::default(),
             scopes: scope::Scopes::default(),
             records: 0,
+            requirements: Vec::new(),
         }
     }
     fn error(&self, code: ErrorCode, span: TextRange, message: &str) -> Error {
@@ -825,22 +870,6 @@ impl<'a> Resolver<'a> {
                 column: Some(prefix.rsplit('\n').next().unwrap_or("").len() + 1),
             },
         }
-    }
-    /// A construct the live reader does not implement yet.
-    fn unsupported(&self, span: TextRange, construct: &str) -> Error {
-        self.error(
-            ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Syntax),
-            span,
-            &format!("{construct} is not implemented yet"),
-        )
-    }
-    /// A construct that the named later task implements.
-    fn deferred(&self, span: TextRange, construct: &str, task: &str) -> Error {
-        self.error(
-            ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Syntax),
-            span,
-            &format!("{construct} is not implemented yet ({task})"),
-        )
     }
 }
 /// The significant tokens directly inside `node`.

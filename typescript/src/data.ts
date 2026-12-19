@@ -175,18 +175,6 @@ export class Data {
     return parts.join("");
   }
 
-  /**
-   * The MiniZinc data text defined in the Specification's appendix B. Throws
-   * a `DOMException` named `NotSupportedError` until the reader exports
-   * records (task v1-027).
-   */
-  toDzn(): string {
-    throw new DOMException(
-      "record dzn export is not implemented yet (v1-027)",
-      "NotSupportedError",
-    );
-  }
-
   #getField(handle: Handle, bigint: boolean): unknown {
     const field = this.#root.fields.find(({ name }) => name === handle.name);
     if (field === undefined) {

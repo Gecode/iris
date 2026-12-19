@@ -8,6 +8,9 @@ pub enum ErrorCode {
     Name,
     Context,
     Type,
+    /// A library namespace or member that is missing, repeated or
+    /// reserved.
+    Library,
 }
 impl ErrorCode {
     pub fn as_str(self) -> &'static str {
@@ -17,6 +20,7 @@ impl ErrorCode {
             Self::Name => "E-SOURCE-NAME",
             Self::Context => "E-SOURCE-CONTEXT",
             Self::Type => "E-SOURCE-TYPE",
+            Self::Library => "E-SOURCE-LIBRARY",
         }
     }
 }

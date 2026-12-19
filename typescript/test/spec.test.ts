@@ -185,6 +185,49 @@ test("a catalog lists keys and rejections", () => {
   assert.deepEqual(ints.at(0)?.key, { type: "int", value: 9007199254740993n });
 });
 
+const GECODE = "param limit: 1.. = Gecode.max_int\nn: 1..limit\n";
+
+/** Whether `error` is an `IrisError` with `code`. */
+function hasCode(code: string): (error: unknown) => boolean {
+  return (error: unknown) => error instanceof IrisError && error.code === code;
+}
+
+test("libraries are registered in order before the spec, and fail first", () => {
+  const small = ["library Gecode\nlet max_int = 2\n", "small.iris-library"] as const;
+  const spec = Spec.parse(GECODE, "gecode.iris", { libraries: [small] });
+  assert.equal(spec.read("2").get(["n"]), 2);
+  assert.throws(() => spec.read("3"), hasCode("E-INPUT-BOUNDS"));
+  const bytes = [new TextEncoder().encode("library Gecode\nlet max_int = 3\n"), "b"] as const;
+  assert.equal(
+    Spec.parse(GECODE, "g", { libraries: [bytes] })
+      .read("3")
+      .get(["n"]),
+    3,
+  );
+  assert.throws(
+    () => Spec.parse(GECODE, "g", { libraries: [small, bytes] }),
+    hasCode("E-SOURCE-LIBRARY"),
+  );
+  assert.throws(() => Spec.parse(GECODE), hasCode("E-SOURCE-LIBRARY"));
+  assert.throws(
+    () => Spec.parse("x: nope", "g", { libraries: [["library Gecode\nlet =\n", "broken"]] }),
+    (error: unknown) =>
+      hasCode("E-LIBRARY-SYNTAX")(error) &&
+      error instanceof IrisError &&
+      error.specSpan?.origin === "broken",
+  );
+  // @ts-expect-error -- a library is a [text, origin] pair.
+  assert.throws(() => Spec.parse(GECODE, "g", { libraries: [["library Gecode"]] }), TypeError);
+});
+
+test("dzn reads the selected instance and renders it, or throws its export error", () => {
+  const spec = Spec.parse(KEYED);
+  assert.equal(spec.dzn(THREE, "input", { selector: { key: "c" } }), 'name = "c";\nn = 2;\n');
+  assert.throws(() => spec.dzn(THREE), hasCode("E-CALL-SELECTION"));
+  const choice = Spec.parse('items: [0] choice { "a" => a { xs: [0] int } }');
+  assert.throws(() => choice.dzn(""), hasCode("E-EXPORT-SCHEMA"));
+});
+
 test("throws TypeError after disposal, and disposal is idempotent", () => {
   const spec = Spec.parse(ROW);
   spec[Symbol.dispose]();

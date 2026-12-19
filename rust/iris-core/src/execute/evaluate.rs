@@ -254,23 +254,47 @@ impl Execution<'_> {
         let value = self.evaluate(expression)?;
         self.demand(value, expression.span)
     }
+    /// Evaluate `expression` where no witness is pending, as for a
+    /// computed field, forgetting the subscripts it evaluates.
+    pub(super) fn compute(&mut self, expression: &Expression) -> Result<Evaluated, Failure> {
+        let mark = self.subscripts.len();
+        let value = self.evaluate(expression);
+        self.subscripts.truncate(mark);
+        value
+    }
     pub(super) fn eval_int(&mut self, expression: &Expression) -> Result<i64, Failure> {
-        let value = self.value(expression)?;
+        let value = self.compute(expression)?;
+        let value = self.demand(value, expression.span)?;
         Ok(self.integer(&value))
     }
     pub(super) fn eval_scalar(&mut self, expression: &Expression) -> Result<Scalar, Failure> {
-        let value = self.value(expression)?;
+        let value = self.compute(expression)?;
+        let value = self.demand(value, expression.span)?;
         Ok(self.scalar_value(&value))
     }
-    /// Evaluate a boolean and the witness that locates it.
+    /// Evaluate a boolean and the witness that locates it, with the
+    /// subscripts on the witness's path.
     pub(super) fn condition(
         &mut self,
         expression: &Expression,
     ) -> Result<(bool, Option<Witness>), Failure> {
+        let mark = self.subscripts.len();
         match self.value(expression)? {
-            Evaluated::Bool(value, witness) => Ok((value, witness)),
+            Evaluated::Bool(value, witness) => Ok((value, self.subscripted(witness, mark))),
             _ => unreachable!("prepared boolean"),
         }
+    }
+    /// `witness` with the subscripts evaluated since `mark` after those it
+    /// has, forgetting every subscript since `mark`.
+    fn subscripted(&mut self, witness: Option<Witness>, mark: usize) -> Option<Witness> {
+        let witness = witness.map(|mut witness| {
+            witness
+                .subscripts
+                .extend_from_slice(&self.subscripts[mark..]);
+            witness
+        });
+        self.subscripts.truncate(mark);
+        witness
     }
     fn location_at(&self, column: usize, row: usize) -> Option<ValueLocation> {
         match self.origins[column].get(row)? {
@@ -303,8 +327,8 @@ impl Execution<'_> {
             .last()
             .is_none_or(|level| mentions(expression, *level))
     }
-    /// Whether no two int elements of `array` are equal, located at the
-    /// first repeated element.
+    /// Whether no two scalar elements of `array` are equal, located at the
+    /// first repeated element. Float zeros are equal.
     fn distinct(
         &mut self,
         array: &Evaluated,
@@ -318,10 +342,24 @@ impl Execution<'_> {
         } else {
             self.seen.clear();
         }
+        let mut others = HashSet::new();
         for index in 0..len {
             self.charge()?;
             let value = self.demand(self.element_of(array, index), span)?;
-            if !self.seen.insert(self.integer(&value)) {
+            let fresh = match self.scalar_value(&value) {
+                Scalar::Int(value) => self.seen.insert(value),
+                Scalar::BigInt(value) => {
+                    self.charge_digits(&value)?;
+                    others.insert(Key::Text(value.as_str().to_owned()))
+                }
+                Scalar::String(text) => {
+                    self.charge_text(&text)?;
+                    others.insert(Key::Text(text))
+                }
+                Scalar::Float(value) => others.insert(Key::Float((value + 0.0).to_bits())),
+                Scalar::Bool(value) => others.insert(Key::Bool(value)),
+            };
+            if !fresh {
                 return Ok((false, self.location(&value)));
             }
         }
@@ -408,7 +446,18 @@ impl Execution<'_> {
         filter: Option<&Expression>,
         body: &Expression,
     ) -> Result<(bool, Option<Witness>), Failure> {
+        let start = self.subscripts.len();
         let array = self.value(source)?;
+        // The subscripts of the collection come before those of an element.
+        let collection = self.subscripts.len();
+        let sourced = |this: &Self, witness: Option<Witness>| {
+            witness.map(|mut witness| {
+                witness
+                    .subscripts
+                    .splice(0..0, this.subscripts[start..collection].iter().copied());
+                witness
+            })
+        };
         let all = quantifier == Quantifier::All;
         for index in 0..self.array_len(&array) {
             self.charge()?;
@@ -429,6 +478,7 @@ impl Execution<'_> {
                 this.binders.pop();
                 Ok(outcome)
             })?;
+            self.subscripts.truncate(collection);
             if let Some((holds, witness)) = outcome
                 && holds != all
             {
@@ -439,16 +489,14 @@ impl Execution<'_> {
                     Some(witness) => Some(self.enclosed(witness, &element)),
                     None => self.location(&element).map(Witness::new),
                 };
-                return Ok((holds, witness));
+                return Ok((holds, sourced(self, witness)));
             }
         }
-        Ok((
-            all,
-            (!all)
-                .then(|| self.location(&array))
-                .flatten()
-                .map(Witness::new),
-        ))
+        let witness = (!all)
+            .then(|| self.location(&array))
+            .flatten()
+            .map(Witness::new);
+        Ok((all, sourced(self, witness)))
     }
     /// `sum(x in source where filter: body)`, with the binder at `level`,
     /// in order from zero of `schema`.
@@ -462,6 +510,7 @@ impl Execution<'_> {
         name: TextRange,
     ) -> Result<Evaluated, Failure> {
         let array = self.value(source)?;
+        let collection = self.subscripts.len();
         let mut total = zero(schema);
         for index in 0..self.array_len(&array) {
             self.charge()?;
@@ -482,23 +531,21 @@ impl Execution<'_> {
                 this.binders.pop();
                 Ok(term)
             })?;
+            self.subscripts.truncate(collection);
             if let Some(term) = term {
                 total = self.arithmetic(ArithmeticOperator::Add, &total, &term, name)?;
             }
         }
         Ok(total)
     }
-    /// `witness` with the binder element `element` before its context,
-    /// unless the element is absent, the witness itself or already there.
+    /// `witness` with the binder element `element` before the binder
+    /// elements it has, unless the element is absent.
     fn enclosed(&self, mut witness: Witness, element: &Evaluated) -> Witness {
         if matches!(element, Evaluated::Absent(_)) {
             return witness;
         }
-        if let Some(location) = self.location(element)
-            && location != witness.location
-            && !witness.context.contains(&location)
-        {
-            witness.context.insert(0, location);
+        if let Some(location) = self.location(element) {
+            witness.binders.insert(0, location);
         }
         witness
     }
@@ -529,11 +576,12 @@ impl Execution<'_> {
                 Ok(self.member(base, member))
             }
             E::TagTest { operand, arm } => {
+                let mark = self.subscripts.len();
                 let value = self.value(operand)?;
                 let witness = self.location(&value).filter(|_| self.witnesses(operand));
                 Ok(Evaluated::Bool(
                     self.selected_arm(&value) == *arm,
-                    witness.map(Witness::new),
+                    self.subscripted(witness.map(Witness::new), mark),
                 ))
             }
             E::Index {
@@ -542,7 +590,13 @@ impl Execution<'_> {
                 subscript,
             } => {
                 let base = self.value(base)?;
-                let index = self.eval_int(index)?;
+                let index = self.value(index)?;
+                // An input value that computes a subscript is context for a
+                // witness on this path.
+                if let Some(location) = self.location(&index) {
+                    self.subscripts.push(location);
+                }
+                let index = self.integer(&index);
                 match usize::try_from(index) {
                     Ok(index) if index < self.array_len(&base) => Ok(self.element_of(&base, index)),
                     _ => {
@@ -555,17 +609,23 @@ impl Execution<'_> {
                 name_span,
                 argument,
             } => {
+                let mark = self.subscripts.len();
                 let array = self.value(argument)?;
                 let span = argument.span;
                 match function {
                     Function::Size => {
                         let location = self.location(&array).filter(|_| self.witnesses(argument));
-                        Ok(Evaluated::Size(self.array_len(&array) as i64, location))
+                        self.subscripts.truncate(mark);
+                        let size = self.size(&array, argument.schema.required())?;
+                        Ok(Evaluated::Size(size as i64, location))
                     }
                     Function::Distinct => {
                         let (value, witness) = self.distinct(&array, span)?;
                         let witness = witness.filter(|_| self.witnesses(argument));
-                        Ok(Evaluated::Bool(value, witness.map(Witness::new)))
+                        Ok(Evaluated::Bool(
+                            value,
+                            self.subscripted(witness.map(Witness::new), mark),
+                        ))
                     }
                     Function::Sum => self.sum(&array, &expression.schema, span, *name_span),
                     Function::Min => self.extremum(&array, false, span, *name_span),
@@ -573,11 +633,12 @@ impl Execution<'_> {
                 }
             }
             E::Present { argument, .. } => {
+                let mark = self.subscripts.len();
                 let value = self.evaluate(argument)?;
                 let witness = self.location(&value).filter(|_| self.witnesses(argument));
                 Ok(Evaluated::Bool(
                     !matches!(value, Evaluated::Absent(_)),
-                    witness.map(Witness::new),
+                    self.subscripted(witness.map(Witness::new), mark),
                 ))
             }
             E::Round {
@@ -610,9 +671,11 @@ impl Execution<'_> {
                 body,
                 ..
             } => {
+                let mark = self.subscripts.len();
                 let (value, witness) =
                     self.quantify(*quantifier, *level, source, filter.as_deref(), body)?;
                 let witness = witness.filter(|_| self.witnesses(source));
+                self.subscripts.truncate(mark);
                 Ok(Evaluated::Bool(value, witness))
             }
             E::Summation {
@@ -671,6 +734,7 @@ impl Execution<'_> {
                 left,
                 right,
             } => {
+                let mark = self.subscripts.len();
                 let left_value = self.value(left)?;
                 match *operator {
                     BinaryOperator::Logical(logical) => {
@@ -684,10 +748,13 @@ impl Execution<'_> {
                         if decided {
                             Ok(left_value)
                         } else {
+                            // Only the deciding operand's subscripts locate.
+                            self.subscripts.truncate(mark);
                             self.value(right)
                         }
                     }
                     BinaryOperator::Comparison(comparison) => {
+                        let middle = self.subscripts.len();
                         let right_value = self.value(right)?;
                         let (a, b) = (
                             self.scalar_value(&left_value),
@@ -697,20 +764,12 @@ impl Execution<'_> {
                             self.charge_digits(a)?;
                         }
                         let holds = compare(comparison, a.order(&b));
-                        let location = if self.binders.is_empty() {
-                            self.location(&left_value)
-                                .or_else(|| self.location(&right_value))
-                        } else {
-                            // Inside a binder only a direct path that
-                            // depends on it locates the failure.
-                            [(left, &left_value), (right, &right_value)]
-                                .into_iter()
-                                .filter(|(operand, _)| {
-                                    direct_path(operand) && self.witnesses(operand)
-                                })
-                                .find_map(|(_, value)| self.location(value))
-                        };
-                        Ok(Evaluated::Bool(holds, location.map(Witness::new)))
+                        let witness = self.compared(
+                            [(left, &left_value), (right, &right_value)],
+                            [mark, middle, self.subscripts.len()],
+                        );
+                        self.subscripts.truncate(mark);
+                        Ok(Evaluated::Bool(holds, witness))
                     }
                     BinaryOperator::Arithmetic(arithmetic) => {
                         let right_value = self.value(right)?;
@@ -719,6 +778,43 @@ impl Execution<'_> {
                 }
             }
         }
+    }
+    /// The size of `value` of `schema`: the elements of an array, the rows
+    /// of a matrix or the Unicode scalar values of a string, whose bytes it
+    /// charges.
+    fn size(&mut self, value: &Evaluated, schema: &Schema) -> Result<usize, Failure> {
+        match schema {
+            Schema::String => {
+                let Scalar::String(text) = self.scalar_value(value) else {
+                    unreachable!("a prepared string")
+                };
+                self.charge_text(&text)?;
+                Ok(text.chars().count())
+            }
+            _ => Ok(self.array_len(value)),
+        }
+    }
+    /// The witness of a comparison of `operands`, whose subscripts lie
+    /// between consecutive `bounds`: the first operand with a location, or
+    /// inside a binder the first direct path that depends on it, with the
+    /// subscripts of that operand alone.
+    fn compared(
+        &self,
+        operands: [(&Expression, &Evaluated); 2],
+        bounds: [usize; 3],
+    ) -> Option<Witness> {
+        let inside = !self.binders.is_empty();
+        operands
+            .into_iter()
+            .enumerate()
+            .filter(|(_, (operand, _))| {
+                !inside || (direct_path(operand) && self.witnesses(operand))
+            })
+            .find_map(|(at, (_, value))| {
+                let mut witness = Witness::new(self.location(value)?);
+                witness.subscripts = self.subscripts[bounds[at]..bounds[at + 1]].to_vec();
+                Some(witness)
+            })
     }
     /// `left operator right` on two numbers of one type, failing at `span`.
     /// Exact bigint arithmetic is charged by the digits it handles.
@@ -750,6 +846,15 @@ impl Execution<'_> {
         };
         result.map_err(|(code, message)| self.evaluation_error(code, message, span))
     }
+}
+/// A scalar other than an int, as `distinct` compares it: the digits of a
+/// bigint or a string's text, the bits of a float with its zeros made
+/// equal, or a boolean.
+#[derive(Debug, PartialEq, Eq, Hash)]
+enum Key {
+    Text(String),
+    Float(u64),
+    Bool(bool),
 }
 /// The zero that a sum of `schema` starts from.
 fn zero(schema: &Schema) -> Evaluated {

@@ -4,6 +4,31 @@
 
 ### Breaking changes
 
+- gecode-iris-core finishes the Iris 1.0 reader: libraries, parameters and
+  record dzn export, so every draft case passes and `conformance/gaps/rust.json`
+  is empty. `Data::to_dzn` now returns `Result<String, Error>` and
+  `Data::write_dzn` returns `Result<(), Failure>`, with an I/O failure as
+  `HostError::Io`; both used to return `io::Result`. Read data renders the
+  translation of the Specification's dzn section, planned from the result
+  schema before anything is rendered: top-level native values, `_offsets`
+  with one column per field (or `_values`) for a nested repetition,
+  `array2d` for a scalar matrix, a tuple record for a record of scalars,
+  `<>` for absence, `(tag: "arm", ...)` for a choice whose arms hold
+  scalars, a bigint as a string of its digits and a float through the
+  shortest round-trip formatter with a decimal point and a fractional
+  digit, so negative zero is `-0.0` and 10^300 is `1.0e+300`. Any other
+  shape, an empty record and a top-level record that is not a record of
+  scalars included, fails with `E-EXPORT-SCHEMA`, and a reserved, invalid or colliding name with
+  `E-EXPORT-NAME`, both at the first such path, with class `export`, null
+  spans and nothing written. Data a host builds from entries keeps the 0.1
+  writer, and an entry name it cannot quote is now `E-EXPORT-NAME` in place
+  of an `InvalidInput` I/O error. The new `Data::to_dzn_with_options`
+  renders under the read's `ReadOptions`, continuing the work budget the
+  read left, one unit per value, and stops with `HostError::ResourceLimit`
+  or `HostError::Cancelled`; iris-driver and `iris read --dzn` render
+  under their read limits. To migrate, handle a `gecode_iris::Error` from
+  `to_dzn` and a `Failure` from `write_dzn`.
+
 - gecode-iris-core reads `instances [count] [key path] { ... }` of Iris 1.0.
   `Spec::catalog` and `Spec::catalog_path` return a `Catalog` of
   `CatalogEntry` values, each with its zero-based `index`, its `key` (an
@@ -53,6 +78,65 @@
   `Token`.
 
 ### Library
+
+- `Spec::parse_with_libraries` registers host libraries, in order, before
+  any name of the reader spec resolves; `Spec::parse` registers none.
+  `Library::parse` reads a portable `library NAME` declaration of `let`
+  constants, and `Library::new` builds a typed table of `LibraryValue`s whose
+  `declaration()` other hosts can parse back. A malformed declaration fails
+  with `E-LIBRARY-SYNTAX` and a bad constant (a repeated name, a name that
+  is not one, an int outside 64 bits or a float that is not finite) with
+  `E-LIBRARY-CONSTANT`, and invalid UTF-8 with `E-SPEC-UTF8`, at spans in
+  the library's origin. Every library is checked before the reader spec's
+  names resolve. A repeated,
+  reserved (`iris`) or malformed namespace fails with `E-SOURCE-LIBRARY` at
+  the later library's name, and so does a qualified name whose namespace or
+  member is missing. A spec binding with a library's name shadows the whole
+  library. The intrinsic `iris` namespace gains `min_float` and `max_float`.
+  gecode-iris-sema exports `Library`, `LibraryValue` and
+  `analyze_with_libraries`, and `gecode_iris_cli::check_spec_with_libraries`
+  checks a spec with them.
+- Reader specs take 1.0 parameters, `param NAME: READER [= DEFAULT]`, before
+  the first statement that reads, in declaration order. The reader is a
+  single-token scalar (int, bigint, float, word or `one of` literals, with
+  bounds); any other reader fails with `E-SOURCE-TYPE` at the reader, and
+  `subtract`, `decimal` and `as indices` with `E-SOURCE-CONTEXT`. A
+  `param` after reading starts, or inside a block, is `E-SOURCE-CONTEXT`. A
+  supplied argument must be one token of the reader. A missing parameter
+  evaluates its default once, in declaration order, before any input is
+  read, and an evaluation failure keeps its code with the path `[name]`. A missing parameter without a default, an
+  argument that does not convert, an argument or default outside the bounds
+  or vocabulary, and an argument the spec does not declare are
+  `E-CALL-PARAMETER`, the last with a null span. Parameters are not fields
+  of the result.
+- `min` and `max` take arrays of int, bigint, float or string, `distinct`
+  an array of any scalar (floats compare by value, so the two zeros are
+  equal) and `size` a matrix or a string, whose size is its count of
+  Unicode scalar values. `size` and `distinct` charge a string's work by
+  its length. A call with several arguments is `E-SOURCE-TYPE`,
+  an unknown function, `count` included, is `E-SOURCE-NAME`, and `^` is
+  `E-SOURCE-SYNTAX`.
+- A matrix indexed once gives that row as an array. `flatten(matrix)` gives
+  its cells in row order, and `flatten` of an array of matrices is
+  `E-SOURCE-TYPE`. A computed field can copy a matrix, and a `check ... at`
+  path can name a collection or a record, located at the zero-width start
+  of its input.
+- A float default is any int or float literal that converts to a finite
+  float, and a decimal default converts exactly in the reader's places, so
+  `default 2.55` with one place is `E-SOURCE-TYPE`. A matrix `layout` path
+  can run through record fields, as `layout header.packing`.
+- A check's equality with a literal is a fact, as are presence and tags,
+  and a passed check makes a `required when` arm required in the result
+  schema when the facts decide its condition true: `check metric ==
+  "EXPLICIT"` after a TSPLIB `required when metric == "EXPLICIT" weights`
+  arm makes `weights` required, and `check metric == "EUC"` decides
+  `metric != "EXPLICIT"`. Facts known before the `sections` decide such a
+  condition when they close. No other reasoning applies: bounds and a
+  vocabulary decide nothing.
+- A failed check's `context` lists, after the elements of its enclosing
+  binders, the input values that computed dynamic subscripts on the selected
+  path, in evaluation order and without repeats: `check m[k][j] > 0` fails
+  with `k` and `j` as context.
 
 - `Spec::read_path` and `Spec::catalog_path` name the file when it cannot be
   read. They report the new `HostError::File { path, error }`, whose message
@@ -174,6 +258,12 @@
 
 ### CLI
 
+- `iris read --dzn` renders the record translation and reports an export
+  error like any other error. `iris list --dzn` still refuses, now because
+  the Specification gives catalog data no dzn form yet, and a `--library`
+  option for the CLI is task v1-065. iris-driver
+  registers each `--library FILE` in order for every operation and answers
+  `dzn`, with `--selector`; `catalog --format dzn` exits with status 2.
 - `iris read` and `iris list` name the input file they cannot read, as in
   `input.txt: No such file or directory (os error 2)`.
 - `iris check`, `read`, `list` and `gen` end the first line of a diagnostic

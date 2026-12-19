@@ -15,16 +15,30 @@ class Spec:
     """
 
     @staticmethod
-    def parse(text: str | bytes | bytearray, origin: str = "<string>") -> Spec:
-        """Parse and check a reader spec given as ``str`` or ``bytes``."""
+    def parse(
+        text: str | bytes | bytearray,
+        origin: str = "<string>",
+        *,
+        libraries: Sequence[tuple[str | bytes | bytearray, str]] = (),
+    ) -> Spec:
+        """Parse and check a reader spec given as ``str`` or ``bytes``.
+
+        ``libraries`` are portable library declarations, each a
+        ``(text, origin)`` pair, registered in order before any name resolves.
+        """
 
     @staticmethod
     def _parse_built(text: str, origin: str, call_sites: Any) -> Spec: ...
     @property
     def _call_sites(self) -> Any: ...
     @staticmethod
-    def load(path: str | PathLike[str]) -> Spec:
-        """Read and parse a reader spec file; the path is the error origin."""
+    def load(
+        path: str | PathLike[str],
+        *,
+        libraries: Sequence[tuple[str | bytes | bytearray, str]] = (),
+    ) -> Spec:
+        """Read and parse a reader spec file, with ``libraries`` as for
+        ``parse``; the path is the error origin."""
 
     def read(
         self,
@@ -155,9 +169,10 @@ class Data:
         """The canonical JSON document, ending in a newline."""
 
     def to_dzn(self) -> str:
-        """The MiniZinc data text defined in the Specification's appendix B.
+        """The MiniZinc data text of the Specification's dzn section.
 
-        Raises ``NotImplementedError`` until the reader exports records.
+        Raises ``gecode_iris.Error`` with ``E-EXPORT-SCHEMA`` or
+        ``E-EXPORT-NAME`` when the data has no dzn form.
         """
 
 def run_cli(argv: Sequence[str]) -> int:

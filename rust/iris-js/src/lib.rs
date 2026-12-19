@@ -10,7 +10,10 @@
 //! document `{"document":D,"entries":[{"index":I,"key":K,"rejection":R}]}`,
 //! where `D` is the canonical catalog document as text, `K` is `null`,
 //! `{"int":"DIGITS"}` or `{"string":S}`, and `R` is `null` or the language
-//! envelope below.
+//! envelope below. `dzn` reads one instance as `read` does and returns the
+//! dzn text of the Specification's export. `parse` takes the host libraries
+//! as a frame of `(origin-length origin text-length text)*`, with `u32`
+//! little-endian lengths, registered in frame order.
 //!
 //! Every failure is a JSON envelope in the `Err` string, which JavaScript
 //! receives as a thrown string:
@@ -38,7 +41,7 @@
 pub mod transfer;
 
 use gecode_iris_core::{
-    Data, Error, Failure, HostError, InstanceKey, Params, ReadOptions, Selector, Spec,
+    Data, Error, Failure, HostError, InstanceKey, Library, Params, ReadOptions, Selector, Spec,
     record::schema_json,
 };
 use serde_json::json;
@@ -59,9 +62,12 @@ pub struct SpecHandle {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 impl SpecHandle {
-    pub fn parse(source: &[u8], origin: &str) -> Result<SpecHandle, String> {
+    /// Parses a reader spec after the libraries of the `libraries` frame,
+    /// each of which may fail first with its own language envelope.
+    pub fn parse(source: &[u8], origin: &str, libraries: &[u8]) -> Result<SpecHandle, String> {
         trap_if_armed();
-        Spec::parse(source, origin)
+        let libraries = to_libraries(libraries)?;
+        Spec::parse_with_libraries(source, origin, &libraries)
             .map(|spec| Self { spec })
             .map_err(failure_envelope)
     }
@@ -77,18 +83,22 @@ impl SpecHandle {
         selector: Option<String>,
     ) -> Result<Vec<u8>, String> {
         trap_if_armed();
-        let params = to_params(params)?;
-        let data = match selector {
-            Some(text) => self.spec.read_instance(
-                input,
-                origin,
-                &params,
-                &to_selector(&text)?,
-                &ReadOptions::default(),
-            ),
-            None => self.spec.read(input, origin, &params),
-        };
-        encode(&data.map_err(failure_envelope)?)
+        encode(&self.select(input, origin, params, selector)?)
+    }
+
+    /// Reads one instance, with the same arguments as `read`, and renders
+    /// it as dzn text.
+    pub fn dzn(
+        &self,
+        input: &[u8],
+        origin: &str,
+        params: Vec<String>,
+        selector: Option<String>,
+    ) -> Result<String, String> {
+        trap_if_armed();
+        self.select(input, origin, params, selector)?
+            .to_dzn_with_options(&ReadOptions::default())
+            .map_err(failure_envelope)
     }
 
     /// Reads every instance of an input, with the same arguments as `read`
@@ -151,6 +161,30 @@ impl SpecHandle {
     }
 }
 
+impl SpecHandle {
+    /// The instance that `selector` selects, or the only one.
+    fn select(
+        &self,
+        input: &[u8],
+        origin: &str,
+        params: Vec<String>,
+        selector: Option<String>,
+    ) -> Result<Data, String> {
+        let params = to_params(params)?;
+        match selector {
+            Some(text) => self.spec.read_instance(
+                input,
+                origin,
+                &params,
+                &to_selector(&text)?,
+                &ReadOptions::default(),
+            ),
+            None => self.spec.read(input, origin, &params),
+        }
+        .map_err(failure_envelope)
+    }
+}
+
 /// Internal: the instance's `WebAssembly.Memory`.
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen(js_name = instanceMemory)]
@@ -161,7 +195,7 @@ pub fn instance_memory() -> wasm_bindgen::JsValue {
 #[cfg(all(target_arch = "wasm32", feature = "fault-injection"))]
 static TRAP_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Internal, for the package's tests: the next `parse`, `read` or `catalog`
+/// Internal, for the package's tests: the next `parse`, `read`, `catalog` or `dzn`
 /// traps with `unreachable`, as a panic does under `panic = "abort"`.
 #[cfg(all(target_arch = "wasm32", feature = "fault-injection"))]
 #[wasm_bindgen(js_name = armTrap)]
@@ -186,6 +220,33 @@ fn to_params(flattened: Vec<String>) -> Result<Params, String> {
         params.set(name, value);
     }
     Ok(params)
+}
+
+/// Decodes and parses the library frame of `parse`, in order. A malformed
+/// frame is a bug in the package; a library that fails to parse is a
+/// language envelope.
+fn to_libraries(frame: &[u8]) -> Result<Vec<Library>, String> {
+    let malformed = || host("internal", "malformed library frame");
+    let mut rest = frame;
+    let mut libraries = Vec::new();
+    while !rest.is_empty() {
+        let origin = take_chunk(&mut rest).ok_or_else(malformed)?;
+        let origin = std::str::from_utf8(origin).map_err(|_| malformed())?;
+        let text = take_chunk(&mut rest).ok_or_else(malformed)?;
+        let library = Library::parse(text, origin)
+            .map_err(|error| failure_envelope(Failure::Language(Error::from_spec(&error))))?;
+        libraries.push(library);
+    }
+    Ok(libraries)
+}
+
+/// Splits a `u32` little-endian length and that many bytes off `rest`.
+fn take_chunk<'a>(rest: &mut &'a [u8]) -> Option<&'a [u8]> {
+    let (length, tail) = rest.split_first_chunk::<4>()?;
+    let length = usize::try_from(u32::from_le_bytes(*length)).ok()?;
+    let (chunk, tail) = tail.split_at_checked(length)?;
+    *rest = tail;
+    Some(chunk)
 }
 
 /// Decodes the selector JSON of `read`; a malformed one is a bug in the package.

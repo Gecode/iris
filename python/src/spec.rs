@@ -3,7 +3,9 @@ use crate::{
     error,
     instances::{PyCatalog, PyInstances},
 };
-use gecode_iris::{Failure, HostError, InstanceKey, Params, ReadOptions, Selector, Spec};
+use gecode_iris::{
+    Error, Failure, HostError, InstanceKey, Library, Params, ReadOptions, Selector, Spec,
+};
 use pyo3::{
     exceptions::{PyTypeError, PyValueError},
     prelude::*,
@@ -25,6 +27,8 @@ use std::{
 pub struct PySpec {
     source: Box<[u8]>,
     origin: String,
+    /// The host libraries, registered in order before each parse.
+    libraries: Vec<Library>,
     /// The call sites of a built spec's statements, an object whose
     /// `at(offset)` returns the call site of the statement holding a byte, or
     /// `None` for a spec parsed from text.
@@ -58,15 +62,19 @@ enum Source {
 
 #[pymethods]
 impl PySpec {
-    /// Parses and checks a reader spec given as `str` or `bytes`.
+    /// Parses and checks a reader spec given as `str` or `bytes`, with the
+    /// constants of `libraries`: portable declarations, each a
+    /// `(text, origin)` pair, registered in order.
     #[staticmethod]
-    #[pyo3(signature = (text, origin = "<string>".to_owned()))]
-    fn parse(py: Python<'_>, text: SpecText, origin: String) -> PyResult<Self> {
-        let source = match &text {
-            SpecText::Text(text) => text.as_bytes(),
-            SpecText::Bytes(bytes) => bytes.as_ref(),
-        };
-        Self::checked(py, source.into(), origin, None)
+    #[pyo3(signature = (text, origin = "<string>".to_owned(), *, libraries = Vec::new()))]
+    fn parse(
+        py: Python<'_>,
+        text: SpecText,
+        origin: String,
+        libraries: Vec<(SpecText, String)>,
+    ) -> PyResult<Self> {
+        let libraries = parse_libraries(py, &libraries)?;
+        Self::checked(py, text.bytes().into(), origin, libraries, None)
     }
 
     /// Parses the text of a built spec, whose errors name the call sites that
@@ -78,7 +86,13 @@ impl PySpec {
         origin: String,
         call_sites: Py<PyAny>,
     ) -> PyResult<Self> {
-        Self::checked(py, text.as_bytes().into(), origin, Some(call_sites))
+        Self::checked(
+            py,
+            text.as_bytes().into(),
+            origin,
+            Vec::new(),
+            Some(call_sites),
+        )
     }
 
     /// The call sites of a built spec, or `None`.
@@ -87,13 +101,22 @@ impl PySpec {
         self.call_sites.as_ref().map(|sites| sites.clone_ref(py))
     }
 
-    /// Reads and parses a reader spec file; the path is the error origin.
+    /// Reads and parses a reader spec file, with `libraries` as for
+    /// `parse`; the path is the error origin.
     #[staticmethod]
-    fn load(py: Python<'_>, path: PathBuf) -> PyResult<Self> {
+    #[pyo3(signature = (path, *, libraries = Vec::new()))]
+    fn load(py: Python<'_>, path: PathBuf, libraries: Vec<(SpecText, String)>) -> PyResult<Self> {
+        let libraries = parse_libraries(py, &libraries)?;
         let source = py
             .detach(|| std::fs::read(&path))
             .map_err(|e| error::io_error(py, e, Some(&path)))?;
-        Self::checked(py, source.into(), path.to_string_lossy().into_owned(), None)
+        Self::checked(
+            py,
+            source.into(),
+            path.to_string_lossy().into_owned(),
+            libraries,
+            None,
+        )
     }
 
     /// Reads one instance from input bytes or from a path: the one at the
@@ -160,14 +183,16 @@ impl PySpec {
         py: Python<'_>,
         source: Box<[u8]>,
         origin: String,
+        libraries: Vec<Library>,
         call_sites: Option<Py<PyAny>>,
     ) -> PyResult<Self> {
         // The parsed spec cannot leave this thread, so it is dropped here.
-        py.detach(|| Spec::parse(&source, &origin).map(drop))
+        py.detach(|| Spec::parse_with_libraries(&source, &origin, &libraries).map(drop))
             .map_err(|failure| error::failure_to_err(py, failure, None, call_sites.as_ref()))?;
         Ok(Self {
             source,
             origin,
+            libraries,
             call_sites,
         })
     }
@@ -188,7 +213,7 @@ impl PySpec {
             .transpose()?
             .unwrap_or_default();
         py.detach(|| {
-            let spec = Spec::parse(&self.source, &self.origin)?;
+            let spec = Spec::parse_with_libraries(&self.source, &self.origin, &self.libraries)?;
             let (input, origin) = source.input()?;
             operation(&spec, &input, &origin, &params)
         })
@@ -196,6 +221,28 @@ impl PySpec {
             error::failure_to_err(py, failure, source.path(), self.call_sites.as_ref())
         })
     }
+}
+
+impl SpecText {
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Text(text) => text.as_bytes(),
+            Self::Bytes(bytes) => bytes.as_ref(),
+        }
+    }
+}
+
+/// The libraries of `(text, origin)` declarations, in order; a malformed one
+/// raises its language error.
+fn parse_libraries(py: Python<'_>, declarations: &[(SpecText, String)]) -> PyResult<Vec<Library>> {
+    declarations
+        .iter()
+        .map(|(text, origin)| {
+            Library::parse(text.bytes(), origin).map_err(|error| {
+                error::failure_to_err(py, Error::from_spec(&error).into(), None, None)
+            })
+        })
+        .collect()
 }
 
 impl Source {

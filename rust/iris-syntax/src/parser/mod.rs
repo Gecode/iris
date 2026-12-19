@@ -462,6 +462,8 @@ impl Parser<'_> {
                 .map(|_| ()),
             K::Param => {
                 self.described_name(false, "a parameter name")?;
+                self.require(":")?;
+                self.read_type()?;
                 if self.eat("=") {
                     self.expression()?;
                 }

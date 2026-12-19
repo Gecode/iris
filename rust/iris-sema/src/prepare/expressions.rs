@@ -4,7 +4,7 @@ use super::{
     Layer, LogicalOperator, Member, Quantifier, Resolver, Rounding, Schema, UnaryOperator,
     VariantArm, scope::Entry, span, tokens,
 };
-use crate::{BigInt, Error, ErrorCode};
+use crate::{BigInt, Error, ErrorCode, LibraryValue};
 use gecode_iris_syntax::{
     DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange,
 };
@@ -93,12 +93,18 @@ impl Resolver<'_> {
                         ExpressionKind::Float(token.text().parse().expect("a float literal")),
                         Schema::Float,
                     ),
-                    _ => return Err(self.unsupported(span(node), "this literal")),
+                    _ => {
+                        return Err(self.error(
+                            ErrorCode::Syntax(DiagnosticCode::Syntax),
+                            span(node),
+                            "expected a literal",
+                        ));
+                    }
                 }
             }
             K::Name => return self.name(tokens[0].text(), span(node)),
             K::Field => {
-                if let Some(constant) = self.host_constant(node)? {
+                if let Some(constant) = self.qualified_constant(node)? {
                     return Ok(constant);
                 }
                 let base = self.expression(&children[0])?;
@@ -143,11 +149,10 @@ impl Resolver<'_> {
                 let base = self.expression(&children[0])?;
                 let index = self.expression(&children[1])?;
                 self.require(&index, &Schema::Int)?;
-                let element = match base.schema.required() {
-                    Schema::Array(element) => element,
-                    Schema::Matrix(_) => {
-                        return Err(self.unsupported(span(node), "indexing a matrix"));
-                    }
+                let schema = match base.schema.required() {
+                    Schema::Array(element) => (**element).clone(),
+                    // A row of a matrix is an array of its cells.
+                    Schema::Matrix(cell) => Schema::Array(cell.clone()),
                     _ => {
                         return Err(self.error(
                             ErrorCode::Type,
@@ -156,7 +161,6 @@ impl Resolver<'_> {
                         ));
                     }
                 };
-                let schema = *element.clone();
                 (
                     ExpressionKind::Index {
                         subscript: TextRange::new(
@@ -206,15 +210,19 @@ impl Resolver<'_> {
                     .expect("binary operator");
                 let operator =
                     BinaryOperator::from_token(operator_token.text()).ok_or_else(|| {
-                        self.unsupported(operator_token.text_range(), "this operator")
+                        self.error(
+                            ErrorCode::Syntax(DiagnosticCode::Syntax),
+                            operator_token.text_range(),
+                            "unknown operator",
+                        )
                     })?;
                 let left = self.expression(&children[0])?;
                 // `b` in `a && b` runs only where `a` holds, and in `a || b`
                 // only where it fails.
                 let kept = self.scopes.assumptions();
                 if let BinaryOperator::Logical(logical) = operator {
-                    let tags = self.tags(&left, logical == LogicalOperator::And);
-                    self.scopes.assume(tags);
+                    let facts = self.established(&left, logical == LogicalOperator::And);
+                    self.scopes.assume(facts);
                 }
                 let right = self.expression(&children[1]);
                 self.scopes.forget(kept);
@@ -242,7 +250,24 @@ impl Resolver<'_> {
             }
             K::Call => return self.call(node, &children),
             K::Comprehension => return self.comprehension(node),
-            _ => return Err(self.unsupported(span(node), "this expression")),
+            K::Power => {
+                let operator = tokens
+                    .iter()
+                    .find(|token| token.text() == "^")
+                    .map_or_else(|| span(node), SyntaxToken::text_range);
+                return Err(self.error(
+                    ErrorCode::Syntax(DiagnosticCode::Syntax),
+                    operator,
+                    "'^' is not an Iris 1.0 operator",
+                ));
+            }
+            _ => {
+                return Err(self.error(
+                    ErrorCode::Syntax(DiagnosticCode::Syntax),
+                    span(node),
+                    "expected an expression",
+                ));
+            }
         };
         Ok(Expression {
             kind,
@@ -341,6 +366,18 @@ impl Resolver<'_> {
                 Some((_, Entry::Type(_))) => {
                     return Err(self.error(ErrorCode::Type, name_span, "a reader is not a value"));
                 }
+                None if name == "iris"
+                    || self
+                        .libraries
+                        .iter()
+                        .any(|library| library.namespace() == name) =>
+                {
+                    return Err(self.error(
+                        ErrorCode::Type,
+                        name_span,
+                        "a library namespace is not a value; name one of its constants",
+                    ));
+                }
                 None => return Err(self.error(ErrorCode::Name, name_span, "unknown name")),
             },
         };
@@ -350,37 +387,67 @@ impl Resolver<'_> {
             span: name_span,
         })
     }
-    /// `iris.min_int` or `iris.max_int`, when `iris` is not a lexical name.
-    fn host_constant(&self, node: &SyntaxNode) -> Result<Option<Expression>, Error> {
+    /// A qualified name `NAMESPACE.member` whose namespace is not a lexical
+    /// name: a constant of the intrinsic `iris` namespace or of a library.
+    /// A lexical name shadows a namespace, so its field access never falls
+    /// back to a library.
+    fn qualified_constant(&self, node: &SyntaxNode) -> Result<Option<Expression>, Error> {
         let Some(base) = node.first_child().filter(|base| base.kind() == K::Name) else {
             return Ok(None);
         };
-        if base.to_string().trim() != "iris" || self.scopes.lookup("iris").is_some() {
+        let namespace = tokens(&base)[0].clone();
+        if self.scopes.lookup(namespace.text()).is_some() {
             return Ok(None);
         }
         let member = tokens(node).last().expect("member name").clone();
-        let value = match member.text() {
-            "min_int" => i64::MIN,
-            "max_int" => i64::MAX,
-            _ => {
-                return Err(self.error(
-                    ErrorCode::Syntax(DiagnosticCode::Constant),
-                    member.text_range(),
-                    "unknown iris constant (known: iris.min_int, iris.max_int)",
-                ));
-            }
+        let value = if namespace.text() == "iris" {
+            intrinsic(member.text())
+        } else {
+            let library = self
+                .libraries
+                .iter()
+                .find(|library| library.namespace() == namespace.text())
+                .ok_or_else(|| {
+                    self.error(
+                        ErrorCode::Library,
+                        namespace.text_range(),
+                        "no binding or library has this name",
+                    )
+                })?;
+            library.get(member.text()).cloned()
+        };
+        let value = value.ok_or_else(|| {
+            self.error(
+                ErrorCode::Library,
+                member.text_range(),
+                "the library has no constant of this name",
+            )
+        })?;
+        let (kind, schema) = match value {
+            LibraryValue::Int(value) => (ExpressionKind::Int(value), Schema::Int),
+            LibraryValue::BigInt(value) => (ExpressionKind::BigInt(value), Schema::BigInt),
+            LibraryValue::Float(value) => (ExpressionKind::Float(value), Schema::Float),
+            LibraryValue::String(text) => (ExpressionKind::String(text), Schema::String),
+            LibraryValue::Bool(value) => (ExpressionKind::Bool(value), Schema::Bool),
         };
         Ok(Some(Expression {
-            kind: ExpressionKind::Int(value),
-            schema: Schema::Int,
+            kind,
+            schema,
             span: span(node),
         }))
     }
     fn call(&mut self, node: &SyntaxNode, arguments: &[SyntaxNode]) -> Result<Expression, Error> {
         let name = tokens(node)[0].clone();
         let name_span = name.text_range();
+        if !ARRAY_FUNCTIONS.contains(&name.text()) {
+            return Err(unknown_function(self, &name));
+        }
         let [argument] = arguments else {
-            return Err(self.unsupported(span(node), "a call with several arguments"));
+            return Err(self.error(
+                ErrorCode::Type,
+                name_span,
+                &format!("'{}' takes one argument", name.text()),
+            ));
         };
         let argument = Box::new(self.expression(argument)?);
         let rounding = match name.text() {
@@ -413,42 +480,63 @@ impl Resolver<'_> {
         }
         let element = match argument.schema.required() {
             Schema::Array(element) => element,
-            Schema::Matrix(_) if name.text() == "flatten" => {
-                return Err(self.deferred(name_span, "flattening matrices", "v1-027"));
+            // A matrix is its rows: `size` counts them and `flatten`
+            // concatenates them in row order.
+            Schema::Matrix(cell) if name.text() == "flatten" => {
+                let rows = Schema::Array(cell.clone());
+                return self.flatten(node, name_span, argument, &rows);
             }
-            Schema::Matrix(_) => {
-                return Err(self.unsupported(name_span, "a function of a matrix"));
+            Schema::Matrix(_) | Schema::String if name.text() == "size" => {
+                return Ok(Expression {
+                    kind: ExpressionKind::Call {
+                        function: Function::Size,
+                        name_span,
+                        argument,
+                    },
+                    schema: Schema::Int,
+                    span: span(node),
+                });
             }
             _ => return Err(self.error(ErrorCode::Type, name_span, "expected an array")),
         };
-        let ints = *element.operand() == Schema::Int;
-        let number = matches!(element.operand(), Schema::Int | Schema::Float);
-        let summable = number || *element.operand() == Schema::BigInt;
+        let element_type = element.operand();
+        let scalar = matches!(
+            element_type,
+            Schema::Int | Schema::BigInt | Schema::Float | Schema::String | Schema::Bool
+        );
+        let ordered = scalar && *element_type != Schema::Bool;
+        let summable = ordered && *element_type != Schema::String;
         let (function, schema) = match name.text() {
             "flatten" => {
                 let element = (**element).clone();
                 return self.flatten(node, name_span, argument, &element);
             }
             "size" => (Function::Size, Schema::Int),
-            "distinct" if ints => (Function::Distinct, Schema::Bool),
-            "sum" if summable => (Function::Sum, element.operand().clone()),
-            "min" if number => (Function::Min, element.operand().clone()),
-            "max" if number => (Function::Max, element.operand().clone()),
+            "distinct" if scalar => (Function::Distinct, Schema::Bool),
+            "sum" if summable => (Function::Sum, element_type.clone()),
+            "min" if ordered => (Function::Min, element_type.clone()),
+            "max" if ordered => (Function::Max, element_type.clone()),
             "distinct" => {
                 return Err(self.error(
                     ErrorCode::Type,
                     name_span,
-                    "this function needs an array of ints",
+                    "distinct needs an array of scalars",
                 ));
             }
-            "sum" | "min" | "max" => {
+            "sum" => {
                 return Err(self.error(
                     ErrorCode::Type,
                     name_span,
-                    "this function needs an array of numbers",
+                    "sum needs an array of numbers",
                 ));
             }
-            _ => return Err(self.unsupported(name_span, "this function")),
+            _ => {
+                return Err(self.error(
+                    ErrorCode::Type,
+                    name_span,
+                    "this function needs an array of numbers or strings",
+                ));
+            }
         };
         Ok(Expression {
             kind: ExpressionKind::Call {
@@ -472,14 +560,11 @@ impl Resolver<'_> {
         let (layer, schema) = match element {
             Schema::Optional(inner) => (Layer::Optional, Schema::Array(inner.clone())),
             Schema::Array(inner) => (Layer::Array, Schema::Array(inner.clone())),
-            Schema::Matrix(_) => {
-                return Err(self.deferred(name_span, "flattening matrices", "v1-027"));
-            }
             _ => {
                 return Err(self.error(
                     ErrorCode::Type,
                     name_span,
-                    "flatten needs an array of optional values or of arrays",
+                    "flatten needs a matrix, or an array of optional values or of arrays",
                 ));
             }
         };
@@ -495,7 +580,7 @@ impl Resolver<'_> {
     }
     /// `all(x in xs [where filter]: body)`, the same with `any`, or a sum
     /// over the same, binding `x` to each element in a scope of its own.
-    /// The body sees the tag facts of the filter.
+    /// The body sees the tag and literal facts of the filter.
     fn comprehension(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
         let words = tokens(node);
         let name_span = words[0].text_range();
@@ -503,7 +588,14 @@ impl Resolver<'_> {
             "all" => Some(Quantifier::All),
             "any" => Some(Quantifier::Any),
             "sum" => None,
-            _ => return Err(self.unsupported(name_span, "this comprehension")),
+            name if ARRAY_FUNCTIONS.contains(&name) => {
+                return Err(self.error(
+                    ErrorCode::Type,
+                    name_span,
+                    &format!("'{name}' takes a value, not a binder"),
+                ));
+            }
+            _ => return Err(unknown_function(self, &words[0])),
         };
         // The name, the opening parenthesis, then the binder.
         let binder = words[2].clone();
@@ -527,8 +619,8 @@ impl Resolver<'_> {
                     let condition = child.first_child().expect("filter condition");
                     let condition = self.expression(&condition)?;
                     self.require(&condition, &Schema::Bool)?;
-                    let tags = self.tags(&condition, true);
-                    self.scopes.assume(tags);
+                    let facts = self.established(&condition, true);
+                    self.scopes.assume(facts);
                     filter = Some(Box::new(condition));
                 } else {
                     let value = self.expression(&child)?;
@@ -587,6 +679,17 @@ impl Resolver<'_> {
         })
     }
 }
+/// The constant `member` of the intrinsic `iris` namespace: the signed
+/// 64-bit limits and the most negative and most positive finite floats.
+fn intrinsic(member: &str) -> Option<LibraryValue> {
+    Some(match member {
+        "min_int" => LibraryValue::Int(i64::MIN),
+        "max_int" => LibraryValue::Int(i64::MAX),
+        "min_float" => LibraryValue::Float(f64::MIN),
+        "max_float" => LibraryValue::Float(f64::MAX),
+        _ => return None,
+    })
+}
 /// The digits of an int literal directly under a minus sign.
 fn negative_literal(operand: &SyntaxNode) -> Option<String> {
     if operand.kind() != K::Literal {
@@ -608,4 +711,17 @@ pub(super) fn big_integer(text: &str) -> BigInt {
         .expect("a bigint literal ends in n")
         .parse()
         .expect("the lexer accepts only digits before n")
+}
+/// The functions that take one value. `all`, `any` and `sum` also bind an
+/// element in a comprehension.
+const ARRAY_FUNCTIONS: [&str; 10] = [
+    "ceil", "distinct", "flatten", "floor", "max", "min", "present", "round", "size", "sum",
+];
+/// The failure of a call to a function that Iris 1.0 does not have.
+fn unknown_function(resolver: &Resolver<'_>, name: &SyntaxToken) -> Error {
+    resolver.error(
+        ErrorCode::Name,
+        name.text_range(),
+        &format!("unknown function '{}'", name.text()),
+    )
 }

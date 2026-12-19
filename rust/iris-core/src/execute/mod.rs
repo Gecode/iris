@@ -6,14 +6,14 @@ mod evaluate;
 mod instances;
 mod keyed;
 mod matrix;
+mod parameter;
 mod pattern;
 mod repeat;
 mod scalar;
 mod sections;
 
 use crate::{
-    ContextWitness, Error, ErrorCode, Failure, InputSpan, Location, ReadOptions,
-    UnsupportedFeature,
+    ContextWitness, Error, ErrorCode, Failure, InputSpan, Location, Params, ReadOptions,
     error::PathElement,
     record::{Column, RecordData},
 };
@@ -25,8 +25,8 @@ use gecode_iris_sema::{
 use gecode_iris_syntax::TextRange;
 use std::{collections::HashSet, ops::Range, rc::Rc, sync::Arc};
 
-/// The bigint digits that one unit of work pays for.
-const DIGITS_PER_UNIT: usize = 8;
+/// The bigint digits or string bytes that one unit of work pays for.
+const BYTES_PER_UNIT: usize = 8;
 /// The column and row of a stored value, which give its path and, through
 /// its origin, its input. With `matrix_row`, it locates that row of the
 /// matrix stored there, at the input of the row's first cell.
@@ -87,19 +87,33 @@ impl Selection {
         }
     }
 }
-/// What locates a failed condition: the selected value, and the elements
-/// of the expression binders around it, outermost first.
+/// What locates a failed condition: the selected value, the elements of
+/// the expression binders around it, outermost first, and the input values
+/// that computed dynamic subscripts on its path, in evaluation order.
 #[derive(Debug, Clone)]
 struct Witness {
     location: ValueLocation,
-    context: Vec<ValueLocation>,
+    binders: Vec<ValueLocation>,
+    subscripts: Vec<ValueLocation>,
 }
 impl Witness {
     fn new(location: ValueLocation) -> Self {
         Self {
             location,
-            context: Vec::new(),
+            binders: Vec::new(),
+            subscripts: Vec::new(),
         }
+    }
+    /// The context of the witness: its binder elements, then its
+    /// subscripts, without the witness itself or a repeated location.
+    fn context(&self) -> Vec<ValueLocation> {
+        let mut context: Vec<ValueLocation> = Vec::new();
+        for location in self.binders.iter().chain(&self.subscripts) {
+            if *location != self.location && !context.contains(location) {
+                context.push(*location);
+            }
+        }
+        context
     }
 }
 #[derive(Debug, Clone)]
@@ -184,26 +198,37 @@ struct Execution<'a> {
     /// The scope levels of the expression binders being evaluated,
     /// innermost last.
     binders: Vec<usize>,
+    /// The locations of the input values that computed the dynamic
+    /// subscripts evaluated since the innermost pending witness began.
+    subscripts: Vec<ValueLocation>,
     /// The zero-based index of the instance being read.
     instance: Option<u64>,
     /// The first failed check of the instance being read, which skips its
     /// later checks.
     rejection: Option<Error>,
+    /// The caller's arguments, by parameter name.
+    params: &'a Params,
 }
 
 pub(crate) use instances::{Collect, Outcome};
 
+/// The bytes of an input file and the origin its errors name.
+pub(crate) struct Input<'a> {
+    pub(crate) bytes: &'a [u8],
+    pub(crate) origin: &'a str,
+}
+
 /// Read the whole file and collect the instances or record that `collect`
-/// asks for, after validating all of it.
+/// asks for, after validating all of it, with the work units it charged.
 pub(crate) fn run(
     prepared: &Prepared,
     source: &str,
     origin: &str,
-    bytes: &[u8],
-    input_origin: &str,
+    input: Input<'_>,
+    params: &Params,
     options: &ReadOptions,
     collect: Collect<'_>,
-) -> Result<Outcome, Failure> {
+) -> Result<(Outcome, u64), Failure> {
     let mut columns = Vec::new();
     Column::allocate(&prepared.storage, &mut columns);
     let origins = vec![Vec::new(); columns.len()];
@@ -211,7 +236,7 @@ pub(crate) fn run(
         schema: &prepared.storage,
         source,
         origin,
-        cursor: Cursor::new(bytes, input_origin, &prepared.settings, options),
+        cursor: Cursor::new(input.bytes, input.origin, &prepared.settings, options),
         columns,
         origins,
         frames: Vec::new(),
@@ -219,25 +244,29 @@ pub(crate) fn run(
         seen: HashSet::new(),
         path: Vec::new(),
         binders: Vec::new(),
+        subscripts: Vec::new(),
         instance: None,
         rejection: None,
+        params,
     };
     match &prepared.instances {
         None => {
             execution.record(&prepared.body.statements, 0)?;
             execution.exhaust()?;
+            let used = execution.cursor.work.used();
             let mut columns = execution.columns;
             Column::relink(&mut columns, &prepared.storage, &prepared.schema, 0);
-            collect.single(RecordData {
+            let record = RecordData {
                 schema: prepared.schema.clone(),
                 columns,
-            })
+            };
+            Ok((collect.single(record)?, used))
         }
         Some(instances) => {
             let mut sink = instances::Sink::new(collect, prepared);
             execution.instances(&prepared.body.statements, instances, &mut sink)?;
             execution.exhaust()?;
-            sink.finish()
+            Ok((sink.finish()?, execution.cursor.work.used()))
         }
     }
 }
@@ -260,11 +289,15 @@ impl<'a> Execution<'a> {
     fn charge(&mut self) -> Result<(), Failure> {
         self.cursor.charge()
     }
-    /// Charge the work of handling the digits of `value`: one unit for
-    /// every [`DIGITS_PER_UNIT`] of them, so that a stop stays prompt
-    /// however long the values are.
+    /// Charge the work of handling the digits of `value`.
     fn charge_digits(&mut self, value: &BigInt) -> Result<(), Failure> {
-        for _ in 0..value.as_str().len() / DIGITS_PER_UNIT {
+        self.charge_text(value.as_str())
+    }
+    /// Charge the work of handling `text`: one unit for every
+    /// [`BYTES_PER_UNIT`] of its bytes, so that a stop stays prompt however
+    /// long the values are.
+    fn charge_text(&mut self, text: &str) -> Result<(), Failure> {
+        for _ in 0..text.len() / BYTES_PER_UNIT {
             self.charge()?;
         }
         Ok(())
@@ -345,7 +378,7 @@ impl<'a> Execution<'a> {
         );
         if let Some(witness) = witness {
             error.details.witnesses = witness
-                .context
+                .context()
                 .iter()
                 .map(|location| {
                     let input = self.input(*location);
@@ -610,7 +643,7 @@ impl<'a> Execution<'a> {
                     field,
                 } => {
                     self.path.push(PathPart::Field(name));
-                    let value = self.evaluate(expression)?;
+                    let value = self.compute(expression)?;
                     self.path.pop();
                     if let Some(field) = field {
                         let target = self.record_field(column, *field);
@@ -657,6 +690,10 @@ impl<'a> Execution<'a> {
                     self.bindings.extend(values);
                 }
                 Statement::Sections(sections) => self.sections(sections, column)?,
+                Statement::Param(parameter) => {
+                    let value = self.parameter(parameter)?;
+                    self.bindings.push(value);
+                }
             }
         }
         Ok(())
@@ -712,7 +749,7 @@ impl<'a> Execution<'a> {
     /// The location of a failed check's `at` path: the effective source of
     /// its value, or else the stored value itself.
     fn explicit_location(&mut self, path: &Expression) -> Result<Option<ValueLocation>, Failure> {
-        let value = self.evaluate(path)?;
+        let value = self.compute(path)?;
         Ok(self.location(&value).or(match value {
             Evaluated::Stored(selected) => Some(ValueLocation::new(selected.column, selected.row)),
             _ => None,
@@ -726,13 +763,6 @@ impl<'a> Execution<'a> {
         value: &Evaluated,
         range: TextRange,
     ) -> Result<(), Failure> {
-        if matches!(self.columns[target], Column::Matrix { .. }) {
-            return Err(Failure::Unsupported(UnsupportedFeature {
-                feature: "computing a matrix field",
-                task: "v1-027",
-                range,
-            }));
-        }
         self.copy(value, target, copy::Mode::Alias, range)
     }
     fn reader(&mut self, reader: &'a Reader, column: usize) -> Result<Selection, Failure> {
