@@ -49,23 +49,42 @@ Type Preparer::node_type(std::size_t node) const {
 
 bool Preparer::is_kind(const Type &type, Kind kind) const {
   const Type value = demanded(type);
-  return !value.boolean && !value.string && value.layers.empty() &&
-         (value.node != no_node) && (node(value.node).kind == kind);
+  return !value.boolean && !value.string && !value.floating &&
+         value.layers.empty() && (value.node != no_node) &&
+         (node(value.node).kind == kind);
 }
 
 bool Preparer::is_integer(const Type &type) const {
   const Type value = demanded(type);
-  return !value.boolean && !value.string && value.layers.empty() &&
+  return !value.boolean && !value.string && !value.floating &&
+         value.layers.empty() &&
          ((value.node == no_node) || (node(value.node).kind == Kind::Int));
+}
+
+bool Preparer::is_float(const Type &type) const {
+  return type.floating || is_kind(type, Kind::Float);
 }
 
 bool Preparer::is_string(const Type &type) const {
   return type.string || is_kind(type, Kind::String);
 }
 
+std::optional<Operand> Preparer::operand_of(const Type &type) const {
+  if (type.boolean)
+    return Operand::Bool;
+  if (is_integer(type))
+    return Operand::Int;
+  if (is_float(type))
+    return Operand::Float;
+  if (is_string(type))
+    return Operand::String;
+  return std::nullopt;
+}
+
 std::optional<Type> Preparer::element_type(const Type &type) const {
   Type value = demanded(type);
-  if (value.boolean || value.string || (value.node == no_node))
+  if (value.boolean || value.string || value.floating ||
+      (value.node == no_node))
     return std::nullopt;
   if (!value.layers.empty()) {
     value.layers.erase(value.layers.begin());
@@ -111,6 +130,10 @@ Typed Preparer::expression(const Expr &expr) {
     plan->kind = PlanExprKind::Int;
     plan->value = expr.value;
     return {.expr = std::move(plan)};
+  case ExprKind::Float:
+    plan->kind = PlanExprKind::Float;
+    plan->number = expr.number;
+    return {.expr = std::move(plan), .type = {.floating = true}};
   case ExprKind::String:
     plan->kind = PlanExprKind::String;
     plan->text = expr.text;
@@ -122,9 +145,7 @@ Typed Preparer::expression(const Expr &expr) {
   case ExprKind::Path:
     return path(expr);
   case ExprKind::Negate:
-    plan->kind = PlanExprKind::Negate;
-    plan->left = integer(*expr.left, expr.left->range);
-    return {.expr = std::move(plan)};
+    return negation(expr);
   case ExprKind::Not: {
     plan->kind = PlanExprKind::Not;
     Typed operand = expression(*expr.left);
@@ -136,11 +157,7 @@ Typed Preparer::expression(const Expr &expr) {
             .facts = negated(std::move(operand.facts))};
   }
   case ExprKind::Arithmetic:
-    plan->kind = PlanExprKind::Arithmetic;
-    plan->arithmetic = expr.arithmetic;
-    plan->left = integer(*expr.left, expr.op);
-    plan->right = integer(*expr.right, expr.op);
-    return {.expr = std::move(plan)};
+    return arithmetic(expr);
   case ExprKind::Compare:
   case ExprKind::Logical:
     return operation(expr);
@@ -148,6 +165,45 @@ Typed Preparer::expression(const Expr &expr) {
     return call(expr);
   }
   std::unreachable();
+}
+
+/// Prepare `-e` on an int or a float
+Typed Preparer::negation(const Expr &expr) {
+  auto plan = make_node<PlanExpr>(PlanExpr{
+      .kind = PlanExprKind::Negate, .range = expr.range, .op = expr.op});
+  Typed operand = expression(*expr.left);
+  const bool floating = is_float(operand.type);
+  if (!floating && !is_integer(operand.type))
+    fail(ErrorCode::SourceType, "`-` needs an int or a float",
+         expr.left->range);
+  plan->operand = floating ? Operand::Float : Operand::Int;
+  plan->left = std::move(operand.expr);
+  return {.expr = std::move(plan), .type = {.floating = floating}};
+}
+
+/// Prepare an arithmetic operation on two ints or two floats; the
+/// remainder takes ints only
+Typed Preparer::arithmetic(const Expr &expr) {
+  auto plan = make_node<PlanExpr>(PlanExpr{.kind = PlanExprKind::Arithmetic,
+                                           .range = expr.range,
+                                           .arithmetic = expr.arithmetic,
+                                           .op = expr.op});
+  Typed left = expression(*expr.left);
+  Typed right = expression(*expr.right);
+  const std::optional<Operand> operand = operand_of(left.type);
+  const bool floating = operand == Operand::Float;
+  const bool numeric = (operand == Operand::Int) ||
+                       (floating && (expr.arithmetic != Arithmetic::Remainder));
+  if (!numeric || (operand_of(right.type) != operand))
+    fail(ErrorCode::SourceType,
+         (floating && (expr.arithmetic == Arithmetic::Remainder))
+             ? "the remainder needs two ints"
+             : "arithmetic needs two ints or two floats",
+         expr.op);
+  plan->operand = *operand;
+  plan->left = std::move(left.expr);
+  plan->right = std::move(right.expr);
+  return {.expr = std::move(plan), .type = {.floating = floating}};
 }
 
 /// Prepare a comparison or a logical operation
@@ -161,10 +217,15 @@ Typed Preparer::operation(const Expr &expr) {
   Facts facts;
   if (expr.kind == ExprKind::Compare) {
     plan->kind = PlanExprKind::Compare;
-    if (is_string(left.type) && is_string(right.type))
-      throw unsupported("a comparison of strings", "v1-032", spec_, expr.op);
-    if (!is_integer(left.type) || !is_integer(right.type))
-      fail(ErrorCode::SourceType, "a comparison needs two integers", expr.op);
+    // Booleans have equality, and the other scalars an order too
+    const std::optional<Operand> operand = operand_of(left.type);
+    const bool equality = (expr.comparison == Comparison::Equal) ||
+                          (expr.comparison == Comparison::NotEqual);
+    if (!operand || (operand_of(right.type) != operand) ||
+        ((*operand == Operand::Bool) && !equality))
+      fail(ErrorCode::SourceType, "a comparison needs two scalars of one type",
+           expr.op);
+    plan->operand = *operand;
     facts = compared(left, right);
   } else {
     plan->kind = PlanExprKind::Logical;
@@ -201,9 +262,25 @@ Typed Preparer::call(const Expr &expr) {
   }
   case Function::Flatten:
     return flatten(expr, std::move(arg));
+  case Function::Floor:
+  case Function::Ceil:
+  case Function::Round:
+    return rounding(expr, std::move(arg));
   default:
     return aggregate(expr, std::move(arg));
   }
+}
+
+/// Prepare `floor`, `ceil` or `round` of a float, an int
+Typed Preparer::rounding(const Expr &expr, Typed arg) {
+  if (!is_float(arg.type))
+    fail(ErrorCode::SourceType, "rounding needs a float", expr.left->range);
+  auto plan = make_node<PlanExpr>(PlanExpr{.kind = PlanExprKind::Round,
+                                           .range = expr.range,
+                                           .function = expr.function,
+                                           .op = expr.op});
+  plan->left = std::move(arg.expr);
+  return {.expr = std::move(plan)};
 }
 
 /// Prepare `size`, `sum`, `min`, `max` or `distinct`. Each but `size` of a
@@ -223,12 +300,19 @@ Typed Preparer::aggregate(const Expr &expr, Typed arg) {
   const std::optional<Type> element = element_type(arg.type);
   if (!element)
     fail(ErrorCode::SourceType, "the function needs an array", expr.op);
+  // A sum takes numbers, and the others scalars of any order
+  const std::optional<Operand> operand = operand_of(*element);
   if (expr.function != Function::Size) {
-    if (is_kind(*element, Kind::String) && (expr.function != Function::Sum))
-      throw unsupported("a function of strings", "v1-032", spec_, expr.op);
-    if (!is_integer(*element))
-      fail(ErrorCode::SourceType, "the function needs an array of integers",
+    const bool numeric =
+        (operand == Operand::Int) || (operand == Operand::Float);
+    const bool ordered = numeric || (operand == Operand::String);
+    if ((expr.function == Function::Sum) ? !numeric : !ordered)
+      fail(ErrorCode::SourceType,
+           (expr.function == Function::Sum)
+               ? "the function needs an array of numbers"
+               : "the function needs an array of scalars",
            expr.op);
+    plan->operand = *operand;
   }
   plan->left = std::move(arg.expr);
   switch (expr.function) {
@@ -238,6 +322,11 @@ Typed Preparer::aggregate(const Expr &expr, Typed arg) {
     return {.expr = std::move(plan), .type = demanded(*element)};
   case Function::Distinct:
     return {.expr = std::move(plan), .type = {.boolean = true}};
+  case Function::Sum: {
+    // A sum is computed, so a decimal sum has no places
+    const bool floating = operand == Operand::Float;
+    return {.expr = std::move(plan), .type = {.floating = floating}};
+  }
   default:
     return {.expr = std::move(plan)};
   }
@@ -405,7 +494,7 @@ Typed Preparer::qualified(const Expr &expr) {
   if (it == library->constants.end()) {
     if ((library->name == "iris") &&
         ((member.text == "min_float") || (member.text == "max_float")))
-      throw unsupported("a float constant", "v1-032", spec_, member.range);
+      throw unsupported("a float constant", "v1-035", spec_, member.range);
     fail(ErrorCode::SourceLibrary, "the library has no such constant",
          member.range);
   }

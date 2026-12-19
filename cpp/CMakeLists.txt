@@ -53,6 +53,7 @@ target_sources(iris
     src/excerpt.cpp
     src/execute.cpp
     src/facts.cpp
+    src/keyed.cpp
     src/lexer.cpp
     src/matrix.cpp
     src/narrow.cpp
@@ -61,6 +62,7 @@ target_sources(iris
     src/parser.cpp
     src/pattern.cpp
     src/prepare.cpp
+    src/prepare_conditional.cpp
     src/prepare_expressions.cpp
     src/prepare_sections.cpp
     src/repeat.cpp

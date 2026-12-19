@@ -27,16 +27,18 @@ struct DataAccess;
 /// The kind of a schema and of the values it describes
 /// (spec/1.0/data.md). More kinds are to come.
 enum class Kind {
-  Int,    ///< A signed 64-bit integer
+  Int,    ///< A signed 64-bit integer, which a decimal reader scales by its
+          ///< places
+  Float,  ///< A finite binary64 number
   String, ///< Text of Unicode scalar values, as UTF-8
   Record, ///< Named fields in declaration order
   Array,  ///< Elements of one schema, indexed from 0
-  Matrix, ///< Rows of integer cells, which keeps its number of columns even
-          ///< without rows
+  Matrix, ///< Rows of int or float cells, which keeps its number of columns
+          ///< even without rows
 };
 
-/// Return the spelling of `kind` in canonical schemas: `int`, `string`,
-/// `record`, `array` or `matrix`
+/// Return the spelling of `kind` in canonical schemas: `int`, `float`,
+/// `string`, `record`, `array` or `matrix`
 IRIS_API std::string_view kind_name(Kind kind);
 
 /**
@@ -102,7 +104,7 @@ private:
 
 /**
  * A borrowed view of a schema: a record of named fields, an array of
- * elements, a matrix of cells, an integer or a string
+ * elements, a matrix of cells, an integer, a float or a string
  *
  * A schema may be optional: its values may be absent (spec/1.0/values.md,
  * optional values). kind(), size(), field() and element() then describe the
@@ -117,6 +119,10 @@ public:
   /// shows as `{"optional": S}`. A successful check that establishes their
   /// presence makes them not optional.
   [[nodiscard]] IRIS_API bool optional() const;
+  /// Return the places of an int that a decimal reader `decimal places p`
+  /// reads: the int is the number times 10 to the power p. Any other
+  /// schema has none, a computed int included.
+  [[nodiscard]] IRIS_API std::optional<int> places() const;
   /// Return the number of fields of a record
   [[nodiscard]] IRIS_API std::size_t size() const;
   /// Return the name of field `i` of a record, in declaration order
@@ -143,10 +149,11 @@ class Projection;
 struct Field;
 class Fields;
 class IntMatrix;
+class FloatMatrix;
 
 /**
- * A borrowed view of one value of a Data: an integer, a string, a record,
- * an array or a matrix
+ * A borrowed view of one value of a Data: an integer, a float, a string, a
+ * record, an array or a matrix
  *
  * It stays valid while the Data, or a copy of it, exists, whatever happens
  * to the Spec that read it. An access that does not fit the kind of the
@@ -185,11 +192,15 @@ public:
   [[nodiscard]] IRIS_API Fields fields() const;
   /// Return an integer
   [[nodiscard]] IRIS_API std::int64_t integer() const;
+  /// Return a float
+  [[nodiscard]] IRIS_API double number() const;
   /// Return the UTF-8 text of a string, which stays valid while the Data,
   /// or a copy of it, exists
   [[nodiscard]] IRIS_API std::string_view text() const;
   /// Return a matrix of integers
   [[nodiscard]] IRIS_API IntMatrix int_matrix() const;
+  /// Return a matrix of floats
+  [[nodiscard]] IRIS_API FloatMatrix float_matrix() const;
   /// Return the values that the dotted field path `path` selects through
   /// every array below this value, such as `steps.duration`
   [[nodiscard]] IRIS_API Projection project(std::string_view path) const;
@@ -329,6 +340,48 @@ private:
 };
 
 /**
+ * A borrowed view of a matrix of floats: rows() rows of columns() cells,
+ * stored one row after another
+ *
+ * It is to float cells what IntMatrix is to integer cells, with the same
+ * lifetime and shape.
+ */
+class FloatMatrix {
+public:
+  /// An iterator over the rows
+  using iterator = // NOLINT(readability-identifier-naming)
+      detail::IndexIterator<FloatMatrix>;
+
+  /// A matrix of no rows and no columns
+  FloatMatrix() = default;
+
+  /// Return the number of rows
+  [[nodiscard]] std::size_t rows() const { return rows_; }
+  /// Return the number of columns
+  [[nodiscard]] std::size_t columns() const { return columns_; }
+  /// Return the cells in row order
+  [[nodiscard]] std::span<const double> cells() const { return cells_; }
+  /// Return row `i`
+  [[nodiscard]] IRIS_API std::span<const double>
+  operator[](std::size_t i) const;
+  /// Return an iterator at the first row
+  [[nodiscard]] iterator begin() const { return {*this, 0}; }
+  /// Return an iterator past the last row
+  [[nodiscard]] iterator end() const { return {*this, rows_}; }
+
+private:
+  friend class Value;
+
+  FloatMatrix(std::span<const double> cells, std::size_t rows,
+              std::size_t columns)
+      : cells_(cells), rows_(rows), columns_(columns) {}
+
+  std::span<const double> cells_;
+  std::size_t rows_ = 0;
+  std::size_t columns_ = 0;
+};
+
+/**
  * The values that a field path selects through every array on the way
  * (spec/1.0/values.md, projection)
  *
@@ -337,8 +390,8 @@ private:
  * row i. A projection borrows the data like Value; it copies no values.
  *
  * A projection through an optional schema is optional: its values may be
- * absent, so it has no contiguous integers, and ints() and int_rows() throw
- * AccessError.
+ * absent, so it has no contiguous numbers, and ints(), floats() and
+ * int_rows() throw AccessError.
  */
 class Projection {
 public:
@@ -360,6 +413,8 @@ public:
   [[nodiscard]] IRIS_API Projection row(std::size_t i) const;
   /// Return the integers of a projection of rank 1 that is not optional
   [[nodiscard]] IRIS_API std::span<const std::int64_t> ints() const;
+  /// Return the floats of a projection of rank 1 that is not optional
+  [[nodiscard]] IRIS_API std::span<const double> floats() const;
   /// Return the rows of integers of a projection of rank 2 that is not
   /// optional
   [[nodiscard]] IRIS_API IntRows int_rows() const;

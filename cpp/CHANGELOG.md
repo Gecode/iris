@@ -65,6 +65,23 @@
   computed booleans and `required when` are `E-SOURCE-SYNTAX` errors naming
   their tasks.
 
+- The 1.0 library reads TSPLIB and CVRPLIB: `float` and float ranges,
+  exact decimals `decimal places p`, finite binary64 arithmetic with
+  `floor`, `ceil` and `round`, and `min`, `max` and `distinct` of floats
+  and strings; the `layouts` table and matrices of integers, decimals or
+  floats with a full or packed `layout`; `keyed n by id from k` repetitions,
+  which store their rows in key order and keep each row's input location;
+  conditional readers `if condition then reader else reader`, whose arms
+  must have one schema; and `required when` arms of `sections`. Floats are
+  values of the new `iris::Kind::Float`, read with `Value::number()`,
+  `Value::float_matrix()`, which returns an `iris::FloatMatrix`, and
+  `Projection::floats()`; a decimal is an integer scaled by
+  `10^Schema::places()`. `int_matrix()` on a float matrix, and
+  `float_matrix()` on an integer one, throw `iris::AccessError`. Defaults of
+  float and decimal readers, a layout through a field path and
+  `iris.min_float` and `iris.max_float` are `E-SOURCE-SYNTAX` errors naming
+  v1-035.
+
 - Convert the integers of a 1.0 result to a narrower host type with
   `<iris/narrow.hpp>`: `iris::narrow<int>(value)` converts one integer, and
   the same with a `std::span` of integers or `iris::IntRows` copies them,

@@ -6,8 +6,11 @@
 #include "memory.hpp"
 #include "plan.hpp"
 
+#include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -52,12 +55,15 @@ struct Evaluated {
   std::optional<Cell> stored{};
   bool absent = false;
   std::int64_t integer = 0;
+  double number = 0.0;
   bool truth = false;
   /// The text of a string literal. The text of a stored string is in its
   /// column, which may move while reading goes on.
   std::string_view text{};
-  /// The value that locates a failed boolean
+  /// The value that locates a failed boolean, and the elements of the
+  /// quantifiers around it that it was found in, outermost first
   std::optional<Cell> witness{};
+  Seq<Cell> context{};
   /// The element column of a projection, and the fields that each element
   /// selects after it
   std::size_t element = no_node;
@@ -98,12 +104,34 @@ struct RecordStart {
   }
 };
 
-/// The evaluated bounds and adjustment of an integer reader
-struct Limits {
-  std::optional<std::int64_t> lower{};
-  std::optional<std::int64_t> upper{};
+/// One evaluated end of a numeric range: an int, or a float for a float
+/// reader
+struct Limit {
+  std::int64_t integer = 0;
+  double number = 0.0;
   bool exclusive = false;
+};
+
+/// The evaluated bounds and adjustment of a numeric reader. The bounds of
+/// a decimal bound its scaled int.
+struct Limits {
+  std::optional<Limit> lower{};
+  std::optional<Limit> upper{};
   std::optional<std::int64_t> adjustment{};
+
+  /// Return whether the bounds admit `value`
+  [[nodiscard]] bool admits(std::int64_t value) const {
+    return (!lower || (lower->exclusive ? (value > lower->integer)
+                                        : (value >= lower->integer))) &&
+           (!upper || (upper->exclusive ? (value < upper->integer)
+                                        : (value <= upper->integer)));
+  }
+  [[nodiscard]] bool admits(double value) const {
+    return (!lower || (lower->exclusive ? (value > lower->number)
+                                        : (value >= lower->number))) &&
+           (!upper || (upper->exclusive ? (value < upper->number)
+                                        : (value <= upper->number)));
+  }
 };
 
 /**
@@ -113,9 +141,9 @@ struct Limits {
  * read them; no count reserves storage. Each scope level of the plan has a
  * frame of bindings while it is read: a block, the index of an element, a
  * pattern, the inside of a line statement and the binder of a quantifier.
- * Statements, repetition, matrices, sections, copies and expressions are
- * in execute.cpp, repeat.cpp, matrix.cpp, sections.cpp, copy.cpp and
- * evaluate.cpp.
+ * Statements, repetition, matrices, keyed rows and conditionals,
+ * sections, copies and expressions are in execute.cpp, repeat.cpp,
+ * matrix.cpp, keyed.cpp, sections.cpp, copy.cpp and evaluate.cpp.
  */
 class Executor {
 public:
@@ -194,6 +222,14 @@ private:
                                            Bytes bytes) const;
   std::size_t store_integer(std::size_t column, std::int64_t value,
                             Bytes bytes);
+  std::size_t store_float(std::size_t column, double value, Bytes bytes);
+  /// Return the float that the token `bytes` of the reader at `range`
+  /// spells
+  [[nodiscard]] double parse_number(Bytes range, Bytes bytes) const;
+  /// Return the scaled int that the token `bytes` of the decimal `reader`
+  /// spells
+  [[nodiscard]] std::int64_t parse_decimal(const PlanReader &reader,
+                                           Bytes bytes) const;
   std::size_t store_text(std::size_t column, Bytes bytes);
   /// Note that the current record has read input at `start`
   void note_read(std::size_t start);
@@ -232,6 +268,31 @@ private:
   void matrix_row(const PlanReader &reader, std::size_t columns);
   /// Read `columns` cells with the cell reader of the matrix `reader`
   void cells(const PlanReader &reader, std::size_t columns);
+  /// Return the cell order that the layout of the matrix `reader` names
+  /// for `rows` by `columns` cells
+  CellOrder cell_order(const PlanReader &reader, std::size_t rows,
+                       std::size_t columns);
+  /// Read one triangle of an `n` by `n` matrix in the packed `order`, then
+  /// store every cell in row order: a read cell, its mirror, or zero for
+  /// an omitted diagonal
+  void packed(const PlanReader &reader, std::size_t n, CellOrder order);
+
+  /*
+   * Keyed rows and conditionals (keyed.cpp)
+   */
+
+  /// Read the keyed rows `reader` into its array and return its row there
+  std::size_t keyed_rows(const PlanReader &reader);
+  /// The row of the record column of each slot of keyed rows read so far,
+  /// by slot, which holds only the rows read, however large the count
+  using SlotRows =
+      std::map<std::size_t, std::size_t, std::less<>,
+               Allocator<std::pair<const std::size_t, std::size_t>>>;
+  /// Read the key of a row of `reader` and return its slot among `count`,
+  /// which `rows` must not hold yet
+  std::size_t key_slot(const PlanReader &reader, std::size_t count,
+                       const SlotRows &rows);
+  std::size_t conditional(const PlanReader &reader);
 
   /*
    * Sections (sections.cpp)
@@ -322,7 +383,15 @@ private:
   Evaluated compare(const PlanExpr &expr);
   Evaluated arithmetic(const PlanExpr &expr);
   Evaluated aggregate(const PlanExpr &expr);
-  Evaluated distinct(const Evaluated &array, Bytes range);
+  Evaluated extremum(const PlanExpr &expr, const Evaluated &array);
+  Evaluated rounded(const PlanExpr &expr);
+  /// Return the order of the scalars `a` and `b` of type `operand`
+  [[nodiscard]] std::strong_ordering order(Operand operand, const Evaluated &a,
+                                           const Evaluated &b) const;
+  /// Add the location of the quantifier element `element` before the
+  /// context of the failed `condition`
+  void enclose(Evaluated &condition, const Evaluated &element) const;
+  Evaluated distinct(const Evaluated &array, Operand operand, Bytes range);
   Evaluated flatten(const PlanExpr &expr);
   Evaluated quantifier(const PlanExpr &expr);
   /// Return whether the effective source of `cell` is an input token
@@ -332,7 +401,10 @@ private:
   /// Return the error of the failed check `statement` whose witness is
   /// `witness`, or the current record without one
   [[nodiscard]] Error check_failed(const PlanStmt &statement,
-                                   std::optional<Cell> witness) const;
+                                   std::optional<Cell> witness,
+                                   const Seq<Cell> &context) const;
+  /// Return the path and effective input of the value at `cell`
+  [[nodiscard]] Witness witness_of(Cell cell) const;
 
   const Plan &plan_;
   const Text &spec_;
@@ -353,8 +425,10 @@ private:
   Seq<std::variant<std::string_view, std::size_t, Temporary>> path_;
   /// The captures of the pattern being matched
   Seq<Bytes> captures_;
-  /// Room for sorting the values of `distinct`
+  /// Room for sorting the values of `distinct`: a key of each number, or
+  /// each string
   Seq<std::pair<std::int64_t, std::size_t>> scratch_;
+  Seq<std::pair<std::string_view, std::size_t>> texts_;
 };
 
 } // namespace iris::detail

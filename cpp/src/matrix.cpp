@@ -1,25 +1,35 @@
 #include "executor.hpp"
 
+#include <algorithm>
+#include <cstdint>
 #include <limits>
+#include <type_traits>
 #include <utility>
 
 namespace iris::detail {
 
 // Matrices (spec/1.0/reading.md, keyed rows and matrices): the dimensions
 // are evaluated once, in order, then the cells are read row by row within
-// the row boundary. Cells are appended as they are read; no dimension
+// the row boundary, or one triangle of a square matrix in the order of a
+// packed layout. Cells are appended as they are read; no dimension
 // reserves storage.
 
 std::size_t Executor::matrix(const PlanReader &reader) {
   const std::size_t entry = cursor_.offset();
   const std::size_t rows = dimension(*reader.row_count);
   const std::size_t columns = dimension(*reader.column_count);
-  for (std::size_t row = 0; row < rows; row++) {
-    // Charging each row bounds a matrix of many empty rows
-    work_.charge();
-    path_.emplace_back(row);
-    matrix_row(reader, columns);
-    path_.pop_back();
+  const CellOrder order =
+      reader.layout ? cell_order(reader, rows, columns) : CellOrder{};
+  if (!order.full) {
+    packed(reader, rows, order);
+  } else {
+    for (std::size_t row = 0; row < rows; row++) {
+      // Charging each row bounds a matrix of many empty rows
+      work_.charge();
+      path_.emplace_back(row);
+      matrix_row(reader, columns);
+      path_.pop_back();
+    }
   }
   Column &values = columns_.columns[reader.column];
   values.shapes.push_back({.rows = rows, .columns = columns});
@@ -60,6 +70,87 @@ void Executor::matrix_row(const PlanReader &reader, std::size_t columns) {
     finish_line(keyword);
     return;
   }
+}
+
+CellOrder Executor::cell_order(const PlanReader &reader, std::size_t rows,
+                               std::size_t columns) {
+  const std::string_view word = text_of(value(*reader.layout));
+  // A layouts reader reads only the words of its table
+  const auto entry =
+      std::ranges::find(reader.layouts, word, &LayoutEntry::word);
+  const CellOrder order = entry->order;
+  if (!order.full && (rows != columns))
+    throw evaluation_error(ErrorCode::EvalLayout,
+                           "a packed layout needs a square matrix",
+                           reader.layout_keyword);
+  return order;
+}
+
+void Executor::packed(const PlanReader &reader, std::size_t n,
+                      CellOrder order) {
+  const std::size_t cells = reader.element->column;
+  // The cells (i, j) read: for each outer index the inner ones below it
+  // or above it, with the diagonal if the layout reads it. By columns the
+  // outer index is the column j.
+  const bool below = (order.triangle == Triangle::Lower) != order.by_columns;
+  const auto inner = [&](std::size_t outer) {
+    return below
+               ? std::pair<std::size_t, std::size_t>{0, outer + (order.diagonal
+                                                                     ? 1
+                                                                     : 0)}
+               : std::pair<std::size_t, std::size_t>{
+                     outer + (order.diagonal ? 0 : 1), n};
+  };
+  const auto cell = [&](std::size_t outer, std::size_t at) {
+    return order.by_columns ? std::pair{at, outer} : std::pair{outer, at};
+  };
+  const std::size_t start = columns_.size(cells);
+  for (std::size_t outer = 0; outer < n; outer++) {
+    work_.charge();
+    const auto [first, last] = inner(outer);
+    for (std::size_t at = first; at < last; at++) {
+      const auto [i, j] = cell(outer, at);
+      path_.emplace_back(i);
+      path_.emplace_back(j);
+      static_cast<void>(this->reader(*reader.element));
+      path_.pop_back();
+      path_.pop_back();
+    }
+  }
+  // The read cells bound the matrix, so the expansion is allocated only
+  // after its input exists. Each cell in row order then names the read
+  // cell it copies, directly or as its mirror.
+  Seq<std::size_t> sources(n * n, no_node);
+  std::size_t index = 0;
+  for (std::size_t outer = 0; outer < n; outer++) {
+    const auto [first, last] = inner(outer);
+    for (std::size_t at = first; at < last; at++) {
+      const auto [i, j] = cell(outer, at);
+      sources[(i * n) + j] = index++;
+    }
+  }
+  for (std::size_t row = 0; row < n; row++)
+    for (std::size_t column = 0; column < n; column++) {
+      work_.charge();
+      if (sources[(row * n) + column] == no_node)
+        sources[(row * n) + column] = sources[(column * n) + row];
+    }
+  // An omitted diagonal is positive zero, without bounds or adjustment
+  const auto arrange = [&](auto &values, auto fill) {
+    using Value = std::remove_cvref_t<decltype(values[0])>;
+    Seq<Value> read(values.begin() + static_cast<std::ptrdiff_t>(start),
+                    values.end());
+    values.resize(start);
+    for (const std::size_t source : sources)
+      values.push_back((source == no_node) ? Value(fill) : read[source]);
+  };
+  Column &values = columns_.columns[cells];
+  if (columns_.node(cells).kind == Kind::Float)
+    arrange(values.floats, 0.0);
+  else
+    arrange(values.ints, std::int64_t{0});
+  if (plan_.kept[cells])
+    arrange(origins_[cells], Origin{});
 }
 
 void Executor::cells(const PlanReader &reader, std::size_t columns) {

@@ -206,6 +206,7 @@ void Executor::admit(Reading &reading, const Header &header) {
   switch (arm.occurrence) {
   case Occurrence::Required:
   case Occurrence::Optional:
+  case Occurrence::RequiredWhen:
     repeated = progress.count > 0;
     break;
   case Occurrence::Default:
@@ -257,7 +258,9 @@ void Executor::arm(Reading &reading, const Header &header) {
     path_.pop_back();
   } else {
     const std::size_t row = reader(*arm.reader);
-    if (arm.occurrence != Occurrence::Optional)
+    // An optional arm binds its value when the sections close
+    if ((arm.occurrence == Occurrence::Required) ||
+        (arm.occurrence == Occurrence::Default))
       bindings_[reading.bindings[header.arm]] =
           resolve({.column = arm.column, .row = row});
   }
@@ -304,10 +307,7 @@ std::int64_t Executor::default_integer(const PlanReader &reader,
   while (scalar->kind == PlanReaderKind::Line)
     scalar = scalar->element.get();
   const Limits limits = this->limits(*scalar);
-  const bool above =
-      limits.upper && (limits.exclusive ? (value.value >= *limits.upper)
-                                        : (value.value > *limits.upper));
-  if ((limits.lower && (value.value < *limits.lower)) || above)
+  if (!limits.admits(value.value))
     throw evaluation_error(ErrorCode::InputBounds,
                            "the default is outside the declared range",
                            value.range);
@@ -382,8 +382,9 @@ void Executor::keyed(Reading &reading, std::size_t index) {
 }
 
 /// Close the sections at the terminator line or end `input`. In arm order,
-/// settle each default, check each required arm, then write and bind the
-/// value of each optional, repeated and keyed arm.
+/// settle each default, check each required arm and each unseen arm whose
+/// `required when` condition holds, then write and bind the value of each
+/// optional, repeated and keyed arm.
 void Executor::close(Reading &reading, Bytes input, std::size_t entry) {
   const Seq<PlanArm> &arms = reading.sections.arms;
   for (std::size_t index = 0; index < arms.size(); index++) {
@@ -391,10 +392,15 @@ void Executor::close(Reading &reading, Bytes input, std::size_t entry) {
     const Progress &progress = reading.progress[index];
     if ((arm.occurrence == Occurrence::Default) && !progress.settled)
       settle(reading, index);
+    // The condition sees the arms before this one
+    const bool missing = (progress.count == 0) &&
+                         ((arm.occurrence == Occurrence::Required) ||
+                          ((arm.occurrence == Occurrence::RequiredWhen) &&
+                           value(*arm.condition).truth));
     const bool named = !arm.name.empty();
     if (named)
       path_.emplace_back(std::string_view(arm.name));
-    if ((arm.occurrence == Occurrence::Required) && (progress.count == 0))
+    if (missing)
       throw input_error(ErrorCode::StructureMissing,
                         "the section does not occur", arm.labels.front().range,
                         input);
@@ -419,6 +425,7 @@ void Executor::finish_arm(Reading &reading, std::size_t index,
   case Occurrence::Default:
     return;
   case Occurrence::Optional:
+  case Occurrence::RequiredWhen:
     if (reading.progress[index].count == 0)
       placeholder(field);
     break;

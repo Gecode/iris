@@ -4,6 +4,7 @@
 #include "diagnostics.hpp"
 #include "execute.hpp"
 #include "memory.hpp"
+#include "numbers.hpp"
 #include "plan.hpp"
 #include "syntax.hpp"
 #include "text.hpp"
@@ -135,6 +136,8 @@ Spec Spec::parse(std::string_view text, std::string_view origin,
                  std::span<const Library> libraries,
                  std::pmr::memory_resource &memory) {
   const detail::MemoryScope scope(memory);
+  // Float literals round to nearest whatever the caller's rounding mode
+  const detail::NearestRounding rounding;
   const detail::Text spec{.origin = origin, .bytes = text};
   check_encoding(spec);
   const detail::SpecSyntax syntax = detail::parse_spec(spec);
@@ -189,6 +192,8 @@ Data Spec::read_text(std::string_view text, std::string_view origin,
                      const Params &params) const {
   const detail::MemoryScope scope(*impl_->memory);
   check_params(params);
+  // Input floats and float arithmetic round to nearest
+  const detail::NearestRounding rounding;
   const detail::Text input{.origin = origin, .bytes = text};
   detail::Columns columns = detail::execute(impl_->plan, impl_->text(), input);
   return detail::DataAccess::data(

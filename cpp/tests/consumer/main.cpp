@@ -1,10 +1,11 @@
 // Reads the opening job shop with the installed or fetched library, with the
 // count of jobs bounded by a constant of a library the host binds, and the
-// DIMACS CNF, PSPLIB, QAPLIB, TSPTW, Nonogram and DIMACS colouring readers of
-// spec/1.0/formats.md, whose clauses wrap lines, whose successor rows are
-// ragged, whose matrix rows wrap lines, whose time windows are checked at an
-// explicit location, and whose sections have label aliases and keyed rows,
-// with and without a default.
+// DIMACS CNF, PSPLIB, QAPLIB, TSPTW, Nonogram, DIMACS colouring, TSPLIB and
+// CVRPLIB readers of spec/1.0/formats.md, whose clauses wrap lines, whose
+// successor rows are ragged, whose matrix rows wrap lines, whose time windows
+// are checked at an explicit location, whose sections have label aliases and
+// keyed rows, with and without a default, whose coordinates are floats, and
+// whose packed matrix, keyed demands and depots are read and checked.
 
 #include <iris/iris.hpp>
 
@@ -204,6 +205,138 @@ known = flatten(weights)
   return true;
 }
 
+/// Read TSPLIB with float coordinates and CVRPLIB with a packed matrix,
+/// keyed demands and a depot that has a demand, and report what is
+/// unexpected on the standard error. Return whether everything is as
+/// expected.
+bool reads_routing_as_expected() {
+  const iris::Spec tsplib = iris::Spec::parse(
+      R"(type Metric = one of "EXPLICIT" | "EUC_2D" | "CEIL_2D" | "ATT" | "GEO"
+type Coord = -1e9..1e9
+type Packing = layouts {
+  "FULL_MATRIX" => full
+  "LOWER_ROW" => lower by rows
+  "UPPER_ROW" => upper by rows
+  "LOWER_COL" => lower by columns
+  "UPPER_COL" => upper by columns
+  "LOWER_DIAG_ROW" => lower diagonal by rows
+  "UPPER_DIAG_ROW" => upper diagonal by rows
+  "LOWER_DIAG_COL" => lower diagonal by columns
+  "UPPER_DIAG_COL" => upper diagonal by columns
+}
+sections until "EOF" {
+  optional name: "NAME :" rest
+  many comments: "COMMENT :" rest
+  optional kind: "TYPE :" word
+  n: "DIMENSION :" 2..
+  metric: "EDGE_WEIGHT_TYPE :" Metric default "EXPLICIT"
+  packing: "EDGE_WEIGHT_FORMAT :" Packing default "FULL_MATRIX"
+  optional coord_type: "NODE_COORD_TYPE :" word
+  optional display_type: "DISPLAY_DATA_TYPE :" word
+  required when metric != "EXPLICIT" nodes: after "NODE_COORD_SECTION"
+    keyed n by id from 1 line { id: int, x: Coord, y: Coord }
+  required when metric == "EXPLICIT" weights: after "EDGE_WEIGHT_SECTION"
+    matrix[n, n] 0.. layout packing
+  optional display: after "DISPLAY_DATA_SECTION"
+    keyed n by id from 1 line { id: int, x: float, y: float }
+}
+)",
+      "tsplib.iris");
+  const iris::Data tour = tsplib.read_text("NAME : five\n"
+                                           "DIMENSION : 3\n"
+                                           "EDGE_WEIGHT_TYPE : EUC_2D\n"
+                                           "NODE_COORD_SECTION\n"
+                                           "2 3 0\n"
+                                           "1 0 0\n"
+                                           "3 1.5 2e0\n"
+                                           "EOF\n");
+  std::vector<double> coordinates;
+  for (const iris::Value node : tour["nodes"])
+    coordinates.push_back(node["x"].number() + node["y"].number());
+  if (tour["weights"].present() ||
+      (coordinates != std::vector<double>{0.0, 3.0, 3.5})) {
+    std::cerr << "unexpected TSPLIB coordinates\n";
+    return false;
+  }
+
+  const iris::Spec cvrplib =
+      iris::Spec::parse(R"(type Metric = one of "EXPLICIT" | "EUC_2D"
+type Coord = -1e9..1e9
+type Packing = layouts {
+  "FULL_MATRIX" => full
+  "LOWER_ROW" => lower by rows
+}
+sections until "EOF" {
+  optional name: "NAME :" rest
+  many comments: "COMMENT :" rest
+  _: "TYPE :" one of "CVRP"
+  n: "DIMENSION :" 2..
+  capacity: "CAPACITY :" 1..
+  metric: "EDGE_WEIGHT_TYPE :" Metric
+  packing: "EDGE_WEIGHT_FORMAT :" Packing default "FULL_MATRIX"
+  optional display_type: "DISPLAY_DATA_TYPE :" word
+  required when metric == "EUC_2D" nodes: after "NODE_COORD_SECTION"
+    keyed n by id from 1 line { id: int, x: Coord, y: Coord }
+  required when metric == "EXPLICIT" weights: after "EDGE_WEIGHT_SECTION"
+    matrix[n, n] 0.. layout packing
+  demands: after "DEMAND_SECTION"
+    keyed n by id from 1 line { id: int, amount: 0.. }
+  depots: after "DEPOT_SECTION"
+    [until -1] 1..n
+}
+check all(d in demands: d.amount <= capacity) "demand over capacity"
+check size(depots) > 0 && distinct(depots) "need distinct depots"
+check all(d in depots: demands[d - 1].amount == 0) "depot has demand"
+)",
+                        "cvrplib.iris");
+  // The input of conformance case formats--format-cvrplib
+  const std::string routes = "NAME : handmade-n4-k2\n"
+                             "TYPE : CVRP\n"
+                             "DIMENSION : 4\n"
+                             "EDGE_WEIGHT_TYPE : EXPLICIT\n"
+                             "EDGE_WEIGHT_FORMAT: LOWER_ROW \n"
+                             "CAPACITY : 100\n"
+                             "EDGE_WEIGHT_SECTION\n"
+                             "    12    15     9    20    14    11\n"
+                             "DEMAND_SECTION\n"
+                             "2 60 \n"
+                             "1 0\n"
+                             "3 30 \n"
+                             "4 50\n"
+                             "DEPOT_SECTION\n"
+                             "1\n"
+                             "-1\n"
+                             "EOF\n";
+  const iris::Data fleet = cvrplib.read_text(routes, "cvrplib.txt");
+  const iris::IntMatrix weights = fleet["weights"].int_matrix();
+  std::vector<std::int64_t> demands;
+  for (const iris::Value demand : fleet["demands"])
+    demands.push_back(demand["amount"].integer());
+  if ((std::vector<std::int64_t>(weights.cells().begin(),
+                                 weights.cells().end()) !=
+       std::vector<std::int64_t>{0, 12, 15, 20, 12, 0, 9, 14, 15, 9, 0, 11, 20,
+                                 14, 11, 0}) ||
+      (demands != std::vector<std::int64_t>{0, 60, 30, 50})) {
+    std::cerr << "unexpected CVRPLIB data\n";
+    return false;
+  }
+  // The depot has a demand, which the check finds through the depot
+  std::string loaded = routes;
+  loaded.replace(loaded.find("1 0\n"), 4, "1 2\n");
+  const auto depot = cvrplib.try_read_text(loaded, "depot.txt");
+  const iris::Path amount{std::string("demands"), std::size_t{0},
+                          std::string("amount")};
+  if (depot || (depot.error().code() != iris::ErrorCode::CheckFailed) ||
+      (depot.error().path() != amount) ||
+      (depot.error().context().size() != 1) ||
+      (depot.error().context()[0].path !=
+       iris::Path{std::string("depots"), std::size_t{0}})) {
+    std::cerr << "unexpected depot with a demand\n";
+    return false;
+  }
+  return true;
+}
+
 } // namespace
 
 int main() try {
@@ -390,7 +523,8 @@ RESOURCEAVAILABILITIES:
     std::cerr << "unexpected short successors\n";
     return EXIT_FAILURE;
   }
-  if (!reads_matrices_as_expected() || !reads_sections_as_expected())
+  if (!reads_matrices_as_expected() || !reads_sections_as_expected() ||
+      !reads_routing_as_expected())
     return EXIT_FAILURE;
   const iris::Data named =
       iris::Spec::parse("name: word\n").read_text("jobshop\n");

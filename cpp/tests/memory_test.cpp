@@ -252,8 +252,44 @@ check any(w in known: w > 1) "too light"
   check(memory.outstanding() == 0, "all memory of sections returned");
 }
 
-/// A large declared count or matrix reserves nothing before its elements
-/// are read
+/// Read floats, decimals, a packed matrix, keyed rows, a conditional and a
+/// required section, with `memory` as the only heap
+void reads_routing_with_resource() {
+  CountingResource memory;
+  {
+    const ForbidGlobalHeap forbid;
+    const iris::Spec spec = iris::Spec::parse(R"(type P = layouts {
+  "FULL_MATRIX_WITH_A_LONG_NAME" => full
+  "LOWER_DIAG_ROW_WITH_A_LONG_NAME" => lower diagonal by rows
+}
+sections until "EOF" {
+  n: "DIMENSION :" 2..
+  packing: "FORMAT :" P default "FULL_MATRIX_WITH_A_LONG_NAME"
+  required when n > 2 weights: after "WEIGHTS" matrix[n, n] float layout packing
+  nodes: after "NODES" keyed n by id from 1 line { id: int, x: -1e9..1e9 }
+}
+tenths: [2] decimal places 1
+point: if n == 3 then { x: float } else { x = 0.0 }
+total = sum(nodes.x) + point.x
+check all(w in tenths: w < 100) "large"
+)",
+                                              "routing.iris", {}, memory);
+    const iris::Data data = spec.read_text(
+        "DIMENSION : 3\nFORMAT : LOWER_DIAG_ROW_WITH_A_LONG_NAME\n"
+        "WEIGHTS\n0 1.5 0 2 2.5 0\nNODES\n3 1\n1 2.5\n2 -1\nEOF\n"
+        "1.5 2.5\n0.25\n",
+        "routing");
+    check(data["weights"].float_matrix().cells().size() == 9,
+          "a packed matrix");
+    check(data["nodes"][0]["x"].number() == 2.5, "rows in key order");
+    check(data["total"].number() == 2.75, "a float sum");
+  }
+  check(forbidden_allocations == 0, "no global allocation for routing");
+  check(memory.outstanding() == 0, "all memory of routing returned");
+}
+
+/// A large declared count, matrix or keyed count reserves nothing before
+/// its elements are read
 void allocates_no_declared_count() {
   CountingResource memory;
   const iris::Spec spec = iris::Spec::parse(
@@ -269,6 +305,16 @@ void allocates_no_declared_count() {
   const auto cells = matrix.try_read_text("1000000 1 2", "matrix");
   check(!cells && cells.error().code() == iris::ErrorCode::InputMissing,
         "matrix dimensions larger than the input");
+  // Keyed rows index the keys read, not the slots the count declares
+  const iris::Spec keyed = iris::Spec::parse(
+      "points: keyed 1000000000 by id from 1 line { id: int, x: int }\n",
+      "keyed.iris", {}, memory);
+  const auto far = keyed.try_read_text("1000000000 4\n", "keyed");
+  check(!far && far.error().code() == iris::ErrorCode::InputMissing &&
+            far.error().input_span() && far.error().input_span()->line == 2 &&
+            far.error().input_span()->column == 1 &&
+            far.error().path() == iris::Path{"points"},
+        "a first key at the end of a large count, then no second row");
   check(memory.largest() < 4096, "no allocation for the declared counts");
 }
 
@@ -541,6 +587,7 @@ int main() {
     run("reads_with_resource", reads_with_resource);
     run("reads_strings_with_resource", reads_strings_with_resource);
     run("reads_sections_with_resource", reads_sections_with_resource);
+    run("reads_routing_with_resource", reads_routing_with_resource);
     run("allocates_no_declared_count", allocates_no_declared_count);
     run("accesses_without_allocating", accesses_without_allocating);
     run("reads_files_with_resource", reads_files_with_resource);

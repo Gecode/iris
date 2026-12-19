@@ -35,6 +35,9 @@ inline constexpr std::size_t no_node = std::numeric_limits<std::size_t>::max();
 /// successful check establishes).
 struct SchemaNode {
   Kind kind{};
+  /// The places of an int read by a decimal reader, which the canonical
+  /// schema shows; a computed int has none
+  std::optional<int> places{};
   /// Whether a value may be absent, as declared
   bool may_be_absent = false;
   /// Whether the schema of the data shows the values as optional
@@ -84,13 +87,15 @@ enum class Layer {
 /// The kind of a prepared expression
 enum class PlanExprKind {
   Int,        ///< An integer known at preparation
+  Float,      ///< A float literal
   String,     ///< A string literal
   Bool,       ///< A boolean literal
   Path,       ///< A binding followed by steps through records and arrays
-  Negate,     ///< Negation of an integer
+  Negate,     ///< Negation of a number
   Not,        ///< Negation of a boolean
-  Arithmetic, ///< Checked arithmetic on two integers
-  Compare,    ///< A comparison of two integers
+  Arithmetic, ///< Checked arithmetic on two integers, or binary64
+              ///< arithmetic on two floats
+  Compare,    ///< A comparison of two scalars of one type
   Logical,    ///< `&&` or `||`, which evaluates its right operand only when
               ///< the left one does not decide
   Length,     ///< The number of Unicode scalar values of a string
@@ -101,7 +106,12 @@ enum class PlanExprKind {
               ///< the elements of an array of arrays
   Quantifier, ///< `all` or `any` over the elements of an array, each bound
               ///< in a scope of its own
+  Round,      ///< `floor`, `ceil` or `round` of a float, an int
 };
+
+/// The type of the operands of a negation, an arithmetic operation, a
+/// comparison or an aggregate
+enum class Operand { Int, Float, String, Bool };
 
 /// A prepared expression
 struct PlanExpr {
@@ -109,6 +119,10 @@ struct PlanExpr {
   Bytes range{};
   /// The value of an integer
   std::int64_t value = 0;
+  /// The value of a float literal
+  double number = 0.0;
+  /// The type of the operands, or of the elements of an aggregate
+  Operand operand = Operand::Int;
   /// The text of a string literal
   String text{};
   /// The value of a boolean literal
@@ -123,7 +137,7 @@ struct PlanExpr {
   Comparison comparison = Comparison::Equal;
   Arithmetic arithmetic = Arithmetic::Add;
   Logical logical = Logical::And;
-  /// The function of an aggregate or quantifier
+  /// The function of an aggregate, quantifier or rounding
   Function function = Function::Sum;
   /// The layer that a flatten removes from the elements of its array
   Layer layer = Layer::Array;
@@ -144,17 +158,24 @@ struct PlanPatternPart;
 /// The kind of a prepared reader. A named reader is prepared as its
 /// definition, once for each use.
 enum class PlanReaderKind {
-  Scalar,  ///< One token, or a part of a bounded line
-  Block,   ///< A record of statements
-  Repeat,  ///< An array
-  Line,    ///< A reader bounded to one line
-  Pattern, ///< A record of the captures of a line pattern
-  Matrix,  ///< Rows of int cells within a row boundary
+  Scalar,      ///< One token, or a part of a bounded line
+  Block,       ///< A record of statements
+  Repeat,      ///< An array
+  Line,        ///< A reader bounded to one line
+  Pattern,     ///< A record of the captures of a line pattern
+  Matrix,      ///< Rows of numeric cells within a row boundary, or a triangle
+               ///< of them in a packed layout
+  Conditional, ///< One of two readers of one schema, which write the same
+               ///< columns, as a condition decides
+  Keyed,       ///< Lines of records placed by their keys
 };
 
 /// What a scalar reader reads and how it converts it
 enum class ScalarKind {
   Int,        ///< A token, converted to an integer
+  Float,      ///< A token, converted to the nearest binary64 number
+  Decimal,    ///< A token with a fraction, scaled exactly to an integer
+  Layouts,    ///< A token that must be a word of the layouts, as a string
   Word,       ///< A token, as a string
   Rest,       ///< The rest of a bounded line, without its outer blanks
   Raw,        ///< The rest of a bounded line as it is
@@ -176,10 +197,14 @@ struct PlanReader {
   Bytes range{};
   /// What a scalar reader reads
   ScalarKind scalar = ScalarKind::Int;
-  /// The bounds of an integer reader, absent when open
+  /// The bounds of a numeric reader, absent when open, and whether each
+  /// excludes its value. The bounds of a decimal bound its scaled integer.
   Node<PlanExpr> lower{};
   Node<PlanExpr> upper{};
+  bool lower_exclusive = false;
   bool exclusive = false;
+  /// The places of a decimal
+  int places = 0;
   /// The `subtract` keyword of an integer reader, and the amount
   Bytes subtract{};
   Node<PlanExpr> adjustment{};
@@ -215,6 +240,22 @@ struct PlanReader {
   Seq<PlanPatternPart> parts{};
   /// The words of a vocabulary
   Seq<String> words{};
+  /// The words of a layouts reader, or the layouts that the selector of a
+  /// matrix chooses from
+  Seq<LayoutEntry> layouts{};
+  /// The value that names the cell order of a matrix, and the `layout`
+  /// keyword
+  Node<PlanExpr> layout{};
+  Bytes layout_keyword{};
+  /// The condition of a conditional, whose reader is `element` when it
+  /// holds and `otherwise` when it fails
+  Node<PlanExpr> condition{};
+  Node<PlanReader> otherwise{};
+  /// The `keyed` keyword of keyed rows and the key of their first row;
+  /// `count` is the number of rows, `element` the block of a row, which
+  /// writes a record column of its own, and `start_keyword` the `line`
+  Bytes keyword{};
+  std::int64_t base = 0;
   /// The column the reader writes, or no_node for a count
   std::size_t column = no_node;
 };
@@ -282,12 +323,14 @@ struct PlanStmt {
 
 /// How often the section of an arm occurs (spec/1.0/reading.md, sections)
 enum class Occurrence {
-  Required, ///< Exactly once
-  Default,  ///< At most once, with a default value otherwise
-  Optional, ///< At most once, its value absent otherwise
-  Many,     ///< Any number of times, into an array
-  Keyed,    ///< At most once for each key in a range, into an array whose
-            ///< element for a missing key is the default or absent
+  Required,     ///< Exactly once
+  Default,      ///< At most once, with a default value otherwise
+  Optional,     ///< At most once, its value absent otherwise
+  Many,         ///< Any number of times, into an array
+  Keyed,        ///< At most once for each key in a range, into an array whose
+                ///< element for a missing key is the default or absent
+  RequiredWhen, ///< At most once, its value absent otherwise, and once when
+                ///< a condition holds as the sections close
 };
 
 /// A label of an arm, with its runs of blanks normalized
@@ -324,6 +367,8 @@ struct PlanArm {
   Bytes keyed{};
   Node<PlanExpr> lower{};
   Node<PlanExpr> upper{};
+  /// The condition of a `required when` arm
+  Node<PlanExpr> condition{};
   /// The earlier arms whose values this arm uses, which must occur or
   /// settle before its header
   Seq<std::size_t> prerequisites{};

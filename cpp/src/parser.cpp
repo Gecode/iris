@@ -1,6 +1,7 @@
 #include "syntax.hpp"
 
 #include "lexer.hpp"
+#include "numbers.hpp"
 #include "pattern.hpp"
 #include "text.hpp"
 
@@ -23,9 +24,9 @@ constexpr std::array<std::string_view, 15> statement_words{
     "line",   "sections",   "format", "comment",   "stop",
     "ignore", "separators", "param",  "instances", "until"};
 
-/// Option words, which end an open range
-constexpr std::array<std::string_view, 6> option_words{
-    "as", "layout", "subtract", "strict", "wrapped", "default"};
+/// Option words and the words of a conditional, which end an open range
+constexpr std::array<std::string_view, 8> option_words{
+    "as", "layout", "subtract", "strict", "wrapped", "default", "then", "else"};
 
 /// The settings, which come before the statements that read
 constexpr std::array<std::string_view, 5> setting_words{
@@ -40,12 +41,7 @@ struct Pending {
 };
 
 /// Readers that start with a keyword and are still to come
-constexpr std::array<Pending, 8> pending_readers{{
-    {"float", "the `float` reader", "v1-032"},
-    {"decimal", "the `decimal` reader", "v1-032"},
-    {"layouts", "a layout reader", "v1-032"},
-    {"if", "a conditional reader", "v1-032"},
-    {"keyed", "a keyed reader", "v1-032"},
+constexpr std::array<Pending, 3> pending_readers{{
     {"bigint", "the `bigint` reader", "v1-033"},
     {"choice", "a choice reader", "v1-033"},
     {"chars", "the `chars` reader", "v1-034"},
@@ -58,21 +54,14 @@ constexpr std::array<Pending, 3> pending_statements{{
     {"library", "a library declaration", "v1-035"},
 }};
 
-/// Functions that are still to come
-constexpr std::array<Pending, 3> pending_functions{{
-    {"floor", "the function `floor`", "v1-032"},
-    {"ceil", "the function `ceil`", "v1-032"},
-    {"round", "the function `round`", "v1-032"},
-}};
-
-/// A function of an array or string and its name
+/// A function and its name
 struct NamedFunction {
   std::string_view name;
   Function function;
 };
 
 /// The functions
-constexpr std::array<NamedFunction, 9> functions{{
+constexpr std::array<NamedFunction, 12> functions{{
     {"size", Function::Size},
     {"sum", Function::Sum},
     {"min", Function::Min},
@@ -82,6 +71,9 @@ constexpr std::array<NamedFunction, 9> functions{{
     {"flatten", Function::Flatten},
     {"all", Function::All},
     {"any", Function::Any},
+    {"floor", Function::Floor},
+    {"ceil", Function::Ceil},
+    {"round", Function::Round},
 }};
 
 /// Return the entry of `word` in `table`, or null
@@ -481,8 +473,10 @@ private:
           at_name("optional") ? ArmModifier::Optional : ArmModifier::Many;
       arm.modifier_range = take().range;
     } else if (at_name("required") && at_name("when", 1)) {
-      pending({"required", "a conditionally required section", "v1-032"},
-              peek().range);
+      arm.modifier = ArmModifier::RequiredWhen;
+      arm.modifier_range = take().range;
+      take();
+      arm.condition = expression();
     }
     arm.name = name();
     expect(":");
@@ -535,6 +529,17 @@ private:
         adjustment(*reader);
         return reader;
       }
+      if (word == "float")
+        return make_node<Reader>(
+            Reader{.kind = ReaderKind::Float, .range = take().range});
+      if (word == "decimal")
+        return decimal();
+      if (word == "layouts")
+        return layouts();
+      if (word == "if")
+        return conditional();
+      if (word == "keyed")
+        return keyed();
       if (word == "word")
         return make_node<Reader>(
             Reader{.kind = ReaderKind::Word, .range = take().range});
@@ -586,6 +591,128 @@ private:
     return reader;
   }
 
+  /// Return the end of the last token taken
+  [[nodiscard]] std::size_t taken_end() const {
+    return tokens_[at_ - 1].range.end;
+  }
+
+  /// Parse `decimal places p`, which a comparison `> e`, `>= e`, `< e` or
+  /// `<= e`, or `in lo..hi` or `in lo..<hi`, may follow on the same line
+  Node<Reader> decimal() {
+    const std::size_t start = take().range.start;
+    expect_word("places");
+    if (peek().kind != TokenKind::Int)
+      syntax("expected the number of places");
+    auto reader = make_node<Reader>(
+        Reader{.kind = ReaderKind::Decimal, .places = take().range});
+    const std::optional<Comparison> op = comparison_ahead();
+    const bool ordered = op && (*op != Comparison::Equal) &&
+                         (*op != Comparison::NotEqual) && !peek().after_break;
+    if (ordered) {
+      take();
+      Node<Expr> bound = sum();
+      if ((*op == Comparison::Greater) || (*op == Comparison::GreaterEqual)) {
+        reader->lower = std::move(bound);
+        reader->lower_exclusive = *op == Comparison::Greater;
+      } else {
+        reader->upper = std::move(bound);
+        reader->exclusive = *op == Comparison::Less;
+      }
+    } else if (at_name("in") && !peek().after_break) {
+      take();
+      reader->lower = sum();
+      if (!at_range())
+        syntax("expected a range with both ends");
+      reader->exclusive = text(take()) == "..<";
+      reader->upper = sum();
+    }
+    reader->range = {start, taken_end()};
+    return reader;
+  }
+
+  /// Parse `layouts { "W" => order, ... }`, whose entries newlines or
+  /// commas separate
+  Node<Reader> layouts() {
+    const std::size_t start = take().range.start;
+    expect("{");
+    auto reader = make_node<Reader>(Reader{.kind = ReaderKind::Layouts});
+    while (!at_punct("}")) {
+      if (peek().kind == TokenKind::End)
+        syntax("expected `}`");
+      reader->layouts.push_back(layout_entry());
+      if (at_punct(","))
+        take();
+      else if (!at_punct("}") && !peek().after_break)
+        syntax("expected a newline or `,` between layouts");
+    }
+    reader->range = {start, take().range.end};
+    return reader;
+  }
+
+  /// Parse `"W" => full` or `"W" => lower|upper [diagonal] by rows|columns`
+  LayoutEntry layout_entry() {
+    Token &word = string();
+    LayoutEntry entry{.word = std::move(word.text), .range = word.range};
+    expect("=>");
+    if (at_name("full")) {
+      take();
+      return entry;
+    }
+    if (!at_name("lower") && !at_name("upper"))
+      syntax("expected `full`, `lower` or `upper`");
+    entry.order.full = false;
+    entry.order.triangle = at_name("lower") ? Triangle::Lower : Triangle::Upper;
+    take();
+    if (at_name("diagonal")) {
+      take();
+      entry.order.diagonal = true;
+    }
+    expect_word("by");
+    if (!at_name("rows") && !at_name("columns"))
+      syntax("expected `rows` or `columns`");
+    entry.order.by_columns = at_name("columns");
+    take();
+    return entry;
+  }
+
+  /// Parse `if c then R else R`
+  Node<Reader> conditional() {
+    const Bytes keyword = take().range;
+    auto reader = make_node<Reader>(
+        Reader{.kind = ReaderKind::Conditional, .keyword = keyword});
+    reader->condition = expression();
+    expect_word("then");
+    reader->element = this->reader();
+    expect_word("else");
+    reader->otherwise = this->reader();
+    reader->range = {keyword.start, taken_end()};
+    return reader;
+  }
+
+  /// Parse `keyed n by key from base line { ... }`
+  Node<Reader> keyed() {
+    const Bytes keyword = take().range;
+    auto reader = make_node<Reader>(
+        Reader{.kind = ReaderKind::Keyed, .keyword = keyword});
+    reader->count = atom();
+    expect_word("by");
+    reader->key = name();
+    expect_word("from");
+    if (peek().kind != TokenKind::Int)
+      syntax("expected the integer the keys start from");
+    const Bytes base = take().range;
+    reader->base = integer(base, base.start, false)->value;
+    reader->base_range = base;
+    if (!at_name("line"))
+      syntax("expected `line`");
+    reader->line_keyword = take().range;
+    if (!at_punct("{"))
+      syntax("expected the block of a row");
+    reader->element = block();
+    reader->range = {keyword.start, taken_end()};
+    return reader;
+  }
+
   /// Parse the adjustment `subtract k` of an integer reader, if it has one
   void adjustment(Reader &reader) {
     if (!at_name("subtract"))
@@ -630,7 +757,8 @@ private:
           at_name("strict") ? RowBoundary::Strict : RowBoundary::Wrapped;
       matrix->boundary_keyword = take().range;
     } else if (at_name("layout")) {
-      pending({"layout", "a packed matrix layout", "v1-032"}, peek().range);
+      matrix->layout_keyword = take().range;
+      matrix->layout = expression();
     }
     return matrix;
   }
@@ -872,6 +1000,13 @@ private:
     const Bytes minus = take().range;
     if (peek().kind == TokenKind::Int)
       return integer(take().range, minus.start, true);
+    if (peek().kind == TokenKind::Float) {
+      // The sign is part of the literal, so `-0.0` keeps it
+      Node<Expr> literal = floating(take().range);
+      literal->number = -literal->number;
+      literal->range.start = minus.start;
+      return literal;
+    }
     Node<Expr> operand = unary();
     auto e = make_node<Expr>(Expr{.kind = ExprKind::Negate,
                                   .range = {minus.start, operand->range.end},
@@ -903,6 +1038,20 @@ private:
         Expr{.kind = ExprKind::Int, .range = range, .value = value});
   }
 
+  /// Return the float literal at `digits`, which must be a finite binary64
+  /// number other than a subnormal, or zero spelled as zero
+  [[nodiscard]] Node<Expr> floating(Bytes digits) const {
+    const std::string_view spelling =
+        spec_.bytes.substr(digits.start, digits.end - digits.start);
+    const std::optional<double> value = parse_float(spelling);
+    if (!value)
+      throw source_error(ErrorCode::SourceNumber,
+                         "the float is outside the normal binary64 range",
+                         spec_, digits);
+    return make_node<Expr>(
+        Expr{.kind = ExprKind::Float, .range = digits, .number = *value});
+  }
+
   Node<Expr> atom() {
     const Token &token = peek();
     switch (token.kind) {
@@ -913,7 +1062,7 @@ private:
     case TokenKind::Big:
       pending({"", "a bigint literal", "v1-033"}, token.range);
     case TokenKind::Float:
-      pending({"", "a float literal", "v1-032"}, token.range);
+      return floating(take().range);
     case TokenKind::String: {
       Token &literal = take();
       return make_node<Expr>(Expr{.kind = ExprKind::String,
@@ -950,12 +1099,9 @@ private:
     take();
     const auto *known =
         std::ranges::find(functions, word, &NamedFunction::name);
-    if (known == functions.end()) {
-      if (const Pending *entry = find_pending(pending_functions, word))
-        pending(*entry, name_range);
+    if (known == functions.end())
       throw source_error(ErrorCode::SourceName, "unknown function", spec_,
                          name_range);
-    }
     auto e = make_node<Expr>(Expr{
         .kind = ExprKind::Call, .function = known->function, .op = name_range});
     const bool quantifier = (known->function == Function::All) ||

@@ -23,7 +23,8 @@ struct Shape {
 /**
  * The values of one schema node in the order they were read
  *
- * An integer column holds the integers. A string column holds the bytes of
+ * An integer column holds the integers, and a float column the floats. A
+ * string column holds the bytes of
  * its strings one after another and their offsets, starting with 0: string
  * i is the bytes from offsets[i] to before offsets[i + 1]. A record column
  * counts its records: record i has row i of each field column, a field
@@ -36,6 +37,7 @@ struct Shape {
  */
 struct Column {
   Seq<std::int64_t> ints;
+  Seq<double> floats;
   Seq<char> chars;
   Seq<std::size_t> offsets;
   Seq<Shape> shapes;

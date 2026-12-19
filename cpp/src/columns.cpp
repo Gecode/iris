@@ -21,6 +21,8 @@ std::size_t Columns::size(std::size_t column) const {
   switch (node(column).kind) {
   case Kind::Int:
     return values.ints.size();
+  case Kind::Float:
+    return values.floats.size();
   case Kind::Record:
     return values.records;
   case Kind::Array:

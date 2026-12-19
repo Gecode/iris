@@ -107,39 +107,9 @@
       "task": "v1-034",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--conditional-missing": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--conditional-record": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--conditional-schema": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--counted-instances-trailing": {
       "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
       "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--decimal-overflow": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--decimal-precision": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--decimal-rounding": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--default-division": {
@@ -192,16 +162,6 @@
       "task": "v1-035",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/cases--float-ordered-sum": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--format-cvrplib-depot": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--format-jobshop-duplicate": {
       "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
       "task": "v1-034",
@@ -210,11 +170,6 @@
     "conformance/cases/1.0/spec-examples/cases--format-sudoku-box": {
       "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
       "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--format-tsplib-missing": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--guarded-instance": {
@@ -240,21 +195,6 @@
     "conformance/cases/1.0/spec-examples/cases--interval-reversed": {
       "reason": "The C++ reader does not have the reader work of step 5, WCNF and ordered choices, yet.",
       "task": "v1-033",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--keyed-duplicate-first": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--keyed-order": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--keyed-original-line": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--label-bound": {
@@ -332,11 +272,6 @@
       "task": "v1-033",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--matrix-before-dimension": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--mixed-bigint-add": {
       "reason": "The C++ reader does not have the reader work of step 5, WCNF and ordered choices, yet.",
       "task": "v1-033",
@@ -345,11 +280,6 @@
     "conformance/cases/1.0/spec-examples/cases--mixed-bigint-bound": {
       "reason": "The C++ reader does not have the reader work of step 5, WCNF and ordered choices, yet.",
       "task": "v1-033",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--mixed-range": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--move-bound-commits": {
@@ -377,50 +307,20 @@
       "task": "v1-035",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/cases--packed-matrix": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--portable-library": {
       "reason": "The C++ driver transport does not accept this request yet: library files need v1-035.",
       "task": "v1-035",
       "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--positive-round": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
-      "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--rejected-tail-conversion": {
       "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
       "task": "v1-034",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--round-overflow": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--selected-before-rejection": {
       "reason": "The C++ driver transport does not accept this request yet: instance selectors need v1-034.",
       "task": "v1-034",
       "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--settled-late-comment": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--settled-late-default": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--settled-packing": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
-      "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--simple-choice-dzn": {
       "reason": "The C++ driver transport does not accept this request yet: dzn needs v1-035.",
@@ -446,11 +346,6 @@
       "reason": "The C++ driver transport does not accept this request yet: instance selectors need v1-034.",
       "task": "v1-034",
       "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--unbound-unselected-arm": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
-      "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--unfiltered-optional-weight": {
       "reason": "The C++ reader does not have the reader work of step 5, WCNF and ordered choices, yet.",
@@ -512,16 +407,6 @@
       "task": "v1-034",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/errors--error-eval-layout": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/errors--error-eval-nonfinite": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/errors--error-export-name": {
       "reason": "The C++ driver transport does not accept this request yet: dzn needs v1-035.",
       "task": "v1-035",
@@ -531,11 +416,6 @@
       "reason": "The C++ driver transport does not accept this request yet: dzn needs v1-035.",
       "task": "v1-035",
       "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/errors--error-input-overflow": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
-      "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/errors--error-input-symbol": {
       "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
@@ -557,11 +437,6 @@
       "task": "v1-033",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/errors--error-structure-key": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/errors--error-structure-unknown": {
       "reason": "The C++ reader does not have the reader work of step 5, WCNF and ordered choices, yet.",
       "task": "v1-033",
@@ -570,11 +445,6 @@
     "conformance/cases/1.0/spec-examples/formats--format-binpack": {
       "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
       "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/formats--format-cvrplib": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/formats--format-jobshop": {
@@ -590,11 +460,6 @@
     "conformance/cases/1.0/spec-examples/formats--format-taillard": {
       "reason": "The C++ reader does not have the reader work of step 6, Whole files and instances, yet.",
       "task": "v1-034",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/formats--format-tsplib": {
-      "reason": "The C++ reader does not have the reader work of step 4, TSPLIB and CVRPLIB, yet.",
-      "task": "v1-032",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/formats--format-wcnf": {

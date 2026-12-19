@@ -3,6 +3,8 @@
 #include "numbers.hpp"
 
 #include <algorithm>
+#include <bit>
+#include <cmath>
 #include <string>
 #include <utility>
 
@@ -17,22 +19,63 @@ namespace iris::detail {
 
 namespace {
 
-bool holds(Comparison comparison, std::int64_t a, std::int64_t b) {
+bool holds(Comparison comparison, std::strong_ordering order) {
   switch (comparison) {
   case Comparison::Equal:
-    return a == b;
+    return order == 0;
   case Comparison::NotEqual:
-    return a != b;
+    return order != 0;
   case Comparison::Less:
-    return a < b;
+    return order < 0;
   case Comparison::Greater:
-    return a > b;
+    return order > 0;
   case Comparison::LessEqual:
-    return a <= b;
+    return order <= 0;
   case Comparison::GreaterEqual:
-    return a >= b;
+    return order >= 0;
   }
   std::unreachable();
+}
+
+/// Return the order of the finite floats `a` and `b`, whose zeros are equal
+std::strong_ordering float_order(double a, double b) {
+  if (a < b)
+    return std::strong_ordering::less;
+  if (a > b)
+    return std::strong_ordering::greater;
+  return std::strong_ordering::equal;
+}
+
+/// Return a key of the finite float `value` whose order is the order of
+/// the floats and whose zeros are equal
+std::int64_t float_key(double value) {
+  if (value == 0.0)
+    return 0;
+  const auto bits = std::bit_cast<std::int64_t>(std::fabs(value));
+  return (value < 0.0) ? -bits : bits;
+}
+
+/// Return the int that `function` rounds the finite `value` to, if it is
+/// in the signed 64-bit range
+std::optional<std::int64_t> round_to_int(Function function, double value) {
+  double rounded = 0.0;
+  switch (function) {
+  case Function::Floor:
+    rounded = std::floor(value);
+    break;
+  case Function::Ceil:
+    rounded = std::ceil(value);
+    break;
+  default:
+    // Exact halves go away from zero
+    rounded = std::round(value);
+    break;
+  }
+  // Both ends are powers of two, so the comparisons are exact
+  constexpr double limit = 9223372036854775808.0;
+  if ((rounded < -limit) || (rounded >= limit))
+    return std::nullopt;
+  return static_cast<std::int64_t>(rounded);
 }
 
 /// Return the number of Unicode scalar values of the valid UTF-8 `text`
@@ -65,6 +108,8 @@ Evaluated Executor::evaluate(const PlanExpr &expr) {
   switch (expr.kind) {
   case PlanExprKind::Int:
     return {.integer = expr.value};
+  case PlanExprKind::Float:
+    return {.number = expr.number};
   case PlanExprKind::String:
     return {.text = expr.text};
   case PlanExprKind::Bool:
@@ -72,6 +117,9 @@ Evaluated Executor::evaluate(const PlanExpr &expr) {
   case PlanExprKind::Path:
     return path(expr);
   case PlanExprKind::Negate: {
+    // Negating a float is exact
+    if (expr.operand == Operand::Float)
+      return {.number = -value(*expr.left).number};
     const std::optional<std::int64_t> value = checked_neg(integer(*expr.left));
     if (!value)
       throw evaluation_error(ErrorCode::EvalOverflow, "integer overflow",
@@ -111,6 +159,8 @@ Evaluated Executor::evaluate(const PlanExpr &expr) {
     return flatten(expr);
   case PlanExprKind::Quantifier:
     return quantifier(expr);
+  case PlanExprKind::Round:
+    return rounded(expr);
   }
   std::unreachable();
 }
@@ -146,6 +196,8 @@ Evaluated Executor::resolve(Cell cell) const {
   Evaluated value{.stored = cell};
   if (node.kind == Kind::Int)
     value.integer = values.ints[cell.row];
+  else if (node.kind == Kind::Float)
+    value.number = values.floats[cell.row];
   return value;
 }
 
@@ -231,8 +283,10 @@ bool Executor::witnesses(const PlanExpr &expr) const {
 Evaluated Executor::path(const PlanExpr &expr) {
   Evaluated value = bindings_[frames_[expr.level] + expr.slot];
   // An outer boolean cannot locate a failure inside a quantifier
-  if (!value.stored && !witnesses(expr))
+  if (!value.stored && !witnesses(expr)) {
     value.witness.reset();
+    value.context.clear();
+  }
   for (const PlanPathStep &step : expr.steps) {
     if (step.kind == PathStepKind::Field) {
       value = field(std::move(value), step.field);
@@ -270,11 +324,68 @@ Evaluated Executor::compare(const PlanExpr &expr) {
     if (!token && from_token(*at))
       token = at;
   }
-  return {.truth = holds(expr.comparison, left.integer, right.integer),
+  return {.truth = holds(expr.comparison, order(expr.operand, left, right)),
           .witness = token ? token : first};
 }
 
+std::strong_ordering Executor::order(Operand operand, const Evaluated &a,
+                                     const Evaluated &b) const {
+  switch (operand) {
+  case Operand::Int:
+    return a.integer <=> b.integer;
+  case Operand::Float:
+    return float_order(a.number, b.number);
+  case Operand::String: {
+    // Strings compare by their bytes
+    const int compared = text_of(a).compare(text_of(b));
+    return compared <=> 0;
+  }
+  case Operand::Bool:
+    return a.truth <=> b.truth;
+  }
+  std::unreachable();
+}
+
+Evaluated Executor::rounded(const PlanExpr &expr) {
+  const std::optional<std::int64_t> rounded =
+      round_to_int(expr.function, value(*expr.left).number);
+  if (!rounded)
+    throw evaluation_error(ErrorCode::EvalOverflow,
+                           "the integer is outside the signed 64-bit range",
+                           expr.op);
+  return {.integer = *rounded};
+}
+
 Evaluated Executor::arithmetic(const PlanExpr &expr) {
+  if (expr.operand == Operand::Float) {
+    // Binary64 arithmetic rounded once, to a finite result
+    const double a = value(*expr.left).number;
+    const double b = value(*expr.right).number;
+    double result = 0.0;
+    switch (expr.arithmetic) {
+    case Arithmetic::Add:
+      result = a + b;
+      break;
+    case Arithmetic::Subtract:
+      result = a - b;
+      break;
+    case Arithmetic::Multiply:
+      result = a * b;
+      break;
+    case Arithmetic::Divide:
+      if (b == 0.0)
+        throw evaluation_error(ErrorCode::EvalDivision, "division by zero",
+                               expr.op);
+      result = a / b;
+      break;
+    case Arithmetic::Remainder:
+      std::unreachable();
+    }
+    if (!std::isfinite(result))
+      throw evaluation_error(ErrorCode::EvalNonfinite,
+                             "the result is not a finite float", expr.op);
+    return {.number = result};
+  }
   const std::int64_t x = integer(*expr.left);
   const std::int64_t y = integer(*expr.right);
   const bool divides = (expr.arithmetic == Arithmetic::Divide) ||
@@ -316,6 +427,18 @@ Evaluated Executor::aggregate(const PlanExpr &expr) {
   case Function::Size:
     return {.integer = static_cast<std::int64_t>(size)};
   case Function::Sum: {
+    if (expr.operand == Operand::Float) {
+      // Added in order from positive zero, rounded at each step
+      double sum = 0.0;
+      for (std::size_t index = 0; index < size; index++) {
+        work_.charge();
+        sum += demand(element_of(array, index), range).number;
+        if (!std::isfinite(sum))
+          throw evaluation_error(ErrorCode::EvalNonfinite,
+                                 "the result is not a finite float", expr.op);
+      }
+      return {.number = sum};
+    }
     std::int64_t sum = 0;
     for (std::size_t index = 0; index < size; index++) {
       work_.charge();
@@ -329,23 +452,10 @@ Evaluated Executor::aggregate(const PlanExpr &expr) {
     return {.integer = sum};
   }
   case Function::Min:
-  case Function::Max: {
-    std::optional<Evaluated> best;
-    for (std::size_t index = 0; index < size; index++) {
-      work_.charge();
-      Evaluated element = demand(element_of(array, index), range);
-      if (!best || ((expr.function == Function::Min)
-                        ? (element.integer < best->integer)
-                        : (element.integer > best->integer)))
-        best = std::move(element);
-    }
-    if (!best)
-      throw evaluation_error(ErrorCode::EvalEmpty, "the array has no elements",
-                             expr.op);
-    return std::move(*best);
-  }
+  case Function::Max:
+    return extremum(expr, array);
   case Function::Distinct: {
-    Evaluated distinct = this->distinct(array, range);
+    Evaluated distinct = this->distinct(array, expr.operand, range);
     if (!witnesses(*expr.left))
       distinct.witness.reset();
     return distinct;
@@ -355,11 +465,34 @@ Evaluated Executor::aggregate(const PlanExpr &expr) {
   }
 }
 
-/// Return whether the integers of `array` are distinct, with the first
+/// Return the first least or greatest element of `array`, which keeps its
+/// path and input
+Evaluated Executor::extremum(const PlanExpr &expr, const Evaluated &array) {
+  const bool least = expr.function == Function::Min;
+  std::optional<Evaluated> best;
+  const std::size_t size = size_of(array);
+  for (std::size_t index = 0; index < size; index++) {
+    work_.charge();
+    Evaluated element = demand(element_of(array, index), expr.left->range);
+    const std::strong_ordering compared =
+        best ? order(expr.operand, element, *best)
+             : std::strong_ordering::equal;
+    if (!best || (least ? (compared < 0) : (compared > 0)))
+      best = std::move(element);
+  }
+  if (!best)
+    throw evaluation_error(ErrorCode::EvalEmpty, "the array has no elements",
+                           expr.op);
+  return std::move(*best);
+}
+
+/// Return whether the scalars of `array` are distinct, with the first
 /// repeated one as witness when they are not. The elements are demanded in
 /// order, so a repeat before the first absent element decides.
-Evaluated Executor::distinct(const Evaluated &array, Bytes range) {
+Evaluated Executor::distinct(const Evaluated &array, Operand operand,
+                             Bytes range) {
   scratch_.clear();
+  texts_.clear();
   std::optional<Evaluated> absent;
   const std::size_t size = size_of(array);
   for (std::size_t index = 0; index < size; index++) {
@@ -369,17 +502,30 @@ Evaluated Executor::distinct(const Evaluated &array, Bytes range) {
       absent = std::move(element);
       break;
     }
-    scratch_.emplace_back(element.integer, index);
+    if (operand == Operand::String)
+      texts_.emplace_back(text_of(element), index);
+    else
+      scratch_.emplace_back((operand == Operand::Float)
+                                ? float_key(element.number)
+                                : element.integer,
+                            index);
   }
-  std::ranges::sort(scratch_);
-  std::optional<std::size_t> repeated;
-  for (std::size_t i = 1; i < scratch_.size(); i++) {
-    work_.charge();
-    if ((scratch_[i].first == scratch_[i - 1].first) &&
-        ((i < 2) || (scratch_[i - 2].first != scratch_[i].first)) &&
-        (!repeated || (scratch_[i].second < *repeated)))
-      repeated = scratch_[i].second;
-  }
+  // The second of equal values that comes first in the array repeats
+  const auto first_repeat = [&](auto &values) {
+    std::ranges::sort(values);
+    std::optional<std::size_t> repeated;
+    for (std::size_t i = 1; i < values.size(); i++) {
+      work_.charge();
+      if ((values[i].first == values[i - 1].first) &&
+          ((i < 2) || (values[i - 2].first != values[i].first)) &&
+          (!repeated || (values[i].second < *repeated)))
+        repeated = values[i].second;
+    }
+    return repeated;
+  };
+  const std::optional<std::size_t> repeated = (operand == Operand::String)
+                                                  ? first_repeat(texts_)
+                                                  : first_repeat(scratch_);
   if (repeated)
     return {.truth = false, .witness = location(element_of(array, *repeated))};
   if (absent)
@@ -436,16 +582,33 @@ Evaluated Executor::quantifier(const PlanExpr &expr) {
       continue;
     if (!all)
       return {.truth = true};
-    result = {.truth = false,
-              .witness =
-                  condition.witness ? condition.witness : location(element)};
+    result = {.truth = false};
+    if (condition.witness) {
+      enclose(condition, element);
+      result.witness = condition.witness;
+      result.context = std::move(condition.context);
+    } else {
+      result.witness = location(element);
+    }
     break;
   }
   if (!all && !result.truth)
     result.witness = location(array);
-  if (!witnesses(*expr.left))
+  if (!witnesses(*expr.left)) {
     result.witness.reset();
+    result.context.clear();
+  }
   return result;
+}
+
+void Executor::enclose(Evaluated &condition, const Evaluated &element) const {
+  if (element.absent)
+    return;
+  const std::optional<Cell> at = location(element);
+  if (!at || (at == condition.witness) ||
+      (std::ranges::find(condition.context, *at) != condition.context.end()))
+    return;
+  condition.context.insert(condition.context.begin(), *at);
 }
 
 bool Executor::from_token(Cell cell) const {
@@ -485,23 +648,31 @@ Path Executor::value_path(Cell cell) const {
   return path_of(columns_, cell.column, cell.row);
 }
 
+Witness Executor::witness_of(Cell cell) const {
+  Witness witness{.path = value_path(cell), .input_span = std::nullopt};
+  while (plan_.kept[cell.column] && (cell.row < origins_[cell.column].size())) {
+    const Origin &origin = origins_[cell.column][cell.row];
+    if (origin.kind == OriginKind::Value) {
+      cell = origin.cell;
+      continue;
+    }
+    if (origin.kind != OriginKind::None)
+      witness.input_span = span_in(input_, origin.bytes);
+    break;
+  }
+  return witness;
+}
+
 Error Executor::check_failed(const PlanStmt &statement,
-                             std::optional<Cell> witness) const {
+                             std::optional<Cell> witness,
+                             const Seq<Cell> &context) const {
   ErrorDetails details{.spec_span = span_in(spec_, statement.keyword)};
   if (witness) {
-    details.path = value_path(*witness);
-    Cell cell = *witness;
-    while (plan_.kept[cell.column] &&
-           (cell.row < origins_[cell.column].size())) {
-      const Origin &origin = origins_[cell.column][cell.row];
-      if (origin.kind == OriginKind::Value) {
-        cell = origin.cell;
-        continue;
-      }
-      if (origin.kind != OriginKind::None)
-        details.input_span = span_in(input_, origin.bytes);
-      break;
-    }
+    Witness selected = witness_of(*witness);
+    details.path = std::move(selected.path);
+    details.input_span = selected.input_span;
+    for (const Cell cell : context)
+      details.context.push_back(witness_of(cell));
   } else {
     const std::size_t start = records_.back().start();
     details.input_span = span_in(input_, {start, start});

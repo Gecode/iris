@@ -42,6 +42,7 @@
 #include <cmath>
 #include <limits>
 #include <system_error>
+#include <utility>
 
 namespace iris::detail {
 
@@ -98,6 +99,114 @@ std::optional<double> parse_float(std::string_view t) {
   if ((std::fpclassify(v) == FP_SUBNORMAL) || ((v == 0.0) && !is_exact_zero(t)))
     return std::nullopt;
   return v;
+}
+
+namespace {
+
+/// Test whether `t` is one or more digits
+bool all_digits(std::string_view t) {
+  return !t.empty() && std::ranges::all_of(t, is_digit);
+}
+
+/// Test whether the unsigned `t` is digits, optionally followed by a point
+/// and digits
+bool decimal_spelling(std::string_view t) {
+  const std::size_t point = t.find('.');
+  if (point == std::string_view::npos)
+    return all_digits(t);
+  return all_digits(t.substr(0, point)) && all_digits(t.substr(point + 1));
+}
+
+/// Return `t` without its sign
+std::string_view unsigned_part(std::string_view t) {
+  return (!t.empty() && is_sign(t[0])) ? t.substr(1) : t;
+}
+
+} // namespace
+
+NumberRead read_float(std::string_view t, double &value) {
+  const std::string_view number = unsigned_part(t);
+  const std::size_t e = number.find_first_of("eE");
+  const std::string_view significand = number.substr(0, e);
+  if (!decimal_spelling(significand))
+    return NumberRead::Token;
+  // The power of ten of the first significant digit, saturated
+  std::int64_t exponent = 0;
+  if (e != std::string_view::npos) {
+    const std::string_view digits = unsigned_part(number.substr(e + 1));
+    if (!all_digits(digits))
+      return NumberRead::Token;
+    for (const char digit : digits)
+      exponent = std::min<std::int64_t>((exponent * 10) + (digit - '0'),
+                                        std::int64_t{1} << 40);
+    if (number[e + 1] == '-')
+      exponent = -exponent;
+  }
+  const bool negative = t.starts_with('-');
+  const auto [end, ec] =
+      std::from_chars(number.data(), number.data() + number.size(), value,
+                      std::chars_format::general);
+  if (ec == std::errc()) {
+    if (negative)
+      value = -value;
+    return NumberRead::Value;
+  }
+  // Out of range: a number of large magnitude overflows, and one of small
+  // magnitude, which from_chars may refuse once it rounds to zero, is zero
+  const std::size_t point = std::min(significand.find('.'), significand.size());
+  const std::size_t first = significand.find_first_not_of("0.");
+  if (first != std::string_view::npos) {
+    const auto position = static_cast<std::int64_t>(point) -
+                          static_cast<std::int64_t>(first) -
+                          ((first < point) ? 1 : 0);
+    if (exponent + position >= 0)
+      return NumberRead::Overflow;
+  }
+  value = negative ? -0.0 : 0.0;
+  return NumberRead::Value;
+}
+
+NumberRead read_decimal(std::string_view t, int places, std::int64_t &value) {
+  const std::string_view number = unsigned_part(t);
+  if (!decimal_spelling(number))
+    return NumberRead::Token;
+  const std::size_t point = std::min(number.find('.'), number.size());
+  const std::string_view whole = number.substr(0, point);
+  const std::string_view fraction =
+      (point < number.size()) ? number.substr(point + 1) : std::string_view();
+  const auto kept = std::min(fraction.size(), static_cast<std::size_t>(places));
+  if (!std::ranges::all_of(fraction.substr(kept),
+                           [](char digit) { return digit == '0'; }))
+    return NumberRead::Places;
+  // The magnitude may be one more than the greatest int, for the least
+  constexpr auto limit =
+      static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) + 1;
+  std::uint64_t magnitude = 0;
+  const auto add = [&](char digit) {
+    const auto d = static_cast<std::uint64_t>(digit - '0');
+    if (magnitude > (limit - d) / 10)
+      return false;
+    magnitude = (magnitude * 10) + d;
+    return true;
+  };
+  for (const char digit : whole)
+    if (!add(digit))
+      return NumberRead::Overflow;
+  for (const char digit : fraction.substr(0, kept))
+    if (!add(digit))
+      return NumberRead::Overflow;
+  for (auto pad = kept; std::cmp_less(pad, places); pad++)
+    if (!add('0'))
+      return NumberRead::Overflow;
+  if (t.starts_with('-')) {
+    value = (magnitude == limit) ? std::numeric_limits<std::int64_t>::min()
+                                 : -static_cast<std::int64_t>(magnitude);
+    return NumberRead::Value;
+  }
+  if (magnitude == limit)
+    return NumberRead::Overflow;
+  value = static_cast<std::int64_t>(magnitude);
+  return NumberRead::Value;
 }
 
 std::string_view write_float(double value, FloatBuffer &buffer) {

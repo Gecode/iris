@@ -101,6 +101,18 @@ std::optional<Start> start_of(const PlanReader &reader) {
   case PlanReaderKind::Line:
   case PlanReaderKind::Pattern:
     return Start{.mode = StartMode::Line, .keyword = reader.range};
+  case PlanReaderKind::Keyed:
+    return Start{.mode = StartMode::Line, .keyword = reader.start_keyword};
+  case PlanReaderKind::Conditional: {
+    // Both readers must start alike
+    const std::optional<Start> then = start_of(*reader.element);
+    const std::optional<Start> otherwise = start_of(*reader.otherwise);
+    if (!then || !otherwise || (then->mode != otherwise->mode) ||
+        (then->keyword.start != otherwise->keyword.start) ||
+        (then->keyword.end != otherwise->keyword.end))
+      return std::nullopt;
+    return then;
+  }
   case PlanReaderKind::Block:
     for (const Node<PlanStmt> &stmt : reader.body)
       if (const std::optional<Start> start = start_of(*stmt))
@@ -111,6 +123,28 @@ std::optional<Start> start_of(const PlanReader &reader) {
 }
 
 } // namespace
+
+/// Return the layout table of the values of `reader`, if one layouts
+/// reader reads them: through lines, and through a conditional whose
+/// readers have equal tables
+const Seq<LayoutEntry> *layout_table(const PlanReader &reader) {
+  switch (reader.kind) {
+  case PlanReaderKind::Scalar:
+    return (reader.scalar == ScalarKind::Layouts) ? &reader.layouts : nullptr;
+  case PlanReaderKind::Line:
+    return layout_table(*reader.element);
+  case PlanReaderKind::Conditional: {
+    const Seq<LayoutEntry> *then = layout_table(*reader.element);
+    const Seq<LayoutEntry> *otherwise = layout_table(*reader.otherwise);
+    return ((then != nullptr) && (otherwise != nullptr) &&
+            (*then == *otherwise))
+               ? then
+               : nullptr;
+  }
+  default:
+    return nullptr;
+  }
+}
 
 Preparer::Preparer(std::span<const Library> libraries, const Text &spec)
     : spec_(spec) {
@@ -218,6 +252,7 @@ std::size_t Preparer::copy_node(std::size_t node, bool declared) {
   schema_.nodes[copy].optional =
       declared ? this->node(node).may_be_absent : this->node(node).optional;
   schema_.nodes[copy].names = this->node(node).names;
+  schema_.nodes[copy].places = this->node(node).places;
   // The schema grows while the children are copied, so the children are
   // taken by index
   const std::size_t children = this->node(node).children.size();
@@ -226,16 +261,39 @@ std::size_t Preparer::copy_node(std::size_t node, bool declared) {
   return copy;
 }
 
+void Preparer::unscale(std::size_t node) {
+  schema_.nodes[node].places.reset();
+  for (const std::size_t child : this->node(node).children)
+    unscale(child);
+}
+
+bool Preparer::same_schema(std::size_t a, std::size_t b) const {
+  const SchemaNode &x = node(a);
+  const SchemaNode &y = node(b);
+  if ((x.kind != y.kind) || (x.may_be_absent != y.may_be_absent) ||
+      (x.places != y.places) || (x.names != y.names) ||
+      (x.children.size() != y.children.size()))
+    return false;
+  for (std::size_t i = 0; i < x.children.size(); i++)
+    if (!same_schema(x.children[i], y.children[i]))
+      return false;
+  return true;
+}
+
 std::size_t Preparer::type_node(const Type &type, std::size_t layer) {
   if (layer == type.layers.size()) {
     std::size_t copy = 0;
     if (type.node == no_node) {
-      copy = add_node(type.string ? Kind::String : Kind::Int);
+      copy = add_node(type.string     ? Kind::String
+                      : type.floating ? Kind::Float
+                                      : Kind::Int);
       kept_[copy] = true;
     } else {
       copy = copy_node(type.node, true);
       schema_.nodes[copy].may_be_absent = false;
       schema_.nodes[copy].optional = false;
+      // A computed value has no places
+      unscale(copy);
     }
     return copy;
   }
@@ -399,7 +457,9 @@ Node<PlanStmt> Preparer::read(const Stmt &stmt, const Target &target,
     schema_.nodes[column].parent = target.record;
   } else {
     plan->name = stmt.name.text;
-    declare_field(stmt.name.text, target.record, column);
+    Entry &entry = declare_field(stmt.name.text, target.record, column);
+    if (const Seq<LayoutEntry> *table = layout_table(*plan->reader))
+      entry.layouts = *table;
   }
   return plan;
 }
@@ -420,7 +480,8 @@ Node<PlanStmt> Preparer::computed(const Stmt &stmt, const Target &target) {
   const Type &type = typed.type;
   if (type.boolean && field)
     throw unsupported("a computed boolean", "v1-033", spec_, stmt.expr->range);
-  const bool scalar = type.boolean || is_integer(type) || is_string(type);
+  const bool scalar =
+      type.boolean || is_integer(type) || is_float(type) || is_string(type);
   if (!scalar && (!field || !copyable(type)))
     throw unsupported("a computed array or record", "v1-035", spec_,
                       stmt.expr->range);
@@ -474,14 +535,15 @@ Node<PlanStmt> Preparer::check(const Stmt &stmt, const Target &target) {
   return plan;
 }
 
-/// Prepare the `at` path of a check, which must name an integer or string
-/// value, and keep the input locations of the values it can select
+/// Prepare the `at` path of a check, which must name an integer, float or
+/// string value, and keep the input locations of the values it can select
 Node<PlanExpr> Preparer::check_location(const Expr &expr) {
   Typed typed = expression(expr);
   if (typed.expr->kind != PlanExprKind::Path)
     fail(ErrorCode::SourceType, "a check location must name a value",
          expr.range);
-  if (!is_integer(typed.type) && !is_string(typed.type))
+  if (!is_integer(typed.type) && !is_float(typed.type) &&
+      !is_string(typed.type))
     throw unsupported("a check location at a collection or record", "v1-035",
                       spec_, expr.range);
   return std::move(typed.expr);
@@ -558,10 +620,17 @@ Node<PlanReader> Preparer::reader(const Reader &reader, LineContext context) {
   size_++;
   switch (reader.kind) {
   case ReaderKind::Int:
+  case ReaderKind::Float:
+  case ReaderKind::Decimal:
+  case ReaderKind::Layouts:
   case ReaderKind::Word:
   case ReaderKind::Rest:
   case ReaderKind::Raw:
     return scalar(reader, context, true);
+  case ReaderKind::Conditional:
+    return conditional(reader, context);
+  case ReaderKind::Keyed:
+    return keyed_rows(reader, context);
   case ReaderKind::Named:
     return named(reader, context);
   case ReaderKind::Block: {
@@ -617,30 +686,20 @@ Node<PlanReader> Preparer::scalar(const Reader &reader, LineContext context,
       PlanReader{.kind = PlanReaderKind::Scalar, .range = reader.range});
   Kind kind = Kind::String;
   switch (reader.kind) {
-  case ReaderKind::Int: {
-    kind = Kind::Int;
-    plan->scalar = ScalarKind::Int;
-    const auto bound = [&](const Expr &expr) {
-      Typed typed = expression(expr);
-      if (!is_integer(typed.type))
-        fail(ErrorCode::SourceType, "a bound must be an integer", reader.range);
-      return std::move(typed.expr);
-    };
-    if (reader.lower)
-      plan->lower = bound(*reader.lower);
-    if (reader.upper)
-      plan->upper = bound(*reader.upper);
-    plan->exclusive = reader.exclusive;
-    if (reader.adjustment) {
-      Typed amount = expression(*reader.adjustment);
-      if (!is_integer(amount.type))
-        fail(ErrorCode::SourceType, "an adjustment must be an integer",
-             reader.adjustment->range);
-      plan->subtract = reader.subtract;
-      plan->adjustment = std::move(amount.expr);
-    }
+  case ReaderKind::Int:
+    kind = range(reader, *plan);
     break;
-  }
+  case ReaderKind::Float:
+    kind = Kind::Float;
+    plan->scalar = ScalarKind::Float;
+    break;
+  case ReaderKind::Decimal:
+    kind = Kind::Int;
+    decimal(reader, *plan);
+    break;
+  case ReaderKind::Layouts:
+    layouts(reader, *plan);
+    break;
   case ReaderKind::Word:
     plan->scalar = ScalarKind::Word;
     break;
@@ -652,9 +711,98 @@ Node<PlanReader> Preparer::scalar(const Reader &reader, LineContext context,
         (reader.kind == ReaderKind::Rest) ? ScalarKind::Rest : ScalarKind::Raw;
     break;
   }
-  if (stored)
+  if (stored) {
     plan->column = add_node(kind);
+    if (plan->scalar == ScalarKind::Decimal)
+      schema_.nodes[plan->column].places = plan->places;
+  }
   return plan;
+}
+
+/// Prepare the bounds and adjustment of `int` or a numeric range. Its
+/// bounds have one type, int or float, which its values have.
+Kind Preparer::range(const Reader &reader, PlanReader &plan) {
+  Typed lower;
+  Typed upper;
+  if (reader.lower)
+    lower = expression(*reader.lower);
+  if (reader.upper)
+    upper = expression(*reader.upper);
+  std::optional<Operand> operand;
+  bool mixed = false;
+  for (const Typed *bound : {&lower, &upper}) {
+    if (!bound->expr)
+      continue;
+    const std::optional<Operand> type = operand_of(bound->type);
+    const bool numeric =
+        type && ((*type == Operand::Int) || (*type == Operand::Float));
+    if (!numeric || (operand && (*operand != *type)))
+      mixed = true;
+    operand = type;
+  }
+  if (mixed)
+    fail(ErrorCode::SourceType, "the bounds of a range need one numeric type",
+         reader.range);
+  const bool floating = operand == Operand::Float;
+  plan.scalar = floating ? ScalarKind::Float : ScalarKind::Int;
+  plan.lower = std::move(lower.expr);
+  plan.upper = std::move(upper.expr);
+  plan.exclusive = reader.exclusive;
+  if (reader.adjustment) {
+    if (floating)
+      fail(ErrorCode::SourceType, "only an int reader can subtract",
+           {.start = reader.subtract.start,
+            .end = reader.adjustment->range.end});
+    Typed amount = expression(*reader.adjustment);
+    if (!is_integer(amount.type))
+      fail(ErrorCode::SourceType, "an adjustment must be an integer",
+           reader.adjustment->range);
+    plan.subtract = reader.subtract;
+    plan.adjustment = std::move(amount.expr);
+  }
+  return floating ? Kind::Float : Kind::Int;
+}
+
+/// Prepare `decimal places p`, whose bound bounds the scaled int
+void Preparer::decimal(const Reader &reader, PlanReader &plan) {
+  plan.scalar = ScalarKind::Decimal;
+  const std::string_view digits = spec_.bytes.substr(
+      reader.places.start, reader.places.end - reader.places.start);
+  int places = 0;
+  for (const char digit : digits) {
+    places = (places * 10) + (digit - '0');
+    if (places > 18)
+      break;
+  }
+  if (places > 18)
+    fail(ErrorCode::SourceNumber, "a decimal has 0 through 18 places",
+         reader.places);
+  plan.places = places;
+  const auto bound = [&](const Expr &expr) {
+    Typed typed = expression(expr);
+    if (!is_integer(typed.type))
+      fail(ErrorCode::SourceType, "the bound of a decimal is an int",
+           expr.range);
+    return std::move(typed.expr);
+  };
+  if (reader.lower)
+    plan.lower = bound(*reader.lower);
+  if (reader.upper)
+    plan.upper = bound(*reader.upper);
+  plan.lower_exclusive = reader.lower_exclusive;
+  plan.exclusive = reader.exclusive;
+}
+
+/// Prepare `layouts { "W" => order, ... }`, whose words are distinct
+void Preparer::layouts(const Reader &reader, PlanReader &plan) const {
+  plan.scalar = ScalarKind::Layouts;
+  for (const LayoutEntry &entry : reader.layouts) {
+    if (std::ranges::find(plan.layouts, entry.word, &LayoutEntry::word) !=
+        plan.layouts.end())
+      fail(ErrorCode::SourceDuplicate, "this word already names a layout",
+           entry.range);
+    plan.layouts.push_back(entry);
+  }
 }
 
 /// Prepare a use of a named reader
@@ -695,8 +843,12 @@ Node<PlanReader> Preparer::repeat(const Reader &reader, LineContext context) {
            reader.count->range);
     plan->count = std::move(count.expr);
   }
-  if (reader.count_reader)
+  if (reader.count_reader) {
     plan->count_reader = scalar(*reader.count_reader, context, false);
+    if (plan->count_reader->scalar != ScalarKind::Int)
+      fail(ErrorCode::SourceType, "a count is an int",
+           reader.count_reader->range);
+  }
   plan->column = add_node(Kind::Array);
   if (reader.index) {
     bindable(*reader.index);
@@ -739,8 +891,9 @@ Node<PlanReader> Preparer::repeat(const Reader &reader, LineContext context) {
   return plan;
 }
 
-/// Prepare `matrix[r, c] T`, whose cells T reads as integers, and whose
-/// `strict` or `wrapped` rows start new lines
+/// Prepare `matrix[r, c] T`, whose cells T reads as ints, decimals or
+/// floats, whose `strict` or `wrapped` rows start new lines, and whose
+/// `layout` names the order of its cells
 Node<PlanReader> Preparer::matrix(const Reader &reader, LineContext context) {
   auto plan = make_node<PlanReader>(
       PlanReader{.kind = PlanReaderKind::Matrix,
@@ -750,15 +903,79 @@ Node<PlanReader> Preparer::matrix(const Reader &reader, LineContext context) {
   plan->row_count = integer(*reader.row_count, reader.row_count->range);
   plan->column_count =
       integer(*reader.column_count, reader.column_count->range);
+  if (reader.layout)
+    layout(reader, *plan);
   if (reader.boundary != RowBoundary::Free)
     line_boundary(reader.boundary_keyword, context);
   plan->column = add_node(Kind::Matrix);
   plan->element = this->reader(*reader.element, context);
   const PlanReader &cell = *plan->element;
-  if ((cell.kind != PlanReaderKind::Scalar) || (cell.scalar != ScalarKind::Int))
-    fail(ErrorCode::SourceType, "a matrix reads int cells", cell.range);
+  const bool numeric = (cell.kind == PlanReaderKind::Scalar) &&
+                       ((cell.scalar == ScalarKind::Int) ||
+                        (cell.scalar == ScalarKind::Decimal) ||
+                        (cell.scalar == ScalarKind::Float));
+  if (!numeric)
+    fail(ErrorCode::SourceType, "a matrix reads int, decimal or float cells",
+         cell.range);
   schema_.nodes[plan->column].children.push_back(cell.column);
   schema_.nodes[cell.column].parent = plan->column;
+  return plan;
+}
+
+/// Prepare `layout name`, which names a present string field that one
+/// layouts reader reads
+void Preparer::layout(const Reader &reader, PlanReader &plan) {
+  const Expr &selector = *reader.layout;
+  Typed typed = expression(selector);
+  if ((typed.expr->kind != PlanExprKind::Path) || !typed.expr->steps.empty())
+    throw unsupported("a layout path through fields", "v1-035", spec_,
+                      selector.range);
+  if (!typed.type.layers.empty() || !is_string(typed.type))
+    fail(ErrorCode::SourceType, "a layout needs a present string",
+         selector.range);
+  const Entry *entry = entry_at(typed.expr->level, typed.expr->slot);
+  if ((entry == nullptr) || !entry->layouts)
+    fail(ErrorCode::SourceType,
+         "a layout needs a field read by one layouts reader", selector.range);
+  plan.layouts = *entry->layouts;
+  plan.layout = std::move(typed.expr);
+  plan.layout_keyword = reader.layout_keyword;
+}
+
+/// Prepare `keyed n by key from base line { key: int, ... }`: n lines, each
+/// a record placed at its key minus the base. Each row is read into a
+/// record column of its own and moved into place when all are read.
+Node<PlanReader> Preparer::keyed_rows(const Reader &reader,
+                                      LineContext context) {
+  line_boundary(reader.line_keyword, context);
+  auto plan =
+      make_node<PlanReader>(PlanReader{.kind = PlanReaderKind::Keyed,
+                                       .range = reader.range,
+                                       .start = StartMode::Line,
+                                       .start_keyword = reader.line_keyword,
+                                       .keyword = reader.keyword,
+                                       .base = reader.base});
+  plan->count = integer(*reader.count, reader.count->range);
+  plan->column = add_node(Kind::Array);
+  plan->element = this->reader(*reader.element, LineContext::Bounded);
+  const PlanReader &row = *plan->element;
+  const std::size_t record = row.column;
+  const PlanStmt *first = row.body.empty() ? nullptr : row.body.front().get();
+  const bool reads_key =
+      (first != nullptr) && (first->kind == PlanStmtKind::Read) &&
+      (first->name == reader.key.text) && !node(record).names.empty() &&
+      (node(record).names.front() == reader.key.text) &&
+      (first->reader->kind == PlanReaderKind::Scalar) &&
+      (first->reader->scalar == ScalarKind::Int);
+  if (!reads_key)
+    fail(ErrorCode::SourceType,
+         "the first field of a keyed row must read this int key",
+         reader.key.range);
+  // The rows move with their inputs
+  schema_.nodes[record].parent = plan->column;
+  keep_tree(record);
+  add_element(plan->column, copy_node(record, false));
+  kept_[plan->column] = true;
   return plan;
 }
 

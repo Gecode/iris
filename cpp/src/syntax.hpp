@@ -11,7 +11,7 @@ namespace iris::detail {
 
 /*
  * The syntax tree of the reader specs this reader implements: the forms of
- * steps 0 to 3 of docs/1.0-reader-cases.md. The parser rejects every other
+ * steps 0 to 4 of docs/1.0-reader-cases.md. The parser rejects every other
  * valid form with an error that names the task that owns it.
  */
 
@@ -49,18 +49,22 @@ enum class Function {
   Flatten, ///< The present values, or the elements of the inner arrays
   All,     ///< Whether a condition holds for every element
   Any,     ///< Whether a condition holds for some element
+  Floor,   ///< The greatest int not above a float
+  Ceil,    ///< The least int not below a float
+  Round,   ///< The nearest int to a float, halves away from zero
 };
 
 /// The kind of an expression
 enum class ExprKind {
   Int,        ///< An integer literal
+  Float,      ///< A float literal
   String,     ///< A string literal
   Bool,       ///< `true` or `false`
   Path,       ///< A name followed by fields and subscripts, such as `xs[0].y`
-  Negate,     ///< `-e` on anything but an integer literal
+  Negate,     ///< `-e` on anything but a number literal
   Not,        ///< `!e` on a boolean
-  Arithmetic, ///< An arithmetic operation on two integers
-  Compare,    ///< A comparison of two integers
+  Arithmetic, ///< An arithmetic operation on two numbers of one type
+  Compare,    ///< A comparison of two scalars of one type
   Logical,    ///< `&&` or `||` on two booleans
   Call,       ///< A function applied to one argument, or a quantifier
               ///< `all(x in a [where p]: q)` over its binder
@@ -85,6 +89,8 @@ struct Expr {
   Bytes range{};
   /// The value of an integer literal
   std::int64_t value = 0;
+  /// The value of a float literal
+  double number = 0.0;
   /// The decoded text of a string literal
   String text{};
   /// The value of a boolean literal
@@ -124,17 +130,53 @@ struct Label {
 
 /// The kind of a reader
 enum class ReaderKind {
-  Int,        ///< `int`, or an integer range such as `0..<m`
-  Word,       ///< `word`
-  Rest,       ///< `rest`
-  Raw,        ///< `raw`
-  Named,      ///< A reader named by `type`
-  Block,      ///< `{ ... }`
-  Repeat,     ///< `[...] element`
-  Line,       ///< `line element`
-  Pattern,    ///< `line "pattern"`, a record of the captures
-  Matrix,     ///< `matrix[r, c] element`, with a row boundary
-  Vocabulary, ///< `one of "a" | "b"`: one of the listed words, as a string
+  Int,         ///< `int`, or a numeric range such as `0..<m`, whose bounds
+               ///< decide whether it reads ints or floats
+  Float,       ///< `float`
+  Decimal,     ///< `decimal places p`, with an optional bound
+  Layouts,     ///< `layouts { "W" => order, ... }`: a word of the table
+  Conditional, ///< `if c then R else R`
+  Keyed,       ///< `keyed n by key from base line { ... }`: rows placed by
+               ///< their key
+  Word,        ///< `word`
+  Rest,        ///< `rest`
+  Raw,         ///< `raw`
+  Named,       ///< A reader named by `type`
+  Block,       ///< `{ ... }`
+  Repeat,      ///< `[...] element`
+  Line,        ///< `line element`
+  Pattern,     ///< `line "pattern"`, a record of the captures
+  Matrix,      ///< `matrix[r, c] element`, with a row boundary or a layout
+  Vocabulary,  ///< `one of "a" | "b"`: one of the listed words, as a string
+};
+
+/// Which triangle of a square matrix a packed layout reads
+enum class Triangle { Lower, Upper };
+
+/// The order in which a layout reads the cells of a matrix
+/// (spec/1.0/reading.md, keyed rows and matrices)
+struct CellOrder {
+  /// Whether it reads every cell in row order; the rest is then unused
+  bool full = true;
+  /// The triangle a packed layout reads, whether it reads the diagonal,
+  /// and whether it visits the cells column by column
+  Triangle triangle = Triangle::Lower;
+  bool diagonal = false;
+  bool by_columns = false;
+
+  friend bool operator==(const CellOrder &, const CellOrder &) = default;
+};
+
+/// An entry `"W" => order` of a `layouts` reader
+struct LayoutEntry {
+  /// The decoded word and its quoted string
+  String word{};
+  Bytes range{};
+  CellOrder order{};
+
+  friend bool operator==(const LayoutEntry &a, const LayoutEntry &b) {
+    return (a.word == b.word) && (a.order == b.order);
+  }
 };
 
 /// How a matrix bounds its rows to the lines of the input
@@ -160,13 +202,20 @@ struct Reader {
   ReaderKind kind{};
   /// The scalar reader's span, the name of a named reader, the braces of a
   /// block, the brackets of a repetition, the `line` keyword of a line
-  /// or pattern, or a matrix from `matrix` to its closing bracket
+  /// or pattern, a matrix from `matrix` to its closing bracket, or the
+  /// whole of a decimal, layouts, conditional or keyed reader
   Bytes range{};
-  /// The bounds of an integer range, each absent when open
+  /// The `if` of a conditional or the `keyed` of keyed rows
+  Bytes keyword{};
+  /// The bounds of a numeric range or of a decimal, each absent when open
   Node<Expr> lower{};
   Node<Expr> upper{};
-  /// Whether the range excludes its upper bound
+  /// Whether the bounds exclude their values: only a decimal's `> e`
+  /// excludes the lower one
+  bool lower_exclusive = false;
   bool exclusive = false;
+  /// The places of a decimal, the integer token
+  Bytes places{};
   /// The `subtract` keyword of an integer reader and its amount
   Bytes subtract{};
   Node<Expr> adjustment{};
@@ -200,6 +249,23 @@ struct Reader {
   Seq<PatternPart> parts{};
   /// The words of a vocabulary
   Seq<Label> words{};
+  /// The entries of a `layouts` reader
+  Seq<LayoutEntry> layouts{};
+  /// The path after `layout` that names the cell order of a matrix, and
+  /// the keyword
+  Node<Expr> layout{};
+  Bytes layout_keyword{};
+  /// The condition of a conditional, which reads `element` when it holds
+  /// and `otherwise` when it fails
+  Node<Expr> condition{};
+  Node<Reader> otherwise{};
+  /// The key field name of keyed rows, the base its keys count from with
+  /// its token, and the `line` keyword; `count` is the number of rows and
+  /// `element` the block of a row
+  Name key{};
+  std::int64_t base = 0;
+  Bytes base_range{};
+  Bytes line_keyword{};
 };
 
 /// The kind of a part of a pattern
@@ -239,16 +305,19 @@ enum class StmtKind {
 
 /// How often the section of an arm may occur, as its modifier says
 enum class ArmModifier {
-  None,     ///< Once, or once per key of a keyed arm
-  Optional, ///< `optional`: at most once
-  Many,     ///< `many`: any number of times
+  None,         ///< Once, or once per key of a keyed arm
+  Optional,     ///< `optional`: at most once
+  Many,         ///< `many`: any number of times
+  RequiredWhen, ///< `required when c`: at most once, and once when c holds
+                ///< as the sections close
 };
 
 /// An arm of a `sections` statement (spec/1.0/reading.md, sections)
 struct Arm {
-  /// The modifier and its keyword
+  /// The modifier and its keyword, and the condition of `required when`
   ArmModifier modifier = ArmModifier::None;
   Bytes modifier_range{};
+  Node<Expr> condition{};
   /// The field it declares, `_` to discard what it reads
   Name name{};
   /// The labels that start its header lines

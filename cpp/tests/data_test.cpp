@@ -1,6 +1,7 @@
 // Tests of the public API for data: values, schemas and projections of the
-// opening job shop, strings and discarded reads, matrices, absent values, the
-// misuse that AccessError reports, and the driver's JSON of data.
+// opening job shop, strings and discarded reads, matrices, floats and
+// decimals, absent values, the misuse that AccessError reports, and the
+// driver's JSON of data.
 
 #include <iris/iris.hpp>
 
@@ -253,6 +254,64 @@ void reads_matrices() {
         "the driver's JSON of matrices");
 }
 
+/// Floats, exact decimals and a packed matrix of floats
+constexpr std::string_view numbers = R"(x: float
+tenths: [2] decimal places 1
+total = sum(tenths)
+points: [2] line { at: float, n: int }
+type P = layouts { "L" => lower diagonal by rows }
+packing: P
+weights: matrix[2, 2] float layout packing
+)";
+
+void reads_floats_and_decimals() {
+  const iris::Data data = iris::Spec::parse(numbers, "numbers.iris")
+                              .read_text("-0.5 1.5 0.3\n2 1\n3.5 4\nL 1 2 3\n");
+  check(data["x"].kind() == iris::Kind::Float && data["x"].number() == -0.5,
+        "a float");
+  check(iris::kind_name(iris::Kind::Float) == "float", "float kind name");
+  const iris::Schema schema = data.schema();
+  check(schema.field("tenths").element().kind() == iris::Kind::Int &&
+            schema.field("tenths").element().places() == 1,
+        "a decimal is an int with places");
+  check(!schema.field("x").places() && !schema.field("total").places(),
+        "a float and a computed sum have no places");
+  check(data["tenths"][0].integer() == 15 && data["tenths"][1].integer() == 3,
+        "the scaled integers of decimals");
+  check(data["total"].integer() == 18, "the sum of decimals");
+  const std::span<const double> points = data.project("points.at").floats();
+  check(points.size() == 2 && points[0] == 2.0 && points[1] == 3.5,
+        "a projection of floats");
+  check(misuse([&] { static_cast<void>(data.project("points.at").ints()); }),
+        "ints of floats");
+  check(misuse([&] { static_cast<void>(data.project("points.n").floats()); }),
+        "floats of ints");
+  check(misuse([&] { static_cast<void>(data["x"].integer()); }),
+        "integer of a float");
+  check(misuse([&] { static_cast<void>(data["total"].number()); }),
+        "number of an int");
+  const iris::FloatMatrix weights = data["weights"].float_matrix();
+  check(
+      weights.rows() == 2 && weights.columns() == 2 &&
+          std::vector<double>(weights.cells().begin(), weights.cells().end()) ==
+              std::vector<double>{1.0, 2.0, 2.0, 3.0},
+      "a packed matrix mirrored into row order");
+  check(weights[1][0] == 2.0, "a row of floats");
+  check(misuse([&] { static_cast<void>(weights[2]); }),
+        "float row out of range");
+  check(misuse([&] { static_cast<void>(data["weights"].int_matrix()); }),
+        "an int matrix of floats");
+  check(data.schema().field("weights").element().kind() == iris::Kind::Float,
+        "the schema of float cells");
+  check(iris::driver::encode_data(
+            iris::Spec::parse("x: float\nd: decimal places 2\n")
+                .read_text("2 -0.05")) ==
+            R"({"iris":"1.0","schema":{"record":[["x","float"],)"
+            R"(["d",{"type":"int","places":2}]]},"data":{"x":2.0,"d":-5}})"
+            "\n",
+        "the driver's JSON of a float and a decimal");
+}
+
 /// A reader whose optional arms and keyed rows leave values absent
 constexpr std::string_view sparse = R"(sections until "END" {
   optional title: "t" rest
@@ -407,6 +466,7 @@ int main() {
     reports_misuse();
     reads_strings_and_discards();
     reads_matrices();
+    reads_floats_and_decimals();
     reads_absent_values();
     keeps_optional_through_projections();
     outlives_the_spec_and_later_reads();

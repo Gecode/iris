@@ -84,6 +84,8 @@ std::string_view kind_name(Kind kind) {
   switch (kind) {
   case Kind::Int:
     return "int";
+  case Kind::Float:
+    return "float";
   case Kind::String:
     return "string";
   case Kind::Record:
@@ -120,6 +122,10 @@ const detail::SchemaNode &node_of(const detail::SchemaTable *table,
 Kind Schema::kind() const { return node_of(table_, node_).kind; }
 
 bool Schema::optional() const { return node_of(table_, node_).optional; }
+
+std::optional<int> Schema::places() const {
+  return node_of(table_, node_).places;
+}
 
 std::size_t Schema::size() const {
   const detail::SchemaNode &node = node_of(table_, node_);
@@ -214,6 +220,7 @@ std::size_t Value::size() const {
     return offsets[row_ + 1] - offsets[row_];
   }
   case Kind::Int:
+  case Kind::Float:
   case Kind::String:
   case Kind::Matrix:
     break;
@@ -268,6 +275,14 @@ std::int64_t Value::integer() const {
   return columns.columns[column_].ints[row_];
 }
 
+double Value::number() const {
+  const detail::Columns &columns = payload_of(columns_, column_, row_);
+  const Kind kind = columns.node(column_).kind;
+  if (kind != Kind::Float)
+    wrong_kind(kind, "a float");
+  return columns.columns[column_].floats[row_];
+}
+
 std::string_view Value::text() const {
   const detail::Columns &columns = payload_of(columns_, column_, row_);
   const Kind kind = columns.node(column_).kind;
@@ -276,18 +291,50 @@ std::string_view Value::text() const {
   return columns.columns[column_].text(row_);
 }
 
-IntMatrix Value::int_matrix() const {
-  const detail::Columns &columns = payload_of(columns_, column_, row_);
-  const detail::SchemaNode &node = columns.node(column_);
+namespace {
+
+/// Return the column of the cells of the matrix at row `row` of column
+/// `column`, which must have cells of kind `cell`, and the offset and
+/// count of its cells there
+const detail::Column &matrix_cells(const detail::Columns &columns,
+                                   std::size_t column, std::size_t row,
+                                   Kind cell, std::size_t &first,
+                                   std::size_t &count) {
+  const detail::SchemaNode &node = columns.node(column);
   if (node.kind != Kind::Matrix)
     wrong_kind(node.kind, "a matrix");
-  const detail::Column &matrix = columns.columns[column_];
-  const std::size_t first = matrix.offsets[row_];
-  const std::span<const std::int64_t> cells =
-      std::span<const std::int64_t>(columns.columns[node.children.front()].ints)
-          .subspan(first, matrix.offsets[row_ + 1] - first);
-  const detail::Shape shape = matrix.shapes[row_];
-  return {cells, shape.rows, shape.columns};
+  const Kind kind = columns.node(node.children.front()).kind;
+  if (kind != cell)
+    throw AccessError("the matrix has " + std::string(kind_name(kind)) +
+                      " cells, not " + std::string(kind_name(cell)) + " cells");
+  const detail::Column &matrix = columns.columns[column];
+  first = matrix.offsets[row];
+  count = matrix.offsets[row + 1] - first;
+  return columns.columns[node.children.front()];
+}
+
+} // namespace
+
+IntMatrix Value::int_matrix() const {
+  const detail::Columns &columns = payload_of(columns_, column_, row_);
+  std::size_t first = 0;
+  std::size_t count = 0;
+  const detail::Column &cells =
+      matrix_cells(columns, column_, row_, Kind::Int, first, count);
+  const detail::Shape shape = columns.columns[column_].shapes[row_];
+  return {std::span<const std::int64_t>(cells.ints).subspan(first, count),
+          shape.rows, shape.columns};
+}
+
+FloatMatrix Value::float_matrix() const {
+  const detail::Columns &columns = payload_of(columns_, column_, row_);
+  std::size_t first = 0;
+  std::size_t count = 0;
+  const detail::Column &cells =
+      matrix_cells(columns, column_, row_, Kind::Float, first, count);
+  const detail::Shape shape = columns.columns[column_].shapes[row_];
+  return {std::span<const double>(cells.floats).subspan(first, count),
+          shape.rows, shape.columns};
 }
 
 Projection Value::project(std::string_view path) const {
@@ -320,6 +367,11 @@ Projection Value::project(std::string_view path) const {
  */
 
 std::span<const std::int64_t> IntMatrix::operator[](std::size_t i) const {
+  check_index(i, rows_);
+  return cells_.subspan(i * columns_, columns_);
+}
+
+std::span<const double> FloatMatrix::operator[](std::size_t i) const {
   check_index(i, rows_);
   return cells_.subspan(i * columns_, columns_);
 }
@@ -368,6 +420,19 @@ std::span<const std::int64_t> Projection::ints() const {
   if (kind != Kind::Int)
     wrong_kind(kind, "an int");
   return std::span<const std::int64_t>(columns_->columns[column_].ints)
+      .subspan(first_, last_ - first_);
+}
+
+std::span<const double> Projection::floats() const {
+  if (rank() != 1)
+    throw AccessError("a projection of rank " + std::to_string(rank()) +
+                      " has rows, not floats");
+  if (optional_)
+    throw AccessError("the projection is optional, so a value may be absent");
+  const Kind kind = this->kind();
+  if (kind != Kind::Float)
+    wrong_kind(kind, "a float");
+  return std::span<const double>(columns_->columns[column_].floats)
       .subspan(first_, last_ - first_);
 }
 

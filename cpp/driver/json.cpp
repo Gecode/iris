@@ -292,7 +292,13 @@ void append_schema(std::string &out, const Schema &schema) {
 void append_payload_schema(std::string &out, const Schema &schema) {
   switch (schema.kind()) {
   case Kind::Int:
-    out += "\"int\"";
+    if (const std::optional<int> places = schema.places())
+      out += R"({"type":"int","places":)" + std::to_string(*places) + '}';
+    else
+      out += "\"int\"";
+    return;
+  case Kind::Float:
+    out += "\"float\"";
     return;
   case Kind::String:
     out += "\"string\"";
@@ -321,22 +327,41 @@ void append_payload_schema(std::string &out, const Schema &schema) {
   }
 }
 
+/// Append the JSON number of `cell` to `out`
+void append_cell(std::string &out, std::int64_t cell) {
+  out += std::to_string(cell);
+}
+
+/// Append the JSON number of `cell` to `out`: the shortest spelling that
+/// reads back as `cell`, with `.0` when it would read as an integer
+void append_cell(std::string &out, double cell) {
+  std::array<char, 32> buffer{};
+  const std::to_chars_result result =
+      std::to_chars(buffer.data(), buffer.data() + buffer.size(), cell);
+  const std::string_view text(
+      buffer.data(), static_cast<std::size_t>(result.ptr - buffer.data()));
+  out += text;
+  if (text.find_first_of(".e") == std::string_view::npos)
+    out += ".0";
+}
+
 /// Append the canonical JSON of `matrix`, its shape and rows, to `out`
-void append_matrix(std::string &out, const IntMatrix &matrix) {
+template <class Matrix>
+void append_matrix(std::string &out, const Matrix &matrix) {
   out += "{\"shape\":[" + std::to_string(matrix.rows()) + ',' +
          std::to_string(matrix.columns()) + "],\"rows\":[";
   bool first_row = true;
-  for (const std::span<const std::int64_t> row : matrix) {
+  for (const auto row : matrix) {
     if (!first_row)
       out += ',';
     first_row = false;
     out += '[';
     bool first = true;
-    for (const std::int64_t cell : row) {
+    for (const auto cell : row) {
       if (!first)
         out += ',';
       first = false;
-      out += std::to_string(cell);
+      append_cell(out, cell);
     }
     out += ']';
   }
@@ -352,6 +377,9 @@ void append_value(std::string &out, const Value &value) {
   switch (value.kind()) {
   case Kind::Int:
     out += std::to_string(value.integer());
+    return;
+  case Kind::Float:
+    append_cell(out, value.number());
     return;
   case Kind::String:
     out += quote_json(value.text());
@@ -369,7 +397,10 @@ void append_value(std::string &out, const Value &value) {
     return;
   }
   case Kind::Matrix:
-    append_matrix(out, value.int_matrix());
+    if (value.schema().element().kind() == Kind::Float)
+      append_matrix(out, value.float_matrix());
+    else
+      append_matrix(out, value.int_matrix());
     return;
   case Kind::Record: {
     out += '{';

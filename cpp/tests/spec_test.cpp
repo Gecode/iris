@@ -112,9 +112,9 @@ void reports_source_errors_before_reading() {
 }
 
 void names_the_task_of_later_forms() {
-  const iris::Error real = prepare_error("x: float\n");
-  check(real.code() == iris::ErrorCode::SourceSyntax, "a later reader");
-  check(real.message().contains("v1-032"), "names the task that brings it");
+  const iris::Error big = prepare_error("x: bigint\n");
+  check(big.code() == iris::ErrorCode::SourceSyntax, "a later reader");
+  check(big.message().contains("v1-033"), "names the task that brings it");
   const iris::Error instances = prepare_error("instances {}\n");
   check(instances.code() == iris::ErrorCode::SourceSyntax &&
             instances.message().contains("v1-034"),
@@ -230,10 +230,16 @@ void checks_matrices_before_reading() {
   check(prepare_error("xs: [until blank] matrix[1,1] int\n").code() ==
             iris::ErrorCode::SourceContext,
         "a free matrix starts at a token");
-  check(prepare_error("n: int\nx: matrix[n,n] int layout n\n")
-            .message()
-            .contains("v1-032"),
-        "a packed layout names its task");
+  const iris::Error layout =
+      prepare_error("n: int\nx: matrix[n,n] int layout n\n");
+  check(source_error_at(layout, iris::ErrorCode::SourceType, 33, 34),
+        "a layout that is no layouts word, at its path");
+  const iris::Error nested =
+      prepare_error("type P = layouts { \"A\" => full }\nh: { p: P }\n"
+                    "x: matrix[1,1] int layout h.p\n");
+  check(source_error_at(nested, iris::ErrorCode::SourceSyntax, 71, 74) &&
+            nested.message().contains("v1-035"),
+        "a layout through fields names its task");
   check(prepare_error("x: matrix[1,1] int\ny = x[0]\n")
             .message()
             .contains("v1-034"),
@@ -242,6 +248,91 @@ void checks_matrices_before_reading() {
             .message()
             .contains("v1-034"),
         "a function of a matrix names its task");
+}
+
+void checks_routing_readers_before_reading() {
+  check(source_error_at(prepare_error("x: decimal places 19\n"),
+                        iris::ErrorCode::SourceNumber, 18, 20),
+        "more than 18 places, at the places");
+  check(source_error_at(prepare_error("x: 0..1.0\n"),
+                        iris::ErrorCode::SourceType, 3, 9),
+        "a range of an int and a float, at the range");
+  check(source_error_at(prepare_error("type P = layouts { \"A\" => full\n"
+                                      " \"A\" => lower by rows }\n"),
+                        iris::ErrorCode::SourceDuplicate, 32, 35),
+        "a word that names two layouts, at the second");
+  check(source_error_at(
+            prepare_error("f: 0..1\nx: if f == 1 then int else word\n"),
+            iris::ErrorCode::SourceType, 11, 13),
+        "conditional arms of two schemas, at `if`");
+  check(
+      source_error_at(
+          prepare_error("xs: keyed 2 by id from 1 line { v: int, id: int }\n"),
+          iris::ErrorCode::SourceType, 15, 17),
+      "a keyed row that does not read its key first, at the key name");
+  const iris::Error real_default =
+      prepare_error("sections until eof { x: \"X\" float default 1.0 }\n");
+  check(real_default.code() == iris::ErrorCode::SourceSyntax &&
+            real_default.message().contains("v1-035"),
+        "a float default names its task");
+  check(prepare_error("y = iris.max_float\n").message().contains("v1-035"),
+        "a float constant names its task");
+}
+
+void reads_routing_readers() {
+  // A keyed row keeps the input location it was read at
+  const iris::Spec keyed =
+      iris::Spec::parse("xs: keyed 2 by id from 1 line { id: int, v: 0..9 }\n");
+  const iris::Data ordered = keyed.read_text("2 4\n1 5\n");
+  check(ordered["xs"][0]["v"].integer() == 5 &&
+            ordered["xs"][1]["v"].integer() == 4,
+        "rows in key order");
+  check(read_error_at(keyed.try_read_text("2 4\n1 50\n"),
+                      iris::ErrorCode::InputBounds, 6, 8, 44, 48,
+                      iris::Path{"xs", std::size_t{0}, "v"}),
+        "a bad value at its line, under its key's slot");
+  check(read_error_at(keyed.try_read_text("2 4\n2 5\n"),
+                      iris::ErrorCode::StructureKey, 4, 5, 4, 9,
+                      iris::Path{"xs"}),
+        "a repeated key at its token");
+  // A failing condition in a keyed row names the row it was read from
+  const auto failed =
+      iris::Spec::parse("xs: keyed 3 by id from 1 line { id: int, v: float }\n"
+                        "check all(x in xs: x.v < 2.0) \"v\"\n")
+          .try_read_text("2 1\n3 5\n1 0\n");
+  check(!failed && failed.error().code() == iris::ErrorCode::CheckFailed &&
+            failed.error().path() == iris::Path{"xs", std::size_t{2}, "v"} &&
+            failed.error().context().size() == 1 &&
+            failed.error().context()[0].path ==
+                iris::Path{"xs", std::size_t{2}},
+        "a failed check with the binder's element as context");
+  // A packed layout needs a square matrix, which only the read shows
+  const auto layout = iris::Spec::parse("type P = layouts { \"L\" => lower by "
+                                        "rows }\np: P\nx: matrix[2,3] int "
+                                        "layout p\n")
+                          .try_read_text("L 1 2 3");
+  check(!layout && layout.error().code() == iris::ErrorCode::EvalLayout &&
+            layout.error().spec_span() &&
+            layout.error().spec_span()->start == 66 &&
+            layout.error().spec_span()->end == 72 &&
+            !layout.error().input_span(),
+        "a packed layout of a matrix that is not square, at `layout`");
+  // A section that a condition requires
+  const iris::Spec required =
+      iris::Spec::parse("sections until eof { m: \"M\" word\n"
+                        " required when m == \"A\" a: \"X\" int }\n");
+  check(!required.read_text("M B\n")["a"].present(),
+        "a section that its condition does not require");
+  check(read_error_at(required.try_read_text("M A\n"),
+                      iris::ErrorCode::StructureMissing, 4, 4, 60, 63,
+                      iris::Path{"a"}),
+        "a section that its condition requires, at the end of the input");
+  // The arm that a conditional selects reads the value
+  const iris::Spec conditional =
+      iris::Spec::parse("f: 0..1\nx: if f == 1 then [2] int else [1] int\n");
+  check(conditional.read_text("0 7")["x"].size() == 1 &&
+            conditional.read_text("1 7 8")["x"].size() == 2,
+        "each arm of a conditional");
 }
 
 void locates_matrix_failures() {
@@ -502,6 +593,8 @@ int main() {
     locates_keyed_payloads();
     settles_defaults_and_keys();
     locates_matrix_failures();
+    checks_routing_readers_before_reading();
+    reads_routing_readers();
     evaluates_check_locations_on_failure();
     locates_captures_inside_patterns();
     reads_through_settings();

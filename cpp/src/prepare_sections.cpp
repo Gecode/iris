@@ -91,6 +91,11 @@ Node<PlanStmt> Preparer::sections(const Stmt &stmt, const Target &target,
   Seq<Seq<Use>> uses;
   Seq<std::optional<std::size_t>> slots;
   for (const Arm &arm : stmt.arms) {
+    // The condition of `required when` is evaluated as the sections close,
+    // so the arms it uses are no prerequisites
+    Node<PlanExpr> required;
+    if (arm.modifier == ArmModifier::RequiredWhen)
+      required = condition(*arm.condition).expr;
     // Collect the uses of this arm, which an enclosing arm has too
     Seq<Use> outer = std::move(uses_);
     uses_.clear();
@@ -98,6 +103,7 @@ Node<PlanStmt> Preparer::sections(const Stmt &stmt, const Target &target,
     collecting_++;
     PlanArm prepared = this->arm(arm, target, context);
     collecting_--;
+    prepared.condition = std::move(required);
     Seq<Use> own = std::move(uses_);
     uses_ = std::move(outer);
     if (collecting_ > 0)
@@ -164,6 +170,10 @@ PlanArm Preparer::arm(const Arm &arm, const Target &target,
       plan.occurrence = Occurrence::Optional;
       make_optional(plan.column);
       break;
+    case ArmModifier::RequiredWhen:
+      plan.occurrence = Occurrence::RequiredWhen;
+      make_optional(plan.column);
+      break;
     case ArmModifier::Many:
       plan.occurrence = Occurrence::Many;
       plan.column = add_node(Kind::Array);
@@ -176,7 +186,9 @@ PlanArm Preparer::arm(const Arm &arm, const Target &target,
     }
   }
   plan.name = arm.name.text;
-  declare_field(arm.name.text, target.record, plan.column);
+  Entry &entry = declare_field(arm.name.text, target.record, plan.column);
+  if (const Seq<LayoutEntry> *table = layout_table(*plan.reader))
+    entry.layouts = *table;
   return plan;
 }
 
@@ -209,6 +221,11 @@ void Preparer::keyed(const Arm &arm, PlanArm &plan) {
 DefaultValue Preparer::default_value(const Arm &arm,
                                      const PlanReader &reader) const {
   const Expr &literal = *arm.default_value;
+  const PlanReader *scalar = base_scalar(reader);
+  if ((scalar != nullptr) && ((scalar->scalar == ScalarKind::Float) ||
+                              (scalar->scalar == ScalarKind::Decimal)))
+    throw unsupported("a default of a float or decimal reader", "v1-035", spec_,
+                      literal.range);
   DefaultValue value{.range = arm.default_range};
   // A parenthesised literal is no literal
   if (arm.default_range.start != literal.range.start) {
@@ -223,7 +240,6 @@ DefaultValue Preparer::default_value(const Arm &arm,
     fail(ErrorCode::SourceType, "expected an int or a string literal",
          literal.range);
   }
-  const PlanReader *scalar = base_scalar(reader);
   bool fits = false;
   if (scalar != nullptr) {
     switch (scalar->scalar) {
@@ -233,6 +249,11 @@ DefaultValue Preparer::default_value(const Arm &arm,
     case ScalarKind::Vocabulary:
       fits = !value.integer && (std::ranges::find(scalar->words, value.text) !=
                                 scalar->words.end());
+      break;
+    case ScalarKind::Layouts:
+      fits = !value.integer &&
+             (std::ranges::find(scalar->layouts, value.text,
+                                &LayoutEntry::word) != scalar->layouts.end());
       break;
     default:
       fits = !value.integer;

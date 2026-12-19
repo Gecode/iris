@@ -19,8 +19,9 @@ namespace iris::detail {
 /*
  * The preparation of a reader spec: name resolution, typing and the
  * context checks of spec/1.0/reading.md, before any input is read. The
- * statements and readers are in prepare.cpp, `sections` in
- * prepare_sections.cpp, the expressions in prepare_expressions.cpp.
+ * statements and readers are in prepare.cpp, conditional readers in
+ * prepare_conditional.cpp, `sections` in prepare_sections.cpp, the
+ * expressions in prepare_expressions.cpp.
  */
 
 /// Whether a reader is inside a bounded line. A named reader is checked
@@ -36,6 +37,8 @@ struct Type {
   bool boolean = false;
   /// Whether it is a string that is no field, such as a literal
   bool string = false;
+  /// Whether it is a float that is no field, such as a literal
+  bool floating = false;
   /// The layers around the values of the node, outermost first
   Seq<Layer> layers{};
   /// The schema node, which the layers do not include, or no_node for a
@@ -67,6 +70,9 @@ struct Entry {
   /// which later facts follow
   std::optional<FactPath> alias{};
   std::optional<Facts> test{};
+  /// The layout table of a field that one layouts reader reads, which a
+  /// matrix can name its cell order by
+  std::optional<Seq<LayoutEntry>> layouts{};
 };
 
 /// A use of the value in `slot` of scope level `level` at `range`
@@ -107,6 +113,11 @@ struct Namespace {
   std::span<const Library::Constant> constants;
 };
 
+/// Return the layout table of the values of `reader`, if one layouts
+/// reader reads them: through lines, and through a conditional whose
+/// readers have equal tables
+const Seq<LayoutEntry> *layout_table(const PlanReader &reader);
+
 /// Prepares one reader spec
 class Preparer {
 public:
@@ -135,6 +146,11 @@ private:
   /// elsewhere, with its declared schema if `declared` and otherwise the
   /// schema its data show
   std::size_t copy_node(std::size_t node, bool declared);
+  /// Drop the places of the ints of the subtree of `node`: a computed
+  /// value is unscaled
+  void unscale(std::size_t node);
+  /// Return whether the subtrees of `a` and `b` have one declared schema
+  [[nodiscard]] bool same_schema(std::size_t a, std::size_t b) const;
   /// Return a kept column tree for the values of `type` inside its layers
   /// from `layer` on
   std::size_t type_node(const Type &type, std::size_t layer);
@@ -182,10 +198,25 @@ private:
   Node<PlanReader> expand(std::size_t definition, LineContext context);
   Node<PlanReader> repeat(const Reader &reader, LineContext context);
   Node<PlanReader> matrix(const Reader &reader, LineContext context);
+  void layout(const Reader &reader, PlanReader &plan);
+  Node<PlanReader> keyed_rows(const Reader &reader, LineContext context);
+  // Conditional readers (prepare_conditional.cpp)
+  Node<PlanReader> conditional(const Reader &reader, LineContext context);
+  /// Point the columns of the else reader `plan`, whose nodes start at
+  /// `mark`, at the nodes of the then reader that `nodes` maps them to
+  void remap(PlanReader &plan, const Seq<std::size_t> &nodes,
+             std::size_t mark) const;
+  void remap(PlanStmt &plan, const Seq<std::size_t> &nodes,
+             std::size_t mark) const;
   void until(const Reader &reader, PlanReader &plan, LineContext context) const;
   Node<PlanReader> pattern_reader(const Reader &reader, LineContext context);
   Seq<PlanPatternPart> pattern(const Reader &reader, const Target &target);
   Node<PlanReader> vocabulary(const Reader &reader);
+  /// Prepare the bounds of a numeric range of `plan`, which decide whether
+  /// it reads ints or floats, and return the kind of its values
+  Kind range(const Reader &reader, PlanReader &plan);
+  void decimal(const Reader &reader, PlanReader &plan);
+  void layouts(const Reader &reader, PlanReader &plan) const;
 
   // Sections (prepare_sections.cpp)
   Node<PlanStmt> sections(const Stmt &stmt, const Target &target,
@@ -206,6 +237,9 @@ private:
   Typed qualified(const Expr &expr);
   Typed call(const Expr &expr);
   Typed aggregate(const Expr &expr, Typed arg);
+  Typed rounding(const Expr &expr, Typed arg);
+  Typed negation(const Expr &expr);
+  Typed arithmetic(const Expr &expr);
   Typed flatten(const Expr &expr, Typed arg);
   Typed quantifier(const Expr &expr, const Name &binder);
   std::size_t field_step(Type &type, const PathStep &step);
@@ -218,6 +252,9 @@ private:
   // Types (prepare_expressions.cpp)
   [[nodiscard]] Type node_type(std::size_t node) const;
   [[nodiscard]] bool is_integer(const Type &type) const;
+  [[nodiscard]] bool is_float(const Type &type) const;
+  /// Return the operand type of a scalar of `type`, if it is one
+  [[nodiscard]] std::optional<Operand> operand_of(const Type &type) const;
   [[nodiscard]] bool is_string(const Type &type) const;
   [[nodiscard]] bool is_kind(const Type &type, Kind kind) const;
   [[nodiscard]] std::optional<Type> element_type(const Type &type) const;

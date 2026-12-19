@@ -23,6 +23,9 @@ void Executor::placeholder(std::size_t column) {
   case Kind::Int:
     values.ints.push_back(0);
     break;
+  case Kind::Float:
+    values.floats.push_back(0.0);
+    break;
   case Kind::String:
     values.push_text({});
     break;
@@ -58,6 +61,10 @@ void Executor::copy(const Evaluated &value, std::size_t column, CopyMode mode,
   switch (node.kind) {
   case Kind::Int:
     columns_.columns[column].ints.push_back(present.integer);
+    origin = copied(location(present), mode);
+    break;
+  case Kind::Float:
+    columns_.columns[column].floats.push_back(present.number);
     origin = copied(location(present), mode);
     break;
   case Kind::String: {

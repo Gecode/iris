@@ -143,10 +143,11 @@ void Executor::statement(const PlanStmt &statement) {
     const Evaluated value = this->value(*statement.expr);
     if (value.truth)
       break;
-    // The location is evaluated only when the check fails
-    const std::optional<Cell> witness =
-        statement.at ? location(evaluate(*statement.at)) : value.witness;
-    throw check_failed(statement, witness);
+    // The location is evaluated only when the check fails, and has no
+    // context
+    if (statement.at)
+      throw check_failed(statement, location(evaluate(*statement.at)), {});
+    throw check_failed(statement, value.witness, value.context);
   }
   case PlanStmtKind::Expect:
     expect(statement);
@@ -223,6 +224,10 @@ std::size_t Executor::reader(const PlanReader &reader) {
     return repeat(reader);
   case PlanReaderKind::Matrix:
     return matrix(reader);
+  case PlanReaderKind::Keyed:
+    return keyed_rows(reader);
+  case PlanReaderKind::Conditional:
+    return conditional(reader);
   case PlanReaderKind::Line: {
     begin_line(reader.range);
     const std::size_t row = this->reader(*reader.element);
@@ -334,6 +339,9 @@ std::size_t Executor::scalar(const PlanReader &reader) {
     work_.charge(end - cursor_.offset());
     break;
   case ScalarKind::Int:
+  case ScalarKind::Float:
+  case ScalarKind::Decimal:
+  case ScalarKind::Layouts:
   case ScalarKind::Word:
   case ScalarKind::Vocabulary:
     bytes = token(reader);
@@ -346,11 +354,17 @@ std::size_t Executor::scalar(const PlanReader &reader) {
 }
 
 Limits Executor::limits(const PlanReader &reader) {
-  Limits limits{.exclusive = reader.exclusive};
+  // The bounds are evaluated from left to right
+  const auto limit = [&](const PlanExpr &bound, bool exclusive) {
+    const Evaluated end = value(bound);
+    return Limit{
+        .integer = end.integer, .number = end.number, .exclusive = exclusive};
+  };
+  Limits limits;
   if (reader.lower)
-    limits.lower = integer(*reader.lower);
+    limits.lower = limit(*reader.lower, reader.lower_exclusive);
   if (reader.upper)
-    limits.upper = integer(*reader.upper);
+    limits.upper = limit(*reader.upper, reader.exclusive);
   if (reader.adjustment)
     limits.adjustment = integer(*reader.adjustment);
   return limits;
@@ -358,28 +372,104 @@ Limits Executor::limits(const PlanReader &reader) {
 
 Bytes Executor::token(const PlanReader &reader) {
   const std::optional<Bytes> token = cursor_.next_token();
-  if (!token)
-    throw cursor_error(
-        ErrorCode::InputMissing,
-        (reader.scalar == ScalarKind::Int)          ? "expected an integer"
-        : (reader.scalar == ScalarKind::Vocabulary) ? "expected a listed word"
-                                                    : "expected a word",
-        reader.range);
+  if (!token) {
+    std::string_view expected = "expected a word";
+    switch (reader.scalar) {
+    case ScalarKind::Int:
+      expected = "expected an integer";
+      break;
+    case ScalarKind::Float:
+    case ScalarKind::Decimal:
+      expected = "expected a number";
+      break;
+    case ScalarKind::Layouts:
+      expected = "expected a layout word";
+      break;
+    case ScalarKind::Vocabulary:
+      expected = "expected a listed word";
+      break;
+    default:
+      break;
+    }
+    throw cursor_error(ErrorCode::InputMissing, expected, reader.range);
+  }
   return *token;
 }
 
 std::size_t Executor::store(const PlanReader &reader, const Limits &limits,
                             Bytes bytes) {
-  if ((reader.scalar == ScalarKind::Vocabulary) &&
-      (std::ranges::find(reader.words, input_text(bytes)) ==
-       reader.words.end()))
-    throw input_error(ErrorCode::InputSymbol,
-                      "the word is not in the vocabulary", reader.range, bytes);
-  if (reader.scalar != ScalarKind::Int)
-    return store_text(reader.column, bytes);
-  const std::int64_t value =
-      check_integer(limits, parse_integer(reader.range, bytes), reader, bytes);
-  return store_integer(reader.column, value, bytes);
+  const auto bounded = [&](bool admitted) {
+    if (!admitted)
+      throw input_error(ErrorCode::InputBounds,
+                        "the number is outside the declared range",
+                        reader.range, bytes);
+  };
+  switch (reader.scalar) {
+  case ScalarKind::Int: {
+    const std::int64_t value = check_integer(
+        limits, parse_integer(reader.range, bytes), reader, bytes);
+    return store_integer(reader.column, value, bytes);
+  }
+  case ScalarKind::Float: {
+    const double value = parse_number(reader.range, bytes);
+    bounded(limits.admits(value));
+    return store_float(reader.column, value, bytes);
+  }
+  case ScalarKind::Decimal: {
+    const std::int64_t value = parse_decimal(reader, bytes);
+    bounded(limits.admits(value));
+    return store_integer(reader.column, value, bytes);
+  }
+  case ScalarKind::Vocabulary:
+    if (std::ranges::find(reader.words, input_text(bytes)) ==
+        reader.words.end())
+      throw input_error(ErrorCode::InputSymbol,
+                        "the word is not in the vocabulary", reader.range,
+                        bytes);
+    break;
+  case ScalarKind::Layouts:
+    if (std::ranges::find(reader.layouts, input_text(bytes),
+                          &LayoutEntry::word) == reader.layouts.end())
+      throw input_error(ErrorCode::InputSymbol, "the word names no layout",
+                        reader.range, bytes);
+    break;
+  default:
+    break;
+  }
+  return store_text(reader.column, bytes);
+}
+
+double Executor::parse_number(Bytes range, Bytes bytes) const {
+  double value = 0.0;
+  switch (read_float(input_text(bytes), value)) {
+  case NumberRead::Value:
+    return value;
+  case NumberRead::Overflow:
+    throw input_error(ErrorCode::InputOverflow,
+                      "the number is too large for a float", range, bytes);
+  default:
+    throw input_error(ErrorCode::InputToken, "expected a number", range, bytes);
+  }
+}
+
+std::int64_t Executor::parse_decimal(const PlanReader &reader,
+                                     Bytes bytes) const {
+  std::int64_t value = 0;
+  switch (read_decimal(input_text(bytes), reader.places, value)) {
+  case NumberRead::Value:
+    return value;
+  case NumberRead::Places:
+    throw input_error(ErrorCode::InputOverflow,
+                      "the decimal has more places than the reader",
+                      reader.range, bytes);
+  case NumberRead::Overflow:
+    throw input_error(ErrorCode::InputOverflow,
+                      "the decimal is outside the signed 64-bit range",
+                      reader.range, bytes);
+  default:
+    throw input_error(ErrorCode::InputToken, "expected a number", reader.range,
+                      bytes);
+  }
 }
 
 std::int64_t Executor::parse_integer(Bytes range, Bytes bytes) const {
@@ -399,10 +489,7 @@ std::int64_t Executor::parse_integer(Bytes range, Bytes bytes) const {
 std::int64_t Executor::check_integer(const Limits &limits, std::int64_t value,
                                      const PlanReader &reader,
                                      Bytes bytes) const {
-  const bool above =
-      limits.upper &&
-      (limits.exclusive ? (value >= *limits.upper) : (value > *limits.upper));
-  if ((limits.lower && (value < *limits.lower)) || above)
+  if (!limits.admits(value))
     throw input_error(ErrorCode::InputBounds,
                       "the integer is outside the declared range", reader.range,
                       bytes);
@@ -423,6 +510,15 @@ std::size_t Executor::store_integer(std::size_t column, std::int64_t value,
   added(column, {.kind = OriginKind::Token, .bytes = bytes});
   note_read(bytes.start);
   return values.ints.size() - 1;
+}
+
+std::size_t Executor::store_float(std::size_t column, double value,
+                                  Bytes bytes) {
+  Column &values = columns_.columns[column];
+  values.floats.push_back(value);
+  added(column, {.kind = OriginKind::Token, .bytes = bytes});
+  note_read(bytes.start);
+  return values.floats.size() - 1;
 }
 
 std::size_t Executor::store_text(std::size_t column, Bytes bytes) {

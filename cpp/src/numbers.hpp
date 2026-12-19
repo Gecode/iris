@@ -87,6 +87,33 @@ std::optional<std::int64_t> parse_int(std::string_view t);
  */
 std::optional<double> parse_float(std::string_view t);
 
+/// What reading a number of the input found
+enum class NumberRead {
+  Value,    ///< A representable value
+  Token,    ///< No number of the spelling the reader reads
+  Overflow, ///< A float too large for binary64, or a decimal outside the
+            ///< signed 64-bit range
+  Places,   ///< A decimal with nonzero digits beyond its places
+};
+
+/**
+ * Read the input float `t` into `value`: an optional sign, digits,
+ * optionally a point and digits, then optionally an exponent of an
+ * optional sign and digits (spec/1.0/reading.md, scalars)
+ *
+ * The value is rounded to nearest, which needs a NearestRounding in scope.
+ * A value too small for a normal float keeps its subnormal value or its
+ * signed zero; one too large overflows.
+ */
+NumberRead read_float(std::string_view t, double &value);
+
+/**
+ * Read the input decimal `t` exactly into `value`, in units of 10 to the
+ * power -`places`: an optional sign, digits, and optionally a point and
+ * digits, of which only zeros may exceed the places
+ */
+NumberRead read_decimal(std::string_view t, int places, std::int64_t &value);
+
 /// Room for the spelling of any finite double that write_float writes
 using FloatBuffer = std::array<char, 64>;
 
