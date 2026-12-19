@@ -1,9 +1,15 @@
 //! Language server for Iris reader specs, shared by stdio and in-process clients.
+mod assist;
+mod builtins;
 mod diagnostic;
 mod document;
 mod formatting;
+mod libraries;
+mod model;
+mod navigation;
 mod sample;
 mod sample_worker;
+mod semantic_tokens;
 mod server;
 mod structure;
 

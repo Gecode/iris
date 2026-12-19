@@ -4,7 +4,7 @@ use super::{
     Layer, LogicalOperator, Member, Quantifier, Resolver, Rounding, Schema, UnaryOperator,
     VariantArm, scope::Entry, span, tokens,
 };
-use crate::{BigInt, Error, ErrorCode, LibraryValue};
+use crate::{BigInt, Error, ErrorCode, LibraryValue, names::DefinitionKind};
 use gecode_iris_syntax::{
     DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange,
 };
@@ -102,9 +102,14 @@ impl Resolver<'_> {
                     }
                 }
             }
-            K::Name => return self.name(tokens[0].text(), span(node)),
+            K::Name => {
+                let name = self.name(tokens[0].text(), span(node))?;
+                self.refer_value(tokens[0].text_range(), &name);
+                return Ok(name);
+            }
             K::Field => {
                 if let Some(constant) = self.qualified_constant(node)? {
+                    self.refer_constant(&children[0], tokens.last().expect("member name"));
                     return Ok(constant);
                 }
                 let base = self.expression(&children[0])?;
@@ -119,6 +124,7 @@ impl Resolver<'_> {
                         member: Arc::new(member),
                     },
                 };
+                self.refer_field(name, &kind);
                 (kind, schema)
             }
             K::TagTest => {
@@ -137,6 +143,7 @@ impl Resolver<'_> {
                     .ok_or_else(|| {
                         self.error(ErrorCode::Name, tag.text_range(), "unknown variant tag")
                     })?;
+                self.refer_tag(tag, &operand, arm);
                 (
                     ExpressionKind::TagTest {
                         operand: Box::new(operand),
@@ -610,7 +617,17 @@ impl Resolver<'_> {
         };
         self.scopes.push();
         let level = self.scopes.level();
-        self.scopes.bind_value(binder.text(), element);
+        let sources = self.expression_sources(&source);
+        let visible = TextRange::new(source.span.end(), node.text_range().end());
+        let id = self.define_name(
+            &binder,
+            DefinitionKind::Binder,
+            &element,
+            sources,
+            Some(visible),
+        );
+        let slot = self.scopes.bind_value(binder.text(), element);
+        self.bind_name(slot, id);
         let parts = (|| -> Result<_, Error> {
             let mut filter = None;
             let mut body = None;
@@ -679,16 +696,20 @@ impl Resolver<'_> {
         })
     }
 }
-/// The constant `member` of the intrinsic `iris` namespace: the signed
-/// 64-bit limits and the most negative and most positive finite floats.
+/// The constants of the intrinsic `iris` namespace: the signed 64-bit
+/// limits and the most negative and most positive finite floats.
+pub(crate) const INTRINSICS: [(&str, LibraryValue); 4] = [
+    ("min_int", LibraryValue::Int(i64::MIN)),
+    ("max_int", LibraryValue::Int(i64::MAX)),
+    ("min_float", LibraryValue::Float(f64::MIN)),
+    ("max_float", LibraryValue::Float(f64::MAX)),
+];
+/// The constant `member` of the intrinsic `iris` namespace.
 fn intrinsic(member: &str) -> Option<LibraryValue> {
-    Some(match member {
-        "min_int" => LibraryValue::Int(i64::MIN),
-        "max_int" => LibraryValue::Int(i64::MAX),
-        "min_float" => LibraryValue::Float(f64::MIN),
-        "max_float" => LibraryValue::Float(f64::MAX),
-        _ => return None,
-    })
+    INTRINSICS
+        .iter()
+        .find(|(name, _)| *name == member)
+        .map(|(_, value)| value.clone())
 }
 /// The digits of an int literal directly under a minus sign.
 fn negative_literal(operand: &SyntaxNode) -> Option<String> {

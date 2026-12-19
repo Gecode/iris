@@ -1,4 +1,5 @@
-use gecode_iris_sema::Analysis;
+use crate::libraries::Libraries;
+use gecode_iris_sema::{Analysis, names::NameIndex};
 use gecode_iris_syntax::{LanguageVersion, Parse, ParseError, SyntaxNode, TextRange, TextSize};
 use lsp_types::{Position, PositionEncodingKind, Range, TextDocumentContentChangeEvent};
 use std::time::{Duration, Instant};
@@ -33,6 +34,9 @@ pub(crate) struct Document {
     pub(crate) lines: LineIndex,
     pub(crate) deadline: Option<Instant>,
     snapshot: Option<AnalysisSnapshot>,
+    /// The libraries of the `library` directives when the buffer last
+    /// settled. Requests reuse them and read no files.
+    pub(crate) libraries: Libraries,
     pub(crate) generation: u64,
     pub(crate) samples: crate::sample::Samples,
 }
@@ -40,7 +44,13 @@ pub(crate) struct Document {
 struct AnalysisSnapshot {
     // Keep the lossless tree beside the prepared reader and source diagnostics.
     parsed: Parse,
-    analysis: Analysis,
+    analyzed: Option<Analyzed>,
+}
+/// The buffer's own analysis, the only source of its diagnostics, and the
+/// name index that editor requests use.
+pub(crate) struct Analyzed {
+    pub(crate) analysis: Analysis,
+    pub(crate) names: NameIndex,
 }
 
 impl Document {
@@ -51,6 +61,7 @@ impl Document {
             version,
             deadline: None,
             snapshot: None,
+            libraries: Libraries::default(),
             generation: 0,
             samples: crate::sample::Samples::default(),
         }
@@ -86,27 +97,58 @@ impl Document {
         Ok(())
     }
 
-    pub(crate) fn analyze(&mut self, origin: &str) -> Result<&Analysis, ParseError> {
+    /// The buffer's syntax tree, parsed once per version.
+    pub(crate) fn syntax(&mut self, origin: &str) -> Result<SyntaxNode, ParseError> {
         if self.snapshot.is_none() {
             let parsed = gecode_iris_syntax::parse(
                 self.source.as_bytes(),
                 origin,
                 LanguageVersion::SUPPORTED,
             )?;
-            let analysis = gecode_iris_sema::analyze(&parsed);
-            self.snapshot = Some(AnalysisSnapshot { parsed, analysis });
+            self.snapshot = Some(AnalysisSnapshot {
+                parsed,
+                analyzed: None,
+            });
         }
-        Ok(&self
-            .snapshot
+        Ok(self.cached_syntax().expect("the tree was just cached"))
+    }
+
+    /// Register `libraries` for later analyses; an analysis with other
+    /// libraries is dropped.
+    pub(crate) fn set_libraries(&mut self, libraries: Libraries) {
+        if !crate::libraries::same(&self.libraries, &libraries)
+            && let Some(snapshot) = &mut self.snapshot
+        {
+            snapshot.analyzed = None;
+        }
+        self.libraries = libraries;
+    }
+
+    pub(crate) fn analyze(&mut self, origin: &str) -> Result<&Analyzed, ParseError> {
+        self.syntax(origin)?;
+        let snapshot = self.snapshot.as_mut().expect("the tree was just cached");
+        if snapshot.analyzed.is_none() {
+            let libraries = &self.libraries.libraries;
+            let (analysis, names) =
+                gecode_iris_sema::analyze_with_names(&snapshot.parsed, libraries);
+            let names =
+                crate::model::repaired_names(&self.source, origin, libraries, &analysis, names);
+            snapshot.analyzed = Some(Analyzed { analysis, names });
+        }
+        Ok(snapshot
+            .analyzed
             .as_ref()
-            .expect("analysis was just cached")
-            .analysis)
+            .expect("analysis was just cached"))
     }
 
     pub(crate) fn cached_syntax(&self) -> Option<SyntaxNode> {
         self.snapshot
             .as_ref()
             .map(|snapshot| snapshot.parsed.syntax())
+    }
+
+    pub(crate) fn cached_analysis(&self) -> Option<&Analyzed> {
+        self.snapshot.as_ref()?.analyzed.as_ref()
     }
 }
 
@@ -139,6 +181,14 @@ impl Positions {
 
     pub(crate) fn range(&self, range: TextRange) -> Range {
         Range::new(self.at(range.start()), self.at(range.end()))
+    }
+
+    /// The range of `range` clamped to the buffer: a repaired copy can end
+    /// in closers that the buffer lacks.
+    pub(crate) fn clamped(&self, range: TextRange) -> Range {
+        let end = self.0.len() - 1;
+        let at = |offset: TextSize| self.0[usize::from(offset).min(end)];
+        Range::new(at(range.start()), at(range.end()))
     }
 }
 
@@ -344,7 +394,13 @@ mod tests {
     #[test]
     fn changes_invalidate_analysis_and_reset_only_accepted_deadlines() {
         let mut document = Document::new("x:unknown".into(), 1);
-        assert!(!document.analyze("untitled:test").unwrap().is_valid());
+        assert!(
+            !document
+                .analyze("untitled:test")
+                .unwrap()
+                .analysis
+                .is_valid()
+        );
         let now = Instant::now();
         document
             .change(2, vec![], PositionEncoding::Utf16, now)

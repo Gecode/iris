@@ -1,0 +1,33 @@
+# Iris reader specs in Helix. Merge this into ~/.config/helix/languages.toml
+# or a workspace's .helix/languages.toml, and replace /path/to/iris with a
+# checkout of the Iris repository. See README.md.
+
+[language-server.iris]
+command = "iris"
+args = ["lsp"]
+
+[[language]]
+name = "iris"
+scope = "source.iris"
+file-types = ["iris"]
+comment-token = "#"
+indent = { tab-width = 2, unit = "  " }
+roots = [".git"]
+language-servers = ["iris"]
+grammar = "iris"
+
+# Pattern strings, `"{name:reader}"`, are injected as this language.
+[[language]]
+name = "iris_pattern"
+scope = "source.iris_pattern"
+injection-regex = "^iris_pattern$"
+file-types = []
+grammar = "iris_pattern"
+
+[[grammar]]
+name = "iris"
+source = { path = "/path/to/iris/tree-sitter-iris" }
+
+[[grammar]]
+name = "iris_pattern"
+source = { path = "/path/to/iris/tree-sitter-iris/pattern" }

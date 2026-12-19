@@ -1,3 +1,5 @@
+//! Outline, folding and semantic tokens of Iris 1.0 reader specs.
+
 // Each integration suite uses a different subset of the shared protocol client.
 #[allow(dead_code)]
 mod support;
@@ -7,7 +9,7 @@ use lsp_types::{
     SymbolInformation, SymbolKind, TextDocumentContentChangeEvent, Uri,
 };
 use serde_json::{Value, json};
-use support::Client;
+use support::{Client, word};
 
 fn request(client: &mut Client, uri: &Uri, method: &str) -> Value {
     client
@@ -18,18 +20,36 @@ fn request(client: &mut Client, uri: &Uri, method: &str) -> Value {
 
 fn open(client: &mut Client, uri: &Uri, source: &str) {
     client.open(uri, 1, source);
-    assert!(
-        client.diagnostics(uri, Some(1)).diagnostics.is_empty(),
-        "{source}"
-    );
+    let diagnostics = client.diagnostics(uri, Some(1)).diagnostics;
+    assert!(diagnostics.is_empty(), "{source}: {diagnostics:?}");
 }
 
+fn names(symbols: &[DocumentSymbol]) -> Vec<(&str, SymbolKind)> {
+    symbols
+        .iter()
+        .map(|symbol| (symbol.name.as_str(), symbol.kind))
+        .collect()
+}
+
+const OUTLINE: &str = "param m: 1.. = 2
+type Step = { machine: 0..<m, duration: 0.. }
+let width = m * 2
+instances key name {
+  sections until \"end\" skip other {
+    optional name: \"é😀 instance\" word
+  }
+  jobs: [2] line {
+    steps: [m] Step
+  }
+  kind: choice { \"a\" => a { x: int }, \"b\" => b {} }
+}";
+
 #[test]
-fn outline_preserves_nested_repeats_sections_arms_and_instances() {
+fn outline_nests_fields_readers_instances_sections_and_tags() {
     let mut client = Client::new(json!({"textDocument": {
         "documentSymbol": {
             "hierarchicalDocumentSymbolSupport": true,
-            "symbolKind": {"valueSet": [2, 3, 15, 18, 20]}
+            "symbolKind": {"valueSet": [2, 3, 5, 8, 10, 13, 14, 22]}
         }
     }}));
     assert_eq!(
@@ -45,45 +65,72 @@ fn outline_preserves_nested_repeats_sections_arms_and_instances() {
             .is_none()
     );
     let uri = "untitled:outline".parse().unwrap();
-    let source = "instances {\n  repeat 2 as rows {\n    sections {\n      \"é😀 {value:int}\" {\n        repeat 1 {\n          child:int\n        }\n      }\n      \"end\" optional last\n    }\n  }\n}";
-    open(&mut client, &uri, source);
+    open(&mut client, &uri, OUTLINE);
     let symbols: Vec<DocumentSymbol> =
         serde_json::from_value(request(&mut client, &uri, "textDocument/documentSymbol")).unwrap();
-    assert_eq!(symbols.len(), 1);
-    let instances = &symbols[0];
-    assert_eq!(instances.name, "instances");
-    assert_eq!(instances.kind, SymbolKind::MODULE);
+    assert_eq!(
+        names(&symbols),
+        [
+            ("m", SymbolKind::CONSTANT),
+            ("Step", SymbolKind::CLASS),
+            ("width", SymbolKind::VARIABLE),
+            ("instances key name", SymbolKind::MODULE),
+        ]
+    );
+    let step = &symbols[1];
+    assert_eq!(step.selection_range, word(OUTLINE, "Step", 0, false));
+    assert_eq!(
+        step.range,
+        Range::new(Position::new(1, 0), Position::new(1, 45))
+    );
+    assert_eq!(
+        names(step.children.as_ref().unwrap()),
+        [
+            ("machine", SymbolKind::FIELD),
+            ("duration", SymbolKind::FIELD)
+        ]
+    );
+    let instances = &symbols[3];
     assert_eq!(
         instances.range,
-        Range::new(Position::new(0, 0), Position::new(11, 1))
+        Range::new(Position::new(3, 0), Position::new(11, 1))
     );
     assert_eq!(
         instances.selection_range,
-        Range::new(Position::new(0, 0), Position::new(0, 9))
+        Range::new(Position::new(3, 0), Position::new(3, 9))
     );
-    let repeats = instances.children.as_ref().unwrap();
-    assert_eq!(repeats.len(), 1);
-    assert_eq!(repeats[0].name, "repeat 2 as rows");
-    assert_eq!(repeats[0].kind, SymbolKind::ARRAY);
-    let sections = &repeats[0].children.as_ref().unwrap()[0];
-    assert_eq!(sections.name, "sections");
-    assert_eq!(sections.kind, SymbolKind::NAMESPACE);
-    let arms = sections.children.as_ref().unwrap();
-    assert_eq!(arms.len(), 2);
-    assert_eq!(arms[0].name, "\"é😀 {value:int}\"");
-    assert_eq!(arms[0].kind, SymbolKind::KEY);
+    let body = instances.children.as_ref().unwrap();
     assert_eq!(
-        arms[0].selection_range,
-        Range::new(Position::new(3, 6), Position::new(3, 23))
+        names(body),
+        [
+            ("sections until \"end\" skip other", SymbolKind::NAMESPACE),
+            ("jobs", SymbolKind::FIELD),
+            ("kind", SymbolKind::FIELD),
+        ]
     );
-    assert_eq!(arms[0].children.as_ref().unwrap()[0].name, "repeat 1");
-    assert_eq!(arms[1].name, "\"end\" optional last");
-    assert!(arms[1].children.is_none());
+    let arm = &body[0].children.as_ref().unwrap()[0];
+    assert_eq!((arm.name.as_str(), arm.kind), ("name", SymbolKind::FIELD));
+    assert_eq!(arm.selection_range, word(OUTLINE, "name", 1, false));
+    let steps = body[1].children.as_ref().unwrap();
+    assert_eq!(names(steps), [("steps", SymbolKind::FIELD)]);
+    assert!(steps[0].children.is_none());
+    let tags = body[2].children.as_ref().unwrap();
+    assert_eq!(
+        names(tags),
+        [
+            ("a", SymbolKind::ENUM_MEMBER),
+            ("b", SymbolKind::ENUM_MEMBER)
+        ]
+    );
+    assert_eq!(
+        names(tags[0].children.as_ref().unwrap()),
+        [("x", SymbolKind::FIELD)]
+    );
     client.shutdown();
 }
 
 #[test]
-fn arms_use_a_baseline_symbol_kind_unless_the_client_lists_key() {
+fn tags_use_a_baseline_symbol_kind_unless_the_client_lists_enum_member() {
     // Without symbolKind.valueSet, LSP 3.17 clients need only accept File
     // through Array.
     for capabilities in [
@@ -91,8 +138,8 @@ fn arms_use_a_baseline_symbol_kind_unless_the_client_lists_key() {
         json!({"textDocument": {"documentSymbol": {"hierarchicalDocumentSymbolSupport": true}}}),
     ] {
         let mut client = Client::new(capabilities);
-        let uri = "untitled:arms".parse().unwrap();
-        open(&mut client, &uri, "sections {\n \"x\" optional\n}");
+        let uri = "untitled:tags".parse().unwrap();
+        open(&mut client, &uri, "k: choice {\n \"x\" => x {}\n}");
         let symbols = request(&mut client, &uri, "textDocument/documentSymbol");
         let kinds: Vec<_> = if symbols[0].get("children").is_some() {
             serde_json::from_value::<Vec<DocumentSymbol>>(symbols).unwrap()[0]
@@ -109,8 +156,8 @@ fn arms_use_a_baseline_symbol_kind_unless_the_client_lists_key() {
                 .map(|symbol| symbol.kind)
                 .collect()
         };
-        assert!(kinds.contains(&SymbolKind::STRING), "{kinds:?}");
-        assert!(!kinds.contains(&SymbolKind::KEY), "{kinds:?}");
+        assert!(kinds.contains(&SymbolKind::ENUM), "{kinds:?}");
+        assert!(!kinds.contains(&SymbolKind::ENUM_MEMBER), "{kinds:?}");
         client.shutdown();
     }
 }
@@ -123,12 +170,12 @@ fn folding_covers_blocks_sections_and_separate_comment_runs() {
             "textDocument": {"foldingRange": {"lineFoldingOnly": line_only}}
         }));
         let uri = "untitled:folds".parse().unwrap();
-        let source = "# first\r\n# second\r\n\r\n# isolated\r\nrepeat 2 {\r\n  sections {\r\n    \"é😀\" {\r\n      x:int\r\n    }\r\n  }\r\n}\r\n# last\r\n# pair";
+        let source = "# first\r\n# second\r\n\r\n# isolated\r\nrows: [2] {\r\n  sections until \"end\" {\r\n    n: \"é😀\" {\r\n      x: int\r\n    }\r\n  }\r\n}\r\n# last\r\n# pair";
         open(&mut client, &uri, source);
         let folds: Vec<FoldingRange> =
             serde_json::from_value(request(&mut client, &uri, "textDocument/foldingRange"))
                 .unwrap();
-        assert_eq!(folds.len(), 5);
+        assert_eq!(folds.len(), 5, "{folds:?}");
         let blocks: Vec<_> = folds.iter().filter(|f| f.kind.is_none()).collect();
         assert_eq!(
             blocks
@@ -161,7 +208,7 @@ fn folding_covers_blocks_sections_and_separate_comment_runs() {
         } else {
             assert_eq!(
                 (blocks[2].start_character, blocks[2].end_character),
-                (Some(if utf8 { 14 } else { 11 }), Some(4))
+                (Some(if utf8 { 17 } else { 14 }), Some(4))
             );
         }
         client.shutdown();
@@ -214,27 +261,25 @@ fn tokens(client: &mut Client, uri: &Uri) -> Vec<Token> {
         .collect()
 }
 
-fn assert_token(
-    tokens: &[Token],
-    line: u32,
-    start: u32,
-    length: u32,
-    kind: &str,
-    declaration: bool,
-) {
+fn assert_token(tokens: &[Token], at: Range, kind: &str, declaration: bool) {
     let token = tokens
         .iter()
-        .find(|t| t.line == line && t.start == start)
-        .unwrap_or_else(|| panic!("missing token at {line}:{start}: {tokens:?}"));
-    assert_eq!((token.length, token.kind.as_str()), (length, kind));
+        .find(|t| t.line == at.start.line && t.start == at.start.character)
+        .unwrap_or_else(|| panic!("missing token at {at:?}: {tokens:?}"));
+    assert_eq!(
+        (token.length, token.kind.as_str()),
+        (at.end.character - at.start.character, kind),
+        "{at:?}"
+    );
     assert_eq!(
         token.modifiers.iter().any(|m| m == "declaration"),
-        declaration
+        declaration,
+        "{at:?}"
     );
 }
 
 #[test]
-fn semantic_tokens_distinguish_contextual_names_and_pattern_names_in_both_encodings() {
+fn semantic_tokens_classify_names_by_what_they_define_in_both_encodings() {
     for utf8 in [false, true] {
         let mut client = Client::new(if utf8 {
             json!({"general": {"positionEncodings": ["utf-8"]}})
@@ -242,21 +287,30 @@ fn semantic_tokens_distinguish_contextual_names_and_pattern_names_in_both_encodi
             json!({})
         });
         let uri = "untitled:tokens".parse().unwrap();
-        let source = "type natural=0..\nlet repeat=1\nline \"é😀{$repeat} {item:natural}\"\nlet result=item+repeat # tail\nparam amount=1\ncheck amount>0";
+        let source = "type Natural = 0..\nparam amount: int = 1\nline \"é😀 {item:Natural}\"\nlet result = item + amount # tail\ncheck amount > 0 \"positive\"";
         open(&mut client, &uri, source);
         let tokens = tokens(&mut client, &uri);
-        assert_token(&tokens, 0, 0, 4, "keyword", false);
-        assert_token(&tokens, 0, 5, 7, "type", true);
-        assert_token(&tokens, 1, 4, 6, "variable", true);
-        assert_token(&tokens, 2, 0, 4, "keyword", false);
-        assert_token(&tokens, 2, if utf8 { 14 } else { 11 }, 6, "variable", false);
-        assert_token(&tokens, 2, if utf8 { 23 } else { 20 }, 4, "variable", true);
-        assert_token(&tokens, 2, if utf8 { 28 } else { 25 }, 7, "type", false);
-        assert_token(&tokens, 3, 11, 4, "variable", false);
-        assert_token(&tokens, 3, 16, 6, "variable", false);
-        assert_token(&tokens, 3, 23, 6, "comment", false);
-        assert_token(&tokens, 4, 6, 6, "parameter", true);
-        assert_token(&tokens, 5, 6, 6, "parameter", false);
+        let at = |name: &str, nth: usize| word(source, name, nth, utf8);
+        assert_token(&tokens, at("type", 0), "keyword", false);
+        assert_token(&tokens, at("Natural", 0), "type", true);
+        assert_token(&tokens, at("Natural", 1), "type", false);
+        assert_token(&tokens, at("amount", 0), "parameter", true);
+        assert_token(&tokens, at("line", 0), "keyword", false);
+        assert_token(&tokens, at("item", 0), "variable", true);
+        assert_token(&tokens, at("result", 0), "variable", true);
+        assert_token(&tokens, at("item", 1), "variable", false);
+        assert_token(&tokens, at("amount", 1), "parameter", false);
+        let comment = source.find("# tail").unwrap();
+        assert_token(
+            &tokens,
+            Range::new(
+                support::position(source, comment, utf8),
+                support::position(source, comment + 6, utf8),
+            ),
+            "comment",
+            false,
+        );
+        assert_token(&tokens, at("amount", 2), "parameter", false);
         client.shutdown();
     }
 }
@@ -273,14 +327,22 @@ fn semantic_tokens_split_multiline_leaves_and_reset_delta_columns() {
                 }}
             }));
             let uri = "untitled:multiline".parse().unwrap();
-            // A literal CR is accepted inside a string, and is a physical source line break.
-            let source = "let text=\"é😀\rcontinued\"\nlet count=1";
+            // A comment run and a string on separate physical lines, after
+            // non-ASCII text.
+            let source = "let text = \"é😀\"\n# a\n# b\nlet count = 1";
             open(&mut client, &uri, source);
             let tokens = tokens(&mut client, &uri);
-            assert_token(&tokens, 0, 9, if utf8 { 7 } else { 4 }, "string", false);
-            assert_token(&tokens, 1, 0, 10, "string", false);
-            assert_token(&tokens, 2, 0, 3, "keyword", false);
-            assert_token(&tokens, 2, 4, 5, "variable", true);
+            assert_token(
+                &tokens,
+                Range::new(
+                    Position::new(0, 11),
+                    Position::new(0, if utf8 { 19 } else { 16 }),
+                ),
+                "string",
+                false,
+            );
+            assert_token(&tokens, word(source, "let", 1, utf8), "keyword", false);
+            assert_token(&tokens, word(source, "count", 0, utf8), "variable", true);
             // Every wire token fits on its physical line and tokens never overlap.
             let lines: Vec<_> = source.split(['\r', '\n']).collect();
             let mut previous: Option<&Token> = None;
@@ -332,10 +394,11 @@ fn structure_requests_use_current_buffers_and_validate_document_identity() {
             -32602
         );
     }
-    open(&mut client, &uri, "repeat 1 {\n x:int\n}");
+    open(&mut client, &uri, "rows: [1] {\n x: int\n}");
     let symbols: Vec<SymbolInformation> =
         serde_json::from_value(request(&mut client, &uri, methods[0])).unwrap();
-    assert_eq!(symbols[0].name, "repeat 1");
+    assert_eq!(symbols[0].name, "rows");
+    assert_eq!(symbols[1].name, "x");
     assert_eq!(symbols[0].location.uri, uri);
     client.change(
         &uri,
@@ -343,14 +406,28 @@ fn structure_requests_use_current_buffers_and_validate_document_identity() {
         vec![TextDocumentContentChangeEvent {
             range: None,
             range_length: None,
-            text: "let fresh=2".into(),
+            text: "check 1 > 0 \"one\"".into(),
         }],
     );
     for method in &methods[..2] {
         assert_eq!(request(&mut client, &uri, method), json!([]));
     }
+    client.change(
+        &uri,
+        3,
+        vec![TextDocumentContentChangeEvent {
+            range: None,
+            range_length: None,
+            text: "let fresh = 2".into(),
+        }],
+    );
     let current = tokens(&mut client, &uri);
-    assert_token(&current, 0, 4, 5, "variable", true);
+    assert_token(
+        &current,
+        Range::new(Position::new(0, 4), Position::new(0, 9)),
+        "variable",
+        true,
+    );
     client.close(&uri);
     for method in methods {
         assert_eq!(

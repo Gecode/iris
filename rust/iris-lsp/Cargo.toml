@@ -35,3 +35,35 @@ path = "tests/formatting.rs"
 [[test]]
 name = "sample"
 path = "tests/sample.rs"
+
+[[test]]
+name = "navigation"
+path = "tests/navigation.rs"
+
+[[test]]
+name = "assist"
+path = "tests/assist.rs"
+
+[[test]]
+name = "diagnostics"
+path = "tests/diagnostics.rs"
+
+[[test]]
+name = "structure"
+path = "tests/structure.rs"
+
+[[test]]
+name = "deep_structure"
+path = "tests/deep_structure.rs"
+
+[[test]]
+name = "partial_edits"
+path = "tests/partial_edits.rs"
+
+[[test]]
+name = "libraries"
+path = "tests/libraries.rs"
+
+[[test]]
+name = "editor_configs"
+path = "tests/editor_configs.rs"

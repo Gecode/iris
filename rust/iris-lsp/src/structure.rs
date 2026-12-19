@@ -12,9 +12,9 @@ use std::collections::HashMap;
 pub(crate) struct Options {
     pub(crate) hierarchical_symbols: bool,
     pub(crate) line_folding_only: bool,
-    /// Whether the client lists `Key` among its symbol kinds; LSP 3.17 lets a
-    /// server assume only `File` through `Array` otherwise.
-    pub(crate) key_symbols: bool,
+    /// Whether the client lists `EnumMember` among its symbol kinds; LSP
+    /// 3.17 lets a server assume only `File` through `Array` otherwise.
+    pub(crate) enum_member_symbols: bool,
 }
 
 type Result<T> = std::result::Result<T, ResponseError>;
@@ -33,12 +33,12 @@ pub(crate) fn handle_request(
             let root = document.cached_syntax().expect("analysis retains the tree");
             let positions = Positions::new(&document.source, &document.lines, encoding);
             let mut symbols = Vec::new();
-            let arm_kind = if options.key_symbols {
-                SymbolKind::KEY
+            let tag_kind = if options.enum_member_symbols {
+                SymbolKind::ENUM_MEMBER
             } else {
-                SymbolKind::STRING
+                SymbolKind::ENUM
             };
-            collect_symbols(&root, &document.source, &positions, arm_kind, &mut symbols);
+            collect_symbols(&root, &document.source, &positions, tag_kind, &mut symbols);
             Ok(Some(if options.hierarchical_symbols {
                 DocumentSymbolResponse::Nested(symbols)
             } else {
@@ -100,56 +100,93 @@ pub(crate) fn response_error(code: ErrorCode, message: impl Into<String>) -> Res
     }
 }
 
+/// The outline: fields, named readers, parameters, locals, instances,
+/// sections and choice tags, nested as the reader spec nests them.
 fn collect_symbols(
     node: &SyntaxNode,
     source: &str,
     positions: &Positions,
-    arm_kind: SymbolKind,
+    tag_kind: SymbolKind,
     symbols: &mut Vec<DocumentSymbol>,
 ) {
     let kind = match node.kind() {
-        K::Repeat => Some(SymbolKind::ARRAY),
-        K::Sections => Some(SymbolKind::NAMESPACE),
-        K::Arm => Some(arm_kind),
+        K::Declaration | K::Arm => Some(SymbolKind::FIELD),
+        K::TypeDefinition => Some(SymbolKind::CLASS),
+        K::Param => Some(SymbolKind::CONSTANT),
+        K::Let => Some(SymbolKind::VARIABLE),
+        K::Branch => Some(tag_kind),
         K::Instances => Some(SymbolKind::MODULE),
+        K::Sections => Some(SymbolKind::NAMESPACE),
         _ => None,
     };
-    if let Some(kind) = kind {
-        // Inspect only direct children. Header text never includes a nested body.
-        let mut header_end = node.text_range().end();
-        let mut selection = None;
-        for element in node.children_with_tokens() {
-            if matches!(element.kind(), K::Block | K::Arm)
-                || (element.kind() == K::Punct
-                    && element.as_token().is_some_and(|t| t.text() == "{"))
-            {
-                header_end = element.text_range().start();
-                break;
+    let mut children = Vec::new();
+    for child in node.children().filter(|child| !is_expression(child.kind())) {
+        collect_symbols(&child, source, positions, tag_kind, &mut children);
+    }
+    let Some(kind) = kind else {
+        symbols.append(&mut children);
+        return;
+    };
+    let Some((name, selection)) = symbol_name(node, source) else {
+        // An unfinished statement names nothing yet; keep what it holds.
+        symbols.append(&mut children);
+        return;
+    };
+    #[allow(deprecated)]
+    symbols.push(DocumentSymbol {
+        name,
+        detail: None,
+        kind,
+        tags: None,
+        deprecated: None,
+        range: positions.range(node.text_range()),
+        selection_range: positions.range(selection),
+        children: (!children.is_empty()).then_some(children),
+    });
+}
+
+/// The name of a symbol and the range that selects it: the name a
+/// statement defines, a branch's tag, or the header of `instances` and
+/// `sections`.
+fn symbol_name(node: &SyntaxNode, source: &str) -> Option<(String, TextRange)> {
+    let tokens = node
+        .children_with_tokens()
+        .filter_map(|element| element.into_token());
+    match node.kind() {
+        K::Instances | K::Sections => {
+            // Inspect only direct children: the header never includes the body.
+            let mut header_end = node.text_range().end();
+            for element in node.children_with_tokens() {
+                if element.kind() == K::Block
+                    || element.kind() == K::Arm
+                    || element.as_token().is_some_and(|token| token.text() == "{")
+                {
+                    header_end = element.text_range().start();
+                    break;
+                }
             }
-            if selection.is_none() && !matches!(element.kind(), K::Whitespace | K::Comment) {
-                selection = Some(element.text_range());
+            let keyword = node.first_token()?.text_range();
+            let header = &source[usize::from(node.text_range().start())..usize::from(header_end)];
+            Some((header.trim().to_owned(), keyword))
+        }
+        K::Branch => {
+            let tag = tokens
+                .skip_while(|token| token.text() != "=>")
+                .find(|token| token.kind() == K::Ident)?;
+            Some((tag.text().to_owned(), tag.text_range()))
+        }
+        _ => {
+            // The last identifier before the statement's `:` or `=`.
+            let mut name = None;
+            for token in tokens {
+                match (token.kind(), token.text()) {
+                    (K::Ident, _) => name = Some(token),
+                    (K::Punct, ":" | "=") => break,
+                    _ => {}
+                }
             }
-        }
-        let selection = selection.unwrap_or_else(|| TextRange::empty(node.text_range().start()));
-        let header = &source[usize::from(node.text_range().start())..usize::from(header_end)];
-        let mut children = Vec::new();
-        for child in node.children().filter(|child| !is_expression(child.kind())) {
-            collect_symbols(&child, source, positions, arm_kind, &mut children);
-        }
-        #[allow(deprecated)]
-        symbols.push(DocumentSymbol {
-            name: header.trim().to_owned(),
-            detail: None,
-            kind,
-            tags: None,
-            deprecated: None,
-            range: positions.range(node.text_range()),
-            selection_range: positions.range(selection),
-            children: (!children.is_empty()).then_some(children),
-        });
-    } else {
-        for child in node.children().filter(|child| !is_expression(child.kind())) {
-            collect_symbols(&child, source, positions, arm_kind, symbols);
+            let name = name?;
+            Some((name.text().to_owned(), name.text_range()))
         }
     }
 }
@@ -195,7 +232,7 @@ fn folding_ranges(root: &SyntaxNode, positions: &Positions, line_only: bool) -> 
     let mut ranges = Vec::new();
     for node in root
         .descendants()
-        .filter(|n| matches!(n.kind(), K::Block | K::Sections))
+        .filter(|n| matches!(n.kind(), K::Block | K::Sections | K::Choice))
     {
         let mut open = None;
         let mut close = node.text_range().end();

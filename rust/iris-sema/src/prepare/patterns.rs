@@ -1,6 +1,6 @@
 //! Whole-line patterns: literal text, blanks and captures.
 use super::{Pattern, PatternItem, ReaderKind, Resolver, Target, span, statements::Fields, tokens};
-use crate::{Error, ErrorCode};
+use crate::{Error, ErrorCode, names::RecordSources};
 use gecode_iris_syntax::{DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode};
 
 impl Resolver<'_> {
@@ -103,10 +103,11 @@ impl Resolver<'_> {
         let target = (!discarded).then(|| Target {
             name: name.text().into(),
             field: self.declare_field(
-                name.text(),
+                &name,
                 &reader.schema,
                 reader.schema.clone(),
                 None,
+                RecordSources::default(),
                 target,
             ),
         });

@@ -17,6 +17,11 @@ on:
       - 'scripts/*conformance-dist.py'
       - 'rust-toolchain.toml'
       - '.github/workflows/conformance*.yml'
+      # iris-lsp's editor_configs test reads the editor configurations.
+      - 'editors/nvim/**'
+      - 'editors/helix/**'
+      - 'tree-sitter-iris/tree-sitter.json'
+      - 'tree-sitter-iris/queries/injections.scm'
   pull_request:
     paths: *paths
 

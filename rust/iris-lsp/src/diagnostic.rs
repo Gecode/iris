@@ -1,6 +1,12 @@
-use crate::document::{LineIndex, Positions};
+use crate::{
+    document::{LineIndex, PositionEncoding, Positions},
+    libraries::Libraries,
+};
 use gecode_iris_sema::Error;
-use lsp_types::{CodeDescription, Diagnostic, DiagnosticSeverity, NumberOrString};
+use lsp_types::{
+    CodeDescription, Diagnostic, DiagnosticRelatedInformation, DiagnosticSeverity, NumberOrString,
+    Range,
+};
 
 use gecode_iris_syntax::LanguageVersion;
 
@@ -16,9 +22,10 @@ fn code_description(code: &str) -> CodeDescription {
     }
 }
 
-pub(crate) fn to_lsp(error: &Error, positions: &Positions) -> Diagnostic {
+/// The checker's error at `range`, with its code and documentation link.
+pub(crate) fn checker_error(error: &Error, range: Range) -> Diagnostic {
     Diagnostic {
-        range: positions.range(error.range),
+        range,
         severity: Some(DiagnosticSeverity::ERROR),
         code: Some(NumberOrString::String(error.code.as_str().into())),
         code_description: Some(code_description(error.code.as_str())),
@@ -28,7 +35,42 @@ pub(crate) fn to_lsp(error: &Error, positions: &Positions) -> Diagnostic {
     }
 }
 
+/// The checker's error for the buffer named `origin`: at its span, or at
+/// the directive of the library whose declaration caused it.
+pub(crate) fn to_lsp(
+    error: &Error,
+    origin: &str,
+    positions: &Positions,
+    libraries: &Libraries,
+    encoding: PositionEncoding,
+) -> Diagnostic {
+    if *error.location.origin != *origin
+        && let Some(diagnostic) = libraries.diagnostic(error, positions, encoding)
+    {
+        return diagnostic;
+    }
+    checker_error(error, positions.range(error.range))
+}
+
 pub(crate) fn sample_file(
+    message: &str,
+    directive: &crate::sample::Directive,
+    positions: &crate::document::Positions,
+) -> Diagnostic {
+    sample_tooling("sample-file", message, directive, positions)
+}
+
+/// A sample read that stopped at one of the editor's limits.
+pub(crate) fn sample_limit(
+    message: &str,
+    directive: &crate::sample::Directive,
+    positions: &crate::document::Positions,
+) -> Diagnostic {
+    sample_tooling("sample-limit", message, directive, positions)
+}
+
+fn sample_tooling(
+    code: &str,
     message: &str,
     directive: &crate::sample::Directive,
     positions: &crate::document::Positions,
@@ -36,7 +78,7 @@ pub(crate) fn sample_file(
     Diagnostic {
         range: positions.range(directive.range),
         severity: Some(DiagnosticSeverity::ERROR),
-        code: Some(NumberOrString::String("sample-file".into())),
+        code: Some(NumberOrString::String(code.into())),
         source: Some("iris".into()),
         message: format!(
             "{}: {}",
@@ -53,6 +95,7 @@ pub(crate) fn sample_failure(
     source: &str,
     lines: &LineIndex,
     positions: &crate::document::Positions,
+    related: Vec<DiagnosticRelatedInformation>,
 ) -> Diagnostic {
     use gecode_iris_core::Failure;
     let Failure::Language(error) = error else {
@@ -125,6 +168,7 @@ pub(crate) fn sample_failure(
         code_description: Some(code_description(error.code.as_str())),
         source: Some("iris".into()),
         message: crate::sample::bounded(&message, 4096),
+        related_information: (!related.is_empty()).then_some(related),
         ..Diagnostic::default()
     }
 }

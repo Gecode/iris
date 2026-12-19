@@ -22,6 +22,25 @@ rows and `at` paths to records or collections are rejected as not
 implemented yet. The earlier conservative semantic model is unavailable to live
 consumers until its assigned port.
 
+## Names
+
+`analyze_with_names(parsed, libraries)` returns the analysis together with a
+`names::NameIndex` that preparation records as it resolves names; `analyze`
+and `analyze_with_libraries` record none and are unchanged. The index lists
+each definition (a field, local, parameter, named reader, capture,
+repetition index, binder, choice tag, library namespace or constant) with
+the range of its name, its kind and its schema, and each reference with
+the range it spells, its role and every definition it can stand for. A
+named reader's fields keep one definition across its uses, a projection
+such as `jobs.steps.duration` refers to the field it selects, and a tag
+after `is` refers to the choice arm. Library names point into their
+declaration, and `iris` names are intrinsic. Visibilities record where
+each binding can be named, so `visible_at` gives the innermost definition
+of every name at an offset. The index stops where preparation stops: it
+holds the names up to the first error, and none when the parse has
+diagnostics. `gecode-iris-lsp` uses it for navigation, hover and
+completion.
+
 See [development checks](../../conformance/gaps/README.md) for active checks,
 unfinished cases and the saved 0.1 test run. The API descriptions and examples
 below describe revision `e32d9f308c9593116505843ef1f3cb432250cd56`.

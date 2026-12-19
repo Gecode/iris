@@ -198,10 +198,11 @@ impl Resolver<'_> {
             (reader, occurrence, schema, public)
         };
         let layouts = layout_tree(&reader);
+        let sources = self.reader_sources(&reader);
         let record = target.record;
         let target = (!discarded).then(|| Target {
             name: name.text().into(),
-            field: self.declare_field(name.text(), &schema, public, layouts, target),
+            field: self.declare_field(&name, &schema, public, layouts, sources, target),
         });
         if let (Some(arm), Occurrence::RequiredWhen(condition)) = (&target, &occurrence) {
             self.requirements.push(Requirement {

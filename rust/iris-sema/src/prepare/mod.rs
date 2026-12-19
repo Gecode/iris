@@ -7,6 +7,7 @@
 mod choices;
 mod expressions;
 mod facts;
+mod naming;
 mod patterns;
 mod readers;
 mod scope;
@@ -14,7 +15,8 @@ mod sections;
 mod settings;
 mod statements;
 
-use crate::{BigInt, Error, ErrorCode, Library};
+use crate::{BigInt, Error, ErrorCode, Library, names};
+pub(crate) use expressions::INTRINSICS;
 use gecode_iris_syntax::{
     Parse, SourceLocation, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange,
 };
@@ -789,11 +791,28 @@ pub enum Function {
 /// Prepare the reader spec of a parse without diagnostics, after
 /// registering `libraries` in order.
 pub fn prepare(parsed: &Parse, libraries: &[Library]) -> Result<Prepared, Error> {
+    resolve(&mut Resolver::new(parsed, libraries))
+}
+
+/// [`prepare`], recording where names are defined and used up to the first
+/// error.
+pub(crate) fn prepare_with_names(
+    parsed: &Parse,
+    libraries: &[Library],
+) -> (Result<Prepared, Error>, names::NameIndex) {
+    let mut resolver = Resolver::new(parsed, libraries);
+    resolver.names = Some(names::Recorder::new(libraries));
+    let prepared = resolve(&mut resolver);
+    let names = resolver.names.take().expect("the name recorder stays");
+    (prepared, names.finish())
+}
+
+fn resolve(resolver: &mut Resolver<'_>) -> Result<Prepared, Error> {
+    let parsed = resolver.parsed;
     if let Some(diagnostic) = parsed.diagnostics().first() {
         return Err(diagnostic.into());
     }
-    register(libraries)?;
-    let mut resolver = Resolver::new(parsed, libraries);
+    register(resolver.libraries)?;
     let (settings, body, instances) = resolver.root(&parsed.syntax())?;
     Ok(Prepared {
         schema: Schema::Record(body.public.clone()),
@@ -844,6 +863,8 @@ struct Resolver<'a> {
     records: usize,
     /// The `required when` arms resolved so far, which facts can guarantee.
     requirements: Vec<facts::Requirement>,
+    /// Where names are defined and used, when the caller asks.
+    names: Option<names::Recorder>,
 }
 impl<'a> Resolver<'a> {
     fn new(parsed: &'a Parse, libraries: &'a [Library]) -> Self {
@@ -855,6 +876,7 @@ impl<'a> Resolver<'a> {
             scopes: scope::Scopes::default(),
             records: 0,
             requirements: Vec::new(),
+            names: None,
         }
     }
     fn error(&self, code: ErrorCode, span: TextRange, message: &str) -> Error {

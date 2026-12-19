@@ -8,7 +8,10 @@ use super::{
     settings::Placement,
     span, tokens,
 };
-use crate::{Error, ErrorCode};
+use crate::{
+    Error, ErrorCode,
+    names::{DefinitionKind, Producer, RecordSources},
+};
 use gecode_iris_syntax::{
     DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange,
 };
@@ -91,6 +94,10 @@ impl NewFields {
     }
     pub fn into_fields(self) -> Vec<Field> {
         self.fields
+    }
+    /// The number of the record.
+    pub fn record(&self) -> usize {
+        self.record
     }
 }
 impl Resolver<'_> {
@@ -222,6 +229,7 @@ impl Resolver<'_> {
     ) -> Result<Block, Error> {
         self.scopes.push();
         let mut fields = self.new_fields();
+        self.produce(span(node), || Producer::Record(fields.record()));
         let statements = self.statements(node, &mut fields.target(), context)?;
         self.scopes.pop();
         Ok(fields.block(statements))
@@ -316,6 +324,14 @@ impl Resolver<'_> {
                 layouts: None,
             },
         );
+        let id = self.define_name(
+            &name,
+            DefinitionKind::Parameter,
+            &reader.schema,
+            RecordSources::default(),
+            None,
+        );
+        self.bind_name(slot, id);
         Ok(Statement::Param(Box::new(Parameter {
             name: name.text().into(),
             name_span: name.text_range(),
@@ -402,23 +418,25 @@ impl Resolver<'_> {
         Ok(())
     }
     /// Store a read or computed value in a new field and bind it. `public`
-    /// is the field's schema after a successful read, and `layouts` the
-    /// layout table of a value read by a `layouts` reader.
+    /// is the field's schema after a successful read, `layouts` the layout
+    /// table of a value read by a `layouts` reader, and `sources` the records
+    /// of the value.
     pub(super) fn declare_field(
         &mut self,
-        name: &str,
+        name: &SyntaxToken,
         schema: &Schema,
         public: Schema,
         layouts: Option<LayoutTree>,
+        sources: RecordSources,
         target: &mut Fields<'_>,
     ) -> usize {
         target.fields.push(Field {
-            name: name.into(),
+            name: name.text().into(),
             schema: schema.clone(),
         });
         target.public.push(public);
         let field = target.fields.len() - 1;
-        let slot = self.scopes.bind_value(name, schema.clone());
+        let slot = self.scopes.bind_value(name.text(), schema.clone());
         self.scopes.know(
             slot,
             Known {
@@ -427,6 +445,7 @@ impl Resolver<'_> {
                 layouts,
             },
         );
+        self.name_field(name, schema, sources, slot, (target.record, field));
         field
     }
     /// Resolves a field declaration or a `let` binding.
@@ -453,13 +472,15 @@ impl Resolver<'_> {
         }
         if reads {
             let reader = self.reader(&value, context)?;
+            let sources = self.reader_sources(&reader);
             let target = (!discarded).then(|| Target {
                 name: name.text().into(),
                 field: self.declare_field(
-                    name.text(),
+                    &name,
                     &reader.schema,
                     public(&reader),
                     layout_tree(&reader),
+                    sources,
                     target,
                 ),
             });
@@ -467,14 +488,24 @@ impl Resolver<'_> {
         }
         let expression = self.expression(&value)?;
         let alias = self.alias(&expression);
+        let sources = self.expression_sources(&expression);
         let field = if local {
-            self.scopes
+            let slot = self
+                .scopes
                 .bind_value(name.text(), expression.schema.clone());
+            let id = self.define_name(
+                &name,
+                DefinitionKind::Local,
+                &expression.schema,
+                sources,
+                None,
+            );
+            self.bind_name(slot, id);
             None
         } else {
             // A computed value has no inferred decimal scale.
             let schema = expression.schema.unscaled();
-            Some(self.declare_field(name.text(), &schema, schema.clone(), None, target))
+            Some(self.declare_field(&name, &schema, schema.clone(), None, sources, target))
         };
         let slot = self.scopes.next_slot() - 1;
         let record = field.map(|field| (target.record, field));
@@ -543,7 +574,8 @@ impl Resolver<'_> {
             unreachable!("defined reader is visible")
         };
         let index = *index;
-        self.expand(index, LineContext::Unknown, name.text_range())?;
+        let reader = self.expand(index, LineContext::Unknown, name.text_range())?;
+        self.name_reader(&name, index, &reader);
         Ok(())
     }
     fn line_statement(
@@ -653,13 +685,17 @@ impl Resolver<'_> {
         let tables: Vec<_> = exports
             .iter()
             .map(|slot| {
-                self.scopes
+                let layouts = self
+                    .scopes
                     .known(level, *slot)
-                    .and_then(|known| known.layouts.clone())
+                    .and_then(|known| known.layouts.clone());
+                (layouts, self.named_binding(level, *slot))
             })
             .collect();
         self.scopes.pop();
-        for ((index, field), layouts) in target.fields.iter().enumerate().skip(first).zip(tables) {
+        for ((index, field), (layouts, id)) in
+            target.fields.iter().enumerate().skip(first).zip(tables)
+        {
             let slot = self.scopes.bind_value(&field.name, field.schema.clone());
             self.scopes.know(
                 slot,
@@ -669,6 +705,8 @@ impl Resolver<'_> {
                     layouts,
                 },
             );
+            // The enclosing scope binds the same definition.
+            self.bind_name(slot, id);
         }
         Ok((resolved, exports))
     }

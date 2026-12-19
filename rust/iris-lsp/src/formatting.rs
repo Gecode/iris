@@ -10,7 +10,10 @@ use lsp_types::{
     Range, TextEdit, Uri,
     request::{Formatting, RangeFormatting, Request as LspRequest},
 };
-use std::{collections::HashMap, path::PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 #[allow(clippy::mutable_key_type)] // Uri's cache does not change its identity.
 pub(crate) fn handle_request(
@@ -157,6 +160,40 @@ pub(crate) fn file_path(uri: &Uri) -> Result<PathBuf, ResponseError> {
     }
     path_from_bytes(&bytes)
         .ok_or_else(|| response_error(ErrorCode::InvalidParams, "unsupported file URI path"))
+}
+
+/// The `file` URI of an absolute `path`, or `None` when the path cannot be
+/// one.
+pub(crate) fn file_uri(path: &Path) -> Option<Uri> {
+    use std::fmt::Write;
+    if !path.is_absolute() {
+        return None;
+    }
+    let bytes = path_bytes(path)?;
+    let mut uri = if cfg!(windows) { "file:///" } else { "file://" }.to_owned();
+    for byte in bytes {
+        if byte.is_ascii_alphanumeric()
+            || b"/-._~".contains(&byte)
+            || (cfg!(windows) && byte == b':')
+        {
+            uri.push(char::from(byte));
+        } else {
+            write!(&mut uri, "%{byte:02X}").expect("writing to a string succeeds");
+        }
+    }
+    uri.parse().ok()
+}
+
+#[cfg(unix)]
+fn path_bytes(path: &Path) -> Option<Vec<u8>> {
+    use std::os::unix::ffi::OsStrExt;
+    Some(path.as_os_str().as_bytes().to_vec())
+}
+
+#[cfg(not(unix))]
+fn path_bytes(path: &Path) -> Option<Vec<u8>> {
+    // Windows names cannot contain a colon, so only a drive's colon remains.
+    Some(path.to_str()?.replace('\\', "/").into_bytes())
 }
 
 #[cfg(unix)]

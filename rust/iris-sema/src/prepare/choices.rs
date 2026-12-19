@@ -4,7 +4,7 @@ use super::{
     Branch, Choice, ChoiceScope, LineContext, Pattern, PatternItem, Reader, ReaderKind, Resolver,
     Schema, VariantArm, span, tokens,
 };
-use crate::{Error, ErrorCode};
+use crate::{Error, ErrorCode, names::Producer};
 use gecode_iris_syntax::{DiagnosticCode, SyntaxKind as K, SyntaxNode};
 
 /// What a pattern matches, up to whitespace and the names, bounds and
@@ -47,6 +47,7 @@ impl Resolver<'_> {
         let mut arms: Vec<VariantArm> = Vec::new();
         let mut branches = Vec::new();
         let mut spellings: Vec<Vec<Spelling>> = Vec::new();
+        let mut tags = Vec::new();
         for (index, branch_node) in branch_nodes.iter().enumerate() {
             let words = tokens(branch_node);
             let tag = words.last().expect("branch tag");
@@ -108,12 +109,18 @@ impl Resolver<'_> {
                 }
                 spellings.push(spelling);
             }
+            let record = fields.record();
             let block = fields.block(statements);
+            let tag_id = self.name_tag(tag, &block.fields);
+            tags.extend(tag_id.map(|id| (id, record)));
             arms.push(VariantArm {
                 tag: tag.text().into(),
                 fields: block.fields.clone(),
             });
             branches.push(Branch { pattern, block });
+        }
+        if !tags.is_empty() {
+            self.produce(span(node), || Producer::Variant(tags));
         }
         Ok(Reader {
             kind: ReaderKind::Choice(Box::new(Choice {

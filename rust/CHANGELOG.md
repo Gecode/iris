@@ -77,6 +77,16 @@
   `rowan::NodeOrToken::Node` and `Token` with `SyntaxElement::Node` and
   `Token`.
 
+- `iris lsp` reads Iris 1.0 reader specs. The sample directive selects an
+  instance with `index=N`, zero-based, or `key=K`, an int when the
+  instances' key is an int and a string otherwise, in place of
+  `instance=SEL`, which is now a directive error that names them. A sample
+  read stops at the editor's finite limits, 10,000,000 work units and a
+  64 MiB sample file, with the tooling code `sample-limit` in place of
+  `sample-file`. To migrate, write `# iris: sample PATH index=0` for the
+  first instance. Both directive spellings are tooling choices that can
+  still change before the 1.0 packages are published.
+
 ### Library
 
 - `Spec::parse_with_libraries` registers host libraries, in order, before
@@ -256,6 +266,18 @@
   reports it, so `x: wrd` followed by a blank line and `y: int` still
   reports line 3.
 
+- gecode-iris-sema adds `analyze_with_names`, which returns the analysis
+  with a `names::NameIndex` of every definition and reference that
+  preparation resolved: fields, locals, parameters, named readers,
+  captures, repetition indices, binders, choice tags and library
+  namespaces and constants, with the range each name spells, the
+  definitions each reference can stand for and where each binding is
+  visible. A named reader's fields keep one definition across its uses,
+  and projections refer to the field they select. The index holds the
+  names up to the first error. `analyze` and `analyze_with_libraries` are
+  unchanged. `Library::namespace_range` and `Library::constant_range` give
+  the spans of a declaration's names.
+
 ### CLI
 
 - `iris read --dzn` renders the record translation and reports an export
@@ -264,6 +286,20 @@
   option for the CLI is task v1-065. iris-driver
   registers each `--library FILE` in order for every operation and answers
   `dzn`, with `--selector`; `catalog --format dzn` exits with status 2.
+- `iris lsp` answers hover, completion, definitions, references, rename,
+  semantic tokens and declaration shape hints for Iris 1.0 reader specs,
+  through reused named readers, library constants, locals, binders,
+  choice tags and projected fields. While an edit is incomplete, such as
+  `check jobs.`, an unclosed brace or an unterminated string, it shows the
+  checker's original error and keeps navigating the rest of the buffer.
+  The outline lists fields, named readers, parameters, locals, instances,
+  sections and choice tags. A new `# iris: library PATH` directive
+  registers a host library declaration beside the reader spec for
+  diagnostics, navigation and sample reads; a file it cannot read has the
+  tooling code `library-file`, and a malformed directive `library-directive`.
+  A sample error carries its input token, and a library error its place in
+  the declaration, as related information. `editors/nvim` and
+  `editors/helix` configure Neovim and Helix to run it.
 - `iris read` and `iris list` name the input file they cannot read, as in
   `input.txt: No such file or directory (os error 2)`.
 - `iris check`, `read`, `list` and `gen` end the first line of a diagnostic

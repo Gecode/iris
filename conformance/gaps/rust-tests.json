@@ -166,31 +166,6 @@
       "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
       "replacement": "printing"
     },
-    "rust/iris-lsp/tests/assist.rs": {
-      "task": "v1-066",
-      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
-      "replacement": "formatting"
-    },
-    "rust/iris-lsp/tests/diagnostics.rs": {
-      "task": "v1-066",
-      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
-      "replacement": "formatting"
-    },
-    "rust/iris-lsp/tests/deep_structure.rs": {
-      "task": "v1-066",
-      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
-      "replacement": "formatting"
-    },
-    "rust/iris-lsp/tests/navigation.rs": {
-      "task": "v1-066",
-      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
-      "replacement": "formatting"
-    },
-    "rust/iris-lsp/tests/structure.rs": {
-      "task": "v1-066",
-      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
-      "replacement": "formatting"
-    },
     "rust/iris-driver/tests/scalar_differential.rs": {
       "task": "v1-057",
       "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
@@ -274,10 +249,6 @@
     "rust/iris-build/tests/checks.rs#underscore_names_records": {
       "task": "v1-044",
       "reason": "This check requires the archived builder to execute a 0.1 reader. Its exact source remains tested at the saved revision."
-    },
-    "rust/iris-lsp/src/assist.rs#sample_hint_tests": {
-      "task": "v1-066",
-      "reason": "Declaration hint merging belongs to the new editor model. The saved source retains its exact test. Live sample hover, field counts and sample hints are checked in tests/sample.rs."
     }
   },
   "active": {
@@ -304,8 +275,16 @@
       "tests/test_inventory.rs"
     ],
     "iris-lsp": [
+      "tests/assist.rs",
+      "tests/deep_structure.rs",
+      "tests/diagnostics.rs",
+      "tests/editor_configs.rs",
       "tests/formatting.rs",
-      "tests/sample.rs"
+      "tests/libraries.rs",
+      "tests/navigation.rs",
+      "tests/partial_edits.rs",
+      "tests/sample.rs",
+      "tests/structure.rs"
     ]
   },
   "replacements": {
@@ -319,6 +298,6 @@
     "rust/iris-cli/tests/differential_generator.rs": "400 generated supported readers prepare and read",
     "rust/iris-wasm/tests/api.rs": "Actual language reporting, live preparation and explicit pending output",
     "rust/iris-js/tests/api.rs": "Columnar record transport, retained bytes across reads, error envelopes and pending catalog",
-    "rust/iris-lsp/tests/sample.rs": "Live preparation diagnostics, record sample previews, field-count hints, host resource stops and explicit pending source navigation"
+    "rust/iris-lsp/tests/sample.rs": "Live preparation diagnostics, record sample previews, field-count hints, instance selection, work-limit stops and navigation through resolution errors"
   }
 }

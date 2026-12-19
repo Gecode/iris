@@ -46,30 +46,77 @@ fn an_opening_sample_shows_record_data_and_a_field_count() {
     assert!(label.contains("2 fields"));
     client.shutdown();
 }
+fn hover_text(client: &mut Client, uri: &lsp_types::Uri, line: u32) -> String {
+    let hover: lsp_types::Hover = serde_json::from_value(
+        client
+            .request(
+                "textDocument/hover",
+                json!({"textDocument":{"uri":uri},"position":{"line":line,"character":4}}),
+            )
+            .response_result
+            .unwrap(),
+    )
+    .unwrap();
+    let lsp_types::HoverContents::Markup(contents) = hover.contents else {
+        panic!()
+    };
+    contents.value
+}
+
 #[test]
-fn preparation_diagnostics_remain_live_and_navigation_is_explicitly_pending() {
+fn samples_select_an_instance_by_index_or_typed_key() {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("input"), "A\n1\nB\n22\n").unwrap();
     let uri = file_uri(&dir.path().join("reader.iris"));
     let mut client = Client::new(json!({}));
-    client.open(&uri, 1, "rows: [0] { x: 0..<missing }");
-    let diagnostics = client.diagnostics(&uri, Some(1));
-    assert!(!diagnostics.diagnostics.is_empty());
-    let response = client.request(
-        "textDocument/definition",
-        json!({"textDocument":{"uri":uri},"position":{"line":0,"character":21}}),
+    client.open(
+        &uri,
+        1,
+        "# iris: sample input index=1\n# iris: sample input key=A\n# iris: sample input instance=0\ninstances key id {\n  id: line word\n  v: line int\n}",
     );
+    let diagnostics = client.diagnostics(&uri, Some(1)).diagnostics;
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(diagnostics[0].range.start.line, 2);
     assert!(
-        response
-            .response_result
-            .unwrap_err()
+        diagnostics[0]
             .message
-            .contains("v1-066")
+            .contains("index=N (zero-based) or key=K")
     );
+    assert!(hover_text(&mut client, &uri, 0).contains("22"));
+    let first = hover_text(&mut client, &uri, 1);
+    assert!(first.contains('1') && !first.contains("22"), "{first}");
     client.shutdown();
 }
 
 #[test]
-fn editor_defaults_stop_a_huge_count_as_a_host_failure() {
+fn a_resolution_error_keeps_navigation_on_the_rest_of_the_spec() {
+    let dir = tempfile::tempdir().unwrap();
+    let uri = file_uri(&dir.path().join("reader.iris"));
+    let mut client = Client::new(json!({}));
+    let source = "n: int\nrows: [0] { x: 0..<missing }\ncheck n > 0 \"positive\"";
+    client.open(&uri, 1, source);
+    let diagnostics = client.diagnostics(&uri, Some(1)).diagnostics;
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(
+        diagnostics[0].range,
+        support::word(source, "missing", 0, false)
+    );
+    let response = client.request(
+        "textDocument/definition",
+        json!({"textDocument":{"uri":uri},"position":support::word(source, "n", 1, false).start}),
+    );
+    let locations: Vec<lsp_types::Location> =
+        serde_json::from_value(response.response_result.unwrap()).unwrap();
+    assert_eq!(locations.len(), 1);
+    assert_eq!(locations[0].range, support::word(source, "n", 0, false));
+    client.shutdown();
+}
+
+#[test]
+fn editor_defaults_stop_a_huge_count_at_the_work_limit() {
+    // The default budget is finite, so this read ends without a wall clock;
+    // the 60 s guard only catches a hang. Server unit tests check a small
+    // budget deterministically.
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("input"), "").unwrap();
     let uri = file_uri(&dir.path().join("reader.iris"));
@@ -84,9 +131,9 @@ fn editor_defaults_stop_a_huge_count_as_a_host_failure() {
     let diagnostic = &diagnostics.diagnostics[0];
     assert_eq!(
         diagnostic.code,
-        Some(lsp_types::NumberOrString::String("sample-file".into()))
+        Some(lsp_types::NumberOrString::String("sample-limit".into()))
     );
     assert!(diagnostic.code_description.is_none());
-    assert!(diagnostic.message.contains("resource"));
+    assert!(diagnostic.message.contains("work limit of 10000000 steps"));
     client.shutdown();
 }

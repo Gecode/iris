@@ -23,6 +23,7 @@ pub struct Library {
 #[derive(Debug, Clone, PartialEq)]
 struct Constant {
     name: String,
+    name_range: TextRange,
     value: LibraryValue,
 }
 /// The typed value of a library constant.
@@ -46,6 +47,7 @@ impl Library {
             .into_iter()
             .map(|constant| Constant {
                 name: constant.name,
+                name_range: constant.name_range,
                 value: match constant.value {
                     LiteralValue::Int(value) => LibraryValue::Int(value),
                     LiteralValue::BigInt(digits) => {
@@ -121,6 +123,17 @@ impl Library {
     }
     pub fn namespace(&self) -> &str {
         &self.namespace
+    }
+    /// Where the declaration names the namespace.
+    pub fn namespace_range(&self) -> TextRange {
+        self.namespace_range
+    }
+    /// Where the declaration names the constant `name`.
+    pub fn constant_range(&self, name: &str) -> Option<TextRange> {
+        self.constants
+            .iter()
+            .find(|constant| constant.name == name)
+            .map(|constant| constant.name_range)
     }
     /// The value of the constant `name`.
     pub fn get(&self, name: &str) -> Option<&LibraryValue> {

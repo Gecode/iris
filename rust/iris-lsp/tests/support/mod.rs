@@ -1,8 +1,8 @@
 use lsp_server::{Connection, Message, Notification, Request, Response};
 use lsp_types::{
     DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
-    InitializeParams, InitializeResult, InitializedParams, PublishDiagnosticsParams,
-    TextDocumentContentChangeEvent, TextDocumentIdentifier, TextDocumentItem, Uri,
+    InitializeParams, InitializeResult, InitializedParams, Position, PublishDiagnosticsParams,
+    Range, TextDocumentContentChangeEvent, TextDocumentIdentifier, TextDocumentItem, Uri,
     VersionedTextDocumentIdentifier,
     notification::{DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, Initialized},
 };
@@ -13,7 +13,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const TIMEOUT: Duration = Duration::from_secs(5);
+/// A guard against a hung server, not a performance bound: under heavy load a
+/// correct server can take seconds to answer.
+pub const TIMEOUT: Duration = Duration::from_secs(60);
 
 pub struct Client {
     connection: Option<Connection>,
@@ -204,4 +206,43 @@ pub fn file_uri(path: &std::path::Path) -> Uri {
         }
     }
     uri.parse().unwrap()
+}
+
+/// The position of byte `offset` of `source` in UTF-8 or UTF-16 code units.
+pub fn position(source: &str, offset: usize, utf8: bool) -> Position {
+    let prefix = &source[..offset];
+    let line = prefix.bytes().filter(|byte| *byte == b'\n').count();
+    let tail = prefix.rsplit('\n').next().unwrap();
+    let column = if utf8 {
+        tail.len()
+    } else {
+        tail.encode_utf16().count()
+    };
+    Position::new(line as u32, column as u32)
+}
+
+/// The ranges of every occurrence of the identifier `word` in `source`.
+pub fn words(source: &str, word: &str, utf8: bool) -> Vec<Range> {
+    let identifier = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    source
+        .match_indices(word)
+        .filter(|(at, _)| {
+            !identifier(source[..*at].chars().next_back())
+                && !identifier(source[at + word.len()..].chars().next())
+        })
+        .map(|(start, _)| {
+            Range::new(
+                position(source, start, utf8),
+                position(source, start + word.len(), utf8),
+            )
+        })
+        .collect()
+}
+
+/// The range of occurrence `nth` of the identifier `word` in `source`.
+pub fn word(source: &str, word: &str, nth: usize, utf8: bool) -> Range {
+    words(source, word, utf8)
+        .get(nth)
+        .copied()
+        .unwrap_or_else(|| panic!("occurrence {nth} of {word}"))
 }

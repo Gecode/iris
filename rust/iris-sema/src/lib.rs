@@ -3,6 +3,7 @@ mod bigint;
 mod decimal;
 mod diagnostic;
 mod library;
+pub mod names;
 pub mod prepare;
 mod render;
 pub use render::{render_error, render_excerpt, render_format_error};
@@ -36,7 +37,20 @@ pub fn analyze(parsed: &Parse) -> Analysis {
 /// spec's names are resolved. Their namespaces form one scope outside the
 /// spec's, which any spec binding shadows.
 pub fn analyze_with_libraries(parsed: &Parse, libraries: &[Library]) -> Analysis {
-    match prepare::prepare(parsed, libraries) {
+    analysis(prepare::prepare(parsed, libraries))
+}
+
+/// [`analyze_with_libraries`] with an index of where names are defined and
+/// used. The index of an invalid reader spec holds what was resolved before
+/// the first error, and only the library names when the parse has
+/// diagnostics.
+pub fn analyze_with_names(parsed: &Parse, libraries: &[Library]) -> (Analysis, names::NameIndex) {
+    let (prepared, names) = prepare::prepare_with_names(parsed, libraries);
+    (analysis(prepared), names)
+}
+
+fn analysis(prepared: Result<prepare::Prepared, Error>) -> Analysis {
+    match prepared {
         Ok(prepared) => Analysis {
             prepared: Some(prepared),
             diagnostics: Vec::new(),

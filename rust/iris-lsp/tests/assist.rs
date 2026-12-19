@@ -1,30 +1,31 @@
+//! Hover, completion and inlay hints on Iris 1.0 reader specs.
+
 // Each integration suite uses a different subset of the shared protocol client.
 #[allow(dead_code)]
 mod support;
 
 use lsp_types::{
-    CompletionItem, CompletionTextEdit, Hover, HoverContents, InlayHint, InlayHintLabel,
-    MarkupKind, Position, Range, TextDocumentContentChangeEvent, Uri,
+    CompletionItem, CompletionItemKind, CompletionTextEdit, Hover, HoverContents, InlayHint,
+    InlayHintLabel, InsertTextFormat, MarkupKind, Position, Range, Uri,
 };
 use serde_json::{Value, json};
-use support::Client;
+use support::{Client, file_uri, position, word};
 
-fn position(source: &str, offset: usize, utf8: bool) -> Position {
-    let prefix = &source[..offset];
-    let line = prefix.bytes().filter(|byte| *byte == b'\n').count();
-    let tail = prefix.rsplit('\n').next().unwrap();
-    Position::new(
-        line as u32,
-        if utf8 {
-            tail.len()
-        } else {
-            tail.encode_utf16().count()
-        } as u32,
-    )
+const JOBS: &str = "param m: 1.. = 2
+type Step = { machine: 0..<m, duration: 0.. }
+n: 1..
+jobs: [n] line {
+  steps: [m] Step
 }
+let total = sum(flatten(jobs.steps.duration))
+check all(j in jobs: j.steps[0].machine >= 0) \"first machine\"
+type Kind = choice { \"a\" => a { x: int }, \"b\" => b {} }
+kind: Kind
+check kind is a \"kind\"
+";
 
-fn params(uri: &Uri, position: Position) -> Value {
-    json!({"textDocument": {"uri": uri}, "position": position})
+fn params(uri: &Uri, at: Position) -> Value {
+    json!({"textDocument": {"uri": uri}, "position": at})
 }
 
 fn hover(client: &mut Client, uri: &Uri, at: Position) -> Option<Hover> {
@@ -55,6 +56,10 @@ fn completion(client: &mut Client, uri: &Uri, at: Position) -> Vec<CompletionIte
     .unwrap()
 }
 
+fn labels(items: &[CompletionItem]) -> Vec<&str> {
+    items.iter().map(|item| item.label.as_str()).collect()
+}
+
 fn hints(client: &mut Client, uri: &Uri, range: Range) -> Vec<InlayHint> {
     serde_json::from_value(
         client
@@ -68,447 +73,226 @@ fn hints(client: &mut Client, uri: &Uri, range: Range) -> Vec<InlayHint> {
     .unwrap()
 }
 
-fn labels(items: &[CompletionItem]) -> Vec<&str> {
-    items.iter().map(|item| item.label.as_str()).collect()
-}
-
-fn edit(item: &CompletionItem) -> &lsp_types::TextEdit {
-    let Some(CompletionTextEdit::Edit(edit)) = &item.text_edit else {
-        panic!("expected text edit")
+fn label(hint: &InlayHint) -> &str {
+    let InlayHintLabel::String(label) = &hint.label else {
+        panic!("expected a string label")
     };
-    edit
+    label
 }
 
 fn open(client: &mut Client, uri: &Uri, source: &str) {
     client.open(uri, 1, source);
     let diagnostics = client.diagnostics(uri, Some(1)).diagnostics;
-    assert!(diagnostics.is_empty(), "{source}: {diagnostics:?}");
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+}
+
+/// The position just after the first occurrence of `text` in `source`.
+fn after(source: &str, text: &str) -> Position {
+    position(source, source.find(text).unwrap() + text.len(), false)
 }
 
 #[test]
-fn hover_documents_keywords_types_and_contextual_names_in_client_format() {
+fn hover_describes_names_with_their_shapes_and_documents_builtins() {
     for markdown in [false, true] {
-        let format = if markdown { "markdown" } else { "plaintext" };
-        let other = if markdown { "plaintext" } else { "markdown" };
-        let mut client =
-            Client::new(json!({"textDocument": {"hover": {"contentFormat": [format, other]}}}));
-        let caps = serde_json::to_value(&client.initialization.capabilities).unwrap();
-        assert_eq!(caps["hoverProvider"], true);
-        assert!(caps["completionProvider"].is_object());
-        assert_eq!(caps["inlayHintProvider"], true);
-        let uri = "untitled:hover".parse().unwrap();
-        let source = "let repeat=1\nvalue:int\nlet result=repeat\ntype natural=0..\nother:natural";
-        open(&mut client, &uri, source);
+        let mut client = Client::new(if markdown {
+            json!({"textDocument": {"hover": {"contentFormat": ["markdown"]}}})
+        } else {
+            json!({})
+        });
         let kind = if markdown {
             MarkupKind::Markdown
         } else {
             MarkupKind::PlainText
         };
-        for (offset, expected) in [
-            (0, "07-structure.md#79-conditional-execution-and-let"),
-            (
-                source.find(":int").unwrap() + 1,
-                "06-types-and-values.md#62-scalar-reading-and-numeric-promotion",
-            ),
-            (source.find("repeat").unwrap(), "int, depth 0"),
-            (source.rfind("repeat").unwrap(), "int, depth 0"),
-            (
-                source.rfind("natural").unwrap(),
-                "06-types-and-values.md#65-named-types-and-visibility",
-            ),
-        ] {
-            let text = hover_text(
-                hover(&mut client, &uri, position(source, offset, false)).unwrap(),
-                kind.clone(),
-            );
-            assert!(text.contains(expected), "{text}");
-        }
-        assert!(hover(&mut client, &uri, Position::new(0, 3)).is_none());
-        client.shutdown();
-    }
-}
-
-#[test]
-fn hover_and_hints_preserve_unknown_and_ambiguous_facts_and_requested_range() {
-    let mut client = Client::new(json!({}));
-    let uri = "untitled:shapes".parse().unwrap();
-    let source = "scalar:int\nmatrix[2][3]:int\nlet unknown=missing\nnumeric:num\nparam varying=matrix\nif condition {choice:int} else {choice:float}\nlet selected=choice";
-    open(&mut client, &uri, source);
-    for (name, expected) in [
-        ("scalar", "int, depth 0"),
-        ("matrix", "int, depth 2"),
-        ("unknown", "unknown, depth unknown"),
-        ("numeric", "int or float (ambiguous), depth 0"),
-        ("varying", "depth 2 or 0 (ambiguous)"),
-        ("selected", "int or float (ambiguous), depth 0"),
-    ] {
-        let at = source.find(name).unwrap();
-        let text = hover_text(
-            hover(&mut client, &uri, position(source, at, false)).unwrap(),
-            MarkupKind::PlainText,
-        );
-        assert!(text.contains(expected), "{text}");
-        let at = position(source, at + name.len(), false);
-        let found = hints(&mut client, &uri, Range::new(at, at));
-        assert_eq!(found.len(), 1, "{name}: {found:?}");
-        assert_eq!(found[0].position, at);
-        let InlayHintLabel::String(label) = &found[0].label else {
-            panic!("expected text label")
+        let uri: Uri = "untitled:hover".parse().unwrap();
+        open(&mut client, &uri, JOBS);
+        let code = |text: &str| {
+            if markdown {
+                format!("`{text}`")
+            } else {
+                text.into()
+            }
         };
-        assert!(label.contains(expected), "{label}");
-    }
-    // A reference uses its own facts, including the view after repeat collection.
-    open(&mut client, &uri, "repeat 1 {field:int}\nlet column=field");
-    let text = hover_text(
-        hover(&mut client, &uri, Position::new(1, 11)).unwrap(),
-        MarkupKind::PlainText,
-    );
-    assert_eq!(text, "field: int, depth 1");
-    client.shutdown();
-}
-
-#[test]
-fn completion_selects_statement_type_expression_and_layout_candidates() {
-    let mut client = Client::new(json!({}));
-    let uri = "untitled:completion".parse().unwrap();
-    for (source, expected, absent) in [
-        (
-            "",
-            vec!["let", "repeat", "format", "type", "instances"],
-            vec!["int", "sum", "each"],
-        ),
-        ("rep", vec!["repeat"], vec!["let"]),
-        ("let previous=1\n", vec!["let", "repeat"], vec!["sum"]),
-        ("ignore trailing\n", vec!["let"], vec!["trailing"]),
-        ("skip line\n", vec!["let"], vec!["lines"]),
-        (
-            "list xs:int until 0\n",
-            vec!["let", "offset"],
-            vec!["sum", "eol"],
-        ),
-        (
-            "if condition {\n ",
-            vec!["let", "repeat"],
-            vec!["format", "sum", "instances", "each"],
-        ),
-        (
-            "repeat 1 {\n ",
-            vec!["each", "let"],
-            vec!["instances", "format"],
-        ),
-        (
-            "type natural=0..\nvalue: ",
-            vec!["int", "float", "num", "word", "rest", "alphabet", "natural"],
-            vec!["sum", "string"],
-        ),
-        ("type natural=0..\nvalue: nat", vec!["natural"], vec!["int"]),
-        (
-            "let previous=1\nlet target= ",
-            vec!["previous", "sum", "count", "all", "gecode.int_max"],
-            vec!["target", "int", "let"],
-        ),
-        (
-            "m[2][2]:int layout ",
-            vec!["FULL_MATRIX", "UPPER_ROW", "LOWER_DIAG_COL"],
-            vec!["int", "sum"],
-        ),
-    ] {
-        client.open(&uri, 1, source);
-        client.diagnostics(&uri, Some(1));
-        let items = completion(&mut client, &uri, position(source, source.len(), false));
-        let names = labels(&items);
-        for expected in expected {
+        for (name, nth, expected) in [
+            (
+                "Step",
+                1,
+                format!(
+                    "named reader {}",
+                    code("Step: { machine: int, duration: int }")
+                ),
+            ),
+            ("duration", 1, format!("field {}", code("duration: int"))),
+            ("total", 0, format!("local value {}", code("total: int"))),
+            ("m", 2, format!("parameter {}", code("m: int"))),
+            (
+                "j",
+                1,
+                format!(
+                    "binder {}",
+                    code("j: { steps: [{ machine: int, duration: int }] }")
+                ),
+            ),
+            ("a", 2, format!("choice tag {}", code("a: { x: int }"))),
+        ] {
+            let range = word(JOBS, name, nth, false);
+            let hover = hover(&mut client, &uri, range.start).unwrap();
+            assert_eq!(hover.range, Some(range));
+            assert_eq!(hover_text(hover, kind.clone()), expected);
+        }
+        // Built-in readers, functions and keywords link to the Specification.
+        for (word_text, nth) in [("sum", 0), ("flatten", 0), ("check", 0), ("line", 0)] {
+            let range = word(JOBS, word_text, nth, false);
+            let hover = hover(&mut client, &uri, range.start).unwrap();
+            assert_eq!(hover.range, Some(range));
+            let text = hover_text(hover, kind.clone());
             assert!(
-                names.contains(&expected),
-                "{source}: {names:?} missing {expected}"
+                text.contains("https://iris.gecode.dev/specification/1.0/"),
+                "{text}"
             );
         }
-        for absent in absent {
-            assert!(
-                !names.contains(&absent),
-                "{source}: {names:?} contains {absent}"
-            );
+        // Strings, numbers and whitespace have no hover.
+        for at in [
+            after(JOBS, "\"first "),
+            after(JOBS, "1."),
+            after(JOBS, "n:"),
+        ] {
+            assert!(hover(&mut client, &uri, at).is_none(), "{at:?}");
         }
-        assert!(
-            items
-                .iter()
-                .all(|item| item.insert_text_format != Some(lsp_types::InsertTextFormat::SNIPPET))
-        );
-    }
-    client.shutdown();
-}
-
-#[test]
-fn completion_filters_visibility_and_supports_optional_snippets() {
-    let mut client = Client::new(
-        json!({"textDocument": {"completion": {"completionItem": {"snippetSupport": true, "documentationFormat": ["markdown"]}}}}),
-    );
-    let uri = "untitled:scope".parse().unwrap();
-    let source = "type outer=0..\nif condition {type hidden=0..}\nrepeat 1 {field:int}\nlet previous=1\nlet result=sum(previous)\nlet future=2";
-    open(&mut client, &uri, source);
-    let items = completion(
-        &mut client,
-        &uri,
-        position(source, source.find("sum").unwrap(), false),
-    );
-    let names = labels(&items);
-    for name in ["previous", "field", "sum"] {
-        assert!(names.contains(&name), "{names:?}");
-    }
-    for name in ["result", "future", "outer", "hidden"] {
-        assert!(!names.contains(&name), "{names:?}");
-    }
-    let sum = items.iter().find(|item| item.label == "sum").unwrap();
-    assert_eq!(
-        sum.insert_text_format,
-        Some(lsp_types::InsertTextFormat::SNIPPET)
-    );
-    assert_eq!(edit(sum).new_text, "sum(${1})$0");
-    let Some(lsp_types::Documentation::MarkupContent(doc)) = &sum.documentation else {
-        panic!("expected documentation")
-    };
-    assert_eq!(doc.kind, MarkupKind::Markdown);
-    assert!(
-        doc.value
-            .contains("[Specification](https://github.com/Gecode/iris/blob/main/spec/0.1/")
-    );
-    client.open(&uri, 1, &format!("{source}\nx: "));
-    client.diagnostics(&uri, Some(1));
-    let items = completion(&mut client, &uri, Position::new(6, 3));
-    assert!(labels(&items).contains(&"outer"));
-    assert!(!labels(&items).contains(&"hidden"));
-    let source = "a[1]:int check all(binding in a:binding>0)";
-    open(&mut client, &uri, source);
-    let items = completion(
-        &mut client,
-        &uri,
-        position(source, source.rfind("binding").unwrap(), false),
-    );
-    assert!(labels(&items).contains(&"binding"));
-    let items = completion(
-        &mut client,
-        &uri,
-        position(source, source.find("in a").unwrap() + 3, false),
-    );
-    assert!(!labels(&items).contains(&"binding"));
-    let source = "a[1]:int check all(binding in binding";
-    client.open(&uri, 1, source);
-    client.diagnostics(&uri, Some(1));
-    let items = completion(&mut client, &uri, position(source, source.len(), false));
-    assert!(!labels(&items).contains(&"binding"));
-    client.shutdown();
-}
-
-#[test]
-fn assistance_ranges_use_both_encodings_after_non_ascii_text() {
-    for utf8 in [false, true] {
-        let mut client = Client::new(
-            json!({"general": {"positionEncodings": [if utf8 {"utf-8"} else {"utf-16"}]}}),
-        );
-        let uri = "untitled:unicode-assist".parse().unwrap();
-        let source = "let text=\"é😀\" let amount=1 let result=amount";
-        open(&mut client, &uri, source);
-        let offset = source.rfind("amount").unwrap();
-        let range = Range::new(
-            position(source, offset, utf8),
-            position(source, offset + 6, utf8),
-        );
-        let found = hover(&mut client, &uri, range.start).unwrap();
-        assert_eq!(found.range, Some(range));
-        assert_eq!(
-            hover_text(found, MarkupKind::PlainText),
-            "amount: int, depth 0"
-        );
-        let items = completion(&mut client, &uri, position(source, offset + 2, utf8));
-        let amount = items.iter().find(|item| item.label == "amount").unwrap();
-        assert_eq!(edit(amount).range, range);
-        assert_eq!(edit(amount).new_text, "amount");
-        let offset = source.find("amount").unwrap() + 6;
-        let at = position(source, offset, utf8);
-        assert_eq!(hints(&mut client, &uri, Range::new(at, at))[0].position, at);
-        let source = "let text=\"é😀\" m[2][2]:int layout \"UP\"";
-        open(&mut client, &uri, source);
-        let start = source.find("\"UP").unwrap();
-        let items = completion(&mut client, &uri, position(source, start + 3, utf8));
-        assert_eq!(items.len(), 4);
-        assert!(items.iter().all(|item| edit(item).range
-            == Range::new(
-                position(source, start, utf8),
-                position(source, source.len(), utf8)
-            )));
-        assert_eq!(edit(&items[0]).new_text, "\"UPPER_ROW\"");
         client.shutdown();
     }
 }
 
 #[test]
-fn assistance_uses_latest_buffer_and_validates_requests() {
+fn completion_offers_what_the_cursor_position_accepts() {
     let mut client = Client::new(json!({}));
-    let uri: Uri = "untitled:assist-changes".parse().unwrap();
-    let at = Position::new(0, 4);
-    let range = Range::new(Position::new(0, 0), Position::new(0, 99));
-    for method in [
-        "textDocument/hover",
-        "textDocument/completion",
-        "textDocument/inlayHint",
-    ] {
-        let mut request = params(&uri, at);
-        request["range"] = json!(range);
-        assert_eq!(
-            client
-                .request(method, request)
-                .response_result
-                .unwrap_err()
-                .code,
-            -32602
-        );
-    }
-    open(&mut client, &uri, "let item=1");
-    client.change(
-        &uri,
-        2,
-        vec![TextDocumentContentChangeEvent {
-            range: None,
-            range_length: None,
-            text: "let item=\"string\"".into(),
-        }],
-    );
+    let capabilities = serde_json::to_value(&client.initialization.capabilities).unwrap();
     assert_eq!(
-        hover_text(hover(&mut client, &uri, at).unwrap(), MarkupKind::PlainText),
-        "item: string, depth 0"
+        capabilities["completionProvider"]["triggerCharacters"],
+        json!(["."])
     );
-    assert!(matches!(&hints(&mut client, &uri, range)[0].label,
-        InlayHintLabel::String(label) if label == ": string, depth 0"));
-    for method in [
-        "textDocument/hover",
-        "textDocument/completion",
-        "textDocument/inlayHint",
-    ] {
-        assert_eq!(
-            client
-                .request(method, json!({}))
-                .response_result
-                .unwrap_err()
-                .code,
-            -32602
-        );
-        let mut request = params(&uri, Position::new(99, 0));
-        request["range"] = json!(Range::new(Position::new(99, 0), Position::new(99, 1)));
-        assert_eq!(
-            client
-                .request(method, request)
-                .response_result
-                .unwrap_err()
-                .code,
-            -32602
-        );
-    }
-    client.close(&uri);
-    assert_eq!(
-        client
-            .request("textDocument/hover", params(&uri, at))
-            .response_result
-            .unwrap_err()
-            .code,
-        -32602
-    );
-    client.shutdown();
-}
-
-fn completion_at_cursor(client: &mut Client, uri: &Uri, marked: &str) -> Vec<CompletionItem> {
-    let offset = marked.find('|').expect("source has a cursor marker");
-    let source = marked.replacen('|', "", 1);
-    client.open(uri, 1, &source);
-    client.diagnostics(uri, Some(1));
-    completion(client, uri, position(&source, offset, false))
-}
-
-#[test]
-fn completion_offers_contextual_option_keywords() {
-    let mut client = Client::new(json!({}));
-    let uri = "untitled:continuations".parse().unwrap();
-    for (source, expected) in [
-        ("ignore t|", "trailing"),
-        ("list xs:int u|", "until"),
-        ("repeat until e|", "eof"),
-    ] {
-        let items = completion_at_cursor(&mut client, &uri, source);
-        assert_eq!(labels(&items), vec![expected], "{source}");
-    }
-    client.shutdown();
-}
-
-#[test]
-fn completion_recognizes_incomplete_counts_and_dimensions() {
-    let mut client = Client::new(json!({}));
-    let uri = "untitled:incomplete-expressions".parse().unwrap();
-    for source in ["let previous=1\nskip |", "let previous=1\nx[ |]:int"] {
-        let items = completion_at_cursor(&mut client, &uri, source);
-        let names = labels(&items);
-        assert!(names.contains(&"previous"), "{source}: {names:?}");
-        assert!(names.contains(&"sum"), "{source}: {names:?}");
-        assert!(!names.contains(&"let"), "{source}: {names:?}");
-    }
-    client.shutdown();
-}
-
-#[test]
-fn completion_excludes_sibling_branches_and_keeps_enclosing_values() {
-    let mut client = Client::new(json!({}));
-    let uri = "untitled:exclusive-branches".parse().unwrap();
-    for source in [
-        "param condition=0\nif condition {let secret=2} else {let after=|0}",
-        "param condition=0\nif condition {let secret=2} else if condition {let after=|0}",
-    ] {
-        let items = completion_at_cursor(&mut client, &uri, source);
-        let names = labels(&items);
-        assert!(!names.contains(&"secret"), "{source}: {names:?}");
-        assert!(names.contains(&"condition"), "{source}: {names:?}");
-    }
-    let items = completion_at_cursor(
+    let uri: Uri = "untitled:complete".parse().unwrap();
+    let source = format!("{JOBS}\nrows: [n] line {{\n  v: int\n}}\n");
+    open(&mut client, &uri, &source);
+    // A new statement at the top level, and inside a block.
+    let top = labels(&completion(
         &mut client,
         &uri,
-        "let secret=1\nparam condition=0\nif condition {let secret=2} else {let after=|0}",
+        position(&source, source.len(), false),
+    ))
+    .into_iter()
+    .map(str::to_owned)
+    .collect::<Vec<_>>();
+    for expected in ["check", "let", "param", "type", "instances", "comment"] {
+        assert!(
+            top.iter().any(|label| label == expected),
+            "{expected} {top:?}"
+        );
+    }
+    let inside = completion(&mut client, &uri, after(&source, "line {\n  "));
+    let inside = labels(&inside);
+    assert!(
+        inside.contains(&"check") && !inside.contains(&"comment"),
+        "{inside:?}"
     );
-    assert!(labels(&items).contains(&"secret"));
+    // A reader after a field's colon: built-in and named readers.
+    let readers = completion(&mut client, &uri, after(&source, "  steps: [m] "));
+    let readers = labels(&readers);
+    for expected in ["Step", "int", "line", "word", "choice"] {
+        assert!(readers.contains(&expected), "{expected} {readers:?}");
+    }
+    // A named reader is visible after its definition, and values are not readers.
+    assert!(
+        !readers.contains(&"Kind") && !readers.contains(&"total"),
+        "{readers:?}"
+    );
+    // An expression: visible names, functions and literals.
+    let values = completion(&mut client, &uri, after(&source, "check all("));
+    let values = labels(&values);
+    for expected in ["m", "n", "jobs", "total", "sum", "size", "true"] {
+        assert!(values.contains(&expected), "{expected} {values:?}");
+    }
+    assert!(!values.contains(&"Step") && !values.contains(&"check"));
+    // Fields after a dot, through the array of a binder and an index.
+    let fields = completion(&mut client, &uri, after(&source, "j."));
+    assert_eq!(labels(&fields), ["steps"]);
+    assert_eq!(fields[0].kind, Some(CompletionItemKind::FIELD));
+    let fields = completion(&mut client, &uri, after(&source, "steps[0]."));
+    assert_eq!(labels(&fields), ["machine", "duration"]);
+    // Tags after `is`.
+    let tags = completion(&mut client, &uri, after(&source, "kind is "));
+    assert_eq!(labels(&tags), ["a", "b"]);
+    // The typed prefix filters, and the edit replaces the word so far.
+    let at = after(&source, "steps[0].mach");
+    let items = completion(&mut client, &uri, at);
+    assert_eq!(labels(&items), ["machine"]);
+    let Some(CompletionTextEdit::Edit(edit)) = &items[0].text_edit else {
+        panic!("expected a text edit")
+    };
+    assert_eq!(
+        edit.range,
+        Range::new(Position::new(at.line, at.character - 4), at)
+    );
+    // Strings and comments complete nothing.
+    assert!(completion(&mut client, &uri, after(&source, "\"first ")).is_empty());
     client.shutdown();
 }
 
 #[test]
-fn completion_offers_each_record_names_in_later_checks_only() {
-    let mut client = Client::new(json!({}));
-    let uri = "untitled:each-completion".parse().unwrap();
-    let items = completion_at_cursor(
-        &mut client,
-        &uri,
-        "repeat 1 {each row x:int}\ncheck |row.x>0",
-    );
-    assert!(labels(&items).contains(&"row"));
-    let items = completion_at_cursor(
-        &mut client,
-        &uri,
-        "repeat 1 {each row x:int}\nlet result=|x",
-    );
-    assert!(!labels(&items).contains(&"row"));
-    // A structural `_` names its records; a discarded read names nothing.
-    let items = completion_at_cursor(&mut client, &uri, "repeat 1 {each _ x:int}\r\ncheck |_.x>0");
-    assert!(labels(&items).contains(&"_"));
-    let items = completion_at_cursor(&mut client, &uri, "_:int\ncheck |");
-    assert!(!labels(&items).contains(&"_"));
-    // An identifier ending at the cursor is completed even when punctuation
-    // follows it directly.
-    for (marked, name) in [
-        ("repeat 1 {each row x:int}\ncheck ro|.x>0", "row"),
-        ("repeat 1 {each _ x:int}\r\ncheck _|.x>0", "_"),
-    ] {
-        let items = completion_at_cursor(&mut client, &uri, marked);
-        assert!(labels(&items).contains(&name), "{marked}");
+fn function_snippets_need_snippet_support() {
+    for snippets in [false, true] {
+        let mut client = Client::new(json!({"textDocument": {"completion": {
+            "completionItem": {"snippetSupport": snippets}
+        }}}));
+        let uri: Uri = "untitled:snippets".parse().unwrap();
+        let source = "values: [0..] int\nlet count = s";
+        client.open(&uri, 1, source);
+        // The unfinished name is the buffer's one error.
+        assert_eq!(client.diagnostics(&uri, Some(1)).diagnostics.len(), 1);
+        let items = completion(&mut client, &uri, position(source, source.len(), false));
+        let size = items.iter().find(|item| item.label == "size").unwrap();
+        let Some(CompletionTextEdit::Edit(edit)) = &size.text_edit else {
+            panic!("expected a text edit")
+        };
+        if snippets {
+            assert_eq!(size.insert_text_format, Some(InsertTextFormat::SNIPPET));
+            assert_eq!(edit.new_text, "size(${1})$0");
+        } else {
+            assert_eq!(size.insert_text_format, Some(InsertTextFormat::PLAIN_TEXT));
+            assert_eq!(edit.new_text, "size");
+        }
+        client.shutdown();
     }
-    let items = completion_at_cursor(&mut client, &uri, "repeat 1 as _ {x:int}\ncheck size(_|)>0");
-    let item = items.iter().find(|item| item.label == "_").unwrap();
+}
+
+#[test]
+fn inlay_hints_show_unspelled_shapes_merged_with_sample_hints() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("input"), "3 1 2\n").unwrap();
+    let uri = file_uri(&dir.path().join("reader.iris"));
+    let mut client = Client::new(json!({}));
+    let source = "# iris: sample input\nvalues: line [] int\nlet count = size(values)\ntotal = sum(values)\ncheck all(v in values: v >= 0) \"negative\"\n";
+    client.open(&uri, 1, source);
+    assert!(client.diagnostics(&uri, Some(1)).diagnostics.is_empty());
+    let whole = Range::new(Position::new(0, 0), position(source, source.len(), false));
+    let found = hints(&mut client, &uri, whole);
+    let found: Vec<_> = found
+        .iter()
+        .map(|hint| (hint.position, label(hint).to_owned()))
+        .collect();
+    assert_eq!(found.len(), 4, "{found:?}");
+    assert_eq!(found[0].0, Position::new(0, 20));
+    assert!(found[0].1.contains("2 fields"), "{found:?}");
     assert_eq!(
-        edit(item).range,
-        Range::new(Position::new(1, 11), Position::new(1, 12))
+        found[1..],
+        [
+            (word(source, "count", 0, false).end, ": int".to_owned()),
+            (word(source, "total", 0, false).end, ": int".to_owned()),
+            (word(source, "v", 0, false).end, ": int".to_owned()),
+        ]
     );
+    // A range selects the hints whose names end inside it.
+    let line = Range::new(Position::new(2, 0), Position::new(2, 30));
+    assert_eq!(hints(&mut client, &uri, line).len(), 1);
     client.shutdown();
 }

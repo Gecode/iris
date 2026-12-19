@@ -1,21 +1,26 @@
 use crate::{
-    Result, diagnostic,
+    Result, assist, diagnostic,
     document::{Document, PositionEncoding, Positions},
-    formatting, sample,
+    formatting, libraries, navigation, sample,
+    sample::Limits,
     sample_worker::Worker,
-    structure,
+    semantic_tokens,
+    structure::{self, analyzed_document, respond},
 };
 use crossbeam_channel::{after, never, select};
 use gecode_iris_syntax::ParseError;
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
 use lsp_types::{
-    FoldingRangeProviderCapability, HoverProviderCapability, InitializeParams, InitializeResult,
-    MarkupKind, OneOf, PositionEncodingKind, PublishDiagnosticsParams, ServerCapabilities,
-    ServerInfo, SymbolKind, TextDocumentSyncCapability, TextDocumentSyncKind,
-    TextDocumentSyncOptions, Uri,
+    CompletionOptions, FoldingRangeProviderCapability, HoverProviderCapability, InitializeParams,
+    InitializeResult, MarkupKind, OneOf, PositionEncodingKind, PublishDiagnosticsParams,
+    RenameOptions, SemanticTokensFullOptions, SemanticTokensOptions, SemanticTokensResult,
+    SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo, SymbolKind,
+    TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncOptions, Uri,
+    WorkDoneProgressOptions,
     notification::{
         DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, PublishDiagnostics,
     },
+    request::{Request as LspRequest, SemanticTokensFullRequest},
 };
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -23,20 +28,26 @@ use std::{
 };
 
 pub(crate) fn run(connection: Connection) -> Result<()> {
-    run_with_executor(connection, sample::execute)
+    run_with_limits(connection, sample::DEFAULT_LIMITS)
+}
+
+/// Serve with other limits than the editor's defaults.
+pub(crate) fn run_with_limits(connection: Connection, limits: Limits) -> Result<()> {
+    run_with_executor(connection, limits, sample::execute)
 }
 
 fn run_with_executor(
     connection: Connection,
+    limits: Limits,
     execute: impl Fn(sample::Job) -> sample::Batch + Send + 'static,
 ) -> Result<()> {
-    let (encoding, structure_options, sample_markdown, refresh_supported) =
-        initialize(&connection)?;
+    let (encoding, structure_options, assist_options, refresh_supported) = initialize(&connection)?;
     Server {
         connection,
         encoding,
         structure_options,
-        sample_markdown,
+        assist_options,
+        limits,
         documents: HashMap::new(),
         shutdown_requested: false,
         worker: Worker::new(execute),
@@ -51,7 +62,7 @@ fn run_with_executor(
 
 fn initialize(
     connection: &Connection,
-) -> Result<(PositionEncoding, structure::Options, bool, bool)> {
+) -> Result<(PositionEncoding, structure::Options, assist::Options, bool)> {
     let (id, params) = connection.initialize_start()?;
     let params: InitializeParams = match serde_json::from_value(params) {
         Ok(params) => params,
@@ -83,17 +94,28 @@ fn initialize(
             .and_then(|c| c.folding_range.as_ref())
             .and_then(|c| c.line_folding_only)
             .unwrap_or(false),
-        key_symbols: text_document
+        enum_member_symbols: text_document
             .and_then(|c| c.document_symbol.as_ref())
             .and_then(|c| c.symbol_kind.as_ref())
             .and_then(|c| c.value_set.as_ref())
-            .is_some_and(|kinds| kinds.contains(&SymbolKind::KEY)),
+            .is_some_and(|kinds| kinds.contains(&SymbolKind::ENUM_MEMBER)),
     };
-    let sample_markdown = prefers_markdown(
-        text_document
-            .and_then(|c| c.hover.as_ref())
-            .and_then(|c| c.content_format.as_deref()),
-    );
+    let completion_item = text_document
+        .and_then(|c| c.completion.as_ref())
+        .and_then(|c| c.completion_item.as_ref());
+    let assist_options = assist::Options {
+        hover_markdown: prefers_markdown(
+            text_document
+                .and_then(|c| c.hover.as_ref())
+                .and_then(|c| c.content_format.as_deref()),
+        ),
+        completion_markdown: prefers_markdown(
+            completion_item.and_then(|c| c.documentation_format.as_deref()),
+        ),
+        snippets: completion_item
+            .and_then(|c| c.snippet_support)
+            .unwrap_or(false),
+    };
     let refresh_supported = params
         .capabilities
         .workspace
@@ -105,16 +127,29 @@ fn initialize(
         capabilities: ServerCapabilities {
             position_encoding: Some(encoding.protocol_kind()),
             hover_provider: Some(HoverProviderCapability::Simple(true)),
-            completion_provider: None,
+            completion_provider: Some(CompletionOptions {
+                trigger_characters: Some(vec![".".into()]),
+                ..CompletionOptions::default()
+            }),
             inlay_hint_provider: Some(OneOf::Left(true)),
-            definition_provider: Some(OneOf::Left(false)),
-            references_provider: Some(OneOf::Left(false)),
+            definition_provider: Some(OneOf::Left(true)),
+            references_provider: Some(OneOf::Left(true)),
             document_formatting_provider: Some(OneOf::Left(true)),
             document_range_formatting_provider: Some(OneOf::Left(true)),
             document_symbol_provider: Some(OneOf::Left(true)),
             folding_range_provider: Some(FoldingRangeProviderCapability::Simple(true)),
-            semantic_tokens_provider: None,
-            rename_provider: Some(OneOf::Left(false)),
+            semantic_tokens_provider: Some(
+                SemanticTokensServerCapabilities::SemanticTokensOptions(SemanticTokensOptions {
+                    legend: semantic_tokens::legend(),
+                    full: Some(SemanticTokensFullOptions::Bool(true)),
+                    range: None,
+                    work_done_progress_options: WorkDoneProgressOptions::default(),
+                }),
+            ),
+            rename_provider: Some(OneOf::Right(RenameOptions {
+                prepare_provider: Some(true),
+                work_done_progress_options: WorkDoneProgressOptions::default(),
+            })),
             text_document_sync: Some(TextDocumentSyncCapability::Options(
                 TextDocumentSyncOptions {
                     open_close: Some(true),
@@ -133,7 +168,7 @@ fn initialize(
     Ok((
         encoding,
         structure_options,
-        sample_markdown,
+        assist_options,
         refresh_supported,
     ))
 }
@@ -150,7 +185,8 @@ struct Server {
     connection: Connection,
     encoding: PositionEncoding,
     structure_options: structure::Options,
-    sample_markdown: bool,
+    assist_options: assist::Options,
+    limits: Limits,
     documents: HashMap<Uri, Document>,
     shutdown_requested: bool,
     worker: Worker,
@@ -234,18 +270,26 @@ impl Server {
             }
         } else if matches!(
             request.method.as_str(),
-            "textDocument/completion"
-                | "textDocument/semanticTokens/full"
-                | "textDocument/definition"
+            "textDocument/definition"
                 | "textDocument/references"
                 | "textDocument/prepareRename"
                 | "textDocument/rename"
         ) {
-            Response::new_err(
-                request.id,
-                ErrorCode::RequestFailed as i32,
-                "Iris 1.0 editor semantic model is not implemented yet (v1-066)".into(),
-            )
+            navigation::handle_request(request, &mut self.documents, self.encoding)
+        } else if request.method == SemanticTokensFullRequest::METHOD {
+            let encoding = self.encoding;
+            respond::<SemanticTokensFullRequest>(request, |params| {
+                let document = analyzed_document(&mut self.documents, &params.text_document.uri)?;
+                let root = document.cached_syntax().expect("analysis retains the tree");
+                let names = &document
+                    .cached_analysis()
+                    .expect("analysis was just cached")
+                    .names;
+                let positions = Positions::new(&document.source, &document.lines, encoding);
+                Ok(Some(SemanticTokensResult::Tokens(semantic_tokens::tokens(
+                    &root, names, &positions,
+                ))))
+            })
         } else if matches!(
             request.method.as_str(),
             "textDocument/documentSymbol" | "textDocument/foldingRange"
@@ -263,13 +307,13 @@ impl Server {
             formatting::handle_request(request, &self.documents, self.encoding)
         } else if matches!(
             request.method.as_str(),
-            "textDocument/hover" | "textDocument/inlayHint"
+            "textDocument/hover" | "textDocument/completion" | "textDocument/inlayHint"
         ) {
-            sample::handle_request(
+            assist::handle_request(
                 request,
                 &mut self.documents,
                 self.encoding,
-                self.sample_markdown,
+                &self.assist_options,
             )
         } else {
             Response::new_err(
@@ -365,38 +409,53 @@ impl Server {
     }
 
     fn prepare_diagnostics(&mut self, uri: &Uri) -> Result<()> {
+        let encoding = self.encoding;
+        let limits = self.limits;
         let document = self
             .documents
             .get_mut(uri)
             .expect("only open documents are analyzed");
         document.deadline = None;
-        // Analysis contains at most one error. Retain the tree/model in the
-        // document and release its mutable borrow before converting ranges.
-        let errors = match document.analyze(uri.as_str()) {
-            Ok(analysis) => analysis.diagnostics.clone(),
+        let syntax = match document.syntax(uri.as_str()) {
+            Ok(syntax) => syntax,
             Err(error) => {
-                match error {
-                    ParseError::InvalidUtf8(_) => eprintln!(
-                        "iris lsp: Unicode buffer invariant failed for {}: {error}",
-                        uri.as_str()
-                    ),
-                    ParseError::SourceTooLarge { .. } => {
-                        eprintln!("iris lsp: cannot analyze {}: {error}", uri.as_str())
-                    }
-                }
+                report_parse_error(uri, &error);
                 return Ok(());
             }
         };
-        let positions = Positions::new(&document.source, &document.lines, self.encoding);
+        let positions = Positions::new(&document.source, &document.lines, encoding);
+        let directives = sample::parse(syntax, uri, &positions);
+        // Library files are read here only, when the buffer settles.
+        let loaded = libraries::load(
+            &directives.libraries,
+            &positions,
+            encoding,
+            limits.library_bytes,
+        );
+        document.set_libraries(loaded.libraries);
+        // Analysis contains at most one error.
+        let errors = match document.analyze(uri.as_str()) {
+            Ok(analyzed) => analyzed.analysis.diagnostics.clone(),
+            Err(error) => {
+                report_parse_error(uri, &error);
+                return Ok(());
+            }
+        };
         document.samples.checker = errors
             .iter()
-            .map(|error| diagnostic::to_lsp(error, &positions))
+            .map(|error| {
+                diagnostic::to_lsp(
+                    error,
+                    uri.as_str(),
+                    &positions,
+                    &document.libraries,
+                    encoding,
+                )
+            })
             .collect();
-        document.samples.directives = sample::parse(
-            document.cached_syntax().expect("analyzed syntax"),
-            uri,
-            &positions,
-        );
+        document.samples.libraries = loaded.diagnostics;
+        document.samples.library_notes = loaded.notes;
+        document.samples.directives = directives.samples;
         document.samples.outcomes.clear();
         if errors.is_empty() && document.samples.directives.iter().any(|d| d.path.is_some()) {
             document.samples.cancellation = Some(gecode_iris_core::CancellationToken::default());
@@ -440,6 +499,9 @@ impl Server {
                 },
                 source: document.source.clone(),
                 directives: document.samples.directives.clone(),
+                libraries: document.libraries.libraries.clone(),
+                limits: self.limits,
+                encoding: self.encoding,
             });
         }
         Ok(())
@@ -504,6 +566,18 @@ impl Server {
     }
 }
 
+fn report_parse_error(uri: &Uri, error: &ParseError) {
+    match error {
+        ParseError::InvalidUtf8(_) => eprintln!(
+            "iris lsp: Unicode buffer invariant failed for {}: {error}",
+            uri.as_str()
+        ),
+        ParseError::SourceTooLarge { .. } => {
+            eprintln!("iris lsp: cannot analyze {}: {error}", uri.as_str())
+        }
+    }
+}
+
 fn decode_notification<N: lsp_types::notification::Notification>(
     params: serde_json::Value,
 ) -> Option<N::Params> {
@@ -557,7 +631,7 @@ mod tests {
         let (release, wait_release) = crossbeam_channel::bounded(1);
         let calls = Arc::new(AtomicUsize::new(0));
         let client = Client::with_server(json!({}), move |connection| {
-            run_with_executor(connection, move |job| {
+            run_with_executor(connection, sample::DEFAULT_LIMITS, move |job| {
                 if calls.fetch_add(1, Ordering::Relaxed) == 0 {
                     started.send(job.identity.cancellation.clone()).unwrap();
                     wait_release
@@ -659,7 +733,7 @@ mod tests {
         let (release, wait_release) = crossbeam_channel::bounded(1);
         let calls = AtomicUsize::new(0);
         let mut client = Client::with_server(json!({}), move |connection| {
-            run_with_executor(connection, move |job| {
+            run_with_executor(connection, sample::DEFAULT_LIMITS, move |job| {
                 if calls.fetch_add(1, Ordering::Relaxed) == 1 {
                     started.send(()).unwrap();
                     wait_release.recv_timeout(TIMEOUT).unwrap();
@@ -743,5 +817,56 @@ mod tests {
             }
             client.shutdown();
         }
+    }
+    fn limited_diagnostic(limits: Limits, input: &str, source: &str) -> lsp_types::Diagnostic {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("input"), input).unwrap();
+        let uri = support::file_uri(&dir.path().join("r.iris"));
+        let mut client = Client::with_server(json!({}), move |connection| {
+            run_with_limits(connection, limits).map_err(|error| error.to_string())
+        });
+        client.open(&uri, 1, source);
+        let mut published = client.diagnostics(&uri, Some(1)).diagnostics;
+        client.shutdown();
+        assert_eq!(published.len(), 1, "{published:?}");
+        let diagnostic = published.remove(0);
+        assert_eq!(
+            diagnostic.code,
+            Some(lsp_types::NumberOrString::String("sample-limit".into()))
+        );
+        assert!(diagnostic.code_description.is_none());
+        // The directive line carries the diagnostic.
+        assert_eq!(diagnostic.range.start.line, 0);
+        diagnostic
+    }
+    #[test]
+    fn a_small_work_budget_stops_a_sample_at_the_limit() {
+        let limits = Limits {
+            work: 1_000,
+            ..sample::DEFAULT_LIMITS
+        };
+        let diagnostic = limited_diagnostic(
+            limits,
+            "",
+            "# iris: sample input\nrows: [9223372036854775807] {}",
+        );
+        assert!(
+            diagnostic.message.contains("work limit of 1000 steps"),
+            "{}",
+            diagnostic.message
+        );
+    }
+    #[test]
+    fn a_sample_larger_than_the_byte_limit_is_not_read() {
+        let limits = Limits {
+            sample_bytes: 4,
+            ..sample::DEFAULT_LIMITS
+        };
+        let diagnostic = limited_diagnostic(limits, "12345\n", "# iris: sample input\nx: int");
+        assert!(
+            diagnostic.message.contains("limit of 4 bytes"),
+            "{}",
+            diagnostic.message
+        );
     }
 }

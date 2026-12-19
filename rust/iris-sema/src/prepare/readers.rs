@@ -6,7 +6,10 @@ use super::{
     RowBoundary, Schema, Statement, Traversal, Triangle, VariantArm, keyword, scope::Entry, span,
     tokens,
 };
-use crate::{Error, ErrorCode};
+use crate::{
+    Error, ErrorCode,
+    names::{DefinitionKind, Producer, RecordSources},
+};
 use gecode_iris_syntax::{
     DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode, TextRange, TextSize,
 };
@@ -346,6 +349,7 @@ impl Resolver<'_> {
         })?;
         let block_node = children.next().expect("row block");
         let block = self.record(&block_node, LineContext::Bounded)?;
+        self.refer_row_key(&key, span(&block_node));
         let reads_key = match block.statements.first() {
             Some(Statement::Read {
                 reader,
@@ -545,6 +549,7 @@ impl Resolver<'_> {
             }
             Some((_, Entry::Type(index))) => {
                 let index = *index;
+                self.refer_reader(use_span, index);
                 self.expand(index, context, use_span)
             }
         }
@@ -638,6 +643,7 @@ impl Resolver<'_> {
         if child.kind() == K::Pattern {
             self.scopes.push();
             let mut fields = self.new_fields();
+            self.produce(span(node), || Producer::Record(fields.record()));
             let pattern = self.pattern(&child, &mut fields.target())?;
             self.scopes.pop();
             return Ok(Reader {
@@ -692,7 +698,15 @@ impl Resolver<'_> {
         if let Some(name) = &index {
             self.bindable(name)?;
             self.scopes.push();
-            self.scopes.bind_value(name.text(), Schema::Int);
+            let slot = self.scopes.bind_value(name.text(), Schema::Int);
+            let id = self.define_name(
+                name,
+                DefinitionKind::Index,
+                &Schema::Int,
+                RecordSources::default(),
+                Some(element_node.text_range()),
+            );
+            self.bind_name(slot, id);
         }
         let element = self.reader(element_node, context);
         if index.is_some() {
