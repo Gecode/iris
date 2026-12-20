@@ -1,0 +1,8 @@
+# five jobs on four machines
+5 4
+3 7
+0 2 1 4 2 1 3 5
+# the third job visits two machines
+2 6	1 1
+1 2 3 3 0 4  
+0 9

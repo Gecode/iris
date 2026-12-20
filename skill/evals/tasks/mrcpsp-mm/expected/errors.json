@@ -1,0 +1,42 @@
+{
+  "hidden/invalid-job-number.mm": {
+    "codes": [
+      "E-INPUT-BOUNDS",
+      "E-CHECK-FAILED"
+    ],
+    "column": 4,
+    "line": 22,
+    "path": [
+      "precedence",
+      3
+    ]
+  },
+  "hidden/invalid-mode-number.mm": {
+    "codes": [
+      "E-INPUT-BOUNDS",
+      "E-CHECK-FAILED"
+    ],
+    "column": 10,
+    "line": 31,
+    "path": [
+      "requests",
+      1,
+      "modes",
+      1
+    ]
+  },
+  "hidden/invalid-successor.mm": {
+    "codes": [
+      "E-INPUT-BOUNDS",
+      "E-CHECK-FAILED"
+    ],
+    "column": 36,
+    "line": 22,
+    "path": [
+      "precedence",
+      3,
+      "successors",
+      0
+    ]
+  }
+}

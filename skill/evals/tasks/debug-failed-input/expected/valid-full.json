@@ -1,0 +1,30 @@
+{
+  "jobs": [
+    {
+      "steps": [
+        {
+          "duration": 3,
+          "machine": 1
+        },
+        {
+          "duration": 2,
+          "machine": 0
+        }
+      ]
+    },
+    {
+      "steps": [
+        {
+          "duration": 4,
+          "machine": 0
+        },
+        {
+          "duration": 1,
+          "machine": 1
+        }
+      ]
+    }
+  ],
+  "n_jobs": 2,
+  "n_machines": 2
+}

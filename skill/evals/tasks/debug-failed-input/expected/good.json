@@ -1,0 +1,66 @@
+{
+  "jobs": [
+    {
+      "steps": [
+        {
+          "duration": 4,
+          "machine": 0
+        },
+        {
+          "duration": 3,
+          "machine": 1
+        },
+        {
+          "duration": 2,
+          "machine": 2
+        }
+      ]
+    },
+    {
+      "steps": [
+        {
+          "duration": 5,
+          "machine": 1
+        },
+        {
+          "duration": 2,
+          "machine": 0
+        }
+      ]
+    },
+    {
+      "steps": [
+        {
+          "duration": 3,
+          "machine": 1
+        },
+        {
+          "duration": 1,
+          "machine": 0
+        },
+        {
+          "duration": 6,
+          "machine": 2
+        }
+      ]
+    },
+    {
+      "steps": [
+        {
+          "duration": 2,
+          "machine": 2
+        },
+        {
+          "duration": 1,
+          "machine": 1
+        },
+        {
+          "duration": 3,
+          "machine": 0
+        }
+      ]
+    }
+  ],
+  "n_jobs": 4,
+  "n_machines": 3
+}

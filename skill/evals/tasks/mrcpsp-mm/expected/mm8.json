@@ -1,0 +1,281 @@
+{
+  "basedata": "mm8hand.bas",
+  "capacity": [
+    6,
+    5,
+    40,
+    38
+  ],
+  "doubly": 0,
+  "horizon": 41,
+  "jobs": 8,
+  "nonrenewable": 2,
+  "precedence": [
+    {
+      "mode_count": 1,
+      "successors": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "mode_count": 3,
+      "successors": [
+        4,
+        5
+      ]
+    },
+    {
+      "mode_count": 3,
+      "successors": [
+        6
+      ]
+    },
+    {
+      "mode_count": 3,
+      "successors": [
+        5,
+        6
+      ]
+    },
+    {
+      "mode_count": 3,
+      "successors": [
+        7
+      ]
+    },
+    {
+      "mode_count": 3,
+      "successors": [
+        7
+      ]
+    },
+    {
+      "mode_count": 3,
+      "successors": [
+        7
+      ]
+    },
+    {
+      "mode_count": 1,
+      "successors": []
+    }
+  ],
+  "renewable": 2,
+  "requests": [
+    {
+      "modes": [
+        {
+          "demand": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration": 0
+        }
+      ]
+    },
+    {
+      "modes": [
+        {
+          "demand": [
+            4,
+            0,
+            6,
+            0
+          ],
+          "duration": 2
+        },
+        {
+          "demand": [
+            2,
+            0,
+            0,
+            5
+          ],
+          "duration": 4
+        },
+        {
+          "demand": [
+            1,
+            0,
+            0,
+            3
+          ],
+          "duration": 7
+        }
+      ]
+    },
+    {
+      "modes": [
+        {
+          "demand": [
+            0,
+            5,
+            7,
+            0
+          ],
+          "duration": 1
+        },
+        {
+          "demand": [
+            0,
+            3,
+            0,
+            4
+          ],
+          "duration": 3
+        },
+        {
+          "demand": [
+            0,
+            2,
+            2,
+            0
+          ],
+          "duration": 6
+        }
+      ]
+    },
+    {
+      "modes": [
+        {
+          "demand": [
+            3,
+            0,
+            0,
+            8
+          ],
+          "duration": 3
+        },
+        {
+          "demand": [
+            2,
+            0,
+            5,
+            0
+          ],
+          "duration": 5
+        },
+        {
+          "demand": [
+            0,
+            1,
+            0,
+            2
+          ],
+          "duration": 8
+        }
+      ]
+    },
+    {
+      "modes": [
+        {
+          "demand": [
+            0,
+            4,
+            4,
+            0
+          ],
+          "duration": 2
+        },
+        {
+          "demand": [
+            3,
+            0,
+            0,
+            6
+          ],
+          "duration": 2
+        },
+        {
+          "demand": [
+            1,
+            0,
+            1,
+            0
+          ],
+          "duration": 9
+        }
+      ]
+    },
+    {
+      "modes": [
+        {
+          "demand": [
+            5,
+            0,
+            0,
+            3
+          ],
+          "duration": 4
+        },
+        {
+          "demand": [
+            0,
+            3,
+            6,
+            0
+          ],
+          "duration": 6
+        },
+        {
+          "demand": [
+            0,
+            1,
+            0,
+            1
+          ],
+          "duration": 10
+        }
+      ]
+    },
+    {
+      "modes": [
+        {
+          "demand": [
+            2,
+            0,
+            9,
+            0
+          ],
+          "duration": 1
+        },
+        {
+          "demand": [
+            1,
+            0,
+            0,
+            7
+          ],
+          "duration": 5
+        },
+        {
+          "demand": [
+            0,
+            2,
+            0,
+            2
+          ],
+          "duration": 6
+        }
+      ]
+    },
+    {
+      "modes": [
+        {
+          "demand": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration": 0
+        }
+      ]
+    }
+  ],
+  "seed": 4711
+}

@@ -1,0 +1,77 @@
+{
+  "hidden/invalid-literal.wcnf": {
+    "codes": [
+      "E-INPUT-BOUNDS",
+      "E-CHECK-FAILED"
+    ],
+    "column": 6,
+    "line": 2,
+    "path": [
+      "formula",
+      "clauses",
+      0,
+      "literals",
+      1
+    ]
+  },
+  "hidden/invalid-soft-reach-top.wcnf": {
+    "codes": [
+      "E-CHECK-FAILED"
+    ],
+    "column": 12,
+    "line": 2,
+    "path": [
+      "formula",
+      "top"
+    ]
+  },
+  "hidden/invalid-total-current.wcnf": {
+    "codes": [
+      "E-CHECK-FAILED"
+    ],
+    "column": 1,
+    "line": 2,
+    "path": [
+      "formula"
+    ]
+  },
+  "hidden/invalid-total-legacy.wcnf": {
+    "codes": [
+      "E-CHECK-FAILED"
+    ],
+    "column": 8,
+    "line": 1,
+    "path": [
+      "formula"
+    ]
+  },
+  "hidden/invalid-weight-above-top.wcnf": {
+    "codes": [
+      "E-CHECK-FAILED",
+      "E-INPUT-BOUNDS"
+    ],
+    "column": 1,
+    "line": 4,
+    "path": [
+      "formula",
+      "clauses",
+      1,
+      "weight"
+    ]
+  },
+  "hidden/invalid-weight-range.wcnf": {
+    "codes": [
+      "E-INPUT-BOUNDS",
+      "E-CHECK-FAILED"
+    ],
+    "column": 1,
+    "line": 3,
+    "path": [
+      "formula",
+      "clauses",
+      1,
+      "cost",
+      "weight"
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+# Reference reader for the Solomon VRPTW task. Used only by the self-test of
+# skill/evals/score.py.
+ignore blank lines
+name: line word
+line "VEHICLE"
+line "NUMBER CAPACITY"
+line "{vehicles:1..} {capacity:1..}"
+line "CUSTOMER"
+line "CUST NO. XCOORD. YCOORD. DEMAND READY TIME DUE DATE SERVICE TIME"
+customers: [] line {
+  id: 0..
+  x: int
+  y: int
+  demand: 0..capacity
+  ready: 0..
+  due: 0..
+  service: 0..
+  check ready <= due at due "time window closes before it opens"
+}
+check customers[0].demand == 0 "the depot has a demand"

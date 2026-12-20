@@ -11,10 +11,11 @@ const draftRejectionCodes = new Set([
   'E-SPEC-UTF8', 'E-SOURCE-CHARACTER', 'E-SOURCE-STRING', 'E-SOURCE-SYNTAX',
 ]);
 
-// The 1.0 suite and the format library are Iris 1.0; the rest of the
-// conformance cases are Iris 0.1.
+// The 1.0 suite, the format library and the skill's evaluation readers are
+// Iris 1.0; the rest of the conformance cases are Iris 0.1.
 export function isDraftCase(path) {
-  return path.startsWith('conformance/cases/1.0/') || path.startsWith('formats/');
+  return path.startsWith('conformance/cases/1.0/') || path.startsWith('formats/')
+    || path.startsWith('skill/');
 }
 
 export async function isGrammarNegative(root, path) {

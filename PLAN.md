@@ -223,6 +223,7 @@ iris/
 │   ├── zed/                 extension: tree-sitter plus LSP
 │   └── nvim/, helix/        configuration snippets and docs
 ├── skill/iris/              the agent skill (SKILL.md and references)
+├── skill/evals/             the skill's evaluation tasks and scorer
 ├── site/                    documentation site (Astro Starlight)
 ├── brand/                   logo, favicon, palette, usage notes
 └── .github/workflows/       CI, one workflow per component plus conformance
@@ -595,27 +596,41 @@ hand-written and kept small, and it is tested against the same corpus with
 ### 8.8 Agent skill (`skill/iris/`)
 
 - A `SKILL.md` in the Agent Skills format, with progressive disclosure:
-  - When to use it: writing, debugging, or explaining a reader spec, or
-    turning a sample instance file into a spec.
-  - The workflow: inspect the sample, look in the format library for a
-    close match, draft the spec, run `iris check`, run
-    `iris read --summary`, fix the errors, add `check` statements for the
-    invariants the model relies on, test with an invalid file, and finish
-    with `iris fmt` (and `iris lint`, if built).
-  - A language cheat sheet and common patterns (header counts,
-    `KEY : VALUE` sections, matrices with layouts, lists with sentinels,
-    several instances per file, character grids).
-  - How to read Iris errors, and how to embed specs in Gecode
-    (`InstanceOptions`), Python, Java, and C++.
-  - Iris 0.1 only, since that is what every implementation supports at
-    0.1.0. Guidance on choosing between 0.1 and 1.0 (0.1 for Gecode 6.5,
-    1.0 for Gecode 7 and the standalone libraries) is added at M9.
-- `references/` holds the language reference and the format library index,
-  loaded on demand.
-- Evaluated with skill-creator style evals: a set of real benchmark files
-  (RCPSP, MRCPSP, CVRP, QAP, graph coloring, PSPLIB, MaxSAT WCNF) where
-  the agent must write a spec that reads each file correctly. Success is
-  checked against expected data.
+  - When to use it: writing, debugging, or explaining a reader spec,
+    changing what a spec exports, or turning a sample instance file into
+    a spec.
+  - The workflow: inspect the sample, write down the exported fields, look
+    in the format library for a close match, draft the spec and run
+    `iris check`, read the sample and compare the exported field set, fix
+    the errors, add `check` statements for the invariants the model
+    relies on, test invalid copies with `--error-format json`, and finish
+    with `iris fmt`, `iris fmt --check` and a recheck (and `iris lint`,
+    if built).
+  - A language cheat sheet, a table of local and exported fields, traps,
+    what Iris 1.0 cannot express, and common patterns (header counts,
+    counts in front of arrays, `KEY : VALUE` sections, matrices with
+    layouts, lists with sentinels, blank-line blocks, several instances
+    per file, character grids).
+  - How to read Iris errors, and how to use specs from the CLI's JSON,
+    Rust, Python, TypeScript, C++, Java and Kotlin.
+  - Iris 1.0 only. Version guidance says how to tell the language a tool
+    reads (`iris --version` lists it), that Gecode 6.5.0 and the 0.1.0
+    packages read Iris 0.1 (use `spec/0.1` and the 0.1 skill at tag
+    `rust-v0.1.0`), and that a 0.1 spec is ported by hand with appendix A
+    of the 1.0 Specification. It describes no Gecode 7 API.
+- `references/` holds the language reference, patterns, errors, the
+  format library with its thirteen readers inlined, and embedding, loaded
+  on demand.
+- Evaluated with skill-creator style evals in `skill/evals/`: ten tasks on
+  hand-made inputs in published layouts (multi-mode PSPLIB, Patterson,
+  Solomon, OR-Library set covering and multidimensional knapsack, QAPLIB
+  solutions, WCNF, zero-based DIMACS colouring, a failed input to debug
+  and an export to change), where the agent writes a spec that must pass
+  `iris check` and `iris fmt --check`, read every hidden valid file
+  exactly and fail every hidden invalid file at the stated place.
+  `skill/evals/score.py` prepares the runs and scores them against
+  expected data derived without Iris. The pass bar is 8 of 10 tasks on
+  their first run, including both the debugging and the export task.
 - Distributed from this repository as a Claude Code plugin. Also
   consider adding it to `gecode-skills` and linking it from the Gecode
   skill.

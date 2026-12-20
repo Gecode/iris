@@ -1,0 +1,16 @@
+# Reference reader for the local-export task. Used only by the self-test of
+# skill/evals/score.py.
+line "machines {machines:1..}"
+line {
+  expect "capacity"
+  capacity: [machines] 1..
+}
+line "jobs {n:1..}"
+jobs: [n as i] line {
+  _: i + 1..i + 1
+  duration: 1..
+  allowed: [0..] 1..machines subtract 1
+}
+let total_capacity = sum(capacity)
+total_duration = sum(jobs.duration)
+check total_duration <= total_capacity "more work than capacity"

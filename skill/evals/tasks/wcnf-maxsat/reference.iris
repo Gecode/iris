@@ -1,0 +1,31 @@
+comment "c"
+type Weight = 1n..<9223372036854775808n
+formula: choice {
+  "p" => legacy {
+    expect "wcnf"
+    vars: 0..
+    n: 0..
+    top: 1n..
+    clauses: [n] {
+      weight: Weight
+      literals: [until 0] -vars..vars
+      hard = weight == top
+      check weight <= top "weight above top"
+    }
+    check sum(c in clauses where !c.hard: c.weight) < top "soft weights reach top"
+    check sum(clauses.weight) < 18446744073709551615n "total weight too large"
+  }
+  otherwise => current {
+    clauses: [] {
+      cost: choice {
+        "h" => hard {}
+        otherwise => soft {
+          weight: Weight
+        }
+      }
+      literals: [until 0] int
+    }
+    check sum(c in clauses where c.cost is soft: c.cost.weight) < 18446744073709551615n
+      "total weight too large"
+  }
+}

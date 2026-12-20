@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { isGrammarNegative } from './grammar-negative.mjs';
+import { isDraftCase, isGrammarNegative } from './grammar-negative.mjs';
 
 test('only primary grammar rejection codes are skipped, regardless of operation', async t => {
   const root = await mkdtemp(join(tmpdir(), 'iris-textmate-'));
@@ -56,4 +56,10 @@ test('only primary grammar rejection codes are skipped, regardless of operation'
     await writeFile(draftError, JSON.stringify({ code }));
     assert.equal(await isGrammarNegative(root, draftPath), false, code);
   }
+});
+
+test('the skill and its evaluation readers are Iris 1.0', () => {
+  assert.equal(isDraftCase('skill/evals/tasks/local-export/reference.iris'), true);
+  assert.equal(isDraftCase('skill/evals/tasks/debug-failed-input/given/blocks.iris'), true);
+  assert.equal(isDraftCase('conformance/cases/0.1/example/spec.iris'), false);
 });

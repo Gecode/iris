@@ -1,0 +1,51 @@
+{
+  "hidden/invalid-column-range.txt": {
+    "codes": [
+      "E-INPUT-BOUNDS",
+      "E-CHECK-FAILED"
+    ],
+    "column": 8,
+    "line": 5,
+    "path": [
+      "cover",
+      0,
+      3
+    ]
+  },
+  "hidden/invalid-empty-row.txt": {
+    "codes": [
+      "E-INPUT-BOUNDS",
+      "E-CHECK-FAILED"
+    ],
+    "column": 2,
+    "line": 5,
+    "path": [
+      "cover",
+      1
+    ]
+  },
+  "hidden/invalid-repeated-column.txt": {
+    "codes": [
+      "E-CHECK-FAILED"
+    ],
+    "column": 8,
+    "line": 10,
+    "path": [
+      "cover",
+      2,
+      3
+    ]
+  },
+  "hidden/invalid-zero-cost.txt": {
+    "codes": [
+      "E-INPUT-BOUNDS",
+      "E-CHECK-FAILED"
+    ],
+    "column": 8,
+    "line": 2,
+    "path": [
+      "costs",
+      2
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+# Reference reader for the QAPLIB solution task. Used only by the self-test
+# of skill/evals/score.py.
+separators ","
+n: 1..
+cost: int
+assignment: [n] 1..n subtract 1
+check distinct(assignment) "a location is assigned twice"

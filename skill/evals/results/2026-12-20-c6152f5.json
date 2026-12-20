@@ -1,0 +1,823 @@
+{
+  "date": "2026-12-20",
+  "revision": "c6152f549002",
+  "iris_version": "iris 0.1.0 (languages: 1.0)",
+  "skill_sha256": "01b9899c0e003aac07f5a1fd5fcd89e8bd3fc838a8f8cde1dd08255eb706a3ee",
+  "passed": 10,
+  "total": 10,
+  "pass_bar": {
+    "rule": "at least 8 of the ten tasks pass on their first run, including debug-failed-input and local-export",
+    "met": true
+  },
+  "tasks": [
+    {
+      "task": "debug-failed-input",
+      "run": "debug-failed-input",
+      "passed": true,
+      "criteria": [
+        {
+          "name": "reader",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "check",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "fmt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:inputs/good.txt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:hidden/valid-varied.txt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:hidden/valid-full.txt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "negative:inputs/bad.txt",
+          "passed": true,
+          "detail": "found E-CHECK-FAILED at 3:9 path ['jobs', 0, 'steps', 2, 'machine']; expected E-CHECK-FAILED at 3:9"
+        },
+        {
+          "name": "negative:hidden/invalid-repeat.txt",
+          "passed": true,
+          "detail": "found E-CHECK-FAILED at 5:9 path ['jobs', 2, 'steps', 2, 'machine']; expected E-CHECK-FAILED at 5:9"
+        },
+        {
+          "name": "negative:hidden/invalid-machine.txt",
+          "passed": true,
+          "detail": "found E-INPUT-BOUNDS at 3:5 path ['jobs', 1, 'steps', 1, 'machine']; expected E-INPUT-BOUNDS|E-CHECK-FAILED at 3:5"
+        },
+        {
+          "name": "negative:hidden/invalid-few-jobs.txt",
+          "passed": true,
+          "detail": "found E-INPUT-MISSING at 4:1 path ['jobs', 2]; expected E-INPUT-MISSING at 4:1"
+        },
+        {
+          "name": "negative:hidden/invalid-extra-job.txt",
+          "passed": true,
+          "detail": "found E-TRAILING-INPUT at 4:1 path []; expected E-TRAILING-INPUT at 4:1"
+        },
+        {
+          "name": "result",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independence",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "diagnostics:bad.txt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "diagnostics:good.txt",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "model": "Claude Sonnet 5.5",
+      "iterations": {
+        "check": 1,
+        "read": 8
+      },
+      "references": [
+        "skill/iris/SKILL.md",
+        "skill/iris/references/patterns.md"
+      ],
+      "assumptions": [
+        "cause_spec_line is 5 (steps: [n_machines] assumes a fixed step count); line 4 also lacks line",
+        "good.txt column 1 is the reported column of the check failure (input span at line 5 start)"
+      ]
+    },
+    {
+      "task": "mrcpsp-mm",
+      "run": "mrcpsp-mm",
+      "passed": true,
+      "criteria": [
+        {
+          "name": "reader",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "check",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "fmt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:inputs/mm8.mm",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:hidden/valid-mm6.mm",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "negative:hidden/invalid-mode-number.mm",
+          "passed": true,
+          "detail": "found E-INPUT-BOUNDS at 31:10 path ['requests', 1, 'modes', 1]; expected E-INPUT-BOUNDS|E-CHECK-FAILED at 31:10"
+        },
+        {
+          "name": "negative:hidden/invalid-successor.mm",
+          "passed": true,
+          "detail": "found E-INPUT-BOUNDS at 22:36 path ['precedence', 3, 'successors', 0]; expected E-INPUT-BOUNDS|E-CHECK-FAILED at 22:36"
+        },
+        {
+          "name": "negative:hidden/invalid-job-number.mm",
+          "passed": true,
+          "detail": "found E-INPUT-BOUNDS at 22:4 path ['precedence', 3]; expected E-INPUT-BOUNDS|E-CHECK-FAILED at 22:4"
+        },
+        {
+          "name": "result",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independence",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "model": "claude-sonnet-5-5",
+      "iterations": {
+        "check": 2,
+        "read": 6
+      },
+      "references": [
+        "skill/iris/SKILL.md",
+        "skill/iris/references/formats.md"
+      ],
+      "assumptions": [
+        "Job number in the requests table's first mode line is checked against the position; mode count must be >=1",
+        "Resource label rows are validated as R1.., N1.., D1.. numbering",
+        "Failing invalid copies (wrong job number, successor 9 or 1, wrong mode number) all report E-INPUT-BOUNDS at the offending number"
+      ]
+    },
+    {
+      "task": "orlib-scp",
+      "run": "orlib-scp",
+      "passed": true,
+      "criteria": [
+        {
+          "name": "reader",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "check",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "fmt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:inputs/scp-hand1.txt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:hidden/valid-scp-hand2.txt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:hidden/valid-scp-hand3.txt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "negative:hidden/invalid-column-range.txt",
+          "passed": true,
+          "detail": "found E-INPUT-BOUNDS at 5:8 path ['cover', 0, 3]; expected E-INPUT-BOUNDS|E-CHECK-FAILED at 5:8"
+        },
+        {
+          "name": "negative:hidden/invalid-repeated-column.txt",
+          "passed": true,
+          "detail": "found E-CHECK-FAILED at 10:8 path ['cover', 2, 3]; expected E-CHECK-FAILED at 10:8"
+        },
+        {
+          "name": "negative:hidden/invalid-zero-cost.txt",
+          "passed": true,
+          "detail": "found E-INPUT-BOUNDS at 2:8 path ['costs', 2]; expected E-INPUT-BOUNDS|E-CHECK-FAILED at 2:8"
+        },
+        {
+          "name": "negative:hidden/invalid-empty-row.txt",
+          "passed": true,
+          "detail": "found E-INPUT-BOUNDS at 5:2 path ['cover', 1]; expected E-INPUT-BOUNDS|E-CHECK-FAILED at 5:2"
+        },
+        {
+          "name": "result",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independence",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "model": "claude-sonnet-5-5",
+      "iterations": {
+        "check": 2,
+        "read": 6
+      },
+      "references": [
+        "skill/iris/SKILL.md",
+        "skill/iris/references/patterns.md"
+      ],
+      "assumptions": [
+        "Row-count check uses [1..] so count 0 fails with E-INPUT-BOUNDS at the count",
+        "Duplicate check is one all(distinct) check after cover; it reports the second occurrence"
+      ]
+    },
+    {
+      "task": "patterson-rcp",
+      "run": "patterson-rcp",
+      "passed": true,
+      "criteria": [
+        {
+          "name": "reader",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "check",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "fmt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:inputs/pat10.rcp",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:hidden/valid-pat8.rcp",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:hidden/valid-pat4.rcp",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "negative:hidden/invalid-successor-order.rcp",
+          "passed": true,
+          "detail": "found E-INPUT-BOUNDS at 9:12 path ['activities', 4, 'successors', 0]; expected E-INPUT-BOUNDS|E-CHECK-FAILED at 9:12"
+        },
+        {
+          "name": "negative:hidden/invalid-last-successor.rcp",
+          "passed": true,
+          "detail": "found E-INPUT-BOUNDS at 6:7 path ['activities', 3, 'successors', 0]; expected E-INPUT-BOUNDS|E-CHECK-FAILED at 6:7"
+        },
+        {
+          "name": "result",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independence",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "model": "Sonnet 5.5 (claude-sonnet-5-5)",
+      "iterations": {
+        "check": 3,
+        "read": 6
+      },
+      "references": [
+        "skill/iris/SKILL.md",
+        "skill/iris/references/patterns.md (headings only)",
+        "skill/iris/references/formats.md (headings only)"
+      ],
+      "assumptions": [
+        "n accepted from 1..; resources from 0..; values (duration, demand, capacity) are non-negative",
+        "Successor range i + 2..n enforces both checks; the last activity gets an empty range so any successor fails at that number"
+      ]
+    },
+    {
+      "task": "solomon-vrptw",
+      "run": "solomon-vrptw",
+      "passed": true,
+      "criteria": [
+        {
+          "name": "reader",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "check",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "fmt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:inputs/h105.txt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:hidden/valid-h107.txt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "negative:hidden/invalid-window.txt",
+          "passed": true,
+          "detail": "found E-CHECK-FAILED at 13:55 path ['customers', 3, 'due']; expected E-CHECK-FAILED|E-INPUT-BOUNDS at 13:55"
+        },
+        {
+          "name": "negative:hidden/invalid-demand.txt",
+          "passed": true,
+          "detail": "found E-CHECK-FAILED at 12:34 path ['customers', 2, 'demand']; expected E-INPUT-BOUNDS|E-CHECK-FAILED at 12:34"
+        },
+        {
+          "name": "negative:hidden/invalid-depot-demand.txt",
+          "passed": true,
+          "detail": "found E-CHECK-FAILED at 10:35 path ['customers', 0, 'demand']; expected E-CHECK-FAILED|E-INPUT-BOUNDS at 10:35"
+        },
+        {
+          "name": "result",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independence",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "model": "Sonnet 5.5",
+      "iterations": {
+        "check": 3,
+        "read": 5
+      },
+      "references": [
+        "skill/iris/SKILL.md",
+        "skill/iris/references/patterns.md (grep only)",
+        "skill/iris/references/language.md (grep only)",
+        "skill/iris/references/formats.md (grep only)"
+      ],
+      "assumptions": [
+        "Name line is read as the rest of the line",
+        "Label lines are skipped without validation",
+        "Demand, vehicles, capacity are non-negative; coordinates, times are any int",
+        "Depot check placed after the array, reported at customers[0].demand"
+      ]
+    },
+    {
+      "task": "wcnf-maxsat",
+      "run": "wcnf-maxsat",
+      "passed": true,
+      "criteria": [
+        {
+          "name": "reader",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "check",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "fmt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:inputs/current.wcnf",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:hidden/valid-legacy.wcnf",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:hidden/valid-current-only-soft.wcnf",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "negative:hidden/invalid-soft-reach-top.wcnf",
+          "passed": true,
+          "detail": "found E-CHECK-FAILED at 2:12 path ['formula', 'top']; expected E-CHECK-FAILED at 2:12"
+        },
+        {
+          "name": "negative:hidden/invalid-literal.wcnf",
+          "passed": true,
+          "detail": "found E-INPUT-BOUNDS at 2:6 path ['formula', 'clauses', 0, 'literals', 1]; expected E-INPUT-BOUNDS|E-CHECK-FAILED at 2:6"
+        },
+        {
+          "name": "negative:hidden/invalid-weight-above-top.wcnf",
+          "passed": true,
+          "detail": "found E-CHECK-FAILED at 4:1 path ['formula', 'clauses', 1, 'weight']; expected E-CHECK-FAILED|E-INPUT-BOUNDS at 4:1"
+        },
+        {
+          "name": "negative:hidden/invalid-weight-range.wcnf",
+          "passed": true,
+          "detail": "found E-INPUT-BOUNDS at 3:1 path ['formula', 'clauses', 1, 'cost', 'weight']; expected E-INPUT-BOUNDS|E-CHECK-FAILED at 3:1"
+        },
+        {
+          "name": "negative:hidden/invalid-total-current.wcnf",
+          "passed": true,
+          "detail": "found E-CHECK-FAILED at 2:1 path ['formula']; expected E-CHECK-FAILED at 2:1"
+        },
+        {
+          "name": "negative:hidden/invalid-total-legacy.wcnf",
+          "passed": true,
+          "detail": "found E-CHECK-FAILED at 1:8 path ['formula']; expected E-CHECK-FAILED at 1:8"
+        },
+        {
+          "name": "result",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independence",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "model": "claude-sonnet-5-5",
+      "iterations": {
+        "check": 1,
+        "read": 6
+      },
+      "references": [
+        "skill/iris/SKILL.md",
+        "skill/iris/references/formats.md"
+      ],
+      "assumptions": [
+        "Started from the WCNF reader in formats.md; added `at weight` and `at top` to the legacy checks so they fail at those positions",
+        "Total-sum check left without at, as the task says"
+      ]
+    },
+    {
+      "task": "qaplib-sln",
+      "run": "qaplib-sln",
+      "passed": true,
+      "criteria": [
+        {
+          "name": "reader",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "check",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "fmt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:inputs/hand12.sln",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:inputs/hand15.sln",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:hidden/valid-hand20.sln",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:hidden/valid-hand5.sln",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "negative:hidden/invalid-repeated-facility.sln",
+          "passed": true,
+          "detail": "found E-CHECK-FAILED at 3:24 path ['assignment', 13]; expected E-CHECK-FAILED at 3:24"
+        },
+        {
+          "name": "negative:hidden/invalid-facility-range.sln",
+          "passed": true,
+          "detail": "found E-INPUT-BOUNDS at 2:18 path ['assignment', 4]; expected E-INPUT-BOUNDS|E-CHECK-FAILED at 2:18"
+        },
+        {
+          "name": "result",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independence",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "model": "claude-sonnet-5-5",
+      "iterations": {
+        "check": 1,
+        "read": 5
+      },
+      "references": [
+        "skill/iris/SKILL.md",
+        "skill/iris/references/formats.md"
+      ],
+      "assumptions": [
+        "Only SKILL.md and formats.md were read; separators \",\" was taken from the Nonogram example"
+      ]
+    },
+    {
+      "task": "orlib-mknap",
+      "run": "orlib-mknap",
+      "passed": true,
+      "criteria": [
+        {
+          "name": "reader",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "check",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "fmt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:inputs/mknap-hand.txt --index 1",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:inputs/mknap-hand.txt --all",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:hidden/valid-mknap-two.txt --index 0",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:hidden/valid-mknap-two.txt --all",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "negative:hidden/invalid-truncated.txt",
+          "passed": true,
+          "detail": "found E-INPUT-MISSING at 10:1 path ['capacities', 1]; expected E-INPUT-MISSING at 10:1"
+        },
+        {
+          "name": "negative:hidden/invalid-optimum.txt",
+          "passed": true,
+          "detail": "found E-CHECK-FAILED at 6:6 path ['optimum']; expected E-CHECK-FAILED at 6:6"
+        },
+        {
+          "name": "negative:hidden/invalid-missing-problem.txt",
+          "passed": true,
+          "detail": "found E-INPUT-MISSING at 6:1 path ['n']; expected E-INPUT-MISSING at 6:1"
+        },
+        {
+          "name": "result",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independence",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "model": "claude-sonnet-5-5",
+      "iterations": {
+        "check": 3,
+        "read": 6
+      },
+      "references": [
+        "skill/iris/SKILL.md",
+        "skill/iris/references/patterns.md",
+        "skill/iris/references/language.md"
+      ],
+      "assumptions": [
+        "n, m and K at least 1; optimum, profits, weights, capacities at least 0",
+        "The shared count problems is read before instances so it is a field of every record, as the contract requires",
+        "Trailing numbers after K problems are rejected by instances with a count (not tested)"
+      ]
+    },
+    {
+      "task": "dimacs-col-zero-based",
+      "run": "dimacs-col-zero-based",
+      "passed": true,
+      "criteria": [
+        {
+          "name": "reader",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "check",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "fmt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:inputs/wheel5.col",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:hidden/valid-path.col",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:hidden/valid-isolated.col",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "negative:hidden/invalid-self-loop.col",
+          "passed": true,
+          "detail": "found E-CHECK-FAILED at 4:3 path ['edges', 1, 'u']; expected E-CHECK-FAILED at 4:3"
+        },
+        {
+          "name": "negative:hidden/invalid-extra-edge.col",
+          "passed": true,
+          "detail": "found E-TRAILING-INPUT at 4:1 path []; expected E-TRAILING-INPUT at 4:1"
+        },
+        {
+          "name": "negative:hidden/invalid-node.col",
+          "passed": true,
+          "detail": "found E-INPUT-BOUNDS at 3:5 path ['edges', 1, 'v']; expected E-INPUT-BOUNDS|E-CHECK-FAILED at 3:5"
+        },
+        {
+          "name": "negative:hidden/invalid-few-edges.col",
+          "passed": true,
+          "detail": "found E-INPUT-MISSING at 6:1 path ['edges', 2]; expected E-INPUT-MISSING at 6:1"
+        },
+        {
+          "name": "result",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independence",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "model": "Claude Sonnet 5.5",
+      "iterations": {
+        "check": 2,
+        "read": 7
+      },
+      "references": [
+        "skill/iris/SKILL.md",
+        "skill/iris/references/formats.md"
+      ],
+      "assumptions": [
+        "nodes and edge_count allow 0..",
+        "blank lines ignored",
+        "a stray non-e line is an error"
+      ]
+    },
+    {
+      "task": "local-export",
+      "run": "local-export",
+      "passed": true,
+      "criteria": [
+        {
+          "name": "reader",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "check",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "fmt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:inputs/plant.txt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:hidden/valid-small.txt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "read:hidden/valid-wide.txt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "negative:hidden/invalid-job-order.txt",
+          "passed": true,
+          "detail": "found E-INPUT-BOUNDS at 5:1 path ['jobs', 1]; expected E-INPUT-BOUNDS|E-CHECK-FAILED at 5:1"
+        },
+        {
+          "name": "negative:hidden/invalid-overload.txt",
+          "passed": true,
+          "detail": "found E-CHECK-FAILED at 1:10 path []; expected E-CHECK-FAILED at 1:10"
+        },
+        {
+          "name": "negative:hidden/invalid-machine.txt",
+          "passed": true,
+          "detail": "found E-INPUT-BOUNDS at 4:7 path ['jobs', 0, 'allowed', 0]; expected E-INPUT-BOUNDS|E-CHECK-FAILED at 4:7"
+        },
+        {
+          "name": "result",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independence",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "model": "claude-sonnet-5-5",
+      "iterations": {
+        "check": 1,
+        "read": 4
+      },
+      "references": [
+        "skill/iris/SKILL.md",
+        "skill/iris/references/patterns.md"
+      ],
+      "assumptions": [
+        "Durations are at least 1, as in the original reader",
+        "Total capacity is kept out of the output by using it inline in the check"
+      ]
+    }
+  ],
+  "uncovered": [
+    {
+      "task": "mrcpsp-mm",
+      "feature": "First mode line has an extra leading job number; later lines do not",
+      "input": "work/mm8.mm:32",
+      "skill_section": "formats.md PSPLIB (single-mode only)",
+      "outcome": "workaround"
+    },
+    {
+      "task": "solomon-vrptw",
+      "feature": "index in an uncounted [] repetition for the depot check",
+      "input": "work/h105.txt:10",
+      "skill_section": "SKILL.md cheat sheet (as i only for counted)",
+      "outcome": "workaround"
+    }
+  ]
+}

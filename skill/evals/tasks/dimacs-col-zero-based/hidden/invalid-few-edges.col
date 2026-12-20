@@ -1,0 +1,5 @@
+c a triangle with an edge missing
+p edge 3 3
+e 1 2
+e 2 3
+c the last edge line is missing

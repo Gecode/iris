@@ -1,0 +1,5 @@
+machines 1
+capacity 9
+jobs 2
+1 4 1 1
+2 5 1 1

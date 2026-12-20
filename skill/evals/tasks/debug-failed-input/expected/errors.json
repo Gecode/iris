@@ -1,0 +1,64 @@
+{
+  "hidden/invalid-extra-job.txt": {
+    "codes": [
+      "E-TRAILING-INPUT"
+    ],
+    "column": 1,
+    "line": 4,
+    "path": []
+  },
+  "hidden/invalid-few-jobs.txt": {
+    "codes": [
+      "E-INPUT-MISSING"
+    ],
+    "column": 1,
+    "line": 4,
+    "path": [
+      "jobs",
+      2
+    ]
+  },
+  "hidden/invalid-machine.txt": {
+    "codes": [
+      "E-INPUT-BOUNDS",
+      "E-CHECK-FAILED"
+    ],
+    "column": 5,
+    "line": 3,
+    "path": [
+      "jobs",
+      1,
+      "steps",
+      1,
+      "machine"
+    ]
+  },
+  "hidden/invalid-repeat.txt": {
+    "codes": [
+      "E-CHECK-FAILED"
+    ],
+    "column": 9,
+    "line": 5,
+    "path": [
+      "jobs",
+      2,
+      "steps",
+      2,
+      "machine"
+    ]
+  },
+  "inputs/bad.txt": {
+    "codes": [
+      "E-CHECK-FAILED"
+    ],
+    "column": 9,
+    "line": 3,
+    "path": [
+      "jobs",
+      0,
+      "steps",
+      2,
+      "machine"
+    ]
+  }
+}

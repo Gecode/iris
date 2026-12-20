@@ -1,0 +1,46 @@
+{
+  "hidden/invalid-extra-edge.col": {
+    "codes": [
+      "E-TRAILING-INPUT"
+    ],
+    "column": 1,
+    "line": 4,
+    "path": []
+  },
+  "hidden/invalid-few-edges.col": {
+    "codes": [
+      "E-INPUT-MISSING"
+    ],
+    "column": 1,
+    "line": 6,
+    "path": [
+      "edges",
+      2
+    ]
+  },
+  "hidden/invalid-node.col": {
+    "codes": [
+      "E-INPUT-BOUNDS",
+      "E-CHECK-FAILED"
+    ],
+    "column": 5,
+    "line": 3,
+    "path": [
+      "edges",
+      1,
+      "v"
+    ]
+  },
+  "hidden/invalid-self-loop.col": {
+    "codes": [
+      "E-CHECK-FAILED"
+    ],
+    "column": 3,
+    "line": 4,
+    "path": [
+      "edges",
+      1,
+      "u"
+    ]
+  }
+}

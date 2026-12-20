@@ -1,0 +1,41 @@
+{
+  "hidden/invalid-demand.txt": {
+    "codes": [
+      "E-INPUT-BOUNDS",
+      "E-CHECK-FAILED"
+    ],
+    "column": 34,
+    "line": 12,
+    "path": [
+      "customers",
+      2,
+      "demand"
+    ]
+  },
+  "hidden/invalid-depot-demand.txt": {
+    "codes": [
+      "E-CHECK-FAILED",
+      "E-INPUT-BOUNDS"
+    ],
+    "column": 35,
+    "line": 10,
+    "path": [
+      "customers",
+      0,
+      "demand"
+    ]
+  },
+  "hidden/invalid-window.txt": {
+    "codes": [
+      "E-CHECK-FAILED",
+      "E-INPUT-BOUNDS"
+    ],
+    "column": 55,
+    "line": 13,
+    "path": [
+      "customers",
+      3,
+      "due"
+    ]
+  }
+}

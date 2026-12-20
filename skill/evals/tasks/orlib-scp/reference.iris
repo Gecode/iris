@@ -1,0 +1,8 @@
+# Reference reader for the OR-Library set covering task. Used only by the
+# self-test of skill/evals/score.py.
+rows: 1..
+columns: 1..
+costs: [columns] 1..
+cover: [rows] [1..] 1..columns subtract 1
+check all(r in cover: distinct(r)) "a row lists a column twice"
+total_cost = sum(costs)

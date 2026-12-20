@@ -1,0 +1,61 @@
+{
+  "capacity": 50,
+  "customers": [
+    {
+      "demand": 0,
+      "due": 230,
+      "id": 0,
+      "ready": 0,
+      "service": 0,
+      "x": 35,
+      "y": 35
+    },
+    {
+      "demand": 10,
+      "due": 171,
+      "id": 1,
+      "ready": 161,
+      "service": 10,
+      "x": 41,
+      "y": 49
+    },
+    {
+      "demand": 7,
+      "due": 60,
+      "id": 2,
+      "ready": 50,
+      "service": 10,
+      "x": 35,
+      "y": 17
+    },
+    {
+      "demand": 13,
+      "due": 126,
+      "id": 3,
+      "ready": 116,
+      "service": 10,
+      "x": 55,
+      "y": 45
+    },
+    {
+      "demand": 19,
+      "due": 159,
+      "id": 4,
+      "ready": 149,
+      "service": 10,
+      "x": 55,
+      "y": 20
+    },
+    {
+      "demand": 26,
+      "due": 44,
+      "id": 5,
+      "ready": 34,
+      "service": 10,
+      "x": 15,
+      "y": 30
+    }
+  ],
+  "name": "H105",
+  "vehicles": 4
+}

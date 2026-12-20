@@ -1,0 +1,12 @@
+# Reference reader for the OR-Library multidimensional knapsack task. Used
+# only by the self-test of skill/evals/score.py.
+problems: 1..
+instances problems {
+  n: 1..
+  m: 1..
+  optimum: 0..
+  profits: [n] 0..
+  weights: [m] [n] 0..
+  capacities: [m] 0..
+  check optimum <= sum(profits) "optimum above the total profit"
+}

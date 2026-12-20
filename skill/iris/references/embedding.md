@@ -1,117 +1,231 @@
 # Using a reader spec from a program
 
-Load this when the task is to use a spec from Gecode or another host
-program, rather than to write the spec. Only the APIs below and on the
-site pages they link to exist today; do not guess others.
+Load this when the task is to use a spec from a host program rather than
+to write the spec. The APIs below are those of the Iris 1.0 libraries in
+the Iris repository, copied from their tested examples; do not guess
+others. The released 0.1.0 packages and Gecode 6.5.0 read Iris 0.1 and
+have a different API (see the version guidance in `SKILL.md`). No Gecode
+7 API is described here.
 
 ## Any language: the `iris` CLI
 
-`iris read --json SPEC FILE` prints canonical JSON:
+`iris read SPEC FILE --json` prints the record as plain JSON on one line:
 
-```json
-{"iris":"0.1","entries":[
-  {"name":"n","type":"int","depth":0,"value":3},
-  {"name":"a","type":"int","depth":2,"value":[[1,2,3],[9]]}
-]}
-```
-
-Entries come in definition order. `type` is `int`, `float`, or `string`;
-`depth` is 0 for a scalar and the number of array levels otherwise. Float
-values may be written without a decimal point (`1`, `3e2`), so use `type`,
-not the spelling, to tell floats from integers. Exit status 0 means success;
-1 means a language or file error (message on stderr); 2 means a usage
-error. `--dzn` prints MiniZinc data instead, and `--param NAME=VALUE`
-supplies parameters, including `instance=N` or `instance=NAME`.
-
-## Gecode 6.5.0 (C++)
-
-Gecode's instance module (`#include <gecode/instance.hh>`, namespace
-`Gecode::Instance`) implements Iris 0.1; the language differences are listed
-in appendix C of the Specification. A script embeds its spec as a raw string
-and reads the instance file named on the command line through
-`InstanceOptions` (`#include <gecode/driver.hh>`):
-
-```cpp
-const char* instance_spec = R"(format dimacs-cnf
-comment "c"
-line "p cnf {vars:0..gecode.int_max} {clauses:0..}"
-repeat clauses {
-  list clause: -vars..vars until 0
-}
-)";
-
-int main(int argc, char* argv[]) {
-  InstanceOptions opt("SAT", instance_spec);
-  opt.parse(argc, argv);
-  try {
-    (void) opt.data();  // read now, to report errors before solving
-  } catch (const Instance::Error& e) {
-    std::cerr << e.what() << std::endl;
-    return 1;
+```iris
+n: 1..
+jobs: [n] line {
+  m: 0..
+  steps: [m] {
+    machine: 0..<m
+    duration: 0..
   }
-  Script::run<Sat, DFS, InstanceOptions>(opt);
-  return 0;
 }
 ```
 
-In the script's constructor:
-
-```cpp
-Instance::Data d = opt.data();
-int vars = static_cast<int>(d.integer("vars"));
-for (int c = 0; c < d.size("clause"); c++) {
-  IntArgs literals = d.ints("clause", {c});  // row c of a depth-2 entry
-  // ...
-}
+```input
+2
+2 0 4 1 3
+0
 ```
 
-Such a script accepts `-spec FILE` to read with a replacement spec, which
-must define the same data, and `-param NAME=VALUE` (repeat it, or separate
-pairs by commas) for spec parameters such as `instance=3`. Accessors throw
-`Instance::Error` for an unknown name, a wrong type or depth, or an index out
-of range, and `d.ints` also for an integer that does not fit in `int`; specs
-whose arrays a script posts as `IntArgs` bound their values by
-`gecode.int_max`.
+```data
+{"jobs": [{"m": 2, "steps": [{"duration": 4, "machine": 0}, {"duration": 3, "machine": 1}]}, {"m": 0, "steps": []}], "n": 2}
+```
 
-The guide for Gecode users,
-<https://iris.gecode.dev/guides/gecode/>, has the rest: a table of every
-`gecode/instance.hh` call and its counterpart in the iris C++ library, the
-options of the `gecode-instance` tool and their `iris` counterparts, a Gecode
-script's instance reading ported to the iris library, and an example from an
-instance file through `iris read --dzn` to a solved MiniZinc model. Read it
-before moving a program between the two.
+- Keys are sorted; records are objects and arrays are arrays. A matrix is
+  an array of rows. An absent optional field is omitted, an absent array
+  element is `null`.
+- A variant is an object with `"$tag"` naming its arm.
+- Ints are JSON integers, floats always have a fraction or exponent
+  (`2.0`), and big integers are strings of digits (`"5000000000"`): parse
+  them with a big integer type.
+- `--all --json` prints an array of instance records. `--dzn` prints
+  MiniZinc data (records become parallel arrays; a schema without a dzn
+  form fails with `E-EXPORT-SCHEMA`).
+- `iris list SPEC FILE --json` prints the catalog document:
+  `{"catalog": [{"index": 0, "key": {"type": "string", "value": "a"},
+  "rejection": null}, ...], "iris": "1.0"}`.
+- Exit status 0 is success, 1 an Iris error (on standard error, one JSON
+  document with `--error-format json`), a resource stop or an unreadable
+  file, 2 a usage error.
 
 ## Rust
 
-The Iris repository's `rust/gecode-iris` crate, published on crates.io, is the
-reference implementation's API:
+The `gecode-iris` crate (`rust/gecode-iris` in the Iris repository), from
+its crate documentation:
 
 ```rust
 use gecode_iris::{Params, Spec};
+let spec = Spec::parse(b"n: int\nrows: [n] int", "reader.iris")?;
+let first = spec.read(b"2 4 7", "input", &Params::new())?;
+let rows = first.record().unwrap().root().field("rows")?;
+let second = spec.read(b"0", "other", &Params::new())?;
+assert_eq!(rows.index(1)?.as_int()?, 7);
+assert_eq!(second.record().unwrap().root().field("rows")?.len()?, 0);
+```
 
-let spec = Spec::parse(b"n:int row[n]:int", "example.iris")?;
-let data = spec.read(b"3 10 20 30", "input.txt", &Params::new())?;
-assert_eq!(data.int("n")?, 3);
-assert_eq!(data.ints("row", &[])?, &[10, 20, 30]);
+The `iris!` macro checks a spec at compile time and gives typed handles,
+with the names `iris gen --lang rust SPEC` prints:
+
+```rust
+use gecode_iris::{Params, iris};
+
+let jobs = iris!(r#"
+    n: 1..          # the number of jobs
+    jobs: [n] line {
+      m: 0..
+      steps: [m] { machine: 0..<m, duration: 0.. }
+    }
+"#);
+let data = jobs.spec.read(b"2\n2 0 4 1 3\n0", "input.txt", &Params::new())?;
+let n: i64 = data.get(jobs.n);
+let durations = data.get(jobs.jobs_steps_duration);
+assert_eq!(n, 2);
+assert_eq!(durations.row(0).iter().collect::<Vec<i64>>(), [4, 3]);
 ```
 
 ## Python
 
-The `gecode-iris` package on PyPI binds the Rust crate
-(`uv pip install gecode-iris`, or `pip install gecode-iris`); import it as
-`gecode_iris`.
+The `gecode_iris` package (`python/` in the Iris repository), from
+`python/examples/read.py` and `files.py`:
 
-## Standalone C++
+```python
+import gecode_iris as iris
 
-The native C++ library is released as a source archive on GitHub
-(`iris-cpp-VERSION.tar.gz` under the `cpp-vVERSION` release). Build it
-through CMake's FetchContent of the archive URL, or install it and use
-`find_package(iris)`; either way, link `iris::iris`.
-The guide <https://iris.gecode.dev/using/cpp/> documents its API, and
-<https://iris.gecode.dev/guides/gecode/> maps Gecode's instance module to it.
+spec = iris.Spec.parse(
+    """n: 1..
+jobs: [n] line {
+  m: 0..
+  steps: [m] {
+    machine: 0..<m
+    duration: 0..
+  }
+  check distinct(steps.machine) "machine used twice"
+}
+""",
+    origin="jobshop.iris",
+)
+data = spec.read(b"2\n2 0 4 1 3\n0\n", origin="jobs.txt")
+
+print(data.n)                                       # 2
+print(data.jobs[0].steps[1].duration)               # 3
+print(data["jobs", 0, "steps", 1, "duration"])      # 3
+print(iris.to_python(data.jobs[-1]))                # {'m': 0, 'steps': []}
+print(data.project("jobs", "steps", "duration"))    # [[4, 3], []]
+```
+
+- `iris.Spec.load(path)` reads a spec file; `spec.read(path_or_bytes,
+  params=None, *, origin=None, index=None, key=None, max_work=None)` reads
+  one instance; `spec.read_all(...)` and `spec.catalog(...)` read all
+  instances or list them.
+- `data.to_dict()` gives plain Python values; `data.to_json()` gives the
+  canonical document (`{"iris": "1.0", "schema": ..., "data": ...}`).
+- Errors raise `iris.Error` with `code`, `error_class`, `path`,
+  `input_span` and `instance`; `str(error)` is the CLI's diagnostic.
+  `iris.ResourceStop` is a separate exception.
+
+## TypeScript
+
+The `gecode-iris` npm package (`typescript/` in the Iris repository),
+from `typescript/examples/read.ts` and `files.ts`:
+
+```ts
+import { IrisError, Spec } from "gecode-iris";
+
+const spec = Spec.parse(
+  `n: 1..
+jobs: [n] line {
+  m: 0..
+  steps: [m] {
+    machine: 0..<m
+    duration: 0..
+  }
+  check distinct(steps.machine) "machine used twice"
+}
+`,
+  "jobshop.iris",
+);
+const data = spec.read("2\n2 0 4 1 3\n0\n", "jobs.txt");
+
+console.log(data.get(["n"]));                          // 2
+console.log(data.get(["jobs", 0, "steps", 1, "duration"])); // 3
+console.log(data.project(["jobs", "steps", "duration"]));   // [ [ 4, 3 ], [] ]
+```
+
+- `spec.read(input, origin, { params, selector: { key } | { index },
+  maxWork, signal })`, `spec.readAll(input, origin, options)`,
+  `spec.catalog(input, origin, options)` and `spec.dzn(...)`.
+- Errors throw `IrisError` with `code`, `errorClass`, `path`, `inputSpan`
+  and `diagnostic`. `data.toJSON()` is the canonical document.
+- `get`, `project`, `toObject`, `toArray` and `toPlain` give ints and big
+  integers as `number`, and throw `NarrowingError` for a value beyond
+  `Number.MAX_SAFE_INTEGER` (2^53 - 1) in magnitude rather than round it.
+  Pass `{ bigint: true }` for exact `bigint` values, which a WCNF weight
+  needs. Views (`data.root`) always give `bigint`.
+
+## C++
+
+The `iris` C++23 library (`cpp/` in the Iris repository; `#include
+<iris/iris.hpp>`, link `iris::iris` through CMake), from
+`cpp/tests/consumer/main.cpp`:
+
+```cpp
+const iris::Spec spec = iris::Spec::parse(R"(n: 1..
+jobs: [n] line {
+  m: 0..
+  steps: [m] {
+    machine: 0..<m
+    duration: 0..
+  }
+  check distinct(steps.machine) "machine used twice"
+}
+)", "jobshop.iris");
+const auto data = spec.try_read_text("2\n2 0 4 1 3\n0\n", "jobs.txt");
+if (!data) {
+  std::cerr << data.error().what() << '\n';
+  return EXIT_FAILURE;
+}
+std::int64_t total = 0;
+for (const iris::Value job : (*data)["jobs"])
+  for (const iris::Value step : job["steps"])
+    total += step["duration"].integer();
+const iris::IntRows machines = data->project("jobs.steps.machine").int_rows();
+```
+
+- `spec.read_text(text, origin)` throws; `try_read_text` returns an
+  expected-like result with `error()` (`code()`, `path()`,
+  `input_span()`).
+- `spec.read_text(text, iris::Selector::key("ft02"), origin)` and
+  `iris::Selector::index(0)` select an instance; `read_all_text` and
+  `catalog_text` read all or list them; `iris::Params{{"jobs", "3"}}`
+  supplies parameters; `data.dzn()` gives MiniZinc data.
+- `data["a"].int_matrix()` reads a matrix; `iris::Library("Gecode")
+  .constant("max_int", 100)` registers a library passed to `Spec::parse`.
 
 ## Java and Kotlin
 
-The native Java library and its Kotlin module are implemented in the Iris
-repository but not yet published to Maven Central. Until they are, build
-them from `java/` or run the `iris` CLI and parse its JSON.
+The Java library (`java/` in the Iris repository, module
+`dev.gecode.iris`), from `java/iris-consumer`'s `JobShop.java`:
+
+```java
+public static final Spec SPEC = Spec.parse(READER, "jobshop.iris");
+
+Data data = SPEC.read(input, "instance");
+for (Value job : data.root().getArray("jobs")) {
+  for (Value step : ((Value.RecordValue) job).getArray("steps")) {
+    var fields = (Value.RecordValue) step;
+    long machine = fields.getLong("machine");
+    long duration = fields.getLong("duration");
+  }
+}
+```
+
+A failure throws `dev.gecode.iris.IrisException`, whose `error()` has the
+code, class, path and spans. The Kotlin module adds operators, as in its
+`JobShopTest`: `data["jobs"][0]["steps"][1]["duration"].asLong()` and
+`data["jobs"].project("steps", "duration")`. The Java library is still
+being ported to Iris 1.0: it reads specs built from the forms above
+(counts, records, `line`, ranges and checks) and refuses later forms;
+parameters (`UnsupportedOperationException`), instance selection,
+catalogs and dzn are not available yet. For those, run the CLI and parse
+its JSON.

@@ -1,1000 +1,743 @@
 # Patterns for common input shapes
 
-Each pattern shows a spec, a sample input, and the data `iris read` returns
-(`name = value`, floats written with a decimal point). All of them pass
-`iris check` and `iris fmt --check`. The language rules behind them are in
-[language.md](language.md); the last section lists what Iris 0.1 cannot
-express and the workaround for each.
+Each pattern shows a spec, a sample input and the data `iris read --json`
+prints (keys sorted). Find the shapes of your format, adapt the specs, and
+combine them top to bottom: a spec reads the file in order.
 
 ## Contents
 
 - [Counts, then records](#counts-then-records)
+- [A count in front of its array](#a-count-in-front-of-its-array)
+- [Numbered records](#numbered-records)
 - [Arrays and matrices](#arrays-and-matrices)
 - [A count of test cases](#a-count-of-test-cases)
 - [Input until end of file](#input-until-end-of-file)
 - [Sentinel-terminated input](#sentinel-terminated-input)
+- [Blocks separated by blank lines](#blocks-separated-by-blank-lines)
 - [Rows of varying length](#rows-of-varying-length)
 - [Strings and whole lines](#strings-and-whole-lines)
-- [Real numbers](#real-numbers)
-- [Query lines with an operation keyword](#query-lines-with-an-operation-keyword)
+- [Real numbers and exact decimals](#real-numbers-and-exact-decimals)
+- [Big integers](#big-integers)
+- [Lines that start with a keyword](#lines-that-start-with-a-keyword)
+- [Two variants of one format](#two-variants-of-one-format)
 - [Character grids](#character-grids)
 - [Compact tokens](#compact-tokens)
-- [Header lines, keywords, and punctuation](#header-lines-keywords-and-punctuation)
-- [KEY : VALUE headers, matrices, several instances](#key--value-headers-matrices-several-instances)
+- [Header lines, keywords and punctuation](#header-lines-keywords-and-punctuation)
+- [KEY : VALUE headers and sections](#key--value-headers-and-sections)
+- [Rows in any order](#rows-in-any-order)
+- [Several instances in one file](#several-instances-in-one-file)
 - [Checks worth adding](#checks-worth-adding)
-- [What Iris 0.1 cannot express](#what-iris-01-cannot-express)
+- [What Iris 1.0 cannot express](#what-iris-10-cannot-express)
 
 ## Counts, then records
 
-Read the counts first and bound them with ranges. Fields of a repeat become
-arrays, one element per record. Use `offset -1` to turn 1-based identifiers
-into 0-based ones.
+A count, then one record per line. `line` makes each record exactly one
+line; a block without `line` would read its tokens across lines.
 
 ```iris
 n: 1..
-m: 0..
-repeat m as edges {
-  each edge
-  u: 1..n offset -1
-  v: 1..n offset -1
-  w: 0..
+tasks: [n] line {
+  duration: 1..
+  deadline: 0..
+  check duration <= deadline at deadline "deadline before the task can end"
 }
-check edge.u != edge.v "self-loops are not allowed"
+total = sum(tasks.duration)
 ```
 
 ```input
-3 2
-1 2 5
-2 3 7
-```
-
-```data
-n = 3
-m = 2
-u = [0, 1]
-v = [1, 2]
-w = [5, 7]
-```
-
-Values are tokens, so it does not matter whether a record is on one line or
-spread over several. The repeat reads exactly `m` records; extra input is an
-error (`unexpected input after the end of the spec`).
-
-## Arrays and matrices
-
-`a[n]: int` reads `n` values; `a[n][m]: int` reads `n` rows of `m`, row by
-row, regardless of line breaks.
-
-```iris
-r: 1..
-c: 1..
-cost[r][c]: int
-weights[c]: 0..100
-```
-
-```input
+3
+4 10
 2 3
-1 2 3
-4 5 6
-10 20 30
+5 20
 ```
 
 ```data
-r = 2
-c = 3
-cost = [[1, 2, 3], [4, 5, 6]]
-weights = [10, 20, 30]
+{
+  "n": 3,
+  "tasks": [
+    {"deadline": 10, "duration": 4},
+    {"deadline": 3, "duration": 2},
+    {"deadline": 20, "duration": 5}
+  ],
+  "total": 11
+}
 ```
 
-Adjacency lists with a count before each row give a ragged array:
+When the consumer does not want the count, read it with `[1..]` instead of
+`n: 1..` (next pattern). When a later reader names it (`0..<n`, `[n]`),
+it must stay a field.
+
+## A count in front of its array
+
+Many formats write a count followed by that many values. `[0..] R` reads
+the count, checks its range and reads the elements; the count is not a
+field. Use `[1..] R` when the array cannot be empty.
 
 ```iris
-n: 1..
-repeat n {
-  degree: 0..
-  adj[degree]: 1..n
-}
+nodes: 1..
+neighbours: [nodes] line [0..] 1..nodes subtract 1
 ```
 
 ```input
 3
 2 2 3
-0
 1 1
+0
 ```
 
 ```data
-n = 3
-degree = [2, 0, 1]
-adj = [[2, 3], [], [1]]
+{"neighbours": [[1, 2], [0], []], "nodes": 3}
 ```
 
-For TSPLIB matrix layouts (`UPPER_ROW`, `LOWER_DIAG_ROW`, and so on), see
-[language.md §5](language.md#offsets-and-layouts).
-
-## A count of test cases
-
-Read the count, then repeat the per-case structure. Every field becomes an
-array over the cases; array fields become rows.
+Several arrays sharing one count need the count as a field:
 
 ```iris
-t: 1..
-repeat t {
-  n: 0..
-  k: int
-  a[n]: int
-}
-```
-
-```input
-2
-3 10
-1 2 3
-1 -5
-9
-```
-
-```data
-t = 2
-n = [3, 1]
-k = [10, -5]
-a = [[1, 2, 3], [9]]
-```
-
-A grid per test case adds one more level:
-
-```iris
-t: 1..
-repeat t {
-  rows: 1..
-  cols: 1..
-  grid[rows][cols]: alphabet ".#" base 0
-}
+m: 0..
+lo: line [m] int
+hi: line [m] int
+check all(x in lo: x >= 0) "negative lower bound"
 ```
 
 ```input
 2
 1 2
-.#
-2 1
-#
-.
+5 6
 ```
 
 ```data
-t = 2
-rows = [1, 2]
-cols = [2, 1]
-grid = [[[0, 1]], [[1], [0]]]
+{"hi": [5, 6], "lo": [1, 2], "m": 2}
 ```
 
-If the host wants one case at a time instead of all of them, use
-`instances` ([language.md §11](language.md#11-parameters-and-instances)).
+## Numbered records
 
-## Input until end of file
-
-`repeat until eof` runs while data remains. Its body must read something.
+When each record starts with its number (1, 2, ...) and the consumer does
+not want it, read it with a one-value range on the iteration index. A wrong
+number fails at that number with `E-INPUT-BOUNDS`:
 
 ```iris
-repeat until eof {
-  n: 0..
-  a[n]: int
+n: 1..
+rows: [n as i] line {
+  _: i + 1..i + 1
+  value: int
 }
 ```
 
 ```input
-2 1 2
-0
-3 4 5 6
+3
+1 40
+2 50
+3 60
 ```
 
 ```data
-n = [2, 0, 3]
-a = [[1, 2], [], [4, 5, 6]]
+{"n": 3, "rows": [{"value": 40}, {"value": 50}, {"value": 60}]}
 ```
 
-Lines of values until end of file:
+To export the number, read it and check it: `id: int` then
+`check id == i + 1 "wrong row number"` (an `E-CHECK-FAILED` at the
+number). When the rows may come in any order, see
+[Rows in any order](#rows-in-any-order).
+
+## Arrays and matrices
+
+| Shape | Reader |
+|---|---|
+| n values, wherever they are | `[n] int` |
+| n values on one line | `line [n] int` |
+| n lines of one value | `[n] line int` |
+| n rows of m values, rows wrapped freely | `[n] [m] int` or `matrix[n, m] int` |
+| n lines of exactly m values | `[n] line [m] int` or `matrix[n, m] int strict` |
+| n rows, each starting on a new line and possibly wrapped | `matrix[n, m] int wrapped` |
+| a triangle or full matrix chosen by a header word | `matrix[n, n] int layout p` with `p: Packing` and `type Packing = layouts { ... }` |
 
 ```iris
-repeat until eof {
-  list row: int until eol
+n: 1..
+m: 1..
+cost: matrix[n, m] 0.. strict
+demand: line [m] 0..
+check all(d in demand: d > 0) "zero demand"
+```
+
+```input
+2 3
+4 5 6
+7 8 9
+1 2 3
+```
+
+```data
+{"cost": [[4, 5, 6], [7, 8, 9]], "demand": [1, 2, 3], "m": 3, "n": 2}
+```
+
+A matrix keeps its dimensions and plain JSON writes it as rows; index it as
+`cost[i][j]`. An array of arrays can be ragged; a matrix cannot.
+
+## A count of test cases
+
+Programming-contest inputs start with a count of cases. Read them as an
+array when the consumer wants all of them at once:
+
+```iris
+cases: [1..] {
+  n: 1..
+  values: [n] int
 }
+```
+
+```input
+2
+3 1 2 3
+1 9
+```
+
+```data
+{"cases": [{"n": 3, "values": [1, 2, 3]}, {"n": 1, "values": [9]}]}
+```
+
+When the consumer reads one case at a time, use `instances` (see
+[Several instances in one file](#several-instances-in-one-file)).
+
+## Input until end of file
+
+`[] R` repeats R until nothing is left: the end of the file, or the end of
+the line inside `line`.
+
+```iris
+edges: [] line {
+  u: 0..
+  v: 0..
+}
+nodes = size(edges)
+```
+
+```input
+0 1
+1 2
+2 0
+```
+
+```data
+{"edges": [{"u": 0, "v": 1}, {"u": 1, "v": 2}, {"u": 2, "v": 0}], "nodes": 3}
+```
+
+`[] line R` sees blank lines; with `ignore blank lines` they are skipped.
+`[] R` cannot be followed by a reader of the same kind: it reads to the
+end.
+
+## Sentinel-terminated input
+
+`[until s] T` reads scalar values until the token s, which is consumed and
+not stored. The sentinel is compared before T's range, so `[until 0]` ends
+a list of nonzero literals and `[until -1] 1..n` ends a list of 1-based ids.
+
+```iris
+lists: [2] [until 0] -9..9
+names: [until "END"] word
+```
+
+```input
+1 -2 0
+3
+0
+ann bob END
+```
+
+```data
+{"lists": [[1, -2], [3]], "names": ["ann", "bob"]}
+```
+
+A sentinel ends a list of scalars only. Records ended by a sentinel line
+can be read with `[] line choice` when the sentinel line ends the file:
+
+```iris
+items: [] line choice {
+  "-1" => end {}
+  otherwise => item {
+    a: int,
+    b: int
+  }
+}
+check size(items) > 0 && items[size(items) - 1] is end "missing end line"
+```
+
+```input
+1 2
+3 4
+-1
+```
+
+```data
+{"items": [{"$tag": "item", "a": 1, "b": 2}, {"$tag": "item", "a": 3, "b": 4}, {"$tag": "end"}]}
+```
+
+## Blocks separated by blank lines
+
+`[until blank or eof] line R` reads lines until one blank line, which it
+consumes, or the end of the input. When blocks are separated by one **or
+more** blank lines, skip the extra ones at the start of each block:
+
+```iris
+n: line 1..
+blocks: [n] {
+  skip blank lines
+  rows: [until blank or eof] line [] int
+}
+```
+
+```input
+2
+
+1 2
+3
+
+
+4 5 6
+
+```
+
+```data
+{"blocks": [{"rows": [[1, 2], [3]]}, {"rows": [[4, 5, 6]]}], "n": 2}
+```
+
+`skip blank lines` outside the repetition skips only once; `ignore blank
+lines` cannot be combined with `[until blank]`, since it removes the
+delimiter. Without a count, `[] { skip blank lines ... }` works as long as
+no blank line follows the last block (it would add an empty block).
+
+## Rows of varying length
+
+`line [] int` reads all the values of one line; `[0..] int` reads a count
+and then that many values. Use the first when lines delimit rows and the
+second when a count is given.
+
+```iris
+rows: [] line [] int
+widths = size(rows)
+check all(r in rows: size(r) > 0) "empty row"
 ```
 
 ```input
 1 2 3
-
 4
 5 6
 ```
 
 ```data
-row = [[1, 2, 3], [4], [5, 6]]
+{"rows": [[1, 2, 3], [4], [5, 6]], "widths": 3}
 ```
-
-The blank line produced no row: blank lines are always skipped.
-
-## Sentinel-terminated input
-
-A single list of values ended by a sentinel value (not stored):
-
-```iris
-list a: int until 0
-```
-
-```input
-5 3
-8 0
-```
-
-```data
-a = [5, 3, 8]
-```
-
-Records until a terminating token. The token is tested before each record
-and consumed; `store` keeps which one ended the repeat:
-
-```iris
-repeat until "END" "end" store terminator {
-  name: word
-  score: int
-}
-```
-
-```input
-ann 3
-bob 5
-END
-```
-
-```data
-terminator = "END"
-name = ["ann", "bob"]
-score = [3, 5]
-```
-
-The comparison is on token text: `repeat until "0"` stops at `0` but not
-at `00` or `-0`. Numeric list sentinels compare as numbers.
-
-A terminator line with several tokens, such as `0 0`, works when its first
-token never starts a real record. Consume the rest with `expect`:
-
-```iris
-repeat until "0" {
-  n: 1..
-  m: 0..
-  w[n][m]: int
-}
-expect "0"
-```
-
-```input
-2 1
-5
-6
-1 2
-7 8
-0 0
-```
-
-```data
-n = [2, 1]
-m = [1, 2]
-w = [[[5], [6]], [[7, 8]]]
-```
-
-Test cases that each end with a terminator, followed by one more
-terminator after the last case, nest two repeats on the same token. The
-inner repeat consumes each case's terminator; the outer one stops at the
-extra one:
-
-```iris
-repeat until "-" {
-  repeat until "-" {
-    list v: int until eol
-  }
-}
-```
-
-```input
-1 2
-3
--
-4
--
--
-```
-
-```data
-v = [[[1, 2], [3]], [[4]]]
-```
-
-If the first token of the terminator can also start a record (pairs ending
-with `0 0`, where `0 5` is a valid pair), the repeat cannot stop on it.
-When the terminator is the last thing in the file, read to the end and
-check the final record; the host then drops it:
-
-```iris
-repeat until eof {
-  a: int
-  b: int
-}
-let pairs = size(a)
-check pairs > 0 "the input must end with 0 0"
-let last_a = a[pairs - 1]
-let last_b = b[pairs - 1]
-check last_a == 0 && last_b == 0 "the input must end with 0 0"
-```
-
-```input
-0 5
-3 4
-0 0
-```
-
-```data
-a = [0, 3, 0]
-b = [5, 4, 0]
-pairs = 3
-last_a = 0
-last_b = 0
-```
-
-## Rows of varying length
-
-`list x: t until eol` reads the rest of a line. It never reads an empty
-list: if the current line has nothing left, it reads the *next* line with
-data. So it fails when a row can be empty, and it misreads a line whose
-values started on the previous line. Prefer a count when the format has
-one (see the adjacency list above), or a sentinel.
-
-```iris
-n: 1..
-repeat n {
-  list row: int until eol
-}
-```
-
-```input
-2
-1 2 3
-4
-```
-
-```data
-n = 2
-row = [[1, 2, 3], [4]]
-```
-
-Here the first `list` starts on line 2 because line 1 is used up after `n`.
 
 ## Strings and whole lines
 
-`word` reads one token; `rest` reads the rest of a line (trimmed). `rest`
-is scalar only, so read several lines with a repeat. Like `until eol`,
-`rest` moves to the next line when the current one is used up.
+| Reader | Value |
+|---|---|
+| `word` | One token |
+| `line rest`, `"Name: {name:rest}"` | The rest of the line, blanks trimmed |
+| `line raw` | The whole line, blanks kept |
+| `one of "on" \| "off"` | One of a fixed set of words |
 
 ```iris
-n: 1..
-names[n]: word
-repeat n {
-  title: rest
-}
+title: line rest
+author: line "by {name:word} ({year:int})"
+tags: line [] word
+mode: one of "on" | "off"
 ```
 
 ```input
-2
-alice bob
-The first title
-second, with commas
+  A tale of two cities
+by Dickens (1859)
+novel classic
+on
 ```
 
 ```data
-n = 2
-names = ["alice", "bob"]
-title = ["The first title", "second, with commas"]
-```
-
-A name followed by numbers on the same line:
-
-```iris
-n: 1..
-repeat n {
-  line "{city:word} {x:int} {y:int}"
+{
+  "author": {"name": "Dickens", "year": 1859},
+  "mode": "on",
+  "tags": ["novel", "classic"],
+  "title": "A tale of two cities"
 }
 ```
 
-```input
-2
-Oslo 10 60
-Rome 12 41
-```
+Strings compare with `==`, `!=` and order; `size(s)` counts characters.
+There are no other string operations.
 
-```data
-n = 2
-city = ["Oslo", "Rome"]
-x = [10, 12]
-y = [60, 41]
-```
+## Real numbers and exact decimals
 
-Compare strings with `==` and `!=` only; a string never equals a number,
-so `"5" == 5` is false. There is no string length or indexing.
-
-## Real numbers
-
-`float` reads any decimal number (`3`, `-0.5`, `1e-3`) as a float. `num`
-keeps integers as integers unless a float appears in the same array.
+`float` reads decimal and exponent notation and also integer text; float
+ranges use float bounds (`0.0..`, `-1e9..1e9`). Arithmetic needs floats on
+both sides (`x * 2.0`), and `floor`, `ceil` and `round` convert to int.
+`decimal places p` reads decimal text exactly, as an int in units of
+10^-p, and rejects values that would need rounding.
 
 ```iris
 n: 1..
-repeat n as points {
-  each point
+points: [n] line {
   x: float
-  y: float
+  y: -1e9..1e9
 }
-radius: float
-check point.x >= 0.0 && point.y >= 0.0 "coordinates must not be negative"
-check radius > 0 "the radius must be positive"
+weight: decimal places 2
+budget: decimal places 1 > 0
+scaled = round(points[0].x * 10.0)
 ```
 
 ```input
 2
-0.5 1
-2.25 3e2
-1.5
+1.5 2
+-3e2 0.25
+12.5 3
 ```
 
 ```data
-n = 2
-x = [0.5, 2.25]
-y = [1.0, 300.0]
-radius = 1.5
-```
-
-Floats can be compared and negated but not used in arithmetic: `x * 2` is
-an error (`'*' needs integers`). Ranges are integer-only, so bound floats
-with comparisons in a check. Canonical JSON writes integral floats without
-a decimal point (`1`, `3e2`); the entry's `type` says `float`.
-
-## Query lines with an operation keyword
-
-Read the keyword with `word`, then branch. A scalar field must be defined in
-**every** iteration, so give missing arguments a default with `let`, or
-store arguments as an array (an iteration without it gets an empty row).
-
-Arguments as one array per query:
-
-```iris
-q: 1..
-repeat q {
-  op: word
-  check op == "add" || op == "query" || op == "print" "unknown operation"
-  if op == "add" {
-    args[2]: int
-  } else if op == "query" {
-    args[1]: int
-  } else {
-    args[0]: int
-  }
+{
+  "budget": 30,
+  "n": 2,
+  "points": [{"x": 1.5, "y": 2.0}, {"x": -300.0, "y": 0.25}],
+  "scaled": 15,
+  "weight": 1250
 }
 ```
 
+## Big integers
+
+`bigint` reads an integer of any size (`int` is signed 64-bit and fails
+with `E-INPUT-OVERFLOW` beyond it). Bigint ranges and literals end in `n`.
+Bigints allow comparison, `+`, `-` and `sum`; plain JSON writes them as
+strings.
+
+```iris
+type Weight = 1n..<9223372036854775808n
+limit: 1n..
+weights: line [] Weight
+check sum(weights) < limit "weights reach the limit"
+```
+
 ```input
-3
-add 1 2
-print
-query 4
+100000000000000000000
+5000000000 7
 ```
 
 ```data
-q = 3
-op = ["add", "print", "query"]
-args = [[1, 2], [], [4]]
+{"limit": "100000000000000000000", "weights": ["5000000000", "7"]}
 ```
 
-Named scalar arguments with defaults, and a string argument kept in its own
-array because a column cannot mix strings and numbers:
+## Lines that start with a keyword
+
+A choice dispatches on the first token; `line choice` keeps each record on
+its line. The JSON has a `"$tag"` per element.
 
 ```iris
-q: 1..
-repeat q {
-  op: word
-  check op == "set" || op == "get" || op == "name" "unknown operation"
-  key: int
-  if op == "set" {
+queries: [0..] line choice {
+  "add" => add {
+    key: word,
     value: int
-  } else {
-    let value = 0
   }
-  if op == "name" {
-    label[1]: word
-  } else {
-    label[0]: word
+  "del" => del {
+    key: word
   }
+  "sum" => total {}
 }
+adds = sum(q in queries where q is add: 1)
 ```
 
 ```input
 3
-set 1 5
-get 1
-name 2 bob
+add x 5
+del x
+sum
 ```
 
 ```data
-q = 3
-op = ["set", "get", "name"]
-key = [1, 1, 2]
-value = [5, 0, 0]
-label = [[], [], ["bob"]]
-```
-
-A command whose argument count varies, ended by a terminator token, reads
-its arguments with `list ... until`; the other branches give the same name
-an empty array:
-
-```iris
-repeat until eof {
-  op: word
-  check op == "def" || op == "calc" || op == "clear" "unknown command"
-  if op == "def" {
-    name[1]: word
-    value[1]: int
-    terms[0]: word
-  } else if op == "calc" {
-    name[0]: word
-    value[0]: int
-    list terms: word until "="
-  } else {
-    name[0]: word
-    value[0]: int
-    terms[0]: word
-  }
+{
+  "adds": 1,
+  "queries": [
+    {"$tag": "add", "key": "x", "value": 5},
+    {"$tag": "del", "key": "x"},
+    {"$tag": "total"}
+  ]
 }
 ```
 
-```input
-def foo 3
-calc foo + bar =
-clear
-```
+## Two variants of one format
 
-```data
-op = ["def", "calc", "clear"]
-name = [["foo"], [], []]
-value = [[3], [], []]
-terms = [[], ["foo", "+", "bar"], []]
-```
-
-Numeric operation codes work the same way with `op: 1..3` and
-`if op == 1 { ... }`. Commands until end of file use `repeat until eof`.
-
-To choose among several line forms, read the token that tells them apart
-and branch on it, as above. When the forms differ in shape instead (`red
-10` and `10 red`, `3-9` and `7`, a time with or without a speed), put a
-`sections` statement with one `optional last` arm per form inside the
-repeat. Each iteration handles one line with the first arm that matches,
-and `last` ends the statement there. Every arm must define every field,
-with `let` where its line lacks one:
+When the first token or line tells the variant, read the whole body in a
+choice; each arm has its own fields. When an earlier value tells it, use
+`if e then R else S` (both readers must have the same fields).
 
 ```iris
-n: 1..
-repeat n {
-  sections {
-    "{colour} {size:1..}" optional last
-    "{size:1..} {colour}" optional last
-    "{size:1..}" optional last {
-      let colour = "none"
+data: choice {
+  "sparse" => sparse {
+    n: 1..
+    entries: [0..] {
+      at: 0..<n,
+      value: int
     }
   }
+  otherwise => dense {
+    values: [0..] int
+  }
 }
 ```
 
 ```input
-3
-red 10
-20 blue
-5
+sparse 5 2
+1 10
+4 -3
 ```
 
 ```data
-n = 3
-colour = ["red", "blue", "none"]
-size = [10, 20, 5]
+{"data": {"$tag": "sparse", "entries": [{"at": 1, "value": 10}, {"at": 4, "value": -3}], "n": 5}}
 ```
 
-A line that no arm matches is an error that lists the patterns.
-
-Avoid `list args: int until eol` for queries: a query with no arguments
-makes it read the next query's line.
+`otherwise` starts at the untouched token, so the dense variant reads the
+first token as its count.
 
 ## Character grids
 
-An alphabet maps each character to an integer: symbol `k` of the alphabet
-is `k + base`, and `blank` characters are 0. Whitespace between characters
-is skipped, so rows may contain spaces.
-
-```iris
-h: 1..
-w: 1..
-maze[h][w]: alphabet ".#SE" base 0
-check sum(row in maze: count(cell in row: cell == 2)) == 1 "there must be exactly one S"
-```
-
-```input
-2 3
-S.#
-.#E
-```
-
-```data
-h = 2
-w = 3
-maze = [[2, 0, 1], [0, 1, 3]]
-```
-
-Sudoku-style digits with `.` for empty cells:
+`line chars` reads one line as characters, keeping spaces. A vocabulary
+string rejects other characters, and `as indices from b` maps each to its
+position.
 
 ```iris
 n: 1..
-cells[n][n]: alphabet "123456789" blank "."
+grid: [n] line chars ".#" as indices from 0
+check all(r in grid: size(r) == n) "row length differs"
+walls = sum(r in grid: sum(r))
 ```
 
 ```input
 3
-1.3
-..2
-9..
+.#.
+###
+..#
 ```
 
 ```data
-n = 3
-cells = [[1, 0, 3], [0, 0, 2], [9, 0, 0]]
+{"grid": [[0, 1, 0], [1, 1, 1], [0, 0, 1]], "n": 3, "walls": 5}
 ```
 
-To keep rows as strings instead (for example when the dimensions are not
-given), read them as words:
-
-```iris
-repeat until eof {
-  row: word
-}
-```
-
-```input
-S.#
-.#E
-```
-
-```data
-row = ["S.#", ".#E"]
-```
-
-An alphabet does not see line boundaries: a short row silently takes
-characters from the next line, and the error appears later or not at all.
-Iris 0.1 cannot check a row's length.
-
-The same mechanism splits tokens of a fixed length into characters, such
-as playing cards written as rank and suit (`TH`, `9C`). Give each token
-one row; when the character sets are disjoint, one alphabet tells them
-apart by value:
-
-```iris
-n: 1..
-cards[n][2]: alphabet "AKQJT987SHDC"
-```
-
-```input
-3
-TH
-9C
-AS
-```
-
-```data
-n = 3
-cards = [[5, 10], [6, 12], [1, 9]]
-```
-
-Here ranks are 1 to 8 and suits 9 to 12. An alphabet type is only for
-two-dimensional arrays, so a single token of known length is a `[1][k]`
-array. Tokens of varying length stay `word` values.
-
-A board drawn with a frame reads the same way once the frame characters
-are separators: `expect` checks each border segment, and an alphabet
-splits each fixed-width cell. A repeat around the alphabet adds a
-dimension.
-
-```iris
-separators "|+"
-repeat 2 {
-  repeat 2 {
-    expect "---"
-  }
-  square[2][3]: alphabet ".:KQk"
-}
-repeat 2 {
-  expect "---"
-}
-```
-
-```input
-+---+---+
-|.k.|:::|
-+---+---+
-|:::|.Q.|
-+---+---+
-```
-
-```data
-square = [[[1, 5, 1], [2, 2, 2]], [[2, 2, 2], [1, 4, 1]]]
-```
+Use `line raw` for a row as one string, and omit `comment` when a grid row
+can start with the comment prefix.
 
 ## Compact tokens
 
-Several values packed into one token can often be split by a setting,
-before reaching for `rest`. A setting applies from where it appears to the
-end of the input, so check that no later value contains the byte, and
-place the setting after any header it must not split.
-
-`separators` makes punctuation act like a space. Pairs such as set scores
-`6:2` become two integers each, so a line of pairs reads as one list:
+A token pattern in a choice splits a token on literal text; `separators`
+turns punctuation between values into blanks.
 
 ```iris
-n: 1..
-separators ":"
-repeat n {
-  list games: 0.. until eol
-  check size(games) % 2 == 0 "scores come in pairs"
+type Pages = choice {
+  "{lo:1..}-{hi:1..}" => span {}
+  "{at:1..}" => single {}
 }
+pages: line [] Pages
+size: line "{w:1..}x{h:1..}"
 ```
 
 ```input
-2
-6:2 6:4
-3:6 7:5 2:6
+1-3 7 10-12
+4x5
 ```
 
 ```data
-n = 2
-games = [[6, 2, 6, 4], [3, 6, 7, 5, 2, 6]]
-```
-
-`tokens` makes each listed byte a token of its own, which separates
-letters from the numbers between them. This splits a run of codes with no
-separators and no count, such as `P01K02H03` with `tokens "PKHT"`:
-
-```iris
-tokens "AB"
-repeat until eof {
-  player: word
-  points: 1..3
+{
+  "pages": [
+    {"$tag": "span", "hi": 3, "lo": 1},
+    {"$tag": "single", "at": 7},
+    {"$tag": "span", "hi": 12, "lo": 10}
+  ],
+  "size": {"h": 5, "w": 4}
 }
 ```
 
+```iris
+separators ",;"
+rows: [] line [] int
+```
+
 ```input
-A2B1A3
+1,2;3
+4, 5
 ```
 
 ```data
-player = ["A", "B", "A"]
-points = [2, 1, 3]
+{"rows": [[1, 2, 3], [4, 5]]}
 ```
 
-Digits packed in fixed-width groups (`001004016` as codes 1, 4, 16) split
-the same way: `tokens "0123456789"` makes every digit a token, and each
-record reads one group. Place the setting after any header numbers.
+## Header lines, keywords and punctuation
+
+Match fixed lines with patterns, rule lines with `line of`, and single
+keywords with `expect`. `{_:T}` reads and discards a capture.
 
 ```iris
-tokens "0123456789"
-repeat until eof {
-  d2: 0..9
-  d1: 0..9
-  d0: 0..9
-  let code = 100 * d2 + 10 * d1 + d0
-  check code >= 1 "codes start at 001"
+line of "*"
+line "instance : {name:word}"
+line "size : {n:1..} (version {_:int})"
+line of "*"
+line {
+  expect "values"
+  values: [n] int
 }
 ```
 
 ```input
-001004016
+**********
+instance : demo
+size : 3 (version 2)
+**********
+values 4 5 6
 ```
 
 ```data
-d2 = [0, 0, 0]
-d1 = [0, 0, 1]
-d0 = [1, 4, 6]
-code = [1, 4, 16]
+{"n": 3, "name": "demo", "values": [4, 5, 6]}
 ```
 
-A number too big for 64 bits, or a long string of digits, reads the same
-way as an exact digit array, one row per line:
+A space in a pattern needs one or more blanks in the line, except beside a
+colon, where none is needed: `"size : {n:1..}"` also matches `size: 3`.
+
+## KEY : VALUE headers and sections
+
+`sections` reads header lines in any order until a terminator. Arms can be
+optional, repeated (`many`), defaulted, or required only when a condition
+holds; `after "LABEL"` reads the lines after a label line.
 
 ```iris
-t: 1..
-tokens "0123456789"
-repeat t {
-  list digit: 0..9 until eol
-  check digit[0] != 0 || size(digit) == 1 "no leading zeros"
+sections until "EOF" {
+  optional name: "NAME :" rest
+  many comments: "COMMENT :" rest
+  n: "DIMENSION :" 1..
+  kind: "TYPE :" one of "FULL" | "COORDS" default "COORDS"
+  required when kind == "COORDS" coords: after "COORDS" [n] line {
+    x: float,
+    y: float
+  }
+  required when kind == "FULL" weights: after "WEIGHTS" matrix[n, n] 0..
 }
 ```
 
 ```input
-2
-123456789012345678901234567890
-7
-```
-
-```data
-t = 2
-digit = [[1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0], [7]]
-```
-
-A separator byte is gone from the input: with `separators "-"`, `-5`
-reads as `5` with no error, so this does not suit input with negative
-numbers. Empty fields vanish the same way: `separators ","` reads `1,,,5`
-as `1 5`. When an empty field means something, make the punctuation a
-token instead and read the parts as words: with `tokens ","`, `list part:
-word until eol` reads `1,,,5` as `["1", ",", ",", ",", "5"]`, keeping
-every position. Tokens of a fixed length split with an alphabet
-([Character grids](#character-grids)); a line pattern splits a token
-whose punctuation is fixed (`{h:int}:{m:int}`).
-
-## Header lines, keywords, and punctuation
-
-A fixed header line, such as DIMACS `p cnf 3 2`, is a `line` pattern. Bound
-the counts in the captures:
-
-```iris
-comment "c"
-line "p cnf {vars:1..} {clauses:0..}"
-repeat clauses {
-  list clause: -vars..vars until 0
-}
-```
-
-```input
-c example
-p cnf 3 2
-1 -2 0
-2 3 -1 0
-```
-
-```data
-vars = 3
-clauses = 2
-clause = [[1, -2], [2, 3, -1]]
-```
-
-Keywords between tokens: `expect` for fixed words, `word` with a check for
-choices. Punctuation: `separators ","` makes commas into spaces; `tokens
-"()"` splits parentheses off as tokens of their own; a line pattern matches
-punctuation literally.
-
-```iris
-n: 1..
-repeat n {
-  line "({x:int}, {y:int}) at {hour:0..23}:{minute:0..59}"
-}
-```
-
-```input
-2
-(1, 2) at 09:30
-(3,4) at 23:05
-```
-
-```data
-n = 2
-x = [1, 3]
-y = [2, 4]
-hour = [9, 23]
-minute = [30, 5]
-```
-
-A space in a pattern accepts any amount of spacing, including none next to
-punctuation. To accept trailing text, such as an inline comment, end the
-pattern with `...`:
-
-```iris
-n: 1..
-repeat n {
-  line "{u:int} {v:int} ..."
-}
-```
-
-```input
-2
-1 2 # first edge
+NAME : demo
+DIMENSION : 2
+COMMENT : made by hand
+COORDS
+0 0
 3 4
+EOF
 ```
 
 ```data
-n = 2
-u = [1, 3]
-v = [2, 4]
+{
+  "comments": ["made by hand"],
+  "coords": [{"x": 0.0, "y": 0.0}, {"x": 3.0, "y": 4.0}],
+  "kind": "COORDS",
+  "n": 2,
+  "name": "demo"
+}
 ```
 
-Free text before the data: `find "pattern"` discards lines until one
-matches, and `skip e lines` discards a known number of lines.
+An arm that uses another (`[n]` after `n`) requires that arm's line to come
+first. `skip other` skips unknown lines. A quoted terminator is a pattern
+and can capture values.
 
-## KEY : VALUE headers, matrices, several instances
+## Rows in any order
 
-- Headers in any order, optional keys, and data sections (TSPLIB, CVRP):
-  `sections`, in [language.md §8](language.md#sections) and the TSPLIB
-  spec in [formats.md](formats.md#tsplib).
-- Symmetric matrices stored as a triangle: `layout`, in
-  [language.md §5](language.md#offsets-and-layouts).
-- Several instances in one file, selected one at a time: `instances`, in
-  [language.md §11](language.md#11-parameters-and-instances) and the job
-  shop spec in [formats.md](formats.md#job-shop).
-
-## Checks worth adding
-
-Ranges catch most bad values while reading; put one on every count and
-every identifier. Then add checks for what the model relies on:
+`keyed n by id from b line { id: int, ... }` places each row at its key
+minus b and fails on a key out of range or repeated. A sparse section arm
+fills an array by key with a default.
 
 ```iris
 n: 1..
-perm[n]: 1..n
-check distinct(perm) "perm must be a permutation of 1..n"
-m: 0..
-repeat m as jobs {
-  each job
-  release: 0..
-  due: 0..
+rows: keyed n by id from 1 line {
+  id: int,
+  w: 0..
 }
-check job.release <= job.due "a job is due before its release"
-let total_due = sum(due)
-check total_due <= gecode.int_max "the due dates are too large for Gecode"
+weights = rows.w
 ```
 
 ```input
 3
-2 3 1
-2
-0 5
-1 4
+2 20
+3 30
+1 10
 ```
 
 ```data
-n = 3
-perm = [2, 3, 1]
-m = 2
-release = [0, 1]
-due = [5, 4]
-total_due = 9
+{"n": 3, "rows": [{"id": 1, "w": 10}, {"id": 2, "w": 20}, {"id": 3, "w": 30}], "weights": [10, 20, 30]}
 ```
 
-Remember that in a check a repeat field means each record
-([language.md §10](language.md#10-checks)): aggregate a whole column with
-`let` or a comprehension, never with `sum(field)` inside the check.
+## Several instances in one file
 
-When the data feeds Gecode integer variables, bound values by
-`gecode.int_max` (2147483646) and `gecode.int_min` (-2147483646).
+`instances` (the last statement) reads one instance per selection; the
+statements before it are shared. `--index N`, `--key K` or `--all`
+selects, and `iris list` shows the instances. With a count, exactly that
+many follow; without one, instances run to the end of the file.
 
-## What Iris 0.1 cannot express
+```iris
+problems: 1..
+instances problems key name {
+  name: word
+  n: 1..
+  sizes: [n] 1..
+}
+```
 
-The left column names the need; § numbers point into the Specification.
+```input --key b
+2
+a 2 4 5
+b 1 7
+```
 
-| Need | Status in Iris 0.1 | Workaround |
+```data
+{"n": 1, "name": "b", "problems": 2, "sizes": [7]}
+```
+
+```input --all
+2
+a 2 4 5
+b 1 7
+```
+
+```data
+[
+  {"n": 2, "name": "a", "problems": 2, "sizes": [4, 5]},
+  {"n": 1, "name": "b", "problems": 2, "sizes": [7]}
+]
+```
+
+The shared count is a field of every instance. A false check inside an
+instance rejects only that instance; every operation still validates the
+whole file, so a truncated last instance fails every read.
+
+## Checks worth adding
+
+Ranges catch most bad values. Add checks for what ranges cannot say:
+
+| Invariant | Check |
+|---|---|
+| A permutation of 0..n-1 | `[n] 0..<n` and `check distinct(p) "..."` |
+| No repeated value in each row | `check all(r in rows: distinct(r)) "..."` |
+| Two fields of one record | Inside the record: `check lo <= hi at hi "..."` |
+| A total against a capacity | `check sum(items.size) <= capacity "..."` |
+| A count stated in a header | `check size(edges) == m "..."` |
+| Every reference to an existing record | `[0..] 0..<n` on the reference |
+| The first or last record | `check rows[0].demand == 0 "..."` |
+| Values that a consumer stores in 32 bits | `0..Gecode.max_int` with a library, or a literal bound |
+
+`check e at path "msg"` chooses the reported value. Put a per-record check
+inside the record, so it reports that record.
+
+## What Iris 1.0 cannot express
+
+| Need | Status | Workaround |
 |---|---|---|
-| Blank lines as structure: a blank line separating cases, or an empty line meaning an empty list or empty string | Impossible: normal skipping passes blank lines (§4.7), and `until eol` never returns an empty list (§6.9). | Use the counts in the format. When the parts differ in width (two-word dictionary lines, then one-word message lines), read each line with `list row: word until eol` inside `repeat until eof` and tell the parts apart by `size(row)`. Otherwise read with `repeat until eof` and split in the host. |
-| Comments after data on the same line | Comment prefixes match only at the start of a line (§4.7). | A `line` pattern ending in `...`; or `skip line` after the values, but only if text always follows them. |
-| A multi-token terminator whose first token also starts records | A repeat stops only on one token (§7.4); no `break`. | Read until end of file and check the last record (above). |
-| Stopping a repeat on a value condition | Only counts, tokens, and end of file end a repeat (§7.4). | Same as above. |
-| Lines with a keyword and varying arguments | Possible, with care: no `switch`, and scalars must exist in every iteration (§7.5). | `word` plus `if`, with `let` defaults or array arguments (above). |
-| Zero-argument lines read with `list ... until eol` | The list reads the next line instead (§6.9). | Branch on the keyword and read a fixed count. |
-| A grid without given dimensions | Alphabets need both sizes (§6.10). | Read rows as `word` and convert in the host. |
-| Checking a row's or a string's length | No string functions; alphabets ignore line boundaries (§8.8, §6.10). | None in the spec; trust the dimensions or check in the host. |
-| Spaces as grid cells | Spaces are separators and are skipped (§4.2, §6.10). | None; read lines with `rest` and convert in the host (leading and trailing spaces are lost). |
-| Float arithmetic in expressions and checks | All arithmetic is integer-only (§8.5). | Compare floats directly; compute in the host. |
-| Bounded floats | Ranges read integers only (§6.4). | `x: float` plus a `check`. |
-| Ordering or measuring strings | Strings support only `==` and `!=` (§8.6). | Check in the host. |
-| Position-dependent checks: sorted arrays, `a[i] < a[i+1]` | No index ranges or loop counters in expressions (§8.10). | Check in the host. |
-| A previous record's values inside a repeat | Each iteration starts with a fresh frame (§7.1). | Check after the repeat when the condition does not need positions. |
-| Integers beyond 64 bits, hexadecimal, or decimal commas | Numeric tokens are decimal 64-bit integers and `.`-decimals (§4.4, §4.5). | For one big integer per line, `tokens "0123456789"` and `list digit: 0..9 until eol` give an exact digit array that checks can bound. Place the setting after the count, which it would otherwise split. Read as `word` only when several share a line. |
-| Case-insensitive keywords | Matching is byte-exact (§7.2). | List each spelling: `repeat until "END" "end"`, or one optional sections arm per spelling. |
-| Alternative names for one header key (`width N` or `columns N`) | Each sections arm has its own occurrence rule (§7.8). | One optional arm per spelling, then `let` and checks to merge them. |
-| Every instance of a multi-instance file at once | `instances` keeps one instance (§9.4). | Use `repeat` over the instances. |
-| An array of `rest` values | `rest` is scalar only (§6.1). | `repeat n { text: rest }` makes the column. |
+| Keep a value that a later reader names out of the result | Not expressible | Export it; `[0..] R` and `_:` only work when nothing else names it |
+| Compare neighbouring elements: sorted order, increasing ids | Not expressible | With a count, `[n as i] { _: i + 1..i + 1 }` checks numbering; otherwise leave it to the host |
+| An index in an open repetition (`[]`, `[until ...]`) | Not expressible | Export the ids and check them in the host, or require a count |
+| Build an array: concatenation, slicing, index ranges, mapping | Not expressible | Read the parts into fields; combine in the host |
+| `min`, `max` or `distinct` with a binder | Not expressible | `all(x in a: ...)` for bounds; aggregate a projection (`max(rows.w)`) |
+| User functions, recursion, nested formats of unbounded depth | Not expressible | Fixed depth with named readers |
+| Records ended by a sentinel line in the middle of a file | Not expressible | `[] line choice` when the sentinel ends the file; a count or blank-line delimiter otherwise |
+| Comments after data on a line | Not expressible | Read the line with `line rest` or `line raw` and leave parsing to the host |
+| Hexadecimal or other bases, thousands separators | Not expressible | `word` and convert in the host |
+| Regular expressions, case-insensitive labels | Not expressible | Patterns with captures; `one of` listing the spellings |
+| Blank lines after the last of an uncounted list of blank-separated blocks | Workaround | A count, or accept an empty last block |
+| Integers beyond 64 bits with multiplication or division | Not expressible | `bigint` supports comparison, `+`, `-` and `sum` only |
+| Binary or non-UTF-8 input | Not expressible | Convert to text first |

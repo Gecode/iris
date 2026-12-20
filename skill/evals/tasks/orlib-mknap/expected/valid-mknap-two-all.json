@@ -1,0 +1,47 @@
+[
+  {
+    "capacities": [
+      20
+    ],
+    "m": 1,
+    "n": 3,
+    "optimum": 50,
+    "problems": 2,
+    "profits": [
+      20,
+      30,
+      50
+    ],
+    "weights": [
+      [
+        5,
+        10,
+        15
+      ]
+    ]
+  },
+  {
+    "capacities": [
+      3,
+      5
+    ],
+    "m": 2,
+    "n": 2,
+    "optimum": 0,
+    "problems": 2,
+    "profits": [
+      7,
+      8
+    ],
+    "weights": [
+      [
+        1,
+        2
+      ],
+      [
+        3,
+        4
+      ]
+    ]
+  }
+]

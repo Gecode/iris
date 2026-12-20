@@ -1,0 +1,79 @@
+{
+  "capacity": 200,
+  "customers": [
+    {
+      "demand": 0,
+      "due": 1236,
+      "id": 0,
+      "ready": 0,
+      "service": 0,
+      "x": 40,
+      "y": 50
+    },
+    {
+      "demand": 10,
+      "due": 967,
+      "id": 1,
+      "ready": 912,
+      "service": 90,
+      "x": 45,
+      "y": 68
+    },
+    {
+      "demand": 30,
+      "due": 870,
+      "id": 2,
+      "ready": 825,
+      "service": 90,
+      "x": 45,
+      "y": 70
+    },
+    {
+      "demand": 10,
+      "due": 146,
+      "id": 3,
+      "ready": 65,
+      "service": 90,
+      "x": 42,
+      "y": 66
+    },
+    {
+      "demand": 10,
+      "due": 782,
+      "id": 4,
+      "ready": 727,
+      "service": 90,
+      "x": 42,
+      "y": 68
+    },
+    {
+      "demand": 10,
+      "due": 67,
+      "id": 5,
+      "ready": 15,
+      "service": 90,
+      "x": 42,
+      "y": 65
+    },
+    {
+      "demand": 20,
+      "due": 702,
+      "id": 6,
+      "ready": 621,
+      "service": 90,
+      "x": 40,
+      "y": 69
+    },
+    {
+      "demand": 20,
+      "due": 225,
+      "id": 7,
+      "ready": 170,
+      "service": 90,
+      "x": 40,
+      "y": 66
+    }
+  ],
+  "name": "H107",
+  "vehicles": 25
+}

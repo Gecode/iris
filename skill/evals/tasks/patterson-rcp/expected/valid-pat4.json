@@ -1,0 +1,44 @@
+{
+  "activities": [
+    {
+      "demand": [
+        0
+      ],
+      "duration": 0,
+      "successors": [
+        2,
+        3
+      ]
+    },
+    {
+      "demand": [
+        3
+      ],
+      "duration": 2,
+      "successors": [
+        4
+      ]
+    },
+    {
+      "demand": [
+        1
+      ],
+      "duration": 5,
+      "successors": [
+        4
+      ]
+    },
+    {
+      "demand": [
+        0
+      ],
+      "duration": 0,
+      "successors": []
+    }
+  ],
+  "capacity": [
+    3
+  ],
+  "n": 4,
+  "resources": 1
+}

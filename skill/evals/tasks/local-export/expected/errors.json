@@ -1,0 +1,36 @@
+{
+  "hidden/invalid-job-order.txt": {
+    "codes": [
+      "E-INPUT-BOUNDS",
+      "E-CHECK-FAILED"
+    ],
+    "column": 1,
+    "line": 5,
+    "path": [
+      "jobs",
+      1
+    ]
+  },
+  "hidden/invalid-machine.txt": {
+    "codes": [
+      "E-INPUT-BOUNDS",
+      "E-CHECK-FAILED"
+    ],
+    "column": 7,
+    "line": 4,
+    "path": [
+      "jobs",
+      0,
+      "allowed",
+      0
+    ]
+  },
+  "hidden/invalid-overload.txt": {
+    "codes": [
+      "E-CHECK-FAILED"
+    ],
+    "column": 10,
+    "line": 1,
+    "path": []
+  }
+}

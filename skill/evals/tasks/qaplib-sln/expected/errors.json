@@ -1,0 +1,25 @@
+{
+  "hidden/invalid-facility-range.sln": {
+    "codes": [
+      "E-INPUT-BOUNDS",
+      "E-CHECK-FAILED"
+    ],
+    "column": 18,
+    "line": 2,
+    "path": [
+      "assignment",
+      4
+    ]
+  },
+  "hidden/invalid-repeated-facility.sln": {
+    "codes": [
+      "E-CHECK-FAILED"
+    ],
+    "column": 24,
+    "line": 3,
+    "path": [
+      "assignment",
+      13
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+# Reads a job shop file with one line per job.
+comment "#"
+line "{n_jobs:1..} {n_machines:1..}"
+jobs: [n_jobs] {
+  steps: [n_machines] {
+    machine: 0..<n_machines
+    duration: 0..
+  }
+  check distinct(steps.machine) "a job uses a machine twice"
+}

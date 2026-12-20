@@ -1,0 +1,4 @@
+{
+  "bad.txt": {"cause_spec_lines": [null], "file": "inputs/bad.txt", "verdict": "input"},
+  "good.txt": {"cause_spec_lines": [4, 5], "file": "inputs/good.txt", "verdict": "spec"}
+}

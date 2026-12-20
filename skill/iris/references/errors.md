@@ -1,140 +1,221 @@
 # Reading Iris errors
 
 Load this when `iris check` or `iris read` fails and the cause is not
-obvious from the message.
+obvious, when you need the meaning of an error code, or when you build
+inputs that must fail at a chosen place.
 
-## The two kinds of error
+## What an error looks like
 
-**Spec errors** come from `iris check` (and from `iris read` before any input
-is read). They name the reader-spec line:
+An error from `iris read` names the input position first, then the spec
+line that reported it:
 
-```text
-spec.iris:2: unknown type 'wrd' (did you mean 'word'?) [E-SPEC-UNKNOWN-TYPE]
-2 | repeat n {x:int y:wrd}
-  |                   ^
+```iris
+n: 1..
+pairs: [n] line {
+  a: 0..9
+  b: 0..9
+}
 ```
 
-A misspelled type, function, statement keyword or name gets a
-`(did you mean ...?)` suggestion when a known one is close. The header line
-is where the parser noticed the problem, which for an unknown type can be
-the line after it; the excerpt shows the name itself.
+```input
+2
+1 2
+3 12
+```
 
-**Read errors** come from `iris read`. They name the input position, show
-the input line with a caret, the execution path, and the spec line that was
-running, with the spec text under it:
-
-```text
-input.txt:4:1: expected int, found 'query' [E-EXPECTED-VALUE]
-     4 | query 4
-       | ^
-while reading: repeat [2 of 3] > args
+```error
+input.txt:3:3: integer outside the declared range [E-INPUT-BOUNDS]
+     3 | 3 12
+       |   ^
 spec: spec.iris:4
-4 |   args: int
-  |   ^
+4 |   b: 0..9
+  |      ^
 ```
 
-- `input.txt:4:1` is line 4, column 1 (columns count bytes).
-- `while reading:` lists the active structure, outermost first:
-  `repeat [2 of 3]` is the second of three iterations, `repeat [5]` an
-  iteration of `repeat until`, `section "PATTERN"` a sections arm, and a
-  name is the value being read.
-- `spec: spec.iris:4` is the statement that failed. For a type error the
-  spec caret marks the operator, call, index or other expression, and the
-  message names the types it found: `'*' needs integers, found float and
-  int`.
+- `input.txt:3:3` is the one-based line and **byte** column of the
+  offending token (a multi-byte character counts its bytes).
+- The message wording can change between versions; the code in brackets
+  is stable.
+- `spec: FILE:LINE` with its excerpt is the spec construct that failed
+  (here the range). Trailing input has no spec line, since no statement
+  is responsible.
+- An error in the spec itself, or one that has no input token (a
+  division by zero, an index out of range), gives only the spec position:
+  `spec.iris:3:7: division by zero [E-EVAL-DIVISION]`.
 
-A check failure points at the start of the failing record and names it:
-`check failed for record 2 of 'edges': self-loops are not allowed`.
+`--error-format json` prints the same error as one JSON document on
+standard error:
 
-The first line ends with the error code, which the Specification's errors
-chapter lists. `--error-format json` prints the error as a canonical JSON
-document on standard error instead. The CLI never prints partial data.
-Both kinds exit with status 1; usage errors exit with 2.
+```error-json
+{"class": "input", "code": "E-INPUT-BOUNDS", "context": [],
+ "input_span": {"column": 3, "end": 10, "line": 3, "origin": null, "start": 8},
+ "instance": null, "iris": "1.0", "message": "integer outside the declared range",
+ "path": ["pairs", 1, "b"],
+ "spec_span": {"column": 6, "end": 44, "line": 4, "origin": null, "start": 40}}
+```
+
+| Member | Meaning |
+|---|---|
+| `code`, `class` | The registered code and its class: source, caller, input, structure, evaluation, check, export |
+| `input_span` | `line` and `column` (one-based), `start` and `end` (zero-based byte offsets, half-open), `origin`; null when no input applies |
+| `spec_span` | The same for the spec; null for trailing input and caller errors |
+| `path` | Field names and zero-based indices of the value, `[]` for the root, null when no value applies |
+| `instance` | The zero-based instance index inside `instances`, otherwise null |
+| `context` | For a failed check, the enclosing binder elements (each with `path` and `input_span`) |
+| `message` | Human wording, not a contract |
+
+Exit status 1 means an Iris error, an unreadable file or a resource stop
+(`stopped at the work limit ...`, which says nothing about validity;
+raise `--max-work`). Exit status 2 is a usage error of the CLI.
 
 ## Where the real cause is
 
-The position is where reading *noticed* the problem. When the message
-makes no sense for that spot, the spec usually got out of step earlier: a
-count was wrong, a record read one token too many or too few, or a
-line-aware statement moved to the next line. To find where the spec and the
-input diverge:
+The position is where reading **noticed** the problem. Look before it:
 
-1. Read the `while reading:` path: which iteration failed? Compare it with
-   the sample's record of that number.
-2. Truncate the input before the failure, or delete statements after the
-   suspect one and add `ignore trailing`, then run
-   `iris read --json` to see what was read so far. Remove `ignore trailing`
-   afterwards.
-3. Check every count: is it the number of records, of lines, or of values?
-   Does the file count from 0 or 1?
-4. Look for the line traps: `list ... until eol`, `rest`, `line`, and
-   `skip line` move to the next line when the current one is used up.
-
-`iris check` validates syntax, types, placement, and record scoping, but
-not names used in expressions: a misspelled name such as `a: 1..nn` passes
-`iris check` and fails at read time with `'nn' is not defined yet`.
-
-## Spec errors
-
-| Message (abbreviated) | Cause and fix |
+| Symptom | Usual cause |
 |---|---|
-| `unknown type 'string'` | There is no `string` type: use `word` (one token) or `rest` (rest of line). Also reported when a named type is used before its `type` statement or outside its block. |
-| `unknown statement 'for'` / `'and'` / `'or'` | No such statement. Loops are `repeat`; logic is `&&`, `\|\|`, `!`. |
-| `expected a statement, found '='` | `check x = 1`: comparison is `==`. |
-| `expected a statement, found '/'` | `//` is not a comment; use `#`. |
-| `unexpected character ';'` or `'''` | No semicolons; strings use double quotes. |
-| `missing '}'` | Unbalanced braces. |
-| `the setting 'comment' must be at the top level of the spec` | `comment`, `stop`, `tokens`, `separators`, `ignore trailing` cannot be inside a block. |
-| `'instances' must be the last statement of the spec` | Put all statements inside or before `instances`. |
-| `'each' must be the first statement of a repeat` | Move `each` to the start of the body. |
-| `a list cannot be of 'rest' or of an alphabet type` | Use `repeat n { s: rest }`. |
-| `'rest' values cannot be arrays` | Same. |
-| `'offset' needs numbers` / `'layout' needs a two-dimensional array of numbers` | Options only apply to numeric reads (layout: 2-D). |
-| `an alphabet type needs a two-dimensional array` | Declare `g[rows][cols]: alphabet "..."`. |
-| `unterminated capture in pattern` / `capture name 'bad name' in pattern ... is not a name` | Fix the `{...}` in the pattern string. |
-| `unknown function 'len'` | Functions are `size`, `count`, `min`, `max`, `sum`, `distinct`, `defined`, and the comprehensions `all`, `any`, `count`, `sum`. |
-| `'x' names a type, so it cannot also name a value` | Type names and value names share one namespace. Rename one. |
-| `'x' is bound by a comprehension but is also a name in the spec` | Comprehension variables must be fresh names. |
-| `'_' cannot be defined here` | `_` discards only in reads and captures. |
-| `a check can only range over the records of one repeat, but 'x' and 'y' are defined in different repeats` | Aggregate one side with `let` first (see [language.md §10](language.md#10-checks)). |
-| `'n' is defined in several repeats, or inside and outside a repeat, so a check here cannot range over its records` | Use distinct names for top-level values and repeat fields. |
-| `'rows' is a list of records, not a value` | Use `size(rows)`, `rows[i].field`, or a field. |
-| `only records have fields such as '.a'` | Field access needs a record name from `as`/`each`. |
-| `'edges' cannot name both the list and each record` | `as` names the list and `each` names one record, so they need different names: `repeat m as edges { each edge ... }`. |
-| `'items' is a list in each record of the repeat around it; use 'row.items'` | Reach nested lists through the outer record. |
+| `E-INPUT-TOKEN` or `E-INPUT-BOUNDS` on a value that looks right | An earlier count is too small or too large, so the reader is out of step; or a 1-based value read with a 0-based range |
+| `E-INPUT-LINE-EXTRA` | A `line` reader does not use every token of its line: a missing field, a wrong count, or a trailing comment the format allows |
+| `E-INPUT-MISSING` at a blank line | A line reader met a blank line: add `skip blank lines` there, or `ignore blank lines` |
+| `E-INPUT-MISSING` at the end of the file | A count is too large, or a repetition expects more than the file holds |
+| `E-TRAILING-INPUT` | A count is too small, a `[until blank]` stopped early, a comment prefix is missing, or the format has a footer |
+| `E-INPUT-LITERAL` | A pattern's spacing or punctuation differs from the line: a space in a pattern needs at least one blank, except beside a colon |
+| `E-STRUCTURE-UNKNOWN` in sections | A header the spec does not list; add an arm or `skip other` |
+| `E-SOURCE-CONTEXT` | `rest`, `raw` or `chars` outside a line; a line-starting reader inside `line`; a setting after a read |
+| `E-SOURCE-TYPE` | Mixed types: `x * 2` for a float, `1 + 1n`, a projection where a scalar is needed |
+| `E-SOURCE-SYNTAX` on `repeat`, `list` or `index` | An Iris 0.1 spec: rewrite it in Iris 1.0 |
+| `E-CHECK-FAILED` at the start of a record | The check's value is computed (a `sum`, a field `x = e`); add `at path` to report a particular value |
 
-## Read errors
+For a check, `spec:` points at the `check` keyword, and the input
+position is the **witness**: the direct operand of the failing comparison
+(left to right), the first failing element of an `all`, the first
+repeated element of a `distinct`, or the start of the record that defines
+a computed value. `check e at path "msg"` reports path instead.
 
-| Message (abbreviated) | Cause and fix |
+## Codes
+
+Source errors (exit before any input is read):
+
+| Code | Meaning |
 |---|---|
-| `expected int, found 'x'` | A token is not an integer. Often the spec is out of step: a previous read took too many or too few tokens. |
-| `expected an int in 1..3, found '5'` | Range violation: the value is invalid, or the range or count is wrong. |
-| `expected a value, found end of input` / `expected int, found end of input` | The input ended early: a count is too large, a record reads too many values, or a line-aware statement moved past the data. |
-| `expected a line of values, found end of input` | `list ... until eol` found no further line with data. |
-| `unexpected input after the end of the spec` | Data remains after the last statement: a count is too small, the format has a trailer, or the spec misses a part. Add `ignore trailing` only if the trailer is meaningless. |
-| `expected a line matching "..."` | A `line` pattern failed. Compare spacing (`N={n}` rejects `N = 5`), case, and literal text. Also reported for a required sections arm that never matched (`... before the end of the input`). |
-| `no line matching "..." found` | `find` reached the end of the input. |
-| `unexpected line; expected one of ...` | A line matched no sections arm. Add an arm, or `skip other`. |
-| `a second line matching "..." (the first is on line 3)` | A sections arm matched twice. One sections statement cannot read repeated records; use `repeat`, with the sections inside it when each record is one of several line forms. |
-| `expected 'END' before end of input` | A `repeat until "END"` never met its terminator. |
-| `expected list terminator, found end of input` | A sentinel list never met its sentinel. |
-| `the body of a repeat until read no input` | A `repeat until` body consumed nothing. |
-| `expected a symbol at row 2, column 1` | An alphabet met a character outside the alphabet, or the input ended. Add the character to the alphabet or to `blank` or `strip`. |
-| `'x' is defined in only some repetitions` / `in no repetition` | A scalar field was read in some iterations only. Define it in every branch (`let x = 0`) or make it an array. |
-| `'x' has rows of different depths` | One branch reads `x` as a scalar, another as an array. Make the shapes agree. |
-| `'x' mixes strings and numbers` | A column has both. Use separate names for string and numeric values. |
-| `'z' is not defined yet` | The name is misspelled, defined later, or defined on a branch that did not run. Use `defined(z)` to test. |
-| `check failed: MESSAGE` / `check failed for record 2 of 'edges'` | The data violates a check, or the check is wrong. Remember that a repeat field in a check means each record. |
-| `cannot index a scalar` / `'count' needs an array` in a check | A repeat field in a check is one record's scalar. Compute the whole-column value with `let` before the check. |
-| `'*' needs integers` | Float or string in arithmetic. Iris has no float arithmetic. |
-| `'<' compares numbers` | Strings can only be compared with `==` and `!=`. |
-| `array index out of range` | An index outside 0..size-1. |
-| `array size is negative (-1)` / `repeat count is negative` | A count expression is negative. Bound counts with ranges such as `n: 0..`. |
-| `expected index 2, found 3` | An `index` statement found the wrong row number. |
-| `cannot skip a line at end of input` | `skip` ran past the data. |
-| `expected 'cnf', found 'sat'` | An `expect` token differs. |
-| `the file has 2 instances; select one with the parameter instance` | Use `--param instance=N`, or read all cases with `repeat` instead of `instances`. |
-| `parameter 'p' must be given` / `must be an integer, not 'x'` / `the spec has no parameter 'q'` | Supply or fix `--param NAME=VALUE`. |
-| `the expressions do too much work for the size of the input` | A check or `let` visits too many values (quadratic comprehension). Use `distinct`, `sum`, or `let` aggregates. |
-| `too many repetitions or empty rows without reading input` | A large counted repeat or many empty rows read no input. |
-| `input is not valid UTF-8` | The input file must be UTF-8. |
+| `E-SPEC-UTF8` | The spec is not UTF-8 |
+| `E-SOURCE-CHARACTER` | A forbidden character, such as NUL |
+| `E-SOURCE-STRING` | A bad escape or an unclosed string |
+| `E-SOURCE-NUMBER` | A numeric literal that does not fit |
+| `E-SOURCE-SYNTAX` | Not Iris 1.0 syntax |
+| `E-SOURCE-PATTERN` | A bad pattern: adjacent captures, a capture without a type, an empty comment prefix |
+| `E-SOURCE-NAME` | An unknown name, or a reserved one |
+| `E-SOURCE-DUPLICATE` | A name defined twice in a block, two labels that overlap, a repeated prefix |
+| `E-SOURCE-TYPE` | Incompatible types or schemas |
+| `E-SOURCE-CONTEXT` | A construct in the wrong place |
+| `E-SOURCE-LIBRARY` | A library namespace or member that is missing, repeated or reserved |
+| `E-LIBRARY-SYNTAX`, `E-LIBRARY-CONSTANT` | A bad `--library` file |
+
+Caller errors:
+
+| Code | Meaning |
+|---|---|
+| `E-CALL-VERSION` | A language version the tool does not read |
+| `E-CALL-PARAMETER` | An unknown, repeated, missing or invalid `--param` |
+| `E-CALL-SELECTOR` | `--key` without a declared key, or a key of the wrong type |
+| `E-CALL-SELECTION` | No unique instance: none matches, or several instances and no selector |
+
+Input and structure errors:
+
+| Code | Meaning |
+|---|---|
+| `E-INPUT-UTF8` | The input is not UTF-8 |
+| `E-INPUT-MISSING` | A token or line is absent (end of line, blank line or end of file) |
+| `E-INPUT-TOKEN` | A token is not a number (or the kind its reader needs) |
+| `E-INPUT-OVERFLOW` | A number does not fit, or an exact decimal would need rounding |
+| `E-INPUT-BOUNDS` | A value outside its range |
+| `E-INPUT-SYMBOL` | A word or character outside its `one of` or `chars` vocabulary |
+| `E-INPUT-LITERAL` | `expect`, a pattern or `line of` does not match |
+| `E-INPUT-LINE-EXTRA` | A bounded line has tokens left over |
+| `E-INPUT-SENTINEL` | The input ends before an `[until s]` sentinel |
+| `E-TRAILING-INPUT` | Input remains after the spec ends |
+| `E-STRUCTURE-TERMINATOR` | A sections terminator or a delimiting blank line is missing |
+| `E-STRUCTURE-UNKNOWN` | A section header or choice item matches no arm |
+| `E-STRUCTURE-MISSING` | A required section arm never occurred |
+| `E-STRUCTURE-REPEATED` | A single section arm occurred twice |
+| `E-STRUCTURE-ORDER` | A section header came before an arm it depends on |
+| `E-STRUCTURE-KEY` | A keyed row's key is out of range or repeated |
+| `E-NO-PROGRESS` | An open repetition or instance read nothing |
+
+Evaluation, check and export errors:
+
+| Code | Meaning |
+|---|---|
+| `E-EVAL-COUNT` | A negative or too large count or dimension |
+| `E-EVAL-INDEX` | An index outside its array |
+| `E-EVAL-ABSENT` | An operation needs an optional value that is absent |
+| `E-EVAL-DIVISION` | Division or remainder by zero |
+| `E-EVAL-OVERFLOW` | Integer arithmetic, `subtract` or float-to-int conversion out of range |
+| `E-EVAL-NONFINITE` | Float arithmetic overflowed |
+| `E-EVAL-EMPTY` | `min` or `max` of an empty array |
+| `E-EVAL-LAYOUT` | A triangular layout for a matrix that is not square |
+| `E-CHECK-FAILED` | A check was false |
+| `E-EXPORT-SCHEMA`, `E-EXPORT-NAME` | `--dzn` cannot express the record or a field name |
+
+## Building inputs that fail on purpose
+
+For each range or check, copy a valid input and change one token. Then
+confirm the error with `--error-format json`:
+
+1. Decide which token the failure should point at. A range points at the
+   token it read. A check points at its witness, so write the comparison
+   with the value you want reported as a direct operand, or add `at`.
+2. Change only that token, so nothing before it moves.
+3. Confirm the code, `input_span.line` and `input_span.column`, and the
+   `path`. A different position usually means a count or a line boundary
+   is wrong before it.
+
+Two failures that look alike can differ in code: a value outside a range
+is `E-INPUT-BOUNDS`, the same test written as a check is
+`E-CHECK-FAILED`. Both point at the token.
+
+```iris
+n: 1..
+order: [n] 1..n subtract 1
+check distinct(order) "a position repeats"
+```
+
+```input
+4
+2 4 1 4
+```
+
+```error-json
+{"class": "check", "code": "E-CHECK-FAILED", "context": [],
+ "input_span": {"column": 7, "end": 9, "line": 2, "origin": null, "start": 8},
+ "instance": null, "iris": "1.0", "message": "a position repeats",
+ "path": ["order", 3],
+ "spec_span": {"column": 1, "end": 39, "line": 3, "origin": null, "start": 34}}
+```
+
+```input
+4
+2 5 1 3
+```
+
+```error
+input.txt:2:3: integer outside the declared range [E-INPUT-BOUNDS]
+```
+
+```input
+4
+2 4 1
+```
+
+```error
+input.txt:3:1: expected an integer [E-INPUT-MISSING]
+```
+
+```input
+4
+2 4 1 3 9
+```
+
+```error
+input.txt:2:9: input remains after the reader spec ends [E-TRAILING-INPUT]
+```

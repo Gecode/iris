@@ -1,0 +1,22 @@
+{
+  "capacity": [
+    9
+  ],
+  "jobs": [
+    {
+      "allowed": [
+        0
+      ],
+      "duration": 4
+    },
+    {
+      "allowed": [
+        0
+      ],
+      "duration": 5
+    }
+  ],
+  "machines": 1,
+  "n": 2,
+  "total_duration": 9
+}

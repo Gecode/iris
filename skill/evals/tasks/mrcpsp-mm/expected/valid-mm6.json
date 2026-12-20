@@ -1,0 +1,158 @@
+{
+  "basedata": "mm6hand.bas",
+  "capacity": [
+    4,
+    12,
+    11
+  ],
+  "doubly": 0,
+  "horizon": 27,
+  "jobs": 6,
+  "nonrenewable": 2,
+  "precedence": [
+    {
+      "mode_count": 1,
+      "successors": [
+        1,
+        2
+      ]
+    },
+    {
+      "mode_count": 2,
+      "successors": [
+        3,
+        4
+      ]
+    },
+    {
+      "mode_count": 1,
+      "successors": [
+        4
+      ]
+    },
+    {
+      "mode_count": 3,
+      "successors": [
+        5
+      ]
+    },
+    {
+      "mode_count": 2,
+      "successors": [
+        5
+      ]
+    },
+    {
+      "mode_count": 1,
+      "successors": []
+    }
+  ],
+  "renewable": 1,
+  "requests": [
+    {
+      "modes": [
+        {
+          "demand": [
+            0,
+            0,
+            0
+          ],
+          "duration": 0
+        }
+      ]
+    },
+    {
+      "modes": [
+        {
+          "demand": [
+            2,
+            4,
+            0
+          ],
+          "duration": 3
+        },
+        {
+          "demand": [
+            1,
+            0,
+            3
+          ],
+          "duration": 5
+        }
+      ]
+    },
+    {
+      "modes": [
+        {
+          "demand": [
+            3,
+            2,
+            2
+          ],
+          "duration": 4
+        }
+      ]
+    },
+    {
+      "modes": [
+        {
+          "demand": [
+            4,
+            0,
+            7
+          ],
+          "duration": 1
+        },
+        {
+          "demand": [
+            2,
+            5,
+            0
+          ],
+          "duration": 2
+        },
+        {
+          "demand": [
+            1,
+            1,
+            1
+          ],
+          "duration": 6
+        }
+      ]
+    },
+    {
+      "modes": [
+        {
+          "demand": [
+            2,
+            3,
+            0
+          ],
+          "duration": 2
+        },
+        {
+          "demand": [
+            1,
+            0,
+            2
+          ],
+          "duration": 3
+        }
+      ]
+    },
+    {
+      "modes": [
+        {
+          "demand": [
+            0,
+            0,
+            0
+          ],
+          "duration": 0
+        }
+      ]
+    }
+  ],
+  "seed": 90210
+}

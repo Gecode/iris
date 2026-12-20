@@ -1,0 +1,12 @@
+c Hand-made wheel graph: a hub joined to a four-cycle
+c nodes 1-4 form the rim, node 5 is the hub
+p edge 5 8
+e 1 2
+e 2 3
+c the rim closes here
+e 3 4
+e 4 1
+e 5 1
+e 5 2
+e 5 3
+e 5 4

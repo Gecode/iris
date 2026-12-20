@@ -1,0 +1,63 @@
+{
+  "formula": {
+    "$tag": "current",
+    "clauses": [
+      {
+        "cost": {
+          "$tag": "hard"
+        },
+        "literals": [
+          1,
+          -2,
+          3
+        ]
+      },
+      {
+        "cost": {
+          "$tag": "hard"
+        },
+        "literals": [
+          -1,
+          2
+        ]
+      },
+      {
+        "cost": {
+          "$tag": "soft",
+          "weight": "7"
+        },
+        "literals": [
+          -3
+        ]
+      },
+      {
+        "cost": {
+          "$tag": "soft",
+          "weight": "5000000000"
+        },
+        "literals": [
+          2,
+          4
+        ]
+      },
+      {
+        "cost": {
+          "$tag": "soft",
+          "weight": "1"
+        },
+        "literals": [
+          -4,
+          -1
+        ]
+      },
+      {
+        "cost": {
+          "$tag": "hard"
+        },
+        "literals": [
+          4
+        ]
+      }
+    ]
+  }
+}

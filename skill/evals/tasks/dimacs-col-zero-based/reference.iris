@@ -1,0 +1,7 @@
+# Reference reader for the zero-based DIMACS colouring task. Used only by the
+# self-test of skill/evals/score.py.
+comment "c"
+line "p edge {nodes:1..} {edge_count:0..}"
+type Node = 1..nodes subtract 1
+edges: [edge_count] line "e {u:Node} {v:Node}"
+check all(e in edges: e.u != e.v) "self-loop"

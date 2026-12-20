@@ -1,0 +1,5 @@
+c a self-loop on node 3
+p edge 4 3
+e 1 2
+e 3 3
+e 3 4

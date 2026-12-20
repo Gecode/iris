@@ -1,0 +1,40 @@
+{
+  "formula": {
+    "$tag": "legacy",
+    "clauses": [
+      {
+        "hard": true,
+        "literals": [
+          1,
+          2
+        ],
+        "weight": "100"
+      },
+      {
+        "hard": true,
+        "literals": [
+          -1,
+          -3
+        ],
+        "weight": "100"
+      },
+      {
+        "hard": false,
+        "literals": [
+          3
+        ],
+        "weight": "40"
+      },
+      {
+        "hard": false,
+        "literals": [
+          -2
+        ],
+        "weight": "59"
+      }
+    ],
+    "n": 4,
+    "top": "100",
+    "vars": 3
+  }
+}

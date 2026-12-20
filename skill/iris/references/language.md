@@ -1,650 +1,697 @@
-# Iris 0.1 language reference
+# Iris 1.0 language reference
 
-A condensed guide to writing reader specs in Iris 0.1, the language of
-Gecode 6.5.0. The normative text is the Iris Language Specification in
-`spec/0.1/` of the Iris repository; section numbers below (§) point into it.
-Every example here passes `iris check`, and those with input were read with
-`iris read --json`.
+A condensed guide to the rules of Iris 1.0, in the order of the Iris
+Language Specification's chapters. Load it when you need the exact rule
+behind a statement, reader, expression or check. Every example is a
+complete spec with an input and the data `iris read --json` prints (keys
+sorted).
 
 ## Contents
 
-1. [Execution model and data](#1-execution-model-and-data)
-2. [How input is scanned](#2-how-input-is-scanned)
-3. [Spec syntax](#3-spec-syntax)
-4. [Settings](#4-settings)
-5. [Reading values](#5-reading-values)
-6. [Line statements and patterns](#6-line-statements-and-patterns)
-7. [Repeats, records, and columns](#7-repeats-records-and-columns)
-8. [Conditionals, let, and sections](#8-conditionals-let-and-sections)
-9. [Expressions](#9-expressions)
-10. [Checks](#10-checks)
-11. [Parameters and instances](#11-parameters-and-instances)
-12. [Limits and work budgets](#12-limits-and-work-budgets)
+1. [The result: records, fields and scope](#1-the-result-records-fields-and-scope)
+2. [Source and settings](#2-source-and-settings)
+3. [How input is scanned](#3-how-input-is-scanned)
+4. [Scalar readers](#4-scalar-readers)
+5. [Lines and patterns](#5-lines-and-patterns)
+6. [Repetition](#6-repetition)
+7. [Alternatives](#7-alternatives)
+8. [Sections](#8-sections)
+9. [Keyed rows and matrices](#9-keyed-rows-and-matrices)
+10. [Values and expressions](#10-values-and-expressions)
+11. [Checks](#11-checks)
+12. [Parameters, libraries and instances](#12-parameters-libraries-and-instances)
+13. [Limits](#13-limits)
 
-## 1 Execution model and data
+## 1 The result: records, fields and scope
 
-A spec is a sequence of statements executed from top to bottom against the
-input. Statements read values, match lines, structure the reading, compute
-values, or check them. There are no loops other than `repeat`, no
-functions, and no way to go back in the input.
+A spec is a block of statements, and a block yields a record. Statements
+run top to bottom; each read consumes input from where the previous one
+stopped.
 
-The result, the *data*, is a list of named entries in definition order.
-Each entry has a value type (`int`, `float`, or `string`) and a depth (0 for
-a scalar, 1 for an array, 2 for an array of rows, and so on). Arrays can be
-ragged. Every name defined by a declaration, `list`, capture, `let`,
-`param`, or `store` becomes an entry; names from `type`, `as`, and `each`
-do not. Defining a name again replaces its value (and type and depth) but
-keeps its position.
-
-`iris read --json` prints the data as canonical JSON:
-`{"iris":"0.1","entries":[{"name":"n","type":"int","depth":0,"value":3}, ...]}`.
-In this skill, data is shown as `name = value` lines.
-
-Integers are signed 64-bit. Floats are finite binary64. Strings are UTF-8.
-There is no boolean type: conditions produce the integers 0 and 1.
-
-## 2 How input is scanned
-
-**Tokens.** By default, a token is a maximal run of bytes other than space,
-tab, LF, CR, vertical tab, and form feed. `word`, `int`, `float`, `num`,
-ranges, `expect`, `list` with a sentinel, and fixed-size arrays read tokens
-and ignore line breaks: `a[4]: int` reads `1 2` / `3 4` and `1 2 3 4` alike.
-
-**Normal skipping** happens before every read: skip separators, then, at the
-start of a line (only spaces, tabs, and CRs before it on that line), skip a
-line that begins with a `comment` prefix or stop at a line that begins with a
-`stop` prefix. Blank lines are therefore invisible: they never produce an
-empty value or an empty row.
-
-**Line-aware statements** are `line`, `find`, `skip`, `list ... until eol`,
-`rest`, and `sections`. They work on the *rest of the current line*. When the
-current line has no data left, they move to the next line that has data.
-This rule causes most line-related surprises:
-
-- `list a: int until eol` after a token that ended its line reads the
-  *next* line, never an empty list.
-- `skip line` discards the rest of the current line if data remains on it,
-  and otherwise discards the next line with data.
-- `x: rest` takes the rest of the current line, or the next line with data
-  when the current one is used up.
-
-**Line endings.** LF ends a line; CR LF works too (the CR is trimmed from
-`rest` and from line matching). A final LF is optional.
-
-**Trailing input.** After the last statement, any remaining data (after
-normal skipping) is the error `unexpected input after the end of the spec`.
-The setting `ignore trailing` allows it.
-
-**Positions.** Lines and columns start at 1; columns count bytes.
-
-## 3 Spec syntax
-
-- Comments start with `#` and run to the end of the line. `//` is not a
-  comment.
-- Statements need no separators; newlines are only whitespace. There are
-  no semicolons. Several statements may share a line.
-- Names are ASCII `[A-Za-z_][A-Za-z0-9_]*`, case-sensitive. Statement words
-  are contextual keywords: `line: int` declares a value named `line`. Prefer
-  names that are not keywords anyway. Names starting with `gecode.` are
-  reserved.
-- Strings use double quotes, end on the same line, and know four escapes:
-  `\n`, `\t`, `\\`, `\"`. There are no single-quoted strings.
-- Numbers in expressions: `12`, `1.5`, `1e3`, `2.`. A negative number is
-  unary minus applied to a literal.
-- Blocks are `{ ... }` and belong to `repeat`, `if`/`else`, `instances`, and
-  sections arms. Standalone blocks do not exist.
-- An expression continues across a newline when the next token is an
-  operator, `[`, `.`, or `(`. Do not start a line with `-` or `(` after an
-  expression unless you mean to continue it.
-
-## 4 Settings
-
-Settings may appear only at the top level (never inside a block) and take
-effect when execution reaches them. Repeated settings accumulate, and none
-can be turned off. Put them first unless earlier input must be read
-without them: a `tokens "0123456789"` placed after `n: 1..` reads the
-count `12` whole and splits only what follows.
-
-| Setting | Effect |
-|---|---|
-| `format name` | Names the format (metadata only). The name may contain glued `-` and `.`, as in `format dimacs-cnf`, or be a string. |
-| `comment "c" "%%"` | Lines starting with any prefix are skipped. Only at the start of a line; `5 # note` is data. |
-| `stop "%"` | A line starting with the prefix ends the input. |
-| `tokens "()"` | Each listed byte is a token by itself: `(1` reads as `(` and `1`. |
-| `separators ","` | Each listed byte separates tokens like a space. |
-| `ignore trailing` | Allow unread input after the last statement. |
-
-Prefix matching is exact and case-sensitive. If a prefix ends with a letter,
-digit, or `_`, the next character must not be one: `comment "c"` skips
-`c foo` and `c` but reads `cat` as data.
-
-```iris
-comment "#"
-separators ","
-n: 1..
-pairs[n][2]: int
-```
-
-```input
-# comma-separated pairs
-2
-1,2
-3,4
-```
-
-```data
-n = 2
-pairs = [[1, 2], [3, 4]]
-```
-
-## 5 Reading values
-
-### Declarations and arrays
-
-`x: type` reads one value. `x[e1][e2]...: type` reads an array of fixed
-size in row-major order (last index fastest), ignoring line breaks. Sizes
-are integer expressions in 0..2147483647; a zero size reads nothing. The
-name `_` reads and validates a value but stores nothing.
-
-### Types
-
-| Type | Reads | Stored as |
+| Form | Effect on input | Effect on the result |
 |---|---|---|
-| `int` | Decimal integer token: `-7`, `+007`. No hex, no `1e2`, no `2.0`. | `int` |
-| `float` | Decimal number token: `3`, `-0.5`, `.5`, `1e-3`. No `inf` or `nan`. | `float` |
-| `num` | Integer if possible, else float. One float in an array turns the whole array into floats. | `int` or `float` |
-| `word` | Any token. | `string` |
-| `rest` | The rest of the line, trailing blanks trimmed. Scalar only. | `string` |
-| `lo..hi`, `lo..<hi`, `lo..`, `..hi`, `..<hi` | Integer in the range (inclusive, upper-exclusive, or open). Bounds are integer expressions. | `int` |
-| `alphabet "chars" ...` | One character per cell of a two-dimensional array (see below). | `int` |
-| A named type | As its definition. | As its definition |
+| `x: R` | Run reader R once | Field x |
+| `x = e` | None | Evaluate e once; field x |
+| `let x = e` | None | Evaluate e once; local name x |
+| `_: R` | Run R, with its ranges and checks | Nothing |
+| `type T = R` | None | Name reader R for later use |
+| `check e "message"` | None | Fail unless e is true |
+| `{ ... }` | Run the statements in order | A record of their fields, in source order |
+| `[n] R` | Run R n times | An array, even of zero or one element |
 
-There is no `string` type (use `word` or `rest`) and no bounded `float`.
-
-### Named types
-
-`type id = 1..n` names a type. The bounds are evaluated once, where the type
-is defined; later changes to `n` do not affect it. A named type is visible
-after its definition in the same block and in nested blocks. Type names must
-differ from all value names in the spec.
-
-### Offsets and layouts
-
-`offset e` adds the integer `e` to every number read, after range checking.
-It is the standard way to turn 1-based identifiers into 0-based ones.
-`layout e` applies to a two-dimensional numeric array and names a TSPLIB
-matrix layout: `"FULL_MATRIX"`, `"UPPER_ROW"`, `"LOWER_ROW"`,
-`"UPPER_DIAG_ROW"`, `"LOWER_DIAG_ROW"`, `"UPPER_COL"`, `"LOWER_COL"`,
-`"UPPER_DIAG_COL"`, or `"LOWER_DIAG_COL"`. Triangular layouts read only one
-triangle (with or without the diagonal), mirror it, and leave an unread
-diagonal 0. When both appear, `layout` comes before `offset`.
+- **Every named read is a field**, including a count used only by a later
+  reader. To keep a value out of the result, discard it with `_:`, read a
+  count with `[0..] R`, or compute it with `let`. `let x: R` does not
+  exist: a local cannot read input.
+- A name is visible after its definition, in its block and in the blocks
+  nested in it. A name cannot be defined twice in one block; an inner
+  block may shadow an outer name.
+- Only a bare `line "pattern"`, a bare `line { ... }` and section arms add
+  fields to the enclosing record. A block read as `x: { ... }` is a nested
+  record.
+- A named reader (`type T = R`) runs its body at each use, with the names
+  visible where it was defined. No recursion and no forward references.
 
 ```iris
-n: 2..
-type city = 1..n
-start: city offset -1
-dist[n][n]: 0.. layout "LOWER_DIAG_ROW"
+type Pair = {
+  a: int
+  b: int
+}
+n: 1..
+_: word
+pairs: [n] Pair
+let first = pairs[0]
+sums = first.a + first.b
 ```
 
 ```input
-3 2
-0
-5 0
-6 7 0
+2 ignored 1 2 3 4
 ```
 
 ```data
-n = 3
-start = 1
-dist = [[0, 5, 6], [5, 0, 7], [6, 7, 0]]
+{"n": 2, "pairs": [{"a": 1, "b": 2}, {"a": 3, "b": 4}], "sums": 3}
 ```
 
-### Lists
+## 2 Source and settings
 
-`list x: type until SENTINEL` reads values until a token equal to the
-sentinel, across lines. The sentinel is consumed and not stored, and is not
-range-checked. A numeric sentinel is compared as a number; a string sentinel
-such as `"END"` is compared with the token text, so it can end a numeric
-list. For a `word` list, use a string sentinel.
+A spec is UTF-8. A newline or a comma separates statements, and `#`
+starts a comment to the end of the line. Strings use double quotes with
+the escapes `\n`, `\r`, `\t`, `\"`, `\\` and `\u{...}`. Names are
+case-sensitive ASCII identifiers.
 
-`list x: type until eol` reads the values on the rest of the current line,
-or on the next line with data if the current one is used up. It never
-returns an empty list: a blank line is skipped, not read as empty.
+Settings and parameters come before the first statement that reads, each
+setting at most once, and an optional `format "name"` first:
 
-A list may end with `offset e`. Lists cannot be `rest` or alphabets.
+| Setting | Meaning |
+|---|---|
+| `format "name"` | Names the format (`iris check` prints it) |
+| `comment "c" "%"` | Lines starting with one of these prefixes, after blanks, are skipped |
+| `stop "%"` | A line starting with this prefix ends the input |
+| `separators ",;"` | These characters separate tokens, like blanks |
+| `ignore blank lines` | Blank lines are skipped at every line boundary |
+
+`instances { ... }`, if present, is the last statement of the spec.
+
+## 3 How input is scanned
+
+The input is UTF-8 with LF or CRLF line breaks; a byte order mark is
+dropped. Positions are one-based lines and byte columns.
+
+- A **token** is a maximal run of characters other than space, tab, line
+  breaks and the `separators`. A token reader skips blanks, separators,
+  line breaks and blank lines first, so tokens cross lines freely.
+- `line R` starts at a line boundary, gives R exactly one line, and fails
+  with `E-INPUT-LINE-EXTRA` on a token R leaves unread. If an earlier
+  token reader used part of a line, the rest of that line must be empty;
+  `line` never skips data.
+- A **blank line** is empty or holds only spaces and tabs. Line readers
+  see blank lines unless `ignore blank lines` is set or a
+  `skip blank lines` statement consumes them at that point.
+- **Comment** and **stop** prefixes are tested at the start of a line,
+  after blanks. There are no comments after data: in `5 # x` both `#`
+  and `x` are tokens. A prefix matches words too: with `comment "c"`, a
+  line starting with `cost` is a comment.
+- After the last statement only blanks, line breaks and comment lines may
+  remain. The first extra token is `E-TRAILING-INPUT`.
 
 ```iris
-n: 1..
-list order: 1..n until 0 offset -1
-list tags: word until eol
-list scores: float until "END"
+comment "c"
+stop "%"
+separators ","
+values: [] line [] int
 ```
 
 ```input
+c two rows, then the end marker
+1,2, 3
+4
+%
+anything after the stop line is ignored
+```
+
+```data
+{"values": [[1, 2, 3], [4]]}
+```
+
+## 4 Scalar readers
+
+| Reader | Reads | Value |
+|---|---|---|
+| `int` | A signed decimal integer token, leading zeroes allowed | int (64-bit) |
+| `lo..hi`, `lo..<hi`, `lo..`, `..hi` | An int within the bounds; an endpoint can be an expression of earlier names | int |
+| `R subtract k` | Check R's range on the file value, then subtract k | int |
+| `bigint`, `1n..` | An integer of any size; literals in the spec end in `n` | bigint (a JSON string) |
+| `float`, `0.0..1.0`, `-1e9..1e9` | A decimal or exponent number; integer text is accepted | float |
+| `decimal places p`, `decimal places 1 > 0` | Exact decimal text as an int in units of 10^-p; an optional `<`, `<=`, `>`, `>=` or `in lo..hi` bound in those units | int |
+| `word` | One token | string |
+| `one of "a" \| "b"` | One of the listed tokens | string |
+| `one of "a" \| "b" as indices from 0` | The same, mapped to its position plus the base | int |
+| `rest` | The rest of the current line, blanks trimmed; can be empty | string |
+| `raw` | A whole line, exactly as written | string |
+| `chars`, `chars "01"`, `chars "01" as indices from 0` | A whole line as an array of one-character strings, optionally checked against a vocabulary or mapped to indices | array |
+
+`rest`, `raw` and `chars` need a line: write `line rest`, `line raw` and
+`line chars`, or use them inside `line { ... }`, a pattern capture or a
+section arm. Bounds are checked before `subtract`; the range describes the
+file. `iris.max_int`, `iris.min_int`, `iris.max_float` and
+`iris.min_float` give the limits of int and float.
+
+```iris
+n: 1..5
+id: 1..n subtract 1
+level: one of "low" | "high"
+grade: one of "a" | "b" | "c" as indices from 1
+price: decimal places 2
+huge: bigint
+ratio: 0.0..1.0
+name: line rest
+row: line raw
+cells: line chars ".#" as indices from 0
+```
+
+```input
+3 3 high c 3.5
+123456789012345678901234567890 0.25
+  The   name
+  a  b
+.##.
+```
+
+```data
+{
+  "cells": [0, 1, 1, 0],
+  "grade": 3,
+  "huge": "123456789012345678901234567890",
+  "id": 2,
+  "level": "high",
+  "n": 3,
+  "name": "The   name",
+  "price": 350,
+  "ratio": 0.25,
+  "row": "  a  b"
+}
+```
+
+## 5 Lines and patterns
+
+| Statement | Meaning |
+|---|---|
+| `line "text {x:T} text"` | Match one whole line; captures become fields of the enclosing record |
+| `x: line "..."` | The same captures as a record in field x |
+| `line { ... }` | Run a block on one line; its fields join the enclosing record |
+| `x: line R` | Run any reader on one line |
+| `line of "*"` | A line of one or more copies of one character |
+| `expect "tok"` | One token equal to tok |
+| `skip blank lines` | Consume blank lines here |
+
+A pattern is literal text with captures `{name:T}`, where T is a token
+reader, a range, `rest` or a named scalar reader; `{_:T}` reads and
+discards. Outer blanks of the line are trimmed. A run of blanks in the
+pattern matches one or more blanks in the line, or none beside a literal
+colon, so `"NAME : {x:word}"` matches `NAME : a` and `NAME:a`. A capture
+ends at the next blank, or at the first occurrence of the literal that
+follows it: `"{w:int}x{h:int}"` reads `3x4`. Two captures cannot be
+adjacent, and `{{` and `}}` are literal braces. Captures are checked left
+to right, so a later capture's range can use an earlier one.
+
+```iris
+line of "="
+line "size {w:1..}x{h:1..}"
+line "NAME : {name:word}"
+header: line "p {kind:word} {count:0..<w * h}"
+line {
+  expect "coords"
+  x: int
+  y: int
+}
+note: line rest
+```
+
+```input
+=========
+size 3x4
+NAME:demo
+p edge 5
+coords 7 -2
+  a free text line
+```
+
+```data
+{
+  "h": 4,
+  "header": {"count": 5, "kind": "edge"},
+  "name": "demo",
+  "note": "a free text line",
+  "w": 3,
+  "x": 7,
+  "y": -2
+}
+```
+
+## 6 Repetition
+
+| Reader | Repeats | Before each element |
+|---|---|---|
+| `[n] R` | n times, n an expression | |
+| `[n as i] R` | n times; i is 0, 1, ... inside R and not a field | |
+| `[0..] R`, `[1..9] R` | A count read from the input and checked against the range | |
+| `[] R` | Until R has no next item: the end of the line inside `line`, otherwise the end of the input | Stop when nothing is left |
+| `[until s] T` | Until the token s (an int, bigint or string literal), which is consumed and dropped | The token is compared before T's range |
+| `[until blank] R` | Until a blank line, which is consumed; R reads whole lines | A missing blank line fails |
+| `[until blank or eof] R` | The same, or the end of the input | |
+
+- The count is evaluated or read once, before the first element. Zero
+  gives an empty array.
+- A range in brackets reads the count without naming it. When a later
+  reader needs the count, read it as a field (`m: 0..`) and write `[m] R`.
+- `[] R` needs to know whether R starts with a token or with a line:
+  `[] int` stops at the end of the input, `[] line [] int` gives one row
+  per line, and a blank line gives an empty row.
+- `[n as i]` is the only index; `[]` and `[until ...]` give none.
+- Each element runs in a fresh scope; a check in R runs for each element.
+
+```iris
+n: 1..
+rows: [n as i] line {
+  _: i + 1..i + 1
+  values: [0..] int
+}
+ends: [until -1] 0..
+words: [until "end"] word
+block: [until blank] line [] int
+last: [until blank or eof] line [] int
+```
+
+```input
+2
+1 2 10 20
+2 0
+4 5 -1
+a b end
+1 2
 3
-3 1 2 0
-red green blue
-1.5 2
+
+9 9
+```
+
+```data
+{
+  "block": [[1, 2], [3]],
+  "ends": [4, 5],
+  "last": [[9, 9]],
+  "n": 2,
+  "rows": [{"values": [10, 20]}, {"values": []}],
+  "words": ["a", "b"]
+}
+```
+
+The row numbers are checked by `_: i + 1..i + 1` and are not exported.
+`block` consumes the blank line that ends it; `last` also accepts the end
+of the input.
+
+## 7 Alternatives
+
+`choice` looks at one token (or one trimmed line, with `line` on every
+pattern), tries the patterns in source order and commits to the first that
+matches by spelling. The arm's captures and body fields form a record,
+tagged with the arm's name; JSON writes the tag as `"$tag"`. `otherwise`
+comes last and starts at the untouched item. Without it, an item that
+matches no pattern is `E-STRUCTURE-UNKNOWN`. `line choice { ... }` reads
+the token choice and its body within one line.
+
+`if e then R else S` chooses by a value read earlier; both readers must
+give the same schema.
+
+```iris
+ops: [] line choice {
+  "add" => add {
+    x: int,
+    y: int
+  }
+  "neg" => neg {
+    x: int
+  }
+  otherwise => other {
+    text: rest
+  }
+}
+adds = sum(o in ops where o is add: o.x + o.y)
+```
+
+```input
+add 1 2
+neg 5
+mul 3 4
+```
+
+```data
+{
+  "adds": 3,
+  "ops": [
+    {"$tag": "add", "x": 1, "y": 2},
+    {"$tag": "neg", "x": 5},
+    {"$tag": "other", "text": "mul 3 4"}
+  ]
+}
+```
+
+A field present in only some arms (here `y`) is optional when accessed
+through the variant; test `o is add` before using it, or `present(o.y)`.
+
+```iris
+flag: 0..1
+size: if flag == 1 then line "size {n:int}" else line "{n:int}"
+```
+
+```input
+1
+size 7
+```
+
+```data
+{"flag": 1, "size": {"n": 7}}
+```
+
+## 8 Sections
+
+`sections until "END" { ... }` reads header lines in any order until the
+terminator line (`until eof` ends at the end of the input). Each arm is a
+field: `name: "LABEL" R` reads R on the rest of the label's line, and
+`name: after "LABEL" R` reads R from the lines after a line holding only
+the label.
+
+| Arm | Occurs |
+|---|---|
+| `x: "L" R` | Exactly once |
+| `optional x: "L" R` | Zero or one time; the field is optional |
+| `many x: "L" R` | Zero or more times; an array in file order |
+| `x: "L" R default v` | Zero or one time; v (a constant) when absent |
+| `required when e x: ...` | Required when e holds at the close, otherwise optional |
+| `x: "L" \| "M" R` | Aliases share one field |
+| `x: "L" keyed lo..hi of R default v` | One `L key payload` line per key, an array indexed by key - lo |
+
+An arm whose reader names an earlier arm (`[n] ...` after `n: ...`)
+requires that arm's line first. A repeated arm is `E-STRUCTURE-REPEATED`,
+a missing one `E-STRUCTURE-MISSING`, an unknown line
+`E-STRUCTURE-UNKNOWN` unless `skip other` is given, and a missing
+terminator `E-STRUCTURE-TERMINATOR`. A quoted terminator is a pattern, so
+`sections until "{n:int} {m:int}"` ends at a line of two numbers and adds
+n and m as fields.
+
+```iris
+sections until "END" {
+  optional title: "Title:" rest
+  n: "Count:" 1..
+  many notes: "Note:" rest
+  mode: "Mode:" one of "fast" | "slow" default "slow"
+  points: after "Points" [n] line {
+    x: int,
+    y: int
+  }
+}
+check size(points) > 0 "no points"
+```
+
+```input
+Count: 2
+Note: first
+Points
+3 4
+5 6
+Note: second
 END
 ```
 
 ```data
-n = 3
-order = [2, 0, 1]
-tags = ["red", "green", "blue"]
-scores = [1.5, 2.0]
-```
-
-### Alphabets (character grids)
-
-`g[r][c]: alphabet "symbols"` reads `r * c` single characters, skipping
-whitespace (and comment lines) between them, so rows need not be on separate
-lines and may contain spaces. Symbol `k` (from 0) of the alphabet has value
-`k + base`; `base` defaults to 1. Options, in any order:
-
-- `blank "."`: these characters are 0.
-- `strip "|-"`: these characters are skipped like whitespace.
-- `base 0`: the value of the first symbol.
-
-Any other character is an error. An alphabet needs exactly two dimensions,
-cannot be a list or a capture, and works on bytes, so use ASCII symbols.
-
-```iris
-h: 1..
-w: 1..
-maze[h][w]: alphabet ".#SE" base 0
-```
-
-```input
-2 3
-S.#
-.#E
-```
-
-```data
-h = 2
-w = 3
-maze = [[2, 0, 1], [0, 1, 3]]
-```
-
-## 6 Line statements and patterns
-
-| Statement | Effect |
-|---|---|
-| `line "pattern"` | The rest of the current line (or the next line with data) must match the pattern; consumes the line. |
-| `find "pattern"` | Discard lines until one matches; consume it. |
-| `skip line`, `skip e lines` | Discard lines (rule in §2). Blank and comment lines do not count. |
-| `expect "p" "cnf"` | The next tokens must be exactly these strings, in order. |
-
-### Patterns
-
-A pattern is literal text with captures. It must match the whole rest of the
-line (trailing spaces ignored), exactly and case-sensitively.
-
-| Item | Meaning |
-|---|---|
-| `{x:type}` | Read a value of any type except an alphabet, store it as `x`. |
-| `{x}` | Same as `{x:word}`. |
-| `{:int}`, `{_}` | Check a value without storing it. |
-| `{$x}` | Match the current value of `x` (an integer or a string). Defines nothing. |
-| A space or tab | Matches any run of spaces and tabs, including none. Between two word-like items (captures, letters, digits) at least one blank is required in the input. |
-| `...` | At the end of a pattern: accept any remaining text. |
-
-So `"DIMENSION : {n:int}"` accepts `DIMENSION: 5` and `DIMENSION :5`, while
-`"N={n:int}"` rejects `N = 5`. Write a space around punctuation in a
-pattern to accept optional spacing in the input.
-
-Captures match greedily and never backtrack: a word capture ends at a blank
-or at the first character of the literal that follows it; a numeric capture
-takes the longest number-like run; a `rest` capture takes everything left.
-`{x:float}e` therefore fails on `2e`. Range bounds of captures are checked
-after the whole line matched, so `"{v:0..n} {n:int}"` works. A capture's
-range violation is an error, not a mismatch.
-
-```iris
-line "p edge {n:1..} {m:0..}"
-repeat m {
-  line "e {u:1..n} {v:1..n} ..."
-}
-line "name: {title:rest}"
-```
-
-```input
-p edge 3 2
-e 1 2 the rest of this line is ignored
-e 2 3
-name: Small graph
-```
-
-```data
-n = 3
-m = 2
-u = [1, 2]
-v = [2, 3]
-title = "Small graph"
-```
-
-## 7 Repeats, records, and columns
-
-### Forms
-
-| Form | Iterations |
-|---|---|
-| `repeat e { ... }` | `e` times; `e` is evaluated once and must be in 0..2147483647. |
-| `repeat until "END" "STOP" { ... }` | Until the next token is one of the strings. That token is consumed; `store x` before the block keeps it in `x`. Missing terminator is an error. |
-| `repeat until eof { ... }` | Until no data remains. The body must consume input. |
-
-The terminator test happens only *before* each iteration, against the next
-token after normal skipping, with exact text comparison.
-
-### Columns
-
-Each name defined in a repeat body becomes an array with one element per
-iteration: a scalar field becomes a depth-1 column, an array field a column
-of rows (ragged if lengths differ), and nested repeats add further levels.
-Records are stored column-wise.
-
-```iris
-t: 1..
-repeat t {
-  n: 0..
-  a[n]: int
+{
+  "mode": "slow",
+  "n": 2,
+  "notes": ["first", "second"],
+  "points": [{"x": 3, "y": 4}, {"x": 5, "y": 6}]
 }
 ```
 
-```input
-2
-3
-1 2 3
-1
-9
-```
+## 9 Keyed rows and matrices
 
-```data
-t = 2
-n = [3, 1]
-a = [[1, 2, 3], [9]]
-```
-
-Rules that matter when you design the body:
-
-- **A scalar must be defined in every iteration.** If an `if` reads `x: int`
-  in only some iterations, reading fails with `'x' is defined in only some
-  repetitions`. Define it in every branch (for example with `let x = 0`),
-  or make it an array, such as `x[1]: int` or `x[0]: int`: a missing or
-  empty array is an empty row.
-- **All rows of a column must have the same depth**, and a column cannot
-  mix strings and numbers. Integers and floats mix by promotion to float.
-- **The column replaces any earlier entry of the same name**, including a
-  top-level scalar: after `n: int repeat n { n: int }`, `n` is the column.
-  Use distinct names everywhere.
-- Inside the body, a field's value from the previous iteration is not
-  available; enclosing values are.
-- A repeat with zero iterations still creates its (empty) columns.
-
-### Records, `as`, and `each`
-
-Each iteration is a *record*. `repeat n as nodes { each node ... }` names
-the list of records `nodes` and the current record `node`; either is
-optional, and `each` must be the first statement of the body. Record names
-are not data entries and must differ from all other names.
-
-- `nodes[0].ready`: a field of one record. `size(nodes)` counts records.
-- `node.ready` inside the body: the current record's field.
-- In checks after the repeat, `node.ready` (or plain `ready`) means *each*
-  record (§10).
-- Nested lists are reached through a record: `job.steps`, `jobs[1].steps`.
-
-### `index`
-
-`index b` inside a repeat reads an integer that must equal the current
-iteration number plus `b` (iterations count from 0), then discards it. Use
-`index 1` for 1-based row numbers in the input.
+`keyed n by id from b line { id: int, ... }` reads n lines in any order
+and places each at index id - b. The first field must be the key; a key
+outside b through b + n - 1, or a repeated key, is `E-STRUCTURE-KEY`.
 
 ```iris
 n: 1..
-repeat n as items {
-  each item
-  index 1
-  weight: 0..
-  value: 0..
+rows: keyed n by id from 1 line {
+  id: int,
+  w: 0..
 }
-check item.weight > 0 "items must have positive weight"
 ```
 
 ```input
-2
-1 3 10
-2 4 7
+3
+2 20
+1 10
+3 30
 ```
 
 ```data
-n = 2
-weight = [3, 4]
-value = [10, 7]
+{"n": 3, "rows": [{"id": 1, "w": 10}, {"id": 2, "w": 20}, {"id": 3, "w": 30}]}
 ```
 
-## 8 Conditionals, let, and sections
+`matrix[r, c] T` reads r rows of c numeric values (int, bigint, float or
+a decimal) and keeps both dimensions. The suffix chooses the row boundary:
 
-`if e { ... } else if f { ... } else { ... }` runs one branch. Branches
-introduce no scope: a definition inside is visible afterwards.
-
-`let x = e` evaluates an expression and stores it as an entry. Use it for
-derived values, defaults, and whole-column aggregates for checks.
-`defined(x)` tests whether `x` has been defined on the executed path.
-
-### Sections
-
-`sections` handles lines in any order, as in TSPLIB headers:
+| Suffix | A row |
+|---|---|
+| none | The next c tokens, across any lines |
+| `strict` | Exactly one line of c tokens |
+| `wrapped` | Starts on a fresh line and may span lines; blank lines before it are skipped |
+| `layout p` | A triangle or full matrix chosen by a `layouts` field p; the matrix must be square |
 
 ```iris
-sections until "EOF" skip other {
-  "NAME : {name:rest}" optional
-  "DIMENSION : {n:1..}"
-  "CAPACITY : {capacity:0..}"
-  "DEMAND_SECTION" {
-    repeat n {
-      index 1
-      demand: 0..capacity
-    }
+n: 1..
+type Packing = layouts {
+  "FULL" => full
+  "UPPER" => upper by rows
+  "LOWER_DIAG" => lower diagonal by rows
+}
+packing: Packing
+d: matrix[n, n] 0.. layout packing
+m: matrix[2, n] int strict
+```
+
+```input
+3 UPPER
+1 2
+3
+7 8 9
+4 5 6
+```
+
+```data
+{
+  "d": [[0, 1, 2], [1, 0, 3], [2, 3, 0]],
+  "m": [[7, 8, 9], [4, 5, 6]],
+  "n": 3,
+  "packing": "UPPER"
+}
+```
+
+A triangle is mirrored; an omitted diagonal is zero. Plain JSON writes a
+matrix as an array of rows, like an array of arrays, but the two differ in
+the schema: a matrix keeps its column count when it has no rows.
+
+## 10 Values and expressions
+
+Types: `int` (signed 64-bit, every operation checked for overflow),
+`bigint`, `float` (finite binary64), `bool`, `string`, records, variants,
+arrays and matrices. A field can be optional: absent from JSON, tested with
+`present(x)`.
+
+| Expression | Meaning |
+|---|---|
+| `+ - * / %` | Arithmetic on two values of one numeric type; `/` truncates toward zero for ints; bigint allows only `+`, `-` and `sum` |
+| `== != < <= > >=` | Like scalars; strings order by Unicode scalar values |
+| `&& \|\| !` | Booleans, short-circuit |
+| `a[i]`, `r.f` | Zero-based index (a bad index fails); field |
+| `jobs.steps.duration` | Projection through arrays; keeps one array level per array |
+| `size(a)` | Elements, matrix rows, or the characters of a string |
+| `sum(a)`, `min(a)`, `max(a)`, `distinct(a)` | Over one array level; `min` and `max` fail on an empty array |
+| `flatten(a)` | Remove one array level (or drop absent elements) |
+| `all(x in a: p)`, `any(x in a: p)` | Quantifiers; true and false on an empty array |
+| `sum(x in a where p: e)` | Sum of e over the elements satisfying p; `where` also works with `all` and `any`; `min` and `max` take no binder |
+| `present(x)`, `v is tag` | Presence of an optional value; the tag of a variant |
+| `floor(x)`, `ceil(x)`, `round(x)` | A float to an int |
+| `iris.max_int`, ... | Limits; host libraries add namespaces such as `Gecode.max_int` |
+
+There is no promotion and no truthiness: `x * 2` is an error for a float
+x (write `2.0`), and `if`, `&&` and `!` need booleans. There is no array
+construction, slicing, string operation or user function.
+
+```iris
+jobs: [2] line {
+  steps: [0..] {
+    machine: 0..
+    duration: 0..
   }
 }
+by_job = jobs.steps.duration
+total = sum(flatten(jobs.steps.duration))
+heavy = sum(j in jobs where size(j.steps) > 1: sum(j.steps.duration))
 ```
 
 ```input
-NAME : small one
-TYPE : CVRP
-DIMENSION: 3
-CAPACITY : 10
-DEMAND_SECTION
-1 0
-2 4
-3 5
-EOF
+2 0 4 1 3
+1 1 6
 ```
 
 ```data
-name = "small one"
-n = 3
-capacity = 10
-demand = [0, 4, 5]
+{
+  "by_job": [[4, 3], [6]],
+  "heavy": 7,
+  "jobs": [
+    {"steps": [{"duration": 4, "machine": 0}, {"duration": 3, "machine": 1}]},
+    {"steps": [{"duration": 6, "machine": 1}]}
+  ],
+  "total": 13
+}
 ```
 
-- Each line is matched against the arms in order; the first match runs. An
-  arm's body may read the following input (the section's data).
-- Every arm must match **exactly once**, unless marked `optional` (at most
-  once). A second matching line is an error, so one sections statement
-  cannot read repeated records; use `repeat` for those. A sections
-  statement with `optional last` arms inside a repeat reads one line per
-  iteration in whichever form it takes ([choosing among line
-  forms](patterns.md#query-lines-with-an-operation-keyword)).
-- `until "EOF"` ends at that token (optional at end of input); `store x`
-  keeps it. `skip other` ignores lines no arm matches; without it they are
-  errors.
-- An arm marked `last` ends the statement after its body; modifiers come in
-  the order `optional last`. Missing required arms are reported at the end.
-- An arm that uses a count such as `n` must come after the arm that defines
-  it in the input.
+## 11 Checks
 
-## 9 Expressions
+`check e "message"` fails with `E-CHECK-FAILED` unless e is true. It runs
+once, where it stands: inside a repeated block once per element, after the
+element's earlier fields. It sees the names defined before it.
 
-| Kind | Forms |
-|---|---|
-| Literals | `3`, `2.5`, `1e9`, `"text"`, `gecode.int_max` (2147483646), `gecode.int_min` (-2147483646) |
-| Arithmetic | `+ - * / % ^` on integers only, checked for overflow; `/` truncates toward zero; `^` is power. |
-| Comparison | `== != < > <= >=` on scalars. Strings support only `==` and `!=`; a string never equals a number (`"5" == 5` is 0). |
-| Logic | `&&`, `\|\|` (short circuit), `!`. Results are 0 or 1. |
-| Indexing | `a[i]` from 0; `a[i][j]` on rows; `rows[i].field` on record lists. |
-| Functions | `size(a)` / `count(a)` (outer length), `min(...)`, `max(...)`, `sum(...)` (over all integer leaves of all arguments), `distinct(...)` (all integer leaves differ), `defined(x)` |
-| Comprehensions | `all(x in a: e)`, `any(x in a: e)`, `count(x in a: e)`, `sum(x in a: e)` |
+The reported input position is a **witness** chosen from the expression:
 
-Precedence from loosest: `||`, `&&`, `== !=`, `< > <= >=`, `+ -`, `* / %`,
-unary `- !`, `^` (right-associative), then `[i]` and `.f`. So `-2^2` is -4.
+- a direct operand path, left to right: `check ready <= due` reports
+  `ready`;
+- in a failing `all`, the first failing element, and inside it a direct
+  path that depends on the binder;
+- in a failing `distinct`, the first repeated element;
+- a value computed from several inputs (a `sum`, an `x = e` field)
+  reports the start of the record that defines it.
 
-Truth: 0, 0.0, `""`, and arrays of length 0 are false; everything else is
-true.
-
-There is **no float arithmetic**: `x * 2` with a float `x` is an error.
-Floats can be compared with numbers and negated. There are no string
-operations (no length, indexing, or concatenation) and no ranges as values
-(`0..n` is only a type). A comprehension binding name must differ from every
-other name in the spec.
-
-## 10 Checks
-
-`check condition "message"` fails reading when the condition is false.
-A check runs where it is written, so put it after the values it uses.
-Errors while evaluating the condition (division by zero, index out of
-range) are errors, not failed checks.
-
-### Checks range over records
-
-In a check, a name defined inside a repeat that does not enclose the check
-stands for **one record's value**, and the check must hold for every
-record. Fields of the same repeat are taken from the same record; fields of
-nested repeats range over every inner record of every outer record.
+`check e at path "message"` reports the value at path instead, for example
+`check ready <= due at due "window closes before it opens"`. The path is
+resolved only when the check fails. A check never changes what is read.
 
 ```iris
-m: 0..
-repeat m as edges {
-  each e
-  u: int
-  v: int
-  w: float
+n: 1..
+items: [n] line {
+  ready: 0..
+  due: 0..
+  check ready <= due at due "window closes before it opens"
 }
-check e.u != e.v "self-loops are not allowed"
-check w > 0.0 "weights must be positive"
+check distinct(items.ready) "two items share a ready time"
 ```
 
 ```input
 2
-1 2 0.5
-3 3 1.5
+0 5
+3 1
 ```
 
 ```error
-check failed for record 2 of 'edges': self-loops are not allowed
+input.txt:3:3: window closes before it opens [E-CHECK-FAILED]
 ```
 
-The record names are lifted **only in checks**. In `let`, `if`, sizes, and
-counts, a repeat field is the whole column.
+Inside `instances`, a false check rejects that instance only; see section
+12. Any other error aborts the whole file.
 
-Inside a check, these positions see the **whole column** instead:
-a name directly inside `defined(...)`, and a name directly after `in` in a
-comprehension. `size`, `count`, `sum`, `min`, `max`, and `distinct` are
-*not* such positions: `check sum(demand) <= capacity` checks each demand
-separately, and `check size(x) == n` fails if `x` is a scalar field. To check a whole column, compute it with `let` first or use a
-comprehension:
+## 12 Parameters, libraries and instances
+
+`param name: R = default` declares a value supplied with
+`--param name=VALUE`. R is a token scalar reader (no `subtract`, decimal
+or index mapping); the default can use earlier parameters and library
+constants. A parameter is not a field. Without a default it is required.
 
 ```iris
-n: 1..
-capacity: 0..
-repeat n {
-  demand: 0..
-}
-check count(d in demand: 1) == n
-let total_demand = sum(demand)
-check total_demand <= capacity "the demand exceeds the capacity"
-check sum(d in demand: d) <= capacity "the same check, written inline"
+param scale: 1.. = 10
+x: int
+scaled = x * scale
 ```
 
-```input
-3 10
-4 5 2
-```
-
-```error
-check failed: the demand exceeds the capacity
-```
-
-More rules:
-
-- A check cannot combine fields of two different repeats (`'x' and 'y' are
-  defined in different repeats`). Aggregate them with `let` first, as in
-  the example above.
-- A name defined both inside and outside a repeat, or in two repeats,
-  cannot be lifted. Use distinct names.
-- Inside a repeat, a check sees the current iteration's values.
-- Checks over records of an empty repeat pass.
-- A failure message names the failing record, using the `as` name when
-  there is one (`record 2 of 'edges'`), and points at the record's input
-  line.
-
-## 11 Parameters and instances
-
-`param name` or `param name = default` defines a value supplied by the
-caller (`iris read --param name=value`). With a default, the caller's string
-is converted to the default's type (`int`, `float`, or kept as a string);
-without one, it is an integer if possible, then a float, then a string. A
-parameter without a default must be supplied. Parameters appear in the data.
-Unknown caller parameters are errors.
-
-`instances { ... }` describes a file with several instances, one per pass
-through the block. It must be the last statement (only `format` may
-follow). Statements before it run once (a leading count of test cases can
-be read there). Reading keeps one instance:
-
-- Without a selector, the file must contain exactly one instance.
-- `--param instance=2` selects the second instance (counting from 1).
-- `--param instance=NAME` selects the first instance whose `name` value is
-  `NAME`; the body may define `name`.
-- Reading stops after the selected instance; later input is not read.
-
-`iris list SPEC FILE` lists the instances, with their names.
-
-```iris
-instances {
-  line "case {name:word}"
-  n: 1..
-  a[n]: int
-}
-```
-
-```input instance=beta
-case alpha
-2 1 2
-case beta
-1 7
+```input --param scale=3
+4
 ```
 
 ```data
-name = "beta"
-n = 1
-a = [7]
+{"scaled": 12, "x": 4}
 ```
 
-When the host wants all test cases at once (the usual case for a solver
-that processes every case), read them with `repeat` instead (§7).
+A **library** is a named table of constants that a host registers. The
+CLI takes it from a file with `--library FILE`:
 
-## 12 Limits and work budgets
+```text
+library Gecode
+let max_int = 2147483646
+let min_int = -2147483646
+```
 
-- Array sizes, repeat counts, and their products must be at most
-  2147483647.
-- Blocks nest at most 256 deep; expressions have a similar nesting limit.
-- *Idle work* (repeat iterations and empty rows that read no input) is
-  limited to about one million per read.
-- *Expression work* (values visited by expressions and checks) is limited
-  to 1048576 + 16 × input bytes. A quadratic check such as
-  `all(x in a: count(y in a: y == x) == 1)` fails on a few thousand values
-  with `the expressions do too much work for the size of the input`. Prefer
-  the built-in functions: `distinct(a)` is linear.
+A spec then writes `Gecode.max_int`, for example
+`param limit: 1.. = Gecode.max_int`. The `iris` namespace is always there.
+
+**Instances.** `instances [count] [key path] { ... }`, the last statement,
+reads several instances from one file. The statements before it form a
+shared prefix; the body runs once per instance and the selected record
+holds the prefix fields and that instance's fields. With a count, exactly
+that many instances follow; without one, instances run to the end of the
+input. `key path` names a field (a string or int) to select by.
+
+```iris
+count: line 0..
+instances count key name {
+  name: line word
+  values: line [] int
+  check sum(values) >= 0 at values "negative total"
+}
+```
+
+```input --index 2
+3
+alpha
+1 2
+beta
+-5 1
+gamma
+
+```
+
+```data
+{"count": 3, "name": "gamma", "values": []}
+```
+
+```input
+3
+alpha
+1 2
+beta
+-5 1
+gamma
+
+```
+
+```list
+input.txt: 3 instances
+  0 alpha
+  1 beta (rejected: negative total)
+  2 gamma
+```
+
+- `iris read` with neither `--index` nor `--key` needs exactly one
+  instance; otherwise it fails with `E-CALL-SELECTION`.
+- `--index N` (zero-based) or `--key K` selects one; `--all` reads every
+  instance into a JSON array and fails on the first rejected one.
+- `iris list` lists every instance with its key and rejection.
+- Every operation validates the whole file first: a malformed last
+  instance fails a read of the first.
+- Only a false check rejects an instance. Inside an instance, after the
+  first false check the later checks of that instance are skipped.
+
+## 13 Limits
+
+The CLI bounds file size (`--max-file-bytes`, 64 MiB by default) and work
+(`--max-work`, ten million units by default). Work grows with the input
+read and the expressions evaluated; a quadratic check over a large array,
+such as `all(a in xs: all(b in xs: ...))`, exhausts it. Prefer
+`distinct(xs)`. A resource stop says nothing about the file's validity.

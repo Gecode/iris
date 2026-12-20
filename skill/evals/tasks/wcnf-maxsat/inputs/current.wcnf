@@ -1,0 +1,11 @@
+c Hand-made MaxSAT instance in the current layout
+c hard clauses start with h
+h 1 -2 3 0
+h -1 2 0
+c soft clauses start with their weight
+7 -3 0
+5000000000 2 4 0
+c a comment between clauses
+1 -4
+ -1 0
+h 4 0

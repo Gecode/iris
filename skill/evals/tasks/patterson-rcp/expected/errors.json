@@ -1,0 +1,30 @@
+{
+  "hidden/invalid-last-successor.rcp": {
+    "codes": [
+      "E-INPUT-BOUNDS",
+      "E-CHECK-FAILED"
+    ],
+    "column": 7,
+    "line": 6,
+    "path": [
+      "activities",
+      3,
+      "successors",
+      0
+    ]
+  },
+  "hidden/invalid-successor-order.rcp": {
+    "codes": [
+      "E-INPUT-BOUNDS",
+      "E-CHECK-FAILED"
+    ],
+    "column": 12,
+    "line": 9,
+    "path": [
+      "activities",
+      4,
+      "successors",
+      0
+    ]
+  }
+}

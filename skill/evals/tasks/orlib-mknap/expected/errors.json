@@ -1,0 +1,36 @@
+{
+  "hidden/invalid-missing-problem.txt": {
+    "codes": [
+      "E-INPUT-MISSING"
+    ],
+    "column": 1,
+    "line": 6,
+    "path": [
+      1,
+      "n"
+    ]
+  },
+  "hidden/invalid-optimum.txt": {
+    "codes": [
+      "E-CHECK-FAILED"
+    ],
+    "column": 6,
+    "line": 6,
+    "path": [
+      1,
+      "optimum"
+    ]
+  },
+  "hidden/invalid-truncated.txt": {
+    "codes": [
+      "E-INPUT-MISSING"
+    ],
+    "column": 1,
+    "line": 10,
+    "path": [
+      1,
+      "capacities",
+      1
+    ]
+  }
+}

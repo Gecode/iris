@@ -1,0 +1,16 @@
+# Reads a machine assignment file. It works, but its output does not match
+# the contract yet.
+line "machines {machines:1..}"
+line {
+  expect "capacity"
+  capacity: [machines] 1..
+}
+line "jobs {n:1..}"
+jobs: [n] line {
+  id: 1..n
+  duration: 1..
+  k: 0..
+  allowed: [k] 1..machines
+}
+total_capacity = sum(capacity)
+check distinct(jobs.id) "a job number repeats"

@@ -1,0 +1,44 @@
+# Reference reader for the PSPLIB multi-mode (.mm) task. Used only by the
+# self-test of skill/evals/score.py.
+type Count = 0..
+line of "*"
+line "file with basedata : {basedata:word}"
+line "initial value random generator : {seed:int}"
+line of "*"
+line "projects : {_:1..1}"
+line "jobs (incl. supersource/sink ) : {jobs:2..}"
+line "horizon : {horizon:Count}"
+line "RESOURCES"
+line "- renewable : {renewable:Count} R"
+line "- nonrenewable : {nonrenewable:Count} N"
+line "- doubly constrained : {doubly:Count} D"
+let resources = renewable + nonrenewable + doubly
+line of "*"
+line "PROJECT INFORMATION:"
+line "pronr. #jobs rel.date duedate tardcost MPM-Time"
+_: line [6] Count
+line of "*"
+line "PRECEDENCE RELATIONS:"
+line "jobnr. #modes #successors successors"
+precedence: [jobs as i] line {
+  _: i + 1..i + 1
+  mode_count: 1..
+  successors: [0..<jobs] 2..jobs subtract 1
+}
+line of "*"
+line "REQUESTS/DURATIONS:"
+_: line [3 + 2 * resources] word
+line of "-"
+requests: [jobs as i] {
+  _: i + 1..i + 1
+  modes: [precedence[i].mode_count as k] {
+    _: k + 1..k + 1
+    duration: Count
+    demand: [resources] Count
+  }
+}
+line of "*"
+line "RESOURCEAVAILABILITIES:"
+_: line [2 * resources] word
+capacity: line [resources] Count
+line of "*"

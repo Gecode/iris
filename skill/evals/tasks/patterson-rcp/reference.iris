@@ -1,0 +1,10 @@
+# Reference reader for the Patterson RCPSP task. Used only by the self-test
+# of skill/evals/score.py.
+n: 2..
+resources: 0..
+capacity: [resources] 0..
+activities: [n as i] {
+  duration: 0..
+  demand: [resources] 0..
+  successors: [0..<n] i + 2..n
+}

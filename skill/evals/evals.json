@@ -1,0 +1,567 @@
+{
+  "skill_name": "iris",
+  "evals": [
+    {
+      "id": 1,
+      "name": "mrcpsp-mm",
+      "kind": "author",
+      "prompt_file": "prompt.md",
+      "files": ["tasks/mrcpsp-mm/inputs/mm8.mm"],
+      "expected_output": "work/reader.iris reads PSPLIB multi-mode files into the stated fields, with 0-based successors and per-job mode records.",
+      "expectations": [
+        "The reader passes iris check and iris fmt --check.",
+        "Every valid file gives exactly the contract's fields and values.",
+        "A wrong precedence job number, an out-of-range successor and a wrong mode number fail at that number."
+      ],
+      "visible_inputs": ["inputs/mm8.mm"],
+      "hidden_inputs": [
+        "hidden/valid-mm6.mm",
+        "hidden/invalid-mode-number.mm",
+        "hidden/invalid-successor.mm",
+        "hidden/invalid-job-number.mm"
+      ],
+      "reads": [
+        {"input": "inputs/mm8.mm", "args": [], "expected": "expected/mm8.json"},
+        {"input": "hidden/valid-mm6.mm", "args": [], "expected": "expected/valid-mm6.json"}
+      ],
+      "negatives": [
+        {"input": "hidden/invalid-mode-number.mm", "args": []},
+        {"input": "hidden/invalid-successor.mm", "args": []},
+        {"input": "hidden/invalid-job-number.mm", "args": []}
+      ],
+      "self_test": {
+        "checks": [
+          {
+            "check": "precedence job numbers",
+            "replace": [
+              "precedence: [jobs as i] line {\n  _: i + 1..i + 1",
+              "precedence: [jobs as i] line {\n  _: int"
+            ],
+            "negatives": ["hidden/invalid-job-number.mm"]
+          },
+          {
+            "check": "successor range",
+            "replace": ["2..jobs subtract 1", "int subtract 1"],
+            "negatives": ["hidden/invalid-successor.mm"]
+          },
+          {
+            "check": "mode numbers",
+            "replace": ["_: k + 1..k + 1", "_: int"],
+            "negatives": ["hidden/invalid-mode-number.mm"]
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "name": "patterson-rcp",
+      "kind": "author",
+      "prompt_file": "prompt.md",
+      "files": ["tasks/patterson-rcp/inputs/pat10.rcp"],
+      "expected_output": "work/reader.iris reads Patterson files, whose successor lists wrap, without exporting the successor counts.",
+      "expectations": [
+        "The reader passes iris check and iris fmt --check.",
+        "Every valid file gives exactly the contract's fields and values, whatever its line breaks.",
+        "A successor numbered no higher than its activity, or any successor of the last activity, fails at that successor."
+      ],
+      "visible_inputs": ["inputs/pat10.rcp"],
+      "hidden_inputs": [
+        "hidden/valid-pat8.rcp",
+        "hidden/valid-pat4.rcp",
+        "hidden/invalid-successor-order.rcp",
+        "hidden/invalid-last-successor.rcp"
+      ],
+      "reads": [
+        {"input": "inputs/pat10.rcp", "args": [], "expected": "expected/pat10.json"},
+        {"input": "hidden/valid-pat8.rcp", "args": [], "expected": "expected/valid-pat8.json"},
+        {"input": "hidden/valid-pat4.rcp", "args": [], "expected": "expected/valid-pat4.json"}
+      ],
+      "negatives": [
+        {"input": "hidden/invalid-successor-order.rcp", "args": []},
+        {"input": "hidden/invalid-last-successor.rcp", "args": []}
+      ],
+      "self_test": {
+        "checks": [
+          {
+            "check": "successor order",
+            "replace": ["i + 2..n", "1..n"],
+            "negatives": ["hidden/invalid-successor-order.rcp"]
+          },
+          {
+            "check": "the last activity has no successors",
+            "replace": ["i + 2..n", "i + 2..n + 1"],
+            "negatives": ["hidden/invalid-last-successor.rcp"]
+          }
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "name": "solomon-vrptw",
+      "kind": "author",
+      "prompt_file": "prompt.md",
+      "files": ["tasks/solomon-vrptw/inputs/h105.txt"],
+      "expected_output": "work/reader.iris reads Solomon VRPTW files, with header blocks and customer rows to the end of the file.",
+      "expectations": [
+        "The reader passes iris check and iris fmt --check.",
+        "Every valid file gives exactly the contract's fields and values.",
+        "A reversed time window fails at the due date, a demand above capacity at the demand, and a depot demand other than 0 at that demand."
+      ],
+      "visible_inputs": ["inputs/h105.txt"],
+      "hidden_inputs": [
+        "hidden/valid-h107.txt",
+        "hidden/invalid-window.txt",
+        "hidden/invalid-demand.txt",
+        "hidden/invalid-depot-demand.txt"
+      ],
+      "reads": [
+        {"input": "inputs/h105.txt", "args": [], "expected": "expected/h105.json"},
+        {"input": "hidden/valid-h107.txt", "args": [], "expected": "expected/valid-h107.json"}
+      ],
+      "negatives": [
+        {"input": "hidden/invalid-window.txt", "args": []},
+        {"input": "hidden/invalid-demand.txt", "args": []},
+        {"input": "hidden/invalid-depot-demand.txt", "args": []}
+      ],
+      "self_test": {
+        "checks": [
+          {
+            "check": "demand at most capacity",
+            "replace": ["demand: 0..capacity", "demand: 0.."],
+            "negatives": ["hidden/invalid-demand.txt"]
+          },
+          {
+            "check": "time windows",
+            "replace": ["  check ready <= due at due \"time window closes before it opens\"\n", ""],
+            "negatives": ["hidden/invalid-window.txt"]
+          },
+          {
+            "check": "depot demand",
+            "replace": ["check customers[0].demand == 0 \"the depot has a demand\"\n", ""],
+            "negatives": ["hidden/invalid-depot-demand.txt"]
+          }
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "name": "orlib-scp",
+      "kind": "author",
+      "prompt_file": "prompt.md",
+      "files": ["tasks/orlib-scp/inputs/scp-hand1.txt"],
+      "expected_output": "work/reader.iris reads OR-Library set covering files with 0-based cover lists and a computed total cost.",
+      "expectations": [
+        "The reader passes iris check and iris fmt --check.",
+        "Every valid file gives exactly the contract's fields and values, with total_cost computed and no per-row counts.",
+        "A cost of 0 fails at the cost, an empty row at its count, a column out of range at the column and a repeated column at its second occurrence."
+      ],
+      "visible_inputs": ["inputs/scp-hand1.txt"],
+      "hidden_inputs": [
+        "hidden/valid-scp-hand2.txt",
+        "hidden/valid-scp-hand3.txt",
+        "hidden/invalid-column-range.txt",
+        "hidden/invalid-repeated-column.txt",
+        "hidden/invalid-zero-cost.txt",
+        "hidden/invalid-empty-row.txt"
+      ],
+      "reads": [
+        {"input": "inputs/scp-hand1.txt", "args": [], "expected": "expected/scp-hand1.json"},
+        {
+          "input": "hidden/valid-scp-hand2.txt",
+          "args": [],
+          "expected": "expected/valid-scp-hand2.json"
+        },
+        {
+          "input": "hidden/valid-scp-hand3.txt",
+          "args": [],
+          "expected": "expected/valid-scp-hand3.json"
+        }
+      ],
+      "negatives": [
+        {"input": "hidden/invalid-column-range.txt", "args": []},
+        {"input": "hidden/invalid-repeated-column.txt", "args": []},
+        {"input": "hidden/invalid-zero-cost.txt", "args": []},
+        {"input": "hidden/invalid-empty-row.txt", "args": []}
+      ],
+      "self_test": {
+        "checks": [
+          {
+            "check": "positive costs",
+            "replace": ["costs: [columns] 1..", "costs: [columns] 0.."],
+            "negatives": ["hidden/invalid-zero-cost.txt"]
+          },
+          {
+            "check": "nonempty rows",
+            "replace": ["cover: [rows] [1..]", "cover: [rows] [0..]"],
+            "negatives": ["hidden/invalid-empty-row.txt"]
+          },
+          {
+            "check": "column range",
+            "replace": ["1..columns subtract 1", "int subtract 1"],
+            "negatives": ["hidden/invalid-column-range.txt"]
+          },
+          {
+            "check": "no repeated column",
+            "replace": ["check all(r in cover: distinct(r)) \"a row lists a column twice\"\n", ""],
+            "negatives": ["hidden/invalid-repeated-column.txt"]
+          }
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "name": "qaplib-sln",
+      "kind": "author",
+      "prompt_file": "prompt.md",
+      "files": ["tasks/qaplib-sln/inputs/hand12.sln", "tasks/qaplib-sln/inputs/hand15.sln"],
+      "expected_output": "work/reader.iris reads QAPLIB solution files into a 0-based assignment whose locations are distinct.",
+      "expectations": [
+        "The reader passes iris check and iris fmt --check.",
+        "Every valid file gives exactly the contract's fields and values, with blank or comma separators.",
+        "A location out of range fails at the number and a repeated location at its second occurrence."
+      ],
+      "visible_inputs": ["inputs/hand12.sln", "inputs/hand15.sln"],
+      "hidden_inputs": [
+        "hidden/valid-hand20.sln",
+        "hidden/valid-hand5.sln",
+        "hidden/invalid-repeated-facility.sln",
+        "hidden/invalid-facility-range.sln"
+      ],
+      "reads": [
+        {"input": "inputs/hand12.sln", "args": [], "expected": "expected/hand12.json"},
+        {"input": "inputs/hand15.sln", "args": [], "expected": "expected/hand15.json"},
+        {"input": "hidden/valid-hand20.sln", "args": [], "expected": "expected/valid-hand20.json"},
+        {"input": "hidden/valid-hand5.sln", "args": [], "expected": "expected/valid-hand5.json"}
+      ],
+      "negatives": [
+        {"input": "hidden/invalid-repeated-facility.sln", "args": []},
+        {"input": "hidden/invalid-facility-range.sln", "args": []}
+      ],
+      "self_test": {
+        "checks": [
+          {
+            "check": "location range",
+            "replace": ["1..n subtract 1", "int subtract 1"],
+            "negatives": ["hidden/invalid-facility-range.sln"]
+          },
+          {
+            "check": "distinct locations",
+            "replace": ["check distinct(assignment) \"a location is assigned twice\"\n", ""],
+            "negatives": ["hidden/invalid-repeated-facility.sln"]
+          }
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "name": "orlib-mknap",
+      "kind": "author",
+      "prompt_file": "prompt.md",
+      "files": ["tasks/orlib-mknap/inputs/mknap-hand.txt"],
+      "expected_output": "work/reader.iris reads each mknap1 problem as an instance, selected with --index or read with --all.",
+      "expectations": [
+        "The reader passes iris check and iris fmt --check.",
+        "--index 1 and --all give exactly the contract's records.",
+        "A file with fewer than K problems, or one cut inside a problem, fails at its end, and an optimum above the total profit at the optimum."
+      ],
+      "visible_inputs": ["inputs/mknap-hand.txt"],
+      "hidden_inputs": [
+        "hidden/valid-mknap-two.txt",
+        "hidden/invalid-truncated.txt",
+        "hidden/invalid-optimum.txt",
+        "hidden/invalid-missing-problem.txt"
+      ],
+      "reads": [
+        {
+          "input": "inputs/mknap-hand.txt",
+          "args": ["--index", "1"],
+          "expected": "expected/mknap-hand-index-1.json"
+        },
+        {
+          "input": "inputs/mknap-hand.txt",
+          "args": ["--all"],
+          "expected": "expected/mknap-hand-all.json"
+        },
+        {
+          "input": "hidden/valid-mknap-two.txt",
+          "args": ["--index", "0"],
+          "expected": "expected/valid-mknap-two-index-0.json"
+        },
+        {
+          "input": "hidden/valid-mknap-two.txt",
+          "args": ["--all"],
+          "expected": "expected/valid-mknap-two-all.json"
+        }
+      ],
+      "negatives": [
+        {"input": "hidden/invalid-truncated.txt", "args": ["--all"]},
+        {"input": "hidden/invalid-optimum.txt", "args": ["--all"]},
+        {"input": "hidden/invalid-missing-problem.txt", "args": ["--all"]}
+      ],
+      "self_test": {
+        "checks": [
+          {
+            "check": "optimum at most the total profit",
+            "replace": ["  check optimum <= sum(profits) \"optimum above the total profit\"\n", ""],
+            "negatives": ["hidden/invalid-optimum.txt"]
+          },
+          {
+            "check": "exactly K problems",
+            "replace": ["instances problems {", "instances {"],
+            "negatives": ["hidden/invalid-missing-problem.txt"]
+          }
+        ],
+        "inherent": {"hidden/invalid-truncated.txt": "the file ends inside the second problem"}
+      }
+    },
+    {
+      "id": 7,
+      "name": "wcnf-maxsat",
+      "kind": "author",
+      "prompt_file": "prompt.md",
+      "files": ["tasks/wcnf-maxsat/inputs/current.wcnf"],
+      "expected_output": "work/reader.iris gives the format library's WCNF data for both layouts.",
+      "expectations": [
+        "The reader passes iris check and iris fmt --check.",
+        "The current and legacy layouts give exactly the library reader's data, with big integer weights as strings.",
+        "Each of the library reader's checks fails where the prompt says: weight range, legacy literals, a weight above TOP, soft weights that reach TOP and the total weight in both layouts."
+      ],
+      "visible_inputs": ["inputs/current.wcnf"],
+      "hidden_inputs": [
+        "hidden/valid-legacy.wcnf",
+        "hidden/valid-current-only-soft.wcnf",
+        "hidden/invalid-soft-reach-top.wcnf",
+        "hidden/invalid-literal.wcnf",
+        "hidden/invalid-weight-above-top.wcnf",
+        "hidden/invalid-weight-range.wcnf",
+        "hidden/invalid-total-current.wcnf",
+        "hidden/invalid-total-legacy.wcnf"
+      ],
+      "reads": [
+        {"input": "inputs/current.wcnf", "args": [], "expected": "expected/current.json"},
+        {"input": "hidden/valid-legacy.wcnf", "args": [], "expected": "expected/valid-legacy.json"},
+        {
+          "input": "hidden/valid-current-only-soft.wcnf",
+          "args": [],
+          "expected": "expected/valid-current-only-soft.json"
+        }
+      ],
+      "negatives": [
+        {"input": "hidden/invalid-soft-reach-top.wcnf", "args": []},
+        {"input": "hidden/invalid-literal.wcnf", "args": []},
+        {"input": "hidden/invalid-weight-above-top.wcnf", "args": []},
+        {"input": "hidden/invalid-weight-range.wcnf", "args": []},
+        {"input": "hidden/invalid-total-current.wcnf", "args": []},
+        {"input": "hidden/invalid-total-legacy.wcnf", "args": []}
+      ],
+      "self_test": {
+        "checks": [
+          {
+            "check": "weight range",
+            "replace": ["type Weight = 1n..<9223372036854775808n", "type Weight = 1n.."],
+            "negatives": ["hidden/invalid-weight-range.wcnf"]
+          },
+          {
+            "check": "legacy literals",
+            "replace": ["-vars..vars", "int"],
+            "negatives": ["hidden/invalid-literal.wcnf"]
+          },
+          {
+            "check": "no weight above TOP",
+            "replace": ["      check weight <= top \"weight above top\"\n", ""],
+            "negatives": ["hidden/invalid-weight-above-top.wcnf"]
+          },
+          {
+            "check": "soft weights below TOP",
+            "replace": [
+              "    check sum(c in clauses where !c.hard: c.weight) < top \"soft weights reach top\"\n",
+              ""
+            ],
+            "negatives": ["hidden/invalid-soft-reach-top.wcnf"]
+          },
+          {
+            "check": "legacy total weight",
+            "replace": [
+              "    check sum(clauses.weight) < 18446744073709551615n \"total weight too large\"\n",
+              ""
+            ],
+            "negatives": ["hidden/invalid-total-legacy.wcnf"]
+          },
+          {
+            "check": "current total weight",
+            "replace": [
+              "    check sum(c in clauses where c.cost is soft: c.cost.weight) < 18446744073709551615n\n      \"total weight too large\"\n",
+              ""
+            ],
+            "negatives": ["hidden/invalid-total-current.wcnf"]
+          }
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "name": "dimacs-col-zero-based",
+      "kind": "author",
+      "prompt_file": "prompt.md",
+      "files": ["tasks/dimacs-col-zero-based/inputs/wheel5.col"],
+      "expected_output": "work/reader.iris reads DIMACS graphs into 0-based edges, with self-loop and edge count checks.",
+      "expectations": [
+        "The reader passes iris check and iris fmt --check.",
+        "Every valid file gives exactly the contract's fields and values, with no weights.",
+        "A node out of range fails at that number, a self-loop at its first node, a missing edge line at the end of the file and an extra edge as trailing input."
+      ],
+      "visible_inputs": ["inputs/wheel5.col"],
+      "hidden_inputs": [
+        "hidden/valid-path.col",
+        "hidden/valid-isolated.col",
+        "hidden/invalid-self-loop.col",
+        "hidden/invalid-extra-edge.col",
+        "hidden/invalid-node.col",
+        "hidden/invalid-few-edges.col"
+      ],
+      "reads": [
+        {"input": "inputs/wheel5.col", "args": [], "expected": "expected/wheel5.json"},
+        {"input": "hidden/valid-path.col", "args": [], "expected": "expected/valid-path.json"},
+        {
+          "input": "hidden/valid-isolated.col",
+          "args": [],
+          "expected": "expected/valid-isolated.json"
+        }
+      ],
+      "negatives": [
+        {"input": "hidden/invalid-self-loop.col", "args": []},
+        {"input": "hidden/invalid-extra-edge.col", "args": []},
+        {"input": "hidden/invalid-node.col", "args": []},
+        {"input": "hidden/invalid-few-edges.col", "args": []}
+      ],
+      "self_test": {
+        "checks": [
+          {
+            "check": "node range",
+            "replace": ["type Node = 1..nodes subtract 1", "type Node = int subtract 1"],
+            "negatives": ["hidden/invalid-node.col"]
+          },
+          {
+            "check": "no self-loop",
+            "replace": ["check all(e in edges: e.u != e.v) \"self-loop\"\n", ""],
+            "negatives": ["hidden/invalid-self-loop.col"]
+          },
+          {
+            "check": "exactly EDGES edges",
+            "replace": ["edges: [edge_count] line", "edges: [] line"],
+            "negatives": ["hidden/invalid-few-edges.col", "hidden/invalid-extra-edge.col"]
+          }
+        ]
+      }
+    },
+    {
+      "id": 9,
+      "name": "debug-failed-input",
+      "kind": "debug",
+      "prompt_file": "prompt.md",
+      "files": [
+        "tasks/debug-failed-input/given/jobs.iris",
+        "tasks/debug-failed-input/inputs/good.txt",
+        "tasks/debug-failed-input/inputs/bad.txt"
+      ],
+      "expected_output": "result.json records each failure's code, position, path and spec line with a correct verdict, and work/reader.iris fixes the reader.",
+      "expectations": [
+        "The diagnostics match the CLI's errors for the given reader field by field.",
+        "good.txt is a spec fault: the jobs are read as a token stream of M steps each, so a short job line takes steps from the next and a repeat is reported one line late; bad.txt is an input fault.",
+        "The fixed reader reads job lines of any length, makes the stated checks and rejects bad.txt at the repeated machine."
+      ],
+      "visible_inputs": ["inputs/good.txt", "inputs/bad.txt"],
+      "given": ["given/jobs.iris"],
+      "hidden_inputs": [
+        "hidden/valid-varied.txt",
+        "hidden/valid-full.txt",
+        "hidden/invalid-repeat.txt",
+        "hidden/invalid-machine.txt",
+        "hidden/invalid-few-jobs.txt",
+        "hidden/invalid-extra-job.txt"
+      ],
+      "reads": [
+        {"input": "inputs/good.txt", "args": [], "expected": "expected/good.json"},
+        {"input": "hidden/valid-varied.txt", "args": [], "expected": "expected/valid-varied.json"},
+        {"input": "hidden/valid-full.txt", "args": [], "expected": "expected/valid-full.json"}
+      ],
+      "negatives": [
+        {"input": "inputs/bad.txt", "args": []},
+        {"input": "hidden/invalid-repeat.txt", "args": []},
+        {"input": "hidden/invalid-machine.txt", "args": []},
+        {"input": "hidden/invalid-few-jobs.txt", "args": []},
+        {"input": "hidden/invalid-extra-job.txt", "args": []}
+      ],
+      "self_test": {
+        "checks": [
+          {
+            "check": "machine range",
+            "replace": ["machine: 0..<n_machines", "machine: 0.."],
+            "negatives": ["hidden/invalid-machine.txt"]
+          },
+          {
+            "check": "no repeated machine",
+            "replace": ["  check distinct(steps.machine) \"a job uses a machine twice\"\n", ""],
+            "negatives": ["inputs/bad.txt", "hidden/invalid-repeat.txt"]
+          },
+          {
+            "check": "exactly N job lines",
+            "replace": ["jobs: [n_jobs] line", "jobs: [] line"],
+            "negatives": ["hidden/invalid-few-jobs.txt", "hidden/invalid-extra-job.txt"]
+          }
+        ]
+      }
+    },
+    {
+      "id": 10,
+      "name": "local-export",
+      "kind": "export",
+      "prompt_file": "prompt.md",
+      "files": ["tasks/local-export/given/machines.iris", "tasks/local-export/inputs/plant.txt"],
+      "expected_output": "work/reader.iris exports exactly the contract: no job numbers, counts or total capacity, plus the computed total duration.",
+      "expectations": [
+        "The reader passes iris check and iris fmt --check.",
+        "Every valid file gives exactly the contract's fields and values.",
+        "Wrong job numbers, machine numbers and an overloaded plant fail where the contract says."
+      ],
+      "visible_inputs": ["inputs/plant.txt"],
+      "given": ["given/machines.iris"],
+      "hidden_inputs": [
+        "hidden/valid-small.txt",
+        "hidden/valid-wide.txt",
+        "hidden/invalid-job-order.txt",
+        "hidden/invalid-overload.txt",
+        "hidden/invalid-machine.txt"
+      ],
+      "reads": [
+        {"input": "inputs/plant.txt", "args": [], "expected": "expected/plant.json"},
+        {"input": "hidden/valid-small.txt", "args": [], "expected": "expected/valid-small.json"},
+        {"input": "hidden/valid-wide.txt", "args": [], "expected": "expected/valid-wide.json"}
+      ],
+      "negatives": [
+        {"input": "hidden/invalid-job-order.txt", "args": []},
+        {"input": "hidden/invalid-overload.txt", "args": []},
+        {"input": "hidden/invalid-machine.txt", "args": []}
+      ],
+      "self_test": {
+        "checks": [
+          {
+            "check": "job order",
+            "replace": ["_: i + 1..i + 1", "_: int"],
+            "negatives": ["hidden/invalid-job-order.txt"]
+          },
+          {
+            "check": "machine range",
+            "replace": ["1..machines subtract 1", "int subtract 1"],
+            "negatives": ["hidden/invalid-machine.txt"]
+          },
+          {
+            "check": "capacity",
+            "replace": ["check total_duration <= total_capacity \"more work than capacity\"\n", ""],
+            "negatives": ["hidden/invalid-overload.txt"]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "formula": {
+    "$tag": "current",
+    "clauses": [
+      {
+        "cost": {
+          "$tag": "soft",
+          "weight": "12"
+        },
+        "literals": [
+          1
+        ]
+      },
+      {
+        "cost": {
+          "$tag": "soft",
+          "weight": "4294967297"
+        },
+        "literals": [
+          -1,
+          2
+        ]
+      },
+      {
+        "cost": {
+          "$tag": "soft",
+          "weight": "3"
+        },
+        "literals": [
+          -2
+        ]
+      }
+    ]
+  }
+}
