@@ -28,6 +28,8 @@ The `iris!` compile-fail and handle tests are described in the
 `view_soundness` are described in the
 [gecode-iris-gen README](../iris-gen/README.md).
 
-The format builders in `examples`, `format_builders` and the views and round
-trips of the other languages still use the 0.1 API until their tasks; see
-[development checks](../../conformance/gaps/README.md).
+The thirteen format builders in `examples` build Iris 1.0 reader specs, and
+`format_builders` reads every format case through them, compares each built
+text with its format and runs each example against its `.out` recording. The
+views and round trips of the other languages still use the 0.1 API until their
+tasks; see [development checks](../../conformance/gaps/README.md).

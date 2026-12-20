@@ -1,8 +1,22 @@
-6 jobs, horizon 10
-2 resources with capacities [4, 4]
-job 1: duration 0, requests [0, 0], successors [2, 3]
-job 2: duration 3, requests [2, 1], successors [4]
-job 3: duration 2, requests [1, 3], successors [4, 5]
-job 4: duration 4, requests [3, 0], successors [6]
-job 5: duration 1, requests [2, 2], successors [6]
-job 6: duration 0, requests [0, 0], successors []
+handmade1.bas: 6 jobs, horizon 10
+  2 renewable, 0 nonrenewable, capacities [4, 4]
+  job 1: duration 0, requests [0, 0], successors [2, 3]
+  job 2: duration 3, requests [2, 1], successors [4]
+  job 3: duration 2, requests [1, 3], successors [4, 5]
+  job 4: duration 4, requests [3, 0], successors [6]
+  job 5: duration 1, requests [2, 2], successors [6]
+  job 6: duration 0, requests [0, 0], successors []
+handmade2.bas: 5 jobs, horizon 9
+  1 renewable, 1 nonrenewable, capacities [3, 12]
+  job 1: duration 0, requests [0, 0], successors [2, 3, 4]
+  job 2: duration 5, requests [2, 6], successors [5]
+  job 3: duration 3, requests [1, 2], successors [5]
+  job 4: duration 1, requests [2, 4], successors [5]
+  job 5: duration 0, requests [0, 0], successors []
+
+formats/psplib/cases/unknown-successor/input.txt:21:40: integer outside the declared range
+    21 |    3        1          2           4   7
+       |                                        ^
+spec: builder:27
+call site: gecode-iris/examples/psplib.rs:74:14
+code E-INPUT-BOUNDS, path [Field("precedence"), Index(2), Field("successors"), Index(1)]

@@ -167,24 +167,36 @@ contiguous! {
 enum Step<'a> {
     Absent,
     /// An array, and the rest of the path below each of its elements.
-    Array(RecordRef<'a>, &'a [&'a str]),
+    Array(Positions<'a>),
     Value(RecordRef<'a>),
 }
 
 /// Follow `path` from `value` up to the next array, through records,
 /// selected variant arms and optional values. A field that the selected arm
 /// lacks, or an absent optional value, makes the position absent.
-fn walk<'a>(mut value: RecordRef<'a>, mut path: &'a [&'a str]) -> Result<Step<'a>, AccessError> {
+///
+/// `in_arm` says whether `value` is already below an arm of a variant, as
+/// the elements of an array inside an arm are.
+fn walk<'a>(
+    mut value: RecordRef<'a>,
+    mut path: &'a [&'a str],
+    mut in_arm: bool,
+) -> Result<Step<'a>, AccessError> {
     // Below an arm of a variant, a field that the arm's records lack is
     // absent, as the schema check allows.
-    let mut in_arm = false;
     loop {
         match value.schema() {
             Schema::Optional(_) => match value.optional()? {
                 Some(present) => value = present,
                 None => return Ok(Step::Absent),
             },
-            Schema::Array(_) => return Ok(Step::Array(value, path)),
+            Schema::Array(_) => {
+                return Ok(Step::Array(Positions {
+                    array: value,
+                    path,
+                    in_arm,
+                }));
+            }
             _ => {
                 let Some((name, rest)) = path.split_first() else {
                     return Ok(Step::Value(value));
@@ -334,7 +346,7 @@ impl Depth for D1 {
     fn view<V: Leaf, O: Presence>(step: Step<'_>) -> Result<Self::View<'_, V, O>, AccessError> {
         match step {
             Step::Absent => O::absent(),
-            Step::Array(array, path) => Ok(O::present(Column::new(array, path))),
+            Step::Array(positions) => Ok(O::present(Column::new(positions))),
             Step::Value(_) => Err(AccessError::ExpectedArray),
         }
     }
@@ -352,7 +364,7 @@ macro_rules! array_depths {
             ) -> Result<Self::View<'_, V, O>, AccessError> {
                 match step {
                     Step::Absent => O::absent(),
-                    Step::Array(array, path) => Ok(O::present(Rows::new(array, path))),
+                    Step::Array(positions) => Ok(O::present(Rows::new(positions))),
                     Step::Value(_) => Err(AccessError::ExpectedArray),
                 }
             }
@@ -385,10 +397,13 @@ impl Depth for DynDepth {
 
 /// The positions below one array: its elements, each followed along the rest
 /// of a path.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 struct Positions<'a> {
     array: RecordRef<'a>,
     path: &'a [&'a str],
+    /// Whether the array is below an arm of a variant, so that a field its
+    /// elements lack is absent.
+    in_arm: bool,
 }
 
 impl<'a> Positions<'a> {
@@ -398,7 +413,8 @@ impl<'a> Positions<'a> {
 
     fn step(self, index: usize) -> Option<Step<'a>> {
         let element = self.array.index(index).ok()?;
-        Some(walk(element, self.path).expect("the handle's path was checked against the schema"))
+        let step = walk(element, self.path, self.in_arm);
+        Some(step.expect("the handle's path was checked against the schema"))
     }
 }
 
@@ -416,9 +432,9 @@ impl<V, O> Clone for Column<'_, V, O> {
 impl<V, O> Copy for Column<'_, V, O> {}
 
 impl<'a, V: Leaf, O: Presence> Column<'a, V, O> {
-    fn new(array: RecordRef<'a>, path: &'a [&'a str]) -> Self {
+    fn new(positions: Positions<'a>) -> Self {
         Self {
-            positions: Positions { array, path },
+            positions,
             marker: PhantomData,
         }
     }
@@ -481,9 +497,9 @@ impl<V, R, O> Clone for Rows<'_, V, R, O> {
 impl<V, R, O> Copy for Rows<'_, V, R, O> {}
 
 impl<'a, V: Leaf, R: Depth, O: Presence> Rows<'a, V, R, O> {
-    fn new(array: RecordRef<'a>, path: &'a [&'a str]) -> Self {
+    fn new(positions: Positions<'a>) -> Self {
         Self {
-            positions: Positions { array, path },
+            positions,
             marker: PhantomData,
         }
     }
@@ -547,7 +563,7 @@ impl<'a, V: Leaf> Values<'a, V> {
     /// The number of elements, when this position is an array.
     pub fn len(&self) -> Option<usize> {
         match self.step {
-            Step::Array(array, _) => array.len().ok(),
+            Step::Array(positions) => positions.array.len().ok(),
             _ => None,
         }
     }
@@ -560,10 +576,10 @@ impl<'a, V: Leaf> Values<'a, V> {
 
     /// Element `index` of this array, followed along the handle's path.
     pub fn get(&self, index: usize) -> Option<Self> {
-        let Step::Array(array, path) = self.step else {
+        let Step::Array(positions) = self.step else {
             return None;
         };
-        let step = Positions { array, path }.step(index)?;
+        let step = positions.step(index)?;
         Some(Self {
             step,
             marker: PhantomData,
@@ -604,7 +620,7 @@ pub fn view<'a, V: Leaf, D: Depth, O: Presence>(
 ) -> Result<D::View<'a, V, O>, AccessError> {
     let record = data.record().ok_or(AccessError::ExpectedRecord)?;
     fits::<V, D>(record.schema(), path)?;
-    D::view::<V, O>(walk(record.root(), path)?)
+    D::view::<V, O>(walk(record.root(), path, false)?)
 }
 
 /// Check a handle of value type `V`, depth `D` and presence `O` against

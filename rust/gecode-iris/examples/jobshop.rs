@@ -1,8 +1,9 @@
 use gecode_iris::build::{
-    BuildError, D0, D2, Field, Int, Maybe, SpecBuilder, Str, distinct, gecode, lit, pattern, sum,
-    sum_over, word,
+    BuildError, D0, D2, Field, Int, Maybe, SpecBuilder, Str, distinct, lit, pattern, range, until,
+    word,
 };
-use gecode_iris::{Params, Spec};
+use gecode_iris::{Failure, InstanceKey, Params, ReadOptions, Selector, Spec};
+use std::{error::Error, fs};
 
 /// A job shop reader and the entries a scheduler needs.
 pub struct Jobshop {
@@ -14,35 +15,30 @@ pub struct Jobshop {
     pub duration: Field<Int, D2>,
 }
 
-/// Reads OR-Library and JSPLIB files: a header line with the numbers of jobs
-/// and machines, then one line per job of machine and duration pairs.
+/// Reads OR-Library and JSPLIB files: one instance or more, each a line with
+/// the numbers of jobs and machines, then one line per job of machine and
+/// duration pairs. An OR-Library instance is named by its `instance` line.
 pub fn jobshop() -> Result<Jobshop, BuildError> {
-    let mut b = SpecBuilder::new("jobshop");
-    b.comment(["#", "+++"]);
+    let b = SpecBuilder::new();
+    b.comment(&["#", "+++"]);
+    b.ignore_blank_lines();
     let (name, n_jobs, n_machines, machine, duration) = b.instances(|i| {
-        let name = i.optional_capture("name", word());
-        let n_jobs = i.capture("n_jobs", 1..);
-        let n_machines = i.capture("n_machines", 1..);
-        let (job, machine, duration) = i.sections().skip_other().body(|s| {
-            s.arm(pattern!("instance {name}")).optional();
-            s.arm(pattern!("{n_jobs} {n_machines}")).last().body(|a| {
-                a.check(n_jobs.le((gecode::INT_MAX - 2) / 2 / n_machines))
-                    .message("there are too many jobs and machines");
-                a.repeat(n_jobs, |job| {
-                    job.as_name("jobs"); // error messages name the records
-                    let (machine, duration) = job.repeat(n_machines, |step| {
-                        let machine = step.read("machine", lit(0)..n_machines.ex());
-                        let duration = step.read("duration", 0..);
-                        (machine, duration)
-                    });
-                    (job.record(), machine, duration)
-                })
-            })
+        let n_jobs = i.capture("n_jobs", range(lit(1)..));
+        let n_machines = i.capture("n_machines", range(lit(1)..));
+        let header = i.sections(until(pattern!("{n_jobs} {n_machines}")));
+        let name = header
+            .skip_other()
+            .arms(|a| a.arm("name", &["instance"]).optional().read(word()));
+        let (_, (machine, duration)) = i.field("jobs").each(n_jobs).line().block(|job| {
+            let (_, (machine, duration)) = job.field("steps").each(n_machines).block(|step| {
+                let machine = step.field("machine").read(range(lit(0)..lit(n_machines)));
+                let duration = step.field("duration").read(range(lit(0)..));
+                (machine, duration)
+            });
+            job.check(distinct(machine), "a job uses a machine twice");
+            (machine, duration)
         });
-        i.check(distinct(job.get(machine)))
-            .message("a job uses a machine twice; each job must use every machine once");
-        i.check(sum_over(job, |j| sum(j.get(duration))).le(gecode::INT_MAX))
-            .message("the total duration is too large");
+        i.key(name);
         (name, n_jobs, n_machines, machine, duration)
     });
     Ok(Jobshop {
@@ -55,30 +51,42 @@ pub fn jobshop() -> Result<Jobshop, BuildError> {
     })
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let jobshop = jobshop()?;
+/// Selects the instance named `key`.
+fn named(key: &str) -> Selector {
+    Selector::Key(InstanceKey::String(key.into()))
+}
 
-    let mut params = Params::new();
-    params.set("instance", "handmade-or");
+fn main() -> Result<(), Box<dyn Error>> {
+    let jobshop = jobshop()?;
+    let (params, options) = (Params::new(), ReadOptions::default());
+
+    let path = "formats/jobshop/cases/or-library/input.txt";
+    let input = fs::read(path)?;
+    let selector = named("handmade-or");
     let data = jobshop
         .spec
-        .read_path("formats/jobshop/cases/or-library/input.txt", &params)?;
+        .read_instance(&input, path, &params, &selector, &options)?;
     let name: Option<&str> = data.get(jobshop.name);
     let jobs: i64 = data.get(jobshop.n_jobs);
     let machines: i64 = data.get(jobshop.n_machines);
-    println!(
-        "{}: {jobs} jobs on {machines} machines",
-        name.unwrap_or("unnamed")
-    );
-    let steps = data.get(jobshop.machine).rows();
-    for (job, (machine, duration)) in steps.zip(data.get(jobshop.duration).rows()).enumerate() {
-        println!("job {job}: machines {machine:?}, durations {duration:?}");
+    println!("{name:?}: {jobs} jobs on {machines} machines");
+    let durations = data.get(jobshop.duration);
+    for (job, machines) in data.get(jobshop.machine).iter().enumerate() {
+        let steps: Vec<(i64, i64)> = machines.iter().zip(durations.row(job).iter()).collect();
+        println!("job {job}: (machine, duration) {steps:?}");
     }
 
-    params.set("instance", "handmade-invalid");
     let path = "formats/jobshop/cases/duplicate-machine/input.txt";
-    if let Err(error) = jobshop.spec.read_path(path, &params) {
-        println!("\n{error}");
-    }
+    let input = fs::read(path)?;
+    let selector = named("handmade-invalid");
+    let Err(Failure::Language(error)) = jobshop
+        .spec
+        .read_instance(&input, path, &params, &selector, &options)
+    else {
+        return Err("a job with a repeated machine must fail".into());
+    };
+    println!("\n{error}");
+    let path = error.path().unwrap_or_default();
+    println!("code {}, path {path:?}", error.code.as_str());
     Ok(())
 }

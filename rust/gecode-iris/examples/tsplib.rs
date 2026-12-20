@@ -1,131 +1,169 @@
 use gecode_iris::build::{
-    Arms, BuildError, D0, D1, D2, Field, Float, Int, Maybe, Record, SpecBuilder, Str, defined,
-    float, gecode, int, lit, pattern, rest, size, ty, word,
+    BuildError, D0, D1, ExprExt, Field, Float, Inline, Int, Matrix, Maybe, Packing, Read, Reads,
+    SpecBuilder, Str, float, float_range, int, layouts, lit, matrix, one_of, range, rest, ty,
+    until, word,
 };
-use gecode_iris::{Params, Spec};
+use gecode_iris::{Failure, Params, Spec};
+use std::error::Error;
 
-/// A TSPLIB reader. A file gives either an explicit distance matrix or node
-/// coordinates, from which the distances follow.
+/// A TSPLIB reader and the entries a tour solver needs. Nodes are numbered
+/// from 1 in the file and from 0 in the arrays.
 pub struct Tsplib {
     pub spec: Spec,
     pub name: Field<Str, D0, Maybe>,
+    pub kind: Field<Str, D0, Maybe>,
     pub n: Field<Int>,
-    pub edge_weight_type: Field<Str, D0, Maybe>,
-    pub weight: Field<Int, D2, Maybe>,
+    pub metric: Field<Str>,
+    pub packing: Field<Str>,
+    pub coord_type: Field<Str, D0, Maybe>,
+    pub display_type: Field<Str, D0, Maybe>,
     pub x: Field<Float, D1, Maybe>,
     pub y: Field<Float, D1, Maybe>,
+    pub weights: Field<Matrix<Int>, D0, Maybe>,
+    pub display_x: Field<Float, D1, Maybe>,
 }
 
-/// The entries of one section of numbered coordinates.
-struct Coordinates {
-    nodes: Record,
-    x: Field<Float, D1, Maybe>,
-    y: Field<Float, D1, Maybe>,
-}
+/// The layouts of an explicit weight matrix, by their TSPLIB names.
+const PACKINGS: [(&str, Packing); 9] = [
+    ("FULL_MATRIX", Packing::Full),
+    ("LOWER_ROW", Packing::LowerByRows),
+    ("UPPER_ROW", Packing::UpperByRows),
+    ("LOWER_COL", Packing::LowerByColumns),
+    ("UPPER_COL", Packing::UpperByColumns),
+    ("LOWER_DIAG_ROW", Packing::LowerDiagonalByRows),
+    ("UPPER_DIAG_ROW", Packing::UpperDiagonalByRows),
+    ("LOWER_DIAG_COL", Packing::LowerDiagonalByColumns),
+    ("UPPER_DIAG_COL", Packing::UpperDiagonalByColumns),
+];
 
-/// Adds the optional section `title` of `n` lines `node x y`, with the
-/// entries named `{prefix}node`, `{prefix}x` and `{prefix}y`.
-#[track_caller]
-fn coordinate_section(arms: &mut Arms, title: &str, n: Field<Int>, prefix: &str) -> Coordinates {
-    arms.arm(title).optional().body(|a| {
-        a.repeat(n, |line| {
-            line.read(format!("{prefix}node"), int());
-            Coordinates {
-                nodes: line.record(),
-                x: line.read(format!("{prefix}x"), float()),
-                y: line.read(format!("{prefix}y"), float()),
-            }
-        })
-    })
-}
-
+/// Reads TSPLIB files of symmetric travelling salesman problems: `KEY : value`
+/// lines in any order, then node coordinates or an explicit weight matrix in
+/// any of its nine layouts, and optional display coordinates, up to `EOF`.
 pub fn tsplib() -> Result<Tsplib, BuildError> {
-    let mut b = SpecBuilder::new("tsplib");
-    b.comment("COMMENT");
-    let name = b.optional_capture("name", rest());
-    let problem_type = b.optional_capture("type", word());
-    let n = b.capture("n", 2..=46340);
-    let edge_weight_type = b.optional_capture("edge_weight_type", word());
-    let edge_weight_format = b.optional_capture("edge_weight_format", word());
-    let node_coord_type = b.optional_capture("node_coord_type", word());
-    let display_data_type = b.optional_capture("display_data_type", word());
-    let (nodes, x, y, weight) = b.sections().until("EOF").body(|s| {
-        s.arm(pattern!("NAME : {name}")).optional();
-        s.arm(pattern!("TYPE : {problem_type}")).optional();
-        s.arm(pattern!("DIMENSION : {n}"));
-        s.arm(pattern!("EDGE_WEIGHT_TYPE : {edge_weight_type}"))
-            .optional();
-        s.arm(pattern!("EDGE_WEIGHT_FORMAT : {edge_weight_format}"))
-            .optional();
-        s.arm(pattern!("NODE_COORD_TYPE : {node_coord_type}"))
-            .optional();
-        s.arm(pattern!("DISPLAY_DATA_TYPE : {display_data_type}"))
-            .optional();
-        let Coordinates { nodes, x, y } = coordinate_section(s, "NODE_COORD_SECTION", n, "");
-        let weight = s.arm("EDGE_WEIGHT_SECTION").optional().body(|a| {
-            a.if_(!defined(edge_weight_format), |t| {
-                t.set(edge_weight_format, lit("FULL_MATRIX"));
-            });
-            let bound = gecode::INT_MAX / n;
-            a.read(
-                "weight",
-                ty(lit(0)..=bound).dim(n).dim(n).layout(edge_weight_format),
+    let b = SpecBuilder::new();
+    let metric = b.define_type("Metric", |r| {
+        r.read(one_of(&["EXPLICIT", "EUC_2D", "CEIL_2D", "ATT", "GEO"]))
+    });
+    let coord = b.define_type("Coord", |r| r.read(float_range(lit(-1e9)..=lit(1e9))));
+    let packing = b.define_type("Packing", |r| r.read(layouts(&PACKINGS)));
+    let (name, kind, n, metric, packing, coord_type, display_type, (x, y), weights, (display_x, _)) =
+        b.sections(until("EOF")).arms(|a| {
+            let name = a.arm("name", &["NAME :"]).optional().read(rest());
+            a.arm("comments", &["COMMENT :"]).many().read(rest());
+            let kind = a.arm("kind", &["TYPE :"]).optional().read(word());
+            let n = a.arm("n", &["DIMENSION :"]).read(range(lit(2)..));
+            let metric = a
+                .arm("metric", &["EDGE_WEIGHT_TYPE :"])
+                .read_or(ty(&metric).scalar(), "EXPLICIT");
+            let packing = a
+                .arm("packing", &["EDGE_WEIGHT_FORMAT :"])
+                .read_or(ty(&packing).scalar(), "FULL_MATRIX");
+            let coord_type = a
+                .arm("coord_type", &["NODE_COORD_TYPE :"])
+                .optional()
+                .read(word());
+            let display_type = a
+                .arm("display_type", &["DISPLAY_DATA_TYPE :"])
+                .optional()
+                .read(word());
+            let nodes = a
+                .arm("nodes", &["NODE_COORD_SECTION"])
+                .required_when(metric.ne("EXPLICIT"))
+                .after(|r| points(r, n, ty(&coord)));
+            let weights = a
+                .arm("weights", &["EDGE_WEIGHT_SECTION"])
+                .required_when(metric.eq("EXPLICIT"))
+                .after(|r| r.read(matrix(n, n, range(lit(0)..)).layout(packing)));
+            let display = a
+                .arm("display", &["DISPLAY_DATA_SECTION"])
+                .optional()
+                .after(|r| points(r, n, float()));
+            (
+                name,
+                kind,
+                n,
+                metric,
+                packing,
+                coord_type,
+                display_type,
+                nodes,
+                weights,
+                display,
             )
         });
-        coordinate_section(s, "DISPLAY_DATA_SECTION", n, "display_");
-        (nodes, x, y, weight)
-    });
-    b.if_(!defined(edge_weight_type), |t| {
-        t.set(edge_weight_type, lit("EXPLICIT"));
-    });
-
-    b.if_(edge_weight_type.eq("EXPLICIT"), |t| {
-        t.check(defined(weight)).message("no EDGE_WEIGHT_SECTION");
-        t.check(size(weight).eq(n))
-            .message("edge weights do not match DIMENSION");
-    })
-    .else_(|e| {
-        let is = |weight_type: &str| edge_weight_type.eq(weight_type);
-        e.check(is("EUC_2D") | is("CEIL_2D") | is("ATT") | is("GEO"))
-            .message("EDGE_WEIGHT_TYPE must be EXPLICIT, EUC_2D, CEIL_2D, ATT, or GEO");
-        e.check(defined(x)).message("no NODE_COORD_SECTION");
-        e.check(size(nodes).eq(n))
-            .message("coordinates do not match DIMENSION");
-        e.check(x.ge(-1e9) & x.le(1e9) & y.ge(-1e9) & y.le(1e9))
-            .message("coordinates must be between -1e9 and 1e9");
-    });
     Ok(Tsplib {
         spec: b.build()?,
         name,
+        kind,
         n,
-        edge_weight_type,
-        weight,
+        metric,
+        packing,
+        coord_type,
+        display_type,
         x,
         y,
+        weights,
+        display_x,
     })
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// `keyed n by id from 1 line { id: int, x: C, y: C }`: one line per node,
+/// placed by its number, and the handles of its coordinates.
+#[track_caller]
+fn points<C: Reads<Value = Float, Arrays = D0> + Clone>(
+    section: Read<D0, Maybe, Inline>,
+    n: Field<Int>,
+    coordinate: C,
+) -> (Field<Float, D1, Maybe>, Field<Float, D1, Maybe>) {
+    let (_, coordinates) = section.keyed(n, "id", 1, |node| {
+        node.field("id").read(int());
+        let x = node.field("x").read(coordinate.clone());
+        let y = node.field("y").read(coordinate);
+        (x, y)
+    });
+    coordinates
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
     let tsplib = tsplib()?;
     for case in ["explicit-five", "euc-2d-five"] {
         let path = format!("formats/tsplib/cases/{case}/input.txt");
         let data = tsplib.spec.read_path(&path, &Params::new())?;
         let name: Option<&str> = data.get(tsplib.name);
-        let n: i64 = data.get(tsplib.n);
-        let weight_type: Option<&str> = data.get(tsplib.edge_weight_type);
-        println!(
-            "{}: {n} cities, {}",
-            name.unwrap_or("unnamed"),
-            weight_type.unwrap_or("?")
-        );
-        if let Some(weight) = data.get(tsplib.weight) {
-            for row in weight.rows() {
-                println!("  {row:?}");
+        println!("{name:?}: {} cities", data.get(tsplib.n));
+        let kind: Option<&str> = data.get(tsplib.kind);
+        let coord_type: Option<&str> = data.get(tsplib.coord_type);
+        println!("  type {kind:?}, node coordinates {coord_type:?}");
+        // A missing EDGE_WEIGHT_FORMAT line leaves the default packing.
+        let (metric, packing) = (data.get(tsplib.metric), data.get(tsplib.packing));
+        println!("  {metric}, packing {packing}");
+        // A handle has one presence for its whole path, so the coordinates of
+        // a present section are optional too, though every node has them.
+        match (data.get(tsplib.x), data.get(tsplib.y)) {
+            (Some(x), Some(y)) => {
+                let x = x.iter().flatten();
+                let points: Vec<(f64, f64)> = x.zip(y.iter().flatten()).collect();
+                println!("  points {points:?}");
             }
+            _ => println!("  no coordinates"),
         }
-        if let (Some(x), Some(y)) = (data.get(tsplib.x), data.get(tsplib.y)) {
-            println!("  x {x:?}\n  y {y:?}");
+        match data.get(tsplib.weights) {
+            Some(weights) => weights.rows().for_each(|row| println!("  {row:?}")),
+            None => println!("  no weights"),
         }
+        let display_type: Option<&str> = data.get(tsplib.display_type);
+        let display_x: Option<Vec<f64>> = data
+            .get(tsplib.display_x)
+            .map(|x| x.iter().flatten().collect());
+        println!("  display type {display_type:?}, display x {display_x:?}");
     }
+
+    let path = "formats/tsplib/cases/missing-weights/input.txt";
+    let Err(Failure::Language(error)) = tsplib.spec.read_path(path, &Params::new()) else {
+        return Err("explicit distances without weights must fail".into());
+    };
+    println!("\n{error}");
+    let path = error.path().unwrap_or_default();
+    println!("code {}, path {path:?}", error.code.as_str());
     Ok(())
 }

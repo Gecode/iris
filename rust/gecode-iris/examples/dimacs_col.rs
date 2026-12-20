@@ -1,75 +1,75 @@
 use gecode_iris::build::{
-    BuildError, D1, Field, Int, SpecBuilder, distinct, lit, pattern, untyped,
+    BuildError, D1, ExprExt, Field, Int, SpecBuilder, discard_capture, eof, lit, one_of, pattern,
+    range, size, ty,
 };
-use gecode_iris::{Params, Spec};
-use std::collections::HashMap;
+use gecode_iris::{Failure, Params, Spec};
+use std::error::Error;
 
-/// A DIMACS graph coloring reader: the numbers of nodes and edges, the edges,
-/// and the weights of the multicoloring node lines.
+/// A DIMACS graph colouring reader: the number of nodes, the edges and the
+/// weight of each node.
 pub struct DimacsCol {
     pub spec: Spec,
     pub nodes: Field<Int>,
     pub u: Field<Int, D1>,
     pub v: Field<Int, D1>,
-    pub node: Field<Int, D1>,
-    pub weight: Field<Int, D1>,
+    pub weights: Field<Int, D1>,
 }
 
+/// Reads DIMACS colouring files: comment lines, a `p edge` or `p edges` line
+/// with the numbers of nodes and edge lines, then `e u v` edge lines and
+/// `n node weight` lines in any order. A node without an `n` line weighs 1.
 pub fn dimacs_col() -> Result<DimacsCol, BuildError> {
-    let mut b = SpecBuilder::new("dimacs-col");
-    b.comment("c"); // comment lines may come anywhere, also among the edges
-    let format = b.capture("format", untyped());
-    let nodes = b.capture("nodes", 0..);
-    let edges = b.capture("edges", 0..);
-    b.line(pattern!("p {format} {nodes} {edges}"));
-    b.check(format.eq("edge") | format.eq("edges"))
-        .message("the problem line must be p edge or p edges");
-    // One line per edge; files that list each edge in both directions count
-    // both lines, and self-loops and repeated edges are kept as read.
-    let (u, v) = b.repeat(edges, |edge| {
-        let u = edge.capture("u", lit(1)..=nodes.ex());
-        let v = edge.capture("v", lit(1)..=nodes.ex());
-        edge.line(pattern!("e {u} {v}"));
-        (u, v)
+    let b = SpecBuilder::new();
+    b.comment(&["c"]);
+    b.ignore_blank_lines();
+    let kind = b.define_type("Kind", |r| r.read(one_of(&["edge", "edges"])));
+    let nodes = b.capture("nodes", range(lit(0)..));
+    let n = b.capture("n", range(lit(0)..));
+    b.line(pattern!(
+        "p {kind} {nodes} {n}",
+        kind = discard_capture(ty(&kind).scalar()),
+    ));
+    let node = b.define_type("Node", |r| r.read(range(lit(1)..=lit(nodes))));
+    let (edges, u, v, weights) = b.sections(eof()).arms(|a| {
+        let (edges, (u, v)) = a.arm("edges", &["e"]).many().block(|edge| {
+            let u = edge.field("u").read(ty(&node));
+            let v = edge.field("v").read(ty(&node));
+            (u, v)
+        });
+        let weights = a
+            .arm("weights", &["n"])
+            .keyed(1, nodes)
+            .read_or(range(lit(1)..), 1);
+        (edges, u, v, weights)
     });
-    // Multicoloring files end with node lines: node needs weight colors, and a
-    // node without a line needs one.
-    let (node, weight) = b.repeat_until_eof().body(|line| {
-        let node = line.capture("node", lit(1)..=nodes.ex());
-        let weight = line.capture("weight", 1..);
-        line.line(pattern!("n {node} {weight}"));
-        (node, weight)
-    });
-    // A check would lift node to one record, where distinct always holds, so
-    // the whole column is tested outside the check.
-    b.if_(!distinct(node), |t| {
-        t.check(0).message("a node has two n lines");
-    });
+    b.check(size(edges).eq(n), "wrong number of edges");
     Ok(DimacsCol {
         spec: b.build()?,
         nodes,
         u,
         v,
-        node,
-        weight,
+        weights,
     })
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let graph = dimacs_col()?;
+fn main() -> Result<(), Box<dyn Error>> {
+    let col = dimacs_col()?;
     let path = "formats/dimacs-col/cases/both-directions-weights/input.txt";
-    let data = graph.spec.read_path(path, &Params::new())?;
-    let nodes: i64 = data.get(graph.nodes);
-    let (u, v) = (data.get(graph.u), data.get(graph.v));
-    let edges: Vec<_> = u.iter().zip(v).collect();
-    println!("{nodes} nodes, {} edge lines", edges.len());
+    let data = col.spec.read_path(path, &Params::new())?;
+    let edges: Vec<(i64, i64)> = data.get(col.u).iter().zip(data.get(col.v).iter()).collect();
+    println!("{} nodes, {} edge lines", data.get(col.nodes), edges.len());
     println!("edges: {edges:?}");
-    let (lines, weight) = (data.get(graph.node), data.get(graph.weight));
-    let weights: HashMap<i64, i64> = lines.iter().copied().zip(weight.iter().copied()).collect();
-    for node in 1..=nodes {
-        // A node without an n line needs one color.
-        let weight = weights.get(&node).copied().unwrap_or(1);
+    // Node 3 has no `n` line, so it has the default weight.
+    for (node, weight) in (1..).zip(data.get(col.weights).iter()) {
         println!("node {node}: weight {weight}");
     }
+
+    let path = "formats/dimacs-col/cases/repeated-node-line/input.txt";
+    let Err(Failure::Language(error)) = col.spec.read_path(path, &Params::new()) else {
+        return Err("a node with two weights must fail".into());
+    };
+    println!("\n{error}");
+    let path = error.path().unwrap_or_default();
+    println!("code {}, path {path:?}", error.code.as_str());
     Ok(())
 }

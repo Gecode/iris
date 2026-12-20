@@ -1,54 +1,59 @@
-use gecode_iris::build::{BuildError, D1, D2, Field, Int, SpecBuilder, gecode, lit, ty};
-use gecode_iris::{Params, Spec};
+use gecode_iris::build::{
+    BuildError, D1, ExprExt, Field, Int, Matrix, SpecBuilder, lit, matrix, range, ty,
+};
+use gecode_iris::{Failure, Params, Spec};
+use std::error::Error;
 
-/// A reader for the travelling salesman problem with time windows: a distance
-/// matrix and a time window for each node, with the depot as node 0.
+/// A reader for the travelling salesman problem with time windows: the
+/// distances between nodes and the window of each node, the depot first.
 pub struct Tsptw {
     pub spec: Spec,
-    pub n: Field<Int>,
-    pub dist: Field<Int, D2>,
+    pub dist: Field<Matrix<Int>>,
     pub ready: Field<Int, D1>,
     pub due: Field<Int, D1>,
 }
 
+/// Reads López-Ibáñez and Blum's instance files: the number of nodes, the
+/// distance matrix, then one line per node with the opening and closing of
+/// its window.
 pub fn tsptw() -> Result<Tsptw, BuildError> {
-    let mut b = SpecBuilder::new("tsptw");
-    b.comment("#");
-    let n = b.read("n", 2..=1000);
-    let dist = b.read("dist", ty(lit(0)..=gecode::INT_MAX / 2 / n).dim(n).dim(n));
-
-    let time = b.define_type("time", lit(0)..=gecode::INT_MAX / 2);
-    let (node, ready, due) = b.repeat(n, |node| {
-        node.as_name("nodes");
-        (
-            node.record(),
-            node.read("ready", time),
-            node.read("due", time),
-        )
+    let b = SpecBuilder::new();
+    b.comment(&["#"]);
+    let n = b.field("n").read(range(lit(2)..=lit(1000)));
+    let dist = b.field("dist").read(matrix(n, n, range(lit(0)..)));
+    let time = b.define_type("Time", |r| r.read(range(lit(0)..)));
+    let (nodes, (ready, due)) = b.field("nodes").each(n).line().block(|node| {
+        let ready = node.field("ready").read(ty(&time));
+        let due = node.field("due").read(ty(&time));
+        node.check_at(ready.le(due), due, "window closes before it opens");
+        (ready, due)
     });
-
-    b.check(node.get(ready).le(node.get(due)))
-        .message("the time window of a node is invalid");
-    b.check(node.at(0).get(ready).eq(0))
-        .message("the depot (node 0) must open at time 0");
+    b.check(nodes.at(0).get(ready).eq(0), "depot must open at zero");
     Ok(Tsptw {
         spec: b.build()?,
-        n,
         dist,
         ready,
         due,
     })
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), Box<dyn Error>> {
     let tsptw = tsptw()?;
     let path = "formats/tsptw/cases/three-nodes/input.txt";
     let data = tsptw.spec.read_path(path, &Params::new())?;
-    let n: i64 = data.get(tsptw.n);
-    println!("{n} nodes");
-    let windows = data.get(tsptw.ready).iter().zip(data.get(tsptw.due));
-    for (node, (distances, (ready, due))) in data.get(tsptw.dist).rows().zip(windows).enumerate() {
+    let dist = data.get(tsptw.dist);
+    println!("{} nodes", dist.shape().0);
+    let windows = data.get(tsptw.ready).iter().zip(data.get(tsptw.due).iter());
+    for ((node, (ready, due)), distances) in windows.enumerate().zip(dist.rows()) {
         println!("node {node}: open {ready}..{due}, distances {distances:?}");
     }
+
+    let path = "formats/tsptw/cases/reversed-window/input.txt";
+    let Err(Failure::Language(error)) = tsptw.spec.read_path(path, &Params::new()) else {
+        return Err("a window that closes before it opens must fail".into());
+    };
+    println!("\n{error}");
+    let path = error.path().unwrap_or_default();
+    println!("code {}, path {path:?}", error.code.as_str());
     Ok(())
 }

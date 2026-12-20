@@ -1,144 +1,178 @@
 use gecode_iris::build::{
-    BuildError, D1, D2, Field, Int, Pattern, SpecBuilder, discard, distinct, gecode, int, lit,
-    over, pattern, rest_of_line, sum_over, ty, validate, word,
+    BuildError, D1, D2, ExprExt, Field, Int, Scope, SpecBuilder, Str, discard_capture, distinct,
+    int, lit, pattern, range, size, ty, word,
 };
-use gecode_iris::{Params, Spec};
+use gecode_iris::{Failure, Params, Spec};
+use std::error::Error;
 
-/// A PSPLIB reader for single-mode resource-constrained project scheduling:
-/// each job's successors, duration and resource requests, and the capacity of
-/// each resource. Jobs are numbered from 1; the first is the supersource and
-/// the last the supersink.
+/// A PSPLIB reader and the entries a project scheduler needs. Jobs are
+/// numbered from 1 in the file and from 0 in the arrays.
 pub struct Psplib {
     pub spec: Spec,
-    pub n_jobs: Field<Int>,
+    pub basedata: Field<Str>,
+    pub jobs: Field<Int>,
     pub horizon: Field<Int>,
-    pub n_resources: Field<Int>,
-    pub successor: Field<Int, D2>,
+    pub renewable: Field<Int>,
+    pub nonrenewable: Field<Int>,
+    pub successors: Field<Int, D2>,
     pub duration: Field<Int, D1>,
-    pub request: Field<Int, D2>,
+    pub demand: Field<Int, D2>,
     pub capacity: Field<Int, D1>,
 }
 
-/// A line of asterisks between the parts of a file.
-fn stars() -> Pattern {
-    pattern!("*{rest}", rest = rest_of_line())
-}
-
+/// Reads the single-mode files (`.sm`) of PSPLIB: a fixed header, the
+/// project's line, the successors of each job, the duration and resource
+/// demands of each job, and the capacity of each resource. Renewable,
+/// nonrenewable and doubly constrained resources are labelled `R 1`, `N 1`
+/// and `D 1` in that order.
 pub fn psplib() -> Result<Psplib, BuildError> {
-    let mut b = SpecBuilder::new("psplib");
-    b.line(stars());
+    let b = SpecBuilder::new();
+    let count = b.define_type("Count", |r| r.read(range(lit(0)..)));
+    let only = || discard_capture(range(lit(1)..=lit(1)));
+    b.line_of("*");
     let basedata = b.capture("basedata", word());
     b.line(pattern!("file with basedata : {basedata}"));
     let seed = b.capture("seed", int());
     b.line(pattern!("initial value random generator : {seed}"));
-    b.line(stars());
-    let project_one = validate(1..=1); // a file holds one project, number 1
-    b.line(pattern!(
-        "projects : {project_one}",
-        project_one = project_one.clone()
-    ));
-    let n_jobs = b.capture("n_jobs", 3..);
-    b.line(pattern!("jobs (incl. supersource/sink ) : {n_jobs}"));
-    let horizon = b.capture("horizon", 0..);
+    b.line_of("*");
+    b.line(pattern!("projects : {project}", project = only()));
+    let jobs = b.capture("jobs", ty(&count).scalar());
+    b.line(pattern!("jobs (incl. supersource/sink ) : {jobs}"));
+    b.check(jobs.ge(3), "project needs a job");
+    let horizon = b.capture("horizon", ty(&count).scalar());
     b.line(pattern!("horizon : {horizon}"));
-    b.line("RESOURCES");
-    let n_renewable = b.capture("n_renewable", 0..);
-    b.line(pattern!("- renewable : {n_renewable} R"));
-    let n_nonrenewable = b.capture("n_nonrenewable", 0..);
-    b.line(pattern!("- nonrenewable : {n_nonrenewable} N"));
-    let n_doubly = b.capture("n_doubly", 0..);
-    b.line(pattern!("- doubly constrained : {n_doubly} D"));
-    b.line(stars());
-
-    b.line("PROJECT INFORMATION:");
-    b.line("pronr. #jobs rel.date duedate tardcost MPM-Time");
-    let n_project_jobs = b.capture("n_project_jobs", int());
-    let release_date = b.capture("release_date", 0..);
-    let due_date = b.capture("due_date", 0..);
-    let tardiness_cost = b.capture("tardiness_cost", 0..);
-    let mpm_time = b.capture("mpm_time", 0..);
+    b.line(pattern!("RESOURCES"));
+    let renewable = b.capture("renewable", ty(&count).scalar());
+    b.line(pattern!("- renewable : {renewable} R"));
+    let nonrenewable = b.capture("nonrenewable", ty(&count).scalar());
+    b.line(pattern!("- nonrenewable : {nonrenewable} N"));
+    let doubly = b.capture("doubly", ty(&count).scalar());
+    b.line(pattern!("- doubly constrained : {doubly} D"));
+    let resources = b.let_("resources", renewable + nonrenewable + doubly);
+    b.line_of("*");
+    b.line(pattern!("PROJECT INFORMATION:"));
+    b.line(pattern!("pronr. #jobs rel.date duedate tardcost MPM-Time"));
+    let actual = b.capture("actual", ty(&count).scalar());
+    let release = b.capture("release", ty(&count).scalar());
+    let due = b.capture("due", ty(&count).scalar());
+    let cost = b.capture("cost", ty(&count).scalar());
+    let mpm = b.capture("mpm", ty(&count).scalar());
     b.line(pattern!(
-        "{project_one} {n_project_jobs} {release_date} {due_date} {tardiness_cost} {mpm_time}"
+        "{project} {actual} {release} {due} {cost} {mpm}",
+        project = only(),
     ));
-    b.check(n_project_jobs.eq(n_jobs - 2))
-        .message("#jobs must be the number of jobs without the supersource and the supersink");
-
-    b.line(stars());
-    b.line("PRECEDENCE RELATIONS:");
-    b.line("jobnr. #modes #successors successors");
-    let (jobs, n_successors, successor) = b.repeat(n_jobs, |job| {
-        job.each_name("job");
-        job.as_name("jobs");
-        job.index(1);
-        job.read(discard(), 1..=1); // the number of modes
-        let n_successors = job.read("n_successors", lit(0)..=n_jobs - 1);
-        let successor = job.read("successor", ty(lit(2)..=n_jobs.ex()).dim(n_successors));
-        (job.record(), n_successors, successor)
+    b.check(actual.eq(jobs - 2), "wrong job count");
+    b.line_of("*");
+    b.line(pattern!("PRECEDENCE RELATIONS:"));
+    b.line(pattern!("jobnr. #modes #successors successors"));
+    let (precedence, job) = b.field("precedence").each_as(jobs);
+    let (precedence, successors) = precedence.line().block(|row| {
+        let id = row.field("id").read(int());
+        row.check(id.eq(job + 1), "wrong job number");
+        row.discard().read(range(lit(1)..=lit(1)));
+        let successors = row
+            .field("successors")
+            .count(lit(0)..lit(jobs))
+            .read(range(lit(2)..=lit(jobs)));
+        row.check(distinct(successors), "duplicate successor");
+        successors
     });
-    b.check(distinct(jobs.get(successor)))
-        .message("a job lists a successor twice");
-    b.check(jobs.at(n_jobs - 1).get(n_successors).eq(0))
-        .message("the supersink must have no successors");
-
-    b.line(stars());
-    b.line("REQUESTS/DURATIONS:");
-    b.line(pattern!(
-        "jobnr. mode duration {rest}",
-        rest = rest_of_line()
-    ));
-    b.line(pattern!("-{rest}", rest = rest_of_line()));
-    let n_resources = b.let_("n_resources", n_renewable + n_nonrenewable + n_doubly);
-    let (requests, duration, request) = b.repeat(n_jobs, |job| {
-        job.as_name("requests");
-        job.index(1);
-        job.read(discard(), 1..=1); // the mode
-        let duration = job.read("duration", 0..);
-        let request = job.read("request", ty(0..).dim(n_resources));
-        (job.record(), duration, request)
+    b.check(
+        size(precedence.at(jobs - 1).get(successors)).eq(0),
+        "sink has successors",
+    );
+    b.line_of("*");
+    let resource_labels = b.define_type("ResourceLabels", |r| {
+        r.block(|kinds| {
+            labels(kinds, "R", renewable);
+            labels(kinds, "N", nonrenewable);
+            labels(kinds, "D", doubly);
+        })
+        .0
     });
-    let first = requests.at(0).get(duration);
-    let last = requests.at(n_jobs - 1).get(duration);
-    b.check(first.eq(0) & last.eq(0))
-        .message("the supersource and the supersink must have duration 0");
-    b.check(sum_over(over(duration).named("d"), |d| d).le(gecode::INT_MAX))
-        .message("the total duration is too large");
-
-    b.line(stars());
-    b.line("RESOURCEAVAILABILITIES:");
-    b.line(pattern!("{rest}", rest = rest_of_line()));
-    let capacity = b.read("capacity", ty(0..).dim(n_resources));
-    b.line(stars());
+    b.line(pattern!("REQUESTS/DURATIONS:"));
+    b.line_block(|header| {
+        header.expect("jobnr.");
+        header.expect("mode");
+        header.expect("duration");
+        header.discard().read(ty(&resource_labels));
+    });
+    b.line_of("-");
+    let (requests, job) = b.field("requests").each_as(jobs);
+    let (requests, (duration, demand)) = requests.line().block(|row| {
+        let id = row.field("id").read(int());
+        row.check(id.eq(job + 1), "wrong job number");
+        row.discard().read(range(lit(1)..=lit(1)));
+        let duration = row.field("duration").read(ty(&count));
+        let demand = row.field("demand").each(resources).read(ty(&count));
+        (duration, demand)
+    });
+    b.check(
+        requests.at(0).get(duration).eq(0) & requests.at(jobs - 1).get(duration).eq(0),
+        "nonzero endpoint",
+    );
+    b.line_of("*");
+    b.line(pattern!("RESOURCEAVAILABILITIES:"));
+    b.discard().line().read(ty(&resource_labels));
+    let capacity = b.field("capacity").line().each(resources).read(ty(&count));
+    b.line_of("*");
     Ok(Psplib {
         spec: b.build()?,
-        n_jobs,
+        basedata,
+        jobs,
         horizon,
-        n_resources,
-        successor,
+        renewable,
+        nonrenewable,
+        successors,
         duration,
-        request,
+        demand,
         capacity,
     })
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// `_: [count as i] { expect "R", k: int, check k == i + 1 "wrong R" }`: the
+/// labels `R 1`, `R 2`, ... of one kind of resource, numbered in order.
+#[track_caller]
+fn labels(kinds: &Scope, letter: &str, count: Field<Int>) {
+    let (label, i) = kinds.discard().each_as(count);
+    label.block(|label| {
+        label.expect(letter);
+        let k = label.field("k").read(int());
+        label.check(k.eq(i + 1), &format!("wrong {letter}"));
+    });
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
     let psplib = psplib()?;
-    let path = "formats/psplib/cases/four-jobs/input.txt";
-    let data = psplib.spec.read_path(path, &Params::new())?;
-    let n_jobs: i64 = data.get(psplib.n_jobs);
-    let horizon: i64 = data.get(psplib.horizon);
-    let n_resources: i64 = data.get(psplib.n_resources);
-    println!("{n_jobs} jobs, horizon {horizon}");
-    println!(
-        "{n_resources} resources with capacities {:?}",
-        data.get(psplib.capacity)
-    );
-    let successors = data.get(psplib.successor).rows();
-    let requests = data.get(psplib.request).rows();
-    let jobs = successors.zip(data.get(psplib.duration)).zip(requests);
-    for (number, ((successors, duration), requests)) in (1..).zip(jobs) {
+    for case in ["four-jobs", "nonrenewable"] {
+        let path = format!("formats/psplib/cases/{case}/input.txt");
+        let data = psplib.spec.read_path(&path, &Params::new())?;
+        let (jobs, horizon) = (data.get(psplib.jobs), data.get(psplib.horizon));
         println!(
-            "job {number}: duration {duration}, requests {requests:?}, successors {successors:?}"
+            "{}: {jobs} jobs, horizon {horizon}",
+            data.get(psplib.basedata)
         );
+        let (renewable, nonrenewable) = (data.get(psplib.renewable), data.get(psplib.nonrenewable));
+        let capacity: Vec<i64> = data.get(psplib.capacity).iter().collect();
+        println!("  {renewable} renewable, {nonrenewable} nonrenewable, capacities {capacity:?}");
+        let successors = data.get(psplib.successors);
+        let demand = data.get(psplib.demand);
+        for (job, duration) in data.get(psplib.duration).iter().enumerate() {
+            let requests: Vec<i64> = demand.row(job).iter().collect();
+            let next: Vec<i64> = successors.row(job).iter().collect();
+            println!(
+                "  job {}: duration {duration}, requests {requests:?}, successors {next:?}",
+                job + 1
+            );
+        }
     }
+
+    let path = "formats/psplib/cases/unknown-successor/input.txt";
+    let Err(Failure::Language(error)) = psplib.spec.read_path(path, &Params::new()) else {
+        return Err("a successor beyond the jobs must fail".into());
+    };
+    println!("\n{error}");
+    let path = error.path().unwrap_or_default();
+    println!("code {}, path {path:?}", error.code.as_str());
     Ok(())
 }

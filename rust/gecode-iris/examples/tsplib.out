@@ -1,9 +1,23 @@
-handmade-explicit-five: 5 cities, EXPLICIT
+Some("handmade-explicit-five"): 5 cities
+  type Some("TSP"), node coordinates None
+  EXPLICIT, packing FULL_MATRIX
+  no coordinates
   [0, 2, 4, 6, 3]
   [2, 0, 5, 4, 7]
   [4, 5, 0, 3, 6]
   [6, 4, 3, 0, 2]
   [3, 7, 6, 2, 0]
-handmade-euc-2d-five: 5 cities, EUC_2D
-  x [0.0, 3.0, 3.0, 0.0, 1.5]
-  y [0.0, 0.0, 4.0, 4.0, 2.0]
+  display type None, display x None
+Some("handmade-euc-2d-five"): 5 cities
+  type Some("TSP"), node coordinates Some("TWOD_COORDS")
+  EUC_2D, packing FULL_MATRIX
+  points [(0.0, 0.0), (3.0, 0.0), (3.0, 4.0), (0.0, 4.0), (1.5, 2.0)]
+  no weights
+  display type None, display x None
+
+formats/tsplib/cases/missing-weights/input.txt:5:1: the section does not occur
+     5 | EOF
+       | ^
+spec: builder:28
+call site: gecode-iris/examples/tsplib.rs:74:18
+code E-STRUCTURE-MISSING, path [Field("weights")]

@@ -1,12 +1,16 @@
-variant 2022:
-  hard [1, 2, -3]
-  soft [-1]
-  hard [-2, 3]
-  soft [2]
-  soft [-3, 1]
-variant 2021:
-  hard [1, 2, -3]
-  soft [-1]
-  hard [-2, 3]
-  soft [2]
-  weights [10, 5, 10, 4]
+hard-and-soft: current layout, top None
+  hard None [1, 2, -3]
+  soft Some("5") [-1]
+  hard None [-2, 3]
+  soft Some("3") [2]
+  soft Some("3") [-3, 1]
+top-beyond-64-bits: legacy layout, top Some("18446744073709551615")
+  soft Some("9223372036854775807") [-1]
+  soft Some("9223372036854775807") [-2]
+
+formats/wcnf/cases/weight-beyond-64-bits/input.txt:3:1: the number is outside the declared range
+     3 | 9223372036854775808 -1 0
+       | ^
+spec: builder:2
+call site: gecode-iris/examples/wcnf.rs:30:23
+code E-INPUT-BOUNDS, path [Field("formula"), Field("clauses"), Index(1), Field("cost"), Field("weight")]

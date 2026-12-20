@@ -1,73 +1,108 @@
 use gecode_iris::build::{
-    BuildError, D1, Field, Int, Num, Number, Numbers, SpecBuilder, Str, lit, num, pattern, untyped,
+    BuildError, D1, ExprExt, Field, Int, SpecBuilder, Str, decimal, lit, over, pattern, range, sum,
+    ty, word,
 };
-use gecode_iris::{Params, Spec};
+use gecode_iris::{Failure, InstanceKey, Params, ReadOptions, Selector, Spec};
+use std::{error::Error, fs};
 
-/// An OR-Library bin packing reader. A file holds several problems, and each
-/// is an instance named by its identifier, such as `u120_00`.
+/// A bin packing reader and the entries a packer needs. Capacities and sizes
+/// are decimals with one place, read as whole tenths.
 pub struct Binpack {
     pub spec: Spec,
     pub name: Field<Str>,
-    pub capacity: Field<Num>,
-    pub n_items: Field<Int>,
+    pub capacity: Field<Int>,
     pub best_bins: Field<Int>,
-    pub size: Field<Num, D1>,
+    pub sizes: Field<Int, D1>,
 }
 
+/// Reads the OR-Library bin packing files: a count of problems, then for each
+/// a name line, a line with the capacity, the number of items and the best
+/// known number of bins, and one item size per line. Each problem is an
+/// instance named by its name.
 pub fn binpack() -> Result<Binpack, BuildError> {
-    let mut b = SpecBuilder::new("binpack");
-    let problems = b.capture("problems", 1..);
-    b.line(pattern!("{problems}"));
-    let (name, capacity, n_items, best_bins, size) = b.instances(|i| {
-        let name = i.capture("name", untyped());
-        i.line(pattern!("{name}"));
-        // The triplet files write the capacity and the sizes with one decimal,
-        // so both are num: int in the uniform files and float in the triplet
-        // files.
-        let capacity = i.capture("capacity", num());
-        let n_items = i.capture("n_items", 1..);
-        let best_bins = i.capture("best_bins", lit(1)..=n_items.ex());
-        i.line(pattern!("{capacity} {n_items} {best_bins}"));
-        let size = i.repeat(n_items, |item| {
-            let size = item.capture("size", num());
-            item.line(pattern!("{size}"));
-            item.check(size.gt(0) & size.le(capacity))
-                .message("an item must be larger than 0 and fit in a bin");
-            size
-        });
-        (name, capacity, n_items, best_bins, size)
+    let b = SpecBuilder::new();
+    let count = b.define_type("Count", |r| r.read(range(lit(1)..)));
+    let tenths = b.define_type("Tenths", |r| r.read(decimal(1).gt(0)));
+    let problems = b.field("problems").line().read(ty(&count));
+    let (name, capacity, best_bins, sizes) = b.instances(|i| {
+        i.count(problems);
+        let name = i.field("name").line().read(word());
+        let capacity = i.capture("capacity", ty(&tenths).scalar());
+        let n = i.capture("n", ty(&count).scalar());
+        let best_bins = i.capture("best_bins", ty(&count).scalar());
+        i.line(pattern!("{capacity} {n} {best_bins}"));
+        i.check(best_bins.le(n), "more bins than items");
+        let sizes = i.field("sizes").each(n).line().read(ty(&tenths));
+        i.check(over(sizes).all(|s| s.le(capacity)), "item does not fit");
+        i.check(
+            sum(sizes).le(best_bins * capacity),
+            "too much for the stated bins",
+        );
+        i.key(name);
+        (name, capacity, best_bins, sizes)
     });
     Ok(Binpack {
         spec: b.build()?,
         name,
         capacity,
-        n_items,
         best_bins,
-        size,
+        sizes,
     })
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// A number of tenths as a decimal.
+fn tenths(units: i64) -> String {
+    format!("{}.{}", units / 10, units % 10)
+}
+
+/// Selects the problem named `key`.
+fn named(key: &str) -> Selector {
+    Selector::Key(InstanceKey::String(key.into()))
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
     let binpack = binpack()?;
-    let mut by_name = Params::new();
-    by_name.set("instance", "u8_01");
-    for (case, params) in [("uniform-by-name", by_name), ("triplets", Params::new())] {
-        let path = format!("formats/binpack/cases/{case}/input.txt");
-        let data = binpack.spec.read_path(&path, &params)?;
-        let name: &str = data.get(binpack.name);
-        let items: i64 = data.get(binpack.n_items);
-        let best_bins: i64 = data.get(binpack.best_bins);
-        println!("{name}: {items} items");
-        // A num is an int or a float, as the file decides.
-        let capacity = match data.get(binpack.capacity) {
-            Number::Int(capacity) => capacity.to_string(),
-            Number::Float(capacity) => format!("{capacity:?}"),
+    let (params, options) = (Params::new(), ReadOptions::default());
+
+    let path = "formats/binpack/cases/uniform-by-name/input.txt";
+    let input = fs::read(path)?;
+    let second = binpack
+        .spec
+        .read_instance(&input, path, &params, &named("u8_01"), &options)?;
+    let triplets = binpack
+        .spec
+        .read_path("formats/binpack/cases/triplets/input.txt", &params)?;
+    for data in [second, triplets] {
+        let sizes: Vec<String> = data.get(binpack.sizes).iter().map(tenths).collect();
+        println!("{}: {} items", data.get(binpack.name), sizes.len());
+        let capacity = tenths(data.get(binpack.capacity));
+        let bins = data.get(binpack.best_bins);
+        println!("  capacity {capacity}, at best {bins} bins");
+        println!("  sizes [{}]", sizes.join(", "));
+    }
+
+    // A catalog keys every problem and rejects the ones that fail a check.
+    let path = "formats/binpack/cases/catalog/input.txt";
+    for entry in binpack.spec.catalog_path(path, &params)?.entries() {
+        let Some(InstanceKey::String(name)) = entry.key() else {
+            return Err("every problem has a name".into());
         };
-        println!("  capacity {capacity}, at best {best_bins} bins");
-        match data.get(binpack.size) {
-            Numbers::Ints(sizes) => println!("  sizes {sizes:?}"),
-            Numbers::Floats(sizes) => println!("  sizes {sizes:?}"),
+        match entry.rejection() {
+            Some(error) => println!("{name}: rejected, {}", error.code.as_str()),
+            None => println!("{name}: accepted"),
         }
     }
+
+    let input = fs::read(path)?;
+    let Err(Failure::Language(error)) =
+        binpack
+            .spec
+            .read_instance(&input, path, &params, &named("u5_01"), &options)
+    else {
+        return Err("an item larger than the bin must fail".into());
+    };
+    println!("\n{error}");
+    let path = error.path().unwrap_or_default();
+    println!("code {}, path {path:?}", error.code.as_str());
     Ok(())
 }

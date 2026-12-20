@@ -1221,6 +1221,9 @@ Each implementation's builder is tested in four ways:
    The Python ones are in `python/examples`, through which pytest's
    `tests/test_format_builders.py` reads every format case, judging an
    error's place in the spec by its call site in the builder.
+   The Rust ones are in `rust/gecode-iris/examples`, through which the
+   `format_builders` test reads every format case by the same rule and
+   compares each built text with its format as a syntax tree.
 3. **Type tests.** Accesses must have the expected types, and misuse must
    fail to compile: Rust `trybuild`, TypeScript `@ts-expect-error` with
    a local type-equality helper, Python `assert_type` under pyright and mypy, C++

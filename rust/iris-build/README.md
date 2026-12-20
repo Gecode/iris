@@ -68,5 +68,5 @@ cargo test --locked -p gecode-iris --test build_jobshop --test build_corpus --te
 `build_corpus` compares built specs with conformance cases as syntax trees
 through the Iris 1.0 comparison of `gecode-iris-conformance`, so it needs uv.
 Bless the `build_types` snapshots with `TRYBUILD=overwrite`. The hand-written
-format builders in `gecode-iris/examples` still use the 0.1 API until task
-v1-058; see [development checks](../../conformance/gaps/README.md).
+format builders in `gecode-iris/examples` use this API, and `format_builders`
+in gecode-iris reads every format case through them.

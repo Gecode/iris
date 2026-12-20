@@ -1,91 +1,88 @@
 use gecode_iris::build::{
-    BuildError, D2, Expr, Field, Int, Record, Scope, SpecBuilder, count, eol, min, pattern, size,
-    sum, ty,
+    BuildError, D1, D2, ExprExt, Field, Int, Required, Rows, SpecBuilder, eof, lit, min, over,
+    range, size, sum, ty,
 };
-use gecode_iris::{Params, Spec};
+use gecode_iris::{Failure, Params, Spec};
+use std::error::Error;
 
-/// A nonogram reader: the board size and the clues of each row and column.
+/// A nonogram reader: the board's size and the clues of each row and column.
 pub struct Nonogram {
     pub spec: Spec,
     pub width: Field<Int>,
     pub height: Field<Int>,
-    pub row: Field<Int, D2>,
-    pub col: Field<Int, D2>,
+    pub rows: Field<Int, D2>,
+    pub cols: Field<Int, D2>,
 }
 
-/// The clue lines of one side of the board.
-struct Clues {
-    lines: Record,
-    clues: Field<Int, D2>,
-}
-
-/// Reads `count` lines of comma-separated clues into the entry `name`.
-#[track_caller]
-fn clue_lines(s: &mut Scope, count: Field<Int>, name: &str) -> Clues {
-    s.repeat(count, |line| Clues {
-        lines: line.record(),
-        clues: line.list(name, ty(0..).until(eol())),
-    })
-}
-
-/// A 0 clue says the line is empty, so it must stand alone.
-fn zero_stands_alone(clues: Field<Int, D2>) -> Expr<Int> {
-    count(clues).le(1) | min(clues).gt(0)
-}
-
-/// The clues and one gap between each pair of them fit into `length`.
-fn clues_fit(clues: Field<Int, D2>, length: Field<Int>) -> Expr<Int> {
-    (sum(clues) + count(clues) - 1).le(length)
-}
-
+/// Reads the `.non` puzzle files that webpbn exports: `width` (or `columns`)
+/// and `height` (or `rows`) lines, then the `rows` and `columns` sections,
+/// with the comma-separated clues of one row or column per line. Other
+/// keyword lines are skipped.
 pub fn nonogram() -> Result<Nonogram, BuildError> {
-    let mut b = SpecBuilder::new("nonogram");
+    let b = SpecBuilder::new();
     b.separators(",");
-    let width = b.capture("width", 1..);
-    let height = b.capture("height", 1..);
-    let (rows, cols) = b.sections().skip_other().body(|s| {
-        s.arm(pattern!("width {width}"));
-        s.arm(pattern!("height {height}"));
-        let rows = s.arm("rows").body(|a| clue_lines(a, height, "row"));
-        let cols = s.arm("columns").body(|a| clue_lines(a, width, "col"));
-        (rows, cols)
+    let size_ty = b.define_type("Size", |r| r.read(range(lit(1)..)));
+    let (width, height, rows, cols) = b.sections(eof()).skip_other().arms(|a| {
+        let width = a.arm("width", &["width", "columns"]).read(ty(&size_ty));
+        let height = a.arm("height", &["height", "rows"]).read(ty(&size_ty));
+        let rows = a
+            .arm("rows", &["rows"])
+            .after(|r| r.each(height).line().open().read(range(lit(0)..)));
+        let cols = a
+            .arm("cols", &["columns"])
+            .after(|r| r.each(width).line().open().read(range(lit(0)..)));
+        (width, height, rows, cols)
     });
-    let (row, col) = (rows.clues, cols.clues);
-
-    b.check(height.le(1_000_000 / width))
-        .message("the board must have at most a million fields");
-    b.check(size(rows.lines).eq(height) & size(cols.lines).eq(width))
-        .message("the numbers of rows and columns differ from the board size");
-    b.check(zero_stands_alone(row))
-        .message("a 0 must be the only clue of its row");
-    b.check(zero_stands_alone(col))
-        .message("a 0 must be the only clue of its column");
-    b.check(clues_fit(row, width))
-        .message("the clues of a row do not fit into the width of the board");
-    b.check(clues_fit(col, height))
-        .message("the clues of a column do not fit into the height of the board");
+    b.check(height.le(lit(1_000_000) / width), "board too large");
+    b.check(
+        over(rows).all(|r| size(r).eq(1) | (size(r).gt(1) & min(r).gt(0))),
+        "bad row clues",
+    );
+    b.check(
+        over(cols).all(|c| size(c).eq(1) | (size(c).gt(1) & min(c).gt(0))),
+        "bad column clues",
+    );
+    b.check(
+        over(rows).all(|r| (sum(r) + size(r) - lit(1)).le(width)),
+        "row does not fit",
+    );
+    b.check(
+        over(cols).all(|c| (sum(c) + size(c) - lit(1)).le(height)),
+        "column does not fit",
+    );
     Ok(Nonogram {
         spec: b.build()?,
         width,
         height,
-        row,
-        col,
+        rows,
+        cols,
     })
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// The clues of each line, one row of the board or one column.
+fn clues(lines: Rows<'_, Int, D1, Required>) -> Vec<Vec<i64>> {
+    lines.iter().map(|line| line.iter().collect()).collect()
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
     let nonogram = nonogram()?;
-    let path = "formats/nonogram/cases/five-by-five/input.txt";
-    let data = nonogram.spec.read_path(path, &Params::new())?;
-    let (width, height): (i64, i64) = (data.get(nonogram.width), data.get(nonogram.height));
-    println!("{width}x{height} board");
-    println!(
-        "rows: {:?}",
-        data.get(nonogram.row).rows().collect::<Vec<_>>()
-    );
-    println!(
-        "columns: {:?}",
-        data.get(nonogram.col).rows().collect::<Vec<_>>()
-    );
+    // The second file gives the width as `columns`, which also heads the
+    // column clues.
+    for case in ["five-by-five", "columns-alias"] {
+        let path = format!("formats/nonogram/cases/{case}/input.txt");
+        let data = nonogram.spec.read_path(&path, &Params::new())?;
+        let (width, height) = (data.get(nonogram.width), data.get(nonogram.height));
+        println!("{case}: {width}x{height} board");
+        println!("  rows: {:?}", clues(data.get(nonogram.rows)));
+        println!("  columns: {:?}", clues(data.get(nonogram.cols)));
+    }
+
+    let path = "formats/nonogram/cases/row-too-wide/input.txt";
+    let Err(Failure::Language(error)) = nonogram.spec.read_path(path, &Params::new()) else {
+        return Err("a clue wider than the board must fail".into());
+    };
+    println!("\n{error}");
+    let path = error.path().unwrap_or_default();
+    println!("code {}, path {path:?}", error.code.as_str());
     Ok(())
 }

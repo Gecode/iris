@@ -1,6 +1,16 @@
 u8_01: 8 items
-  capacity 150, at best 4 bins
-  sizes [21, 99, 64, 40, 83, 58, 77, 33]
+  capacity 150.0, at best 4 bins
+  sizes [21.0, 99.0, 64.0, 40.0, 83.0, 58.0, 77.0, 33.0]
 t6_00: 6 items
   capacity 100.0, at best 2 bins
   sizes [36.6, 25.4, 49.2, 37.5, 25.9, 25.4]
+u5_00: accepted
+u5_01: rejected, E-CHECK-FAILED
+u5_02: accepted
+
+formats/binpack/cases/catalog/input.txt:12:1: item does not fit
+    12 | 160
+       | ^
+spec: builder:9
+call site: gecode-iris/examples/binpack.rs:36:11
+code E-CHECK-FAILED, path [Field("sizes"), Index(1)]

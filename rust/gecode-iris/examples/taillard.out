@@ -1,10 +1,25 @@
-instance 5678: 4 jobs on 2 machines, bounds 27..30
-  durations [9, 1, 6, 8]
-  durations [2, 7, 5, 3]
-instance 4321: 3 jobs on 3 machines, bounds 11..14
-  durations [3, 2, 4]
-  durations [2, 5, 1]
-  durations [4, 3, 2]
-  machines [0, 1, 2]
-  machines [1, 2, 0]
-  machines [2, 0, 1]
+Index(1): flow shop 5678, 4 jobs on 2 machines
+  bounds 27..30, machine seed None
+  by machine [[9, 1, 6, 8], [2, 7, 5, 3]]
+  by job None
+  machine order None
+Key(Int(5678)): flow shop 5678, 4 jobs on 2 machines
+  bounds 27..30, machine seed None
+  by machine [[9, 1, 6, 8], [2, 7, 5, 3]]
+  by job None
+  machine order None
+Index(0): job shop 4321, 3 jobs on 3 machines
+  bounds 11..14, machine seed Some(8765)
+  by machine None
+  by job [[3, 2, 4], [2, 5, 1], [4, 3, 2]]
+  machine order [[0, 1, 2], [1, 2, 0], [2, 0, 1]]
+1111: accepted
+3333: rejected, E-CHECK-FAILED
+5555: rejected, E-CHECK-FAILED
+
+formats/taillard/cases/repeated-machine/input.txt:15:6: machine repeated
+    15 |   2  2
+       |      ^
+spec: builder:15
+call site: gecode-iris/examples/taillard.rs:75:25
+code E-CHECK-FAILED, path [Field("shop"), Field("order"), Index(0), Index(1)]

@@ -253,9 +253,16 @@
   beside another expression: `lit(0)..=gecode::INT_MAX.ex()`.
 - Add `Error::owner` to gecode-iris-core: where the statement an error belongs
   to starts, so that a host can find its call site as `CallSites::locate` does.
-- Add a hand-written spec builder for each format in the format library, as
-  gecode-iris examples. A test reads every case of each format through its
-  builder and judges the result as the conformance runner does.
+- Add a hand-written Iris 1.0 spec builder for each of the thirteen formats
+  in the format library, as gecode-iris examples. A test reads every case of
+  each format through its builder and judges the result as the conformance
+  runner does, with each error's call site in the example, compares each
+  built text with its format's reader spec as a syntax tree and runs each
+  example against its recording.
+- Fix gecode-iris-core panicking with `UnknownEntry` when `Data::get` reads
+  a handle through an array below one arm of a choice, on data whose arm's
+  elements lack the field. Such a value is now absent, as it is above the
+  array.
 - Fix gecode-iris-build printing a capture whose type uses a record or a
   comprehension: the builder panicked, or omitted the repeat's `each` or `as`
   name. Such a type now names them like any other expression.

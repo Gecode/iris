@@ -673,6 +673,27 @@ fn a_taillard_header_choice_selects_its_arm_and_matrix_axes() {
 }
 
 #[test]
+fn a_field_of_another_arm_below_an_array_is_absent_through_a_handle() {
+    use gecode_iris_core::handle::{D1, DynDepth, Int, Maybe, view};
+    let source = b"shape: choice {\n  \"a\" => listed { items: [2] { x: int } }\n  \
+                   otherwise => counted { items: [2] { y: int } }\n}";
+    let spec = Spec::parse(source, "reader").unwrap();
+    let path = ["shape", "items", "y"];
+
+    // The elements of the selected arm's array lack `y`, which only the
+    // other arm's elements have.
+    let listed = spec.read(b"a 1 2", "input", &Params::new()).unwrap();
+    let ys = view::<Int, D1, Maybe>(&listed, &path).unwrap().unwrap();
+    assert_eq!(ys.iter().collect::<Vec<_>>(), [None, None]);
+    let values = view::<Int, DynDepth, Maybe>(&listed, &path).unwrap();
+    assert!(values.get(1).unwrap().is_absent());
+
+    let counted = spec.read(b"3 4", "input", &Params::new()).unwrap();
+    let ys = view::<Int, D1, Maybe>(&counted, &path).unwrap().unwrap();
+    assert_eq!(ys.iter().collect::<Vec<_>>(), [Some(3), Some(4)]);
+}
+
+#[test]
 fn bigints_are_exact_beyond_the_int_range() {
     let spec = Spec::parse(
         b"xs: [2] bigint\ntotal = sum(xs)\nnegated = -total + 1n\ncells: matrix[2, 1] bigint strict",

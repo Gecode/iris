@@ -1,18 +1,26 @@
-//! The hand-written builders in `examples/`, one per format in `formats/`. Each
-//! case of a format is read through its builder and judged as the conformance
-//! runner judges a driver: the same case loading, parameters, outcome decoding
-//! and comparison. Each example also prints its `.out` recording, which the
-//! Rust guide on the site shows.
-use gecode_iris::{Failure, Spec};
-use gecode_iris_cli::protocol::parse_params;
-use gecode_iris_conformance::canonical::{Outcome, OutcomeKind};
+//! The hand-written builders in `examples/`, one per format in `formats/`.
+//!
+//! Every case of a format is read through its builder's spec and judged as
+//! the conformance runner judges a driver, with the same case loading,
+//! parameters, selectors and outcome decoding. Only the positions in the spec
+//! are left out, since the builder lays its text out in its own way. In their
+//! place, every error that has a position in the spec must name a call site in
+//! the example, and every built spec must have the syntax tree of the format's
+//! own file. Each example also prints its `.out` recording, which the Rust
+//! guide on the site shows.
+use gecode_iris::{Error, Failure, ReadOptions, Spec};
+use gecode_iris_cli::protocol::{parse_params, parse_selector};
+use gecode_iris_conformance::canonical::Outcome;
 use gecode_iris_conformance::case::{self, Case, Operation};
-use gecode_iris_conformance::report::differences;
+use gecode_iris_conformance::compare::compare_1_0;
+use round_trip::{judge, outcome, repository};
 use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
 };
+
+mod round_trip;
 
 // Each example is a program; its `main` is unused here.
 #[allow(dead_code)]
@@ -55,84 +63,141 @@ mod tsptw;
 #[path = "../examples/wcnf.rs"]
 mod wcnf;
 
-/// Each format directory with the spec its builder builds.
-fn built_specs() -> Vec<(&'static str, Spec)> {
+/// A format's directory, the spec its builder builds and the example that
+/// holds the builder.
+struct Built {
+    format: &'static str,
+    spec: Spec,
+    example: &'static str,
+}
+
+fn built_specs() -> Vec<Built> {
+    let built = |format, spec, example| Built {
+        format,
+        spec,
+        example,
+    };
     vec![
-        ("binpack", binpack::binpack().unwrap().spec),
-        ("cvrplib", cvrplib::cvrplib().unwrap().spec),
-        ("dimacs-cnf", dimacs_cnf::dimacs_cnf().unwrap().spec),
-        ("dimacs-col", dimacs_col::dimacs_col().unwrap().spec),
-        ("jobshop", jobshop::jobshop().unwrap().spec),
-        ("nonogram", nonogram::nonogram().unwrap().spec),
-        ("psplib", psplib::psplib().unwrap().spec),
-        ("qaplib", qaplib::qaplib().unwrap().spec),
-        ("sudoku", sudoku::sudoku().unwrap().spec),
-        ("taillard", taillard::taillard().unwrap().spec),
-        ("tsplib", tsplib::tsplib().unwrap().spec),
-        ("tsptw", tsptw::tsptw().unwrap().spec),
-        ("wcnf", wcnf::wcnf().unwrap().spec),
+        built("binpack", binpack::binpack().unwrap().spec, "binpack"),
+        built("cvrplib", cvrplib::cvrplib().unwrap().spec, "cvrplib"),
+        built(
+            "dimacs-cnf",
+            dimacs_cnf::dimacs_cnf().unwrap().spec,
+            "dimacs_cnf",
+        ),
+        built(
+            "dimacs-col",
+            dimacs_col::dimacs_col().unwrap().spec,
+            "dimacs_col",
+        ),
+        built("jobshop", jobshop::jobshop().unwrap().spec, "jobshop"),
+        built("nonogram", nonogram::nonogram().unwrap().spec, "nonogram"),
+        built("psplib", psplib::psplib().unwrap().spec, "psplib"),
+        built("qaplib", qaplib::qaplib().unwrap().spec, "qaplib"),
+        built("sudoku", sudoku::sudoku().unwrap().spec, "sudoku"),
+        built("taillard", taillard::taillard().unwrap().spec, "taillard"),
+        built("tsplib", tsplib::tsplib().unwrap().spec, "tsplib"),
+        built("tsptw", tsptw::tsptw().unwrap().spec, "tsptw"),
+        built("wcnf", wcnf::wcnf().unwrap().spec, "wcnf"),
     ]
 }
 
-fn repository() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+fn formats() -> PathBuf {
+    repository().join("formats")
 }
 
 #[test]
 fn every_case_of_every_format_reads_through_its_builder() {
-    let formats = repository().join("formats");
     let specs = built_specs();
-    let names: Vec<&str> = specs.iter().map(|(name, _)| *name).collect();
-    assert_eq!(
-        names,
-        format_directories(&formats),
-        "one builder per format"
-    );
+    let names: Vec<&str> = specs.iter().map(|built| built.format).collect();
+    assert_eq!(names, format_directories(), "one builder per format");
 
     let mut failures = Vec::new();
-    let mut judged = 0;
-    for (name, spec) in &specs {
-        for path in case::discover(&[formats.join(name)], None).unwrap() {
-            let case = Case::load(&path, "0.1").unwrap();
-            let details = differences(&case.expected, &outcome(spec, &case));
+    let (mut discovered, mut judged) = (0, 0);
+    for built in &specs {
+        let paths =
+            case::discover_for_version(&[formats().join(built.format)], "1.0", None).unwrap();
+        discovered += paths.len();
+        assert!(paths.len() >= 2, "{}: too few cases", built.format);
+        let (mut data, mut errors) = (0, 0);
+        for path in paths {
+            let case = Case::load(&path, "1.0").unwrap();
+            let details = judge(&case, &outcome(&built.spec, &case).0);
             if !details.is_empty() {
                 failures.push(format!("{}: {}", case.display_path, details.join("; ")));
             }
+            match &case.expected {
+                Outcome::DraftError(expected) => {
+                    errors += 1;
+                    let located = !expected["spec_span"].is_null();
+                    if let Some(problem) = call_site_problem(built, &case, located) {
+                        failures.push(format!("{}: {problem}", case.display_path));
+                    }
+                }
+                _ => data += 1,
+            }
             judged += 1;
         }
+        println!(
+            "{}: {} cases, {data} data, {errors} errors",
+            built.format,
+            data + errors
+        );
     }
-    println!("Format builders: {judged} cases");
+    println!(
+        "Format builders: {} formats, {judged} cases, {} skipped",
+        specs.len(),
+        discovered - judged
+    );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert!(judged >= 2 * specs.len(), "too few cases: {judged}");
+    assert_eq!(judged, discovered, "every discovered case is judged");
 }
 
-/// What a driver would report for `case`, with the built spec in place of the
-/// case's own.
-fn outcome(spec: &Spec, case: &Case) -> Outcome {
+/// Why the error that `case` expects lacks the call site it should have: one
+/// in the example for an error at a position in the spec, and none for an
+/// error of the caller.
+fn call_site_problem(built: &Built, case: &Case, located: bool) -> Option<String> {
+    let Some(error) = language_error(&built.spec, case) else {
+        return Some("no language error".into());
+    };
+    let example = format!("examples/{}.rs", built.example);
+    match (located, error.call_site()) {
+        // The tests include the examples through `../examples`, so the call
+        // site's file ends in the example's path.
+        (true, Some(site)) if Path::new(site.file()).ends_with(&example) => None,
+        (true, Some(site)) => Some(format!("call site {site} is outside {example}")),
+        (true, None) => Some("no call site".into()),
+        (false, None) => None,
+        (false, Some(site)) => Some(format!("a caller error has the call site {site}")),
+    }
+}
+
+/// The language error of the operation `case` asks for, read through `spec`.
+fn language_error(spec: &Spec, case: &Case) -> Option<Error> {
+    let input = case.input.as_ref()?;
+    let bytes = fs::read(input).unwrap();
+    let origin = input.to_string_lossy();
     let params = parse_params(case.params.as_deref().unwrap_or("{}")).unwrap();
-    let read = |input: &PathBuf| {
-        let bytes = fs::read(input).unwrap();
-        let origin = input.to_string_lossy();
-        match case.operation {
-            Operation::Catalog => spec.catalog(&bytes, &origin, &params),
-            _ => spec.read(&bytes, &origin, &params),
-        }
+    let options = ReadOptions::default();
+    let result = match case.operation {
+        Operation::Catalog => spec.catalog(&bytes, &origin, &params).map(drop),
+        Operation::ReadAll => spec.read_all(&bytes, &origin, &params).map(drop),
+        _ => match &case.selector {
+            Some(selector) => {
+                let selector = parse_selector(&serde_json::to_string(selector).unwrap()).unwrap();
+                (spec.read_instance(&bytes, &origin, &params, &selector, &options)).map(drop)
+            }
+            None => spec.read(&bytes, &origin, &params).map(drop),
+        },
     };
-    let (kind, document) = match case.input.as_ref().map(read) {
-        // `build()` has already parsed and checked the spec.
-        None => return Outcome::Parse,
-        Some(Ok(data)) if case.success_kind() == OutcomeKind::Dzn => {
-            (OutcomeKind::Dzn, data.to_dzn().unwrap())
-        }
-        Some(Ok(data)) => (case.success_kind(), data.to_json().unwrap()),
-        Some(Err(Failure::Language(error))) => (OutcomeKind::Error, error.to_json().unwrap()),
-        Some(Err(other)) => panic!("{}: {other}", case.display_path),
-    };
-    Outcome::decode(kind, &document, "0.1").unwrap()
+    match result {
+        Err(Failure::Language(error)) => Some(error),
+        _ => None,
+    }
 }
 
-fn format_directories(formats: &Path) -> Vec<String> {
-    let mut names: Vec<String> = fs::read_dir(formats)
+fn format_directories() -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(formats())
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.is_dir())
@@ -140,6 +205,29 @@ fn format_directories(formats: &Path) -> Vec<String> {
         .collect();
     names.sort();
     names
+}
+
+/// Each builder prints its format's file, up to layout and the names of
+/// binders, as the Iris 1.0 grammar parses them (through uv).
+#[test]
+fn every_builder_prints_its_format() {
+    let target = Path::new(env!("CARGO_TARGET_TMPDIR")).join("format_builders");
+    fs::create_dir_all(&target).unwrap();
+    let specification = repository().join("spec/1.0");
+    let mut differences = Vec::new();
+    for built in built_specs() {
+        let text = target.join(built.format).with_extension("iris");
+        fs::write(&text, built.spec.source()).unwrap();
+        let format = formats()
+            .join(built.format)
+            .join(built.format)
+            .with_extension("iris");
+        match compare_1_0(&format, &text, &specification).unwrap() {
+            None => println!("{}: same syntax tree", built.format),
+            Some(difference) => differences.push(format!("{}: {difference:?}", built.format)),
+        }
+    }
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
 }
 
 /// Builds the examples in a target directory of their own, since this test's
@@ -190,6 +278,7 @@ fn every_example_prints_its_recording() {
         );
         let recording = fs::read_to_string(source.with_extension("out")).unwrap();
         assert_eq!(stdout, recording, "{name} printed something else");
+        println!("{name}: prints its recording");
     }
 }
 

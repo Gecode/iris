@@ -23,8 +23,7 @@ The active target lists in the Cargo manifests make this transition explicit.
 The Rust builder, its generator, views and `iris!` read Iris 1.0 and their
 tests are active, and so are the Python generator, round trip and views, and
 the TypeScript generator's tests, its builder round trip and its views test;
-the listed families are the other languages' builders and views and the
-format builders.
+the listed families are the other languages' builders and views.
 
 `python-tests.json` does the same for the Python package. It lists no files
 now, since the format builders read Iris 1.0 too, and

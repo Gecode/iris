@@ -1,3 +1,13 @@
-5x5 board
-rows: [[1, 1], [1, 1], [1], [1, 1], [1, 1]]
-columns: [[1, 1], [1, 1], [1], [1, 1], [1, 1]]
+five-by-five: 5x5 board
+  rows: [[1, 1], [1, 1], [1], [1, 1], [1, 1]]
+  columns: [[1, 1], [1, 1], [1], [1, 1], [1, 1]]
+columns-alias: 5x5 board
+  rows: [[1, 1], [1, 1], [1], [1, 1], [1, 1]]
+  columns: [[1, 1], [1, 1], [1], [1, 1], [1, 1]]
+
+formats/nonogram/cases/row-too-wide/input.txt:5:1: row does not fit
+     5 | 6
+       | ^
+spec: builder:12
+call site: gecode-iris/examples/nonogram.rs:45:7
+code E-CHECK-FAILED, path [Field("rows"), Index(0)]

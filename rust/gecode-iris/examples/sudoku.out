@@ -3,3 +3,10 @@
 [0, 4, 1, 0]
 [0, 1, 4, 0]
 [4, 0, 0, 1]
+
+formats/sudoku/cases/bad-box-size/input.txt:1:8: wrong box area
+     1 | # size=4 box=3x2
+       |        ^
+spec: builder:4
+call site: gecode-iris/examples/sudoku.rs:28:11
+code E-CHECK-FAILED, path [Field("n")]

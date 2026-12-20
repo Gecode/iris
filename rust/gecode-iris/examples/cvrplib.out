@@ -1,12 +1,22 @@
-handmade-n4-k2: 4 nodes, capacity 100
-  EXPLICIT, depots [1]
-  demands [0, 60, 30, 50]
+Some("handmade-n4-k2"): 4 nodes, capacity 100
+  EXPLICIT, packing LOWER_ROW
+  display type Some("NO_DISPLAY")
+  depots [1], demands [0, 60, 30, 50]
+  no coordinates
   [0, 12, 15, 20]
   [12, 0, 9, 14]
   [15, 9, 0, 11]
   [20, 14, 11, 0]
-handmade-n6-k2: 6 nodes, capacity 10
-  EUC_2D, depots [1]
-  demands [0, 4, 5, 6, 3, 2]
-  x [50.0, 20.0, 35.0, 80.0, 75.0, 40.5]
-  y [50.0, 70.0, 85.0, 60.0, 20.0, 15.0]
+Some("handmade-n6-k2"): 6 nodes, capacity 10
+  EUC_2D, packing FULL_MATRIX
+  display type None
+  depots [1], demands [0, 4, 5, 6, 3, 2]
+  points [(50.0, 50.0), (20.0, 70.0), (35.0, 85.0), (80.0, 60.0), (75.0, 20.0), (40.5, 15.0)]
+  no weights
+
+formats/cvrplib/cases/depot-demand/input.txt:12:3: depot has demand
+    12 | 1 2
+       |   ^
+spec: builder:30
+call site: gecode-iris/examples/cvrplib.rs:99:7
+code E-CHECK-FAILED, path [Field("demands"), Index(0), Field("amount")]

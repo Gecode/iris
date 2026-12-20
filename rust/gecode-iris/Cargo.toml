@@ -1,6 +1,5 @@
 [package]
 autotests = false
-autoexamples = false
 name = "gecode-iris"
 version.workspace = true
 edition.workspace = true
@@ -75,6 +74,10 @@ path = "tests/build_jobshop.rs"
 [[test]]
 name = "build_corpus"
 path = "tests/build_corpus.rs"
+
+[[test]]
+name = "format_builders"
+path = "tests/format_builders.rs"
 
 [[test]]
 name = "python_round_trip"
