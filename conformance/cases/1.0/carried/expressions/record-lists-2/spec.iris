@@ -1,0 +1,7 @@
+n: int
+nodes: [n] { ready: int, due: int }
+check all(node in nodes: node.ready <= node.due) "window"
+check nodes[0].ready == 0 "depot"
+k = size(nodes)
+d = nodes[1].due
+c = sum(x in nodes where x.due > 4: 1)

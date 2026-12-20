@@ -1,0 +1,8 @@
+# Derivation: 1.0 permits float sums (0.1 rejected them). The sum runs left to right from positive
+#   zero, rounding after each addition: (0.1 + 0.2) + 0.3 is 0.6000000000000001, whereas
+#   0.1 + (0.2 + 0.3) would be 0.6.
+operation = "read"
+section = "spec/1.0/values.md#numbers"
+source = "spec:spec/1.0/values.md#numbers"
+carried_from = "expressions/arithmetic-3"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

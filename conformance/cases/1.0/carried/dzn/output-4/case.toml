@@ -1,0 +1,8 @@
+# Derivation: Repeated records containing repetitions split into columns joined by underscores; each
+#   level below the first gets one offsets array, then its columns, recursively. a and b have no
+#   scalar fields, so only offsets and the leaf column remain.
+operation = "dzn"
+section = "spec/1.0/data.md#dzn"
+source = "spec:spec/1.0/data.md#dzn"
+carried_from = "dzn/output-4"
+change = "spec/1.0/appendix-a-from-0.1.md#owned-results-exports-diagnostics-and-limits"

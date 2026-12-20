@@ -1,0 +1,6 @@
+# Derivation: m is absent, so its default 0 applies; the count 2 * 2 - 0 is 4.
+operation = "read"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#prepare-once"
+carried_from = "params-instances/instance-options-2"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

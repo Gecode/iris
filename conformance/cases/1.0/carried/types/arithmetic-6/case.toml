@@ -1,0 +1,7 @@
+# Derivation: The last index 2^63 is not representable, which the vocabulary requires: a source
+#   number error at the base (maintainer decision Q5).
+operation = "parse"
+section = "spec/1.0/reading.md#scalar-readers"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "types/arithmetic-6"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

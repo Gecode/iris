@@ -1,0 +1,7 @@
+# Derivation: Division by zero: the span is the operator, input null, and the path names the local
+#   binding b.
+operation = "read"
+section = "spec/1.0/values.md#numbers"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "expressions/control-4"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

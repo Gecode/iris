@@ -1,0 +1,7 @@
+# Derivation: subtract adjusts an int; an incompatible adjustment selects the subtract keyword
+#   (maintainer decision Q4).
+operation = "parse"
+section = "spec/1.0/values.md#numbers"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "types/types-16"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

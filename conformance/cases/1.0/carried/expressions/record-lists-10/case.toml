@@ -1,0 +1,8 @@
+# Derivation: jobs[1] uses machine 1 twice. A failed distinct selects the first repeated element,
+#   the second 1; projection preserves its path jobs[1].steps[1].machine. Context: the binder
+#   element jobs[1], zero-width at its first token.
+operation = "read"
+section = "spec/1.0/operations.md#failures-and-locations"
+source = "spec:spec/1.0/operations.md#failures-and-locations"
+carried_from = "expressions/record-lists-10"
+change = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"

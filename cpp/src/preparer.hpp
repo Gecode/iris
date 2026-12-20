@@ -125,6 +125,10 @@ struct Target {
   /// The level of the scope that a line block or pattern adds its fields
   /// to, besides its own
   std::optional<std::size_t> enclosing{};
+  /// Whether they are in a fresh scope, as an instance body is, whose names
+  /// shadow those of the enclosing scope and collide only with the record's
+  /// fields
+  bool fresh = false;
 };
 
 /// A library namespace as the reader spec sees it

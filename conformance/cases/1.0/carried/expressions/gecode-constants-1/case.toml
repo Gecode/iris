@@ -1,0 +1,9 @@
+# Derivation: The Gecode constants come from a supplied library; integer division truncates
+#   2147483646 / 2 to 1073741823. Names are case-sensitive, so the field gecode does not
+#   touch the namespace Gecode.
+operation = "read"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#prepare-once"
+libraries = ["library-0.iris-library"]
+carried_from = "expressions/gecode-constants-1"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

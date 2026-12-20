@@ -1,0 +1,8 @@
+a: [3] int
+g: float
+h: float
+s = sum(a)
+lo = min(a)
+hi = max(a)
+p = g * h
+check g < 0.0 && -h < -3.5 "floats compare"

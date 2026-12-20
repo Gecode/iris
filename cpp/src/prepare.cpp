@@ -140,6 +140,31 @@ std::optional<Start> start_of(const Seq<Node<PlanStmt>> &body) {
   return std::nullopt;
 }
 
+/// The keyword of the `chars` reader at `range`
+Bytes chars_keyword(Bytes range) {
+  return {.start = range.start,
+          .end = range.start + std::string_view("chars").size()};
+}
+
+/// Whether a capture can take a reader of `kind`: a built-in token reader,
+/// a numeric range, `rest` or a named reader
+bool capture_form(ReaderKind kind) {
+  switch (kind) {
+  case ReaderKind::Int:
+  case ReaderKind::BigInt:
+  case ReaderKind::Float:
+  case ReaderKind::Decimal:
+  case ReaderKind::Layouts:
+  case ReaderKind::Word:
+  case ReaderKind::Rest:
+  case ReaderKind::Named:
+  case ReaderKind::Vocabulary:
+    return true;
+  default:
+    return false;
+  }
+}
+
 } // namespace
 
 /// Return the layout table of the values of `reader`, if one layouts
@@ -403,7 +428,7 @@ void Preparer::declarable(const Name &name, const Target &target) const {
   };
   const Seq<String> &fields = node(target.record).names;
   const bool spliced = target.enclosing &&
-                       (declares(*target.enclosing) ||
+                       ((!target.fresh && declares(*target.enclosing)) ||
                         (std::ranges::find(fields, name.text) != fields.end()));
   if (declares(level()) || spliced)
     fail(ErrorCode::SourceDuplicate, "the name is already declared here",
@@ -429,7 +454,7 @@ PlanInstances Preparer::instances(const InstanceBlock &block,
     plan.count = std::move(count.expr);
   }
   plan.first_column = schema_.nodes.size();
-  const Target target{.record = root, .enclosing = level()};
+  const Target target{.record = root, .enclosing = level(), .fresh = true};
   push_scope();
   plan.body = statements(block.body, target, LineContext::Unbounded);
   if (block.key) {
@@ -798,7 +823,7 @@ Node<PlanReader> Preparer::vocabulary(const Reader &reader) {
 Node<PlanReader> Preparer::chars(const Reader &reader, LineContext context) {
   if (context == LineContext::Unbounded)
     fail(ErrorCode::SourceContext, "this reader needs a bounded line",
-         reader.range);
+         chars_keyword(reader.range));
   auto plan = make_node<PlanReader>(
       PlanReader{.kind = PlanReaderKind::Chars, .range = reader.range});
   for (const Label &symbol : reader.words) {
@@ -825,7 +850,7 @@ std::optional<std::int64_t> Preparer::index_base(const Reader &reader,
   if (!reader.index_base)
     return std::nullopt;
   if (!checked_add(*reader.index_base, static_cast<std::int64_t>(count - 1)))
-    fail(ErrorCode::SourceType,
+    fail(ErrorCode::SourceNumber,
          "the last index is outside the signed 64-bit range",
          reader.index_range);
   return reader.index_base;
@@ -910,14 +935,14 @@ Kind Preparer::range(const Reader &reader, PlanReader &plan) {
   plan.upper = std::move(upper.expr);
   plan.exclusive = reader.exclusive;
   if (reader.adjustment) {
+    // An incompatible adjustment selects its keyword
     if (floating || bigint)
       fail(ErrorCode::SourceType, "only an int reader can subtract",
-           {.start = reader.subtract.start,
-            .end = reader.adjustment->range.end});
+           reader.subtract);
     Typed amount = expression(*reader.adjustment);
     if (!is_integer(amount.type))
       fail(ErrorCode::SourceType, "an adjustment must be an integer",
-           reader.adjustment->range);
+           reader.subtract);
     plan.subtract = reader.subtract;
     plan.adjustment = std::move(amount.expr);
   }
@@ -1036,7 +1061,10 @@ Node<PlanReader> Preparer::repeat(const Reader &reader, LineContext context) {
          ((element.scalar == ScalarKind::Rest) ||
           (element.scalar == ScalarKind::Raw))))
       fail(ErrorCode::SourceContext,
-           "an open repetition cannot read the whole line", element.range);
+           "an open repetition cannot read the whole line",
+           (element.kind == PlanReaderKind::Chars)
+               ? chars_keyword(element.range)
+               : element.range);
     const std::optional<Start> start = start_of(element);
     if (!start)
       fail(ErrorCode::SourceContext,
@@ -1212,6 +1240,9 @@ Seq<PlanPatternPart> Preparer::pattern(const Seq<PatternPart> &parts,
     PlanPatternPart plan{
         .kind = part.kind, .text = part.text, .optional = part.optional};
     if (part.kind == PatternPartKind::Capture) {
+      if (!capture_form(part.reader->kind))
+        fail(ErrorCode::SourcePattern,
+             "a capture reads one token or the rest of the line", literal);
       const bool discarded = part.name.text == "_";
       if (!discarded)
         declarable(part.name, target);
@@ -1220,11 +1251,12 @@ Seq<PlanPatternPart> Preparer::pattern(const Seq<PatternPart> &parts,
       if (capture.kind == PlanReaderKind::Choice)
         fail(ErrorCode::SourceType, "a capture cannot read a choice",
              part.reader->range);
+      // A named reader of another form selects its name
       if ((capture.kind != PlanReaderKind::Scalar) ||
           (capture.scalar == ScalarKind::Raw))
         fail(ErrorCode::SourceType,
              "a capture reads one token or the rest of the line",
-             capture.range);
+             part.reader->range);
       if (discarded) {
         schema_.nodes[capture.column].parent = target.record;
       } else {

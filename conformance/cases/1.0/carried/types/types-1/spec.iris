@@ -1,0 +1,5 @@
+type Time = 0..iris.max_int / 2
+n: 1..
+jobs: [n] { ready: Time, due: Time }
+type Cell = chars ".ab" as indices from 0
+g: [1] line Cell

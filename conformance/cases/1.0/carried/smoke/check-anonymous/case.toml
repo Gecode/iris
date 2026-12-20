@@ -1,0 +1,8 @@
+# Derivation: A check inside the element reader runs once per element; it first fails on rows[1][2]
+#   (the 0 on line 3). Witness: the direct operand path x of that element; no expression binder,
+#   so the context is empty.
+operation = "read"
+section = "spec/1.0/operations.md#checks-during-a-read"
+source = "spec:spec/1.0/operations.md#failures-and-locations"
+carried_from = "smoke/check-anonymous"
+change = "spec/1.0/appendix-a-from-0.1.md#checks-use-ordinary-values-and-explicit-quantifiers"

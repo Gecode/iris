@@ -1,0 +1,7 @@
+# Derivation: oops is not an integer token: E-INPUT-TOKEN at the whole token, source span the int reader,
+#   path of the target element rows[1].a[1].
+operation = "read"
+section = "spec/1.0/reading.md#scalar-readers"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "smoke/runtime-error"
+change = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"

@@ -1,0 +1,7 @@
+# Derivation: nodes[2] = {6, 1} fails the window; the left binder path node.ready wins the tie.
+#   Context: nodes[2], zero-width at its first token.
+operation = "read"
+section = "spec/1.0/operations.md#failures-and-locations"
+source = "spec:spec/1.0/operations.md#failures-and-locations"
+carried_from = "expressions/record-lists-2"
+change = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"

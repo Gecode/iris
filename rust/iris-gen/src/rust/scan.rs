@@ -116,7 +116,10 @@ pub(super) fn imports(code: &str) -> String {
                 word.clear();
             }
         }
-        method = character == '.';
+        // A range's `..` or `..=` names no method.
+        method = character == '.'
+            && !code[..at].ends_with('.')
+            && chars.peek().is_none_or(|(_, next)| *next != '.');
         if method {
             dot = at;
         }

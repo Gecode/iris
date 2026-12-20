@@ -1,0 +1,6 @@
+# Derivation: A lone CR is data and no separator, so the line is one token (0.1 split it).
+operation = "read"
+section = "spec/1.0/reading.md#cursor"
+source = "spec:spec/1.0/reading.md#cursor"
+carried_from = "pinned/prefix-lone-cr"
+change = "spec/1.0/appendix-a-from-0.1.md#settings-patterns-and-choices"

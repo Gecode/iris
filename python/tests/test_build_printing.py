@@ -218,6 +218,17 @@ h: line "a={a:int}"
     )
 
 
+def test_a_capture_reader_is_escaped_inside_its_pattern() -> None:
+    def build(b: ib.SpecBuilder) -> None:
+        x = b.capture("x", ib.one_of("a", "b\\c"))
+        b.line((x, ' "', ib.discard_capture(ib.one_of("q"))))
+
+    assert_prints(
+        build,
+        'line "{x:one of \\"a\\" | \\"b\\\\\\\\c\\"} \\"{_:one of \\"q\\"}"\n',
+    )
+
+
 def test_types_blocks_and_conditionals() -> None:
     def build(b: ib.SpecBuilder) -> None:
         size = b.define_type("Size", lambda r: r.read(ib.int_range(1, below=37)))
@@ -339,6 +350,16 @@ def test_instances_with_a_count_and_a_key() -> None:
             i.field("x").read(ib.int_)
 
     assert_prints(build, "n: int\ninstances n key id {\n  id: word\n  x: int\n}\n")
+
+
+def test_a_count_named_key_keeps_its_parentheses() -> None:
+    def build(b: ib.SpecBuilder) -> None:
+        key = b.field("key").read(ib.int_)
+        with b.instances() as i:
+            i.count(key)
+            i.field("x").read(ib.int_)
+
+    assert_prints(build, "key: int\ninstances (key) {\n  x: int\n}\n")
 
 
 def test_expressions_print_the_parentheses_precedence_needs() -> None:
@@ -475,3 +496,32 @@ def test_deep_nesting_prints_without_recursion() -> None:
         threading.stack_size(0)
         sys.setrecursionlimit(limit)
     assert not errors, errors
+
+
+def test_a_binder_over_a_projected_field_starts_its_paths_at_its_elements() -> None:
+    def build(b: ib.SpecBuilder) -> None:
+        n = b.field("n").read(ib.int_)
+        with (
+            b.field("jobs").each(n).block() as job,
+            job.field("steps").each(n).block() as step,
+        ):
+            machine = step.field("machine").read(ib.int_)
+        jobs, steps = job.record, step.record
+        b.check(
+            ib.over(jobs)
+            .named("job")
+            .all(lambda j: ib.over(j.get(steps)).named("step").all(lambda s: s.get(machine) < n)),
+            "machine",
+        )
+
+    assert_prints(
+        build,
+        """n: int
+jobs: [n] {
+  steps: [n] {
+    machine: int
+  }
+}
+check all(job in jobs: all(step in job.steps: step.machine < n)) "machine"
+""",
+    )

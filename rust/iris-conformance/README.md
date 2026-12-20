@@ -138,5 +138,7 @@ independent inventories; `--source-formats` and `--target-formats` include
 separate format roots. `convert-case SOURCE_CASE --carried-from ID` prints a
 read-only conversion dry run for the deliberately narrow integer-read subset.
 See the [ledger format, identifiers, commands and limits](../../conformance/README.md#accounting-for-the-01-corpus).
-Neither command changes the language any package reads. Repository migration
-and its ledger remain deferred; `tests/ledger.rs` uses small complete fixtures.
+Neither command changes the language any package reads. The repository ledger
+accounts for every 0.1 case: `tests/ledger.rs` checks it and small complete
+fixtures, and `tests/coverage.rs` checks the
+[coverage map](../../conformance/COVERAGE-1.0.md).

@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["n","int"],["m","int"],["jobs",{"array":{"record":[["steps",{"array":{"record":[["machine","int"],["duration","int"]]}}]]}}],["x","int"],["y","int"],["z","int"]]},"data":{"n":2,"m":2,"jobs":[{"steps":[{"machine":0,"duration":5},{"machine":1,"duration":6}]},{"steps":[{"machine":1,"duration":2},{"machine":0,"duration":3}]}],"x":1,"y":2,"z":16}}

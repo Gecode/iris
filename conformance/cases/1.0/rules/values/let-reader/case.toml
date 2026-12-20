@@ -1,0 +1,5 @@
+# Derivation: A let binds an expression; let x: R is rejected. The grammar needs = after
+#   the name, so the unexpected token is : at [5,6).
+operation = "parse"
+section = "spec/1.0/values.md#the-semantic-model"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

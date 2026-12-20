@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["z","int"],["a","string"],["integral","float"],["precise","float"],["thousand","float"],["x",{"array":"float"}],["negative","float"],["row",{"array":{"array":"int"}}]]},"data":{"z":1,"a":"café","integral":3.0,"precise":1.2345678901234567,"thousand":1000.0,"x":[1.0,2.5,3.0],"negative":-0.0,"row":[[1,-2],[3]]}}

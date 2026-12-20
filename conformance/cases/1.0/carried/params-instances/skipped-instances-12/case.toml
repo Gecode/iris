@@ -1,0 +1,8 @@
+# Derivation: A malformed token in an unselected instance is fatal, since every operation validates the
+#   whole file.
+operation = "read"
+section = "spec/1.0/operations.md#one-file-several-instances"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+selector = { key_string = "b" }
+carried_from = "params-instances/skipped-instances-12"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

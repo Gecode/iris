@@ -6489,7 +6489,9 @@ class Instances(Scope0[NoReturn]):
 
     def __enter__(self) -> Self: ...
     def count(self, count: _Int) -> None:
-        """``instances n { ... }``: exactly ``n`` instances."""
+        """``instances n { ... }``: exactly ``n`` instances. A count that is a
+        path whose first name is ``key`` prints in parentheses,
+        ``instances (key)``, since a bare ``key`` there begins the key clause."""
 
     def key(self, key: Expr) -> None:
         """``instances key path { ... }``: instances selected by the field

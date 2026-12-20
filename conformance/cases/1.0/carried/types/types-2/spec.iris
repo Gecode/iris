@@ -1,0 +1,3 @@
+n: int
+type Small = 0..n
+a: Small

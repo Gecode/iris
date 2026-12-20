@@ -1,0 +1,6 @@
+# Derivation: At most one sign.
+operation = "read"
+section = "spec/1.0/reading.md#scalar-readers"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "pinned/integer-double-plus"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

@@ -1,0 +1,4 @@
+line "# size={n:int} box={w:int}x{h:int}"
+_: line raw
+line "NAME : {name:rest}"
+line "p {_:word} {v:int} {c:float} {_:rest}"

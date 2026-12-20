@@ -1,0 +1,7 @@
+# Derivation: A token capture ends at a horizontal blank; VT and FF stay in the words. 1.0 captures
+#   name their reader.
+operation = "read"
+section = "spec/1.0/reading.md#patterns"
+source = "spec:spec/1.0/reading.md#patterns"
+carried_from = "pinned/pattern-word-controls"
+change = "spec/1.0/appendix-a-from-0.1.md#settings-patterns-and-choices"

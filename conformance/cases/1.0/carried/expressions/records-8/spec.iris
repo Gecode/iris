@@ -1,0 +1,4 @@
+n: int
+row: [n] line [] int
+check size(row) == 2 && all(r in row: size(r) == 3) && sum(r in row: sum(r)) == 21 "sizes"
+check sum(r in row where size(r) == 3: 1) == size(row) "all three"

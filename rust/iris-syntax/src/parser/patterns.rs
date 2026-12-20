@@ -44,6 +44,7 @@ impl Parser<'_> {
                 Err(())
             }
             Ok(items) => {
+                let first = self.diagnostics.len();
                 let mut valid = true;
                 for item in items {
                     if self
@@ -53,6 +54,7 @@ impl Parser<'_> {
                         valid = false;
                     }
                 }
+                self.malformed_captures(first, raw.clone(), token.line);
                 if valid { Ok(()) } else { Err(()) }
             }
         };
@@ -99,6 +101,30 @@ impl Parser<'_> {
             }
         }
         if valid { Ok(()) } else { Err(()) }
+    }
+    /// A malformed capture is invalid capture syntax: the diagnostics from
+    /// `first` on select the entire quoted pattern at `raw` on `line`.
+    fn malformed_captures(&mut self, first: usize, raw: Range<usize>, line: usize) {
+        let range = crate::diagnostic::text_range(raw.start, raw.end);
+        let column = self.source[..raw.start]
+            .rsplit('\n')
+            .next()
+            .unwrap_or("")
+            .len()
+            + 1;
+        for diagnostic in &mut self.diagnostics[first..] {
+            diagnostic.code = C::Pattern;
+            diagnostic.range = range;
+            diagnostic.location.line = line;
+            diagnostic.location.column = Some(column);
+        }
+        for check in &mut self.checks {
+            if matches!(check.kind, Check::Diagnostic(index) if index >= first) {
+                check.target = range.start();
+                check.range = range;
+                check.location.line = line;
+            }
+        }
     }
     fn pattern_leaf(&mut self, kind: K, range: Range<usize>, offsets: &[usize]) {
         if !range.is_empty() {

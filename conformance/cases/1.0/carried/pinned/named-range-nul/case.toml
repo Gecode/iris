@@ -1,0 +1,8 @@
+# Derivation: The comma separates 1\0'\2 from 3; NUL, quote and backslash are token characters, so
+#   the token does not convert. A named scalar reader uses its definition's span. 0.1's tokens
+#   setting is separators.
+operation = "read"
+section = "spec/1.0/reading.md#scalar-readers"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "pinned/named-range-nul"
+change = "spec/1.0/appendix-a-from-0.1.md#settings-patterns-and-choices"

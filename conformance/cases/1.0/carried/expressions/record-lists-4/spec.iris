@@ -1,0 +1,3 @@
+n: int
+nodes: [n] { a: int }
+let x = nodes[3].a

@@ -69,7 +69,7 @@ impl Resolver<'_> {
             K::Decimal => self.decimal(&node)?,
             K::Vocabulary => self.vocabulary(&node)?,
             K::Alphabet => {
-                self.inside_line(reader_span, context)?;
+                self.inside_line(tokens(&node)[0].text_range(), context)?;
                 self.characters(&node)?
             }
             K::Layouts => (
@@ -155,7 +155,7 @@ impl Resolver<'_> {
         if let Some(adjustment) = adjustment {
             return Err(self.error(
                 ErrorCode::Type,
-                span(adjustment),
+                tokens(adjustment)[0].text_range(),
                 "only an int reader can subtract",
             ));
         }
@@ -188,11 +188,15 @@ impl Resolver<'_> {
         let adjustment = match adjustment {
             Some(node) => {
                 let amount = self.expression(&node.first_child().expect("adjustment amount"))?;
-                self.require(&amount, &Schema::Int)?;
-                Some(Adjustment {
-                    amount,
-                    keyword: tokens(node)[0].text_range(),
-                })
+                let keyword = tokens(node)[0].text_range();
+                if amount.schema.operand() != &Schema::Int {
+                    return Err(self.error(
+                        ErrorCode::Type,
+                        keyword,
+                        "subtract takes an int amount",
+                    ));
+                }
+                Some(Adjustment { amount, keyword })
             }
             None => None,
         };
@@ -528,7 +532,7 @@ impl Resolver<'_> {
             .and_then(|offset| base.checked_add(offset));
         if last.is_none() {
             return Err(self.error(
-                ErrorCode::Type,
+                ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Number),
                 token.text_range(),
                 "the last index is outside the signed 64-bit range",
             ));
@@ -721,9 +725,17 @@ impl Resolver<'_> {
                     element.base().kind,
                     ReaderKind::Raw | ReaderKind::Rest | ReaderKind::Chars { .. }
                 ) {
+                    // The keyword of the construct: `raw`, `rest` or `chars`.
+                    let reader = element.base();
+                    let keyword = match reader.kind {
+                        ReaderKind::Chars { .. } => {
+                            TextRange::at(reader.span.start(), TextSize::from(5))
+                        }
+                        _ => reader.span,
+                    };
                     return Err(self.error(
                         ErrorCode::Context,
-                        element.span,
+                        keyword,
                         "an open repetition cannot read the whole line",
                     ));
                 }

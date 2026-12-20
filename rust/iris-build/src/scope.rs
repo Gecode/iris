@@ -942,7 +942,9 @@ impl std::ops::Deref for Instances {
 }
 
 impl Instances {
-    /// `instances n { ... }`: exactly `n` instances.
+    /// `instances n { ... }`: exactly `n` instances. A count that is a path
+    /// whose first name is `key` prints in parentheses, `instances (key)`,
+    /// since a bare `key` there begins the key clause.
     #[track_caller]
     pub fn count(&self, count: impl Operand<Int>) {
         let site = Location::caller();
@@ -950,7 +952,7 @@ impl Instances {
         let ops = state.resolve(self.scope.id, count.operand().ops, site);
         state.fill(
             self.count,
-            vec![Token::Text(" ".into()), Token::Expr(ops, Level::Atom)],
+            vec![Token::Text(" ".into()), Token::Expr(ops, Level::Count)],
             site,
         );
     }

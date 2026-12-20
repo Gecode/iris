@@ -1,0 +1,7 @@
+# Derivation: Unknown arguments are a caller error before input. No declared parameter applies, so the
+#   source span is null, like the input span and path.
+operation = "read"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "smoke/unknown-parameter"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

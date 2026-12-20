@@ -241,6 +241,18 @@ h: line \"a={a:int}\"
 }
 
 #[test]
+fn a_capture_reader_is_escaped_inside_its_pattern() {
+    assert_prints(
+        |b| {
+            let x = b.capture("x", one_of(&["a", "b\\c"]));
+            b.line(pattern!("{x} \"{y}", y = discard_capture(one_of(&["q"]))));
+        },
+        r#"line "{x:one of \"a\" | \"b\\\\c\"} \"{_:one of \"q\"}"
+"#,
+    );
+}
+
+#[test]
 fn types_blocks_and_conditionals() {
     assert_prints(
         |b| {
@@ -394,6 +406,24 @@ instances n key id {
 }
 
 #[test]
+fn a_count_named_key_keeps_its_parentheses() {
+    assert_prints(
+        |b| {
+            let key = b.field("key").read(int());
+            b.instances(|i| {
+                i.count(key);
+                i.field("x").read(int());
+            });
+        },
+        "key: int
+instances (key) {
+  x: int
+}
+",
+    );
+}
+
+#[test]
 fn expressions_print_the_parentheses_precedence_needs() {
     assert_prints(
         |b| {
@@ -536,4 +566,34 @@ fn deep_nesting_prints_without_recursion() {
         .unwrap()
         .join()
         .unwrap();
+}
+
+#[test]
+fn a_binder_over_a_projected_field_starts_its_paths_at_its_elements() {
+    assert_prints(
+        |b| {
+            let n = b.field("n").read(int());
+            let (jobs, (steps, machine)) = b.field("jobs").each(n).block(|job| {
+                job.field("steps")
+                    .each(n)
+                    .block(|step| step.field("machine").read(int()))
+            });
+            b.check(
+                over(jobs).named("job").all(|job| {
+                    over(job.get(steps))
+                        .named("step")
+                        .all(|step| step.get(machine).lt(n))
+                }),
+                "machine",
+            );
+        },
+        "n: int
+jobs: [n] {
+  steps: [n] {
+    machine: int
+  }
+}
+check all(job in jobs: all(step in job.steps: step.machine < n)) \"machine\"
+",
+    );
 }

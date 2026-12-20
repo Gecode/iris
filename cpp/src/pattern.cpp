@@ -145,15 +145,31 @@ private:
     at_ = close + 1;
     const std::size_t reader_start = open + colon + 1;
     const Bytes reader = source(reader_start, close);
-    if (reader.end - reader.start != close - reader_start)
-      invalid("the reader of a capture cannot contain an escape");
-    if (reader.start == reader.end)
-      throw source_error(ErrorCode::SourcePattern,
-                         "a capture needs a reader after `:`", spec_, reader);
+    if (reader_start == close)
+      invalid("a capture needs a reader after `:`");
+    // The reader is read from the decoded pattern; an escape, such as the
+    // quotes of a vocabulary word, makes its bytes differ from the source
+    const bool escaped = reader.end - reader.start != close - reader_start;
+    // A malformed capture reader is invalid capture syntax, which selects
+    // the entire quoted string. An unrepresentable numeric literal is no
+    // syntax error: it keeps its own code and span inside the string.
+    Node<Reader> parsed;
+    try {
+      parsed =
+          escaped ? parse_capture_reader(
+                        spec_, text_.substr(reader_start, close - reader_start),
+                        std::span<const std::size_t>(decoded_.offsets)
+                            .subspan(reader_start, close - reader_start + 1))
+                  : parse_capture_reader(spec_, reader);
+    } catch (const Error &error) {
+      if (error.code() == ErrorCode::SourceNumber)
+        throw;
+      invalid("the reader of a capture is malformed");
+    }
     return {
         .kind = PatternPartKind::Capture,
         .name = {.text = String(name), .range = source(open + 1, open + colon)},
-        .reader = parse_capture_reader(spec_, reader)};
+        .reader = std::move(parsed)};
   }
 
   /// Scan the literal text at the cursor, up to a blank or a capture

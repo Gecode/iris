@@ -1,0 +1,6 @@
+# Derivation: full reads every cell in row order.
+operation = "read"
+section = "spec/1.0/reading.md#keyed-rows-and-matrices"
+source = "spec:spec/1.0/reading.md#keyed-rows-and-matrices"
+carried_from = "types/layouts-1"
+change = "spec/1.0/appendix-a-from-0.1.md#sections-keys-and-matrices"

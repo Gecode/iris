@@ -1,0 +1,7 @@
+instances {
+  sections until "end" {
+    n: "n" int
+    optional m: "m" int
+  }
+  check n >= 2 "n is at least 2"
+}

@@ -1,0 +1,7 @@
+# Derivation: The bound of the captured range is a syntactically valid integer literal
+#   beyond signed 64 bits: a source number error at the complete literal. A captured reader
+#   uses its substring inside the string, [12,32); only malformed capture syntax selects the
+#   whole string.
+operation = "parse"
+section = "spec/1.0/reading.md#patterns"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

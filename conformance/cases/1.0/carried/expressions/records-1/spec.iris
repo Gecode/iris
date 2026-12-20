@@ -1,0 +1,4 @@
+n: int
+row: [n] line [] int
+width: int
+check all(r in row: sum(r) + size(r) - 1 <= width) "the clues do not fit"

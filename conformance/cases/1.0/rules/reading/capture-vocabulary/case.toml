@@ -1,0 +1,6 @@
+# Derivation: A capture takes a built-in token reader, which includes a vocabulary. Its
+#   words are strings, so the decoded pattern {x:one of "a" | "b"} writes them with escaped
+#   quotes. Without a mapping it returns the spelling: b gives x = "b".
+operation = "read"
+section = "spec/1.0/reading.md#patterns"
+source = "spec:spec/1.0/reading.md#patterns"

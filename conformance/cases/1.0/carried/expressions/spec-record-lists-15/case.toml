@@ -1,0 +1,8 @@
+# Derivation: There is no element name x; 0.1's each is gone. A qualified name looks up its leading
+#   name in lexical scope; with no binding x it names a library namespace, and none is
+#   supplied, like the registry's Gecode.max_int without a Gecode library.
+operation = "parse"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "expressions/spec-record-lists-15"
+change = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"

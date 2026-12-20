@@ -1,0 +1,6 @@
+# Derivation: c is unbound; preparation fails before reading.
+operation = "read"
+section = "spec/1.0/values.md#the-semantic-model"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "expressions/control-5"
+change = "spec/1.0/appendix-a-from-0.1.md#read-fields-compute-fields-bind-local-calculations"

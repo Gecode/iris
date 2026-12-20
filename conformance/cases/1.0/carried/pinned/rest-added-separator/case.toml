@@ -1,0 +1,7 @@
+# Derivation: rest trims only outer spaces and tabs, keeping added separators (0.1 skipped the
+#   leading comma). rest needs a bounded line.
+operation = "read"
+section = "spec/1.0/reading.md#cursor"
+source = "spec:spec/1.0/reading.md#cursor"
+carried_from = "pinned/rest-added-separator"
+change = "spec/1.0/appendix-a-from-0.1.md#physical-lines-are-explicit-boundaries"

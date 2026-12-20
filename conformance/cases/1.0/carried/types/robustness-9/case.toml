@@ -1,0 +1,6 @@
+# Derivation: Counts are int64, so 2^31 is a valid count; the first element is missing.
+operation = "read"
+section = "spec/1.0/reading.md#repetition"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "types/robustness-9"
+change = "spec/1.0/appendix-a-from-0.1.md#owned-results-exports-diagnostics-and-limits"

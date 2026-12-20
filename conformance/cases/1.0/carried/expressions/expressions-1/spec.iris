@@ -1,0 +1,15 @@
+n: int
+r: [n] line [] int
+f: [2] float
+w: [2] word
+a = r[1]
+b = r[1][2] + r[2][0]
+g = f[1]
+v = w[0]
+s = sum(x in r: sum(x))
+c = sum(x in r where size(x) > 1: 1)
+t = sum(x in r: sum(y in x: y * y))
+k = sum(x in f where x > 1.0: 1)
+check all(x in r: sum(x) + size(x) - 1 <= 12) && !all(x in r: size(x) == 2) "row sums"
+check any(x in r: !distinct(x)) && !any(x in w: x == "c") && any(x in w: x == "b") "words"
+check distinct(r[0]) && !distinct(r[1]) && distinct(r[2]) "distinct rows"

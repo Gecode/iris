@@ -1,0 +1,7 @@
+# Derivation: subtract applies after the range check; the sentinel -1 is tested before the bounds 0..9,
+#   so it ends the list. 0.1's offset -1 is subtract 1.
+operation = "read"
+section = "spec/1.0/values.md#numbers"
+source = "spec:spec/1.0/values.md#numbers"
+carried_from = "types/ranges-6"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

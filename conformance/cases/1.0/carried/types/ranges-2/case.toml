@@ -1,0 +1,6 @@
+# Derivation: 2 is not below n = 2. Span: the range reader and the token, element path a[1].
+operation = "read"
+section = "spec/1.0/values.md#numbers"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "types/ranges-2"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

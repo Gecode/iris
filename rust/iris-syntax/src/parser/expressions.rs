@@ -225,9 +225,12 @@ impl Parser<'_> {
     }
     fn comprehension(&mut self, target: crate::TextSize) -> PResult {
         let binding = self.raw_position();
+        let binder = self.token().cloned();
         let name = self.name(true)?;
         if name == "_" {
-            return self.fail(C::Name, "'_' cannot be bound");
+            let binder = binder.expect("a binder name was read");
+            self.diagnostic_at(C::Name, "'_' cannot be bound", &binder);
+            return Err(());
         }
         self.checkpoint(Check::BindingName, binding);
         self.require("in")?;
@@ -247,37 +250,23 @@ impl Parser<'_> {
         Ok(())
     }
     fn arguments(&mut self, name: &str, callee: &crate::lexer::Token) -> PResult {
-        let mut arguments = 0;
-        if !self.at(")") {
-            loop {
-                self.expression()?;
-                arguments += 1;
-                if !self.eat(",") {
-                    break;
-                }
+        // The grammar requires an argument. The number and form of the
+        // arguments of a built-in function are a type question for
+        // preparation, in source order with the other declarations.
+        if self.at(")") {
+            return self.fail(C::Syntax, "expected an argument");
+        }
+        loop {
+            self.expression()?;
+            if !self.eat(",") {
+                break;
             }
         }
         self.require(")")?;
-        let valid = match name {
-            "present" | "flatten" | "count" | "size" | "floor" | "ceil" | "round" => arguments == 1,
-            "min" | "max" | "sum" | "distinct" => arguments >= 1,
-            _ => false,
-        };
-        if valid {
+        if FUNCTIONS.contains(&name) {
             Ok(())
         } else {
-            self.diagnostic_at(
-                C::Function,
-                match name {
-                    "all" | "any" => format!("'{name}' needs the form {name}(x in a: e)"),
-                    "present" | "flatten" | "count" | "size" | "min" | "max" | "sum"
-                    | "distinct" | "floor" | "ceil" | "round" => {
-                        format!("wrong arguments for function '{name}'")
-                    }
-                    _ => unknown_function(name),
-                },
-                callee,
-            );
+            self.diagnostic_at(C::Function, unknown_function(name), callee);
             Err(())
         }
     }

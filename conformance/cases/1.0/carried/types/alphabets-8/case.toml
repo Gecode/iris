@@ -1,0 +1,6 @@
+# Derivation: chars takes no adjustment: the reserved option word is unexpected.
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "types/alphabets-8"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

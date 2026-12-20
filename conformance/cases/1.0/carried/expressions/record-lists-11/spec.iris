@@ -1,0 +1,2 @@
+xs: [until "stop"] word
+k = size(xs)

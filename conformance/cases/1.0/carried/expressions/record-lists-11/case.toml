@@ -1,0 +1,7 @@
+# Derivation: A word sentinel ends the list and is consumed, not stored: 1.0 has no store form and
+#   a single sentinel. Two words precede it.
+operation = "read"
+section = "spec/1.0/reading.md#repetition"
+source = "spec:spec/1.0/reading.md#repetition"
+carried_from = "expressions/record-lists-11"
+change = "spec/1.0/appendix-a-from-0.1.md#read-fields-compute-fields-bind-local-calculations"

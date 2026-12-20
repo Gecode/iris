@@ -1,0 +1,7 @@
+# Derivation: The file value passes; subtracting -1 overflows. Adjustment overflow is E-EVAL-OVERFLOW,
+#   with the operator span and no input span, on the field b.
+operation = "read"
+section = "spec/1.0/values.md#numbers"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "types/robustness-4"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

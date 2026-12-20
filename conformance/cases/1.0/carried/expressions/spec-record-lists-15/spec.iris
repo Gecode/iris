@@ -1,0 +1,2 @@
+xs: [2] { a: int }
+let k = x.a

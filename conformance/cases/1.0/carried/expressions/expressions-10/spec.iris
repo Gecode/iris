@@ -1,0 +1,5 @@
+n: int
+r: [n] line [] int
+f: [2] float
+w: [2] word
+let z = sum(x in r: x)

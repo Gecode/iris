@@ -1,0 +1,8 @@
+# Derivation: The sentinel list crosses lines and omits 0; line [] int takes one physical line each; a
+#   string sentinel ends the words. The line after 0 has no extra token, since a switch to line
+#   mode finishes that line first.
+operation = "read"
+section = "spec/1.0/reading.md#repetition"
+source = "spec:spec/1.0/reading.md#repetition"
+carried_from = "types/lists-1"
+change = "spec/1.0/appendix-a-from-0.1.md#physical-lines-are-explicit-boundaries"

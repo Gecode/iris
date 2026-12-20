@@ -1,0 +1,7 @@
+# Derivation: Both spellings lie exactly halfway between neighbouring binary64 values (1 + 2^-53 and
+#   1 + 3 * 2^-53); ties go to the even significand, 1 and 1 + 2^-51.
+operation = "read"
+section = "spec/1.0/values.md#numbers"
+source = "spec:spec/1.0/values.md#numbers"
+carried_from = "pinned/float-round-ties"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

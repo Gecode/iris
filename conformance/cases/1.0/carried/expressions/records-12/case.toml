@@ -1,0 +1,7 @@
+# Derivation: xs is present, so the right operand of || decides; its all fails at xs[1], the witness
+#   itself.
+operation = "read"
+section = "spec/1.0/operations.md#failures-and-locations"
+source = "spec:spec/1.0/operations.md#failures-and-locations"
+carried_from = "expressions/records-12"
+change = "spec/1.0/appendix-a-from-0.1.md#absence-keeps-its-position"

@@ -984,7 +984,7 @@
                 "members": [
                   {
                     "type": "SYMBOL",
-                    "name": "_statement"
+                    "name": "_item"
                   },
                   {
                     "type": "SYMBOL",
@@ -998,7 +998,7 @@
               "members": [
                 {
                   "type": "SYMBOL",
-                  "name": "_statement"
+                  "name": "_item"
                 },
                 {
                   "type": "BLANK"

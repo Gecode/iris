@@ -1,0 +1,6 @@
+# Derivation: A declaration cannot use itself, even from a nested element reader.
+operation = "parse"
+section = "spec/1.0/values.md#the-semantic-model"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "expressions/spec-record-lists-19"
+change = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"

@@ -1,0 +1,7 @@
+# Derivation: Prefixes are tested after horizontal padding, space and tab; a comma is a token
+#   separator, not padding, so the line is data.
+operation = "read"
+section = "spec/1.0/reading.md#cursor"
+source = "spec:spec/1.0/reading.md#cursor"
+carried_from = "pinned/prefix-indent-comma"
+change = "spec/1.0/appendix-a-from-0.1.md#settings-patterns-and-choices"

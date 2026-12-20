@@ -1,0 +1,6 @@
+# Derivation: A literal prefix with no token boundary: END_x stops input (0.1 read it).
+operation = "read"
+section = "spec/1.0/reading.md#cursor"
+source = "spec:spec/1.0/reading.md#cursor"
+carried_from = "pinned/prefix-stop-underscore"
+change = "spec/1.0/appendix-a-from-0.1.md#settings-patterns-and-choices"

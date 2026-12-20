@@ -1,0 +1,13 @@
+type Packing = layouts {
+  "FULL_MATRIX" => full
+  "UPPER_ROW" => upper by rows
+  "LOWER_COL" => lower by columns
+  "LOWER_ROW" => lower by rows
+  "UPPER_COL" => upper by columns
+  "UPPER_DIAG_ROW" => upper diagonal by rows
+  "LOWER_DIAG_COL" => lower diagonal by columns
+  "LOWER_DIAG_ROW" => lower diagonal by rows
+  "UPPER_DIAG_COL" => upper diagonal by columns
+}
+f: Packing
+w: matrix[3, 3] int layout f

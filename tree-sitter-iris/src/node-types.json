@@ -549,6 +549,10 @@
           "named": true
         },
         {
+          "type": "instances",
+          "named": true
+        },
+        {
           "type": "let_declaration",
           "named": true
         },
@@ -557,11 +561,19 @@
           "named": true
         },
         {
+          "type": "parameter",
+          "named": true
+        },
+        {
           "type": "read_declaration",
           "named": true
         },
         {
           "type": "sections",
+          "named": true
+        },
+        {
+          "type": "setting",
           "named": true
         },
         {

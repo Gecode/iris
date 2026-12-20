@@ -1,0 +1,8 @@
+# Derivation: The inner count differs per parent. A repeated record containing a repetition splits
+#   into columns joined with underscores; the inner level gets one offsets array (0, then the
+#   running totals 1 and 3), as for the job shop export.
+operation = "dzn"
+section = "spec/1.0/data.md#dzn"
+source = "spec:spec/1.0/data.md#dzn"
+carried_from = "pinned/dzn-cross-parent-shape"
+change = "spec/1.0/appendix-a-from-0.1.md#owned-results-exports-diagnostics-and-limits"

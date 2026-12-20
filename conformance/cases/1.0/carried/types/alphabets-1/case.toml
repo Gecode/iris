@@ -1,0 +1,7 @@
+# Derivation: Each scalar maps to its zero-based position; listing . first makes the blank 0. chars keeps
+#   spaces, so the rows have none.
+operation = "read"
+section = "spec/1.0/reading.md#scalar-readers"
+source = "spec:spec/1.0/reading.md#scalar-readers"
+carried_from = "types/alphabets-1"
+change = "spec/1.0/appendix-a-from-0.1.md#physical-lines-are-explicit-boundaries"

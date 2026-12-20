@@ -1,0 +1,3 @@
+n: 0..
+m: 0..
+rows: [n] [m] { x: int, check x > 0 "positive" }

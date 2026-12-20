@@ -1,0 +1,16 @@
+comment "***" "---"
+line "jobs (incl. supersource/sink ): {jobs:int}"
+line "horizon : {_:int}"
+line "RESOURCES"
+line "- renewable : {renewable:int} R"
+line "- nonrenewable : {_:int} N"
+line "- doubly constrained : {_:int} D"
+line "PRECEDENCE RELATIONS:"
+line "jobnr. #modes #successors successors"
+precedences: keyed jobs by id from 1 line { id: int, modes: int, nsucc: 0.., successors: [nsucc] 1..jobs subtract 1 }
+line "REQUESTS/DURATIONS:"
+line "jobnr. mode duration R 1"
+requests: keyed jobs by id from 1 line { id: int, _: int, duration: int, request: [renewable] int }
+line "RESOURCEAVAILABILITIES:"
+line "R 1"
+capacity: line [renewable] int

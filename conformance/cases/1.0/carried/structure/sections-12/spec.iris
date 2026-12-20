@@ -1,0 +1,4 @@
+sections until "end" {
+  a: "a" int
+}
+y: int

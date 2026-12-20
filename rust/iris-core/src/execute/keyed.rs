@@ -44,21 +44,23 @@ impl<'a> Execution<'a> {
             self.begin_line(keyed.line)?;
             let row = self.columns[temporary].len();
             let row_entry = self.cursor.offset;
-            self.frame(|this| {
-                // A bad key has the path of the whole array.
-                this.path.push(PathPart::Temporary(&keyed.row, temporary));
-                let key = this.reader(key_reader, key_column);
-                this.path.pop();
-                let key = key?;
-                this.bindings.push(Evaluated::Stored(key.clone()));
-                let slot = this.key_slot(keyed, count, &rows, key)?;
-                rows.insert(slot, row);
-                this.path.push(PathPart::Index(slot));
-                this.path.push(PathPart::Temporary(&keyed.row, temporary));
-                let read = this.statements(rest, temporary);
-                this.path.pop();
-                this.path.pop();
-                read
+            self.entered(row_entry, |this| {
+                this.frame(|this| {
+                    // A bad key has the path of the whole array.
+                    this.path.push(PathPart::Temporary(&keyed.row, temporary));
+                    let key = this.reader(key_reader, key_column);
+                    this.path.pop();
+                    let key = key?;
+                    this.bindings.push(Evaluated::Stored(key.clone()));
+                    let slot = this.key_slot(keyed, count, &rows, key)?;
+                    rows.insert(slot, row);
+                    this.path.push(PathPart::Index(slot));
+                    this.path.push(PathPart::Temporary(&keyed.row, temporary));
+                    let read = this.statements(rest, temporary);
+                    this.path.pop();
+                    this.path.pop();
+                    read
+                })
             })?;
             self.finish_record(temporary, row_entry);
             self.end_line(keyed.line)?;

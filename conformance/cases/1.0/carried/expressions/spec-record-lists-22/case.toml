@@ -1,0 +1,6 @@
+# Derivation: An array of records is a value: k aliases the whole array.
+operation = "read"
+section = "spec/1.0/values.md#the-semantic-model"
+source = "spec:spec/1.0/values.md#the-semantic-model"
+carried_from = "expressions/spec-record-lists-22"
+change = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"

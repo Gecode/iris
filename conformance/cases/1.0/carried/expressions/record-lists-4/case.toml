@@ -1,0 +1,7 @@
+# Derivation: Two nodes; subscript 3 is outside. The span is the bracketed subscript and the path
+#   the local binding.
+operation = "read"
+section = "spec/1.0/values.md#expressions-and-checks"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "expressions/record-lists-4"
+change = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"

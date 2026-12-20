@@ -1,0 +1,8 @@
+# Derivation: chars rows are ragged, so width needs a check. The failing all keeps g[1]; size(r) is no
+#   direct operand path, so the failing element is the witness, at the start of its first scalar.
+#   The binder element is the witness and is omitted from context.
+operation = "read"
+section = "spec/1.0/values.md#expressions-and-checks"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "types/alphabets-6"
+change = "spec/1.0/appendix-a-from-0.1.md#physical-lines-are-explicit-boundaries"

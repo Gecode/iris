@@ -1,0 +1,1 @@
+outer: [2] { x: [2] int, check all(v in x: v > 0) "positive" }

@@ -1,0 +1,7 @@
+# Derivation: Every window holds and the depot is ready at 0. size(nodes) is 3, nodes[1].due is 4,
+#   and two dues exceed 4. 0.1's each node becomes an explicit binder.
+operation = "read"
+section = "spec/1.0/values.md#expressions-and-checks"
+source = "spec:spec/1.0/values.md#expressions-and-checks"
+carried_from = "expressions/record-lists-1"
+change = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"

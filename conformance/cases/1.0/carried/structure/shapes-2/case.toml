@@ -1,0 +1,6 @@
+# Derivation: A zero count gives an empty array whose schema still lists every field.
+operation = "read"
+section = "spec/1.0/values.md#types-and-shapes"
+source = "spec:spec/1.0/values.md#types-and-shapes"
+carried_from = "structure/shapes-2"
+change = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"

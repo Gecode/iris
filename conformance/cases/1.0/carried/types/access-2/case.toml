@@ -1,0 +1,6 @@
+# Derivation: An array element keeps a value beyond 32 bits.
+operation = "read"
+section = "spec/1.0/values.md#numbers"
+source = "spec:spec/1.0/values.md#numbers"
+carried_from = "types/access-2"
+change = "spec/1.0/appendix-a-from-0.1.md#physical-lines-are-explicit-boundaries"

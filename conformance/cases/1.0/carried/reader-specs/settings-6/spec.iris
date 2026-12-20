@@ -1,0 +1,4 @@
+a: int
+xs: [a] {
+  comment "c"
+}

@@ -412,5 +412,10 @@ class Over(Generic[_E]):
 def over(domain: object) -> Over[Any]:
     """A comprehension over the elements of ``domain``."""
     value = expression(domain)
-    field = value._ops[0][1] if len(value._ops) == 1 and value._ops[0][0] == "ref" else None
+    # A binder's elements are the records of the field that its domain ends
+    # with, which its paths start from.
+    last = value._ops[-1] if value._ops else None
+    field = None
+    if last is not None and ((len(value._ops) == 1 and last[0] == "ref") or last[0] == "member_of"):
+        field = last[1]
     return Over(value._ops, value._kind, ("binder", next(_binders), field), None, None)

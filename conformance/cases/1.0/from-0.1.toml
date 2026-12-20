@@ -1,6 +1,11 @@
 # Accounting for the 0.1 corpus in the 1.0 suite (ADR 0020 §3).
-# The 49 format cases are rewritten for the 1.0 format library. The
-# cases of conformance/cases/0.1 are accounted for by task v1-057.
+# Every source case of conformance/cases/0.1 and of the saved format library
+# has one entry, except the Specification examples, which are retired as one
+# group. A rewritten case has one target under carried/ (or, for a format
+# case, in formats/) whose carried_from names it. No case converts
+# mechanically; conformance/PORTING-1.0.md records the survey.
+
+# The format library of the saved revision e32d9f3, rewritten for 1.0.
 
 [[case]]
 source = "formats/binpack/catalog"
@@ -197,3 +202,2306 @@ disposition = "rewritten"
 [[case]]
 source = "formats/wcnf/weight-beyond-64-bits"
 disposition = "rewritten"
+
+# smoke
+
+[[case]]
+source = "smoke/catalog"
+disposition = "rewritten"
+
+[[case]]
+source = "smoke/catalog-dzn"
+disposition = "retired"
+reason = "Tests catalog data rendered as dzn. 1.0 catalogs return JSON entries only; dzn exports the data of a read, and catalog data has no dzn form."
+decision = "spec/1.0/data.md#dzn"
+
+[[case]]
+source = "smoke/check-anonymous"
+disposition = "rewritten"
+
+[[case]]
+source = "smoke/check-comprehension"
+disposition = "rewritten"
+
+[[case]]
+source = "smoke/check-named"
+disposition = "rewritten"
+
+[[case]]
+source = "smoke/check-plain"
+disposition = "rewritten"
+
+[[case]]
+source = "smoke/data"
+disposition = "rewritten"
+
+[[case]]
+source = "smoke/dzn"
+disposition = "rewritten"
+
+[[case]]
+source = "smoke/empty-arrays"
+disposition = "rewritten"
+
+[[case]]
+source = "smoke/int64"
+disposition = "rewritten"
+
+[[case]]
+source = "smoke/params"
+disposition = "rewritten"
+
+[[case]]
+source = "smoke/parse-line-error"
+disposition = "rewritten"
+
+[[case]]
+source = "smoke/parse-only"
+disposition = "rewritten"
+
+[[case]]
+source = "smoke/runtime-error"
+disposition = "rewritten"
+
+[[case]]
+source = "smoke/unknown-parameter"
+disposition = "rewritten"
+
+# input
+
+[[case]]
+source = "input/errors-1"
+disposition = "rewritten"
+
+[[case]]
+source = "input/errors-2"
+disposition = "rewritten"
+
+[[case]]
+source = "input/errors-3"
+disposition = "rewritten"
+
+[[case]]
+source = "input/lexical-1"
+disposition = "rewritten"
+
+[[case]]
+source = "input/lexical-2"
+disposition = "rewritten"
+
+[[case]]
+source = "input/lexical-3"
+disposition = "retired"
+reason = "Tests ignore trailing, which reads a prefix of the file. 1.0 has no escape from whole-file validation: a successful read consumes the file."
+decision = "spec/1.0/appendix-a-from-0.1.md#settings-patterns-and-choices"
+
+[[case]]
+source = "input/robustness-1"
+disposition = "rewritten"
+
+[[case]]
+source = "input/robustness-10"
+disposition = "rewritten"
+
+[[case]]
+source = "input/robustness-11"
+disposition = "retired"
+reason = "Tests the 0.1 tokens setting, which splits ; into a token of its own. 1.0 removes the setting; separators are skipped, never tokens."
+decision = "spec/1.0/appendix-a-from-0.1.md#settings-patterns-and-choices"
+
+[[case]]
+source = "input/robustness-12"
+disposition = "rewritten"
+
+[[case]]
+source = "input/robustness-13"
+disposition = "rewritten"
+
+[[case]]
+source = "input/robustness-14"
+disposition = "rewritten"
+
+[[case]]
+source = "input/robustness-15"
+disposition = "rewritten"
+
+[[case]]
+source = "input/robustness-5"
+disposition = "rewritten"
+
+[[case]]
+source = "input/robustness-7"
+disposition = "rewritten"
+
+[[case]]
+source = "input/robustness-8"
+disposition = "rewritten"
+
+# dzn
+
+[[case]]
+source = "dzn/output-1"
+disposition = "rewritten"
+
+[[case]]
+source = "dzn/output-2"
+disposition = "rewritten"
+
+[[case]]
+source = "dzn/output-3"
+disposition = "rewritten"
+
+[[case]]
+source = "dzn/output-4"
+disposition = "rewritten"
+
+# reader-specs
+
+[[case]]
+source = "reader-specs/checks-4"
+disposition = "retired"
+reason = "Tests the 0.1 nesting limit E-SPEC-NESTING for deeply parenthesized expressions. In 1.0 a configured or implementation nesting maximum is a resource stop, with no language error."
+decision = "spec/1.0/errors.md#mapping-from-01"
+
+[[case]]
+source = "reader-specs/checks-5"
+disposition = "retired"
+reason = "Tests the 0.1 nesting limit E-SPEC-NESTING for a long chain of additions. In 1.0 a configured or implementation nesting maximum is a resource stop, with no language error."
+decision = "spec/1.0/errors.md#mapping-from-01"
+
+[[case]]
+source = "reader-specs/checks-6"
+disposition = "retired"
+reason = "Tests the 0.1 nesting limit E-SPEC-NESTING for a long else-if chain. In 1.0 a configured or implementation nesting maximum is a resource stop, with no language error."
+decision = "spec/1.0/errors.md#mapping-from-01"
+
+[[case]]
+source = "reader-specs/checks-7"
+disposition = "rewritten"
+
+[[case]]
+source = "reader-specs/comprehensions-10"
+disposition = "retired"
+reason = "Tests the 0.1 nesting limit E-SPEC-NESTING for a long chain of subscripts. In 1.0 a configured or implementation nesting maximum is a resource stop, with no language error."
+decision = "spec/1.0/errors.md#mapping-from-01"
+
+[[case]]
+source = "reader-specs/comprehensions-6"
+disposition = "rewritten"
+
+[[case]]
+source = "reader-specs/comprehensions-7"
+disposition = "rewritten"
+
+[[case]]
+source = "reader-specs/errors-4"
+disposition = "rewritten"
+
+[[case]]
+source = "reader-specs/errors-5"
+disposition = "rewritten"
+
+[[case]]
+source = "reader-specs/gecode-constants-3"
+disposition = "retired"
+reason = "Tests that the 0.1 lexer reserves the gecode. prefix for a field. 1.0 has no lexer-reserved gecode namespace: Gecode constants come from a host-registered library, and a dotted name is never a declaration."
+decision = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"
+
+[[case]]
+source = "reader-specs/gecode-constants-4"
+disposition = "retired"
+reason = "Tests that the 0.1 lexer reserves the gecode. prefix for a let. 1.0 has no lexer-reserved gecode namespace: Gecode constants come from a host-registered library, and a dotted name is never a declaration."
+decision = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"
+
+[[case]]
+source = "reader-specs/gecode-constants-5"
+disposition = "retired"
+reason = "Tests that the 0.1 lexer reserves the gecode. prefix for a parameter. 1.0 has no lexer-reserved gecode namespace: Gecode constants come from a host-registered library, and a dotted name is never a declaration."
+decision = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"
+
+[[case]]
+source = "reader-specs/gecode-constants-6"
+disposition = "retired"
+reason = "Tests that the 0.1 lexer reserves the gecode. prefix for a list. 1.0 has no lexer-reserved gecode namespace: Gecode constants come from a host-registered library, and a dotted name is never a declaration."
+decision = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"
+
+[[case]]
+source = "reader-specs/gecode-constants-7"
+disposition = "retired"
+reason = "Tests that the 0.1 lexer reserves the gecode. prefix for an alphabet grid. 1.0 has no lexer-reserved gecode namespace: Gecode constants come from a host-registered library, and a dotted name is never a declaration."
+decision = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"
+
+[[case]]
+source = "reader-specs/gecode-constants-8"
+disposition = "retired"
+reason = "Tests that the 0.1 lexer reserves the gecode. prefix for a stored terminator. 1.0 has no lexer-reserved gecode namespace: Gecode constants come from a host-registered library, and a dotted name is never a declaration."
+decision = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"
+
+[[case]]
+source = "reader-specs/gecode-constants-9"
+disposition = "retired"
+reason = "Tests that the 0.1 lexer reserves the gecode. prefix for a comprehension binder. 1.0 has no lexer-reserved gecode namespace: Gecode constants come from a host-registered library, and a dotted name is never a declaration."
+decision = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"
+
+[[case]]
+source = "reader-specs/gecode-constants-line-after-name"
+disposition = "retired"
+reason = "Tests that the 0.1 lexer reserves the gecode. prefix for a field split over lines, reported on the line of its colon. 1.0 has no lexer-reserved gecode namespace: Gecode constants come from a host-registered library, and a dotted name is never a declaration."
+decision = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"
+
+[[case]]
+source = "reader-specs/instances-12"
+disposition = "rewritten"
+
+[[case]]
+source = "reader-specs/instances-13"
+disposition = "rewritten"
+
+[[case]]
+source = "reader-specs/robustness-2"
+disposition = "rewritten"
+
+[[case]]
+source = "reader-specs/settings-1"
+disposition = "rewritten"
+
+[[case]]
+source = "reader-specs/settings-2"
+disposition = "rewritten"
+
+[[case]]
+source = "reader-specs/settings-3"
+disposition = "rewritten"
+
+[[case]]
+source = "reader-specs/settings-4"
+disposition = "rewritten"
+
+[[case]]
+source = "reader-specs/settings-5"
+disposition = "rewritten"
+
+[[case]]
+source = "reader-specs/settings-6"
+disposition = "rewritten"
+
+[[case]]
+source = "reader-specs/strings-1"
+disposition = "rewritten"
+
+[[case]]
+source = "reader-specs/strings-2"
+disposition = "rewritten"
+
+[[case]]
+source = "reader-specs/strings-3"
+disposition = "rewritten"
+
+[[case]]
+source = "reader-specs/strings-4"
+disposition = "rewritten"
+
+[[case]]
+source = "reader-specs/types-5"
+disposition = "rewritten"
+
+[[case]]
+source = "reader-specs/types-6"
+disposition = "rewritten"
+
+[[case]]
+source = "reader-specs/types-7"
+disposition = "rewritten"
+
+# structure
+
+[[case]]
+source = "structure/alphabets-10"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/checks-3"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/control-2"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/labels-1"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/patterns-1"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/patterns-2"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/progress-1"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/progress-2"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/progress-3"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/repeat-1"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/repeat-2"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/repeat-3"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/robustness-17"
+disposition = "retired"
+reason = "Tests that the 0.1 ellipsis ... may only end a pattern. 1.0 patterns have no ellipsis; ... is literal text and a final rest capture takes a tail."
+decision = "spec/1.0/appendix-a-from-0.1.md#settings-patterns-and-choices"
+
+[[case]]
+source = "structure/robustness-18"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/robustness-6"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/sections-1"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/sections-10"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/sections-11"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/sections-12"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/sections-13"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/sections-14"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/sections-2"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/sections-3"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/sections-4"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/sections-5"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/sections-6"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/sections-7"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/sections-8"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/sections-9"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/settings-7"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/shapes-1"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/shapes-2"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/shapes-3"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/shapes-4"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/types-19"
+disposition = "rewritten"
+
+[[case]]
+source = "structure/types-20"
+disposition = "rewritten"
+
+# types
+
+[[case]]
+source = "types/access-1"
+disposition = "rewritten"
+
+[[case]]
+source = "types/access-2"
+disposition = "rewritten"
+
+[[case]]
+source = "types/alphabets-1"
+disposition = "rewritten"
+
+[[case]]
+source = "types/alphabets-2"
+disposition = "rewritten"
+
+[[case]]
+source = "types/alphabets-3"
+disposition = "retired"
+reason = "Tests ignore trailing, which drops the rest of an alphabet row. 1.0 has no ignore trailing; a bounded line must be exhausted."
+decision = "spec/1.0/appendix-a-from-0.1.md#settings-patterns-and-choices"
+
+[[case]]
+source = "types/alphabets-4"
+disposition = "rewritten"
+
+[[case]]
+source = "types/alphabets-5"
+disposition = "rewritten"
+
+[[case]]
+source = "types/alphabets-6"
+disposition = "rewritten"
+
+[[case]]
+source = "types/alphabets-7"
+disposition = "rewritten"
+
+[[case]]
+source = "types/alphabets-8"
+disposition = "rewritten"
+
+[[case]]
+source = "types/alphabets-9"
+disposition = "rewritten"
+
+[[case]]
+source = "types/arithmetic-6"
+disposition = "rewritten"
+
+[[case]]
+source = "types/arrays-1"
+disposition = "rewritten"
+
+[[case]]
+source = "types/checks-8"
+disposition = "rewritten"
+
+[[case]]
+source = "types/errors-6"
+disposition = "rewritten"
+
+[[case]]
+source = "types/instance-options-3"
+disposition = "rewritten"
+
+[[case]]
+source = "types/layouts-1"
+disposition = "rewritten"
+
+[[case]]
+source = "types/layouts-10"
+disposition = "rewritten"
+
+[[case]]
+source = "types/layouts-11"
+disposition = "rewritten"
+
+[[case]]
+source = "types/layouts-2"
+disposition = "rewritten"
+
+[[case]]
+source = "types/layouts-3"
+disposition = "rewritten"
+
+[[case]]
+source = "types/layouts-4"
+disposition = "rewritten"
+
+[[case]]
+source = "types/layouts-5"
+disposition = "rewritten"
+
+[[case]]
+source = "types/layouts-6"
+disposition = "rewritten"
+
+[[case]]
+source = "types/layouts-7"
+disposition = "rewritten"
+
+[[case]]
+source = "types/layouts-8"
+disposition = "rewritten"
+
+[[case]]
+source = "types/layouts-9"
+disposition = "rewritten"
+
+[[case]]
+source = "types/lists-1"
+disposition = "rewritten"
+
+[[case]]
+source = "types/ranges-1"
+disposition = "rewritten"
+
+[[case]]
+source = "types/ranges-10"
+disposition = "rewritten"
+
+[[case]]
+source = "types/ranges-11"
+disposition = "rewritten"
+
+[[case]]
+source = "types/ranges-12"
+disposition = "rewritten"
+
+[[case]]
+source = "types/ranges-2"
+disposition = "rewritten"
+
+[[case]]
+source = "types/ranges-3"
+disposition = "rewritten"
+
+[[case]]
+source = "types/ranges-4"
+disposition = "rewritten"
+
+[[case]]
+source = "types/ranges-5"
+disposition = "rewritten"
+
+[[case]]
+source = "types/ranges-6"
+disposition = "rewritten"
+
+[[case]]
+source = "types/ranges-7"
+disposition = "rewritten"
+
+[[case]]
+source = "types/ranges-8"
+disposition = "rewritten"
+
+[[case]]
+source = "types/ranges-9"
+disposition = "rewritten"
+
+[[case]]
+source = "types/robustness-16"
+disposition = "rewritten"
+
+[[case]]
+source = "types/robustness-19"
+disposition = "rewritten"
+
+[[case]]
+source = "types/robustness-20"
+disposition = "rewritten"
+
+[[case]]
+source = "types/robustness-23"
+disposition = "rewritten"
+
+[[case]]
+source = "types/robustness-4"
+disposition = "rewritten"
+
+[[case]]
+source = "types/robustness-9"
+disposition = "rewritten"
+
+[[case]]
+source = "types/scalars-1"
+disposition = "retired"
+reason = "Tests num, which promotes a token to int or float by its spelling. 1.0 has no num promotion; a reader states its conversion."
+decision = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"
+
+[[case]]
+source = "types/shapes-5"
+disposition = "rewritten"
+
+[[case]]
+source = "types/shapes-6"
+disposition = "rewritten"
+
+[[case]]
+source = "types/types-1"
+disposition = "rewritten"
+
+[[case]]
+source = "types/types-10"
+disposition = "rewritten"
+
+[[case]]
+source = "types/types-11"
+disposition = "rewritten"
+
+[[case]]
+source = "types/types-12"
+disposition = "rewritten"
+
+[[case]]
+source = "types/types-13"
+disposition = "rewritten"
+
+[[case]]
+source = "types/types-14"
+disposition = "rewritten"
+
+[[case]]
+source = "types/types-15"
+disposition = "rewritten"
+
+[[case]]
+source = "types/types-16"
+disposition = "rewritten"
+
+[[case]]
+source = "types/types-17"
+disposition = "rewritten"
+
+[[case]]
+source = "types/types-18"
+disposition = "rewritten"
+
+[[case]]
+source = "types/types-2"
+disposition = "rewritten"
+
+[[case]]
+source = "types/types-3"
+disposition = "rewritten"
+
+[[case]]
+source = "types/types-4"
+disposition = "rewritten"
+
+[[case]]
+source = "types/types-8"
+disposition = "rewritten"
+
+[[case]]
+source = "types/types-9"
+disposition = "rewritten"
+
+[[case]]
+source = "types/unknown-type-line-after-name"
+disposition = "rewritten"
+
+[[case]]
+source = "types/unknown-type-line-after-parens"
+disposition = "rewritten"
+
+# params-instances
+
+[[case]]
+source = "params-instances/instance-options-1"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/instance-options-2"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/instances-1"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/instances-10"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/instances-11"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/instances-14"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/instances-2"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/instances-3"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/instances-4"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/instances-5"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/instances-6"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/instances-7"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/instances-8"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/instances-9"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/parameters-1"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/parameters-2"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/parameters-3"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/parameters-4"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/params-1"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/params-2"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/params-3"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/params-4"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instance-records-1"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instance-records-2"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instance-records-3"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instances-1"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instances-10"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instances-11"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instances-12"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instances-13"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instances-14"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instances-15"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instances-16"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instances-17"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instances-18"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instances-19"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instances-2"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instances-20"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instances-3"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instances-4"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instances-5"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instances-6"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instances-7"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instances-8"
+disposition = "rewritten"
+
+[[case]]
+source = "params-instances/skipped-instances-9"
+disposition = "rewritten"
+
+# expressions
+
+[[case]]
+source = "expressions/arithmetic-1"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/arithmetic-2"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/arithmetic-3"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/arithmetic-4"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/arithmetic-5"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/checks-1"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/checks-2"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/comprehensions-1"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/comprehensions-2"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/comprehensions-3"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/comprehensions-4"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/comprehensions-5"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/comprehensions-8"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/comprehensions-9"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/control-1"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/control-3"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/control-4"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/control-5"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/expressions-1"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/expressions-10"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/expressions-11"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/expressions-12"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/expressions-13"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/expressions-14"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/expressions-2"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/expressions-3"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/expressions-4"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/expressions-5"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/expressions-6"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/expressions-7"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/expressions-8"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/expressions-9"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/failure-locations-1"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/failure-locations-10"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/failure-locations-11"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/failure-locations-12"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/failure-locations-13"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/failure-locations-2"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/failure-locations-3"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/failure-locations-4"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/failure-locations-5"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/failure-locations-6"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/failure-locations-7"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/failure-locations-8"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/failure-locations-9"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/gecode-constants-1"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/gecode-constants-2"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/power-1"
+disposition = "retired"
+reason = "Tests the exponent operator ^ (precedence, associativity and exact values). 1.0 removes the exponent operator; write the supported arithmetic explicitly."
+decision = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"
+
+[[case]]
+source = "expressions/power-2"
+disposition = "retired"
+reason = "Tests the exponent operator ^ (overflow of 3 ^ 40). 1.0 removes the exponent operator; write the supported arithmetic explicitly."
+decision = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"
+
+[[case]]
+source = "expressions/power-3"
+disposition = "retired"
+reason = "Tests the exponent operator ^ (overflow of 2 ^ 63). 1.0 removes the exponent operator; write the supported arithmetic explicitly."
+decision = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"
+
+[[case]]
+source = "expressions/power-4"
+disposition = "retired"
+reason = "Tests the exponent operator ^ (a negative exponent). 1.0 removes the exponent operator; write the supported arithmetic explicitly."
+decision = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"
+
+[[case]]
+source = "expressions/power-5"
+disposition = "retired"
+reason = "Tests the exponent operator ^ (a negative exponent inside a sum). 1.0 removes the exponent operator; write the supported arithmetic explicitly."
+decision = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"
+
+[[case]]
+source = "expressions/power-6"
+disposition = "retired"
+reason = "Tests the exponent operator ^ (overflow of -2 ^ 63). 1.0 removes the exponent operator; write the supported arithmetic explicitly."
+decision = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"
+
+[[case]]
+source = "expressions/power-7"
+disposition = "retired"
+reason = "Tests the exponent operator ^ (a float base). 1.0 removes the exponent operator; write the supported arithmetic explicitly."
+decision = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"
+
+[[case]]
+source = "expressions/record-lists-1"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/record-lists-10"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/record-lists-11"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/record-lists-2"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/record-lists-3"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/record-lists-4"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/record-lists-5"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/record-lists-6"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/record-lists-7"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/record-lists-8"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/record-lists-9"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/records-1"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/records-10"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/records-11"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/records-12"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/records-13"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/records-14"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/records-15"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/records-16"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/records-17"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/records-18"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/records-2"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/records-3"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/records-4"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/records-5"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/records-6"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/records-7"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/records-8"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/records-9"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/robustness-3"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/spec-record-lists-1"
+disposition = "retired"
+reason = "Tests the placement of each (after a field). 1.0 has no each: an explicit binder names the elements a check visits."
+decision = "spec/1.0/appendix-a-from-0.1.md#checks-use-ordinary-values-and-explicit-quantifiers"
+
+[[case]]
+source = "expressions/spec-record-lists-10"
+disposition = "retired"
+reason = "Tests that the 0.1 lexer reserves the gecode. prefix for an each name. 1.0 has no lexer-reserved gecode namespace: Gecode constants come from a host-registered library, and a dotted name is never a declaration."
+decision = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"
+
+[[case]]
+source = "expressions/spec-record-lists-11"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/spec-record-lists-12"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/spec-record-lists-13"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/spec-record-lists-14"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/spec-record-lists-15"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/spec-record-lists-16"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/spec-record-lists-17"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/spec-record-lists-18"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/spec-record-lists-19"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/spec-record-lists-2"
+disposition = "retired"
+reason = "Tests the placement of each (twice in one record). 1.0 has no each: an explicit binder names the elements a check visits."
+decision = "spec/1.0/appendix-a-from-0.1.md#checks-use-ordinary-values-and-explicit-quantifiers"
+
+[[case]]
+source = "expressions/spec-record-lists-20"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/spec-record-lists-21"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/spec-record-lists-22"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/spec-record-lists-23"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/spec-record-lists-24"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/spec-record-lists-3"
+disposition = "retired"
+reason = "Tests the placement of each (at top level). 1.0 has no each: an explicit binder names the elements a check visits."
+decision = "spec/1.0/appendix-a-from-0.1.md#checks-use-ordinary-values-and-explicit-quantifiers"
+
+[[case]]
+source = "expressions/spec-record-lists-4"
+disposition = "retired"
+reason = "Tests the placement of each (inside an if). 1.0 has no each: an explicit binder names the elements a check visits."
+decision = "spec/1.0/appendix-a-from-0.1.md#checks-use-ordinary-values-and-explicit-quantifiers"
+
+[[case]]
+source = "expressions/spec-record-lists-5"
+disposition = "retired"
+reason = "Tests the placement of each (naming the element like its own repetition). 1.0 has no each: an explicit binder names the elements a check visits."
+decision = "spec/1.0/appendix-a-from-0.1.md#checks-use-ordinary-values-and-explicit-quantifiers"
+
+[[case]]
+source = "expressions/spec-record-lists-6"
+disposition = "retired"
+reason = "Tests the placement of each (naming the element like an earlier repetition). 1.0 has no each: an explicit binder names the elements a check visits."
+decision = "spec/1.0/appendix-a-from-0.1.md#checks-use-ordinary-values-and-explicit-quantifiers"
+
+[[case]]
+source = "expressions/spec-record-lists-7"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/spec-record-lists-8"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/spec-record-lists-9"
+disposition = "retired"
+reason = "Tests that the 0.1 lexer reserves the gecode. prefix for a repetition name. 1.0 has no lexer-reserved gecode namespace: Gecode constants come from a host-registered library, and a dotted name is never a declaration."
+decision = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"
+
+[[case]]
+source = "expressions/spec-records-1"
+disposition = "retired"
+reason = "Tests E-SPEC-CHECK-SCOPE, the ambiguity of implicitly lifting a check over two sibling repetitions. 1.0 removes implicit lifting: a check runs once where written and an outer check states its binder."
+decision = "spec/1.0/errors.md#mapping-from-01"
+
+[[case]]
+source = "expressions/spec-records-2"
+disposition = "retired"
+reason = "Tests E-SPEC-CHECK-SCOPE, the ambiguity of implicitly lifting a check over sibling nested repetitions. 1.0 removes implicit lifting: a check runs once where written and an outer check states its binder."
+decision = "spec/1.0/errors.md#mapping-from-01"
+
+[[case]]
+source = "expressions/spec-records-3"
+disposition = "retired"
+reason = "Tests E-SPEC-CHECK-SCOPE, the ambiguity of implicitly lifting a check over a column shadowed by a later let. 1.0 removes implicit lifting: a check runs once where written and an outer check states its binder."
+decision = "spec/1.0/errors.md#mapping-from-01"
+
+[[case]]
+source = "expressions/spec-records-4"
+disposition = "retired"
+reason = "Tests E-SPEC-CHECK-SCOPE, the ambiguity of implicitly lifting a check over two repetitions publishing the same column. 1.0 removes implicit lifting: a check runs once where written and an outer check states its binder."
+decision = "spec/1.0/errors.md#mapping-from-01"
+
+[[case]]
+source = "expressions/spec-records-5"
+disposition = "rewritten"
+
+[[case]]
+source = "expressions/spec-records-6"
+disposition = "rewritten"
+
+# pinned
+
+[[case]]
+source = "pinned/alphabet-nul"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/budget-deferred-hard"
+disposition = "retired"
+reason = "Tests that E-BUDGET in a later repeat takes precedence over a deferred instance check. 1.0 makes a resource stop a host result that says nothing about the file."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/catalog-missing-order-a"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/catalog-missing-order-b"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/column-combining"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/column-emoji"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/column-ff"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/column-vt"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/dzn-cross-parent-shape"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/dzn-effort-equal"
+disposition = "retired"
+reason = "Tests a dzn export exactly at the 0.1 effort budget. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/dzn-keyword-set"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/dzn-read-error"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/dzn-thin-matrices"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/effort-array-comprehension-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for an array comprehension. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-array-comprehension-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for an array comprehension. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-array-empty-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for building an empty array. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-array-empty-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for building an empty array. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-array-row-comprehension-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for a comprehension over array rows. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-array-row-comprehension-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for a comprehension over array rows. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-array-row-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for copying an array row. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-array-row-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for copying an array row. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-array-scalar-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for building an array of scalars. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-array-scalar-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for building an array of scalars. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-bytes-comment-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for the input bytes of comment lines. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-bytes-comment-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for the input bytes of comment lines. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-bytes-crlf-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for the input bytes of CRLF breaks. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-bytes-crlf-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for the input bytes of CRLF breaks. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-bytes-multibyte-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for the input bytes of multibyte characters. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-bytes-multibyte-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for the input bytes of multibyte characters. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-bytes-stop-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for the input bytes after a stop line. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-bytes-stop-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for the input bytes after a stop line. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-default-override-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for an overridden parameter default. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-default-override-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for an overridden parameter default. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-distinct-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for distinct. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-distinct-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for distinct. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-field-empty-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for an empty field. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-field-empty-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for an empty field. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-instance-no-reset-catalog"
+disposition = "retired"
+reason = "Tests that the 0.1 effort budget is not reset between instances in a catalog. Iris 1.0 applies host limits to the whole operation and has no budget formula."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-instance-no-reset-read"
+disposition = "retired"
+reason = "Tests that the 0.1 effort budget is not reset between instances in a read. Iris 1.0 applies host limits to the whole operation and has no budget formula."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-instances-catalog"
+disposition = "retired"
+reason = "Tests that the 0.1 effort budget accumulates over instances in a catalog. Iris 1.0 applies host limits to the whole operation and has no budget formula."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-instances-over-catalog"
+disposition = "retired"
+reason = "Tests that the 0.1 effort budget accumulates over instances beyond the budget in a catalog. Iris 1.0 applies host limits to the whole operation and has no budget formula."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-instances-over-read"
+disposition = "retired"
+reason = "Tests that the 0.1 effort budget accumulates over instances beyond the budget in a read. Iris 1.0 applies host limits to the whole operation and has no budget formula."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-instances-read"
+disposition = "retired"
+reason = "Tests that the 0.1 effort budget accumulates over instances in a read. Iris 1.0 applies host limits to the whole operation and has no budget formula."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-lift-deduplicate-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for deduplicated implicit check lifting. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-lift-deduplicate-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for deduplicated implicit check lifting. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-lift-each-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for implicit check lifting over each. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-lift-each-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for implicit check lifting over each. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-lift-fields-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for implicit check lifting over fields. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-lift-fields-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for implicit check lifting over fields. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-lift-nested-each-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for nested implicit check lifting over each. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-lift-nested-each-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for nested implicit check lifting over each. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-lift-nested-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for nested implicit check lifting. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-lift-nested-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for nested implicit check lifting. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-max-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for max. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-max-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for max. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-min-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for min. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-min-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for min. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-order-argument-atomic"
+disposition = "retired"
+reason = "Tests the order of a 0.1 effort charge against another error (argument atomic). Iris 1.0 defines no work charges, so no order between them."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-order-bounds-before-charge"
+disposition = "retired"
+reason = "Tests the order of a 0.1 effort charge against another error (bounds before charge). Iris 1.0 defines no work charges, so no order between them."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-order-distinct-eager"
+disposition = "retired"
+reason = "Tests the order of a 0.1 effort charge against another error (distinct eager). Iris 1.0 defines no work charges, so no order between them."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-order-scalar-before-charge"
+disposition = "retired"
+reason = "Tests the order of a 0.1 effort charge against another error (scalar before charge). Iris 1.0 defines no work charges, so no order between them."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-order-type-before-charge"
+disposition = "retired"
+reason = "Tests the order of a 0.1 effort charge against another error (type before charge). Iris 1.0 defines no work charges, so no order between them."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-parse-only"
+disposition = "retired"
+reason = "Tests that parsing charges no 0.1 effort. Iris 1.0 defines no work charges."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-record-comprehension-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for a record comprehension. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-record-comprehension-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for a record comprehension. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-record-field-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for a record field access. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-record-field-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for a record field access. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-record-index-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for a record index. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-record-index-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for a record index. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-selected-tail-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for the tail after a selected instance. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-selected-tail-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for the tail after a selected instance. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-sum-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 effort budget for sum. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-sum-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 effort budget for sum. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/effort-zero-cost"
+disposition = "retired"
+reason = "Tests which 0.1 expressions cost no effort units. Iris 1.0 defines no work charges."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/eof-without-lf"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/expected-word-nul"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/float-below-normal"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/float-exponent-no-digits"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/float-exponent-no-significand"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/float-exponent-sign-only"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/float-infinity-upper"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/float-misplaced-sign"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/float-nan-payload"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/float-nul"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/float-point"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/float-round-ties"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/float-suffix"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/float-underflow-to-zero"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/idle-alphabet-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 idle budget for an alphabet read. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/idle-alphabet-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 idle budget for an alphabet read. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/idle-empty-prefix-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 idle budget for an empty instance prefix. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/idle-empty-prefix-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 idle budget for an empty instance prefix. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/idle-full-matrix-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 idle budget for a full matrix. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/idle-full-matrix-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 idle budget for a full matrix. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/idle-instance-no-reset-catalog"
+disposition = "retired"
+reason = "Tests that the 0.1 idle budget is not reset between instances in a catalog. Iris 1.0 applies host limits to the whole operation and has no budget formula."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/idle-instance-no-reset-read"
+disposition = "retired"
+reason = "Tests that the 0.1 idle budget is not reset between instances in a read. Iris 1.0 applies host limits to the whole operation and has no budget formula."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/idle-instances-catalog"
+disposition = "retired"
+reason = "Tests that the 0.1 idle budget accumulates over instances in a catalog. Iris 1.0 applies host limits to the whole operation and has no budget formula."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/idle-instances-read"
+disposition = "retired"
+reason = "Tests that the 0.1 idle budget accumulates over instances in a read. Iris 1.0 applies host limits to the whole operation and has no budget formula."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/idle-nested-idle-equal"
+disposition = "retired"
+reason = "Tests a read exactly at the 0.1 idle budget for nested idle repetitions. Iris 1.0 has no relative budget formula; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/idle-nested-idle-over"
+disposition = "retired"
+reason = "Tests E-BUDGET one charge over the 0.1 idle budget for nested idle repetitions. Iris 1.0 makes resource stops host results, not language errors."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/idle-zero-prefix"
+disposition = "retired"
+reason = "Tests the 0.1 idle charge of empty repetitions and zero-width arrays. Iris 1.0 defines no idle charges."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "pinned/integer-bare-minus"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/integer-bare-plus"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/integer-boundary-results"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/integer-double-minus"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/integer-double-plus"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/integer-fraction"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/integer-mixed-sign"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/integer-nul"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/integer-separator"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/integer-suffix"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/integer-underflow"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/layouts-0"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/layouts-1"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/named-range-nul"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/number-nul"
+disposition = "retired"
+reason = "Tests num on a token containing NUL. 1.0 has no num promotion; a reader states its conversion, and float-nul and integer-nul cover the token."
+decision = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"
+
+[[case]]
+source = "pinned/order-dimension-before-layout"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/order-left-before-right"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/order-offset-before-range"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/order-range-before-dimension"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/order-sections-missing-order"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/order-types-before-records"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/pattern-blank-cr"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/pattern-blank-ff"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/pattern-blank-space"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/pattern-blank-tab"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/pattern-blank-vt"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/pattern-word-controls"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/power-negative-overflow"
+disposition = "retired"
+reason = "Tests the exponent operator ^ (overflow of (-2) ^ 64). 1.0 removes the exponent operator; write the supported arithmetic explicitly."
+decision = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"
+
+[[case]]
+source = "pinned/power-one-negative"
+disposition = "retired"
+reason = "Tests the exponent operator ^ (1 ^ -1). 1.0 removes the exponent operator; write the supported arithmetic explicitly."
+decision = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"
+
+[[case]]
+source = "pinned/power-zero-negative"
+disposition = "retired"
+reason = "Tests the exponent operator ^ (0 ^ -1). 1.0 removes the exponent operator; write the supported arithmetic explicitly."
+decision = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"
+
+[[case]]
+source = "pinned/prefix-case"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/prefix-digit"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/prefix-empty"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/prefix-indent-comma"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/prefix-indent-ff"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/prefix-inline"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/prefix-lone-cr"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/prefix-punctuation"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/prefix-stop-digit"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/prefix-stop-nonascii"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/prefix-stop-underscore"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/rest-added-separator"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/select-empty-array"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/select-empty-float"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/select-float-spelling"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/select-name-space"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/select-name-suffix"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/select-ordinal-plus"
+disposition = "retired"
+reason = "Tests a 0.1 instance selector text +2 read as an ordinal. 1.0 selectors are typed: a zero-based int index or a typed key, and a string is never tried as an index."
+decision = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"
+
+[[case]]
+source = "pinned/select-ordinal-zeros"
+disposition = "retired"
+reason = "Tests a 0.1 instance selector text 0002 read as an ordinal. 1.0 selectors are typed: a zero-based int index or a typed key, and a string is never tried as an index."
+decision = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"
+
+[[case]]
+source = "pinned/select-whitespace"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/separator-cr"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/separator-ff"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/separator-lf"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/separator-space"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/separator-tab"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/separator-vt"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/stop-eof-position"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/trailing-word-nul"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/type-self-reference"
+disposition = "rewritten"
+
+[[case]]
+source = "pinned/utf8-param-order"
+disposition = "rewritten"
+
+# work-budgets
+
+[[case]]
+source = "work-budgets/effort-1"
+disposition = "retired"
+reason = "Tests a read of 2000 values whose check work stays within the 0.1 effort budget. Iris 1.0 has no relative budget formula or E-BUDGET; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "work-budgets/effort-2"
+disposition = "retired"
+reason = "Tests E-BUDGET for a quadratic check over 2000 values. Iris 1.0 has no relative budget formula or E-BUDGET; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "work-budgets/effort-3"
+disposition = "retired"
+reason = "Tests a 100 by 500 array whose nested check stays within the 0.1 effort budget. Iris 1.0 has no relative budget formula or E-BUDGET; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "work-budgets/effort-4"
+disposition = "retired"
+reason = "Tests E-BUDGET for a nested check over a 100 by 500 array. Iris 1.0 has no relative budget formula or E-BUDGET; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "work-budgets/effort-5"
+disposition = "retired"
+reason = "Tests E-BUDGET for a sum repeated inside a 2000-step repeat. Iris 1.0 has no relative budget formula or E-BUDGET; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "work-budgets/progress-4"
+disposition = "retired"
+reason = "Tests E-BUDGET for two billion empty repeat iterations. Iris 1.0 has no relative budget formula or E-BUDGET; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "work-budgets/progress-5"
+disposition = "retired"
+reason = "Tests a small read of empty repeat iterations within the 0.1 progress budget. Iris 1.0 has no relative budget formula or E-BUDGET; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "work-budgets/progress-6"
+disposition = "retired"
+reason = "Tests E-BUDGET for nine million empty nested iterations. Iris 1.0 has no relative budget formula or E-BUDGET; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "work-budgets/progress-7"
+disposition = "retired"
+reason = "Tests E-BUDGET for empty array rows charged as progress. Iris 1.0 has no relative budget formula or E-BUDGET; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "work-budgets/record-effort-1"
+disposition = "retired"
+reason = "Tests record checks whose lifted work stays within the 0.1 effort budget. Iris 1.0 has no relative budget formula or E-BUDGET; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "work-budgets/record-effort-2"
+disposition = "retired"
+reason = "Tests E-BUDGET for a lifted record check summing 2000 values. Iris 1.0 has no relative budget formula or E-BUDGET; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "work-budgets/robustness-21"
+disposition = "retired"
+reason = "Tests E-BUDGET for a 2000000000 by 0 array. Iris 1.0 has no relative budget formula or E-BUDGET; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+[[case]]
+source = "work-budgets/robustness-22"
+disposition = "retired"
+reason = "Tests E-BUDGET for 2000000000 empty alphabet rows. Iris 1.0 has no relative budget formula or E-BUDGET; a finished read gives the same answer under any limits."
+decision = "docs/adr/0021-resource-limits.md#what-a-reader-spec-means"
+
+# The 419 executable examples of the 0.1 Specification.
+
+[[retired_group]]
+source = "spec-examples"
+reason = "The 1.0 Specification supplies its own executable examples, extracted into spec-examples/ of the 1.0 suite."
+decision = "docs/adr/0020-conformance-cases-and-error-codes-across-versions.md#3-the-10-suite-is-built-from-a-ledger-of-the-01-suite"

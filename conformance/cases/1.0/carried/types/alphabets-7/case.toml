@@ -1,0 +1,6 @@
+# Derivation: chars requires the start of a bounded line; outside line it is in a forbidden context.
+operation = "parse"
+section = "spec/1.0/reading.md#cursor"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "types/alphabets-7"
+change = "spec/1.0/appendix-a-from-0.1.md#physical-lines-are-explicit-boundaries"

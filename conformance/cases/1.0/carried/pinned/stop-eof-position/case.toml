@@ -1,0 +1,7 @@
+# Derivation: The stop line ends logical input before itself, so a is missing at the logical EOF,
+#   zero-width at the start of the stop line.
+operation = "read"
+section = "spec/1.0/reading.md#cursor"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "pinned/stop-eof-position"
+change = "spec/1.0/appendix-a-from-0.1.md#settings-patterns-and-choices"

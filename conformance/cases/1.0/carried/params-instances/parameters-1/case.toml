@@ -1,0 +1,6 @@
+# Derivation: The textual argument converts with the float reader; parameters add no fields.
+operation = "read"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#prepare-once"
+carried_from = "params-instances/parameters-1"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

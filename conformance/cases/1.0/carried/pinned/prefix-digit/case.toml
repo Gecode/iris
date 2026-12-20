@@ -1,0 +1,7 @@
+# Derivation: A comment prefix is a literal prefix of the line after padding, with no token boundary
+#   (unlike section labels), so END7x is a comment too (0.1 kept it).
+operation = "read"
+section = "spec/1.0/reading.md#cursor"
+source = "spec:spec/1.0/reading.md#cursor"
+carried_from = "pinned/prefix-digit"
+change = "spec/1.0/appendix-a-from-0.1.md#settings-patterns-and-choices"

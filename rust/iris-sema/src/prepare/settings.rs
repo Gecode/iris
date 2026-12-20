@@ -102,7 +102,11 @@ impl Resolver<'_> {
     /// Check a comment or stop prefix against the prefixes before it.
     fn prefix(&self, prefix: &str, span: TextRange) -> Result<(), Error> {
         if prefix.is_empty() {
-            return Err(self.error(ErrorCode::Context, span, "empty line prefix"));
+            return Err(self.error(
+                ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Pattern),
+                span,
+                "empty line prefix",
+            ));
         }
         let Settings { comments, stop, .. } = &self.settings;
         if comments

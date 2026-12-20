@@ -1,0 +1,8 @@
+# Derivation: 0.1's lifted check over each x is a check inside the record, run once per element. It
+#   fails in xs[2]; outside a binder the left direct operand a wins the tie. Reader repetition
+#   indices add no context.
+operation = "read"
+section = "spec/1.0/operations.md#failures-and-locations"
+source = "spec:spec/1.0/operations.md#failures-and-locations"
+carried_from = "expressions/record-lists-6"
+change = "spec/1.0/appendix-a-from-0.1.md#checks-use-ordinary-values-and-explicit-quantifiers"

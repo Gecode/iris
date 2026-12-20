@@ -1,0 +1,6 @@
+# Derivation: Each element has an empty x; the element type keeps its depth.
+operation = "read"
+section = "spec/1.0/values.md#types-and-shapes"
+source = "spec:spec/1.0/values.md#types-and-shapes"
+carried_from = "structure/shapes-1"
+change = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"

@@ -1,0 +1,5 @@
+# Derivation: The selected record has the prefix fields followed by the instance's
+#   fields, and name collisions are rejected: a duplicate at the second n, [19,20).
+operation = "parse"
+section = "spec/1.0/operations.md#one-file-several-instances"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

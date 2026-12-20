@@ -121,7 +121,7 @@ module.exports = grammar({
       ),
     arm_modifier: ($) => choice("optional", "many", seq("required", "when", $._expression)),
     labels: ($) => seq($.string, repeat(seq("|", $.string))),
-    block: ($) => seq("{", separated($, $._statement), "}"),
+    block: ($) => seq("{", separated($, $._item), "}"),
     _reader: ($) =>
       choice(
         $._scalar,

@@ -1,0 +1,1 @@
+rows: [2] { k: int, x: if k > 5 then int else word }

@@ -3,8 +3,9 @@
 use gecode_iris_conformance::{RunOptions, gaps};
 use std::{path::PathBuf, time::Duration};
 
-/// The draft cases: the extracted examples and the two opening failures.
-const DRAFT_CASES: usize = 271;
+/// The draft cases: the extracted examples, the two opening failures, the
+/// cases carried from 0.1 and the cases in `rules/`.
+const DRAFT_CASES: usize = 657;
 
 /// The cases of the format library in `formats/`, which `format_library`
 /// checks format by format.

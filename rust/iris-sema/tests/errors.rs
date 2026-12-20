@@ -352,11 +352,11 @@ fn characters_and_vocabulary_indices_check_their_alphabets() {
         ("x: line chars \"aba\"", Some("E-SOURCE-DUPLICATE")),
         (
             "x: line chars \"ab\" as indices from 9223372036854775807",
-            Some("E-SOURCE-TYPE"),
+            Some("E-SOURCE-NUMBER"),
         ),
         (
             "x: one of \"a\" | \"b\" as indices from 9223372036854775807",
-            Some("E-SOURCE-TYPE"),
+            Some("E-SOURCE-NUMBER"),
         ),
     ] {
         assert_eq!(first_code(source), code, "{source}");
@@ -376,5 +376,118 @@ fn a_binder_ranges_over_matrix_rows() {
     assert_eq!(
         first_code("m: matrix[2, 2] int\ncheck all(r in m: r > 0) \"row\""),
         Some("E-SOURCE-TYPE")
+    );
+}
+
+/// The code of the first error of `source` and the source text it selects.
+fn first_selection(source: &str) -> Option<(&'static str, &str)> {
+    let parsed = parse(source.as_bytes(), "reader", LanguageVersion::SUPPORTED).unwrap();
+    gecode_iris_sema::analyze(&parsed)
+        .first_error()
+        .map(|error| (error.code.as_str(), &source[error.range]))
+}
+
+#[test]
+fn misplaced_items_are_context_errors_at_their_keyword() {
+    assert_eq!(
+        first_selection("x: int\ny: [2] { param n: int }"),
+        Some(("E-SOURCE-CONTEXT", "param"))
+    );
+    assert_eq!(
+        first_selection("y: [2] { comment \"#\" }"),
+        Some(("E-SOURCE-CONTEXT", "comment"))
+    );
+    assert_eq!(
+        first_selection("x: line { instances { a: int } }"),
+        Some(("E-SOURCE-CONTEXT", "instances"))
+    );
+    assert_eq!(
+        first_selection("instances { a: int }\ninstances { b: int }"),
+        Some(("E-SOURCE-CONTEXT", "instances"))
+    );
+}
+
+#[test]
+fn prefixes_are_nonempty_and_do_not_overlap() {
+    assert_eq!(
+        first_selection("stop \"\"\nx: int"),
+        Some(("E-SOURCE-PATTERN", "\"\""))
+    );
+    assert_eq!(
+        first_selection("comment \"#\" \"\"\nx: int"),
+        Some(("E-SOURCE-PATTERN", "\"\""))
+    );
+    assert_eq!(
+        first_selection("comment \"#\"\nstop \"#!\"\nx: int"),
+        Some(("E-SOURCE-DUPLICATE", "\"#!\""))
+    );
+}
+
+#[test]
+fn incompatible_schemas_select_the_construct_that_requires_them() {
+    assert_eq!(
+        first_selection("x: int subtract 1.5"),
+        Some(("E-SOURCE-TYPE", "subtract"))
+    );
+    assert_eq!(
+        first_selection("a: [2] int\ncheck all(x in a: x) \"m\""),
+        Some(("E-SOURCE-TYPE", "all"))
+    );
+    assert_eq!(
+        first_selection("a: [2] int\nlet s = sum(x in a: x > 0)"),
+        Some(("E-SOURCE-TYPE", "sum"))
+    );
+    assert_eq!(
+        first_selection("a: [2] int\nlet s = size(a, a)"),
+        Some(("E-SOURCE-TYPE", "size"))
+    );
+    assert_eq!(
+        first_selection("a: int\nlet b = a.x"),
+        Some(("E-SOURCE-TYPE", "x"))
+    );
+    assert_eq!(
+        first_selection("a: { b: int }\nlet c = a.x"),
+        Some(("E-SOURCE-NAME", "x"))
+    );
+    assert_eq!(
+        first_selection("a: [2] int\nlet b = a[\"x\"]"),
+        Some(("E-SOURCE-TYPE", "[\"x\"]"))
+    );
+}
+
+#[test]
+fn a_malformed_capture_selects_the_whole_pattern() {
+    for source in [
+        "line \"{x:[2] int}\"",
+        "line \"{x:raw}\"",
+        "line \"{x:int,}\"",
+    ] {
+        let pattern = &source[5..];
+        assert_eq!(
+            first_selection(source),
+            Some(("E-SOURCE-PATTERN", pattern)),
+            "{source}"
+        );
+    }
+    assert_eq!(first_selection("type b = 1..9\nline \"{x:b}\""), None);
+}
+
+#[test]
+fn an_instance_body_shadows_a_prefix_binding_but_not_a_prefix_field() {
+    assert_eq!(
+        first_selection("let n = 3\ninstances { let n = 4, a: int }"),
+        None
+    );
+    assert_eq!(
+        first_selection("n: int\ninstances { n: int }"),
+        Some(("E-SOURCE-DUPLICATE", "n"))
+    );
+}
+
+#[test]
+fn a_backslash_before_a_line_break_is_an_invalid_escape() {
+    assert_eq!(
+        first_selection("expect \"a\\\nb\"").map(|(code, _)| code),
+        Some("E-SOURCE-STRING")
     );
 }

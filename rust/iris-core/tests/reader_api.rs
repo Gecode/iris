@@ -792,3 +792,50 @@ fn a_compared_size_locates_its_collection() {
     );
     assert_eq!(error.input_span().unwrap().bytes, 0..0);
 }
+
+/// The path and input bytes of the failed check that `input` gives `spec`.
+fn check_location(spec: &str, input: &[u8]) -> (Vec<gecode_iris_core::PathElement>, Range<usize>) {
+    let spec = Spec::parse(spec.as_bytes(), "reader").unwrap();
+    let error = language_error(&spec, input);
+    assert_eq!(error.code.as_str(), "E-CHECK-FAILED");
+    (
+        error.path().unwrap().to_vec(),
+        error.input_span().unwrap().bytes.clone(),
+    )
+}
+
+#[test]
+fn a_witness_does_not_descend_through_negation_or_comparison() {
+    // Without a witness the current record locates the failure.
+    assert_eq!(
+        check_location("a: [2] int\ncheck !(a[0] == 1) \"m\"", b"1 2\n"),
+        (vec![], 0..0)
+    );
+    assert_eq!(
+        check_location(
+            "a: [2] int\ncheck all(x in a: x > 1) == true \"m\"",
+            b"1 2\n"
+        ),
+        (vec![], 0..0)
+    );
+}
+
+#[test]
+fn a_failing_all_descends_into_a_nested_all_over_another_collection() {
+    use gecode_iris_core::PathElement::{Field, Index};
+
+    let spec = Spec::parse(
+        b"lim: [2] int\nxs: [2] int\ncheck all(l in lim: all(x in xs: x > 1)) \"m\"",
+        "reader",
+    )
+    .unwrap();
+    let error = language_error(&spec, b"1 2 3 1\n");
+    assert_eq!(error.path().unwrap(), [Field("xs".into()), Index(1)]);
+    assert_eq!(error.input_span().unwrap().bytes, 6..7);
+    let context: Vec<_> = error
+        .context_witnesses()
+        .iter()
+        .map(|witness| witness.path.clone())
+        .collect();
+    assert_eq!(context, [vec![Field("lim".into()), Index(0)]]);
+}

@@ -1,0 +1,7 @@
+# Derivation: "Both arms have the same schema": a field read on one branch only is now a static type
+#   error at the conditional if, before any input.
+operation = "read"
+section = "spec/1.0/values.md#the-semantic-model"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "structure/robustness-18"
+change = "spec/1.0/appendix-a-from-0.1.md#absence-keeps-its-position"

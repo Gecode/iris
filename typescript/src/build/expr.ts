@@ -109,7 +109,7 @@ export type Op =
   | { readonly op: "bool"; readonly value: boolean }
   /** A field, local, parameter or index of a builder, named where it is used. */
   | { readonly op: "ref"; readonly origin: Origin }
-  /** A comprehension's binder, and the field it ranges over when the domain is one. */
+  /** A comprehension's binder, and the field it ranges over when the domain is or ends with one. */
   | { readonly op: "binder"; readonly id: number; readonly domain: Origin | null }
   /** A name written as given. */
   | { readonly op: "name"; readonly name: string }
@@ -501,8 +501,13 @@ let nextBinder = 0;
  * or `sum`.
  */
 export function over<T extends ExprType>(domain: Operable<T>): Over<T> {
-  const [only, ...others] = domain.ops;
-  const field = only !== undefined && others.length === 0 && only.op === "ref" ? only.origin : null;
+  // A binder's elements are the records of the field that its domain ends with, which its paths
+  // start from.
+  const last = domain.ops.at(-1);
+  const field =
+    last !== undefined && ((domain.ops.length === 1 && last.op === "ref") || last.op === "memberOf")
+      ? last.origin
+      : null;
   nextBinder += 1;
   return new Over(
     domain.ops,

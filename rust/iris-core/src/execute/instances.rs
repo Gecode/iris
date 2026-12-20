@@ -205,6 +205,18 @@ impl<'a> Execution<'a> {
         sink: &mut Sink<'_>,
     ) -> Result<(), Failure> {
         let entry = self.cursor.offset;
+        self.entered(entry, |this| {
+            this.instances_from(entry, prefix, instances, sink)
+        })
+    }
+    /// [`instances`](Self::instances) from the prefix entered at `entry`.
+    fn instances_from(
+        &mut self,
+        entry: usize,
+        prefix: &'a [Statement],
+        instances: &'a Instances,
+        sink: &mut Sink<'_>,
+    ) -> Result<(), Failure> {
         self.frames.push(self.bindings.len());
         self.statements(prefix, 0)?;
         let count = match &instances.count {

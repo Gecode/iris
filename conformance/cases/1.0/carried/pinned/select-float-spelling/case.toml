@@ -1,0 +1,7 @@
+# Derivation: A string key matches exactly; 1.0 is never read as a number.
+operation = "read"
+section = "spec/1.0/operations.md#one-file-several-instances"
+source = "spec:spec/1.0/operations.md#one-file-several-instances"
+selector = { key_string = "1.0" }
+carried_from = "pinned/select-float-spelling"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

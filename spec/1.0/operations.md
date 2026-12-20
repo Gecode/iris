@@ -188,6 +188,8 @@ only on failure. A fault evaluating that path is fatal. Otherwise use
 the following deterministic witness.
 
 1. Descend through the decisive operand of a short-circuit expression.
+   Do not descend through other operators, such as `!` or `==`, into
+   a compound operand. A direct path operand still locates by rule 2.
    In a failing `all`, keep the first failing element and descend into
    its predicate. A failing `any` has no single witness, so use the
    collection. A failed `distinct` selects the first repeated element.
@@ -235,8 +237,8 @@ bytes. A malformed decoded pattern instead selects the entire quoted string.
 | Syntax | Unexpected token, or zero-width source EOF for a missing token | Null |
 | Source number | The complete numeric literal, including its sign | Null |
 | Name or library reference | First unresolved or forbidden name component | Null |
-| Duplicate declaration | Second declared name or second setting keyword; second pattern string for overlapping labels | Null |
-| Incompatible type | The operator, function name, range reader, count expression or conditional `if` that requires the incompatible schemas | Null |
+| Duplicate declaration | Second declared name or second setting keyword; second label string for overlapping labels; second prefix string for a repeated or overlapping comment or stop prefix | Null |
+| Incompatible type | The operator, function name, field name, range reader, count expression, conditional `if`, `subtract` keyword or bracketed subscript that requires the incompatible schemas | Null |
 | Forbidden context | Keyword of the construct that violates its enclosing context, including a named reader's definition | Null |
 | Library syntax or constant | Unexpected token or offending literal/name in the supplied declaration | Null |
 | Missing or invalid argument | Parameter's declared name, when one applies | Null |
@@ -254,7 +256,7 @@ bytes. A malformed decoded pattern instead selects the entire quoted string.
 | Invalid count | Count or dimension expression | Null; array or matrix path |
 | Bad index | Complete bracketed subscript | Null; field being computed, or current record in a check |
 | Absent demand | Demanding path expression | Null; absent field/element path |
-| Arithmetic, conversion or empty aggregate | Operator or function name | Null; computed field, local binding or current record path |
+| Arithmetic, conversion or empty aggregate | Operator or function name | Null; computed field or local binding, the array or matrix path in a count or dimension expression, otherwise current record path |
 | Packed nonsquare matrix | `layout` | Null; matrix path |
 | False check | `check` keyword | Effective source of the selected witness; witness path |
 | Export schema or name | Null | Null; first unsupported schema or conflicting field path |

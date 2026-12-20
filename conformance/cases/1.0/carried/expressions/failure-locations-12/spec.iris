@@ -1,0 +1,3 @@
+n: int
+items: [n] { ready: int }
+check ready[0] == 0 "first ready"

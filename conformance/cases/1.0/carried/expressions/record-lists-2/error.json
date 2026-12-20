@@ -1,0 +1,1 @@
+{"iris":"1.0","code":"E-CHECK-FAILED","class":"check","message":"","spec_span":{"origin":null,"start":43,"end":48,"line":3,"column":1},"input_span":{"origin":null,"start":10,"end":11,"line":4,"column":1},"path":["nodes",2,"ready"],"instance":null,"context":[{"path":["nodes",2],"input_span":{"origin":null,"start":10,"end":10,"line":4,"column":1}}]}

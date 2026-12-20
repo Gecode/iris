@@ -1,0 +1,6 @@
+# Derivation: Input ends before the terminator end: zero-width at logical EOF (line 1 column 4).
+operation = "read"
+section = "spec/1.0/reading.md#sections"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "structure/sections-11"
+change = "spec/1.0/appendix-a-from-0.1.md#sections-keys-and-matrices"

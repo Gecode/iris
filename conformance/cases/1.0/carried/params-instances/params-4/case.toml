@@ -1,0 +1,7 @@
+# Derivation: The required k is missing: it fails before input, at its declared name.
+operation = "read"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+selector = { key_string = "a" }
+carried_from = "params-instances/params-4"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

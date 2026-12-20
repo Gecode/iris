@@ -1,0 +1,8 @@
+# Derivation: Each textual argument converts as one complete token of its declared reader: 0007 is 7,
+#   a"x" is a word, -0.0 keeps its sign. Parameters add no fields, so computed fields expose them.
+#   The 0.1 label with spaces and a newline is not one token, so it is left out.
+operation = "read"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#prepare-once"
+carried_from = "smoke/params"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

@@ -1,0 +1,1 @@
+outer: [2] { x: [2] int, check size(x) == 2 && all(v in x: v > 0) "positive" }

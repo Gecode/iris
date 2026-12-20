@@ -1,0 +1,2 @@
+a: [2] [2] int
+check all(x in a: all(x in x: x > 0)) "positive"

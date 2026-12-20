@@ -1,0 +1,8 @@
+# Derivation: The outer all fails at jobs[1], the inner at x = 4, not below 3. The operand x depends
+#   on the current binder; b.k on the outer one. Context: jobs[1], zero-width at its first
+#   token 3; the inner element is the witness itself.
+operation = "read"
+section = "spec/1.0/operations.md#failures-and-locations"
+source = "spec:spec/1.0/operations.md#failures-and-locations"
+carried_from = "expressions/records-7"
+change = "spec/1.0/appendix-a-from-0.1.md#checks-use-ordinary-values-and-explicit-quantifiers"

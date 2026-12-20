@@ -1,0 +1,4 @@
+type t = int
+t: int
+rows: [0] {}
+rows: int

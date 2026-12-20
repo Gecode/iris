@@ -21,6 +21,9 @@ pub(crate) enum Level {
     Sum,
     /// An atom: a literal, a path, a call or a parenthesized expression.
     Atom,
+    /// The count of `instances`: an atom, but not a path whose first name is
+    /// `key`, which would begin the key clause instead.
+    Count,
 }
 
 /// The text of a reader, before it joins a statement.
@@ -41,6 +44,10 @@ pub(crate) enum Token {
     Close,
     /// Tokens supplied later, such as a branch's pattern.
     Slot(usize),
+    /// The start (`true`) or end of a capture's reader inside a pattern
+    /// string, whose text is escaped once more, since the reader is read
+    /// from the decoded pattern.
+    InString(bool),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

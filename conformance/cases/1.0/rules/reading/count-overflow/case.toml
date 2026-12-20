@@ -1,0 +1,7 @@
+# Derivation: ADR 0021: the count is evaluated once before the first element, and n + 1
+#   with n = 9223372036854775807 overflows checked int arithmetic. The span is the operator +
+#   at [15,16), with no input span. A count's failures report on the array path, as for an
+#   invalid count, so the path is ["xs"].
+operation = "read"
+section = "spec/1.0/reading.md#repetition"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

@@ -1,0 +1,2 @@
+xs: [2] { k: int, v: if k > 0 then { a: int } else { a = 0 } }
+check all(x in xs: x.v.a >= 0) "nonnegative"

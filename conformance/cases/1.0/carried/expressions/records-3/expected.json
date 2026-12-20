@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["n","int"],["row",{"array":{"record":[["clues",{"array":"int"}],["len","int"]]}}],["width","int"]]},"data":{"n":2,"row":[{"clues":[1,1],"len":3},{"clues":[2],"len":2}],"width":3}}

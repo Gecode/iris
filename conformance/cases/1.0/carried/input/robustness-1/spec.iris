@@ -1,0 +1,3 @@
+separators ","
+a: line [] int
+b: [until -1] int

@@ -1,0 +1,6 @@
+# Derivation: Lower, exclusive upper, upper-only and negative ranges each accept their values.
+operation = "read"
+section = "spec/1.0/values.md#numbers"
+source = "spec:spec/1.0/values.md#numbers"
+carried_from = "types/ranges-1"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

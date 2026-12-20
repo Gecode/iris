@@ -1,0 +1,7 @@
+# Derivation: Comma is an extra separator; line [] int reads the first line; the sentinel -1 ends b and
+#   is omitted. A string sentinel such as "EOF" needs a word reader in 1.0, so b ends with -1.
+operation = "read"
+section = "spec/1.0/reading.md#repetition"
+source = "spec:spec/1.0/reading.md#repetition"
+carried_from = "input/robustness-1"
+change = "spec/1.0/appendix-a-from-0.1.md#physical-lines-are-explicit-boundaries"

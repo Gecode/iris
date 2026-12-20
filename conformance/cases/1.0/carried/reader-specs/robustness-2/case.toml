@@ -1,0 +1,6 @@
+# Derivation: format takes a string and comes first; a computed field k = n - x is exposed.
+operation = "read"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/reading.md#source"
+carried_from = "reader-specs/robustness-2"
+change = "spec/1.0/appendix-a-from-0.1.md#read-fields-compute-fields-bind-local-calculations"

@@ -1,0 +1,7 @@
+# Derivation: constraint is a reserved MiniZinc word. 1.0 preserves only valid nonreserved names and
+#   validates all names before writing, so no text is produced (0.1 quoted the name).
+operation = "dzn"
+section = "spec/1.0/data.md#dzn"
+source = "spec:spec/1.0/data.md#dzn"
+carried_from = "pinned/dzn-keyword-set"
+change = "spec/1.0/appendix-a-from-0.1.md#owned-results-exports-diagnostics-and-limits"

@@ -1,0 +1,8 @@
+# Derivation: A capture followed by literal x ends at the first x (3x2). "NAME :" matches NAME: since
+#   zero blanks suffice beside a colon; the line is trimmed, so rest is "a b c". A final rest
+#   takes the trailing words. The noise line is read explicitly instead of 0.1's find.
+operation = "read"
+section = "spec/1.0/reading.md#patterns"
+source = "spec:spec/1.0/reading.md#patterns"
+carried_from = "structure/patterns-1"
+change = "spec/1.0/appendix-a-from-0.1.md#settings-patterns-and-choices"

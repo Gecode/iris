@@ -1,0 +1,6 @@
+# Derivation: An unknown argument: no declared name applies, so every span is null.
+operation = "read"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#failures-and-locations"
+carried_from = "params-instances/parameters-2"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

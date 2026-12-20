@@ -1,0 +1,2 @@
+param n: int = 1 / 0
+x: int

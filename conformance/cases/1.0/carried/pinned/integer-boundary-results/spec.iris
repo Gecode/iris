@@ -1,0 +1,12 @@
+lo: int
+hi: int
+add_hi = hi + 0
+add_lo = lo + 0
+sub_hi = hi - 0
+sub_lo = lo - 0
+mul_hi = hi * 1
+mul_lo = lo * 1
+zero = lo * 0
+negative = (-3) * (-7)
+positive = 3 * 7
+reversed = 3 * (-7)

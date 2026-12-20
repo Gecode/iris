@@ -26,7 +26,7 @@ from gecode_iris.build._reader import (
     read_class,
 )
 from gecode_iris.build._site import caller
-from gecode_iris.build._state import ATOM, EXPR, SUM, State, Token
+from gecode_iris.build._state import ATOM, COUNT, EXPR, SUM, State, Token
 
 _O = TypeVar("_O")
 _P = TypeVar("_P")
@@ -1152,10 +1152,12 @@ class Instances(Scope0[Any]):
         self._key = 0
 
     def count(self, count: object) -> None:
-        """``instances n { ... }``: exactly ``n`` instances."""
+        """``instances n { ... }``: exactly ``n`` instances. A count that is a
+        path whose first name is ``key`` prints in parentheses,
+        ``instances (key)``, since a bare ``key`` there begins the key clause."""
         site = caller()
         ops = self._state.resolve(self._scope, operand(count, "int"), site)
-        self._state.fill(self._count, [("text", " "), ("expr", ops, ATOM)], site)
+        self._state.fill(self._count, [("text", " "), ("expr", ops, COUNT)], site)
 
     def key(self, key: object) -> None:
         """``instances key path { ... }``: instances selected by the field

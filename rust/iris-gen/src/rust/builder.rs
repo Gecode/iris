@@ -353,6 +353,52 @@ fn split_call(value: &str) -> Option<(&str, Vec<String>)> {
     Some((callee, arguments))
 }
 
+/// The opener `receiver.method(|x| ` and the body of `argument` when it
+/// ends with a call whose only argument is a closure.
+fn closing_closure(argument: &str) -> Option<(&str, &str)> {
+    let (mut depth, mut string, mut escaped) = (0_usize, false, false);
+    for (at, character) in argument.char_indices() {
+        match character {
+            _ if escaped => escaped = false,
+            '\\' if string => escaped = true,
+            '"' => string = !string,
+            _ if string => {}
+            '(' if depth == 0 && argument[at + 1..].starts_with('|') => {
+                let parameter = argument[at + 2..].find('|')?;
+                let opener = &argument[..at + 2 + parameter + "| ".len()];
+                let body = argument[opener.len()..].strip_suffix(')')?;
+                // The call's parenthesis must be the one that ends the
+                // argument.
+                return closes(body).then_some((opener, body));
+            }
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.checked_sub(1)?,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Whether the brackets outside strings in `text` balance.
+fn closes(text: &str) -> bool {
+    let (mut depth, mut string, mut escaped) = (0_usize, false, false);
+    for character in text.chars() {
+        match character {
+            _ if escaped => escaped = false,
+            '\\' if string => escaped = true,
+            '"' => string = !string,
+            _ if string => {}
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => match depth.checked_sub(1) {
+                Some(outer) => depth = outer,
+                None => return false,
+            },
+            _ => {}
+        }
+    }
+    depth == 0 && !string
+}
+
 fn pattern_text(bind: &Bind, names: &[String]) -> String {
     match bind {
         Bind::Var(def) if !names[*def].is_empty() => names[*def].clone(),
@@ -779,10 +825,32 @@ impl Writer<'_> {
         self.line(format!("{head}{callee}("));
         let indent = self.indent() + 1;
         for argument in arguments {
-            self.context().lines.push(Line {
-                indent,
-                text: format!("{argument},"),
-            });
+            // rustfmt puts the body of a closure that ends a wide argument
+            // in a block of its own.
+            let closure = (indent * TAB + argument.len() + ",".len() > LINE_WIDTH)
+                .then(|| closing_closure(argument))
+                .flatten();
+            let lines = self.context();
+            match closure {
+                Some((opener, body)) => {
+                    lines.lines.push(Line {
+                        indent,
+                        text: format!("{opener}{{"),
+                    });
+                    lines.lines.push(Line {
+                        indent: indent + 1,
+                        text: body.to_owned(),
+                    });
+                    lines.lines.push(Line {
+                        indent,
+                        text: "}),".into(),
+                    });
+                }
+                None => lines.lines.push(Line {
+                    indent,
+                    text: format!("{argument},"),
+                }),
+            }
         }
         self.line(format!("){suffix}"));
     }

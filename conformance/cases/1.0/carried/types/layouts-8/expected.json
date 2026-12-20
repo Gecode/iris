@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["f","string"],["w",{"matrix":"int"}]]},"data":{"f":"LOWER_DIAG_ROW","w":{"shape":[3,3],"rows":[[0,1,2],[1,0,3],[2,3,0]]}}}

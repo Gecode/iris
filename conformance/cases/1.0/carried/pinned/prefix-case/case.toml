@@ -1,0 +1,6 @@
+# Derivation: Prefixes are literal and case-sensitive.
+operation = "read"
+section = "spec/1.0/reading.md#cursor"
+source = "spec:spec/1.0/reading.md#cursor"
+carried_from = "pinned/prefix-case"
+change = "spec/1.0/appendix-a-from-0.1.md#settings-patterns-and-choices"

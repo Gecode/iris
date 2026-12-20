@@ -63,9 +63,10 @@ fn library_namespaces_sit_outside_the_spec_and_a_spec_binding_shadows_them() {
         code_with("Shop: { max_jobs: int }\nn: 0..Shop.max_jobs", &[shop()]),
         None
     );
+    // A field of a scalar is a type error.
     assert_eq!(
         code_with("Shop: int\nn: 0..Shop.max_jobs", &[shop()]),
-        Some("E-SOURCE-NAME")
+        Some("E-SOURCE-TYPE")
     );
     assert_eq!(code("n: 0..Shop.max_jobs"), Some("E-SOURCE-LIBRARY"));
     assert_eq!(

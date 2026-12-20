@@ -1,0 +1,7 @@
+# Derivation: The string key a selects the first instance.
+operation = "read"
+section = "spec/1.0/operations.md#one-file-several-instances"
+source = "spec:spec/1.0/operations.md#one-file-several-instances"
+selector = { key_string = "a" }
+carried_from = "params-instances/instances-3"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

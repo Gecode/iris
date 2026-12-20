@@ -1,0 +1,2 @@
+xs: [2] { a: int }
+check xs[0][1] > 0 "positive"

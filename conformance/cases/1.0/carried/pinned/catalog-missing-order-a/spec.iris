@@ -1,0 +1,7 @@
+instances {
+  sections until "END" {
+    a: "A" {}
+    b: "B" {}
+  }
+  _: int
+}

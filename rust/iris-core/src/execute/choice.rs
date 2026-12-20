@@ -78,7 +78,8 @@ impl<'a> Execution<'a> {
         tags.push(arm);
         rows.push(row);
         let start = item.start;
-        self.frame(|this| {
+        self.entries.push(start);
+        let read = self.frame(|this| {
             match (&branch.pattern, choice.scope) {
                 (Some(pattern), ChoiceScope::Token) => {
                     this.captures(pattern, captures, record)?;
@@ -93,7 +94,9 @@ impl<'a> Execution<'a> {
                 (None, ChoiceScope::Line) => this.cursor.release_line(),
             }
             this.statements(&branch.block.statements, record)
-        })?;
+        });
+        self.entries.pop();
+        read?;
         self.finish_record(record, start);
         self.origins[column].push(Origin::Start(start));
         Ok(())

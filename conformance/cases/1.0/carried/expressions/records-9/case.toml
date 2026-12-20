@@ -1,0 +1,8 @@
+# Derivation: lim = [5,3], xs = [1,4]. The outer all fails at l = 3, the inner at x = 4. The operand x
+#   depends on the current binder. Context: the outer binder element lim[1], a scalar, at its
+#   token.
+operation = "read"
+section = "spec/1.0/operations.md#failures-and-locations"
+source = "spec:spec/1.0/operations.md#failures-and-locations"
+carried_from = "expressions/records-9"
+change = "spec/1.0/appendix-a-from-0.1.md#checks-use-ordinary-values-and-explicit-quantifiers"

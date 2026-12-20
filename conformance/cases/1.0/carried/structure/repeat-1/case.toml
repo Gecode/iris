@@ -1,0 +1,8 @@
+# Derivation: Keyed rows by id from 1 with an adjusted inner array; a sentinel list; a fixed count of
+#   records; a vocabulary; [] word to the end of file. 0.1's index, store and multi-word sentinels
+#   have no counterpart, so the terms have an explicit count and the operator its own reader.
+operation = "read"
+section = "spec/1.0/reading.md#repetition"
+source = "spec:spec/1.0/reading.md#repetition"
+carried_from = "structure/repeat-1"
+change = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"

@@ -1,0 +1,5 @@
+# Derivation: instances (key) uses a count called key. Two bodies follow the count 2, each
+#   with the prefix field key first.
+operation = "read_all"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/operations.md#one-file-several-instances"

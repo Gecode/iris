@@ -1,0 +1,1 @@
+sections until eof { x: "x" { ignore blank lines } }

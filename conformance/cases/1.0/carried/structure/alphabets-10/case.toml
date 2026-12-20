@@ -1,0 +1,7 @@
+# Derivation: A capture takes a token reader, a numeric range, rest or a named scalar reader; chars is
+#   none of them. A malformed decoded pattern selects the entire quoted string.
+operation = "parse"
+section = "spec/1.0/reading.md#patterns"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "structure/alphabets-10"
+change = "spec/1.0/appendix-a-from-0.1.md#physical-lines-are-explicit-boundaries"

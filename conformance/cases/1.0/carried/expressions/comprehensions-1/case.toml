@@ -1,0 +1,8 @@
+# Derivation: An inner scope can shadow an outer binding, so the binder n shadows the field n
+#   (0.1 rejected the conflict). Inside the body n is the element: with the outer n = 2 the
+#   check would pass; it fails at a[1] = 0. The binder element is the witness, so no context.
+operation = "read"
+section = "spec/1.0/values.md#the-semantic-model"
+source = "spec:spec/1.0/operations.md#failures-and-locations"
+carried_from = "expressions/comprehensions-1"
+change = "spec/1.0/appendix-a-from-0.1.md#checks-use-ordinary-values-and-explicit-quantifiers"

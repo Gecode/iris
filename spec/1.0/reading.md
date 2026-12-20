@@ -24,8 +24,10 @@ words `subtract`, `layout`, `strict`, `wrapped` and `default` are reserved here.
 Put settings and parameters before the first executable
 statement. An optional `format "name"` comes first. Each setting occurs
 at most once. No repeated prefix or symbol within a setting. A single
-`instances` comes last at top level. Neither settings nor instances are
-permitted inside a reader.
+`instances` comes last at top level, and a statement after it is a
+context error at `instances`. The grammar admits settings, parameters and
+`instances` in any block, but each is a context error at its keyword in
+every block, including an `instances` body and `line { ... }`.
 
 ## Cursor
 
@@ -40,8 +42,10 @@ A `stop` line ends logical input, but the physical tail must still be valid UTF-
 
 - At the start of a line outside a bounded reader, skip comment lines
   and recognize stop lines. Test after horizontal padding. `comment`
-  lists literal prefixes and `stop` takes one prefix. Reject overlapping
-  stop and comment prefixes and empty prefixes. There are no inline
+  lists literal prefixes and `stop` takes one prefix. Reject an empty
+  prefix as an invalid pattern at its string. Reject a repeated prefix or
+  one that overlaps another, whether comment or stop, as a duplicate at
+  the second string. There are no inline
   comments. Omit these settings for pictures in which every line matters.
 - A token is a maximal run excluding space, tab, line breaks and any
   additional scalars named by `separators`. Skip runs of separators.
@@ -114,7 +118,8 @@ obbvb
 ```
 
 For `obbvb` the result is `{"colors":[1,4,4,5,4]}`. Require a nonempty
-vocabulary of distinct symbols and a representable last index. On failure
+vocabulary of distinct symbols and a representable last index. An
+unrepresentable last index is a source number error at b. On failure
 point to the token or scalar, including in the middle of a row.
 
 An integer token is an optional sign and one or more ASCII digits.

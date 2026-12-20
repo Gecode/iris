@@ -1,0 +1,6 @@
+# Derivation: Three repetition levels nest in order.
+operation = "read"
+section = "spec/1.0/values.md#types-and-shapes"
+source = "spec:spec/1.0/values.md#types-and-shapes"
+carried_from = "types/shapes-5"
+change = "spec/1.0/appendix-a-from-0.1.md#physical-lines-are-explicit-boundaries"

@@ -1,0 +1,8 @@
+instances key name {
+  sections until "END" {
+    name: "NAME" word
+    optional x: "X" int
+  }
+  check !present(x) || x > 0 "positive"
+  check !present(x) || x != 2 "not two"
+}

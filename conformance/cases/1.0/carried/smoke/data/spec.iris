@@ -1,0 +1,8 @@
+z: int
+a: word
+integral: float
+precise: float
+thousand: float
+x: [3] float
+negative = -0.0
+row: [2] line [] int

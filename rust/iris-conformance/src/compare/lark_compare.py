@@ -16,6 +16,8 @@ from lark import Lark, Token, Tree, UnexpectedInput
 # Left-associative chains, which a parenthesized left operand continues.
 CHAINS = {"expr", "conjunction", "sum", "product"}
 DROPPED = {",", "_NL"}
+# The roots, which stay nodes even around a single item.
+ROOTS = {"start", "library_file"}
 # The rules that Lark inlines when they have one child, which `None`
 # placeholders of absent optional parts can keep as nodes.
 INLINED = {
@@ -59,6 +61,8 @@ def unparenthesized(node: Tree | Token) -> Tree | Token:
     `None` placeholders of its absent optional parts keep from inlining."""
     while isinstance(node, Tree):
         present = [child for child in node.children if child is not None]
+        if node.data in ROOTS:
+            break
         if len(present) == 1 and (isinstance(present[0], Tree) or node.data in INLINED):
             node = present[0]
         elif (

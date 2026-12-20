@@ -1,0 +1,1 @@
+xs: [2] { a: int, let k = size(xs) }

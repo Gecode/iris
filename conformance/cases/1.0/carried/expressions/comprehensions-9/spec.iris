@@ -1,0 +1,2 @@
+a: [2] [2] int
+s = sum(x in a: sum(y in x: y)) + sum(y in a: size(y))

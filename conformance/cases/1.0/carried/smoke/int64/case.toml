@@ -1,0 +1,6 @@
+# Derivation: int is signed 64-bit; both extremes read as tokens; [2] [2] int crosses lines.
+operation = "read"
+section = "spec/1.0/values.md#numbers"
+source = "spec:spec/1.0/values.md#numbers"
+carried_from = "smoke/int64"
+change = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"

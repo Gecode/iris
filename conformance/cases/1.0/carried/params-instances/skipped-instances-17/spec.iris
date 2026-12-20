@@ -1,0 +1,7 @@
+instances key name {
+  sections until "{n:int}" skip other {
+    optional name: "instance" word
+  }
+  check n <= 3 "n is at most 3"
+  x: [n] [n] int
+}

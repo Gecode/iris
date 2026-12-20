@@ -6,8 +6,12 @@ import type { BuildErrorKind, Issue } from "./error.js";
 import type { Op, Origin } from "./expr.js";
 import { Field } from "./field.js";
 
-/** The precedence an expression is printed at: any, a sum or tighter, or an atom. */
-export type Level = "expr" | "sum" | "atom";
+/**
+ * The precedence an expression is printed at: any, a sum or tighter, an atom, or the count of
+ * `instances`, an atom that is not a path whose first name is `key`, which would begin the key
+ * clause instead.
+ */
+export type Level = "expr" | "sum" | "atom" | "count";
 
 /** One piece of the emitted text. */
 export type Token =
@@ -20,7 +24,12 @@ export type Token =
   /** The end of a block; `{}` when nothing came since its open. */
   | { readonly token: "close" }
   /** Tokens supplied later, such as a branch's pattern. */
-  | { readonly token: "slot"; readonly slot: number };
+  | { readonly token: "slot"; readonly slot: number }
+  /**
+   * The start (`inside`) or end of a capture's reader inside a pattern string, whose text is
+   * escaped once more, since the reader is read from the decoded pattern.
+   */
+  | { readonly token: "inString"; readonly inside: boolean };
 
 export function text(spelling: string): Token {
   return { token: "text", text: spelling };
@@ -31,6 +40,8 @@ export function expr(ops: readonly Op[], level: Level): Token {
 }
 
 export const OPEN: Token = { token: "open" };
+export const STRING_START: Token = { token: "inString", inside: true };
+export const STRING_END: Token = { token: "inString", inside: false };
 export const CLOSE: Token = { token: "close" };
 
 export type Kind = "field" | "local" | "param" | "type" | "index";

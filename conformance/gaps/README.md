@@ -58,8 +58,9 @@ The historical workflow checks out
 runs its exact saved Rust tests, including corpus discovery, builder and
 view checks, formatting and archive integration. It preserves all 971
 historical cases, including the 49 format cases. The live workflow runs the
-current workspace and all 271 draft cases. The 269 extracted examples and
-the two hand-written opening failures remain separate from the archive.
+current workspace and every draft case. The 269 extracted examples,
+the two hand-written opening failures, the carried cases and the `rules/`
+cases remain separate from the archive.
 
 Jobs for components that still consume 0.1 keep their current sources and
 tests. After checkout, the [Rust 0.1 action](../../.github/actions/rust-0.1/action.yml)
@@ -85,9 +86,9 @@ The [format library](../../formats/README.md) reads Iris 1.0, and its 52
 cases belong to the 1.0 selection with the draft cases. Each driver's gap
 file accounts for them too, and the Rust, C++, Python and TypeScript runs
 require them all to pass. The ledger `conformance/cases/1.0/from-0.1.toml`
-accounts for the 49 format cases of the saved revision, which
-`scripts/check-format-ledger.sh` checks. The ledger of the rest of the 0.1
-corpus belongs to v1-057.
+accounts for the 49 format cases of the saved revision and for every case of
+`conformance/cases/0.1`, which `scripts/check-ledger.sh` and the `ledger`
+test of `rust/iris-conformance` check.
 The Rust corpus tests of `gecode-iris`, the builder round trip and
 `view_soundness`, read the roots in `CORPUS_ROOTS` of
 `rust/gecode-iris/tests/round_trip/mod.rs`: `conformance/cases/1.0` and

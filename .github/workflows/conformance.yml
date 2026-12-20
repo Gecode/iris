@@ -15,7 +15,7 @@ on:
       - '.gitattributes'
       - '.github/actions/rust-toolchain/**'
       - 'scripts/*conformance-dist.py'
-      - 'scripts/check-format-ledger.sh'
+      - 'scripts/check-ledger.sh'
       - 'rust-toolchain.toml'
       - '.github/workflows/conformance*.yml'
       # iris-lsp's editor_configs test reads the editor configurations.
@@ -58,20 +58,20 @@ jobs:
       - run: cargo build --workspace --locked
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      # This includes the 30 required cases, every draft case, the format library
-      # and exact development gaps.
+      # The ledger test reads the 0.1 format cases of the saved revision.
+      - run: git fetch --depth=1 origin e32d9f308c9593116505843ef1f3cb432250cd56
+      # This includes the 271 required cases, every draft case, the format
+      # library, exact development gaps, the coverage map and the ledger.
       - run: cargo test --workspace --locked
       - run: cargo test --locked -p gecode-iris-syntax --features editorconfig
       - run: cargo run --locked -p gecode-iris-conformance -- extract-examples ../spec/1.0 ../conformance/cases/1.0/spec-examples --check
       # The format library in formats/ is part of the 1.0 selection.
       - run: cargo run --locked -p gecode-iris-conformance -- check-grammar --version 1.0 --spec-dir ../spec/1.0 ../conformance/cases/1.0 ../formats
       - run: cargo run --locked -p gecode-iris-conformance -- run --version 1.0 --driver "\"$PWD/target/debug/iris-driver\"" ../formats
-      # The ledger accounts for the format cases of the saved 0.1 revision,
-      # which the script reads with git archive.
+      # The ledger accounts for the 0.1 cases, and for the format cases of the
+      # saved 0.1 revision, which the script reads with git archive.
       - if: runner.os == 'Linux'
-        run: |
-          git fetch --depth=1 origin e32d9f308c9593116505843ef1f3cb432250cd56
-          ../scripts/check-format-ledger.sh
+        run: ../scripts/check-ledger.sh
       - run: cargo doc --workspace --no-deps --locked
         env:
           RUSTDOCFLAGS: -D warnings

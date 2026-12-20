@@ -1,0 +1,5 @@
+a = Gecode.int_max
+b = Gecode.int_min
+c = Gecode.int_max / 2
+gecode: int
+check gecode == 3 "m"

@@ -1,0 +1,6 @@
+comment "c" "#"
+stop "%"
+separators ";"
+expect "p"
+expect "cnf"
+w: [] word

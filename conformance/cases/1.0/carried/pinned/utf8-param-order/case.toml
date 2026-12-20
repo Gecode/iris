@@ -1,0 +1,7 @@
+# Derivation: Arguments are admitted before input is opened, so the unknown argument fails before
+#   the invalid input byte.
+operation = "read"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/errors.md#draft-registry"
+carried_from = "pinned/utf8-param-order"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

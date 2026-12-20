@@ -1,0 +1,29 @@
+type L = layouts {
+  "FULL" => full
+  "UR" => upper by rows
+  "LR" => lower by rows
+  "UDR" => upper diagonal by rows
+  "LDR" => lower diagonal by rows
+  "UC" => upper by columns
+  "LC" => lower by columns
+  "UDC" => upper diagonal by columns
+  "LDC" => lower diagonal by columns
+}
+k0: L
+m0: matrix[1, 1] 1..9 subtract (-10) layout k0
+k1: L
+m1: matrix[1, 1] 1..9 subtract (-10) layout k1
+k2: L
+m2: matrix[1, 1] 1..9 subtract (-10) layout k2
+k3: L
+m3: matrix[1, 1] 1..9 subtract (-10) layout k3
+k4: L
+m4: matrix[1, 1] 1..9 subtract (-10) layout k4
+k5: L
+m5: matrix[1, 1] 1..9 subtract (-10) layout k5
+k6: L
+m6: matrix[1, 1] 1..9 subtract (-10) layout k6
+k7: L
+m7: matrix[1, 1] 1..9 subtract (-10) layout k7
+k8: L
+m8: matrix[1, 1] 1..9 subtract (-10) layout k8

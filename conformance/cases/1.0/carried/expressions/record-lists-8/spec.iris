@@ -1,0 +1,9 @@
+n: int
+m: int
+jobs: [n] { steps: [m] { machine: int, duration: int } }
+check all(job in jobs: all(step in job.steps: step.machine < m)) "exists"
+check all(job in jobs: distinct(job.steps.machine)) "twice"
+check all(job in jobs: size(job.steps) == m && all(s in job.steps: s.duration >= 0)) "sizes"
+x = jobs[1].steps[0].machine
+y = size(jobs[0].steps)
+z = sum(j in jobs: sum(j.steps.duration))

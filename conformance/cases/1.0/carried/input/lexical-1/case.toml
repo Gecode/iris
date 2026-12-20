@@ -1,0 +1,8 @@
+# Derivation: Comment lines are skipped at line starts, CRLF breaks lines, ; is an extra separator, and
+#   the stop line % ends logical input, so [] word stops after a and b. The 0.1 tokens setting is
+#   replaced by separators.
+operation = "read"
+section = "spec/1.0/reading.md#cursor"
+source = "spec:spec/1.0/reading.md#cursor"
+carried_from = "input/lexical-1"
+change = "spec/1.0/appendix-a-from-0.1.md#settings-patterns-and-choices"

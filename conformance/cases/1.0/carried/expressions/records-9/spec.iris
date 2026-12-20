@@ -1,0 +1,4 @@
+n: int
+lim: [2] int
+xs: [n] int
+check all(l in lim: all(x in xs: x < l)) "below"

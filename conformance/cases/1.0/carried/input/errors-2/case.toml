@@ -1,0 +1,7 @@
+# Derivation: The third element is missing: zero-width span at logical EOF (after the final LF, line 4
+#   column 1); source span the element int reader; path xs[2].
+operation = "read"
+section = "spec/1.0/reading.md#cursor"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "input/errors-2"
+change = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"

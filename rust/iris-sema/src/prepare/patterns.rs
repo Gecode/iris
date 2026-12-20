@@ -1,7 +1,7 @@
 //! Whole-line patterns: literal text, blanks and captures.
 use super::{Pattern, PatternItem, ReaderKind, Resolver, Target, span, statements::Fields, tokens};
 use crate::{Error, ErrorCode, names::RecordSources};
-use gecode_iris_syntax::{DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode};
+use gecode_iris_syntax::{DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode, TextRange};
 
 impl Resolver<'_> {
     /// Resolve a pattern in the innermost scope. Each named capture becomes
@@ -27,7 +27,7 @@ impl Resolver<'_> {
                         items.push(PatternItem::Blank { optional: false });
                     }
                 }
-                K::Capture => items.push(self.capture(&child, target)?),
+                K::Capture => items.push(self.capture(&child, span(node), target)?),
                 _ => {}
             }
         }
@@ -66,9 +66,11 @@ impl Resolver<'_> {
             span: pattern_span,
         })
     }
+    /// A capture of `pattern`, whose span its malformed captures select.
     fn capture(
         &mut self,
         node: &SyntaxNode,
+        pattern: TextRange,
         target: &mut Fields<'_>,
     ) -> Result<PatternItem, Error> {
         let name = tokens(node)
@@ -79,6 +81,23 @@ impl Resolver<'_> {
             .children()
             .find(|child| child.kind() == K::Type)
             .expect("capture reader");
+        // A capture takes a built-in token reader, a numeric range, `rest` or
+        // a named scalar reader; any other reader is invalid capture syntax.
+        let form = type_node.first_child().expect("capture reader form");
+        let token_reader = match form.kind() {
+            K::BaseType => form.to_string().trim() != "raw",
+            kind => matches!(
+                kind,
+                K::Range | K::Decimal | K::Layouts | K::Vocabulary | K::TypeName
+            ),
+        };
+        if !token_reader {
+            return Err(self.error(
+                ErrorCode::Syntax(DiagnosticCode::Pattern),
+                pattern,
+                "a capture reads one token or the rest of the line",
+            ));
+        }
         let discarded = name.text() == "_";
         if !discarded {
             self.declarable(&name, target)?;

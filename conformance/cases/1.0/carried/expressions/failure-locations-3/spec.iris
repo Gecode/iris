@@ -1,0 +1,3 @@
+n: int
+row: [n] line [] int
+check all(r in row: min(r) > 0) "positive"

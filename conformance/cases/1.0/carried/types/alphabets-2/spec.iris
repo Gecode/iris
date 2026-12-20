@@ -1,0 +1,5 @@
+separators "|"
+type Cell = one of "a" | "b" as indices from 0
+top: line [2] Cell
+line of "-"
+bottom: line [2] Cell

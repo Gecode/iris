@@ -1,0 +1,7 @@
+# Derivation: Form feed is neither padding nor a separator, so it starts the token (0.1 treated it as
+#   a separator).
+operation = "read"
+section = "spec/1.0/reading.md#cursor"
+source = "spec:spec/1.0/reading.md#cursor"
+carried_from = "pinned/prefix-indent-ff"
+change = "spec/1.0/appendix-a-from-0.1.md#settings-patterns-and-choices"

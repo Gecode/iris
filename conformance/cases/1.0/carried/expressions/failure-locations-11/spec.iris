@@ -1,0 +1,2 @@
+a: [2] int
+check sum(x in a where all(y in a: y > x): 1) == 2 "m"

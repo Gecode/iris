@@ -254,6 +254,16 @@ h: line "a={a:int}"
   );
 });
 
+test("a capture reader is escaped inside its pattern", () => {
+  assertPrints(
+    (b) => {
+      const x = b.capture("x", oneOf(["a", "b\\c"]));
+      b.line(p`${x} "${discardCapture(oneOf(["q"]))}`);
+    },
+    String.raw`line "{x:one of \"a\" | \"b\\\\c\"} \"{_:one of \"q\"}"` + "\n",
+  );
+});
+
 test("types, blocks and conditionals", () => {
   assertPrints(
     (b) => {
@@ -394,6 +404,23 @@ test("instances with a count and a key", () => {
     `n: int
 instances n key id {
   id: word
+  x: int
+}
+`,
+  );
+});
+
+test("a count named key keeps its parentheses", () => {
+  assertPrints(
+    (b) => {
+      const key = b.field("key").read(int());
+      b.instances((i) => {
+        i.count(key);
+        i.field("x").read(int());
+      });
+    },
+    `key: int
+instances (key) {
   x: int
 }
 `,
@@ -586,4 +613,39 @@ test("the same program prints the same text", () => {
   assert.equal(program(), first);
   assert.ok(first.includes("all(x in xs: sum(x2 in xs: x * x2) >= 0)"), first);
   assert.ok(first.includes("[n as i]"), first);
+});
+
+test("a binder over a projected field starts its paths at its elements", () => {
+  assertPrints(
+    (b) => {
+      const n = b.field("n").read(int());
+      const [jobs, [steps, machine]] = b
+        .field("jobs")
+        .each(n)
+        .block((job) =>
+          job
+            .field("steps")
+            .each(n)
+            .block((step) => step.field("machine").read(int())),
+        );
+      b.check(
+        over(jobs)
+          .named("job")
+          .all((job) =>
+            over(job.get(steps))
+              .named("step")
+              .all((step) => step.get(machine).lt(n)),
+          ),
+        "machine",
+      );
+    },
+    `n: int
+jobs: [n] {
+  steps: [n] {
+    machine: int
+  }
+}
+check all(job in jobs: all(step in job.steps: step.machine < n)) "machine"
+`,
+  );
 });

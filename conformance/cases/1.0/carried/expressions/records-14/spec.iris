@@ -1,0 +1,2 @@
+n: int
+rows: [n] { row: line [] int, check size(row) == 2 at row "two" }

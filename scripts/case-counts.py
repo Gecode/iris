@@ -24,7 +24,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CONFORMANCE = ROOT / "conformance" / "cases" / "0.1"
 FORMATS = ROOT / "formats"
-LEDGER = ROOT / "conformance" / "cases" / "1.0" / "from-0.1.toml"
+DRAFT = ROOT / "conformance" / "cases" / "1.0"
+LEDGER = DRAFT / "from-0.1.toml"
 # The 0.1 format library of the saved revision, by operation as in OPERATIONS:
 # 47 reads and 2 catalogs in thirteen formats.
 ARCHIVED_FORMAT_CASES = (49, 0, 47, 2, 0)
@@ -165,6 +166,50 @@ def coverage_rows() -> tuple[Counter[str], set[str]]:
         kinds[kind] += 1
         linked.update(re.findall(r"\(cases/0\.1/pinned/([^/)]+)/?\)", row))
     return kinds, linked
+
+
+def draft_parts() -> tuple[int, ...]:
+    """The 1.0 draft cases: all, examples, opening failures, carried and new."""
+    parts = Counter(
+        path.relative_to(DRAFT).parts[0] for path in DRAFT.rglob("case.toml")
+    )
+    kinds = ("spec-examples", "read", "carried", "rules")
+    return (sum(parts.values()), *(parts[kind] for kind in kinds))
+
+
+def ledger_totals() -> tuple[int, ...]:
+    """Sources, then the core sources rewritten in `carried/`, the format sources
+    rewritten in `formats/`, and the individually and group-retired sources."""
+    ledger = tomllib.loads(LEDGER.read_text("utf-8"))
+    dispositions = Counter(
+        (entry["disposition"], entry["source"].startswith("formats/"))
+        for entry in ledger.get("case", [])
+    )
+    grouped = sum(
+        len(discover(CONFORMANCE / group["source"]))
+        for group in ledger.get("retired_group", [])
+    )
+    total = sum(dispositions.values()) + grouped
+    retired = dispositions[("retired", False)] + dispositions[("retired", True)]
+    return (
+        total,
+        dispositions[("rewritten", False)],
+        dispositions[("rewritten", True)],
+        retired,
+        grouped,
+    )
+
+
+def coverage_1_0() -> tuple[int, int]:
+    """The rule rows and rule sections of conformance/COVERAGE-1.0.md."""
+    text = (ROOT / "conformance" / "COVERAGE-1.0.md").read_text("utf-8")
+    sections = re.findall(r"^#{2,3} \[[^\]]+\]\([^)#]+#[^)]+\)$", text, re.MULTILINE)
+    rows = re.findall(
+        r"^\| (?!Rule \||Code \||`E-).*\| (?:Example|Format|Carried|New)[^|]* \|$",
+        text,
+        re.MULTILINE,
+    )
+    return (len(rows), len(sections))
 
 
 def count(cases: list[Case], key: tuple[str, ...]) -> int:
@@ -355,6 +400,26 @@ def claims() -> list[Claim]:
             rf"contribute {number}, {number}, {number}, and {number} cases, "
             rf"respectively: {number} ported cases, plus {number} smoke cases",
             (*sizes, sum(sizes), by_area["smoke"]),
+        ),
+        Claim(
+            "conformance/README.md",
+            rf"`cases/1\.0` holds {number} cases: {number} extracted examples, "
+            rf"{word} opening failures in `read/`, {number} carried cases and "
+            rf"{word} in `rules/`",
+            draft_parts(),
+        ),
+        Claim(
+            "conformance/README.md",
+            rf"Of the {number} sources, {number} are rewritten as cases in "
+            rf"`carried/`, {number} format cases are rewritten in `formats/`, "
+            rf"{number} are retired one by one and {number} Specification "
+            rf"examples",
+            ledger_totals(),
+        ),
+        Claim(
+            "conformance/COVERAGE-1.0.md",
+            rf"It has {number} rule rows in {number} sections",
+            coverage_1_0(),
         ),
         Claim(
             "conformance/README.md",

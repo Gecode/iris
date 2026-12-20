@@ -1,0 +1,6 @@
+# Derivation: Records are values in 1.0 (0.1 rejected them): k copies the first record.
+operation = "read"
+section = "spec/1.0/values.md#the-semantic-model"
+source = "spec:spec/1.0/values.md#the-semantic-model"
+carried_from = "expressions/spec-record-lists-21"
+change = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"

@@ -1,0 +1,4 @@
+a: [until 0] int
+b: line [] int
+c: line [] int
+w: [until "END"] word

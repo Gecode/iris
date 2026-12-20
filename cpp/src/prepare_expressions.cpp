@@ -531,8 +531,7 @@ Typed Preparer::quantifier(const Expr &expr, const Name &binder) {
   Typed source = expression(*expr.left);
   const std::optional<Type> element = rows_or_elements(source.type);
   if (!element)
-    fail(ErrorCode::SourceType, "a quantifier needs an array",
-         expr.left->range);
+    fail(ErrorCode::SourceType, "a quantifier needs an array", expr.op);
   bindable(binder);
   push_scope();
   auto plan = make_node<PlanExpr>(PlanExpr{.kind = PlanExprKind::Quantifier,
@@ -546,15 +545,18 @@ Typed Preparer::quantifier(const Expr &expr, const Name &binder) {
     assume(assumed_facts(filter.facts, true));
     plan->filter = std::move(filter.expr);
   }
+  // The function name requires the schema of the body
   const bool summation = expr.function == Function::Sum;
-  Typed body = summation ? expression(*expr.right) : condition(*expr.right);
+  Typed body = expression(*expr.right);
+  if (!summation && !is_boolean(body.type))
+    fail(ErrorCode::SourceType, "a quantifier needs a boolean body", expr.op);
   pop_scope();
   Type type{.boolean = true};
   if (summation) {
     const std::optional<Operand> operand = operand_of(body.type);
     if ((operand != Operand::Int) && (operand != Operand::BigInt) &&
         (operand != Operand::Float))
-      fail(ErrorCode::SourceType, "a sum needs a number", expr.right->range);
+      fail(ErrorCode::SourceType, "a sum needs a number", expr.op);
     plan->operand = *operand;
     type = {.floating = operand == Operand::Float,
             .bigint = operand == Operand::BigInt};
@@ -625,14 +627,14 @@ Typed Preparer::path(const Expr &expr) {
   std::size_t end = expr.head.range.end;
   for (const PathStep &step : expr.steps) {
     if (step.subscript) {
+      // Both kinds of misuse select the complete bracketed subscript
       std::optional<Type> element = rows_or_elements(type);
       if (!element)
         fail(ErrorCode::SourceType, "only an array can be indexed", step.range);
-      plan->steps.push_back(
-          {.kind = PathStepKind::Subscript,
-           .subscript = integer(*step.subscript, step.subscript->range),
-           .range = step.range,
-           .base = {.start = expr.range.start, .end = end}});
+      plan->steps.push_back({.kind = PathStepKind::Subscript,
+                             .subscript = integer(*step.subscript, step.range),
+                             .range = step.range,
+                             .base = {.start = expr.range.start, .end = end}});
       type = std::move(*element);
       typed.direct.reset();
     } else {

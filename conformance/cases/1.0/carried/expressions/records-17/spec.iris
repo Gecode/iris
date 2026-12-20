@@ -1,0 +1,5 @@
+n: int
+x: [n] int
+s = sum(x)
+f = x[0]
+c: if size(x) == 2 then { t = 1 } else { t = 0 }

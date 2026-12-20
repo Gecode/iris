@@ -1,0 +1,6 @@
+# Derivation: A huge count reads element by element and fails at the first missing value, a[2][0].
+operation = "read"
+section = "spec/1.0/reading.md#repetition"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "types/robustness-19"
+change = "spec/1.0/appendix-a-from-0.1.md#owned-results-exports-diagnostics-and-limits"

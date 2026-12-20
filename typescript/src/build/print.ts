@@ -93,6 +93,7 @@ export function render(state: State): Rendered {
   const issues: Issue[] = [];
   let depth = 0;
   let site: CallSite | null = null;
+  let inString = false;
   const append = (piece: string): void => {
     text += piece;
     bytes += utf8Length(piece);
@@ -109,16 +110,19 @@ export function render(state: State): Rendered {
         site = token.site;
         break;
       case "text":
-        append(token.text);
+        append(inString ? escaped(token.text) : token.text);
         break;
       case "expr": {
         const printed = expression(token.ops, token.level, names);
         for (const reason of printed.problems) {
           issues.push({ kind: "printable", reason, site, other: null });
         }
-        append(printed.text);
+        append(inString ? escaped(printed.text) : printed.text);
         break;
       }
+      case "inString":
+        inString = token.inside;
+        break;
       case "open":
         if (!text.endsWith(" ")) {
           append(" ");
@@ -145,13 +149,18 @@ export function render(state: State): Rendered {
   return { text, sites: new CallSites(starts, sites), issues };
 }
 
+/** `source` as it is written inside a string literal. */
+function escaped(source: string): string {
+  return quoted(source).slice(1, -1);
+}
+
 const OR = 1;
 const COMPARISON = 3;
 const SUM = 4;
 const UNARY = 6;
 const ATOM = 7;
 
-const MINIMUM: Readonly<Record<Level, number>> = { expr: OR, sum: SUM, atom: ATOM };
+const MINIMUM: Readonly<Record<Level, number>> = { expr: OR, sum: SUM, atom: ATOM, count: ATOM };
 
 const PRECEDENCE: Readonly<Record<BinaryOperator, number>> = {
   "||": 1,
@@ -295,5 +304,11 @@ function expression(ops: readonly Op[], level: Level, names: Names): Printed {
     stack.push(item);
   }
   const last = stack.pop();
-  return { text: last === undefined ? "" : wrap(last, MINIMUM[level]), problems };
+  const text = last === undefined ? "" : wrap(last, MINIMUM[level]);
+  return { text: level === "count" && startsWithKey(text) ? `(${text})` : text, problems };
+}
+
+/** Whether `text` is a path whose first name is `key`. */
+function startsWithKey(text: string): boolean {
+  return text === "key" || text.startsWith("key.") || text.startsWith("key[");
 }

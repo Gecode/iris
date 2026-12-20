@@ -1,0 +1,7 @@
+# Derivation: | separates tokens; a vocabulary maps them from 0; line of "-" takes the rule line. 0.1's
+#   strip is replaced by these explicit readers.
+operation = "read"
+section = "spec/1.0/reading.md#cursor"
+source = "spec:spec/1.0/reading.md#cursor"
+carried_from = "types/alphabets-2"
+change = "spec/1.0/appendix-a-from-0.1.md#physical-lines-are-explicit-boundaries"

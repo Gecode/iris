@@ -1,0 +1,9 @@
+# Derivation: Catalog lists every index, its string key and its first failed check, in input order.
+#   Instance 0 (x = 0) fails the first check and instance 3 (x = 2) the second; the decisive
+#   operand of the false || is the comparison, whose direct operand path x is the witness, at
+#   the digit after X. A repeated or missing arm is fatal in 1.0, so those 0.1 rejections are gone.
+operation = "catalog"
+section = "spec/1.0/operations.md#one-file-several-instances"
+source = "spec:spec/1.0/operations.md#failures-and-locations"
+carried_from = "smoke/catalog"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

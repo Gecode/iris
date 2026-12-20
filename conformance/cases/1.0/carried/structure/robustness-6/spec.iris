@@ -1,0 +1,3 @@
+line "{a:float}x{b:int}-{c:float}"
+f: float
+check 1.5e+1 == 15.0 && 5 - 2 == 3 "literals"

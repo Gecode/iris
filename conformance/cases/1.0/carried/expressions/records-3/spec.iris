@@ -1,0 +1,4 @@
+n: int
+row: [n] line { clues: [] int, len = sum(clues) + size(clues) - 1 }
+width: int
+check all(r in row: r.len <= width) "the clues do not fit"

@@ -1,0 +1,5 @@
+rows: int
+upper: 0..
+lower: word
+key: int
+list: int

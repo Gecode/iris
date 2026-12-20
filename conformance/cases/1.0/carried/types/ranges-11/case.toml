@@ -1,0 +1,6 @@
+# Derivation: A numeric range rejects mixed bound types: the range reader is the span.
+operation = "parse"
+section = "spec/1.0/values.md#numbers"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "types/ranges-11"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

@@ -1,0 +1,7 @@
+comment "+++"
+instances key name {
+  sections until "{n:int}" skip other {
+    optional name: "instance" word
+  }
+  x: line [n] int
+}

@@ -15,15 +15,21 @@ public enum ErrorCode {
   E_SOURCE_CHARACTER("E-SOURCE-CHARACTER", ErrorClass.SOURCE),
   /** A source string escape or closing quote is invalid. */
   E_SOURCE_STRING("E-SOURCE-STRING", ErrorClass.SOURCE),
-  /** A syntactically valid source numeric literal is unrepresentable. */
+  /**
+   * A syntactically valid source numeric literal is unrepresentable, or the last index it implies
+   * is.
+   */
   E_SOURCE_NUMBER("E-SOURCE-NUMBER", ErrorClass.SOURCE),
   /** The outer source syntax is invalid. */
   E_SOURCE_SYNTAX("E-SOURCE-SYNTAX", ErrorClass.SOURCE),
-  /** A decoded pattern or its capture syntax is invalid. */
+  /** A decoded pattern or its capture syntax, or a decoded comment or stop prefix, is invalid. */
   E_SOURCE_PATTERN("E-SOURCE-PATTERN", ErrorClass.SOURCE),
   /** A reference is unbound or a declaration uses a reserved or discard name. */
   E_SOURCE_NAME("E-SOURCE-NAME", ErrorClass.SOURCE),
-  /** Two declarations conflict in one scope or a label spelling is ambiguous. */
+  /**
+   * Two declarations conflict in one scope, a label spelling is ambiguous, or a comment or stop
+   * prefix is repeated or overlaps another.
+   */
   E_SOURCE_DUPLICATE("E-SOURCE-DUPLICATE", ErrorClass.SOURCE),
   /** An expression, reader, path or branch has an incompatible static type or schema. */
   E_SOURCE_TYPE("E-SOURCE-TYPE", ErrorClass.SOURCE),

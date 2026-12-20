@@ -376,6 +376,8 @@ fn version_1_0_ignores_what_cannot_change_meaning() {
             "n: int # size\nline \"x\"\n",
             "n:int\n\n# a comment\nline \"x\"",
         ),
+        // A single statement keeps its root without a final line break.
+        ("n: int", "n: int\n"),
         ("r: { a: int, b: int }", "r: {\n  a: int\n  b: int\n}"),
         ("n: int\nlet x = (n) + ((1))", "n: int\nlet x = n + 1"),
         ("n: int\nlet x = (n - 1) - 2", "n: int\nlet x = n - 1 - 2"),

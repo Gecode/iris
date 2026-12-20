@@ -168,8 +168,8 @@ kinds of `Schema` and `Value`, and the error fields. `ErrorCodeTest` compares
 installed driver's classes through the Rust runner and checks the development
 accounting of [`conformance/gaps/java.json`](../conformance/gaps/README.md).
 The opening cases must pass, and each other case must fail as its entry says.
-It prints the counts, such as `Development accounting 271 executed, 34
-passed, 237 unfinished. This is not a conformance pass.` `./gradlew test`
+It prints the counts in the form `Development accounting N executed, P
+passed, U unfinished. This is not a conformance pass.` `./gradlew test`
 leaves it out and `./gradlew build` runs it once. Add `--rerun` to repeat it
 when nothing changed.
 

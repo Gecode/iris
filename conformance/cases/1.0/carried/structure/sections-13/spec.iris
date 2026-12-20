@@ -1,0 +1,4 @@
+sections until eof {
+  a: "a" int
+  optional done: after "end" {}
+}

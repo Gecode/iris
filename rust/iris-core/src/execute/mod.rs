@@ -208,6 +208,8 @@ struct Execution<'a> {
     rejection: Option<Error>,
     /// The caller's arguments, by parameter name.
     params: &'a Params,
+    /// Where each record being read was entered, innermost last.
+    entries: Vec<usize>,
 }
 
 pub(crate) use instances::{Collect, Outcome};
@@ -248,6 +250,7 @@ pub(crate) fn run(
         instance: None,
         rejection: None,
         params,
+        entries: Vec::new(),
     };
     match &prepared.instances {
         None => {
@@ -366,14 +369,24 @@ impl<'a> Execution<'a> {
         error
     }
     /// The failure of a check at `span`, located by `witness` and carrying
-    /// its context.
-    fn check_failure(&self, message: &str, span: TextRange, witness: Option<&Witness>) -> Error {
+    /// its context, or else at the start of the record `column` being read.
+    fn check_failure(
+        &self,
+        message: &str,
+        span: TextRange,
+        witness: Option<&Witness>,
+        column: usize,
+    ) -> Error {
         let location = witness.map(|witness| witness.location);
+        let record = match witness {
+            Some(_) => None,
+            None => self.record_start(column).map(|at| at..at),
+        };
         let mut error = self.located(
             "E-CHECK-FAILED",
             message,
             Some(span),
-            None,
+            record,
             location.as_ref(),
         );
         if let Some(witness) = witness {
@@ -548,9 +561,34 @@ impl<'a> Execution<'a> {
     fn record(&mut self, statements: &'a [Statement], column: usize) -> Result<Selection, Failure> {
         let row = self.columns[column].len();
         let entry = self.cursor.offset;
-        self.frame(|this| this.statements(statements, column))?;
+        self.entered(entry, |this| {
+            this.frame(|this| this.statements(statements, column))
+        })?;
         self.finish_record(column, entry);
         Ok(Selection::new(column, row))
+    }
+    /// Run `read` inside a record entered at `entry`.
+    fn entered<T>(
+        &mut self,
+        entry: usize,
+        read: impl FnOnce(&mut Self) -> Result<T, Failure>,
+    ) -> Result<T, Failure> {
+        self.entries.push(entry);
+        let result = read(self);
+        self.entries.pop();
+        result
+    }
+    /// Where the record being written to `column` starts so far: at its
+    /// first field's input, or where it was entered.
+    fn record_start(&self, column: usize) -> Option<usize> {
+        let Column::Record { fields, .. } = &self.columns[column] else {
+            return self.entries.last().copied();
+        };
+        let row = self.origins[column].len();
+        fields
+            .iter()
+            .find_map(|field| self.start(*field, row))
+            .or_else(|| self.entries.last().copied())
     }
     /// Count the record whose fields were just written to `column`.
     fn finish_record(&mut self, column: usize, entry: usize) {
@@ -668,7 +706,7 @@ impl<'a> Execution<'a> {
                             Some(path) => self.explicit_location(path)?.map(Witness::new),
                             None => witness,
                         };
-                        let failure = self.check_failure(message, *span, witness.as_ref());
+                        let failure = self.check_failure(message, *span, witness.as_ref(), column);
                         if self.instance.is_none() {
                             return Err(failure.into());
                         }
@@ -817,7 +855,9 @@ impl<'a> Execution<'a> {
             }
             R::Pattern { keyword, pattern } => {
                 let entry = self.cursor.offset;
-                self.frame(|this| this.pattern(*keyword, pattern, column))?;
+                self.entered(entry, |this| {
+                    this.frame(|this| this.pattern(*keyword, pattern, column))
+                })?;
                 self.finish_record(column, entry);
             }
             R::Choice(choice) => self.choice(choice, column)?,

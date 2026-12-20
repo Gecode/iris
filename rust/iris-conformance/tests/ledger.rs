@@ -1,7 +1,9 @@
-//! Complete small inventories, independent of the deferred repository migration.
+//! Complete small inventories, and the repository ledger of the 0.1 corpus.
+use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
-use std::process::Command;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use gecode_iris_conformance::conversion::converted_files;
 use gecode_iris_conformance::ledger::{Options, check};
@@ -472,4 +474,150 @@ fn conversion_is_deterministic_and_refuses_changed_or_unknown_meanings() {
     write(&source, "params.json", "{}");
     assert!(converted_files(&source, "read/converted").is_err());
     assert!(!source.join("from-0.1.toml").exists());
+}
+
+/// The revision whose `formats/` holds the 0.1 format cases.
+const SAVED: &str = "e32d9f308c9593116505843ef1f3cb432250cd56";
+
+fn repository() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap()
+}
+
+fn git(arguments: &[&str]) -> std::process::Output {
+    Command::new("git")
+        .arg("-C")
+        .arg(repository())
+        .args(arguments)
+        .output()
+        .expect("git runs")
+}
+
+/// Write the saved revision's `formats/` below `root`, as `git archive`
+/// would, but with each symbolic link replaced by the file it names.
+fn saved_formats(root: &Path) {
+    let listing = git(&["ls-tree", "-r", "-z", SAVED, "--", "formats"]);
+    assert!(listing.status.success(), "{listing:?}");
+    let mut entries = BTreeMap::new();
+    for entry in listing
+        .stdout
+        .split(|byte| *byte == 0)
+        .filter(|entry| !entry.is_empty())
+    {
+        let entry = std::str::from_utf8(entry).unwrap();
+        let (meta, path) = entry.split_once('\t').unwrap();
+        let fields: Vec<&str> = meta.split(' ').collect();
+        entries.insert(
+            path.to_owned(),
+            (fields[0] == "120000", fields[2].to_owned()),
+        );
+    }
+    let mut batch = Command::new("git")
+        .arg("-C")
+        .arg(repository())
+        .args(["cat-file", "--batch"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let names: String = entries
+        .values()
+        .map(|(_, object)| format!("{object}\n"))
+        .collect();
+    batch
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(names.as_bytes())
+        .unwrap();
+    let output = batch.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let mut blobs = BTreeMap::new();
+    let mut rest = &output.stdout[..];
+    while !rest.is_empty() {
+        let header_end = rest.iter().position(|byte| *byte == b'\n').unwrap();
+        let header = std::str::from_utf8(&rest[..header_end]).unwrap();
+        let mut fields = header.split(' ');
+        let object = fields.next().unwrap().to_owned();
+        let size: usize = fields.nth(1).unwrap().parse().unwrap();
+        let start = header_end + 1;
+        blobs.insert(object, rest[start..start + size].to_vec());
+        rest = &rest[start + size + 1..];
+    }
+    for (path, (link, object)) in &entries {
+        let mut bytes = &blobs[object];
+        if *link {
+            let target = Path::new(path)
+                .parent()
+                .unwrap()
+                .join(std::str::from_utf8(bytes).unwrap());
+            let mut parts: Vec<String> = Vec::new();
+            for component in target.components() {
+                match component {
+                    std::path::Component::ParentDir => {
+                        parts.pop();
+                    }
+                    component => parts.push(component.as_os_str().to_str().unwrap().to_owned()),
+                }
+            }
+            let (_, object) = &entries[&parts.join("/")];
+            bytes = &blobs[object];
+        }
+        write_bytes(root, path, bytes);
+    }
+}
+
+fn write_bytes(root: &Path, file: &str, bytes: &[u8]) {
+    let path = root.join(file);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, bytes).unwrap();
+}
+
+#[test]
+fn repository_ledger_accounts_for_every_case() {
+    let present = git(&["cat-file", "-e", &format!("{SAVED}^{{commit}}")]);
+    assert!(
+        present.status.success(),
+        "the saved revision is missing; run git fetch --depth=1 origin {SAVED}"
+    );
+    let frozen = git(&[
+        "diff",
+        "--quiet",
+        SAVED,
+        "HEAD",
+        "--",
+        "conformance/cases/0.1",
+        "spec/0.1",
+    ]);
+    assert!(
+        frozen.status.success(),
+        "conformance/cases/0.1 or spec/0.1 differs from {SAVED}"
+    );
+    let scratch = tempfile::tempdir().unwrap();
+    saved_formats(scratch.path());
+    let root = repository();
+    let summary = check(&Options {
+        source: root.join("conformance/cases/0.1"),
+        target: root.join("conformance/cases/1.0"),
+        source_formats: Some(scratch.path().join("formats")),
+        target_formats: Some(root.join("formats")),
+        repository: root.clone(),
+    })
+    .unwrap_or_else(|error| panic!("{error}"));
+    print!("{summary}");
+    let count = |name: &str| -> usize {
+        summary
+            .split_whitespace()
+            .find_map(|field| field.strip_prefix(&format!("{name}=")))
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    assert_eq!(count("sources"), 971);
+    assert_eq!(
+        count("converted") + count("rewritten") + count("retired"),
+        971
+    );
 }

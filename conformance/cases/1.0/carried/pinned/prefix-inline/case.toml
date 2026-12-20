@@ -1,0 +1,6 @@
+# Derivation: There are no inline comments.
+operation = "read"
+section = "spec/1.0/reading.md#cursor"
+source = "spec:spec/1.0/reading.md#cursor"
+carried_from = "pinned/prefix-inline"
+change = "spec/1.0/appendix-a-from-0.1.md#settings-patterns-and-choices"

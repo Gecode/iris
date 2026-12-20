@@ -1,0 +1,7 @@
+# Derivation: Checked arithmetic fails only on an unrepresentable result; the minimum int times one
+#   and minus itself are representable.
+operation = "read"
+section = "spec/1.0/values.md#numbers"
+source = "spec:spec/1.0/values.md#numbers"
+carried_from = "expressions/arithmetic-4"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

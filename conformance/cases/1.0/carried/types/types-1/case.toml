@@ -1,0 +1,7 @@
+# Derivation: A named range uses the intrinsic iris.max_int; a named chars reader is used inside line. The
+#   picture row is on its own line, since a switch to line mode finishes the token line.
+operation = "read"
+section = "spec/1.0/values.md#the-semantic-model"
+source = "spec:spec/1.0/values.md#the-semantic-model"
+carried_from = "types/types-1"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

@@ -1,0 +1,5 @@
+param supplied: float = 0.0
+f: [9] float
+negative = -0.0
+given = supplied
+line "{captured:float}"

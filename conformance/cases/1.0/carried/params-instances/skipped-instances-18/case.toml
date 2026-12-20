@@ -1,0 +1,8 @@
+# Derivation: Each instance closes at its end line; 0.1's last is a terminator. Index 0 is rejected and
+#   index 1 selected.
+operation = "read"
+section = "spec/1.0/operations.md#one-file-several-instances"
+source = "spec:spec/1.0/operations.md#one-file-several-instances"
+selector = { index = 1 }
+carried_from = "params-instances/skipped-instances-18"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

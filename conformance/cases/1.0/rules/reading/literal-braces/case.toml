@@ -1,0 +1,5 @@
+# Derivation: {{ and }} are literal braces around the capture. The token capture ends at
+#   the first literal }, so {7} gives n = 7.
+operation = "read"
+section = "spec/1.0/reading.md#patterns"
+source = "spec:spec/1.0/reading.md#patterns"

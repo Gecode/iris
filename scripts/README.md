@@ -306,22 +306,22 @@ The conformance workflow runs these checks and verifies the archive with
 Rust and Gecode, retaining the existing live-root checks.
 [RELEASING.md](../RELEASING.md#conformance-suite) describes the tag workflow.
 
-## Check the format ledger
+## Check the ledger
 
-The ledger `conformance/cases/1.0/from-0.1.toml` accounts for each format
-case of the saved 0.1 revision. Until the rest of the 0.1 corpus has its
-entries, check it against that revision's format library alone. From
-anywhere in the checkout, with Git and Cargo:
+The ledger `conformance/cases/1.0/from-0.1.toml` accounts for each case of
+`conformance/cases/0.1` and each format case of the saved 0.1 revision.
+From anywhere in the checkout, with Git and Cargo:
 
 ```sh
-scripts/check-format-ledger.sh [REV]
+scripts/check-ledger.sh [REV]
 ```
 
 `REV` defaults to `e32d9f308c9593116505843ef1f3cb432250cd56` and must be in
-local Git. The script extracts that revision's `formats/` with `git archive`,
-pairs it with that revision's 0.1 manifest and no core cases, and runs
-`iris-conformance check-ledger` against `conformance/cases/1.0` and the live
-`formats/`, by the rules of the
+local Git. The script fails if `conformance/cases/0.1` or `spec/0.1` in the
+working tree differs from `REV`, including a file that `REV` lacks. It
+extracts that revision's `formats/` with `git archive`, pairs it with the
+frozen `conformance/cases/0.1`, and runs `iris-conformance check-ledger`
+against `conformance/cases/1.0` and the live `formats/`, by the rules of the
 [accounting contract](../conformance/README.md#accounting-for-the-01-corpus).
 The conformance workflow runs it on Linux.
 

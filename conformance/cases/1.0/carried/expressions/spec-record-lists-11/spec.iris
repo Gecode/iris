@@ -1,0 +1,2 @@
+xs: [2] { a: int }
+check all(xs in xs: xs.a > 0) "positive"

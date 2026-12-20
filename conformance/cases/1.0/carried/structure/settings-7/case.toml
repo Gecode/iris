@@ -1,0 +1,6 @@
+# Derivation: expect consumes one equal token per element; the records keep a.
+operation = "read"
+section = "spec/1.0/reading.md#cursor"
+source = "spec:spec/1.0/reading.md#cursor"
+carried_from = "structure/settings-7"
+change = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"

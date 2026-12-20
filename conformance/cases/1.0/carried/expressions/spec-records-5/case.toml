@@ -1,0 +1,6 @@
+# Derivation: The element's a and the later top-level a live in different scopes.
+operation = "parse"
+section = "spec/1.0/values.md#the-semantic-model"
+source = "spec:spec/1.0/values.md#the-semantic-model"
+carried_from = "expressions/spec-records-5"
+change = "spec/1.0/appendix-a-from-0.1.md#checks-use-ordinary-values-and-explicit-quantifiers"

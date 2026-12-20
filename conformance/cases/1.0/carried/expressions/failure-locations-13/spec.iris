@@ -1,0 +1,3 @@
+n: int
+nodes: [n] { ready: int }
+check nodes.ready[0] == 0 "first ready"

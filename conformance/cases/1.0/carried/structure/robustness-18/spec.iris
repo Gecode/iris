@@ -1,0 +1,1 @@
+rows: [2] { k: int, more: if k > 0 then { x: int } else {} }

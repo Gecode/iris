@@ -1,0 +1,2 @@
+param k: float
+check k > 1.0 && k < 2.0 "between 1 and 2"

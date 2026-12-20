@@ -1,0 +1,7 @@
+# Derivation: Adjusted values are mirrored; the omitted diagonal is positive zero without the
+#   adjustment. 0.1's offset 1 is subtract (-1).
+operation = "read"
+section = "spec/1.0/reading.md#keyed-rows-and-matrices"
+source = "spec:spec/1.0/reading.md#keyed-rows-and-matrices"
+carried_from = "types/layouts-10"
+change = "spec/1.0/appendix-a-from-0.1.md#sections-keys-and-matrices"

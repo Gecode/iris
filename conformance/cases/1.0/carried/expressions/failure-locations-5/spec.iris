@@ -1,0 +1,2 @@
+jobs: [2] { steps: [2] { d: int } }
+check all(x in flatten(jobs.steps.d): x > 0) "positive"

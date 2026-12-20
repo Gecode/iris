@@ -1,0 +1,4 @@
+separators ","
+a: int
+type bounded = ..3
+x: bounded

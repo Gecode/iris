@@ -1,0 +1,2 @@
+e: matrix[2, 0] int
+rows: [2] [until 0] int

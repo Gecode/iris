@@ -1,0 +1,7 @@
+# Derivation: Index 0 selects the first instance; 0.1 counted from 1.
+operation = "read"
+section = "spec/1.0/operations.md#one-file-several-instances"
+source = "spec:spec/1.0/operations.md#one-file-several-instances"
+selector = { index = 0 }
+carried_from = "params-instances/instances-2"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

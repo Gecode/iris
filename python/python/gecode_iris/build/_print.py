@@ -10,7 +10,7 @@ from typing import Any
 from gecode_iris._error import CallSite
 from gecode_iris.build._error import Issue
 from gecode_iris.build._site import CallSites
-from gecode_iris.build._state import ATOM, EXPR, SUM, State, Token
+from gecode_iris.build._state import ATOM, COUNT, EXPR, SUM, State, Token
 
 _INDENT = "  "
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
@@ -138,6 +138,7 @@ def render(state: State) -> Rendered:
     depth = 0
     site: CallSite | None = None
     last = ""
+    in_string = False
 
     def add(piece: str) -> None:
         nonlocal length, last
@@ -157,12 +158,14 @@ def render(state: State) -> Rendered:
             sites.append(token[1])
             site = token[1]
         elif tag == "text":
-            add(token[1])
+            add(quoted(token[1])[1:-1] if in_string else token[1])
         elif tag == "expr":
             text, problems = expression(token[1], token[2], names)
             if site is not None:
                 issues.extend(Issue("printable", problem, site) for problem in problems)
-            add(text)
+            add(quoted(text)[1:-1] if in_string else text)
+        elif tag == "in_string":
+            in_string = token[1]
         elif tag == "open":
             if last != " ":
                 add(" ")
@@ -203,7 +206,7 @@ _PRECEDENCE = {
     "%": 5,
 }
 
-_MINIMUM = {EXPR: _OR, SUM: _SUM, ATOM: _ATOM}
+_MINIMUM = {EXPR: _OR, SUM: _SUM, ATOM: _ATOM, COUNT: _ATOM}
 
 
 def _wrap(item: tuple[str, int], minimum: int) -> str:
@@ -213,6 +216,12 @@ def _wrap(item: tuple[str, int], minimum: int) -> str:
 
 def _signed(negative: bool, magnitude: str) -> tuple[str, int]:
     return (f"-{magnitude}", _UNARY) if negative else (magnitude, _ATOM)
+
+
+def _starts_with_key(text: str) -> bool:
+    """Whether ``text`` is a path whose first name is ``key``."""
+    rest = text.removeprefix("key")
+    return rest != text and (rest == "" or rest[0] in ".[")
 
 
 def expression(ops: tuple[Any, ...], level: int, names: _Names) -> tuple[str, list[str]]:
@@ -280,4 +289,6 @@ def expression(ops: tuple[Any, ...], level: int, names: _Names) -> tuple[str, li
             raise AssertionError(f"unknown operation {tag}")
         stack.append(item)
     text = _wrap(stack.pop(), _MINIMUM[level]) if stack else ""
+    if level == COUNT and _starts_with_key(text):
+        text = f"({text})"
     return text, problems

@@ -1,0 +1,2 @@
+let name = "outer"
+instances key name { n: int, name = n * 10 }

@@ -1,0 +1,6 @@
+# Derivation: Both arms have the schema array of array of int; k <= 5 selects the empty else arm.
+operation = "read"
+section = "spec/1.0/values.md#the-semantic-model"
+source = "spec:spec/1.0/values.md#the-semantic-model"
+carried_from = "structure/shapes-3"
+change = "spec/1.0/appendix-a-from-0.1.md#absence-keeps-its-position"

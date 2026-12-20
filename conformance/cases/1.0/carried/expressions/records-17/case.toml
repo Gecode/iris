@@ -1,0 +1,7 @@
+# Derivation: 0.1's lets were data entries; 1.0 exposes them as computed fields. size(x) is 2, so the
+#   conditional takes its then arm.
+operation = "read"
+section = "spec/1.0/values.md#the-semantic-model"
+source = "spec:spec/1.0/values.md#the-semantic-model"
+carried_from = "expressions/records-17"
+change = "spec/1.0/appendix-a-from-0.1.md#read-fields-compute-fields-bind-local-calculations"

@@ -1,0 +1,7 @@
+n: 0..
+rows: keyed n by id from 1 line { id: int, k: 0.., s: [k] int subtract 1 }
+a: [until 999] int
+terms: [2] { c: int, v: word }
+op: one of ">=" | "="
+rhs: int
+w: [] word

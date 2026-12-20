@@ -1,0 +1,7 @@
+# Derivation: The windows hold; the depot check fails. Its direct operand path nodes[0].ready is the
+#   witness, at the 1 on line 2. A literal subscript adds no context.
+operation = "read"
+section = "spec/1.0/operations.md#failures-and-locations"
+source = "spec:spec/1.0/operations.md#failures-and-locations"
+carried_from = "expressions/record-lists-3"
+change = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"

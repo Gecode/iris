@@ -1,0 +1,7 @@
+# Derivation: The upper bound is the minimum int, computed without overflow. An exclusive bound never
+#   computes hi - 1, so the interval is empty and rejects 1 (0.1 overflowed instead).
+operation = "read"
+section = "spec/1.0/values.md#numbers"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "types/ranges-12"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

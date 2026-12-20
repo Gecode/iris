@@ -1,0 +1,6 @@
+# Derivation: A word sentinel is a string literal of the base type.
+operation = "read"
+section = "spec/1.0/reading.md#repetition"
+source = "spec:spec/1.0/reading.md#repetition"
+carried_from = "types/shapes-6"
+change = "spec/1.0/appendix-a-from-0.1.md#physical-lines-are-explicit-boundaries"

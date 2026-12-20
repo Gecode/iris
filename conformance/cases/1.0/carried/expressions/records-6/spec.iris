@@ -1,0 +1,4 @@
+j: int
+m: int
+jobs: [j] { k: int, xs: [m] int }
+check all(b in jobs: all(x in b.xs: x < b.k)) "x below k"

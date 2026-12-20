@@ -4,8 +4,10 @@ records and lexical scopes that name its handles.
 A token is a tuple whose first item names it: ``("statement", site)``
 starts a statement, ``("text", text)`` is literal text, ``("expr", ops,
 level)`` an expression printed at a precedence level, ``("open",)`` and
-``("close",)`` a block, and ``("slot", index)`` tokens supplied later, such
-as a branch's pattern.
+``("close",)`` a block, ``("slot", index)`` tokens supplied later, such
+as a branch's pattern, and ``("in_string", inside)`` the start or end of a
+capture's reader inside a pattern string, whose text is escaped once more,
+since the reader is read from the decoded pattern.
 """
 
 from __future__ import annotations
@@ -27,6 +29,9 @@ SUM = 1
 ATOM = 2
 """Print as an atom: a literal, a path, a call or a parenthesized
 expression."""
+COUNT = 3
+"""Print as the count of ``instances``: an atom, but not a path whose first
+name is ``key``, which would begin the key clause instead."""
 
 _builders = itertools.count()
 

@@ -1,0 +1,6 @@
+# Derivation: Numbers are always base ten; 0x10 is not a float spelling. 0.1 num is replaced by float.
+operation = "read"
+section = "spec/1.0/reading.md#scalar-readers"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "input/robustness-8"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

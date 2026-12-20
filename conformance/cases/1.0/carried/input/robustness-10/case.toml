@@ -1,0 +1,6 @@
+# Derivation: Signs and leading zeroes are allowed; -0 converts to 0 and equals the sentinel 0.
+operation = "read"
+section = "spec/1.0/reading.md#repetition"
+source = "spec:spec/1.0/reading.md#repetition"
+carried_from = "input/robustness-10"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

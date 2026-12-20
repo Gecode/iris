@@ -1,0 +1,2 @@
+g: [2] line chars "ab"
+check all(r in g: size(r) == 2) "row width"

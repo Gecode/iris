@@ -1,0 +1,8 @@
+# Derivation: A capture followed by literal text ends at the first occurrence of that scalar: a takes
+#   -1.5e+2 up to x, b takes +3 up to -, c the rest. Comparisons need like types, so the check
+#   compares with 15.0.
+operation = "read"
+section = "spec/1.0/reading.md#patterns"
+source = "spec:spec/1.0/reading.md#patterns"
+carried_from = "structure/robustness-6"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

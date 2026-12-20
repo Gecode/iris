@@ -1,0 +1,7 @@
+# Derivation: Preparation resolves declarations and checks types in source order; the unbound bound
+#   comes before the float adjustment.
+operation = "parse"
+section = "spec/1.0/values.md#the-semantic-model"
+source = "spec:spec/1.0/errors.md#draft-registry"
+carried_from = "pinned/order-offset-before-range"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

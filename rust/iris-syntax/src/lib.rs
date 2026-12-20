@@ -199,6 +199,19 @@ fn check_source_len(len: usize) -> Result<(), ParseError> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_string_inside_a_pattern_decodes_both_escapes() {
+        // `\"a\\nb\"`, as a capture spells the word `a\nb` in a pattern.
+        let decoded = super::DecodedString::new(r#"\"a\\nb\""#);
+        assert_eq!(decoded.text, "a\nb");
+        // Each boundary is an offset in the spelling: after `\"`, after `a`,
+        // after `\\n` and after `b`.
+        assert_eq!(decoded.raw_boundaries, vec![2, 3, 6, 7]);
+        let plain = super::DecodedString::new(r#""a\nb""#);
+        assert_eq!(plain.text, "a\nb");
+        assert_eq!(plain.raw_boundaries, vec![1, 2, 4, 5]);
+    }
+
+    #[test]
     fn source_size_is_a_host_limit() {
         assert!(super::check_source_len(u32::MAX as usize).is_ok());
         if let Some(len) = (u32::MAX as usize).checked_add(1) {
@@ -217,9 +230,23 @@ pub struct DecodedString {
     pub raw_boundaries: Vec<usize>,
 }
 impl DecodedString {
-    /// `text` must be a complete, lexically valid quoted Iris string token.
+    /// `text` must be a complete, lexically valid quoted Iris string token,
+    /// or one written inside a pattern string, such as a vocabulary word of
+    /// a capture, whose quotes and escapes are themselves escaped there.
     pub fn new(text: &str) -> Self {
-        let (text, raw_boundaries) = lexer::decode_string(text);
+        if text.starts_with('"') {
+            let (text, raw_boundaries) = lexer::decode_string(text);
+            return Self {
+                text,
+                raw_boundaries,
+            };
+        }
+        // Undo the pattern string's escapes, then decode the string they
+        // spell. The boundaries compose, and the wrapping quote shifts the
+        // outer ones by one.
+        let (spelling, outer) = lexer::decode_string(&format!("\"{text}\""));
+        let (text, inner) = lexer::decode_string(&spelling);
+        let raw_boundaries = inner.iter().map(|&at| outer[at] - 1).collect();
         Self {
             text,
             raw_boundaries,

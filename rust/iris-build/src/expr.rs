@@ -444,8 +444,10 @@ pub fn round(x: impl Operand<Float>) -> Expr<Int> {
 /// [`Over::all`], [`Over::any`] or [`Over::sum`].
 pub fn over<X: IntoExpr>(domain: X) -> Over<X::Value> {
     let domain = domain.into_expr();
+    // A binder's elements are the records of the field that its domain
+    // ends with, which its paths start from.
     let field = match domain.ops[..] {
-        [Op::Ref(origin)] => Some(origin),
+        [Op::Ref(origin)] | [.., Op::MemberOf(origin)] => Some(origin),
         _ => None,
     };
     static NEXT: AtomicU32 = AtomicU32::new(0);

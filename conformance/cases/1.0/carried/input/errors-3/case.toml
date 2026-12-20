@@ -1,0 +1,6 @@
+# Derivation: As errors-2 without a final LF: the zero-width EOF span is at offset 5, line 3 column 2.
+operation = "read"
+section = "spec/1.0/reading.md#cursor"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "input/errors-3"
+change = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"

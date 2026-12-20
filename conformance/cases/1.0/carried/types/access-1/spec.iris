@@ -1,0 +1,2 @@
+big: int, w: word, n: int
+rows: [n] { k: int, x: [k] int }

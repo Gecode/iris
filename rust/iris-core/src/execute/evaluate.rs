@@ -674,7 +674,11 @@ impl Execution<'_> {
                 let mark = self.subscripts.len();
                 let (value, witness) =
                     self.quantify(*quantifier, *level, source, filter.as_deref(), body)?;
-                let witness = witness.filter(|_| self.witnesses(source));
+                // A failing `all` descends into its failing element; the
+                // collection of a failing `any` locates only when it depends
+                // on the current binder.
+                let witness =
+                    witness.filter(|_| *quantifier == Quantifier::All || self.witnesses(source));
                 self.subscripts.truncate(mark);
                 Ok(Evaluated::Bool(value, witness))
             }
@@ -699,11 +703,16 @@ impl Execution<'_> {
             } => {
                 let value = self.value(operand)?;
                 match operator {
+                    // A negated direct path keeps its location, but no witness
+                    // descends through a negation into a compound operand.
                     UnaryOperator::Not => {
-                        let Evaluated::Bool(v, location) = value else {
+                        let Evaluated::Bool(v, witness) = value else {
                             unreachable!("boolean operand")
                         };
-                        Ok(Evaluated::Bool(!v, location))
+                        Ok(Evaluated::Bool(
+                            !v,
+                            witness.filter(|_| direct_path(operand)),
+                        ))
                     }
                     UnaryOperator::Negate if expression.schema == Schema::Float => {
                         Ok(Evaluated::Float(-self.float(&value)))
@@ -798,7 +807,8 @@ impl Execution<'_> {
     /// between consecutive `bounds`, with the subscripts of that operand
     /// alone. Inside a binder it is the first direct path that depends on
     /// the binder. Outside one it is the first direct path with a location,
-    /// and otherwise the first operand with a location.
+    /// and otherwise the first selected input value, never the witness of a
+    /// computed boolean.
     fn compared(
         &self,
         operands: [(&Expression, &Evaluated); 2],
@@ -811,7 +821,10 @@ impl Execution<'_> {
             .filter(|(_, (operand, _))| {
                 direct_path(operand) && (!inside || self.witnesses(operand))
             });
-        let others = operands.into_iter().enumerate().filter(|_| !inside);
+        let others = operands
+            .into_iter()
+            .enumerate()
+            .filter(|(_, (_, value))| !inside && !matches!(value, Evaluated::Bool(..)));
         paths.chain(others).find_map(|(at, (_, value))| {
             let mut witness = Witness::new(self.location(value)?);
             witness.subscripts = self.subscripts[bounds[at]..bounds[at + 1]].to_vec();

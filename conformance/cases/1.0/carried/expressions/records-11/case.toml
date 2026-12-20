@@ -1,0 +1,6 @@
+# Derivation: The after arm A reads [1,2]; b is absent. Every element is positive.
+operation = "read"
+section = "spec/1.0/reading.md#sections"
+source = "spec:spec/1.0/reading.md#sections"
+carried_from = "expressions/records-11"
+change = "spec/1.0/appendix-a-from-0.1.md#absence-keeps-its-position"

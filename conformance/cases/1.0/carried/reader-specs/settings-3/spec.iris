@@ -1,0 +1,2 @@
+n: int
+x: if n > 0 then {} else { separators ";" }

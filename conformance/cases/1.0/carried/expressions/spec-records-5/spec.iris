@@ -1,0 +1,3 @@
+n: int
+xs: [n] { a: int, check a > 0 "positive" }
+let a = 3

@@ -59,6 +59,10 @@ pub(super) struct Fields<'f> {
     pub record: usize,
     /// The scope an inline block or pattern splices its fields into.
     pub enclosing: Option<usize>,
+    /// Whether the spliced block is a fresh scope, as an instance body is,
+    /// whose names shadow the enclosing scope's and collide only with the
+    /// record's fields.
+    pub fresh: bool,
 }
 /// The fields of a new record, before they become a block's.
 #[derive(Default)]
@@ -74,6 +78,7 @@ impl NewFields {
             public: &mut self.public,
             record: self.record,
             enclosing: None,
+            fresh: false,
         }
     }
     pub fn block(self, statements: Vec<Statement>) -> Block {
@@ -182,7 +187,7 @@ impl Resolver<'_> {
         let body = body.expect("instances body");
         let first_field = target.fields.len();
         let kept = self.scopes.assumptions();
-        let ((statements, key), _) = self.splice(target, |resolver, inner| {
+        let ((statements, key), _) = self.splice(target, true, |resolver, inner| {
             let statements = resolver.statements(&body, inner, LineContext::Unbounded)?;
             // A rejected instance still yields its key, so the key relies on
             // no tag that the body's checks establish.
@@ -406,7 +411,8 @@ impl Resolver<'_> {
         self.bindable(name)?;
         let text = name.text();
         let spliced = target.enclosing.is_some_and(|level| {
-            self.scopes.declares_at(level, text) || target.fields.iter().any(|f| f.name == text)
+            (!target.fresh && self.scopes.declares_at(level, text))
+                || target.fields.iter().any(|f| f.name == text)
         });
         if self.scopes.declares(text) || spliced {
             return Err(self.error(
@@ -590,7 +596,7 @@ impl Resolver<'_> {
         match child.as_ref().map(SyntaxNode::kind) {
             Some(K::Pattern) => {
                 let pattern_node = child.expect("pattern");
-                let (pattern, exports) = self.splice(target, |resolver, inner| {
+                let (pattern, exports) = self.splice(target, false, |resolver, inner| {
                     resolver.pattern(&pattern_node, inner)
                 })?;
                 Ok(Statement::Inline {
@@ -604,7 +610,7 @@ impl Resolver<'_> {
             }
             Some(K::Block) => {
                 let block_node = child.expect("block");
-                let (statements, exports) = self.splice(target, |resolver, inner| {
+                let (statements, exports) = self.splice(target, false, |resolver, inner| {
                     resolver.statements(&block_node, inner, LineContext::Bounded)
                 })?;
                 let block = Reader {
@@ -660,6 +666,7 @@ impl Resolver<'_> {
     fn splice<T>(
         &mut self,
         target: &mut Fields<'_>,
+        fresh: bool,
         resolve: impl FnOnce(&mut Self, &mut Fields<'_>) -> Result<T, Error>,
     ) -> Result<(T, Vec<usize>), Error> {
         let enclosing = self.scopes.level();
@@ -672,6 +679,7 @@ impl Resolver<'_> {
                 public: &mut *target.public,
                 record: target.record,
                 enclosing: Some(enclosing),
+                fresh,
             },
         )?;
         let exports: Vec<usize> = target.fields[first..]

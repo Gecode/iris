@@ -25,7 +25,7 @@ _sep: _NL | "," _NL?
     | NAME ":" labels "keyed" sum ".." sum "of" (scalar ["default" atom] | block)
     | ["optional" | "required" "when" expr] NAME ":" "after" labels _NL? reader
 labels: STRING ("|" STRING)*
-block: "{" _NL? (stmt _sep)* stmt? "}"
+block: "{" _NL? (item _sep)* item? "}"
 ?reader: scalar | block
        | "if" expr "then" reader "else" reader
        | "line" (reader | STRING) | "raw"

@@ -1,0 +1,8 @@
+# Derivation: k sets the count; the rest of each row is discarded. A selector replaces 0.1's find on a
+#   parameter.
+operation = "read"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#prepare-once"
+selector = { key_string = "b" }
+carried_from = "params-instances/params-1"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

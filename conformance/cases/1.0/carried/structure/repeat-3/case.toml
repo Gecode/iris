@@ -1,0 +1,6 @@
+# Derivation: Nested repetitions keep every level and pair x with y in records instead of columns.
+operation = "read"
+section = "spec/1.0/values.md#projection-and-flattening"
+source = "spec:spec/1.0/values.md#projection-and-flattening"
+carried_from = "structure/repeat-3"
+change = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"

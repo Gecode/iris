@@ -1,0 +1,6 @@
+# Derivation: int is signed 64-bit; each record keeps its own ragged x.
+operation = "read"
+section = "spec/1.0/values.md#types-and-shapes"
+source = "spec:spec/1.0/values.md#types-and-shapes"
+carried_from = "types/access-1"
+change = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"

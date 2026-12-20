@@ -1,0 +1,6 @@
+# Derivation: Arguments convert as tokens; the count 2 * 2 - 2 is 2. Parameters add no fields.
+operation = "read"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#prepare-once"
+carried_from = "params-instances/instance-options-1"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

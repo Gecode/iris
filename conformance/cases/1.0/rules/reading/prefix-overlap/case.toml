@@ -1,0 +1,5 @@
+# Derivation: The stop prefix #! overlaps the comment prefix #, a duplicate at the second
+#   string, "#!" at [17,21).
+operation = "parse"
+section = "spec/1.0/reading.md#cursor"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

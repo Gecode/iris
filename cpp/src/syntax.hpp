@@ -6,6 +6,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
+#include <string_view>
 
 namespace iris::detail {
 
@@ -457,5 +459,12 @@ SpecSyntax parse_spec(const Text &spec);
 /// colon and the closing brace inside a pattern string. Throws Error for a
 /// source error.
 Node<Reader> parse_capture_reader(const Text &spec, Bytes range);
+
+/// Parse the reader of a capture whose source contains an escape: `decoded`
+/// is its decoded text, and `offsets` gives the reader-spec offset of each
+/// decoded byte and of its end, so that every range refers to `spec`.
+/// Throws Error for a source error.
+Node<Reader> parse_capture_reader(const Text &spec, std::string_view decoded,
+                                  std::span<const std::size_t> offsets);
 
 } // namespace iris::detail

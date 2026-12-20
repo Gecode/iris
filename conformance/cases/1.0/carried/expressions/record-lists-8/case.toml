@@ -1,0 +1,7 @@
+# Derivation: All machines are below 2 and distinct per job, and each job has two steps.
+#   jobs[1].steps[0].machine is 1, jobs[0] has 2 steps, and the durations total 16.
+operation = "read"
+section = "spec/1.0/values.md#expressions-and-checks"
+source = "spec:spec/1.0/values.md#expressions-and-checks"
+carried_from = "expressions/record-lists-8"
+change = "spec/1.0/appendix-a-from-0.1.md#records-replace-implicit-columns"

@@ -1,0 +1,6 @@
+# Derivation: x is outside the vocabulary: the individual character, at g[0][1].
+operation = "read"
+section = "spec/1.0/reading.md#scalar-readers"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "types/alphabets-5"
+change = "spec/1.0/appendix-a-from-0.1.md#physical-lines-are-explicit-boundaries"

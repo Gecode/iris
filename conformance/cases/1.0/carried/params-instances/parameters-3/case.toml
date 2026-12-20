@@ -1,0 +1,6 @@
+# Derivation: A word parameter keeps the text 3 and an int parameter converts 4; fields copy them.
+operation = "read"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#prepare-once"
+carried_from = "params-instances/parameters-3"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

@@ -1,0 +1,8 @@
+# Derivation: rest accepts empty text, so the first instance has the present key "", which the
+#   empty key selects. 0.1 selected by an empty array name.
+operation = "read"
+section = "spec/1.0/operations.md#one-file-several-instances"
+source = "spec:spec/1.0/operations.md#one-file-several-instances"
+selector = { key_string = "" }
+carried_from = "pinned/select-empty-array"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

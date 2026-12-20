@@ -127,8 +127,8 @@
   a matrix, its size and flattening it are `E-SOURCE-SYNTAX` errors naming
   v1-035.
 
-- The 1.0 library reads the whole of Iris 1.0, and all 271 draft
-  conformance cases pass. `iris::Library` holds int, bigint, float, string
+- The 1.0 library reads the whole of Iris 1.0, and every draft
+  conformance case passes. `iris::Library` holds int, bigint, float, string
   and boolean constants: `constant` takes a bool, an integer, a float or a
   string, `bigint_constant` the digits of a bigint, `Library::parse` and
   `try_parse` read a portable declaration `library NAME` with `let name =

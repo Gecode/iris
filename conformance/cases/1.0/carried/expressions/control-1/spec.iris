@@ -1,0 +1,8 @@
+n: int
+v: if n > 1 then { w: word } else { w = "none" }
+m = n * 3 + 1
+a: [2] int
+s = sum(a)
+check max(a) - min(a) == 2 "spread"
+check size(a) == 2 "two values"
+check 7 / 2 == 3 && 7 % 2 == 1 && -7 / 2 == -3 && -7 % 2 == -1 "truncation"

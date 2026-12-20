@@ -350,6 +350,28 @@ fn imports_name_what_the_program_uses() {
         bounded.starts_with("use gecode_iris::build::{Field, Int, SpecBuilder, decimal, int};\n"),
         "{bounded}"
     );
+    // A range's `..` is no method call, so the literal after it is imported.
+    let below = code("x: ..0\n");
+    assert!(
+        below.starts_with("use gecode_iris::build::{Field, Int, SpecBuilder, lit, range};\n"),
+        "{below}"
+    );
+}
+
+#[test]
+fn a_wide_argument_that_ends_with_a_closure_puts_its_body_in_a_block() {
+    assert_statements(&[(
+        "n: int\nm: int\njobs: [n] { steps: [m] { machine: int, duration: int } }\n\
+         check all(job in jobs: size(job.steps) == m && all(s in job.steps: s.duration >= 0)) \"sizes\"\n",
+        &[
+            "b.check(",
+            "e1.all(|job| {",
+            "size(job.get(steps)).eq(m) & over(job.get(steps)).all(|s_2| s_2.get(duration).ge(0))",
+            "}),",
+            "\"sizes\",",
+            ");",
+        ],
+    )]);
 }
 
 #[test]

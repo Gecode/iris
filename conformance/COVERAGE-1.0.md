@@ -1,0 +1,456 @@
+# Coverage of the 1.0 Specification
+
+This map links each rule of the normative chapters of the
+[Iris 1.0 Language Specification](../spec/1.0/) to conformance cases that
+exercise it. Each section below matches one heading of
+[Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
+[Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
+[Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
+that test it, not every one. It has 180 rule rows in 34 sections.
+
+The kind of a case says where it comes from:
+
+- **Example**: an executable example extracted from the Specification, in
+  [`cases/1.0/spec-examples`](cases/1.0/spec-examples/), or a required case in
+  a `read` directory;
+- **Format**: a case of the [format library](../formats/);
+- **Carried**: a case rewritten from the 0.1 suite, in
+  [`cases/1.0/carried`](cases/1.0/carried/), as the
+  [porting record](PORTING-1.0.md) describes;
+- **New**: a case written for a rule that no other case covered, in
+  [`cases/1.0/rules`](cases/1.0/rules/).
+
+`cargo test --locked -p gecode-iris-conformance --test coverage` in `rust/`
+checks that every heading of these chapters has a section with at least one
+row, that every link names a discovered case, and that the code table lists
+exactly the registered codes, each with cases that expect it. The 0.1 suite
+keeps its own [coverage map](COVERAGE.md).
+
+## [Values and expressions](../spec/1.0/values.md)
+
+## [The semantic model](../spec/1.0/values.md#the-semantic-model)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| A block runs its statements in order and returns a record in source order | [README--opening-jobshop](cases/1.0/spec-examples/README--opening-jobshop), [data](cases/1.0/carried/smoke/data) | Example, Carried |
+| A name is visible after its definition; no forward references | [order-left-before-right](cases/1.0/carried/pinned/order-left-before-right), [order-offset-before-range](cases/1.0/carried/pinned/order-offset-before-range) | Carried |
+| A declaration cannot use itself; named readers do not recurse | [cases--recursive-reader](cases/1.0/spec-examples/cases--recursive-reader), [type-self-reference](cases/1.0/carried/pinned/type-self-reference) | Example, Carried |
+| Duplicate names within a scope are rejected; readers and values share a scope | [errors--error-source-duplicate](cases/1.0/spec-examples/errors--error-source-duplicate), [types-13](cases/1.0/carried/types/types-13), [types-14](cases/1.0/carried/types/types-14) | Example, Carried |
+| An inner scope can shadow an outer binding | [comprehensions-1](cases/1.0/carried/expressions/comprehensions-1), [select-empty-float](cases/1.0/carried/pinned/select-empty-float), [spec-record-lists-7](cases/1.0/carried/expressions/spec-record-lists-7) | Carried |
+| A named reader evaluates its bounds and reads its own count at each use | [cases--named-path](cases/1.0/spec-examples/cases--named-path), [types-2](cases/1.0/carried/types/types-2), [types-4](cases/1.0/carried/types/types-4) | Example, Carried |
+| A named line reader inside `line` is a nested line | [cases--nested-named-line](cases/1.0/spec-examples/cases--nested-named-line), [cases--named-line](cases/1.0/spec-examples/cases--named-line) | Example |
+| A `let` binds a local without a field; `let x: R` is rejected | [values--complete-header](cases/1.0/spec-examples/values--complete-header), [cases--comparison-local-value](cases/1.0/spec-examples/cases--comparison-local-value), [let-reader](cases/1.0/rules/values/let-reader) | Example, New |
+| Only a read can discard with `_`; reserved words are no names | [cases--reserved-discard](cases/1.0/spec-examples/cases--reserved-discard), [checks-7](cases/1.0/carried/reader-specs/checks-7), [comprehensions-4](cases/1.0/carried/expressions/comprehensions-4), [cases--reserved-field](cases/1.0/spec-examples/cases--reserved-field), [types-12](cases/1.0/carried/types/types-12) | Example, Carried |
+| A bare line pattern or line block adds its fields to the enclosing record | [reading--header-pattern](cases/1.0/spec-examples/reading--header-pattern), [reading--header-block](cases/1.0/spec-examples/reading--header-block), [cases--named-header-block](cases/1.0/spec-examples/cases--named-header-block) | Example |
+| Empty arrays, strings and records are present values | [empty-arrays](cases/1.0/carried/smoke/empty-arrays), [cases--empty-computed-string](cases/1.0/spec-examples/cases--empty-computed-string), [sections-14](cases/1.0/carried/structure/sections-14) | Example, Carried |
+
+## [Types and shapes](../spec/1.0/values.md#types-and-shapes)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| A matrix keeps its dimensions, even with zero rows | [cases--matrix-zero-rows](cases/1.0/spec-examples/cases--matrix-zero-rows), [cases--matrix-zero-columns](cases/1.0/spec-examples/cases--matrix-zero-columns), [empty-arrays](cases/1.0/carried/smoke/empty-arrays) | Example, Carried |
+| Nested arrays can be ragged | [access-1](cases/1.0/carried/types/access-1), [cases--rows-empty](cases/1.0/spec-examples/cases--rows-empty), [robustness-23](cases/1.0/carried/types/robustness-23) | Example, Carried |
+| A use that needs a value fails if it is absent | [errors--error-eval-absent](cases/1.0/spec-examples/errors--error-eval-absent), [cases--sparse-absent-demand](cases/1.0/spec-examples/cases--sparse-absent-demand), [cases--incomplete-instance-count](cases/1.0/spec-examples/cases--incomplete-instance-count) | Example |
+| `present(x)` tests a path for a value | [cases--element-presence-required](cases/1.0/spec-examples/cases--element-presence-required), [records-10](cases/1.0/carried/expressions/records-10), [catalog](cases/1.0/carried/smoke/catalog) | Example, Carried |
+| An unknown field is a source error; a field of a scalar is a type error at its name | [spec-record-lists-17](cases/1.0/carried/expressions/spec-record-lists-17), [spec-record-lists-20](cases/1.0/carried/expressions/spec-record-lists-20) | Carried |
+| A field in only some arms of a variant is optional | [cases--wcnf-optional-weights](cases/1.0/spec-examples/cases--wcnf-optional-weights), [cases--unfiltered-optional-weight](cases/1.0/spec-examples/cases--unfiltered-optional-weight), [cases--nested-variant](cases/1.0/spec-examples/cases--nested-variant) | Example |
+| Both arms of a conditional reader have equal schemas | [cases--conditional-schema](cases/1.0/spec-examples/cases--conditional-schema), [robustness-18](cases/1.0/carried/structure/robustness-18), [shapes-3](cases/1.0/carried/structure/shapes-3), [shapes-4](cases/1.0/carried/structure/shapes-4) | Example, Carried |
+
+## [Projection and flattening](../spec/1.0/values.md#projection-and-flattening)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| A projection through arrays keeps every position and the original paths | [record-lists-9](cases/1.0/carried/expressions/record-lists-9), [check-named](cases/1.0/carried/smoke/check-named), [failure-locations-5](cases/1.0/carried/expressions/failure-locations-5) | Carried |
+| `flatten` removes one layer by the declared element type | [cases--flatten-int](cases/1.0/spec-examples/cases--flatten-int), [cases--optional-rows](cases/1.0/spec-examples/cases--optional-rows), [cases--sparse-flatten](cases/1.0/spec-examples/cases--sparse-flatten) | Example |
+| `flatten` keeps the original path and token of each value | [cases--flatten-original-token](cases/1.0/spec-examples/cases--flatten-original-token) | Example |
+
+## [Numbers](../spec/1.0/values.md#numbers)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| `int` arithmetic is checked at each operator; division truncates and remainder follows the dividend | [cases--minimum-remainder](cases/1.0/spec-examples/cases--minimum-remainder), [errors--error-eval-overflow](cases/1.0/spec-examples/errors--error-eval-overflow), [errors--error-eval-division](cases/1.0/spec-examples/errors--error-eval-division), [integer-boundary-results](cases/1.0/carried/pinned/integer-boundary-results) | Example, Carried |
+| Unary minus on 9223372036854775808 forms the minimum integer | [cases--minimum-literal](cases/1.0/spec-examples/cases--minimum-literal) | Example |
+| `bigint` allows sign, comparison, addition, subtraction and sum only | [cases--bigint-plus](cases/1.0/spec-examples/cases--bigint-plus), [cases--bigint-sign-arithmetic](cases/1.0/spec-examples/cases--bigint-sign-arithmetic), [cases--bigint-product](cases/1.0/spec-examples/cases--bigint-product), [cases--bigint-count](cases/1.0/spec-examples/cases--bigint-count) | Example |
+| A bigint literal ends in `n` in the reader spec, never in the input | [cases--bigint-suffix-input](cases/1.0/spec-examples/cases--bigint-suffix-input), [cases--bigint-zero](cases/1.0/spec-examples/cases--bigint-zero) | Example |
+| `float` is binary64: subnormals, signed zero and in-order sums | [float-below-normal](cases/1.0/carried/pinned/float-below-normal), [float-underflow-to-zero](cases/1.0/carried/pinned/float-underflow-to-zero), [cases--float-ordered-sum](cases/1.0/spec-examples/cases--float-ordered-sum), [cases--float-negative-zero-dzn](cases/1.0/spec-examples/cases--float-negative-zero-dzn) | Example, Carried |
+| A nonfinite float result fails | [errors--error-eval-nonfinite](cases/1.0/spec-examples/errors--error-eval-nonfinite), [float-infinity-upper](cases/1.0/carried/pinned/float-infinity-upper) | Example, Carried |
+| `floor`, `ceil` and `round` convert to int and fail outside its range | [cases--positive-round](cases/1.0/spec-examples/cases--positive-round), [cases--round-overflow](cases/1.0/spec-examples/cases--round-overflow) | Example |
+| `decimal places p` reads exact decimal text as an int | [cases--decimal-rounding](cases/1.0/spec-examples/cases--decimal-rounding), [cases--decimal-precision](cases/1.0/spec-examples/cases--decimal-precision), [cases--decimal-overflow](cases/1.0/spec-examples/cases--decimal-overflow) | Example |
+| Operands have the same type, with no promotion | [cases--mixed-bigint-add](cases/1.0/spec-examples/cases--mixed-bigint-add), [cases--mixed-bigint-bound](cases/1.0/spec-examples/cases--mixed-bigint-bound), [cases--mixed-range](cases/1.0/spec-examples/cases--mixed-range), [arithmetic-2](cases/1.0/carried/expressions/arithmetic-2) | Example, Carried |
+| A numeric range is a reader; at least one bound, an expression as an endpoint | [ranges-1](cases/1.0/carried/types/ranges-1), [types-9](cases/1.0/carried/types/types-9), [types-8](cases/1.0/carried/types/types-8), [evidence--exercise-rows](cases/1.0/spec-examples/evidence--exercise-rows) | Example, Carried |
+| `subtract k` checks the file value, then subtracts an int with overflow checking | [cases--packed-matrix](cases/1.0/spec-examples/cases--packed-matrix), [cases--sentinel-bounded](cases/1.0/spec-examples/cases--sentinel-bounded), [robustness-4](cases/1.0/carried/types/robustness-4), [types-16](cases/1.0/carried/types/types-16), [subtract-float-amount](cases/1.0/rules/values/subtract-float-amount) | Example, Carried, New |
+
+## [Expressions and checks](../spec/1.0/values.md#expressions-and-checks)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| Precedence, left-to-right evaluation and short circuits | [expressions-1](cases/1.0/carried/expressions/expressions-1), [failure-locations-9](cases/1.0/carried/expressions/failure-locations-9) | Carried |
+| `!` and checks need a boolean, with no truthiness | [cases--nonboolean-check](cases/1.0/spec-examples/cases--nonboolean-check), [expressions-2](cases/1.0/carried/expressions/expressions-2) | Example, Carried |
+| A subscript must be an in-bounds int | [errors--error-eval-index](cases/1.0/spec-examples/errors--error-eval-index), [expressions-3](cases/1.0/carried/expressions/expressions-3), [expressions-6](cases/1.0/carried/expressions/expressions-6), [expressions-7](cases/1.0/carried/expressions/expressions-7) | Example, Carried |
+| `size`, `distinct`, `sum`, `min` and `max` on arrays and strings | [arithmetic-1](cases/1.0/carried/expressions/arithmetic-1), [expressions-13](cases/1.0/carried/expressions/expressions-13), [cases--empty-bigint-sum](cases/1.0/spec-examples/cases--empty-bigint-sum), [cases--float-ordered-sum](cases/1.0/spec-examples/cases--float-ordered-sum) | Example, Carried |
+| An extremum of an empty array fails | [errors--error-eval-empty](cases/1.0/spec-examples/errors--error-eval-empty), [cases--unguarded-empty-min](cases/1.0/spec-examples/cases--unguarded-empty-min) | Example |
+| `all`, `any` and `sum` with binders and `where` filters | [expressions-1](cases/1.0/carried/expressions/expressions-1), [check-comprehension](cases/1.0/carried/smoke/check-comprehension), [cases--filtered-presence-stays-optional](cases/1.0/spec-examples/cases--filtered-presence-stays-optional), [failure-locations-7](cases/1.0/carried/expressions/failure-locations-7) | Example, Carried |
+| A built-in function with a wrong argument form is a type error; other names are unbound | [checks-2](cases/1.0/carried/expressions/checks-2), [comprehensions-5](cases/1.0/carried/expressions/comprehensions-5), [comprehensions-8](cases/1.0/carried/expressions/comprehensions-8), [checks-1](cases/1.0/carried/expressions/checks-1) | Carried |
+| All expressions are type checked before reading, even skipped ones | [cases--empty-string-sum](cases/1.0/spec-examples/cases--empty-string-sum), [expressions-9](cases/1.0/carried/expressions/expressions-9), [expressions-10](cases/1.0/carried/expressions/expressions-10), [cases--unbound-unselected-arm](cases/1.0/spec-examples/cases--unbound-unselected-arm) | Example, Carried |
+
+## [What a successful check establishes](../spec/1.0/values.md#what-a-successful-check-establishes)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| An unconditional check makes a field required on success | [values--complete-header](cases/1.0/spec-examples/values--complete-header), [cases--unfiltered-presence-populated](cases/1.0/spec-examples/cases--unfiltered-presence-populated), [cases--unfiltered-presence-empty](cases/1.0/spec-examples/cases--unfiltered-presence-empty) | Example |
+| A filtered check or a single index leaves a field optional | [cases--filtered-presence-stays-optional](cases/1.0/spec-examples/cases--filtered-presence-stays-optional), [cases--single-index-keeps-optional](cases/1.0/spec-examples/cases--single-index-keeps-optional) | Example |
+| A failed fact check reports its first failure | [cases--incomplete-header-check](cases/1.0/spec-examples/cases--incomplete-header-check) | Example |
+| Inside an instance, facts hold only for later checks, not for reads after a rejection | [cases--unguarded-local-after-rejection](cases/1.0/spec-examples/cases--unguarded-local-after-rejection), [cases--first-rejection-guard](cases/1.0/spec-examples/cases--first-rejection-guard), [cases--guarded-instance](cases/1.0/spec-examples/cases--guarded-instance) | Example |
+
+## [Reading input](../spec/1.0/reading.md)
+
+## [Source](../spec/1.0/reading.md#source)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| Source is UTF-8 without NUL; names are ASCII identifiers | [errors--error-source-utf8](cases/1.0/spec-examples/errors--error-source-utf8), [errors--error-source-character](cases/1.0/spec-examples/errors--error-source-character), [named-range-nul](cases/1.0/carried/pinned/named-range-nul) | Example, Carried |
+| Contextual words are ordinary names outside their productions | [types-5](cases/1.0/carried/reader-specs/types-5), [types-7](cases/1.0/carried/reader-specs/types-7) | Carried |
+| Strings decode `\n`, `\r`, `\t`, `\"`, `\\` and one-scalar `\u{...}` escapes | [strings-1](cases/1.0/carried/reader-specs/strings-1), [cases--unicode-scalar-escape](cases/1.0/spec-examples/cases--unicode-scalar-escape), [cases--surrogate-string-escape](cases/1.0/spec-examples/cases--surrogate-string-escape), [strings-2](cases/1.0/carried/reader-specs/strings-2), [strings-3](cases/1.0/carried/reader-specs/strings-3) | Example, Carried |
+| Statements are separated by a newline or comma; comments run to the line end | [reading--header-block](cases/1.0/spec-examples/reading--header-block), [errors-4](cases/1.0/carried/reader-specs/errors-4), [strings-4](cases/1.0/carried/reader-specs/strings-4) | Example, Carried |
+| Settings come before the first statement, `format` first, each at most once | [cases--settings-prefix](cases/1.0/spec-examples/cases--settings-prefix), [cases--late-setting](cases/1.0/spec-examples/cases--late-setting), [cases--repeated-setting](cases/1.0/spec-examples/cases--repeated-setting), [robustness-2](cases/1.0/carried/reader-specs/robustness-2) | Example, Carried |
+| A statement after `instances` is a context error at `instances` | [instances-12](cases/1.0/carried/reader-specs/instances-12) | Carried |
+| A setting, parameter or `instances` inside a block is a context error at its keyword | [settings-1](cases/1.0/carried/reader-specs/settings-1), [settings-4](cases/1.0/carried/reader-specs/settings-4), [instances-13](cases/1.0/carried/reader-specs/instances-13), [param-in-block](cases/1.0/rules/reading/param-in-block), [format-in-block](cases/1.0/rules/reading/format-in-block) | Carried, New |
+
+## [Cursor](../spec/1.0/reading.md#cursor)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| Input is UTF-8 with LF or CRLF; one BOM is removed; a lone CR is data | [cases--original-bom-crlf](cases/1.0/spec-examples/cases--original-bom-crlf), [errors--error-input-utf8](cases/1.0/spec-examples/errors--error-input-utf8), [prefix-lone-cr](cases/1.0/carried/pinned/prefix-lone-cr), [separator-cr](cases/1.0/carried/pinned/separator-cr) | Example, Carried |
+| A successful read consumes the file and fails on the first extra token | [errors--error-trailing-input](cases/1.0/spec-examples/errors--error-trailing-input), [lexical-2](cases/1.0/carried/input/lexical-2), [cases--sentinel-trailing](cases/1.0/spec-examples/cases--sentinel-trailing) | Example, Carried |
+| Comment and stop lines are literal prefixes after horizontal padding | [lexical-1](cases/1.0/carried/input/lexical-1), [prefix-digit](cases/1.0/carried/pinned/prefix-digit), [prefix-indent-ff](cases/1.0/carried/pinned/prefix-indent-ff), [stop-eof-position](cases/1.0/carried/pinned/stop-eof-position) | Carried |
+| An empty prefix is an invalid pattern; a repeated or overlapping prefix is a duplicate | [prefix-empty](cases/1.0/carried/pinned/prefix-empty), [stop-empty](cases/1.0/rules/reading/stop-empty), [prefix-repeated](cases/1.0/rules/reading/prefix-repeated), [prefix-overlap](cases/1.0/rules/reading/prefix-overlap) | Carried, New |
+| Tokens are runs between space, tab, breaks and extra separators | [separator-space](cases/1.0/carried/pinned/separator-space), [separator-tab](cases/1.0/carried/pinned/separator-tab), [separator-ff](cases/1.0/carried/pinned/separator-ff), [rest-added-separator](cases/1.0/carried/pinned/rest-added-separator) | Carried |
+| A switch to line mode finishes only the partly used line | [cases--token-to-line](cases/1.0/spec-examples/cases--token-to-line), [cases--token-rows](cases/1.0/spec-examples/cases--token-rows), [data](cases/1.0/carried/smoke/data) | Example, Carried |
+| `line R` requires the line to be exhausted | [cases--extra-counted-row](cases/1.0/spec-examples/cases--extra-counted-row), [errors--error-input-extra](cases/1.0/spec-examples/errors--error-input-extra) | Example |
+| `raw`, `chars` and `rest` need a bounded line | [cases--raw-ignore-blanks](cases/1.0/spec-examples/cases--raw-ignore-blanks), [reading--unicode-picture](cases/1.0/spec-examples/reading--unicode-picture), [alphabets-7](cases/1.0/carried/types/alphabets-7), [rest-added-separator](cases/1.0/carried/pinned/rest-added-separator) | Example, Carried |
+| `skip blank lines` and `ignore blank lines` | [cases--skip-blanks](cases/1.0/spec-examples/cases--skip-blanks), [cases--ignore-empty-row](cases/1.0/spec-examples/cases--ignore-empty-row), [cases--ignore-delimiter-blank](cases/1.0/spec-examples/cases--ignore-delimiter-blank), [cases--ignore-delimiter-blank-or-eof](cases/1.0/spec-examples/cases--ignore-delimiter-blank-or-eof) | Example |
+
+## [Scalar readers](../spec/1.0/reading.md#scalar-readers)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| `word` and `one of` with an optional index mapping | [cases--vocabulary-text](cases/1.0/spec-examples/cases--vocabulary-text), [cases--vocabulary-index](cases/1.0/spec-examples/cases--vocabulary-index) | Example |
+| `chars` with a vocabulary checks each scalar and can map it to an index | [cases--colour-text](cases/1.0/spec-examples/cases--colour-text), [reading--colour-indices](cases/1.0/spec-examples/reading--colour-indices), [robustness-20](cases/1.0/carried/types/robustness-20) | Example, Carried |
+| A vocabulary needs distinct symbols and a representable last index | [arithmetic-6](cases/1.0/carried/types/arithmetic-6), [alphabets-10](cases/1.0/carried/structure/alphabets-10) | Carried |
+| Integer tokens: optional sign, ASCII digits, base ten | [robustness-10](cases/1.0/carried/input/robustness-10), [robustness-15](cases/1.0/carried/input/robustness-15), [integer-fraction](cases/1.0/carried/pinned/integer-fraction), [robustness-8](cases/1.0/carried/input/robustness-8) | Carried |
+| Float and decimal tokens: a point with digits and an optional exponent | [robustness-5](cases/1.0/carried/input/robustness-5), [float-exponent-no-digits](cases/1.0/carried/pinned/float-exponent-no-digits), [float-point](cases/1.0/carried/pinned/float-point) | Carried |
+| A named scalar reader has the conversion and bounds of its definition | [types-3](cases/1.0/carried/types/types-3), [types-1](cases/1.0/carried/types/types-1) | Carried |
+
+## [Patterns](../spec/1.0/reading.md#patterns)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| A line pattern matches one whole line and adds its captures as fields | [reading--header-pattern](cases/1.0/spec-examples/reading--header-pattern), [cases--named-header-pattern](cases/1.0/spec-examples/cases--named-header-pattern), [labels-1](cases/1.0/carried/structure/labels-1) | Example, Carried |
+| A capture takes a token reader, range, `rest` or a named scalar reader | [cases--choice-is-not-capture](cases/1.0/spec-examples/cases--choice-is-not-capture), [alphabets-10](cases/1.0/carried/structure/alphabets-10), [errors-6](cases/1.0/carried/types/errors-6) | Example, Carried |
+| Malformed capture syntax selects the whole quoted string | [checks-3](cases/1.0/carried/structure/checks-3), [types-19](cases/1.0/carried/structure/types-19), [types-20](cases/1.0/carried/structure/types-20), [types-18](cases/1.0/carried/types/types-18) | Carried |
+| Capture syntax is read from the decoded pattern; other errors keep their code | [capture-vocabulary](cases/1.0/rules/reading/capture-vocabulary), [capture-vocabulary-duplicate](cases/1.0/rules/reading/capture-vocabulary-duplicate), [capture-number](cases/1.0/rules/reading/capture-number) | New |
+| `{{` and `}}` are literal braces | [literal-braces](cases/1.0/rules/reading/literal-braces) | New |
+| Pattern blanks match runs of blanks, or none beside a colon | [patterns-1](cases/1.0/carried/structure/patterns-1), [pattern-blank-tab](cases/1.0/carried/pinned/pattern-blank-tab), [patterns-2](cases/1.0/carried/structure/patterns-2) | Carried |
+| A token capture before literal text ends at its first scalar | [robustness-6](cases/1.0/carried/structure/robustness-6), [patterns-1](cases/1.0/carried/structure/patterns-1) | Carried |
+| `line of "*"` requires copies of one scalar | [alphabets-2](cases/1.0/carried/types/alphabets-2), [psplib/four-jobs](../formats/psplib/cases/four-jobs) | Format, Carried |
+
+## [Repetition](../spec/1.0/reading.md#repetition)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| A count is an expression or a range read from input | [cases--intro-free](cases/1.0/spec-examples/cases--intro-free), [cases--intro-wire](cases/1.0/spec-examples/cases--intro-wire), [cases--counts-empty](cases/1.0/spec-examples/cases--counts-empty), [cases--named-count-is-not-value](cases/1.0/spec-examples/cases--named-count-is-not-value) | Example |
+| A negative or malformed count fails before the elements | [cases--counts-negative](cases/1.0/spec-examples/cases--counts-negative), [cases--counts-short](cases/1.0/spec-examples/cases--counts-short), [errors--error-eval-count](cases/1.0/spec-examples/errors--error-eval-count), [count-overflow](cases/1.0/rules/reading/count-overflow) | Example, New |
+| A range in brackets introduces no name | [cases--count-does-not-bind](cases/1.0/spec-examples/cases--count-does-not-bind) | Example |
+| `[n as i]` binds a local iteration index | [psplib/four-jobs](../formats/psplib/cases/four-jobs) | Format |
+| `[until blank]` and `[until blank or eof]` | [cases--blank-groups](cases/1.0/spec-examples/cases--blank-groups), [cases--groups-eof-last](cases/1.0/spec-examples/cases--groups-eof-last), [cases--groups-required-final-blank](cases/1.0/spec-examples/cases--groups-required-final-blank), [cases--groups-required-last](cases/1.0/spec-examples/cases--groups-required-last) | Example |
+| A sentinel is tested after conversion and before bounds | [cases--adjusted-sentinel](cases/1.0/spec-examples/cases--adjusted-sentinel), [cases--sentinel-bound](cases/1.0/spec-examples/cases--sentinel-bound), [cases--sentinel-required](cases/1.0/spec-examples/cases--sentinel-required), [cases--bigint-sentinel](cases/1.0/spec-examples/cases--bigint-sentinel), [robustness-12](cases/1.0/carried/input/robustness-12) | Example, Carried |
+| `[]` reads to the end of the current input | [cases--rows-empty](cases/1.0/spec-examples/cases--rows-empty), [cases--rows-one-blank](cases/1.0/spec-examples/cases--rows-one-blank), [cases--rows-final-lf](cases/1.0/spec-examples/cases--rows-final-lf), [cases--blank-row](cases/1.0/spec-examples/cases--blank-row) | Example |
+| Open repetition classifies its first input operation; `[] chars` is rejected | [alphabets-9](cases/1.0/carried/types/alphabets-9), [cases--comparison-eof-count](cases/1.0/spec-examples/cases--comparison-eof-count), [progress-2](cases/1.0/carried/structure/progress-2) | Example, Carried |
+| An unbounded iteration must advance | [errors--error-no-progress](cases/1.0/spec-examples/errors--error-no-progress), [progress-1](cases/1.0/carried/structure/progress-1), [progress-3](cases/1.0/carried/structure/progress-3), [cases--progress-row](cases/1.0/spec-examples/cases--progress-row) | Example, Carried |
+
+## [Alternatives](../spec/1.0/reading.md#alternatives)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| `line choice` and token choices commit to the first matching pattern | [reading--bounded-choice](cases/1.0/spec-examples/reading--bounded-choice), [reading--token-patterns](cases/1.0/spec-examples/reading--token-patterns), [cases--move-bound-commits](cases/1.0/spec-examples/cases--move-bound-commits) | Example |
+| Line patterns as choices start the body after the line | [reading--ordered-label](cases/1.0/spec-examples/reading--ordered-label), [cases--literal-first](cases/1.0/spec-examples/cases--literal-first), [cases--literal-last](cases/1.0/spec-examples/cases--literal-last), [cases--label-word](cases/1.0/spec-examples/cases--label-word) | Example |
+| Identical patterns after normalization are rejected | [cases--identical-choice-spellings](cases/1.0/spec-examples/cases--identical-choice-spellings), [cases--identical-bounded-spellings](cases/1.0/spec-examples/cases--identical-bounded-spellings) | Example |
+| A too-large or out-of-range capture fails after the commit | [cases--label-overflow](cases/1.0/spec-examples/cases--label-overflow), [cases--label-bound](cases/1.0/spec-examples/cases--label-bound), [cases--interval-reversed](cases/1.0/spec-examples/cases--interval-reversed) | Example |
+| `otherwise` starts at the untouched item; without it, an unknown variant | [cases--empty-choice-fallback](cases/1.0/spec-examples/cases--empty-choice-fallback), [cases--move-unknown](cases/1.0/spec-examples/cases--move-unknown), [cases--wcnf-soft-fallback](cases/1.0/spec-examples/cases--wcnf-soft-fallback) | Example |
+| A choice reader keeps its line context | [cases--named-choice-line-context](cases/1.0/spec-examples/cases--named-choice-line-context) | Example |
+| `if e then R else S` runs only the chosen arm | [cases--conditional-record](cases/1.0/spec-examples/cases--conditional-record), [cases--conditional-missing](cases/1.0/spec-examples/cases--conditional-missing), [control-2](cases/1.0/carried/structure/control-2) | Example, Carried |
+
+## [Sections](../spec/1.0/reading.md#sections)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| Arms dispatch by label in any order; fields follow declaration order | [reading--section-points](cases/1.0/spec-examples/reading--section-points), [sections-1](cases/1.0/carried/structure/sections-1), [cases--section-empty](cases/1.0/spec-examples/cases--section-empty) | Example, Carried |
+| The terminator is tested first; `until eof` closes at logical end | [sections-9](cases/1.0/carried/structure/sections-9), [sections-13](cases/1.0/carried/structure/sections-13), [sections-11](cases/1.0/carried/structure/sections-11) | Carried |
+| Unknown lines fail unless `skip other` consumes them | [sections-3](cases/1.0/carried/structure/sections-3), [sections-4](cases/1.0/carried/structure/sections-4), [sections-10](cases/1.0/carried/structure/sections-10) | Carried |
+| Plain, optional and `many` arms occur once, at most once and in file order | [sections-7](cases/1.0/carried/structure/sections-7), [sections-8](cases/1.0/carried/structure/sections-8), [dimacs-col/five-cycle](../formats/dimacs-col/cases/five-cycle) | Format, Carried |
+| A missing arm fails at the terminator; a missing terminator takes precedence | [cases--section-missing](cases/1.0/spec-examples/cases--section-missing), [sections-5](cases/1.0/carried/structure/sections-5), [sections-6](cases/1.0/carried/structure/sections-6), [sections-2](cases/1.0/carried/structure/sections-2) | Example, Carried |
+| Prerequisites are checked at the header | [cases--section-order](cases/1.0/spec-examples/cases--section-order), [cases--matrix-before-dimension](cases/1.0/spec-examples/cases--matrix-before-dimension) | Example |
+| Defaults settle at their first dependent header or at close | [cases--settled-late-default](cases/1.0/spec-examples/cases--settled-late-default), [cases--settled-late-comment](cases/1.0/spec-examples/cases--settled-late-comment), [cases--settled-packing](cases/1.0/spec-examples/cases--settled-packing) | Example |
+| `required when` arms are obligations at close | [tsplib/missing-weights](../formats/tsplib/cases/missing-weights), [cases--format-tsplib-missing](cases/1.0/spec-examples/cases--format-tsplib-missing), [cvrplib/explicit-four](../formats/cvrplib/cases/explicit-four) | Example, Format |
+| A repeated arm fails before its payload | [cases--section-duplicate](cases/1.0/spec-examples/cases--section-duplicate), [cases--malformed-known-section](cases/1.0/spec-examples/cases--malformed-known-section) | Example |
+
+## [Keyed rows and matrices](../spec/1.0/reading.md#keyed-rows-and-matrices)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| `keyed n by id from b` places each record by its key | [cases--keyed-order](cases/1.0/spec-examples/cases--keyed-order), [cases--keyed-original-line](cases/1.0/spec-examples/cases--keyed-original-line), [repeat-1](cases/1.0/carried/structure/repeat-1) | Example, Carried |
+| A key outside the labels or a duplicate key fails at the key | [cases--keyed-duplicate-first](cases/1.0/spec-examples/cases--keyed-duplicate-first), [repeat-2](cases/1.0/carried/structure/repeat-2), [errors--error-structure-key](cases/1.0/spec-examples/errors--error-structure-key) | Example, Carried |
+| A sparse keyed arm fills its slots, with an optional default | [cases--sparse-default-total](cases/1.0/spec-examples/cases--sparse-default-total), [cases--sparse-flatten](cases/1.0/spec-examples/cases--sparse-flatten), [cases--sparse-key-outside](cases/1.0/spec-examples/cases--sparse-key-outside), [cases--sparse-key-duplicate](cases/1.0/spec-examples/cases--sparse-key-duplicate) | Example |
+| `matrix[r, c]` reads free tokens, `strict` lines or `wrapped` rows | [cases--matrix-free](cases/1.0/spec-examples/cases--matrix-free), [cases--matrix-strict](cases/1.0/spec-examples/cases--matrix-strict), [cases--matrix-wrapped](cases/1.0/spec-examples/cases--matrix-wrapped), [cases--matrix-short](cases/1.0/spec-examples/cases--matrix-short), [cases--matrix-extra](cases/1.0/spec-examples/cases--matrix-extra) | Example |
+| A matrix keeps both dimensions with no rows | [cases--matrix-zero-rows](cases/1.0/spec-examples/cases--matrix-zero-rows), [cases--matrix-zero-columns](cases/1.0/spec-examples/cases--matrix-zero-columns), [matrix-zero-rows-wide](cases/1.0/rules/reading/matrix-zero-rows-wide) | Example, New |
+| A `layouts` table selects a packed cell order of a square matrix | [cases--packed-matrix](cases/1.0/spec-examples/cases--packed-matrix), [layouts-1](cases/1.0/carried/types/layouts-1), [errors--error-eval-layout](cases/1.0/spec-examples/errors--error-eval-layout), [cvrplib/explicit-four](../formats/cvrplib/cases/explicit-four) | Example, Format, Carried |
+
+## [Checking, reading and listing](../spec/1.0/operations.md)
+
+## [Prepare once](../spec/1.0/operations.md#prepare-once)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| A request for another language version is a caller error | [errors--error-call-version](cases/1.0/spec-examples/errors--error-call-version) | Example |
+| A reader spec is prepared before input; a broken one never runs | [parse-only](cases/1.0/carried/smoke/parse-only), [parse-line-error](cases/1.0/carried/smoke/parse-line-error) | Carried |
+| Libraries supply qualified constants, with an intrinsic `iris` namespace | [cases--portable-library](cases/1.0/spec-examples/cases--portable-library), [cases--library-all-scalars](cases/1.0/spec-examples/cases--library-all-scalars), [types-1](cases/1.0/carried/types/types-1) | Example, Carried |
+| Duplicate, reserved, missing or unknown libraries and members fail before reading | [cases--library-duplicate-namespace](cases/1.0/spec-examples/cases--library-duplicate-namespace), [cases--library-reserved-namespace](cases/1.0/spec-examples/cases--library-reserved-namespace), [cases--library-unknown-member](cases/1.0/spec-examples/cases--library-unknown-member), [cases--library-duplicate-constant](cases/1.0/spec-examples/cases--library-duplicate-constant) | Example |
+| Library declarations use literals only | [cases--library-nonliteral-library](cases/1.0/spec-examples/cases--library-nonliteral-library), [cases--library-nonfinite-library](cases/1.0/spec-examples/cases--library-nonfinite-library), [cases--library-mixed-library-bound](cases/1.0/spec-examples/cases--library-mixed-library-bound) | Example |
+| Parameters convert one token, take defaults lazily and add no fields | [params](cases/1.0/carried/smoke/params), [cases--lazy-default](cases/1.0/spec-examples/cases--lazy-default), [cases--default-division](cases/1.0/spec-examples/cases--default-division), [operations--library-limit](cases/1.0/spec-examples/operations--library-limit) | Example, Carried |
+| Unknown, invalid or missing arguments are caller errors | [unknown-parameter](cases/1.0/carried/smoke/unknown-parameter), [cases--supplied-negative-count](cases/1.0/spec-examples/cases--supplied-negative-count), [errors--error-call-parameter](cases/1.0/spec-examples/errors--error-call-parameter) | Example, Carried |
+
+## [One file, several instances](../spec/1.0/operations.md#one-file-several-instances)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| The prefix is read once and each instance record starts with its fields | [cases--all-shared-fields](cases/1.0/spec-examples/cases--all-shared-fields), [operations--instance-read](cases/1.0/spec-examples/operations--instance-read), [parenthesized-count](cases/1.0/rules/operations/parenthesized-count) | Example, New |
+| A field of an instance may not repeat a prefix field | [instance-field-collision](cases/1.0/rules/operations/instance-field-collision) | New |
+| An optional count requires exactly that many bodies | [cases--counted-instances-trailing](cases/1.0/spec-examples/cases--counted-instances-trailing), [cases--zero-instances-all](cases/1.0/spec-examples/cases--zero-instances-all) | Example |
+| A key path selects a string or int key, also of a rejected instance | [cases--typed-key-b](cases/1.0/spec-examples/cases--typed-key-b), [cases--absent-key-index](cases/1.0/spec-examples/cases--absent-key-index), [cases--taillard-catalog-spans](cases/1.0/spec-examples/cases--taillard-catalog-spans) | Example |
+| Read selects by index or typed key; absence and ambiguity are caller errors | [cases--ambiguous-no-selector](cases/1.0/spec-examples/cases--ambiguous-no-selector), [cases--ambiguous-string-key](cases/1.0/spec-examples/cases--ambiguous-string-key), [errors--error-call-selection](cases/1.0/spec-examples/errors--error-call-selection), [errors--error-call-selector](cases/1.0/spec-examples/errors--error-call-selector) | Example |
+| Catalog lists every index, key and first rejection | [cases--catalog-rejections](cases/1.0/spec-examples/cases--catalog-rejections), [catalog](cases/1.0/carried/smoke/catalog), [taillard/job-shop-catalog](../formats/taillard/cases/job-shop-catalog) | Example, Format, Carried |
+| Read all returns every record or the first rejection | [cases--all-first-rejection](cases/1.0/spec-examples/cases--all-first-rejection), [cases--zero-instances-all](cases/1.0/spec-examples/cases--zero-instances-all), [skipped-instances-16](cases/1.0/carried/params-instances/skipped-instances-16) | Example, Carried |
+| All operations validate the whole file first | [cases--fatal-after-rejection-read](cases/1.0/spec-examples/cases--fatal-after-rejection-read), [cases--fatal-after-rejection-catalog](cases/1.0/spec-examples/cases--fatal-after-rejection-catalog), [cases--fatal-after-rejection-read-all](cases/1.0/spec-examples/cases--fatal-after-rejection-read-all), [cases--selected-before-rejection](cases/1.0/spec-examples/cases--selected-before-rejection) | Example |
+
+### [Checks during a read](../spec/1.0/operations.md#checks-during-a-read)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| A false check outside an instance fails at once | [check-plain](cases/1.0/carried/smoke/check-plain), [errors--error-check-failed](cases/1.0/spec-examples/errors--error-check-failed) | Example, Carried |
+| Inside an instance the first false check is kept and later checks are skipped | [cases--first-rejection-guard](cases/1.0/spec-examples/cases--first-rejection-guard), [cases--guarded-instance](cases/1.0/spec-examples/cases--guarded-instance), [cases--taillard-selected-rejection](cases/1.0/spec-examples/cases--taillard-selected-rejection), [skipped-instances-13](cases/1.0/carried/params-instances/skipped-instances-13) | Example, Carried |
+| Any other error aborts the file, including one in a check | [cases--unguarded-empty-min](cases/1.0/spec-examples/cases--unguarded-empty-min), [cases--rejected-tail-conversion](cases/1.0/spec-examples/cases--rejected-tail-conversion) | Example |
+
+### [Resource limits](../spec/1.0/operations.md#resource-limits)
+
+Resource limits are host policy. The package tests check them: in Rust
+`cargo test --locked -p gecode-iris-core budget`, and the `memory` test of
+the [C++ library](../cpp/README.md). The cases below read at the declared
+library limit, which is no resource stop, and at sizes whose result the
+language decides.
+
+| Rule | Cases | Kind |
+|---|---|---|
+| A declared library limit is an ordinary bound, not a resource stop | [operations--library-limit](cases/1.0/spec-examples/operations--library-limit), [cases--library-input-bound](cases/1.0/spec-examples/cases--library-input-bound) | Example |
+| Large dimensions and counts follow the language, not a limit | [matrix-zero-rows-wide](cases/1.0/rules/reading/matrix-zero-rows-wide), [count-overflow](cases/1.0/rules/reading/count-overflow), [skipped-instances-13](cases/1.0/carried/params-instances/skipped-instances-13) | Carried, New |
+
+## [Failures and locations](../spec/1.0/operations.md#failures-and-locations)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| Within a scalar read: bounds, locate, convert, sentinel, range, then adjust | [robustness-12](cases/1.0/carried/input/robustness-12), [cases--sentinel-bound](cases/1.0/spec-examples/cases--sentinel-bound), [cases--adjusted-sentinel](cases/1.0/spec-examples/cases--adjusted-sentinel), [robustness-4](cases/1.0/carried/types/robustness-4) | Example, Carried |
+| A missing item is a zero-width gap at the line end or logical end | [errors-2](cases/1.0/carried/input/errors-2), [errors-3](cases/1.0/carried/input/errors-3), [robustness-16](cases/1.0/carried/types/robustness-16) | Carried |
+| An explicit `at` path is resolved only on failure | [records-14](cases/1.0/carried/expressions/records-14), [operations--instance-read](cases/1.0/spec-examples/operations--instance-read) | Example, Carried |
+| A failing `all` descends into its first failing element | [check-comprehension](cases/1.0/carried/smoke/check-comprehension), [records-9](cases/1.0/carried/expressions/records-9), [record-lists-9](cases/1.0/carried/expressions/record-lists-9) | Carried |
+| No descent through `!` or `==` into a compound operand | [failure-locations-8](cases/1.0/carried/expressions/failure-locations-8), [failure-locations-10](cases/1.0/carried/expressions/failure-locations-10) | Carried |
+| A failing `any` selects the collection; `distinct` its first repeat | [failure-locations-7](cases/1.0/carried/expressions/failure-locations-7), [jobshop/duplicate-machine](../formats/jobshop/cases/duplicate-machine) | Format, Carried |
+| Outside a binder: a direct path, then a selected input, then the record | [check-plain](cases/1.0/carried/smoke/check-plain), [failure-locations-11](cases/1.0/carried/expressions/failure-locations-11), [records-13](cases/1.0/carried/expressions/records-13) | Carried |
+| Keyed placement changes the path, never the span | [cases--keyed-original-line](cases/1.0/spec-examples/cases--keyed-original-line) | Example |
+
+### [Exact diagnostic spans](../spec/1.0/operations.md#exact-diagnostic-spans)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| Source errors select the token, name, keyword or construct the table names | [errors--error-source-syntax](cases/1.0/spec-examples/errors--error-source-syntax), [errors--error-source-name](cases/1.0/spec-examples/errors--error-source-name), [errors--error-source-context](cases/1.0/spec-examples/errors--error-source-context), [errors--error-source-type](cases/1.0/spec-examples/errors--error-source-type) | Example |
+| A bad subscript selects the bracketed subscript | [expressions-6](cases/1.0/carried/expressions/expressions-6), [expressions-8](cases/1.0/carried/expressions/expressions-8), [spec-record-lists-24](cases/1.0/carried/expressions/spec-record-lists-24) | Carried |
+| A compound scalar reader spans its tokens and bounds, excluding `subtract` | [cases--sentinel-bound](cases/1.0/spec-examples/cases--sentinel-bound), [types-2](cases/1.0/carried/types/types-2) | Example, Carried |
+| A captured reader uses its substring in the source string | [types-3](cases/1.0/carried/types/types-3), [cases--label-bound](cases/1.0/spec-examples/cases--label-bound) | Example, Carried |
+| Input conversion errors select the token, or the character for `chars` | [errors-1](cases/1.0/carried/input/errors-1), [runtime-error](cases/1.0/carried/smoke/runtime-error), [robustness-20](cases/1.0/carried/types/robustness-20) | Carried |
+| A literal mismatch selects the trimmed line in line mode | [patterns-2](cases/1.0/carried/structure/patterns-2), [cases--wcnf-prefix-commit](cases/1.0/spec-examples/cases--wcnf-prefix-commit) | Example, Carried |
+| Structural failures select the label, keyword or terminator | [sections-5](cases/1.0/carried/structure/sections-5), [sections-3](cases/1.0/carried/structure/sections-3), [repeat-2](cases/1.0/carried/structure/repeat-2) | Carried |
+| Evaluation failures select the operator or function name | [cases--round-overflow](cases/1.0/spec-examples/cases--round-overflow), [errors--error-eval-division](cases/1.0/spec-examples/errors--error-eval-division), [robustness-4](cases/1.0/carried/types/robustness-4) | Example, Carried |
+
+### [Effective input sources and context](../spec/1.0/operations.md#effective-input-sources-and-context)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| A record or array starts at its first element; an empty one at its entry cursor | [failure-locations-7](cases/1.0/carried/expressions/failure-locations-7), [failure-locations-3](cases/1.0/carried/expressions/failure-locations-3), [records-13](cases/1.0/carried/expressions/records-13) | Carried |
+| An alias, projection, index or flatten keeps the selected source | [cases--flatten-original-token](cases/1.0/spec-examples/cases--flatten-original-token), [failure-locations-5](cases/1.0/carried/expressions/failure-locations-5) | Example, Carried |
+| A computed value with several inputs uses its defining record | [failure-locations-11](cases/1.0/carried/expressions/failure-locations-11) | Carried |
+| Context lists enclosing binder elements, then dynamic subscript inputs | [check-comprehension](cases/1.0/carried/smoke/check-comprehension), [records-9](cases/1.0/carried/expressions/records-9), [taillard/job-shop-catalog](../formats/taillard/cases/job-shop-catalog), [cvrplib/depot-demand](../formats/cvrplib/cases/depot-demand) | Format, Carried |
+| A check with no selected operand selects the current record | [failure-locations-8](cases/1.0/carried/expressions/failure-locations-8), [failure-locations-10](cases/1.0/carried/expressions/failure-locations-10) | Carried |
+
+## [Data that hosts can use](../spec/1.0/data.md)
+
+## [The interface](../spec/1.0/data.md#the-interface)
+
+Host access, ownership and checked narrowing are tested per package: the
+`data-api` and `narrow` tests in [cpp](../cpp/README.md),
+`iris-core`'s `reader_api` tests in Rust and the data tests of Python,
+TypeScript and Java. The cases below fix the values those hosts read.
+
+| Rule | Cases | Kind |
+|---|---|---|
+| Records, arrays, variants and absence are distinguishable | [README--opening-jobshop](cases/1.0/spec-examples/README--opening-jobshop), [cases--nested-variant](cases/1.0/spec-examples/cases--nested-variant), [cases--optional-rows](cases/1.0/spec-examples/cases--optional-rows) | Example |
+| Success guarantees decide required and optional fields | [cases--unfiltered-presence-populated](cases/1.0/spec-examples/cases--unfiltered-presence-populated), [cases--filtered-presence-stays-optional](cases/1.0/spec-examples/cases--filtered-presence-stays-optional) | Example |
+
+## [JSON](../spec/1.0/data.md#json)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| Records are objects, absent fields are omitted and absent elements are null | [cases--optional-rows](cases/1.0/spec-examples/cases--optional-rows), [cases--sparse-flatten](cases/1.0/spec-examples/cases--sparse-flatten) | Example |
+| A variant writes `$tag` first | [reading--bounded-choice](cases/1.0/spec-examples/reading--bounded-choice), [cases--empty-variant](cases/1.0/spec-examples/cases--empty-variant) | Example |
+| Big integers are canonical decimal strings | [cases--bigint-plus](cases/1.0/spec-examples/cases--bigint-plus), [cases--bigint-zero](cases/1.0/spec-examples/cases--bigint-zero), [cases--bigint-zero-variants](cases/1.0/spec-examples/cases--bigint-zero-variants), [wcnf/weight-beyond-64-bits](../formats/wcnf/cases/weight-beyond-64-bits) | Example, Format |
+| An exact decimal keeps its places in the schema | [cases--decimal-rounding](cases/1.0/spec-examples/cases--decimal-rounding) | Example |
+| A matrix keeps its dimensions in the value | [cases--matrix-zero-rows](cases/1.0/spec-examples/cases--matrix-zero-rows), [empty-arrays](cases/1.0/carried/smoke/empty-arrays) | Example, Carried |
+
+### [Recursive canonical schema](../spec/1.0/data.md#recursive-canonical-schema)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| Record, array, optional, matrix and variant schemas | [cases--optional-rows](cases/1.0/spec-examples/cases--optional-rows), [cases--nested-variant](cases/1.0/spec-examples/cases--nested-variant), [cases--matrix-strict](cases/1.0/spec-examples/cases--matrix-strict), [shapes-2](cases/1.0/carried/structure/shapes-2) | Example, Carried |
+| An empty array keeps its element schema | [cases--empty-variant](cases/1.0/spec-examples/cases--empty-variant), [cases--empty-computed-string](cases/1.0/spec-examples/cases--empty-computed-string), [shapes-2](cases/1.0/carried/structure/shapes-2) | Example, Carried |
+
+### [Operation documents](../spec/1.0/data.md#operation-documents)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| Read and read-all envelopes | [cases--all-shared-fields](cases/1.0/spec-examples/cases--all-shared-fields), [cases--zero-instances-all](cases/1.0/spec-examples/cases--zero-instances-all) | Example |
+| A parse success is `parsed: true` | [parse-only](cases/1.0/carried/smoke/parse-only) | Carried |
+| Catalog entries hold an index, an optional key and a rejection | [cases--catalog-rejections](cases/1.0/spec-examples/cases--catalog-rejections), [taillard/job-shop-catalog](../formats/taillard/cases/job-shop-catalog), [catalog-missing-order-a](cases/1.0/carried/pinned/catalog-missing-order-a) | Example, Format, Carried |
+
+## [dzn](../spec/1.0/data.md#dzn)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| Each top-level field is one assignment; absent scalars are `<>` | [dzn](cases/1.0/carried/smoke/dzn), [output-1](cases/1.0/carried/dzn/output-1) | Carried |
+| Bigints are decimal strings | [cases--bigint-dzn](cases/1.0/spec-examples/cases--bigint-dzn) | Example |
+| A simple choice is a record with a `tag` | [cases--simple-choice-dzn](cases/1.0/spec-examples/cases--simple-choice-dzn) | Example |
+| A matrix is `array2d` | [output-3](cases/1.0/carried/dzn/output-3), [dzn-thin-matrices](cases/1.0/carried/pinned/dzn-thin-matrices) | Carried |
+| Nested repetitions are split into columns with offsets | [cases--opening-offsets](cases/1.0/spec-examples/cases--opening-offsets), [cases--empty-middle-offsets](cases/1.0/spec-examples/cases--empty-middle-offsets), [dzn-cross-parent-shape](cases/1.0/carried/pinned/dzn-cross-parent-shape) | Example, Carried |
+| Floats keep a point and a fractional digit, and negative zero | [cases--float-negative-zero-dzn](cases/1.0/spec-examples/cases--float-negative-zero-dzn), [dzn](cases/1.0/carried/smoke/dzn) | Example, Carried |
+| Reserved names and collisions fail before any text | [errors--error-export-name](cases/1.0/spec-examples/errors--error-export-name), [output-2](cases/1.0/carried/dzn/output-2), [dzn-keyword-set](cases/1.0/carried/pinned/dzn-keyword-set) | Example, Carried |
+| An unsupported shape fails with its path | [errors--error-export-schema](cases/1.0/spec-examples/errors--error-export-schema) | Example |
+
+### [Job shop](../spec/1.0/data.md#job-shop)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| The opening job shop exports its offsets and columns | [cases--opening-offsets](cases/1.0/spec-examples/cases--opening-offsets), [README--opening-jobshop](cases/1.0/spec-examples/README--opening-jobshop), [jobshop/jsplib](../formats/jobshop/cases/jsplib) | Example, Format |
+
+### [Choices and exact weights](../spec/1.0/data.md#choices-and-exact-weights)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| A choice with a bigint field keeps hard and soft clauses apart | [cases--wcnf-hard-marker](cases/1.0/spec-examples/cases--wcnf-hard-marker), [cases--wcnf-optional-weights](cases/1.0/spec-examples/cases--wcnf-optional-weights), [wcnf/hard-and-soft](../formats/wcnf/cases/hard-and-soft) | Example, Format |
+
+### [Other shapes](../spec/1.0/data.md#other-shapes)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| Records of scalars, arrays of them and matrices in one export | [output-1](cases/1.0/carried/dzn/output-1), [output-4](cases/1.0/carried/dzn/output-4) | Carried |
+
+## [Errors](../spec/1.0/errors.md)
+
+## [Structured errors](../spec/1.0/errors.md#structured-errors)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| An error document has every member, with spans, path, instance and context | [errors--error-check-failed](cases/1.0/spec-examples/errors--error-check-failed), [check-comprehension](cases/1.0/carried/smoke/check-comprehension) | Example, Carried |
+| A zero-width span marks a missing token at line end or logical EOF | [errors-2](cases/1.0/carried/input/errors-2), [sections-11](cases/1.0/carried/structure/sections-11) | Carried |
+| Spans refer to the original bytes before BOM removal and CRLF handling | [cases--original-bom-crlf](cases/1.0/spec-examples/cases--original-bom-crlf), [column-combining](cases/1.0/carried/pinned/column-combining), [column-emoji](cases/1.0/carried/pinned/column-emoji) | Example, Carried |
+| A missing optional value has a path and a null span | [cases--sparse-absent-demand](cases/1.0/spec-examples/cases--sparse-absent-demand) | Example |
+| The instance member gives the zero-based instance index | [cases--all-first-rejection](cases/1.0/spec-examples/cases--all-first-rejection), [cases--taillard-selected-rejection](cases/1.0/spec-examples/cases--taillard-selected-rejection) | Example |
+
+## [Draft registry](../spec/1.0/errors.md#draft-registry)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| Every registered code has a reproducing case; see the code table below | [errors--error-source-syntax](cases/1.0/spec-examples/errors--error-source-syntax), [errors--error-input-token](cases/1.0/spec-examples/errors--error-input-token), [errors--error-structure-missing](cases/1.0/spec-examples/errors--error-structure-missing) | Example |
+
+## [Mapping from 0.1](../spec/1.0/errors.md#mapping-from-01)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| 0.1 function errors are type or name errors | [checks-1](cases/1.0/carried/expressions/checks-1), [checks-2](cases/1.0/carried/expressions/checks-2) | Carried |
+| 0.1 field errors map to name and type errors | [spec-record-lists-17](cases/1.0/carried/expressions/spec-record-lists-17), [spec-record-lists-20](cases/1.0/carried/expressions/spec-record-lists-20) | Carried |
+| 0.1 repeated sections in skipped instances now fail the file | [skipped-instances-15](cases/1.0/carried/params-instances/skipped-instances-15), [skipped-instances-17](cases/1.0/carried/params-instances/skipped-instances-17) | Carried |
+
+## [Resource and I/O stops](../spec/1.0/errors.md#resource-and-io-stops)
+
+A resource or I/O stop is no language error, so no case can expect one. The
+conformance runner's own tests check the `stop` document. The cases below
+show length and count overflows that are language errors, not stops.
+
+| Rule | Cases | Kind |
+|---|---|---|
+| Length and count overflows required by the language are language errors, not stops | [errors--error-eval-count](cases/1.0/spec-examples/errors--error-eval-count), [count-overflow](cases/1.0/rules/reading/count-overflow) | Example, New |
+
+## [Executable registry examples](../spec/1.0/errors.md#executable-registry-examples)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| Each registry example is an executable case | [errors--error-source-utf8](cases/1.0/spec-examples/errors--error-source-utf8), [errors--error-call-version](cases/1.0/spec-examples/errors--error-call-version), [errors--error-export-schema](cases/1.0/spec-examples/errors--error-export-schema) | Example |
+
+## Error codes
+
+Each code of the [draft registry](../spec/1.0/errors.md#draft-registry)
+with up to three cases that expect it, as the primary error or as a catalog
+rejection. The `errors--` cases are the registry's own reproducers.
+
+| Code | Class | Cases |
+|---|---|---|
+| `E-SPEC-UTF8` | source | [errors--error-source-utf8](cases/1.0/spec-examples/errors--error-source-utf8) |
+| `E-SOURCE-CHARACTER` | source | [errors--error-source-character](cases/1.0/spec-examples/errors--error-source-character) |
+| `E-SOURCE-STRING` | source | [errors--error-source-string](cases/1.0/spec-examples/errors--error-source-string), [strings-2](cases/1.0/carried/reader-specs/strings-2), [strings-3](cases/1.0/carried/reader-specs/strings-3) |
+| `E-SOURCE-NUMBER` | source | [errors--error-source-number](cases/1.0/spec-examples/errors--error-source-number), [capture-number](cases/1.0/rules/reading/capture-number), [arithmetic-6](cases/1.0/carried/types/arithmetic-6) |
+| `E-SOURCE-SYNTAX` | source | [errors--error-source-syntax](cases/1.0/spec-examples/errors--error-source-syntax), [let-reader](cases/1.0/rules/values/let-reader), [comprehensions-8](cases/1.0/carried/expressions/comprehensions-8) |
+| `E-SOURCE-PATTERN` | source | [errors--error-source-pattern](cases/1.0/spec-examples/errors--error-source-pattern), [stop-empty](cases/1.0/rules/reading/stop-empty), [prefix-empty](cases/1.0/carried/pinned/prefix-empty) |
+| `E-SOURCE-NAME` | source | [errors--error-source-name](cases/1.0/spec-examples/errors--error-source-name), [checks-1](cases/1.0/carried/expressions/checks-1), [comprehensions-4](cases/1.0/carried/expressions/comprehensions-4) |
+| `E-SOURCE-DUPLICATE` | source | [errors--error-source-duplicate](cases/1.0/spec-examples/errors--error-source-duplicate), [instance-field-collision](cases/1.0/rules/operations/instance-field-collision), [capture-vocabulary-duplicate](cases/1.0/rules/reading/capture-vocabulary-duplicate) |
+| `E-SOURCE-TYPE` | source | [errors--error-source-type](cases/1.0/spec-examples/errors--error-source-type), [subtract-float-amount](cases/1.0/rules/values/subtract-float-amount), [arithmetic-2](cases/1.0/carried/expressions/arithmetic-2) |
+| `E-SOURCE-CONTEXT` | source | [errors--error-source-context](cases/1.0/spec-examples/errors--error-source-context), [format-in-block](cases/1.0/rules/reading/format-in-block), [param-in-block](cases/1.0/rules/reading/param-in-block) |
+| `E-SOURCE-LIBRARY` | source | [errors--error-source-library](cases/1.0/spec-examples/errors--error-source-library), [gecode-constants-2](cases/1.0/carried/expressions/gecode-constants-2), [spec-record-lists-15](cases/1.0/carried/expressions/spec-record-lists-15) |
+| `E-LIBRARY-SYNTAX` | source | [errors--error-library-syntax](cases/1.0/spec-examples/errors--error-library-syntax), [cases--library-nonliteral-library](cases/1.0/spec-examples/cases--library-nonliteral-library) |
+| `E-LIBRARY-CONSTANT` | source | [errors--error-library-constant](cases/1.0/spec-examples/errors--error-library-constant), [cases--library-duplicate-constant](cases/1.0/spec-examples/cases--library-duplicate-constant), [cases--library-nonfinite-library](cases/1.0/spec-examples/cases--library-nonfinite-library) |
+| `E-CALL-VERSION` | caller | [errors--error-call-version](cases/1.0/spec-examples/errors--error-call-version) |
+| `E-CALL-PARAMETER` | caller | [errors--error-call-parameter](cases/1.0/spec-examples/errors--error-call-parameter), [parameters-2](cases/1.0/carried/params-instances/parameters-2), [parameters-4](cases/1.0/carried/params-instances/parameters-4) |
+| `E-CALL-SELECTOR` | caller | [errors--error-call-selector](cases/1.0/spec-examples/errors--error-call-selector) |
+| `E-CALL-SELECTION` | caller | [errors--error-call-selection](cases/1.0/spec-examples/errors--error-call-selection), [instances-11](cases/1.0/carried/params-instances/instances-11), [instances-4](cases/1.0/carried/params-instances/instances-4) |
+| `E-INPUT-UTF8` | input | [errors--error-input-utf8](cases/1.0/spec-examples/errors--error-input-utf8) |
+| `E-INPUT-MISSING` | input | [errors--error-input-missing](cases/1.0/spec-examples/errors--error-input-missing), [errors-2](cases/1.0/carried/input/errors-2), [errors-3](cases/1.0/carried/input/errors-3) |
+| `E-INPUT-TOKEN` | input | [errors--error-input-token](cases/1.0/spec-examples/errors--error-input-token), [errors-1](cases/1.0/carried/input/errors-1), [robustness-14](cases/1.0/carried/input/robustness-14) |
+| `E-INPUT-OVERFLOW` | input | [errors--error-input-overflow](cases/1.0/spec-examples/errors--error-input-overflow), [robustness-12](cases/1.0/carried/input/robustness-12), [robustness-13](cases/1.0/carried/input/robustness-13) |
+| `E-INPUT-BOUNDS` | input | [errors--error-input-bounds](cases/1.0/spec-examples/errors--error-input-bounds), [ranges-10](cases/1.0/carried/types/ranges-10), [ranges-12](cases/1.0/carried/types/ranges-12) |
+| `E-INPUT-SYMBOL` | input | [errors--error-input-symbol](cases/1.0/spec-examples/errors--error-input-symbol), [alphabet-nul](cases/1.0/carried/pinned/alphabet-nul), [alphabets-5](cases/1.0/carried/types/alphabets-5) |
+| `E-INPUT-LITERAL` | input | [errors--error-input-literal](cases/1.0/spec-examples/errors--error-input-literal), [expected-word-nul](cases/1.0/carried/pinned/expected-word-nul), [pattern-blank-cr](cases/1.0/carried/pinned/pattern-blank-cr) |
+| `E-INPUT-LINE-EXTRA` | input | [errors--error-input-extra](cases/1.0/spec-examples/errors--error-input-extra), [cases--extra-counted-row](cases/1.0/spec-examples/cases--extra-counted-row), [cases--format-qaplib-short](cases/1.0/spec-examples/cases--format-qaplib-short) |
+| `E-INPUT-SENTINEL` | input | [errors--error-input-sentinel](cases/1.0/spec-examples/errors--error-input-sentinel), [cases--bigint-sentinel-missing](cases/1.0/spec-examples/cases--bigint-sentinel-missing), [cases--sentinel-required](cases/1.0/spec-examples/cases--sentinel-required) |
+| `E-TRAILING-INPUT` | input | [errors--error-trailing-input](cases/1.0/spec-examples/errors--error-trailing-input), [lexical-2](cases/1.0/carried/input/lexical-2), [trailing-word-nul](cases/1.0/carried/pinned/trailing-word-nul) |
+| `E-STRUCTURE-TERMINATOR` | structure | [errors--error-structure-terminator](cases/1.0/spec-examples/errors--error-structure-terminator), [instances-10](cases/1.0/carried/params-instances/instances-10), [sections-11](cases/1.0/carried/structure/sections-11) |
+| `E-STRUCTURE-UNKNOWN` | structure | [errors--error-structure-unknown](cases/1.0/spec-examples/errors--error-structure-unknown), [sections-10](cases/1.0/carried/structure/sections-10), [sections-3](cases/1.0/carried/structure/sections-3) |
+| `E-STRUCTURE-MISSING` | structure | [errors--error-structure-missing](cases/1.0/spec-examples/errors--error-structure-missing), [catalog-missing-order-a](cases/1.0/carried/pinned/catalog-missing-order-a), [catalog-missing-order-b](cases/1.0/carried/pinned/catalog-missing-order-b) |
+| `E-STRUCTURE-REPEATED` | structure | [errors--error-structure-repeated](cases/1.0/spec-examples/errors--error-structure-repeated), [skipped-instances-15](cases/1.0/carried/params-instances/skipped-instances-15), [skipped-instances-16](cases/1.0/carried/params-instances/skipped-instances-16) |
+| `E-STRUCTURE-ORDER` | structure | [errors--error-structure-order](cases/1.0/spec-examples/errors--error-structure-order), [cases--matrix-before-dimension](cases/1.0/spec-examples/cases--matrix-before-dimension), [cases--section-order](cases/1.0/spec-examples/cases--section-order) |
+| `E-STRUCTURE-KEY` | structure | [errors--error-structure-key](cases/1.0/spec-examples/errors--error-structure-key), [repeat-2](cases/1.0/carried/structure/repeat-2), [cases--keyed-duplicate-first](cases/1.0/spec-examples/cases--keyed-duplicate-first) |
+| `E-NO-PROGRESS` | structure | [errors--error-no-progress](cases/1.0/spec-examples/errors--error-no-progress), [instances-14](cases/1.0/carried/params-instances/instances-14), [progress-1](cases/1.0/carried/structure/progress-1) |
+| `E-EVAL-COUNT` | evaluation | [errors--error-eval-count](cases/1.0/spec-examples/errors--error-eval-count), [order-dimension-before-layout](cases/1.0/carried/pinned/order-dimension-before-layout) |
+| `E-EVAL-INDEX` | evaluation | [errors--error-eval-index](cases/1.0/spec-examples/errors--error-eval-index), [expressions-3](cases/1.0/carried/expressions/expressions-3), [expressions-4](cases/1.0/carried/expressions/expressions-4) |
+| `E-EVAL-ABSENT` | evaluation | [errors--error-eval-absent](cases/1.0/spec-examples/errors--error-eval-absent), [cases--incomplete-instance-count](cases/1.0/spec-examples/cases--incomplete-instance-count), [cases--sparse-absent-demand](cases/1.0/spec-examples/cases--sparse-absent-demand) |
+| `E-EVAL-DIVISION` | evaluation | [errors--error-eval-division](cases/1.0/spec-examples/errors--error-eval-division), [control-4](cases/1.0/carried/expressions/control-4), [order-left-before-right](cases/1.0/carried/pinned/order-left-before-right) |
+| `E-EVAL-OVERFLOW` | evaluation | [errors--error-eval-overflow](cases/1.0/spec-examples/errors--error-eval-overflow), [count-overflow](cases/1.0/rules/reading/count-overflow), [arithmetic-5](cases/1.0/carried/expressions/arithmetic-5) |
+| `E-EVAL-NONFINITE` | evaluation | [errors--error-eval-nonfinite](cases/1.0/spec-examples/errors--error-eval-nonfinite) |
+| `E-EVAL-EMPTY` | evaluation | [errors--error-eval-empty](cases/1.0/spec-examples/errors--error-eval-empty), [cases--unguarded-empty-min](cases/1.0/spec-examples/cases--unguarded-empty-min), [cases--unguarded-local-after-rejection](cases/1.0/spec-examples/cases--unguarded-local-after-rejection) |
+| `E-EVAL-LAYOUT` | evaluation | [errors--error-eval-layout](cases/1.0/spec-examples/errors--error-eval-layout) |
+| `E-CHECK-FAILED` | check | [errors--error-check-failed](cases/1.0/spec-examples/errors--error-check-failed), [comprehensions-1](cases/1.0/carried/expressions/comprehensions-1), [control-3](cases/1.0/carried/expressions/control-3) |
+| `E-EXPORT-SCHEMA` | export | [errors--error-export-schema](cases/1.0/spec-examples/errors--error-export-schema) |
+| `E-EXPORT-NAME` | export | [errors--error-export-name](cases/1.0/spec-examples/errors--error-export-name), [output-2](cases/1.0/carried/dzn/output-2), [dzn-keyword-set](cases/1.0/carried/pinned/dzn-keyword-set) |

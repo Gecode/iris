@@ -1,0 +1,4 @@
+format "dimacs-cnf.v2"
+n: int
+x: int
+k = n - x

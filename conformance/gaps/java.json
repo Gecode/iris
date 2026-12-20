@@ -2,6 +2,1671 @@
   "driver": "java",
   "language": "1.0",
   "cases": {
+    "conformance/cases/1.0/carried/dzn/output-1": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/dzn/output-2": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/dzn/output-3": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/dzn/output-4": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/expressions/arithmetic-1": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/arithmetic-2": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/arithmetic-3": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/arithmetic-4": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/arithmetic-5": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/checks-1": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/checks-2": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/comprehensions-1": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/comprehensions-2": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/comprehensions-3": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/comprehensions-4": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/comprehensions-5": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/comprehensions-9": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/control-1": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/control-4": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/control-5": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/expressions-1": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/expressions-10": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/expressions-11": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/expressions-12": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/expressions-13": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/expressions-14": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/expressions-2": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/expressions-3": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/expressions-4": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/expressions-5": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/expressions-6": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/expressions-7": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/expressions-8": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/expressions-9": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/failure-locations-1": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/failure-locations-10": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/failure-locations-11": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/failure-locations-12": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/failure-locations-13": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/failure-locations-2": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/failure-locations-3": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/failure-locations-4": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/failure-locations-5": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/failure-locations-6": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-038",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/failure-locations-7": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/failure-locations-8": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/failure-locations-9": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/gecode-constants-1": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/expressions/gecode-constants-2": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/expressions/record-lists-1": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/record-lists-10": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/record-lists-11": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/record-lists-2": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/record-lists-3": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/record-lists-4": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/record-lists-5": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/record-lists-7": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/record-lists-8": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/record-lists-9": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/records-1": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/records-10": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-039",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/records-11": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-039",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/records-12": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-039",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/records-13": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/records-14": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/records-15": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/records-16": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/records-17": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/records-18": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/records-2": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/records-3": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/records-4": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/records-5": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/records-6": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/records-7": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/records-8": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/records-9": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/robustness-3": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/spec-record-lists-11": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/spec-record-lists-12": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/spec-record-lists-13": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/spec-record-lists-14": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/spec-record-lists-15": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/spec-record-lists-17": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/spec-record-lists-18": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/spec-record-lists-19": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/spec-record-lists-20": {
+      "reason": "The Java reader answers E-SOURCE-NAME for a field of a scalar, which is a type error; scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/spec-record-lists-21": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/spec-record-lists-22": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/spec-record-lists-23": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/spec-record-lists-24": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/spec-record-lists-8": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/spec-records-5": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/expressions/spec-records-6": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/input/lexical-1": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/input/robustness-1": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/input/robustness-10": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/input/robustness-12": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/input/robustness-13": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/input/robustness-14": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/input/robustness-15": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/input/robustness-5": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/input/robustness-7": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/input/robustness-8": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/params-instances/instance-options-1": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/instance-options-2": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/instances-1": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/instances-10": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/params-instances/instances-11": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/params-instances/instances-14": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/params-instances/instances-2": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/instances-3": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/instances-4": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/instances-5": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/params-instances/instances-6": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/params-instances/instances-7": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/instances-8": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/instances-9": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/parameters-1": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/parameters-2": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/parameters-3": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/parameters-4": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/params-1": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/params-2": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/params-3": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/params-4": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instance-records-1": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instance-records-2": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instance-records-3": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instances-1": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instances-10": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instances-11": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instances-12": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instances-13": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instances-14": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instances-15": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instances-16": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instances-17": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instances-18": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instances-19": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instances-2": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instances-20": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instances-3": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instances-4": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instances-5": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instances-6": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instances-7": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instances-8": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/params-instances/skipped-instances-9": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/pinned/alphabet-nul": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/catalog-missing-order-a": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/pinned/catalog-missing-order-b": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/pinned/column-combining": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/column-emoji": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/column-ff": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/column-vt": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/dzn-cross-parent-shape": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/pinned/dzn-keyword-set": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/pinned/dzn-read-error": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/pinned/dzn-thin-matrices": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/pinned/eof-without-lf": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/expected-word-nul": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/float-below-normal": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/float-exponent-no-digits": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/float-exponent-no-significand": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/float-exponent-sign-only": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/float-infinity-upper": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/float-misplaced-sign": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/float-nan-payload": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/float-nul": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/float-point": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/float-round-ties": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/float-suffix": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/float-underflow-to-zero": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/integer-boundary-results": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/layouts-0": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/layouts-1": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/named-range-nul": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/order-dimension-before-layout": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/order-left-before-right": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/order-offset-before-range": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-038",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/order-sections-missing-order": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-039",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/order-types-before-records": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/pattern-blank-cr": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/pattern-blank-ff": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/pattern-blank-space": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/pattern-blank-tab": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/pattern-blank-vt": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/pattern-word-controls": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/prefix-case": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/prefix-digit": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/prefix-empty": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/prefix-indent-comma": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/prefix-indent-ff": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/prefix-inline": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/prefix-lone-cr": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/prefix-punctuation": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/prefix-stop-digit": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/prefix-stop-nonascii": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/prefix-stop-underscore": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/rest-added-separator": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/select-empty-array": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/pinned/select-empty-float": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/pinned/select-float-spelling": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/pinned/select-name-space": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/pinned/select-name-suffix": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/pinned/select-whitespace": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/pinned/separator-cr": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/separator-ff": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/separator-lf": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/separator-space": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/separator-tab": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/separator-vt": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/stop-eof-position": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/type-self-reference": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/pinned/utf8-param-order": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/reader-specs/checks-7": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/reader-specs/instances-12": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/reader-specs/instances-13": {
+      "reason": "The Java grammar does not yet admit instances inside a block, so it answers E-SOURCE-SYNTAX; instances need step 6.",
+      "task": "v1-042",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/reader-specs/robustness-2": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/reader-specs/settings-1": {
+      "reason": "The Java grammar does not yet admit a setting inside a block, so it answers E-SOURCE-SYNTAX where the setting is out of context; physical-line settings need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/reader-specs/settings-2": {
+      "reason": "The Java grammar does not yet admit a setting inside a block, so it answers E-SOURCE-SYNTAX where the setting is out of context; physical-line settings need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/reader-specs/settings-3": {
+      "reason": "The Java grammar does not yet admit a setting inside a block, so it answers E-SOURCE-SYNTAX where the setting is out of context; physical-line settings need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/reader-specs/settings-4": {
+      "reason": "The Java grammar does not yet admit a setting inside a block, so it answers E-SOURCE-SYNTAX where the setting is out of context; physical-line settings need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/reader-specs/settings-5": {
+      "reason": "The Java grammar does not yet admit a setting inside a block, so it answers E-SOURCE-SYNTAX where the setting is out of context; physical-line settings need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/reader-specs/settings-6": {
+      "reason": "The Java grammar does not yet admit a setting inside a block, so it answers E-SOURCE-SYNTAX where the setting is out of context; physical-line settings need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/reader-specs/strings-1": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/reader-specs/strings-3": {
+      "reason": "The Java lexer spans an unterminated string with a line continuation to the end of the source, not the end of the line; step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/reader-specs/types-5": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/smoke/catalog": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/smoke/check-comprehension": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/smoke/check-named": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/smoke/data": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/smoke/dzn": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/smoke/empty-arrays": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/smoke/params": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/smoke/parse-only": {
+      "reason": "Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/smoke/unknown-parameter": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/carried/structure/alphabets-10": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/checks-3": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/control-2": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/labels-1": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/patterns-1": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/patterns-2": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/progress-1": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/progress-2": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/progress-3": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/repeat-1": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/repeat-2": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/robustness-18": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/robustness-6": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/sections-1": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-039",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/sections-10": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-039",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/sections-11": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-039",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/sections-12": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-039",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/sections-13": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-039",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/sections-14": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-039",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/sections-2": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-039",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/sections-3": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-039",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/sections-4": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-039",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/sections-5": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-039",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/sections-6": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-039",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/sections-7": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-039",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/sections-8": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-039",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/sections-9": {
+      "reason": "Sections, keyed data and presence checks need step 3.",
+      "task": "v1-039",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/settings-7": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/shapes-1": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/shapes-2": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/shapes-3": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/shapes-4": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/types-19": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/structure/types-20": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/access-1": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/alphabets-1": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/alphabets-2": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/alphabets-4": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/alphabets-5": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/alphabets-6": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/alphabets-7": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/alphabets-9": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/arithmetic-6": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/arrays-1": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/errors-6": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/layouts-1": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/layouts-10": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/layouts-11": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/layouts-2": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/layouts-3": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/layouts-4": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/layouts-5": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/layouts-6": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/layouts-7": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/layouts-8": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/layouts-9": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/lists-1": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/ranges-10": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/ranges-11": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/ranges-12": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/ranges-6": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-038",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/ranges-7": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/ranges-8": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/ranges-9": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/robustness-20": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/robustness-4": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-038",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/shapes-5": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/shapes-6": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/types-1": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/types-10": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/types-12": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/types-13": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/types-14": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/types-15": {
+      "reason": "Conditional readers, decimals and binary64 evaluation need step 4.",
+      "task": "v1-040",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/types-16": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-038",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/types-18": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/types-2": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/types-3": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/types-4": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/unknown-type-line-after-name": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/carried/types/unknown-type-line-after-parens": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/operations/instance-field-collision": {
+      "reason": "Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/operations/parenthesized-count": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/rules/reading/capture-number": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/capture-vocabulary": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/capture-vocabulary-duplicate": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/count-overflow": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/format-in-block": {
+      "reason": "The Java grammar does not yet admit a setting inside a block, so it answers E-SOURCE-SYNTAX where the setting is out of context; physical-line settings need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/literal-braces": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/matrix-zero-rows-wide": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-038",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/param-in-block": {
+      "reason": "The Java grammar does not yet admit a parameter inside a block, so it answers E-SOURCE-SYNTAX; parameters need step 7.",
+      "task": "v1-043",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/prefix-overlap": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/prefix-repeated": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/stop-empty": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/values/subtract-float-amount": {
+      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
+      "task": "v1-038",
+      "kind": "language"
+    },
     "conformance/cases/1.0/spec-examples/README--computed-total": {
       "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
       "task": "v1-037",

@@ -1,0 +1,2 @@
+n: int
+r: if n > 5 then { y = sqrt(n) } else { y = n }

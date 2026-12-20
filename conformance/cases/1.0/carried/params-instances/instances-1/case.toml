@@ -1,0 +1,9 @@
+# Derivation: Each instance skips unknown lines (header text, description) until its count line, whose
+#   integer capture is the terminator and adds n after the arms. Comment lines end each instance.
+#   The key b selects the second. 0.1's instance parameter is a selector.
+operation = "read"
+section = "spec/1.0/operations.md#one-file-several-instances"
+source = "spec:spec/1.0/operations.md#one-file-several-instances"
+selector = { key_string = "b" }
+carried_from = "params-instances/instances-1"
+change = "spec/1.0/appendix-a-from-0.1.md#parameters-libraries-and-complete-files"

@@ -67,7 +67,8 @@ struct Parser<'a> {
     // Declaration order supports scope rollback; counts retain shadowed names.
     type_names: Vec<TypeName>,
     type_name_counts: HashMap<TypeName, usize>,
-    instances_seen: bool,
+    /// The keyword of the top-level `instances`, once parsed.
+    instances_seen: Option<Token>,
 }
 
 /// A declared type name. Scaling tests count comparisons with source text,
@@ -103,7 +104,7 @@ pub(crate) fn parse(
         expression_depth: 0,
         type_names: Vec::new(),
         type_name_counts: HashMap::new(),
-        instances_seen: false,
+        instances_seen: None,
     };
     parser.start(K::Root);
     while !parser.eof() {
@@ -375,7 +376,7 @@ impl Parser<'_> {
             K::Declaration
         } else {
             match self.text() {
-                "format" if top => K::Format,
+                "format" => K::Format,
                 "comment" | "stop" | "separators" | "ignore" => K::Setting,
                 "expect" => K::Expect,
                 "param" => K::Param,
@@ -396,11 +397,17 @@ impl Parser<'_> {
         self.trivia();
         self.start(kind);
         let result = self.owning(|parser| {
-            if top && parser.instances_seen && kind != K::Format {
-                parser.fail(
+            if let Some(keyword) = parser
+                .instances_seen
+                .clone()
+                .filter(|_| top && kind != K::Format)
+            {
+                parser.diagnostic_at(
                     C::Placement,
                     "'instances' must be the last statement of the spec",
-                )
+                    &keyword,
+                );
+                Err(())
             } else {
                 parser.statement_contents(kind, top, first_in_repeat)
             }
@@ -421,10 +428,10 @@ impl Parser<'_> {
                 self.fail(C::Syntax, "expected a statement")
             };
         }
-        if kind == K::Format {
+        if kind == K::Format && top {
             return self.format();
         }
-        if kind == K::Setting && !top {
+        if matches!(kind, K::Setting | K::Format) && !top {
             return self.fail(
                 C::Placement,
                 format!(
@@ -434,11 +441,16 @@ impl Parser<'_> {
             );
         }
         if kind == K::Instances && !top {
+            let keyword = self.token().cloned();
             self.bump();
-            return self.fail(
-                C::Placement,
-                "'instances' must be at the top level of the spec",
-            );
+            if let Some(keyword) = keyword {
+                self.diagnostic_at(
+                    C::Placement,
+                    "'instances' must be at the top level of the spec",
+                    &keyword,
+                );
+            }
+            return Err(());
         }
         if kind == K::Each && !first_in_repeat {
             self.bump();
@@ -448,6 +460,7 @@ impl Parser<'_> {
             );
         }
         let keyword = self.text().to_owned();
+        let keyword_token = self.token().cloned();
         self.bump();
         match kind {
             K::Setting => match keyword.as_str() {
@@ -524,7 +537,7 @@ impl Parser<'_> {
                 self.block(true)
             }
             K::Instances => {
-                self.instances_seen = true;
+                self.instances_seen = keyword_token;
                 self.instances_header()?;
                 self.block(false)
             }

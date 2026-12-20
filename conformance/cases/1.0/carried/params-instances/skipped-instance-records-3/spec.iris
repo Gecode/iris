@@ -1,0 +1,6 @@
+instances key name {
+  n: int
+  xs: [n] int
+  check all(x in xs: x > 0) "positive"
+  name: word
+}

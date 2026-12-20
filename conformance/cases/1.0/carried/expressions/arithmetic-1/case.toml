@@ -1,0 +1,9 @@
+# Derivation: sum, min and max visit one array level: -2, -5 and 2. A float reader accepts the
+#   integer text 4 by choice of that reader. Float operands compare with float literals
+#   (0.0, not 0), and g * h is -6.0 exactly. 0.1's max(a, 7) with a scalar argument has no
+#   1.0 form.
+operation = "read"
+section = "spec/1.0/values.md#numbers"
+source = "spec:spec/1.0/values.md#numbers"
+carried_from = "expressions/arithmetic-1"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

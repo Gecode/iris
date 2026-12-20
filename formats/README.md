@@ -89,5 +89,5 @@ archive that `scripts/conformance-dist.py` builds from it (see
 [conformance/README.md](../conformance/README.md)). Their expectations were
 checked against the pinned Gecode reference. The ledger
 [`conformance/cases/1.0/from-0.1.toml`](../conformance/cases/1.0/from-0.1.toml)
-accounts for each of the 49 old cases, and `scripts/check-format-ledger.sh`
+accounts for each of the 49 old cases, and `scripts/check-ledger.sh`
 checks it against the saved revision.

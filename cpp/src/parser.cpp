@@ -98,7 +98,7 @@ public:
       if (syntax.instances && !at_name("format"))
         throw source_error(ErrorCode::SourceContext,
                            "'instances' must be the last statement of the spec",
-                           spec_, peek().range);
+                           spec_, syntax.instances->keyword);
       if (at_name("instances") && !at_declaration()) {
         syntax.instances = instances();
       } else if (at_setting()) {
@@ -253,13 +253,12 @@ private:
   /// Parse the rest of `format "name"`, which comes first and once
   void format(SpecSyntax &syntax, Bytes keyword, bool preceded) {
     Token &value = string();
-    const Bytes setting{keyword.start, value.range.end};
     if (syntax.format)
       throw source_error(ErrorCode::SourceDuplicate,
-                         "the format is already set", spec_, setting);
+                         "the format is already set", spec_, keyword);
     if (preceded)
       throw source_error(ErrorCode::SourceContext,
-                         "the format setting must come first", spec_, setting);
+                         "the format setting must come first", spec_, keyword);
     syntax.format = std::move(value.text);
   }
 
@@ -268,7 +267,7 @@ private:
   void line_prefix(const InputSettings &input, const Token &prefix) const {
     const std::string_view text = prefix.text;
     if (text.empty())
-      throw source_error(ErrorCode::SourceContext, "a line prefix is empty",
+      throw source_error(ErrorCode::SourcePattern, "a line prefix is empty",
                          spec_, prefix.range);
     const auto overlaps = [&](std::string_view earlier) {
       return earlier.starts_with(text) || text.starts_with(earlier);
@@ -347,13 +346,10 @@ private:
       return line_statement();
     if (word == "sections")
       return sections();
-    if (word == "instances") {
-      // As the reference parser does, at the token after the keyword
-      take();
+    if (word == "instances")
       throw source_error(ErrorCode::SourceContext,
                          "'instances' must be at the top level of the spec",
-                         spec_, peek().range);
-    }
+                         spec_, first.range);
     if (in_block &&
         (std::ranges::find(setting_words, word) != setting_words.end()))
       throw source_error(ErrorCode::SourceContext,
@@ -617,8 +613,8 @@ private:
       return make_node<Reader>(Reader{.kind = ReaderKind::Named,
                                       .range = lower->range,
                                       .name = std::move(lower->head)});
-    throw source_error(ErrorCode::SourceSyntax, "expected a reader", spec_,
-                       lower->range);
+    // Any other expression is the lower bound of a range
+    syntax("expected `..` or `..<` after the lower bound");
   }
 
   /// Parse `choice { BRANCH ... }`, whose branches newlines or commas
@@ -1341,6 +1337,17 @@ SpecSyntax parse_spec(const Text &spec) {
 
 Node<Reader> parse_capture_reader(const Text &spec, Bytes range) {
   return Parser(spec, tokenize(spec, range)).capture_reader();
+}
+
+Node<Reader> parse_capture_reader(const Text &spec, std::string_view decoded,
+                                  std::span<const std::size_t> offsets) {
+  // Lex the decoded text, whose strings carry their decoded text, then move
+  // every token to the reader-spec bytes it was decoded from
+  Seq<Token> tokens = tokenize(Text{.origin = spec.origin, .bytes = decoded});
+  for (Token &token : tokens)
+    token.range = {.start = offsets[token.range.start],
+                   .end = offsets[token.range.end]};
+  return Parser(spec, std::move(tokens)).capture_reader();
 }
 
 } // namespace iris::detail

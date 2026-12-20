@@ -1,0 +1,5 @@
+# Derivation: The vocabulary of the capture repeats a. The duplicate is the second word at
+#   its string, which in the reader-spec bytes is the escaped spelling of "a": [24,29).
+operation = "parse"
+section = "spec/1.0/reading.md#patterns"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

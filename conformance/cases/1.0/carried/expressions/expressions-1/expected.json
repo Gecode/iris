@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["n","int"],["r",{"array":{"array":"int"}}],["f",{"array":"float"}],["w",{"array":"string"}],["a",{"array":"int"}],["b","int"],["g","float"],["v","string"],["s","int"],["c","int"],["t","int"],["k","int"]]},"data":{"n":3,"r":[[1,2],[3,3,4],[5]],"f":[0.5,2.5],"w":["a","b"],"a":[3,3,4],"b":9,"g":2.5,"v":"a","s":18,"c":2,"t":64,"k":1}}

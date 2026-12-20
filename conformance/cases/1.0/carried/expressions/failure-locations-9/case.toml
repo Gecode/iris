@@ -1,0 +1,7 @@
+# Derivation: The left operand is false, so the right all decides; it fails first at a[0] = 1, the
+#   witness itself, so no context.
+operation = "read"
+section = "spec/1.0/operations.md#failures-and-locations"
+source = "spec:spec/1.0/operations.md#failures-and-locations"
+carried_from = "expressions/failure-locations-9"
+change = "spec/1.0/appendix-a-from-0.1.md#checks-use-ordinary-values-and-explicit-quantifiers"

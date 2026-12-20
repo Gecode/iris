@@ -1,0 +1,5 @@
+param s: word = "x"
+param i: int = 1
+check s == "3" && i == 4 "arguments"
+t = s
+j = i

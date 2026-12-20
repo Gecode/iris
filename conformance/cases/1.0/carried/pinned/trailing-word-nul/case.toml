@@ -1,0 +1,6 @@
+# Derivation: The first extra token is extra; the rest of the tail is not examined.
+operation = "read"
+section = "spec/1.0/reading.md#cursor"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "pinned/trailing-word-nul"
+change = "spec/1.0/appendix-a-from-0.1.md#physical-lines-are-explicit-boundaries"

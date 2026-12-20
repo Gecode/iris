@@ -1,0 +1,5 @@
+n: int
+f: float
+w: word
+m: matrix[2, 2] int
+rows: [n] [0..] int

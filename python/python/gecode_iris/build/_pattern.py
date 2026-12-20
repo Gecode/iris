@@ -95,15 +95,19 @@ def pattern_tokens(parts: list[object], state: State, scope: int, site: CallSite
             else:
                 name, scalar = bound
                 tokens.append(("text", f"{{{name}:"))
+                tokens.append(("in_string", True))
                 tokens.extend(scalar)
+                tokens.append(("in_string", False))
                 tokens.append(("text", "}"))
         else:
             assert isinstance(part, DiscardCapture)
             tokens.append(("text", "{_:"))
+            tokens.append(("in_string", True))
             for token in part._tokens:
                 if token[0] == "expr":
                     token = ("expr", state.resolve(scope, token[1], site), token[2])
                 tokens.append(token)
+            tokens.append(("in_string", False))
             tokens.append(("text", "}"))
     tokens.append(("text", '"'))
     return tokens

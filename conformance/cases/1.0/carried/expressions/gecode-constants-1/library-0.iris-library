@@ -1,0 +1,3 @@
+library Gecode
+let int_max = 2147483646
+let int_min = -2147483646

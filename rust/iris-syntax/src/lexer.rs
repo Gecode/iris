@@ -190,7 +190,8 @@ struct StringFailure {
 
 /// Scans the string literal at `start` to its closing quote. An unclosed
 /// string ends its token at the line break and its diagnostic at the end of
-/// the source; otherwise the first invalid escape ends the diagnostic.
+/// the source; otherwise the first invalid escape, including a backslash
+/// before a line break, ends the diagnostic.
 fn scan_string(source: &str, start: usize) -> StringScan {
     let bytes = source.as_bytes();
     let mut offset = start + 1;
@@ -213,8 +214,17 @@ fn scan_string(source: &str, start: usize) -> StringScan {
             b'\n' => return unclosed(offset, failure),
             b'\\' => match scan_escape(source, offset) {
                 Ok(next) => offset = next,
-                Err(end) if matches!(bytes.get(end), None | Some(b'\n')) && end == offset + 1 => {
+                Err(end) if bytes.get(end).is_none() && end == offset + 1 => {
                     return unclosed(end, failure);
+                }
+                // A backslash before a line break is an invalid escape that
+                // includes the break; the token still ends at the break.
+                Err(end) if bytes.get(end) == Some(&b'\n') && end == offset + 1 => {
+                    let failure = failure.unwrap_or_else(|| StringFailure {
+                        message: "invalid escape before a line break in string".into(),
+                        end: end + 1,
+                    });
+                    return unclosed(end, Some(failure));
                 }
                 Err(end) => {
                     failure.get_or_insert_with(|| StringFailure {

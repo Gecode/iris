@@ -1,0 +1,4 @@
+a: [0] int
+s = sum(x in a: x)
+c = size(a)
+check all(x in a: false) && !any(x in a: true) && distinct(a) "empty"

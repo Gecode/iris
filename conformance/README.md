@@ -619,12 +619,16 @@ above exempts that serialization failure. Other exit 3 results remain hard failu
 ## Draft 1.0 cases
 
 The checked-in draft is `cases/1.0`, version `1.0.0-draft.1`. It contains
-the Specification examples and two hand-written opening failures. The
-[format library](../formats/README.md) belongs to the same suite version and
-holds the format cases ported from 0.1; select both roots together.
-Migration of the rest of the old corpus and a published suite archive remain
-later work. The Rust and C++ drivers implement parts
-of 1.0, and [gaps](gaps/README.md) accounts for the rest.
+the Specification examples, two hand-written opening failures, the cases
+carried from the 0.1 corpus in `carried/` and, in `rules/`, cases for rules
+that no other case covered. The [format library](../formats/README.md)
+belongs to the same suite version and holds the format cases ported from
+0.1; select both roots together. [`COVERAGE-1.0.md`](COVERAGE-1.0.md) maps
+every rule heading of the Specification and every error code to cases.
+`cases/1.0` holds 657 cases: 269 extracted examples, two opening failures in
+`read/`, 371 carried cases and fifteen in `rules/`.
+A published suite archive remains later work. The Rust and C++ drivers read
+every case, and [gaps](gaps/README.md) accounts for the other drivers.
 
 From the repository root:
 
@@ -664,19 +668,25 @@ results obtained by running a 1.0 implementation.
 ## Accounting for the 0.1 corpus
 
 [ADR 0020 §3](../docs/adr/0020-conformance-cases-and-error-codes-across-versions.md#3-the-10-suite-is-built-from-a-ledger-of-the-01-suite)
-requires a complete ledger at `cases/1.0/from-0.1.toml` when the corpus is
-ported. The repository ledger holds the entries of the 49 format cases of
-the saved revision so far, which
-[`scripts/check-format-ledger.sh`](../scripts/README.md#check-the-format-ledger)
-checks against that revision's format library; the rest of the corpus
-migration and the complete check belong to v1-057. Ordinary runs, schema checks and example extraction do
-not require a ledger. Small complete inventories exercise the contract:
+requires a complete ledger at `cases/1.0/from-0.1.toml`. It gives each of
+the 971 sources one disposition: the 922 cases of `cases/0.1` and the 49
+format cases of the saved revision `e32d9f308c9593116505843ef1f3cb432250cd56`.
+Of the 971 sources, 371 are rewritten as cases in `carried/`, 49 format
+cases are rewritten in `formats/`, 132 are retired one by one and 419
+Specification examples are retired as one group; none is converted. [The porting record](PORTING-1.0.md) gives the reasons. Ordinary runs, schema checks and example extraction do
+not require a ledger. From the repository root, with that revision in local
+Git:
 
 ```sh
-(cd rust && cargo test --locked -p gecode-iris-conformance --test ledger)
+scripts/check-ledger.sh
+(cd rust && cargo test --locked -p gecode-iris-conformance --test ledger --test coverage -- --nocapture)
 ```
 
-Once a complete ledger exists, check it from `rust/` with:
+[The script](../scripts/README.md#check-the-ledger) also fails when the
+frozen 0.1 tree differs from the saved revision. The `ledger` test checks
+the repository ledger the same way, and small complete inventories that
+exercise each rule of the contract; `coverage` checks the
+[coverage map](COVERAGE-1.0.md). To check another ledger, from `rust/`:
 
 ```sh
 cargo run --locked -p gecode-iris-conformance -- check-ledger SOURCE TARGET --source-formats OLD_FORMATS --target-formats NEW_FORMATS

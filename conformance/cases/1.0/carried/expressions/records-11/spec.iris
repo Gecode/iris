@@ -1,0 +1,5 @@
+sections until eof {
+  optional xs: after "A" [2] int
+  optional b: "B" {}
+}
+check !present(xs) || all(x in xs: x > 0) "positive"

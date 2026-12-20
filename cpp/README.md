@@ -49,7 +49,7 @@ float, string and boolean constants of host libraries, such as
 namespace; `param` declarations, which the caller sets; a last
 `instances [count] [key path] { ... }` statement, whose body the reader
 reads once per instance after the prefix; and the export of data as dzn.
-This is the whole of Iris 1.0: all 271 draft conformance cases pass. The
+This is the whole of Iris 1.0: every draft conformance case passes. The
 released 0.1.0 and the saved revision
 `e32d9f308c9593116505843ef1f3cb432250cd56` read Iris 0.1, with the spec
 builder, views and caller budgets that the 1.0 library does not have yet;

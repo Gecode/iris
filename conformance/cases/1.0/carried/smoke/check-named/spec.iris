@@ -1,0 +1,4 @@
+n: 0..
+m: 0..
+jobs: [n] { steps: [m] { x: int } }
+check all(j in jobs: all(s in j.steps: s.x > 0)) "positive"

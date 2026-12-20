@@ -1,0 +1,5 @@
+param k: 1..
+instances key name {
+  line "instance {name:word}"
+  line { x: [k] int, _: [] int }
+}

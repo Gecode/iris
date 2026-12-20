@@ -1,0 +1,6 @@
+param count: int = 0
+param label: word = "none"
+param signed: float = 0.0
+n = count
+name = label
+sign = signed

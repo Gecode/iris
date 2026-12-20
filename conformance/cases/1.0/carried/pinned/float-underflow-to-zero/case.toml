@@ -1,0 +1,7 @@
+# Derivation: 1.0 permits underflow to signed zero; the token is positive, so positive zero (0.1
+#   rejected it).
+operation = "read"
+section = "spec/1.0/values.md#numbers"
+source = "spec:spec/1.0/values.md#numbers"
+carried_from = "pinned/float-underflow-to-zero"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

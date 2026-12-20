@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["xs",{"array":"string"}],["k","int"]]},"data":{"xs":["1","2"],"k":2}}

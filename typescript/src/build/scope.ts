@@ -899,11 +899,14 @@ export class InstanceBlock extends Scope<0, "required"> {
     this.#key = key;
   }
 
-  /** `instances n { ... }`: exactly `n` instances. */
+  /**
+   * `instances n { ... }`: exactly `n` instances. A count that is a path whose first name is `key`
+   * prints in parentheses, `instances (key)`, since a bare `key` there begins the key clause.
+   */
   count(count: Operand<"int">): void {
     const site = caller();
     const ops = this.state.resolve(this.id, operandOps(count, "int"), site);
-    this.state.fill(this.#count, [text(" "), expr(ops, "atom")], site);
+    this.state.fill(this.#count, [text(" "), expr(ops, "count")], site);
   }
 
   /** `instances key path { ... }`: instances selected by the field that the path `key` names. */

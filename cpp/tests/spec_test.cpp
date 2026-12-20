@@ -282,11 +282,11 @@ void checks_bigints_before_reading() {
                         iris::ErrorCode::SourceType, 3, 8),
         "a range of a bigint and an int");
   check(source_error_at(prepare_error("xs: [2] int\ny = xs[1n]\n"),
-                        iris::ErrorCode::SourceType, 19, 21),
-        "a bigint subscript");
+                        iris::ErrorCode::SourceType, 18, 22),
+        "a bigint subscript, at the brackets");
   check(source_error_at(prepare_error("x: 1n.. subtract 1n\n"),
-                        iris::ErrorCode::SourceType, 8, 19),
-        "a bigint reader that subtracts");
+                        iris::ErrorCode::SourceType, 8, 16),
+        "a bigint reader that subtracts, at subtract");
 }
 
 void checks_tags_and_members_before_reading() {
@@ -575,11 +575,11 @@ void locates_matrix_failures() {
 
 void checks_instances_before_reading() {
   check(source_error_at(prepare_error("instances { a: int }\nb: int\n"),
-                        iris::ErrorCode::SourceContext, 21, 22),
-        "a statement after the instances, at the statement");
+                        iris::ErrorCode::SourceContext, 0, 9),
+        "a statement after the instances, at instances");
   check(source_error_at(prepare_error("a: { instances { b: int } }\n"),
-                        iris::ErrorCode::SourceContext, 15, 16),
-        "instances inside a block, after the keyword");
+                        iris::ErrorCode::SourceContext, 5, 14),
+        "instances inside a block, at the keyword");
   check(source_error_at(prepare_error("instances 3\n"),
                         iris::ErrorCode::SourceSyntax, 12, 12),
         "instances without a block");
@@ -631,7 +631,7 @@ void checks_alphabets_before_reading() {
   check(source_error_at(
             prepare_error(
                 "x: line chars \"ab\" as indices from 9223372036854775807\n"),
-            iris::ErrorCode::SourceType, 35, 54),
+            iris::ErrorCode::SourceNumber, 35, 54),
         "a last index outside the 64-bit range, at the base");
   check(prepare_error("x: one of \"a\" | \"b\" as indices from "
                       "99999999999999999999\n")
@@ -927,6 +927,88 @@ void locates_witnesses() {
                 iris::Path{"m", std::size_t{1}, std::size_t{0}} &&
             cell.error().context() == subscripts,
         "a cell with its subscripts as context");
+}
+
+/// The place of a failed check that `input` gives `spec`: its path and
+/// input bytes
+struct CheckPlace {
+  iris::Path path;
+  std::size_t start = 0;
+  std::size_t end = 0;
+
+  bool operator==(const CheckPlace &) const = default;
+};
+
+std::optional<CheckPlace> check_place(std::string_view spec,
+                                      std::string_view input) {
+  const auto read = iris::Spec::parse(spec).try_read_text(input);
+  if (read || (read.error().code() != iris::ErrorCode::CheckFailed) ||
+      !read.error().input_span())
+    return std::nullopt;
+  return CheckPlace{.path = read.error().path().value_or(iris::Path{}),
+                    .start = read.error().input_span()->start,
+                    .end = read.error().input_span()->end};
+}
+
+void locates_witnesses_without_descent() {
+  // A compound operand of `!` or `==` gives no witness, so the record does
+  check(check_place("a: [2] int\ncheck !(a[0] == 1) \"m\"\n", "1 2") ==
+            CheckPlace{.path = {}, .start = 0, .end = 0},
+        "a negated comparison, at its record");
+  check(check_place("a: [2] int\ncheck all(x in a: x > 1) == true \"m\"\n",
+                    "1 2") == CheckPlace{.path = {}, .start = 0, .end = 0},
+        "a compared quantifier, at its record");
+  // A negated path keeps its location
+  check(check_place("a: [2] int\nok = a[1] > 5\ncheck !ok \"m\"\n", "7 9") ==
+            CheckPlace{.path = {"a", std::size_t{1}}, .start = 2, .end = 3},
+        "a negated path, at its input");
+  // A failing `all` descends into a nested `all` over another array
+  check(check_place("lim: [2] int\nxs: [2] int\n"
+                    "check all(l in lim: all(x in xs: x > 1)) \"m\"\n",
+                    "1 2 3 1") ==
+            CheckPlace{.path = {"xs", std::size_t{1}}, .start = 6, .end = 7},
+        "a nested quantifier, at its failing element");
+}
+
+void locates_source_errors_at_their_construct() {
+  check(source_error_at(prepare_error("x: int\ny: [2] { param n: int }\n"),
+                        iris::ErrorCode::SourceContext, 16, 21),
+        "a parameter in a block, at its keyword");
+  check(source_error_at(
+            prepare_error("instances { a: int }\ninstances { b: int }\n"),
+            iris::ErrorCode::SourceContext, 0, 9),
+        "a statement after instances, at instances");
+  check(source_error_at(prepare_error("stop \"\"\nx: int\n"),
+                        iris::ErrorCode::SourcePattern, 5, 7),
+        "an empty prefix, at its string");
+  check(source_error_at(prepare_error("x: int subtract 1.5\n"),
+                        iris::ErrorCode::SourceType, 7, 15),
+        "an adjustment by a float, at subtract");
+  check(
+      source_error_at(prepare_error("a: [2] int\ncheck all(x in a: x) \"m\"\n"),
+                      iris::ErrorCode::SourceType, 17, 20),
+      "a quantifier of ints, at its name");
+  check(source_error_at(prepare_error("a: int\nlet b = a.x\n"),
+                        iris::ErrorCode::SourceType, 17, 18),
+        "a field of a scalar, at the field name");
+  check(source_error_at(prepare_error("a: [2] int\nlet b = a[\"x\"]\n"),
+                        iris::ErrorCode::SourceType, 20, 25),
+        "a string subscript, at the brackets");
+  check(source_error_at(prepare_error("line \"{x:[2] int}\"\n"),
+                        iris::ErrorCode::SourcePattern, 5, 18),
+        "a capture of an array, at the whole pattern");
+  check(source_error_at(prepare_error("line \"{x:int,}\"\n"),
+                        iris::ErrorCode::SourcePattern, 5, 15),
+        "a malformed capture reader, at the whole pattern");
+  check(source_error_at(prepare_error("x: line { instances { a: int } }\n"),
+                        iris::ErrorCode::SourceContext, 10, 19),
+        "instances in a block, at its keyword");
+  check(iris::Spec::try_parse("let n = 3\ninstances { let n = 4, a: int }\n")
+            .has_value(),
+        "an instance body shadows a prefix binding");
+  check(source_error_at(prepare_error("n: int\ninstances { n: int }\n"),
+                        iris::ErrorCode::SourceDuplicate, 19, 20),
+        "an instance field that repeats a prefix field");
 }
 
 void copies_and_narrows() {
@@ -1324,6 +1406,8 @@ int main() {
     reads_routing_readers();
     evaluates_check_locations_on_failure();
     locates_witnesses();
+    locates_witnesses_without_descent();
+    locates_source_errors_at_their_construct();
     copies_and_narrows();
     locates_captures_inside_patterns();
     reads_through_settings();

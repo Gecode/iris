@@ -1,0 +1,2 @@
+a: [2] int
+let z = sum(x in a: x)

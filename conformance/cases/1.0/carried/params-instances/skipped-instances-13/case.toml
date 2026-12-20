@@ -1,0 +1,9 @@
+# Derivation: No size limit remains (ADR 0021). Instance a's check n <= 3 fails and is saved, and
+#   reading continues: x is 1000000000 by 1000000000, so its third cell x[0][2] meets the word
+#   instance on line 4, an invalid int: fatal.
+operation = "read"
+section = "spec/1.0/operations.md#checks-during-a-read"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+selector = { key_string = "b" }
+carried_from = "params-instances/skipped-instances-13"
+change = "spec/1.0/appendix-a-from-0.1.md#owned-results-exports-diagnostics-and-limits"

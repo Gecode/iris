@@ -57,11 +57,11 @@ name resolution and library preparation require the additional prose rules.
 | `E-SPEC-UTF8` | source | Reader-spec bytes are not UTF-8. | A reader spec containing byte ff. |
 | `E-SOURCE-CHARACTER` | source | A source character is forbidden or unrecognized. | `x: int` followed by NUL. |
 | `E-SOURCE-STRING` | source | A source string escape or closing quote is invalid. | `expect "x`. |
-| `E-SOURCE-NUMBER` | source | A syntactically valid source numeric literal is unrepresentable. | `x = 9223372036854775808`. |
+| `E-SOURCE-NUMBER` | source | A syntactically valid source numeric literal is unrepresentable, or the last index it implies is. | `x = 9223372036854775808`. |
 | `E-SOURCE-SYNTAX` | source | The outer source syntax is invalid. | `x:`. |
-| `E-SOURCE-PATTERN` | source | A decoded pattern or its capture syntax is invalid. | `line "{x:int}{y:int}"` has adjacent captures. |
+| `E-SOURCE-PATTERN` | source | A decoded pattern or its capture syntax, or a decoded comment or stop prefix, is invalid. | `line "{x:int}{y:int}"` has adjacent captures. |
 | `E-SOURCE-NAME` | source | A reference is unbound or a declaration uses a reserved or discard name. | `x = missing`. |
-| `E-SOURCE-DUPLICATE` | source | Two declarations conflict in one scope or a label spelling is ambiguous. | `x: int, x: int`. |
+| `E-SOURCE-DUPLICATE` | source | Two declarations conflict in one scope, a label spelling is ambiguous, or a comment or stop prefix is repeated or overlaps another. | `x: int, x: int`. |
 | `E-SOURCE-TYPE` | source | An expression, reader, path or branch has an incompatible static type or schema. | `x = 1 + 1n`. |
 | `E-SOURCE-CONTEXT` | source | A well-formed construct occurs in a forbidden context. | `x: line line int`. |
 | `E-SOURCE-LIBRARY` | source | A host library namespace or member is missing, duplicated or reserved. | `x: 0..Gecode.max_int` without a Gecode library. |

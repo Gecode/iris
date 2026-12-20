@@ -1,0 +1,7 @@
+# Derivation: Arms dispatch by label in any order; fields come in declaration order. "N :" matches N:
+#   beside the colon. The DATA arm needs n first, which it has.
+operation = "read"
+section = "spec/1.0/reading.md#sections"
+source = "spec:spec/1.0/reading.md#sections"
+carried_from = "structure/sections-1"
+change = "spec/1.0/appendix-a-from-0.1.md#sections-keys-and-matrices"

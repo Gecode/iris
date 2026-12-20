@@ -1,0 +1,3 @@
+type W = word
+type V = W
+line "{x:V} {y:0..1}"

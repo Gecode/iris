@@ -1,0 +1,6 @@
+# Derivation: r[1] = [3,3,4] has three elements; the second subscript fails.
+operation = "read"
+section = "spec/1.0/values.md#expressions-and-checks"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "expressions/expressions-5"
+change = "spec/1.0/appendix-a-from-0.1.md#checks-use-ordinary-values-and-explicit-quantifiers"

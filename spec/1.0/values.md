@@ -72,7 +72,8 @@ array dimensions. A skipped use demands nothing. A direct alias such
 as `let copy = x` preserves absence. Testing `present(copy)` tests the
 same value as `present(x)`. A missing field differs from a bad index,
 which fails even inside `present`. An unknown field is
-always a source error.
+always a source error. A name absent from a record schema is unbound,
+and selecting a field of a scalar is a type error at the field name.
 
 For a variant, a field available in only some arms is optional when
 its underlying schema agrees wherever it occurs. For example, a hard
@@ -191,6 +192,8 @@ No comparison of records or arrays. A subscript must be an in-bounds int.
 | `all(x in a: p)`, `any(x in a: p)` | Stop at the first deciding boolean, respectively true and false on empty input |
 | `sum(x in a where p: e)` | Add e for each element satisfying p, in order, without forming a new array |
 
+A built-in function with the wrong number or form of arguments is a type
+error at its name; any other function name is unbound.
 `size` needs only the length. `distinct`, `sum`, `min` and `max` demand
 each scalar when visited, in order. Thus `distinct` on `[2,2,absent]`
 returns false and on `[2,absent,2]` fails at the second position.

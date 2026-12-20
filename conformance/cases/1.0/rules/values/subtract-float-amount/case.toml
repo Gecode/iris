@@ -1,0 +1,5 @@
+# Derivation: subtract k on an int subtracts the int k; a float amount is an incompatible
+#   type at the subtract keyword, [7,15).
+operation = "parse"
+section = "spec/1.0/values.md#numbers"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

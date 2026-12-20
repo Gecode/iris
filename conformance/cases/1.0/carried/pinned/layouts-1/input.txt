@@ -1,0 +1,9 @@
+FULL 1
+UR
+LR
+UDR 1
+LDR 1
+UC
+LC
+UDC 1
+LDC 1

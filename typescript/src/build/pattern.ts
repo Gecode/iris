@@ -4,7 +4,7 @@ import type { HandleDepth, HandleValue, Presence } from "../handle.js";
 import type { Origin } from "./expr.js";
 import { Field } from "./field.js";
 import type { Scalar } from "./reader.js";
-import { text, type State, type Token } from "./state.js";
+import { STRING_END, STRING_START, text, type State, type Token } from "./state.js";
 import { quoted } from "./text.js";
 
 /** A capture that keeps nothing, `{_:T}`, made with `discardCapture`. */
@@ -83,12 +83,24 @@ export class Pattern {
           if (bound === null) {
             tokens.push(text("{_:word}"));
           } else {
-            tokens.push(text(`{${bound.name}:`), ...bound.scalar, text("}"));
+            tokens.push(
+              text(`{${bound.name}:`),
+              STRING_START,
+              ...bound.scalar,
+              STRING_END,
+              text("}"),
+            );
           }
           break;
         }
         case "discard":
-          tokens.push(text("{_:"), ...state.resolveTokens(scope, piece.scalar, site), text("}"));
+          tokens.push(
+            text("{_:"),
+            STRING_START,
+            ...state.resolveTokens(scope, piece.scalar, site),
+            STRING_END,
+            text("}"),
+          );
           break;
       }
     }

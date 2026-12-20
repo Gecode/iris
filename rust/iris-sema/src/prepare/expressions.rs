@@ -155,25 +155,25 @@ impl Resolver<'_> {
             K::IndexExpression => {
                 let base = self.expression(&children[0])?;
                 let index = self.expression(&children[1])?;
-                self.require(&index, &Schema::Int)?;
+                // Both kinds of misuse select the complete bracketed subscript.
+                let subscript = TextRange::new(
+                    tokens[0].text_range().start(),
+                    tokens.last().expect("closing bracket").text_range().end(),
+                );
+                if index.schema.operand() != &Schema::Int {
+                    return Err(self.error(ErrorCode::Type, subscript, "an index is an int"));
+                }
                 let schema = match base.schema.required() {
                     Schema::Array(element) => (**element).clone(),
                     // A row of a matrix is an array of its cells.
                     Schema::Matrix(cell) => Schema::Array(cell.clone()),
                     _ => {
-                        return Err(self.error(
-                            ErrorCode::Type,
-                            span(node),
-                            "index needs an array",
-                        ));
+                        return Err(self.error(ErrorCode::Type, subscript, "index needs an array"));
                     }
                 };
                 (
                     ExpressionKind::Index {
-                        subscript: TextRange::new(
-                            tokens[0].text_range().start(),
-                            tokens.last().expect("closing bracket").text_range().end(),
-                        ),
+                        subscript,
                         base: Box::new(base),
                         index: Box::new(index),
                     },
@@ -307,7 +307,11 @@ impl Resolver<'_> {
                 Ok((selector, schema.optional()))
             }
             Schema::Variant(arms) => self.member(arms, name, known),
-            _ => Err(unknown()),
+            _ => Err(self.error(
+                ErrorCode::Type,
+                name.text_range(),
+                "only a record has fields",
+            )),
         }
     }
     /// The member `name` of a variant with `arms`, or of the arm with the
@@ -446,6 +450,13 @@ impl Resolver<'_> {
     fn call(&mut self, node: &SyntaxNode, arguments: &[SyntaxNode]) -> Result<Expression, Error> {
         let name = tokens(node)[0].clone();
         let name_span = name.text_range();
+        if matches!(name.text(), "all" | "any") {
+            return Err(self.error(
+                ErrorCode::Type,
+                name_span,
+                &format!("'{0}' needs the form {0}(x in a: e)", name.text()),
+            ));
+        }
         if !ARRAY_FUNCTIONS.contains(&name.text()) {
             return Err(unknown_function(self, &name));
         }
@@ -641,8 +652,16 @@ impl Resolver<'_> {
                     filter = Some(Box::new(condition));
                 } else {
                     let value = self.expression(&child)?;
+                    // The function name requires the schema of its body.
                     match quantifier {
-                        Some(_) => self.require(&value, &Schema::Bool)?,
+                        Some(_) if value.schema.operand() == &Schema::Bool => {}
+                        Some(_) => {
+                            return Err(self.error(
+                                ErrorCode::Type,
+                                name_span,
+                                "a quantifier needs a boolean body",
+                            ));
+                        }
                         None if matches!(
                             value.schema.operand(),
                             Schema::Int | Schema::BigInt | Schema::Float
@@ -650,7 +669,7 @@ impl Resolver<'_> {
                         None => {
                             return Err(self.error(
                                 ErrorCode::Type,
-                                value.span,
+                                name_span,
                                 "a sum needs a number",
                             ));
                         }

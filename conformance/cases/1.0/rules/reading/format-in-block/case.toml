@@ -1,0 +1,5 @@
+# Derivation: format is a setting, and the grammar admits it in a block, but a setting is a
+#   context error in every block, at its keyword: format at [9,15).
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

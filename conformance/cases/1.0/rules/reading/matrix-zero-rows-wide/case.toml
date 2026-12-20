@@ -1,0 +1,6 @@
+# Derivation: ADR 0021: a 0 by 2147483648 matrix reads no cells, so it succeeds on empty
+#   input. Only the matrix retains its column count when the row count is zero, so both
+#   dimensions stay in the shape.
+operation = "read"
+section = "spec/1.0/reading.md#keyed-rows-and-matrices"
+source = "spec:spec/1.0/reading.md#keyed-rows-and-matrices"

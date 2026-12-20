@@ -1,0 +1,4 @@
+n: int
+type T = 0..n
+let n2 = n
+rows: [2] { b: T }

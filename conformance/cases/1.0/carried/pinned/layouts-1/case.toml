@@ -1,0 +1,8 @@
+# Derivation: A 1 by 1 matrix: full and diagonal layouts read the one cell, 1 + 10 = 11; the others
+#   read none and fill the omitted diagonal with positive zero, without bounds or adjustment.
+#   0.1's offset 10 is subtract (-10).
+operation = "read"
+section = "spec/1.0/reading.md#keyed-rows-and-matrices"
+source = "spec:spec/1.0/reading.md#keyed-rows-and-matrices"
+carried_from = "pinned/layouts-1"
+change = "spec/1.0/appendix-a-from-0.1.md#sections-keys-and-matrices"

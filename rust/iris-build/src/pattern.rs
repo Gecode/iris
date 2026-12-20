@@ -103,13 +103,16 @@ impl Pattern {
                 Part::Capture(CaptureRef(origin)) => match state.bind_capture(origin, site) {
                     Some((name, scalar)) => {
                         tokens.push(Token::Text(format!("{{{name}:")));
+                        tokens.push(Token::InString(true));
                         tokens.extend(scalar);
+                        tokens.push(Token::InString(false));
                         tokens.push(Token::Text("}".into()));
                     }
                     None => tokens.push(Token::Text("{_:word}".into())),
                 },
                 Part::Discard(scalar) => {
                     tokens.push(Token::Text("{_:".into()));
+                    tokens.push(Token::InString(true));
                     for token in scalar.0 {
                         tokens.push(match token {
                             Token::Expr(ops, level) => {
@@ -118,6 +121,7 @@ impl Pattern {
                             other => other,
                         });
                     }
+                    tokens.push(Token::InString(false));
                     tokens.push(Token::Text("}".into()));
                 }
             }

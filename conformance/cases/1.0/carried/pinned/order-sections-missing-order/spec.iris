@@ -1,0 +1,4 @@
+sections until "END" {
+  a: "A" {}
+  b: "B" {}
+}

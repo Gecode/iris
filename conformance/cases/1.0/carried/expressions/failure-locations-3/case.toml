@@ -1,0 +1,8 @@
+# Derivation: row[1] = [3,0] fails. Inside a failing all, min(r) is no direct operand path (a
+#   uniquely selected value is a choice only outside a binder), so the witness is the failing
+#   element row[1], zero-width at its first token 3. Context omits the witness itself.
+operation = "read"
+section = "spec/1.0/operations.md#failures-and-locations"
+source = "spec:spec/1.0/operations.md#failures-and-locations"
+carried_from = "expressions/failure-locations-3"
+change = "spec/1.0/appendix-a-from-0.1.md#checks-use-ordinary-values-and-explicit-quantifiers"

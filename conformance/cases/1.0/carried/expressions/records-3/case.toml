@@ -1,0 +1,7 @@
+# Derivation: Identical to records-1 in 0.1; here each row computes its length as a field of its
+#   record, 3 and 2, and the check compares those with the width.
+operation = "read"
+section = "spec/1.0/values.md#the-semantic-model"
+source = "spec:spec/1.0/values.md#the-semantic-model"
+carried_from = "expressions/records-3"
+change = "spec/1.0/appendix-a-from-0.1.md#read-fields-compute-fields-bind-local-calculations"

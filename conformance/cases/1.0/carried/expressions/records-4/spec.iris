@@ -1,0 +1,3 @@
+n: int
+jobs: [n] { ready: int, due: int }
+check all(j in jobs: j.ready <= j.due) "window"

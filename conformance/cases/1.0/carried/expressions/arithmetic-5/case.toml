@@ -1,0 +1,7 @@
+# Derivation: 0 minus the minimum int is 2^63, outside int: the span is the operator, input null,
+#   and the path names the local binding b.
+operation = "read"
+section = "spec/1.0/values.md#numbers"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"
+carried_from = "expressions/arithmetic-5"
+change = "spec/1.0/appendix-a-from-0.1.md#exact-numbers-and-checked-arithmetic"

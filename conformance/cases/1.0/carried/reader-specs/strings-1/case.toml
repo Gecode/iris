@@ -1,0 +1,7 @@
+# Derivation: The escapes \n, \t, \\ and \" decode to one scalar each. 0.1's let published s; in 1.0
+#   a computed field does.
+operation = "read"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/reading.md#source"
+carried_from = "reader-specs/strings-1"
+change = "spec/1.0/appendix-a-from-0.1.md#read-fields-compute-fields-bind-local-calculations"

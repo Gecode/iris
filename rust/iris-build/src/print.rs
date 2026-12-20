@@ -118,6 +118,7 @@ pub(crate) fn render(state: &State) -> Rendered {
     let mut issues = Vec::new();
     let mut depth = 0usize;
     let mut site = None;
+    let mut in_string = false;
     let mut index = 0;
     while index < tokens.len() {
         match &tokens[index] {
@@ -129,6 +130,7 @@ pub(crate) fn render(state: &State) -> Rendered {
                 sites.push(text.len(), at);
                 site = Some(*at);
             }
+            Token::Text(piece) if in_string => text.push_str(&escaped(piece)),
             Token::Text(piece) => text.push_str(piece),
             Token::Expr(ops, level) => {
                 let printed = expression(ops, *level, &mut names);
@@ -137,7 +139,11 @@ pub(crate) fn render(state: &State) -> Rendered {
                         issues.push(Issue::new(BuildErrorKind::Printable, message, site));
                     }
                 }
-                text.push_str(&printed.text);
+                if in_string {
+                    text.push_str(&escaped(&printed.text));
+                } else {
+                    text.push_str(&printed.text);
+                }
             }
             Token::Open => {
                 if !text.ends_with(' ') {
@@ -158,6 +164,7 @@ pub(crate) fn render(state: &State) -> Rendered {
                 text.push('}');
             }
             Token::Slot(_) => {}
+            Token::InString(inside) => in_string = *inside,
         }
         index += 1;
     }
@@ -171,6 +178,12 @@ pub(crate) fn render(state: &State) -> Rendered {
     }
 }
 
+/// `source` as it is written inside a string literal.
+fn escaped(source: &str) -> String {
+    let literal = quoted(source);
+    literal[1..literal.len() - 1].to_owned()
+}
+
 const OR: u8 = 1;
 const COMPARISON: u8 = 3;
 const SUM: u8 = 4;
@@ -181,7 +194,7 @@ fn minimum(level: Level) -> u8 {
     match level {
         Level::Expr => OR,
         Level::Sum => SUM,
-        Level::Atom => ATOM,
+        Level::Atom | Level::Count => ATOM,
     }
 }
 
@@ -204,6 +217,12 @@ fn signed(negative: bool, magnitude: String) -> (String, u8) {
     } else {
         (magnitude, ATOM)
     }
+}
+
+/// Whether `text` is a path whose first name is `key`.
+fn starts_with_key(text: &str) -> bool {
+    text.strip_prefix("key")
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
 }
 
 /// Print postfix `ops` at `level`, without recursion.
@@ -310,8 +329,11 @@ fn expression(ops: &[Op], level: Level, names: &mut Names) -> Printed {
         };
         stack.push(item);
     }
-    let text = stack
+    let mut text = stack
         .pop()
         .map_or_else(String::new, |item| wrap(item, minimum(level)));
+    if level == Level::Count && starts_with_key(&text) {
+        text = format!("({text})");
+    }
     Printed { text, problems }
 }

@@ -1,0 +1,4 @@
+# Derivation: An empty stop prefix is an invalid pattern at its string, "" at [5,7).
+operation = "parse"
+section = "spec/1.0/reading.md#cursor"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

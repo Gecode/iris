@@ -156,7 +156,11 @@ Evaluated Executor::evaluate(const PlanExpr &expr) {
     return {.integer = *value};
   }
   case PlanExprKind::Not: {
+    // A negated path keeps its location, but no witness descends through a
+    // negation into a compound operand
     Evaluated operand = value(*expr.left);
+    if (expr.left->kind != PlanExprKind::Path)
+      return {.truth = !operand.truth};
     operand.truth = !operand.truth;
     return operand;
   }
@@ -486,6 +490,10 @@ Evaluated Executor::compare(const PlanExpr &expr) {
     if (!binders_.empty() &&
         ((operand->kind != PlanExprKind::Path) || !witnesses(*operand)))
       continue;
+    // Nor does a witness descend into a computed boolean operand
+    if ((operand->kind != PlanExprKind::Path) &&
+        (expr.operand == Operand::Bool) && !evaluated->stored)
+      continue;
     const std::optional<Cell> located = location(*evaluated);
     if (!located)
       continue;
@@ -797,7 +805,9 @@ Evaluated Executor::quantifier(const PlanExpr &expr) {
         result.subscripts.begin(),
         subscripts_.begin() + static_cast<std::ptrdiff_t>(start),
         subscripts_.begin() + static_cast<std::ptrdiff_t>(collection));
-  if (!witnesses(*expr.left)) {
+  // A failing `all` descends into its failing element; the array of a
+  // failing `any` locates only when it depends on the current binder
+  if (!all && !witnesses(*expr.left)) {
     result.witness.reset();
     result.context.clear();
     result.subscripts.clear();

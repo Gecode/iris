@@ -1,0 +1,4 @@
+param k: int = 3
+param m: int = 0
+n: int
+x: [n * k - m] int
