@@ -1,109 +1,122 @@
 import { readFileSync } from "node:fs";
 import {
-  type Arms,
-  defined,
-  div,
-  type Field,
   float,
   floatLit,
-  gecode,
+  floatRange,
   int,
-  p,
+  layouts,
+  matrix,
+  oneOf,
   range,
   rest,
-  size,
   spec,
   trackCaller,
+  ty,
+  until,
   word,
+  type Arm,
+  type Field,
+  type Presence,
+  type Scalar,
+  type SpecBuilder,
 } from "gecode-iris/build";
 
-/** Whether `entry` is one of `values`: `entry == "A" || entry == "B"`. */
-function oneOf(entry: Field<"string", 0>, first: string, ...others: string[]) {
-  return others.reduce((test, value) => test.or(entry.eq(value)), entry.eq(first));
-}
+/** The labels of EDGE_WEIGHT_FORMAT and the matrix layouts they name. */
+const PACKINGS = [
+  ["FULL_MATRIX", "full"],
+  ["LOWER_ROW", "lower by rows"],
+  ["UPPER_ROW", "upper by rows"],
+  ["LOWER_COL", "lower by columns"],
+  ["UPPER_COL", "upper by columns"],
+  ["LOWER_DIAG_ROW", "lower diagonal by rows"],
+  ["UPPER_DIAG_ROW", "upper diagonal by rows"],
+  ["LOWER_DIAG_COL", "lower diagonal by columns"],
+  ["UPPER_DIAG_COL", "upper diagonal by columns"],
+] as const;
 
 /**
- * Adds the optional section `title` of `n` lines `node x y`, with the entries
- * named `${prefix}node`, `${prefix}x` and `${prefix}y`.
+ * The section of an arm that lists `n` points after its label line, one per
+ * line as `id x y`, placed by their ids from 1.
  */
-const coordinateSection = trackCaller(
-  (arms: Arms, title: string, n: Field<"int", 0>, prefix: string) =>
-    arms.arm(title, { optional: true }, (a) =>
-      a.repeat(n, (line) => {
-        line.read(`${prefix}node`, int);
-        const x = line.read(`${prefix}x`, float);
-        const y = line.read(`${prefix}y`, float);
-        return { nodes: line.record, x, y };
-      }),
+const points = trackCaller(
+  (arm: Arm<0, Presence>, n: Field<"int", 0, "required">, coordinate: Scalar<"float">) =>
+    arm.after((r) =>
+      r.keyed(n, "id", 1, (point) => ({
+        id: point.field("id").read(int()),
+        x: point.field("x").read(coordinate),
+        y: point.field("y").read(coordinate),
+      })),
     ),
 );
 
 /**
- * Reads a TSPLIB file, which gives either an explicit distance matrix or node
- * coordinates, from which the distances follow.
+ * Reads a symmetric travelling salesman instance in TSPLIB: specification
+ * lines in any order, then the node coordinates or the edge weights, which
+ * the edge weight type requires, in one of nine matrix layouts.
  */
-export function tsplib() {
-  return spec("tsplib", (b) => {
-    b.comment("COMMENT");
-    const name = b.optionalCapture("name", rest);
-    const problemType = b.optionalCapture("type", word);
-    const n = b.capture("n", range(2, 46340));
-    const edgeWeightType = b.optionalCapture("edge_weight_type", word);
-    const edgeWeightFormat = b.optionalCapture("edge_weight_format", word);
-    const nodeCoordType = b.optionalCapture("node_coord_type", word);
-    const displayDataType = b.optionalCapture("display_data_type", word);
-    const { coordinates, weight } = b.sections({ until: "EOF" }, (s) => {
-      s.arm(p`NAME : ${name}`, { optional: true });
-      s.arm(p`TYPE : ${problemType}`, { optional: true });
-      s.arm(p`DIMENSION : ${n}`);
-      s.arm(p`EDGE_WEIGHT_TYPE : ${edgeWeightType}`, { optional: true });
-      s.arm(p`EDGE_WEIGHT_FORMAT : ${edgeWeightFormat}`, { optional: true });
-      s.arm(p`NODE_COORD_TYPE : ${nodeCoordType}`, { optional: true });
-      s.arm(p`DISPLAY_DATA_TYPE : ${displayDataType}`, { optional: true });
-      const handles = {
-        coordinates: coordinateSection(s, "NODE_COORD_SECTION", n, ""),
-        weight: s.arm("EDGE_WEIGHT_SECTION", { optional: true }, (a) => {
-          a.if(defined(edgeWeightFormat).not(), (t) => t.set(edgeWeightFormat, "FULL_MATRIX"));
-          const weights = range(0, div(gecode.intMax, n)).dims(n, n).layout(edgeWeightFormat);
-          return a.read("weight", weights);
-        }),
-      };
-      coordinateSection(s, "DISPLAY_DATA_SECTION", n, "display_");
-      return handles;
-    });
-    b.if(defined(edgeWeightType).not(), (t) => t.set(edgeWeightType, "EXPLICIT"));
-
-    const { x, y } = coordinates;
-    const limit = floatLit(1e9);
-    b.if(edgeWeightType.eq("EXPLICIT"), (t) => {
-      t.check(defined(weight), "no EDGE_WEIGHT_SECTION");
-      t.check(size(weight).eq(n), "edge weights do not match DIMENSION");
-    }).else((e) => {
-      e.check(
-        oneOf(edgeWeightType, "EUC_2D", "CEIL_2D", "ATT", "GEO"),
-        "EDGE_WEIGHT_TYPE must be EXPLICIT, EUC_2D, CEIL_2D, ATT, or GEO",
-      );
-      e.check(defined(x), "no NODE_COORD_SECTION");
-      e.check(size(coordinates.nodes).eq(n), "coordinates do not match DIMENSION");
-      e.check(
-        x.ge(limit.neg()).and(x.le(limit)).and(y.ge(limit.neg())).and(y.le(limit)),
-        "coordinates must be between -1e9 and 1e9",
-      );
-    });
-    return { name, n, edgeWeightType, weight, x, y };
+export function tsplib(b: SpecBuilder) {
+  const metricType = b.defineType("Metric", (r) =>
+    r.read(oneOf(["EXPLICIT", "EUC_2D", "CEIL_2D", "ATT", "GEO"])),
+  );
+  const coord = b.defineType("Coord", (r) => r.read(floatRange(floatLit(-1e9)).to(floatLit(1e9))));
+  const packingType = b.defineType("Packing", (r) => r.read(layouts(PACKINGS)));
+  return b.sections(until("EOF"), (s) => {
+    const name = s.arm("name", ["NAME :"]).optional().read(rest());
+    const comments = s.arm("comments", ["COMMENT :"]).many().read(rest());
+    const kind = s.arm("kind", ["TYPE :"]).optional().read(word());
+    const n = s.arm("n", ["DIMENSION :"]).read(range(2));
+    const metric = s
+      .arm("metric", ["EDGE_WEIGHT_TYPE :"])
+      .readOr(ty(metricType).scalar(), "EXPLICIT");
+    const packing = s
+      .arm("packing", ["EDGE_WEIGHT_FORMAT :"])
+      .readOr(ty(packingType).scalar(), "FULL_MATRIX");
+    const coordType = s.arm("coord_type", ["NODE_COORD_TYPE :"]).optional().read(word());
+    const displayType = s.arm("display_type", ["DISPLAY_DATA_TYPE :"]).optional().read(word());
+    const [nodes, node] = points(
+      s.arm("nodes", ["NODE_COORD_SECTION"]).requiredWhen(metric.ne("EXPLICIT")),
+      n,
+      ty(coord).scalar(),
+    );
+    const weights = s
+      .arm("weights", ["EDGE_WEIGHT_SECTION"])
+      .requiredWhen(metric.eq("EXPLICIT"))
+      .after((r) => r.read(matrix(n, n, range(0)).layout(packing)));
+    const [display, displayPoint] = points(
+      s.arm("display", ["DISPLAY_DATA_SECTION"]).optional(),
+      n,
+      float(),
+    );
+    return {
+      name,
+      comments,
+      kind,
+      n,
+      metric,
+      packing,
+      coordType,
+      displayType,
+      nodes,
+      node,
+      weights,
+      display,
+      displayPoint,
+    };
   });
 }
 
 if (import.meta.main) {
-  const problem = tsplib();
+  const [tsp, { name, n, metric, nodes, node, weights, display }] = spec(tsplib);
   for (const example of ["explicit-five", "euc-2d-five"]) {
-    const data = problem.read(readFileSync(`formats/tsplib/cases/${example}/input.txt`));
-    console.log(`${data.name ?? "unnamed"}: ${data.n} cities, ${data.edgeWeightType ?? "?"}`);
-    for (const row of data.weight ?? []) {
-      console.log(`  ${row.join(" ")}`);
-    }
-    if (data.x !== undefined && data.y !== undefined) {
-      console.log(`  x ${data.x.join(" ")}\n  y ${data.y.join(" ")}`);
-    }
+    const path = `formats/tsplib/cases/${example}/input.txt`;
+    const data = tsp.read(readFileSync(path), path);
+    console.log(`${data.get(name) ?? "unnamed"}: ${data.get(n)} cities, ${data.get(metric)}`);
+    // The metric requires one of the sections; a section that is missing is undefined.
+    const rows = data.get(weights);
+    console.log(`  weights ${rows?.map((row) => row.join(" ")).join(" / ") ?? "absent"}`);
+    const [ids, xs, ys] = [data.get(node.id), data.get(node.x), data.get(node.y)];
+    const places = ids?.map((id, index) => `${id}:(${xs?.[index]}, ${ys?.[index]})`);
+    console.log(`  nodes ${data.get(nodes) === undefined ? "absent" : places?.join(" ")}`);
+    console.log(`  display ${data.get(display) === undefined ? "absent" : "given"}`);
   }
 }

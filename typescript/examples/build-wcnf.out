@@ -1,12 +1,16 @@
-variant 2022:
-  hard 1 2 -3
-  soft -1
-  hard -2 3
-  soft 2
-  soft -3 1
-variant 2021:
-  hard 1 2 -3
-  soft -1
-  hard -2 3
-  soft 2
-  weights 10 5 10 4
+hard-and-soft: current
+  hard: 1 2 -3
+  soft 5: -1
+  hard: -2 3
+  soft 3: 2
+  soft 3: -3 1
+p-line-top: legacy
+  top 10
+  hard: 1 2 -3
+  soft 5: -1
+  hard: -2 3
+  soft 4: 2
+top-beyond-64-bits: legacy
+  top 18446744073709551615
+  soft 9223372036854775807: -1
+  soft 9223372036854775807: -2

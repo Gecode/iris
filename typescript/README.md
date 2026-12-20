@@ -19,9 +19,8 @@ data.project(["jobs", "steps", "duration"]); // [[4, 3], []]
 process.stdout.write(data.toJSON());
 ```
 
-The [spec builder](#spec-builder) builds Iris 1.0 reader specs. The format
-builders in `examples/` still build Iris 0.1 specs; see
-[Development state](#development-state).
+The [spec builder](#spec-builder) builds Iris 1.0 reader specs, and
+`examples/` holds a builder for every format of the format library.
 
 The package is ESM only and needs Node 22.12 or later. It runs in Node,
 browsers, workerd (Cloudflare Workers) and other edge runtimes; see
@@ -568,10 +567,14 @@ works with every entry point.
 output for the opening job shop.
 
 Each format in [`formats/`](../formats/README.md) has a builder in
-[`examples/`](examples/), `build-FORMAT.ts`, which exports a function that
-returns the built spec and reads a case when Node runs the file. The formats
-read Iris 1.0; their builders still build the Iris 0.1 specs until task
-v1-063.
+[`examples/`](examples/), `build-FORMAT.ts`. It exports a function named
+after the format in lower camel case, such as `dimacsCnf(b)`, which writes
+the statements of the format's reader spec into a `SpecBuilder` and returns
+the handles a program needs; `spec(dimacsCnf)` builds it. When Node runs the
+file, it reads cases of the format and prints their data through the
+handles. Helpers that write a repeated fragment, such as the coordinate
+sections of TSPLIB and the resource labels of PSPLIB, are wrapped in
+`trackCaller`, so their statements name the helper's caller.
 
 The [design brief](../docs/builders.md#typescript) explains the choices.
 
@@ -590,8 +593,7 @@ its `fault-injection` feature, which adds the internal `armTrap` export, into
 `test-build/wasm/` and copies `dist/` beside it. The package code is the same,
 but it loads the module that can force a trap; the published module has no
 such export. It then runs every `test/**/*.test.ts` file with `node:test`
-against the built package, except the files that
-[Development state](#development-state) lists.
+against the built package.
 [`test/runtimes.test.ts`](test/runtimes.test.ts) runs each fixture in
 [`test/smoke/`](test/smoke/) in its own Node process: the Node entry from ESM
 and from `require()`, the inline entry, and the manual entry with
@@ -648,8 +650,20 @@ failures must be exactly the unfinished cases of
 [`conformance/gaps/rust.json`](../conformance/gaps/rust.json); a case the
 driver refuses must be a transport gap there. It needs Cargo, and builds the
 runner on its first run.
-[`test/inventory.test.ts`](test/inventory.test.ts) checks the inventory of
-[Development state](#development-state).
+[`test/format-builders.test.ts`](test/format-builders.test.ts) checks that
+every format in `formats/` has a builder in `examples/`, and runs every case
+of each format through the Rust conformance runner, through Cargo, with
+[`test/format-builder-driver.ts`](test/format-builder-driver.ts). That driver
+answers each request with the spec the format's builder builds in place of
+the case's own, so all of a format's cases must pass with none skipped. A
+builder prints its own layout, so the spec span of an error selects other
+bytes than in the format's file, which the case records. The driver also
+answers with the case's own spec, and gives the builder's answer that
+answer's spec spans only when the two are equal everywhere else and each
+pair of spans selects the same text; every error with a spec span must name
+a line of the builder's file as its call site. A unit test checks that
+answers that differ elsewhere, or spans that select other text, are left as
+they are.
 `npm run test:types` type-checks the sources, the tests,
 [`test/types/api.ts`](test/types/api.ts) and
 [`test/types/build.ts`](test/types/build.ts) against the published
@@ -699,23 +713,13 @@ Wrangler's usage metrics off.
 [driver protocol](../conformance/README.md#four-driver-commands) through the
 public API, with each `--library` file read by `Library.parse` and passed
 to `Spec.parse` in order, and `dzn` through `spec.dzn`. It refuses catalog dzn, which has no form in the
-Specification yet, with exit status 2. From the repository
-root:
+Specification yet, with exit status 2. Its exported `respond` answers one
+request without writing anything, for the format builder driver. From the
+repository root:
 
 ```sh
 (cd rust && cargo run --locked -p gecode-iris-conformance -- run --version 1.0 --driver "\"$(command -v node)\" \"$PWD/../typescript/test/conformance-driver.ts\"" ../conformance/cases/1.0)
 ```
-
-## Development state
-
-[`conformance/gaps/typescript-tests.json`](../conformance/gaps/typescript-tests.json)
-lists the files that still use the Iris 0.1 API: the format builders and
-`test/format-builders.test.ts` with `test/format-builder-driver.ts`
-(v1-063). Each entry names its task and a live replacement. `npm test`,
-`npm run test:types` (through the `exclude` of `tsconfig.json` and
-`examples/tsconfig.json`) and `npm run lint` (through `ignorePatterns`)
-leave them out, and the saved revision
-`e32d9f308c9593116505843ef1f3cb432250cd56` runs them unchanged.
 
 ## Code style
 
@@ -773,4 +777,4 @@ The Rust crate follows the workspace's rustfmt and Clippy settings.
   `manual.ts` pair it with each entry point.
 - `examples/` holds the TypeScript guide's examples and their recorded output.
 - `scripts/build.ts` builds the package, and `scripts/test.ts` runs the
-  active tests that `test/archived.ts` selects.
+  tests.

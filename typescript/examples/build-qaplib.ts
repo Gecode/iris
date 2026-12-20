@@ -1,29 +1,25 @@
 import { readFileSync } from "node:fs";
-import { atLeast, int, spec } from "gecode-iris/build";
+import { int, matrix, range, spec, type SpecBuilder } from "gecode-iris/build";
 
 /**
- * Reads a QAPLIB instance: the size n, then the n x n matrices A and B. QAPLIB
- * says only that one is the flow matrix and the other the distance matrix.
+ * Reads a QAPLIB instance: the size n, then the flow and distance matrices,
+ * each n by n, whose rows may wrap across lines.
  */
-export function qaplib() {
-  return spec("qaplib", (b) => {
-    // Numbers are separated by any white space, so a matrix row may span lines.
-    const n = b.read("n", atLeast(1));
-    const a = b.read("a", int.dims(n, n));
-    const matrixB = b.read("b", int.dims(n, n));
-    return { n, a, b: matrixB };
-  });
+export function qaplib(b: SpecBuilder) {
+  const n = b.field("n").read(range(1));
+  const a = b.field("a").read(matrix(n, n, int()).wrapped());
+  const bMatrix = b.field("b").read(matrix(n, n, int()).wrapped());
+  return { n, a, b: bMatrix };
 }
 
 if (import.meta.main) {
-  const data = qaplib().read(readFileSync("formats/qaplib/cases/wrapped-rows/input.txt"));
-  console.log(`size ${data.n}`);
-  for (const [name, matrix] of [
-    ["A", data.a],
-    ["B", data.b],
-  ] as const) {
-    console.log(`${name}:`);
-    for (const row of matrix) {
+  const [qap, handles] = spec(qaplib);
+  const path = "formats/qaplib/cases/wrapped-rows/input.txt";
+  const data = qap.read(readFileSync(path), path);
+  console.log(`size ${data.get(handles.n)}`);
+  for (const name of ["a", "b"] as const) {
+    console.log(`${name.toUpperCase()}:`);
+    for (const row of data.get(handles[name])) {
       console.log(`  ${row.join(" ")}`);
     }
   }

@@ -1,47 +1,64 @@
 import { readFileSync } from "node:fs";
-import { atLeast, num, p, range, spec } from "gecode-iris/build";
+import { basename } from "node:path";
+import { decimal, over, p, range, spec, sum, ty, word, type SpecBuilder } from "gecode-iris/build";
 
 /**
- * Reads an OR-Library bin packing file. A file holds several problems, and
- * each is an instance named by its identifier, such as `u120_00`.
+ * Reads bin packing instances in the format of the OR-Library: the number
+ * of instances, then for each its name, a line with the bin capacity, the
+ * number of items and the best known number of bins, and one item size per
+ * line. Sizes are decimals with one place, read in tenths.
  */
-export function binpack() {
-  return spec("binpack", (b) => {
-    const problems = b.capture("problems", atLeast(1));
-    b.line(p`${problems}`);
-    return b.instances((i) => {
-      const name = i.capture("name");
-      i.line(p`${name}`);
-      // The triplet files write the capacity and the sizes with one decimal,
-      // so both are num: int in the uniform files and float in the triplet
-      // files.
-      const capacity = i.capture("capacity", num);
-      const nItems = i.capture("n_items", atLeast(1));
-      const bestBins = i.capture("best_bins", range(1, nItems));
-      i.line(p`${capacity} ${nItems} ${bestBins}`);
-      const items = i.repeat(nItems, (item) => {
-        const size = item.capture("size", num);
-        item.line(p`${size}`);
-        item.check(
-          size.gt(0).and(size.le(capacity)),
-          "an item must be larger than 0 and fit in a bin",
-        );
-        return { size };
-      });
-      return { name, capacity, nItems, bestBins, size: items.size };
-    });
+export function binpack(b: SpecBuilder) {
+  const count = b.defineType("Count", (r) => r.read(range(1)));
+  const tenthsType = b.defineType("Tenths", (r) => r.read(decimal(1).gt(0)));
+  const problems = b.field("problems").line().read(ty(count));
+  return b.instances((i) => {
+    i.count(problems);
+    const name = i.field("name").line().read(word());
+    const capacity = i.capture("capacity", ty(tenthsType).scalar());
+    const n = i.capture("n", ty(count).scalar());
+    const bestBins = i.capture("best_bins", ty(count).scalar());
+    i.line(p`${capacity} ${n} ${bestBins}`);
+    i.check(bestBins.le(n), "more bins than items");
+    const sizes = i.field("sizes").each(n).line().read(ty(tenthsType));
+    i.check(
+      over(sizes)
+        .named("s")
+        .all((s) => s.le(capacity)),
+      "item does not fit",
+    );
+    i.check(sum(sizes).le(bestBins.times(capacity)), "too much for the stated bins");
+    i.key(name);
+    return { name, capacity, n, bestBins, sizes };
   });
 }
 
+/** A size or capacity in tenths, as a decimal. */
+function tenths(value: number): string {
+  return String(value / 10);
+}
+
 if (import.meta.main) {
-  const problem = binpack();
-  for (const [example, params] of [
-    ["uniform-by-name", { instance: "u8_01" }],
-    ["triplets", {}],
-  ] as const) {
-    const data = problem.read(readFileSync(`formats/binpack/cases/${example}/input.txt`), params);
-    console.log(`${data.name}: ${data.nItems} items`);
-    console.log(`  capacity ${data.capacity}, at best ${data.bestBins} bins`);
-    console.log(`  sizes ${data.size.join(" ")}`);
+  const [packing, { name, capacity, n, bestBins, sizes }] = spec(binpack);
+  const triplets = "formats/binpack/cases/triplets/input.txt";
+  const data = packing.read(readFileSync(triplets), triplets);
+  console.log(`${data.get(name)}: ${data.get(n)} items`);
+  console.log(`  capacity ${tenths(data.get(capacity))}, at best ${data.get(bestBins)} bins`);
+  console.log(`  sizes ${data.get(sizes).map(tenths).join(" ")}`);
+
+  // A catalog lists every instance with its key, and the first failed check of each.
+  const path = "formats/binpack/cases/catalog/input.txt";
+  for (const entry of packing.catalog(readFileSync(path), path)) {
+    const { rejection } = entry;
+    console.log(`${entry.key?.value}: ${rejection === null ? "accepted" : rejection.message}`);
+    if (rejection !== null) {
+      const at = rejection.inputSpan;
+      console.log(
+        `  ${rejection.code} at ${at?.line}:${at?.column}, path ${JSON.stringify(rejection.path)}`,
+      );
+      console.log(
+        `  call site: ${basename(rejection.callSite?.file ?? "")}:${rejection.callSite?.line}`,
+      );
+    }
   }
 }

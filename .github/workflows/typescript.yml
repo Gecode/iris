@@ -18,8 +18,8 @@ on:
       - '!rust/fuzz/**'
       - 'rust-toolchain.toml'
       - '.github/actions/rust-toolchain/**'
-      # npm test reads the 1.0 cases and the Rust gap accounting, and the
-      # test inventory in conformance/gaps.
+      # npm test reads the 1.0 cases, the Rust gap accounting in
+      # conformance/gaps, and the format cases through the format builders.
       - 'conformance/**'
       - 'formats/**'
       # The round trip compares specs through the grammar of spec/1.0.

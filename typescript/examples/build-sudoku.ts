@@ -1,29 +1,52 @@
 import { readFileSync } from "node:fs";
-import { alphabet, atLeast, max, p, spec } from "gecode-iris/build";
+import { charsOf, over, p, range, size, spec, ty, type SpecBuilder } from "gecode-iris/build";
 
-/** Cell values from 1 to 36, so `1` reads as 1 and `0` as 36. */
-const SYMBOLS = "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0";
-
-/** Reads the grid size, the box size, and the cells, with 0 for a blank. */
-export function sudoku() {
-  return spec("sudoku", (b) =>
-    b.instances((i) => {
-      const n = i.capture("n", atLeast(1));
-      const boxWidth = i.capture("box_width", atLeast(1));
-      const boxHeight = i.capture("box_height", atLeast(1));
-      i.line(p`# size=${n} box=${boxWidth}x${boxHeight}`);
-      const cells = i.read("cells", alphabet(SYMBOLS, { blank: "." }).dims(n, n));
-      i.check(boxWidth.times(boxHeight).eq(n), "boxes must tile the grid");
-      i.check(max(cells).le(n), "a value is larger than the size of the grid");
-      return { n, boxWidth, boxHeight, cells };
-    }),
-  );
+/**
+ * Reads Sudoku puzzles: per instance a header line with the grid size and
+ * the box shape, then one line per row of the grid, where "." is an empty
+ * cell, 0, and the digits and letters are the values 1 to 36.
+ */
+export function sudoku(b: SpecBuilder) {
+  const sizeType = b.defineType("Size", (r) => r.read(range(1).to(36)));
+  return b.instances((i) => {
+    const n = i.capture("n", ty(sizeType).scalar());
+    const width = i.capture("width", ty(sizeType).scalar());
+    const height = i.capture("height", ty(sizeType).scalar());
+    i.line(p`# size=${n} box=${width}x${height}`);
+    i.check(width.times(height).eq(n), "wrong box area");
+    const cells = i
+      .field("cells")
+      .each(n)
+      .line()
+      .read(charsOf(".123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0").asIndicesFrom(0));
+    i.check(
+      over(cells)
+        .named("row")
+        .all((row) => size(row).eq(n)),
+      "wrong row width",
+    );
+    i.check(
+      over(cells)
+        .named("row")
+        .all((row) =>
+          over(row)
+            .named("cell")
+            .all((cell) => cell.le(n)),
+        ),
+      "digit too large",
+    );
+    return { n, width, height, cells };
+  });
 }
 
 if (import.meta.main) {
-  const data = sudoku().read(readFileSync("formats/sudoku/cases/four-by-four/input.txt"));
-  console.log(`${data.n}x${data.n} grid with ${data.boxWidth}x${data.boxHeight} boxes`);
-  for (const row of data.cells) {
+  const [puzzle, { n, width, height, cells }] = spec(sudoku);
+  const path = "formats/sudoku/cases/four-by-four/input.txt";
+  const data = puzzle.read(readFileSync(path), path);
+  console.log(
+    `${data.get(n)}x${data.get(n)} grid with ${data.get(width)}x${data.get(height)} boxes`,
+  );
+  for (const row of data.get(cells)) {
     console.log(row.join(" "));
   }
 }

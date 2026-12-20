@@ -7,7 +7,9 @@
 //   node test/conformance-driver.ts read SPEC INPUT --params '{"n": "3"}'
 //   node test/conformance-driver.ts parse SPEC --library LIB --library LIB
 //
-// test/format-builder-driver.ts runs `main` with another way to load a spec.
+// `respond` answers one request without writing anything, and `main` writes
+// its answer. test/format-builder-driver.ts calls `respond` twice, with a
+// format builder's spec and with the case's own, to compare the answers.
 import { readFileSync } from "node:fs";
 import { IrisError, languageVersion, Library, Spec, type Selector } from "gecode-iris";
 
@@ -32,9 +34,10 @@ const SELECTING_OPERATIONS: ReadonlySet<string> = new Set(["read", "dzn"]);
 const INT64_MIN = -(2n ** 63n);
 const INT64_MAX = 2n ** 63n - 1n;
 
+const EXIT_SUCCESS = 0;
 const EXIT_LANGUAGE_ERROR = 1;
 export const EXIT_MISUSE = 2;
-const EXIT_HOST_FAILURE = 3;
+export const EXIT_HOST_FAILURE = 3;
 
 /** The command line breaks the protocol. */
 class Misuse extends Error {}
@@ -57,48 +60,75 @@ interface Request {
 /** Loads the reader spec at a path with the host libraries. */
 export type SpecLoader = (path: string, libraries: readonly Library[]) => Spec;
 
+/** What the driver answers to one request. */
+export interface Answer {
+  /** The exit status. */
+  readonly status: number;
+  readonly stdout: string;
+  readonly stderr: string;
+  /** The error of a failed request, or the rejections of a catalog, in order. */
+  readonly errors: readonly IrisError[];
+}
+
 /** Parses the reader spec at `path`, as `Spec.parse` reads a file. */
 function parseFile(path: string, libraries: readonly Library[]): Spec {
   return Spec.parse(readFileSync(path), path, { libraries });
 }
 
-/** Answers one request, reading its reader spec with `load`. */
-export function main(args: readonly string[], load: SpecLoader = parseFile): void {
+/** The answer of a driver that stops with `status` and writes `message` to stderr. */
+export function failure(status: number, message: string): Answer {
+  return { status, stdout: "", stderr: `conformance-driver: ${message}\n`, errors: [] };
+}
+
+/** Answers one request, reading its reader spec with `load`, and writes nothing. */
+export function respond(args: readonly string[], load: SpecLoader = parseFile): Answer {
   let request: Request;
   try {
     request = parseRequest(args);
   } catch (error) {
     if (error instanceof Misuse) {
-      report(EXIT_MISUSE, error.message);
-      return;
+      return failure(EXIT_MISUSE, error.message);
     }
     throw error;
   }
   if (request.version !== SUPPORTED_VERSION) {
-    process.stdout.write(VERSION_REFUSAL);
-    process.exitCode = EXIT_LANGUAGE_ERROR;
-    return;
+    return { status: EXIT_LANGUAGE_ERROR, stdout: VERSION_REFUSAL, stderr: "", errors: [] };
   }
   try {
-    process.stdout.write(successDocument(request, load));
+    const { document, errors } = successDocument(request, load);
+    return { status: EXIT_SUCCESS, stdout: document, stderr: "", errors };
   } catch (error) {
     if (error instanceof IrisError) {
-      process.stdout.write(error.toJSON());
-      process.exitCode = EXIT_LANGUAGE_ERROR;
-    } else if (error instanceof DOMException && error.name === "NotSupportedError") {
-      // An operation that a later task implements is a transport gap.
-      report(EXIT_MISUSE, error.message);
-    } else {
-      report(
-        EXIT_HOST_FAILURE,
-        error instanceof Error ? `${error.name}: ${error.message}` : String(error),
-      );
+      return { status: EXIT_LANGUAGE_ERROR, stdout: error.toJSON(), stderr: "", errors: [error] };
     }
+    if (error instanceof DOMException && error.name === "NotSupportedError") {
+      // An operation that a later task implements is a transport gap.
+      return failure(EXIT_MISUSE, error.message);
+    }
+    return failure(
+      EXIT_HOST_FAILURE,
+      error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+    );
   }
 }
 
-/** The success document: parse JSON, data JSON or dzn text. */
-function successDocument(request: Request, load: SpecLoader): string {
+/** Writes `answer` to stdout and stderr and sets the exit status. */
+export function write(answer: Answer): void {
+  process.stdout.write(answer.stdout);
+  process.stderr.write(answer.stderr);
+  process.exitCode = answer.status;
+}
+
+/** Answers one request, reading its reader spec with `load`. */
+export function main(args: readonly string[], load: SpecLoader = parseFile): void {
+  write(respond(args, load));
+}
+
+/** The success document, parse JSON, data JSON or dzn text, with a catalog's rejections. */
+function successDocument(
+  request: Request,
+  load: SpecLoader,
+): { document: string; errors: readonly IrisError[] } {
   if (request.operation === "catalog" && request.dzn) {
     throw new DOMException(
       "catalog dzn has no form in the Specification yet; its command line is task v1-065",
@@ -108,21 +138,26 @@ function successDocument(request: Request, load: SpecLoader): string {
   const libraries = request.libraries.map((path) => Library.parse(readFileSync(path), path));
   const spec = load(request.spec, libraries);
   if (request.input === undefined) {
-    return PARSE_SUCCESS;
+    return { document: PARSE_SUCCESS, errors: [] };
   }
   const input = readFileSync(request.input);
   const options = { params: request.params };
   if (request.operation === "catalog") {
-    return spec.catalog(input, request.input, options).toJSON();
+    const catalog = spec.catalog(input, request.input, options);
+    const errors = [...catalog].flatMap((entry) =>
+      entry.rejection === null ? [] : [entry.rejection],
+    );
+    return { document: catalog.toJSON(), errors };
   }
   if (request.operation === "read_all") {
-    return spec.readAll(input, request.input, options).toJSON();
+    return { document: spec.readAll(input, request.input, options).toJSON(), errors: [] };
   }
   const selected =
     request.selector === undefined ? options : { ...options, selector: request.selector };
-  return request.dzn
+  const document = request.dzn
     ? spec.dzn(input, request.input, selected)
     : spec.read(input, request.input, selected).toJSON();
+  return { document, errors: [] };
 }
 
 function parseRequest(args: readonly string[]): Request {
@@ -342,11 +377,6 @@ class JsonTokens {
     pattern.exec(this.#text);
     this.#position = pattern.lastIndex;
   }
-}
-
-export function report(status: number, message: string): void {
-  process.stderr.write(`conformance-driver: ${message}\n`);
-  process.exitCode = status;
 }
 
 // Runs last, once the class declarations above are initialized.

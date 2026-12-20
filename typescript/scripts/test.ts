@@ -1,11 +1,13 @@
-// Runs the active test files with node:test: every test/**/*.test.ts except
-// the files that conformance/gaps/typescript-tests.json archives.
+// Runs every test/**/*.test.ts with node:test.
 import { spawnSync } from "node:child_process";
+import { globSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { activeTests } from "../test/archived.ts";
 
 const packageDirectory = fileURLToPath(new URL("..", import.meta.url));
-const result = spawnSync(process.execPath, ["--expose-gc", "--test", ...activeTests()], {
+const tests = globSync("test/**/*.test.ts", { cwd: packageDirectory })
+  .map((path) => path.split("\\").join("/"))
+  .toSorted();
+const result = spawnSync(process.execPath, ["--expose-gc", "--test", ...tests], {
   cwd: packageDirectory,
   stdio: "inherit",
 });

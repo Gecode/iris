@@ -1,8 +1,12 @@
 handmade-or: 3 jobs on 3 machines
-job 0: machines [0, 1, 2], durations [2, 3, 1]
-job 1: machines [1, 2, 0], durations [1, 4, 2]
-job 2: machines [2, 0, 1], durations [3, 1, 2]
+  job 0: (0, 2) (1, 3) (2, 1)
+  job 1: (1, 1) (2, 4) (0, 2)
+  job 2: (2, 3) (0, 1) (1, 2)
+unnamed: 3 jobs on 3 machines
+  job 0: (0, 3) (2, 2) (1, 4)
+  job 1: (1, 2) (0, 1) (2, 3)
+  job 2: (2, 4) (1, 3) (0, 2)
 
-E-CHECK-FAILED at formats/jobshop/cases/duplicate-machine/input.txt:3:1
-check failed for record 1 of 'jobs': a job uses a machine twice; each job must use every machine once
-call site: build-jobshop.ts:47
+E-CHECK-FAILED at formats/jobshop/cases/duplicate-machine/input.txt:3:5
+path ["jobs",0,"steps",1,"machine"]
+call site: build-jobshop.ts:32

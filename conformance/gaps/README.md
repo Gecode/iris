@@ -33,12 +33,10 @@ the cases in `rust.json`. Cases the Rust driver refuses as transport gaps
 must also be transport gaps for Python. Like the Rust driver, the Python
 and Node drivers take `read_all` and `--selector`.
 
-`typescript-tests.json` does the same for the TypeScript package. Its
-`npm test`, type checks and linter skip the listed files, which still use the
-0.1 API, and `typescript/test/conformance.test.ts` requires the Node driver
-to fail exactly the cases in `rust.json`, with the same rule for refused
-requests. `typescript/test/inventory.test.ts` checks that the skipped files
-are exactly the listed ones.
+The TypeScript package has no archived test families: its `npm test`, type
+checks and linter cover every file, the format builders included, and
+`typescript/test/conformance.test.ts` requires the Node driver to fail
+exactly the cases in `rust.json`, with the same rule for refused requests.
 
 `java.json` names the unfinished cases of the Java driver in the same way.
 `./gradlew conformance` in `java/` executes every draft and format case

@@ -6,15 +6,8 @@
     "suspicious": "error",
     "perf": "error"
   },
-  // Build output, and the files that ../conformance/gaps/typescript-tests.json archives.
-  "ignorePatterns": [
-    "dist/**",
-    "wasm/**",
-    "test-build/**",
-    "examples/build-*.ts",
-    "test/format-builder-driver.ts",
-    "test/format-builders.test.ts"
-  ],
+  // Build output.
+  "ignorePatterns": ["dist/**", "wasm/**", "test-build/**"],
   "overrides": [
     {
       "files": ["test/**/*.test.ts", "test/*-smoke.ts"],

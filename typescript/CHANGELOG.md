@@ -54,6 +54,9 @@
   builder programs. A field named `then`, or two paths of one name, is an
   error in place of a numeric suffix. To migrate, rewrite builders with the
   1.0 statements, or generate them, and rename handles to their paths.
+- The format builders in `examples/` build the Iris 1.0 readers of
+  `formats/`: each exports a function that takes a `SpecBuilder` and returns
+  handles, such as `jobshop(b)`, in place of one that returned a built spec.
 - `Spec.parse` takes `{ libraries }`, an iterable of `Library` objects
   registered in order before the spec's names resolve, whose constants the
   spec uses through qualified names such as `Gecode.max_int`.

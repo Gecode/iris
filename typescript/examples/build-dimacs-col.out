@@ -1,6 +1,6 @@
-4 nodes, 8 edge lines
-edges: 1-2 2-1 1-3 3-1 2-3 3-2 3-4 4-3
-node 1: weight 2
-node 2: weight 3
-node 3: weight 1
-node 4: weight 2
+both-directions-weights: 4 nodes, 8 edge lines
+  edges 1-2 2-1 1-3 3-1 2-3 3-2 3-4 4-3
+  weights 2 3 1 2
+five-cycle: 5 nodes, 6 edge lines
+  edges 1-2 2-3 3-4 4-5 5-1 1-3
+  weights 1 1 1 1 1
