@@ -73,8 +73,10 @@ const TYPES: &[&str] = &[
     "Str",
 ];
 
-/// The `use` of the builder API that `code` names, outside its strings.
-pub(super) fn imports(code: &str) -> String {
+/// The `use` of the names of `gecode_iris::{module}` that `code` names,
+/// outside its strings: `build` for a builder program, `handle` for a view,
+/// which needs only the data API.
+pub(super) fn imports(code: &str, module: &str) -> String {
     let mut words = BTreeSet::new();
     let mut word = String::new();
     let mut chars = code.char_indices().peekable();
@@ -137,14 +139,14 @@ pub(super) fn imports(code: &str) -> String {
     // rustfmt sorts types before functions.
     names.sort_by_key(|name| (!name.starts_with(|c: char| c.is_ascii_uppercase()), *name));
     if let [name] = names.as_slice() {
-        return format!("use gecode_iris::build::{name};\n");
+        return format!("use gecode_iris::{module}::{name};\n");
     }
-    let one_line = format!("use gecode_iris::build::{{{}}};\n", names.join(", "));
+    let one_line = format!("use gecode_iris::{module}::{{{}}};\n", names.join(", "));
     // rustfmt keeps a use of 98 columns at most on one line.
     if one_line.len() < LINE_WIDTH {
         return one_line;
     }
-    let mut text = "use gecode_iris::build::{\n".to_owned();
+    let mut text = format!("use gecode_iris::{module}::{{\n");
     let mut line = String::new();
     for name in names {
         // rustfmt keeps a column free after a list of imports.

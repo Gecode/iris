@@ -1,8 +1,8 @@
-error[E0277]: the trait bound `gecode_iris::build::Int: Coerce<gecode_iris::build::Bool>` is not satisfied
+error[E0277]: the trait bound `gecode_iris::handle::Int: Coerce<gecode_iris::handle::Bool>` is not satisfied
  --> tests/build-ui/fail/check_needs_a_bool.rs:6:13
   |
 6 |     b.check(n, "an int is not a condition");
-  |       ----- ^ the trait `Coerce<gecode_iris::build::Bool>` is not implemented for `gecode_iris::build::Int`
+  |       ----- ^ the trait `Coerce<gecode_iris::handle::Bool>` is not implemented for `gecode_iris::handle::Int`
   |       |
   |       required by a bound introduced by this call
   |
@@ -11,7 +11,7 @@ help: the trait `Coerce<T>` is implemented for `Dyn`
   |
   | impl<T: Static> Coerce<T> for Dyn {}
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = note: required for `gecode_iris::build::Field<gecode_iris::build::Int>` to implement `Operand<gecode_iris::build::Bool>`
+  = note: required for `gecode_iris::handle::Field<gecode_iris::handle::Int>` to implement `Operand<gecode_iris::handle::Bool>`
 note: required by a bound in `gecode_iris::build::Scope::<D, O>::check`
  --> $WORKSPACE/iris-build/src/scope.rs
   |

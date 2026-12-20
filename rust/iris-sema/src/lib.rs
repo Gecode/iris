@@ -1,4 +1,10 @@
 //! Resolve supported Iris readers and their ordered result schemas before input.
+//!
+//! This is an implementation crate of the Iris tools, published for them;
+//! callers use `gecode-iris`. The items that `gecode-iris` re-exports or
+//! names in its signatures, such as `Library`, `LibraryValue`, `BigInt`,
+//! `ErrorCode` and the record schema, are stable through it. The rest is
+//! internal and can change in any release.
 mod bigint;
 mod decimal;
 mod diagnostic;

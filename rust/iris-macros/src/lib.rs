@@ -12,6 +12,10 @@
 //! one field per typed handle and a `root` method, the declarations that
 //! `gecode-iris-gen` prints for `iris gen --lang rust`. This crate never
 //! depends on `gecode-iris-core`.
+//!
+//! The macros' expansions are part of the `gecode-iris` contract; this
+//! crate itself is an implementation crate outside it, and its items can
+//! change in any release.
 use gecode_iris_gen::{RustView, ViewError, rust_view};
 use gecode_iris_syntax::{LanguageVersion, ParseError};
 use proc_macro2::{Span, TokenStream};
@@ -232,7 +236,7 @@ fn token_range(token: &str, range: Range<usize>) -> Option<Range<usize>> {
 /// The value of the macro: a struct declared in the expansion, with the spec
 /// in `spec`, one field per handle and `root(&data)` for the record views.
 /// The views name the crate `gecode_iris`, which the expansion binds to
-/// `krate`, and the handle types name the imported items of `build`.
+/// `krate`, and the handle types name the imported items of `handle`.
 fn expand(krate: &TokenStream, spec: &LoadedSpec, view: &RustView) -> syn::Result<TokenStream> {
     let bytes = &spec.bytes_expr;
     let origin = &spec.origin;
@@ -251,7 +255,7 @@ fn expand(krate: &TokenStream, spec: &LoadedSpec, view: &RustView) -> syn::Resul
     // The expansion allows no lint, which a crate's `forbid` would refuse;
     // lints pass over the items of a macro's expansion anyway.
     let records: TokenStream = view.records.replace("#[allow(dead_code)]\n", "").parse()?;
-    let import = (!view.imports.is_empty()).then(|| quote!(use #krate::build::{#(#imports),*};));
+    let import = (!view.imports.is_empty()).then(|| quote!(use #krate::handle::{#(#imports),*};));
     Ok(quote! {
         {
             use #krate as gecode_iris;

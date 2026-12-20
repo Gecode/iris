@@ -15,11 +15,79 @@
 //! shared array boundaries. Reading again leaves earlier results intact.
 //! Language errors, host resource stops and unfinished implementation features
 //! have separate variants in [`Failure`]. Library resource limits are opt-in.
+//!
+//! # The stable surface
+//!
+//! These are the reading, data, error and generated interfaces that this
+//! crate promises callers ([ADR 0025]):
+//!
+//! - preparation: [`Spec`] with [`Spec::parse`] and
+//!   [`Spec::parse_with_libraries`], [`Params`], and host libraries,
+//!   [`Library`] and [`LibraryValue`];
+//! - reading: [`Spec::read`], [`Spec::read_instance`], [`Spec::read_all`],
+//!   [`Spec::catalog`], their `_with_options` and `_path` forms,
+//!   [`Selector`] and [`InstanceKey`], [`Instances`], [`Catalog`] and
+//!   [`CatalogEntry`], and opt-in limits through [`ReadOptions`] and
+//!   [`CancellationToken`];
+//! - data: [`Data`] with [`Data::record`], the borrowed views of
+//!   [`record`] (records, variants, projections and matrices), canonical
+//!   JSON and dzn, typed access through [`handle`] with [`Data::get`] and
+//!   checked narrowing with [`Data::narrow`], and the views that `iris gen
+//!   --lang rust` prints and [`iris!`] declares, which name only [`handle`]
+//!   and this crate's root;
+//! - errors: [`Failure`], [`Error`] with its code, locations, spans and
+//!   [`PathElement`] path, [`ErrorCode`], [`HostError`], [`AccessError`] and
+//!   [`NarrowingError`]. Error codes are open to additions ([ADR 0020]), so
+//!   match [`ErrorCode::as_str`], or keep a wildcard arm.
+//!
+//! Not covered: [`build`], the spec builder, whose stability is decided
+//! separately after its trial; items hidden from this documentation, which
+//! are plumbing for the builder, the command line and the language bindings;
+//! the implementation crates (`gecode-iris-syntax`, `-sema`, `-gen`, `-cli`,
+//! `-lsp` and `-conformance`), which are published for those tools, except
+//! for the items of syntax and sema that this crate re-exports or names in
+//! its signatures, such as [`Library`], [`BigInt`], [`LanguageVersion`] and
+//! the codes inside [`ErrorCode`]; and
+//! [`Data::from_entries`], [`Data::value`], [`Data::int`], [`Data::ints`] and
+//! the [`Value`], [`ValueRef`], [`Entry`], [`Leaves`] and [`ColumnError`]
+//! types, the 0.1 flat data that a read result does not use. Human messages,
+//! excerpts and `Debug` output can change.
+//!
+//! # Lifetimes and copies
+//!
+//! A [`Spec`] owns its prepared reader. A read borrows the input only while
+//! it runs and returns a [`Data`] that owns its values: it borrows neither
+//! the input nor the spec, and a later read leaves it intact. Records,
+//! projections, matrices, columns and rows borrow a `&Data` and copy
+//! nothing, so they cannot outlive it; a view's iterator borrows the data,
+//! not the view. Copies happen where asked for: [`Data::narrow`],
+//! JSON, dzn, [`Instances::into_vec`] (a move) and cloning.
+//!
+//! # Threads
+//!
+//! [`Spec`], [`Data`], [`Instances`], [`Catalog`], [`Error`], [`Failure`]
+//! and [`Library`] are `Send` and `Sync`. One `Spec` serves reads on many
+//! threads at once, each with its own input and result.
+//!
+//! [ADR 0020]: https://github.com/Gecode/iris/blob/main/docs/adr/0020-conformance-cases-and-error-codes-across-versions.md
+//! [ADR 0025]: https://github.com/Gecode/iris/blob/main/docs/adr/0025-public-contracts.md
 pub use gecode_iris_core::*;
+
+/// Typed access to record data through result paths, and the handle type
+/// [`Field`](handle::Field) that generated views and [`iris!`] declare.
+///
+/// The markers and views are those of [`gecode_iris_core::handle`]. `Field`
+/// is the same type as [`build::Field`], so a builder's handles and a
+/// view's are interchangeable.
+pub mod handle {
+    pub use gecode_iris_build::Field;
+    pub use gecode_iris_core::handle::*;
+}
 
 /// Build reader specs in Rust, with typed handles.
 ///
-/// See the [`gecode_iris_build`] crate documentation.
+/// See the [`gecode_iris_build`] crate documentation. The builder's
+/// stability is decided separately from the rest of this crate.
 pub mod build {
     pub use gecode_iris_build::*;
 }
@@ -55,6 +123,8 @@ pub mod __private {
 /// assert_eq!(n, 2);
 /// assert_eq!(durations.row(0).iter().collect::<Vec<i64>>(), [4, 3]);
 /// assert_eq!(durations.row(1).len(), 0);
+/// let narrowed: Vec<Vec<i32>> = data.narrow(jobs.jobs_steps_duration)?;
+/// assert_eq!(narrowed, [vec![4, 3], vec![]]);
 /// let first = jobs.root(&data).jobs().next().unwrap();
 /// assert_eq!(first.m(), 2);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -74,13 +144,13 @@ pub mod __private {
 ///
 /// # Handles
 ///
-/// A handle's type is a [`build::Field`]. Its name is the field's result
+/// A handle's type is a [`handle::Field`]. Its name is the field's result
 /// path joined with `_`, as dzn names it, in snake case: `jobs_steps_duration`
 /// for `duration` in `steps` in `jobs`. Its depth is the number of arrays the
 /// path crosses, so `Field<Int, D2>` reads an array of arrays, and it is
-/// [`build::Maybe`] when a successful read can leave a position absent. A
+/// [`handle::Maybe`] when a successful read can leave a position absent. A
 /// field whose type differs between variant arms, or that is deeper than
-/// [`build::D8`], has a [`build::Dyn`] value or [`build::DynDepth`] depth. A
+/// [`handle::D8`], has a [`handle::Dyn`] value or [`handle::DynDepth`] depth. A
 /// name that is a Rust keyword is raw, as `r#fn`, and `self`, `super` and
 /// `crate` end in `_`. A name wider than 40 columns keeps its start and ends
 /// in `_` and eight hex digits of a hash of the whole name. Two paths of one name, as a root field `a_b` and the

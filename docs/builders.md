@@ -78,6 +78,8 @@ also sets the parameter: `params.set(limit, 3)` formats the value as the
 The same handle types also serve typed views generated from text specs
 (see [Type safety for text specs](#type-safety-for-text-specs)). The typed
 data layer is shared, and builders are one way to obtain handles.
+Rust's handle type is `gecode_iris::handle::Field`, which views and `iris!`
+import from the data API; `gecode_iris::build` re-exports the same type.
 
 **Depth is the number of arrays the path crosses.** A field declared in a
 block inside `[n]` and `[m]` has depth 2, plus one for each array prefix of

@@ -1,5 +1,10 @@
 //! The `iris` command line as a library, and the shared byte-oriented
 //! parse/check boundary for the user CLI and test driver.
+//!
+//! This is an implementation crate of the Iris tools, published for them.
+//! Its Rust items are outside the API contract of `gecode-iris`, which
+//! callers use, and can change in any release. The `iris` command's names,
+//! options, exit statuses and machine output are a contract of their own.
 mod command;
 pub mod protocol;
 pub use command::run;

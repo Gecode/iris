@@ -860,3 +860,80 @@ fn a_failing_all_descends_into_a_nested_all_over_another_collection() {
         .collect();
     assert_eq!(context, [vec![Field("lim".into()), Index(0)]]);
 }
+#[test]
+fn paths_display_as_a_path_writes_them() {
+    use gecode_iris_core::PathElement;
+    assert_eq!(PathElement::Field("jobs".into()).to_string(), "jobs");
+    assert_eq!(PathElement::Index(3).to_string(), "[3]");
+    let spec = Spec::parse(b"n: int\njobs: [n] { d: 0..9 }", "reader").unwrap();
+    let error = language_error(&spec, b"2 1 10");
+    let shown: String = error
+        .path()
+        .unwrap()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(shown, "jobs[1]d");
+}
+#[test]
+fn debug_shows_the_values_of_records_and_views() {
+    use gecode_iris_core::handle::{self, D1, Int, Required};
+    let spec = Spec::parse(b"n: int\nrows: [n] int", "reader").unwrap();
+    let data = spec.read(b"3 4 5 6", "input", &Params::new()).unwrap();
+    let root = data.record().unwrap().root();
+    assert_eq!(format!("{root:?}"), r#"RecordRef({"n":3,"rows":[4,5,6]})"#);
+    let rows = handle::view::<Int, D1, Required>(&data, &["rows"]).unwrap();
+    assert_eq!(
+        format!("{rows:?}"),
+        r#"Column { path: [], values: [4, 5, 6] }"#
+    );
+}
+#[test]
+fn a_view_iterator_outlives_its_view() {
+    use gecode_iris_core::{
+        Data,
+        handle::{self, D1, Int, Required},
+    };
+    fn rows(data: &Data) -> impl Iterator<Item = i64> + '_ {
+        handle::view::<Int, D1, Required>(data, &["rows"])
+            .unwrap()
+            .iter()
+    }
+    let spec = Spec::parse(b"n: int\nrows: [n] int", "reader").unwrap();
+    let data = spec.read(b"2 4 5", "input", &Params::new()).unwrap();
+    assert_eq!(rows(&data).collect::<Vec<_>>(), [4, 5]);
+}
+#[test]
+fn library_failures_convert_with_their_code_origin_and_span() {
+    use gecode_iris_core::{Error, Library};
+    let declaration = b"library Gecode\nlet max_int = 2147483646\nlet max_int = 1\n";
+    let error: Error = Library::parse(declaration, "gecode.iris")
+        .unwrap_err()
+        .into();
+    assert_eq!(error.code.as_str(), "E-LIBRARY-CONSTANT");
+    let location = error.spec_location().unwrap();
+    assert_eq!(location.origin.as_deref(), Some("gecode.iris"));
+    assert_eq!(location.line, Some(3));
+    let span = error.spec_span().unwrap();
+    assert_eq!(
+        &declaration[usize::from(span.start())..usize::from(span.end())],
+        b"max_int"
+    );
+    let failure: Failure = Library::parse(b"lib", "bad.iris").unwrap_err().into();
+    let Failure::Language(error) = failure else {
+        panic!("a library failure is a language failure");
+    };
+    assert_eq!(error.code.as_str(), "E-LIBRARY-SYNTAX");
+}
+#[test]
+fn results_and_failures_are_shared_across_threads() {
+    fn shared<T: Send + Sync>() {}
+    shared::<Spec>();
+    shared::<gecode_iris_core::Data>();
+    shared::<gecode_iris_core::Instances>();
+    shared::<gecode_iris_core::Catalog>();
+    shared::<gecode_iris_core::Error>();
+    shared::<Failure>();
+    shared::<gecode_iris_core::Library>();
+    shared::<gecode_iris_core::NarrowingError>();
+}

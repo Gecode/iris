@@ -46,7 +46,13 @@ through the catalog, and Taillard keys and rejections with their spans.
 key, `Spec::read_all` returns every instance as `Instances`, and
 `Spec::catalog` lists each instance's index, key and first failed check as a
 `Catalog`; each streams the file once and holds one instance at a time.
+`Spec::read_instance_path` selects one instance from a file, and
+`Selector::key` takes an int or a string key. A catalog's rejections carry
+builder call sites, as read errors do.
 Library resource limits are optional host stops.
+`Data::narrow` converts an integer or bigint handle of fixed depth into a
+narrower Rust integer type in one pass; the first value that does not fit
+is a `NarrowingError` with its path, value and the target's bounds.
 `Spec::parse_with_libraries` registers host libraries, each a
 `Library::parse` of a portable declaration or a `Library::new` typed table,
 in order before any name resolves; a spec uses their constants through

@@ -1,7 +1,23 @@
 use gecode_iris_syntax::{Diagnostic, DiagnosticCode, SourceLocation, TextRange, TextSize};
 use std::fmt;
 
+/// The code of a reader-spec or library failure.
+///
+/// Codes are open to additions (ADR 0020), so a match outside this crate
+/// needs a wildcard arm. Compare [`as_str`](Self::as_str), the registered
+/// code, to tell codes apart:
+///
+/// ```compile_fail
+/// use gecode_iris_sema::ErrorCode;
+/// fn exhaustive(code: ErrorCode) -> u8 {
+///     match code {
+///         ErrorCode::Syntax(_) | ErrorCode::NameConflict | ErrorCode::Name
+///         | ErrorCode::Context | ErrorCode::Type | ErrorCode::Library => 0,
+///     }
+/// }
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ErrorCode {
     Syntax(DiagnosticCode),
     NameConflict,

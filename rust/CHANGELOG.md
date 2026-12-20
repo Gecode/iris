@@ -4,6 +4,27 @@
 
 ### Breaking changes
 
+- The error code enums are open: gecode-iris-core's and gecode-iris-sema's
+  `ErrorCode` and gecode-iris-syntax's `DiagnosticCode` are
+  `#[non_exhaustive]`, since later language versions add codes. To migrate,
+  compare `error.code.as_str()` with the code's text or add a wildcard arm.
+
+- Plumbing of the builder and the CLI is hidden from the documentation and
+  outside the API contract: `Spec::with_call_sites`, `Spec::call_sites`,
+  `CallSites`, the `summary` module and `Error::from_spec`. `Debug` on
+  `Column` and `Rows` shows their values, so it requires `Debug` of the value
+  views, and `RecordRef`'s `Debug` writes the record as JSON.
+
+- Generated Rust views and `iris!` import their handle types from the new
+  `gecode_iris::handle` module, which holds core's handle markers and the
+  `Field` type that `gecode_iris::build` re-exports. Code that names
+  `gecode_iris::build::Field` still compiles.
+
+- Language contract, apart from the API: gecode-iris-syntax's
+  `LanguageVersion` has the one variant `V1_0` in place of `V0_1`, and
+  `LanguageVersion::SUPPORTED.as_str()` is `"1.0"`. To migrate, name
+  `LanguageVersion::V1_0` or `LanguageVersion::SUPPORTED`.
+
 - gecode-iris-core finishes the Iris 1.0 reader: libraries, parameters and
   record dzn export, so every draft case passes and `conformance/gaps/rust.json`
   is empty. `Data::to_dzn` now returns `Result<String, Error>` and
@@ -148,6 +169,25 @@
   still change before the 1.0 packages are published.
 
 ### Library
+
+- `Data::narrow` converts an integer or bigint handle of fixed depth into
+  `i8` to `i64`, `u8` to `u64`, `isize` or `usize` in one pass, keeping its
+  shape and `Option` slots. A value that does not fit is a `NarrowingError`
+  naming its path, such as `jobs[1].steps[0].duration`, the value and the
+  target's bounds; the data stays readable.
+
+- `Spec::read_instance_path` reads a selected instance from a file.
+  `Selector::key` takes an `i64` or a string, `InstanceKey` converts from
+  both, and `InstanceKey` and each `PathElement` display in Iris notation.
+  Library failures convert into `Error` and `Failure` through `From`.
+  Catalog rejections carry builder call sites, as read errors do. The
+  iterators of `Column` and `Rows` borrow only the data, so they outlive
+  their view.
+
+- The gecode-iris crate documentation states the stable surface, lifetimes,
+  copies and thread sharing. Each implementation crate states that it is
+  outside that contract, apart from the items of gecode-iris-syntax and
+  gecode-iris-sema that gecode-iris re-exports or names in its signatures.
 
 - `Spec::parse_with_libraries` registers host libraries, in order, before
   any name of the reader spec resolves; `Spec::parse` registers none.

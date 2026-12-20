@@ -3,13 +3,39 @@
 use crate::{Data, Error, record::schema_json};
 use gecode_iris_sema::prepare::Schema;
 use serde_json::{Value as Json, json};
-use std::io::Write;
+use std::{fmt, io::Write};
 
 /// The key of an instance: the value of the key path of `instances`.
+///
+/// It displays as `iris list` writes it: an int as its digits and a string
+/// as it is.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum InstanceKey {
     Int(i64),
     String(String),
+}
+impl fmt::Display for InstanceKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Int(key) => key.fmt(f),
+            Self::String(key) => f.write_str(key),
+        }
+    }
+}
+impl From<i64> for InstanceKey {
+    fn from(key: i64) -> Self {
+        Self::Int(key)
+    }
+}
+impl From<&str> for InstanceKey {
+    fn from(key: &str) -> Self {
+        Self::String(key.into())
+    }
+}
+impl From<String> for InstanceKey {
+    fn from(key: String) -> Self {
+        Self::String(key)
+    }
 }
 impl InstanceKey {
     /// `{"type":"int","value":i}` or `{"type":"string","value":s}`.
@@ -27,6 +53,14 @@ impl InstanceKey {
 pub enum Selector {
     Index(u64),
     Key(InstanceKey),
+}
+impl Selector {
+    /// The instance whose key is `key`, an int or a string:
+    /// `Selector::key(7)` or `Selector::key("ta01")`. A position is always
+    /// `Selector::Index`.
+    pub fn key(key: impl Into<InstanceKey>) -> Self {
+        Self::Key(key.into())
+    }
 }
 /// Every instance of a file, in file order, as [`Spec::read_all`] returns
 /// them. Each is a complete record with the shared prefix fields.

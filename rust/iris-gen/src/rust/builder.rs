@@ -1804,7 +1804,7 @@ impl Writer<'_> {
         let code = format!(
             "{structure}\n{lints}pub fn builder() -> (SpecBuilder, Handles) {{\n{body}}}\n\nfn main() {{\n    let (b, _) = builder();\n    print!(\"{{}}\", b.source());\n}}\n"
         );
-        text.push_str(&imports(&code));
+        text.push_str(&imports(&code, "build"));
         text.push('\n');
         text.push_str(&code);
         text

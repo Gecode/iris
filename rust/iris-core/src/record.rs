@@ -238,12 +238,20 @@ enum Encoding {
     /// Matrices with their shape, which survives zero rows.
     Canonical,
 }
-#[derive(Debug, Clone, Copy)]
+/// A borrowed value of a read result: a record, a variant, an array, an
+/// optional value, a matrix or a scalar, as its [`schema`](Self::schema)
+/// says. Its `Debug` form is its plain JSON.
+#[derive(Clone, Copy)]
 pub struct RecordRef<'a> {
     schema: &'a Schema,
     columns: &'a [Column],
     column: usize,
     row: usize,
+}
+impl std::fmt::Debug for RecordRef<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "RecordRef({})", self.to_json())
+    }
 }
 impl RecordData {
     pub fn schema(&self) -> &Schema {

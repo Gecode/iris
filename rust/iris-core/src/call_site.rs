@@ -1,5 +1,5 @@
 //! Where the statements of a built reader spec came from in the host program.
-use crate::Failure;
+use crate::{Error, Failure};
 
 /// A place in the host program, as `#[track_caller]` reports it.
 pub type CallSite = &'static std::panic::Location<'static>;
@@ -49,10 +49,17 @@ impl CallSites {
     /// code and its location in the text.
     pub fn locate(&self, mut failure: Failure) -> Failure {
         if let Failure::Language(error) = &mut failure {
-            let statement = error.owner().or_else(|| Some(error.spec_span()?.start()));
-            error.details.call_site = statement.and_then(|start| self.at(start.into()));
+            self.locate_error(error);
         }
         failure
+    }
+
+    /// Add the call site of the statement `error` belongs to, as
+    /// [`locate`](Self::locate) does for a failure, to a catalog's
+    /// rejection for example.
+    pub(crate) fn locate_error(&self, error: &mut Error) {
+        let statement = error.owner().or_else(|| Some(error.spec_span()?.start()));
+        error.details.call_site = statement.and_then(|start| self.at(start.into()));
     }
 }
 

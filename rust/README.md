@@ -167,26 +167,33 @@ same API; the site checks execute the optimized WASM binary.
 
 ## Language version
 
-Under [ADR 0019](../docs/adr/0019-reading-0-1-after-1-0.md), preparation for
-1.0 reports the one supported language and removes scattered runtime version
-literals. It adds no 1.0 reading and no host version selection.
-`LanguageVersion::SUPPORTED.as_str()` reports `"0.1"`. Rust callers can
-validate a textual request with `str::parse::<LanguageVersion>()` before
-calling the existing `Spec::parse_version`.
-Semantic analysis and generation use `Parse` and its analysis. Builders
-finish through `Spec::parse`. Their APIs and generated programs stay unchanged.
-The conformance runner, grammar check and example extraction select their
-suite version independently, including draft 1.0 fixtures. Grammar checks
-establish syntax only. Draft read results remain hand-derived predictions.
+The live workspace reads Iris 1.0 only. `LanguageVersion` has the one variant
+`V1_0`, and `LanguageVersion::SUPPORTED.as_str()` reports `"1.0"`. Rust
+callers can validate a textual request with `str::parse::<LanguageVersion>()`;
+`Spec::parse` reads the supported version. Replacing `V0_1` by `V1_0` is a
+change of the language contract and is listed apart from the API changes in
+the changelog. The conformance runner, grammar check and example extraction
+select their suite version independently.
 
 ## API stability
 
-Package versions and language versions are separate. The Rust packages use
-0.x versions while implementing the frozen Iris 0.1 language contract in the
-[Specification](../spec/0.1/README.md). Rust API changes do not change that
-language contract. Breaking API changes may accompany minor package releases
-(for example, 0.1 to 0.2); patch releases preserve the public API. Formatter
-output changes only in minor package releases and must be noted in the changelog.
+Package versions and language versions are separate. The stable Rust surface
+is the `gecode-iris` crate: preparation, reading, selection, catalogs, libraries,
+parameters, limits, typed handles in `gecode_iris::handle`, the `iris!` macro,
+borrowed records and projections, checked narrowing, dzn export and the error
+types. Its crate documentation lists that surface, its lifetimes, copies and
+thread sharing, and what it leaves out: the spec builder in `gecode_iris::build`,
+whose tier is not yet decided, items hidden from the documentation, and the
+implementation crates such as `gecode-iris-syntax` and `gecode-iris-sema`, whose
+items can change in any release. The exception is the items of those crates
+that `gecode-iris` re-exports or names in its signatures, such as `Library`,
+`BigInt`, `LanguageVersion` and the codes inside `ErrorCode`, which are stable
+through it. [ADR 0025](../docs/adr/0025-public-contracts.md)
+sets the 1.0 guarantees, and [the API surface report](../docs/api-surface.md#63-rust)
+records how the Rust surface is verified.
+Breaking API changes may accompany minor package releases (for example, 0.1 to
+0.2); patch releases preserve the public API. Formatter output changes only in
+minor package releases and must be noted in the changelog.
 CI compares the public API of every published library crate with its latest
 release on crates.io, and the macros of `gecode-iris-macros` through the crates
 that export them; [RELEASING.md](../RELEASING.md#public-api-changes) describes
@@ -197,7 +204,9 @@ failures (`Failure::Host`), unsupported implementation features
 (`Failure::Unsupported`), and invalid access to successfully read data
 (`AccessError`). The [umbrella API documentation](https://docs.rs/gecode-iris)
 explains these types. Its public error enums `Failure`, `HostError`, and
-`AccessError` are non-exhaustive so callers can handle future variants.
+`AccessError` are non-exhaustive so callers can handle future variants, and so
+are the error code enums: match an `ErrorCode` through `as_str()` or with a
+wildcard arm, since later language versions add codes.
 
 ## Development checks
 

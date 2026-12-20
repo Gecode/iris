@@ -1,4 +1,9 @@
 //! Input reading, expression evaluation, and owned column data for Iris 1.0.
+//!
+//! Callers use these items through `gecode-iris`, which re-exports them and
+//! documents the stable surface; this crate is stable only through it.
+//! Items hidden from the documentation are plumbing for the builder, the
+//! command line and the language bindings.
 mod call_site;
 mod cancellation;
 mod dzn;
@@ -8,17 +13,20 @@ pub mod handle;
 mod instances;
 mod json;
 pub mod record;
+#[doc(hidden)]
 pub mod summary;
 mod value;
 
-pub use call_site::{CallSite, CallSites};
+pub use call_site::CallSite;
+#[doc(hidden)]
+pub use call_site::CallSites;
 pub use cancellation::{CancellationToken, ReadOptions};
 pub use error::{ContextWitness, Error, ErrorCode, InputSpan, Location, PathElement};
 use gecode_iris_sema::{Analysis, prepare::Statement};
 pub use gecode_iris_sema::{BigInt, Library, LibraryValue, ParseBigIntError, TryFromBigIntError};
 pub use gecode_iris_syntax::LanguageVersion;
 use gecode_iris_syntax::{Parse, ParseError};
-pub use handle::Handle;
+pub use handle::{Handle, NarrowingError};
 pub use instances::{Catalog, CatalogEntry, InstanceKey, Instances, Selector};
 use std::{collections::HashMap, fmt, path::Path};
 pub use value::{AccessError, ColumnError, Data, Entry, Leaves, Value, ValueRef};
@@ -66,6 +74,7 @@ impl Spec {
 
     /// Attach the host call sites of this spec's statements, so that a failure
     /// while reading names them. A spec builder does this.
+    #[doc(hidden)]
     pub fn with_call_sites(mut self, call_sites: CallSites) -> Self {
         self.call_sites = call_sites;
         self
@@ -73,6 +82,7 @@ impl Spec {
 
     /// The host call sites of this spec's statements. A spec parsed from text
     /// has none.
+    #[doc(hidden)]
     pub fn call_sites(&self) -> &CallSites {
         &self.call_sites
     }
@@ -127,6 +137,21 @@ impl Spec {
         options: &ReadOptions,
     ) -> Result<Data, Failure> {
         self.selected(input, origin, params, Some(selector), options)
+    }
+
+    /// [`read_instance`](Self::read_instance) on the file at `path`, whose
+    /// failures name the path as their input origin. A file that cannot be
+    /// read fails with [`HostError::File`].
+    pub fn read_instance_path(
+        &self,
+        path: impl AsRef<Path>,
+        params: &Params,
+        selector: &Selector,
+        options: &ReadOptions,
+    ) -> Result<Data, Failure> {
+        let path = path.as_ref();
+        let bytes = read_file(path)?;
+        self.read_instance(&bytes, &path.to_string_lossy(), params, selector, options)
     }
 
     fn selected(
@@ -210,7 +235,15 @@ impl Spec {
             .run(input, origin, params, options, execute::Collect::Catalog)?
             .0
         {
-            execute::Outcome::Catalog(entries) => Ok(Catalog { entries }),
+            execute::Outcome::Catalog(mut entries) => {
+                for rejection in entries
+                    .iter_mut()
+                    .filter_map(|entry| entry.rejection.as_mut())
+                {
+                    self.call_sites.locate_error(rejection);
+                }
+                Ok(Catalog { entries })
+            }
             _ => unreachable!("a catalog lists the instances"),
         }
     }
@@ -452,7 +485,8 @@ pub enum HostError {
     Cancelled,
     ResourceLimit,
     Io(std::io::Error),
-    /// A file that `Spec::read_path` or `Spec::catalog_path` could not read.
+    /// A file that a path form, such as `Spec::read_path` or
+    /// `Spec::catalog_path`, could not read.
     /// `error` is the operating system's error, unchanged.
     File {
         path: std::path::PathBuf,
@@ -471,6 +505,12 @@ pub struct UnsupportedFeature {
 impl From<Error> for Failure {
     fn from(error: Error) -> Self {
         Self::Language(error)
+    }
+}
+/// A reader-spec or library failure, as [`Error`] converts it.
+impl From<gecode_iris_sema::Error> for Failure {
+    fn from(error: gecode_iris_sema::Error) -> Self {
+        Self::Language(error.into())
     }
 }
 impl From<HostError> for Failure {

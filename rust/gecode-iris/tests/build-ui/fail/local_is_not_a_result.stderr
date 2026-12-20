@@ -1,18 +1,18 @@
-error[E0277]: the trait bound `Local<gecode_iris::build::Int>: gecode_iris::Handle` is not satisfied
+error[E0277]: the trait bound `Local<gecode_iris::handle::Int>: gecode_iris::Handle` is not satisfied
  --> tests/build-ui/fail/local_is_not_a_result.rs:9:22
   |
 9 |     let _ = data.get(twice);
-  |                  --- ^^^^^ the trait `gecode_iris::Handle` is not implemented for `Local<gecode_iris::build::Int>`
+  |                  --- ^^^^^ the trait `gecode_iris::Handle` is not implemented for `Local<gecode_iris::handle::Int>`
   |                  |
   |                  required by a bound introduced by this call
   |
-help: the trait `gecode_iris::Handle` is implemented for `gecode_iris::build::Field<V, D, O>`
+help: the trait `gecode_iris::Handle` is implemented for `gecode_iris::handle::Field<V, D, O>`
  --> $WORKSPACE/iris-build/src/field.rs
   |
   | impl<V: Leaf, D: Depth, O: Presence> handle::Handle for Field<V, D, O> {
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-note: required by a bound in `handle::<impl Data>::get`
+note: required by a bound in `gecode_iris_core::handle::<impl Data>::get`
  --> $WORKSPACE/iris-core/src/handle.rs
   |
   |     pub fn get<H: Handle>(&self, handle: H) -> H::View<'_> {
-  |                   ^^^^^^ required by this bound in `handle::<impl Data>::get`
+  |                   ^^^^^^ required by this bound in `gecode_iris_core::handle::<impl Data>::get`

@@ -1,13 +1,13 @@
-error[E0277]: the trait bound `gecode_iris::build::Int: Coerce<gecode_iris::build::Float>` is not satisfied
+error[E0277]: the trait bound `gecode_iris::handle::Int: Coerce<gecode_iris::handle::Float>` is not satisfied
  --> tests/build-ui/fail/no_numeric_promotion.rs:8:28
   |
 8 |     b.compute("product", x * n);
-  |                            ^ the trait `Coerce<gecode_iris::build::Float>` is not implemented for `gecode_iris::build::Int`
+  |                            ^ the trait `Coerce<gecode_iris::handle::Float>` is not implemented for `gecode_iris::handle::Int`
   |
 help: the trait `Coerce<T>` is implemented for `Dyn`
  --> $WORKSPACE/iris-build/src/expr.rs
   |
   | impl<T: Static> Coerce<T> for Dyn {}
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = note: required for `gecode_iris::build::Field<gecode_iris::build::Int>` to implement `Operand<gecode_iris::build::Float>`
-  = note: required for `gecode_iris::build::Field<gecode_iris::build::Float>` to implement `Mul<gecode_iris::build::Field<gecode_iris::build::Int>>`
+  = note: required for `gecode_iris::handle::Field<gecode_iris::handle::Int>` to implement `Operand<gecode_iris::handle::Float>`
+  = note: required for `gecode_iris::handle::Field<gecode_iris::handle::Float>` to implement `Mul<gecode_iris::handle::Field<gecode_iris::handle::Int>>`

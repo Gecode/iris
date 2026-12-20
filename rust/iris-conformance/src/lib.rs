@@ -1,4 +1,8 @@
 //! A standalone conformance runner; it has no implementation-crate dependency.
+//!
+//! This is an implementation crate of the Iris tools, published for them.
+//! It is outside the API contract of `gecode-iris`, which callers use:
+//! its items can change in any release.
 pub mod canonical;
 pub mod case;
 pub mod compare;

@@ -938,6 +938,87 @@ publication.
 - (c) A warning when the entry point is imported, which browsers and
   workerd make noisy.
 
+### 6.3 Rust
+
+The Rust packages carry out items 1, 2, 3, 5 and 6 as follows. Item 4, the
+CLI and machine contracts, is checked separately. Each check runs from `rust/`
+with `cargo test --locked -p CRATE --test NAME`.
+
+| Item | What holds | Checked by |
+|---|---|---|
+| 1 | The `gecode-iris` crate documentation lists the stable surface, what it leaves out, lifetimes, copies and thread sharing. Every implementation crate says in its own documentation that it is outside the contract. Builder and CLI plumbing (`Spec::with_call_sites`, `Spec::call_sites`, `CallSites`, `summary`, `Error::from_spec`) is hidden. | `cargo test --locked -p gecode-iris --doc` |
+| 2 | Library preparation, whole-file reads, `read_all`, `catalog`, selection by index and by typed key, opt-in limits, failures with their original spans and paths, retained results, matrix shapes, exact bigints, `Option` slots, and sharing results across threads. Checked narrowing is `Data::narrow` with `NarrowingError`, which names the first value that does not fit, its path and the target's bounds. | gecode-iris-core: `instances`, `reader_api`, `narrowing`, `path_errors`, `parameters_and_export`; gecode-iris: `release_client`, `opening_consumer`, `dzn_export` |
+| 3 | Core's and sema's `ErrorCode` and syntax's `DiagnosticCode` are `#[non_exhaustive]`, so a caller matches with a wildcard arm or through `as_str()`. Library failures convert into `Error` and `Failure` with their code, origin and span. | `compile_fail` doctests on each enum; `reader_api` |
+| 5 | A hand-written client, kept apart from the generator and round-trip tests, compiles against views freshly generated for a fixed reader spec and library declaration. It names every handle and type itself, and its views import only `gecode_iris::handle`. It also reads through `iris!` and through untyped access. | gecode-iris: `release_client`, `opening_consumer`, `view_soundness`, `macro_handles` |
+| 6 | The thirteen format builders build Iris 1.0 specs, and every error of a format case, catalog rejections included, has a call site in its builder. | gecode-iris: `format_builders`, `builder_round_trip`, `build_jobshop`, `build_corpus`, `build_types` |
+
+Replacing `LanguageVersion::V0_1` by `V1_0` is a change of the language
+contract, not of the API. The changelog lists it apart from the API changes.
+
+**Handle boundary.** Views and `iris!` import their handle type from
+`gecode_iris::handle`, the data API's module, and no longer from the builder.
+The type `Field` stays defined in `gecode-iris-build` because the builder
+implements `std::ops` operators for it. The orphan rule forbids those
+implementations in any crate other than the one that defines `Field`.
+`gecode_iris::handle::Field` and `gecode_iris::build::Field` are therefore one
+type. Narrowing goes through core's `NarrowHandle` trait, which `Field`
+implements. A builder tier therefore cannot remove the `gecode-iris-build`
+dependency, but it can hide the module.
+
+**Friction found and fixed.** The trial clients needed these changes:
+- `Spec::read_instance_path` reads a selected instance from a path, like the
+  other path forms.
+- `Selector::key` takes `impl Into<InstanceKey>`, so `Selector::key(2)` and
+  `Selector::key("ft01")` work.
+- `InstanceKey` and each `PathElement` implement `Display` in Iris notation,
+  such as `jobs` and `[1]`. A `NarrowingError` prints its whole path, such as
+  `jobs[1].steps[0].duration`.
+- `Debug` on `RecordRef`, `Column` and `Rows` shows values rather than storage.
+- `Column::iter` and `Rows::iter` capture only the data's lifetime, so an
+  iterator outlives its view.
+- Catalog rejections carry builder call sites, as reads already did.
+
+**Open questions for the data API.**
+- Presence can be stated only once for each handle, and narrowing covers
+  integer handles of fixed depth. Matrices and `DynDepth` need their own
+  forms.
+- `iris!` cannot register libraries, so a spec that names `Gecode.max_int`
+  needs a generated view.
+- The variant enums of an `iris!` expansion are declared inside a block. A
+  caller can match a variant only through `tag()`, not through its arms.
+- `ReadOptions` is not `#[non_exhaustive]` and holds only `max_work` and
+  cancellation. Byte, deadline and reason limits would be breaking additions.
+- `Data` still offers the 0.1 entry API (`from_entries`, `value`, `int`,
+  `ints`, `Value`, `ValueRef`, `Entry`, `Leaves`, `ColumnError`). The crate
+  documentation leaves it out of the stable surface.
+- `record::Schema`, `InstanceKey` and `Selector` are exhaustive, and the error
+  spans are `TextRange` from `rowan`.
+- `Library::parse` and `Library::new` return `gecode_iris_sema::Error`, which
+  `gecode-iris` does not re-export, so a caller can name that error type only
+  through the implementation crate. It converts into `Error` and `Failure`.
+- No public function renders a whole error or narrowing path from its
+  elements. Each element displays alone, and callers join them, as the release
+  client and the core tests do.
+- `Debug` of `Data` and `RecordData` still shows storage.
+- Section 3.1's statement that `Spec` is neither `Send` nor `Sync` describes
+  the 0.1 inventory. The 1.0 `Spec`, `Data`, `Instances`, `Catalog`,
+  `Library`, `Error` and `Failure` are all `Send` and `Sync`.
+
+**Builder trial.** The format builders and the round trip exercise
+construction, typed use, diagnostics and generated examples. Two points of
+friction remain. Choice arms are named by strings that are checked only when
+the spec is built, and the handle of a `decimal(p)` reader is a `Field<Int>`
+in units of `10^-p`, as the reader's documentation says.
+
+**Proposed opt-in, not decided.** Put `gecode_iris::build` and `pattern!`
+behind an off-by-default `unstable-build` feature. Views and `iris!` need no
+feature because they import `gecode_iris::handle`. View handles are the
+builder's `Field`, so the feature would not hide everything: its `std::ops`
+operators and its `dynamic` and `maybe` methods stay reachable through any
+view handle. The alternatives are a
+stable builder, or a builder kept in a crate that stays below 1.0. The
+maintainer records the decision with the other builder tiers.
+
 ## 7. Questions this report leaves open
 
 | Question | Settled by |

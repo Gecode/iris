@@ -134,6 +134,12 @@ fn every_case_of_every_format_reads_through_its_builder() {
                         failures.push(format!("{}: {problem}", case.display_path));
                     }
                 }
+                Outcome::DraftData(expected) if case.operation == Operation::Catalog => {
+                    data += 1;
+                    for problem in catalog_problems(built, &case, expected) {
+                        failures.push(format!("{}: {problem}", case.display_path));
+                    }
+                }
                 _ => data += 1,
             }
             judged += 1;
@@ -170,6 +176,39 @@ fn call_site_problem(built: &Built, case: &Case, located: bool) -> Option<String
         (false, None) => None,
         (false, Some(site)) => Some(format!("a caller error has the call site {site}")),
     }
+}
+
+/// Why the rejections of a catalog that `case` expects lack the call sites
+/// they should have: one in the example for each rejection at a position in
+/// the spec.
+fn catalog_problems(built: &Built, case: &Case, expected: &serde_json::Value) -> Vec<String> {
+    let input = case.input.as_ref().expect("a catalog case has an input");
+    let bytes = fs::read(input).unwrap();
+    let params = parse_params(case.params.as_deref().unwrap_or("{}")).unwrap();
+    let catalog = built
+        .spec
+        .catalog(&bytes, &input.to_string_lossy(), &params)
+        .unwrap();
+    let example = format!("examples/{}.rs", built.example);
+    let mut problems = Vec::new();
+    for (entry, expected) in catalog
+        .entries()
+        .iter()
+        .zip(expected["catalog"].as_array().unwrap())
+    {
+        let located = !expected["rejection"]["spec_span"].is_null();
+        let site = entry.rejection().and_then(Error::call_site);
+        match (located, site) {
+            (true, Some(site)) if Path::new(site.file()).ends_with(&example) => {}
+            (true, Some(site)) => problems.push(format!(
+                "instance {}: call site {site} is outside {example}",
+                entry.index()
+            )),
+            (true, None) => problems.push(format!("instance {}: no call site", entry.index())),
+            (false, _) => {}
+        }
+    }
+    problems
 }
 
 /// The language error of the operation `case` asks for, read through `spec`.

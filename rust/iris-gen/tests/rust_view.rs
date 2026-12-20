@@ -230,7 +230,7 @@ fn a_view_prints_record_views_then_handle_constants() {
     .unwrap();
     let code = view_code(&parsed, &analyze(&parsed), Language::Rust).unwrap();
     for line in [
-        "use gecode_iris::build::{D1, D2, Field, Float, Int, Record, Str};",
+        "use gecode_iris::handle::{D1, D2, Field, Float, Int, Record, Str};",
         "pub fn root(data_: &gecode_iris::Data) -> Root<'_> {",
         "    pub fn label(self) -> &'a str {",
         "pub const n: Field<Int> = Field::declared(&[\"n\"]);",

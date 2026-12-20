@@ -9,6 +9,10 @@
 //! an int is never compared with a string. [`SpecBuilder::build`] prints
 //! the text, checks it with [`Spec::parse`](gecode_iris_core::Spec::parse)
 //! and maps any failure to the call site of the statement that caused it.
+//!
+//! Callers use the builder as `gecode_iris::build`. Its stability tier is
+//! not decided yet; the data API, including the [`Field`] handle type that
+//! `gecode_iris::handle` names, keeps its guarantees whatever the tier.
 mod error;
 mod expr;
 mod field;

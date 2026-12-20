@@ -54,6 +54,7 @@
       "tests/opening_consumer.rs",
       "tests/python_round_trip.rs",
       "tests/python_views.rs",
+      "tests/release_client.rs",
       "tests/typescript_views.rs",
       "tests/view_soundness.rs"
     ],

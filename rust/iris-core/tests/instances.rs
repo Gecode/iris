@@ -282,3 +282,59 @@ fn a_vocabulary_index_may_end_at_the_int_bound() {
         json!({"x": i64::MAX})
     );
 }
+
+#[test]
+fn keys_display_as_iris_list_writes_them_and_convert_into_selectors() {
+    assert_eq!(InstanceKey::Int(-7).to_string(), "-7");
+    assert_eq!(InstanceKey::from("ta01").to_string(), "ta01");
+    assert_eq!(InstanceKey::from(String::from("b")), key_of("b"));
+    assert_eq!(Selector::key(3_i64), Selector::Key(InstanceKey::Int(3)));
+    assert_eq!(Selector::key("b"), key("b"));
+    // A key never selects by position: "1" is the key `"1"`, not index 1.
+    assert_ne!(Selector::key("1"), Selector::Index(1));
+    let spec = Spec::parse(KEYED.as_bytes(), "reader").unwrap();
+    assert_eq!(
+        data(select(&spec, THREE, &Selector::key("c")))["name"],
+        json!("c")
+    );
+}
+
+fn key_of(text: &str) -> InstanceKey {
+    InstanceKey::String(text.into())
+}
+
+#[test]
+fn a_selected_instance_reads_from_a_path() {
+    let spec = Spec::parse(KEYED.as_bytes(), "reader").unwrap();
+    let path = std::env::temp_dir().join(format!("iris-instances-{}.txt", std::process::id()));
+    std::fs::write(&path, THREE).unwrap();
+    let selected = spec.read_instance_path(
+        &path,
+        &Params::new(),
+        &Selector::Index(2),
+        &ReadOptions::default(),
+    );
+    let rejected = error(spec.read_instance_path(
+        &path,
+        &Params::new(),
+        &Selector::key("b"),
+        &ReadOptions::default(),
+    ));
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(data(selected)["name"], json!("c"));
+    assert_eq!(rejected.code.as_str(), "E-CHECK-FAILED");
+    assert_eq!(
+        rejected.input_location().unwrap().origin.as_deref(),
+        Some(path.to_string_lossy().as_ref())
+    );
+    let missing = spec.read_instance_path(
+        path.with_extension("missing"),
+        &Params::new(),
+        &Selector::Index(0),
+        &ReadOptions::default(),
+    );
+    assert!(matches!(
+        missing,
+        Err(Failure::Host(gecode_iris_core::HostError::File { .. }))
+    ));
+}

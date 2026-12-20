@@ -299,6 +299,15 @@ fn choices() {
         .collect();
     assert_eq!(weights, [i64::MAX, i64::MAX]);
     assert!(i64::try_from(legacy.top()).is_err());
+    // Checked narrowing of the exact top: it fits u64, not i64.
+    let top: Option<u64> = data.narrow(wcnf::formula_top).unwrap();
+    assert_eq!(top, Some(u64::MAX));
+    let error = data.narrow::<i64, _>(wcnf::formula_top).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "formula.top: 18446744073709551615 does not fit i64 \
+         (-9223372036854775808 to 9223372036854775807)"
+    );
 
     let data = wcnf
         .read(b"7 1 0 h 2 0", "current", &Params::new())
@@ -475,6 +484,8 @@ fn main() {
         .map(|job| job.steps().map(|step| step.duration()).collect())
         .collect();
     assert_eq!(durations, [vec![4, 3], vec![]]);
+    let narrowed: Vec<Vec<i32>> = first.narrow(generated::jobs_steps_duration).unwrap();
+    assert_eq!(narrowed, [vec![4, 3], vec![]]);
     let jobs = first.record().unwrap().root().field("jobs").unwrap();
     let projection = jobs.project(&["steps", "duration"]).unwrap();
     let mut borrowed = projection.int_rows().unwrap();

@@ -2,7 +2,10 @@
 use crate::expr::{Bool, Dyn, Float, Int, Record, Str, Value};
 use gecode_iris_core::AccessError;
 use gecode_iris_core::Data;
-use gecode_iris_core::handle::{self, BigInt, Depth, Leaf, Matrix, Maybe, Presence, Required};
+use gecode_iris_core::NarrowingError;
+use gecode_iris_core::handle::{
+    self, BigInt, Depth, FixedDepth, Integer, Leaf, Matrix, Maybe, Narrow, Presence, Required,
+};
 use std::collections::HashSet;
 use std::fmt;
 use std::marker::PhantomData;
@@ -72,7 +75,12 @@ valued!(
 ///
 /// A builder returns fields for the statements it records; a view or
 /// `iris!` writes them out with [`Field::declared`]. Either kind reads
-/// [`Data`] through [`Data::get`].
+/// [`Data`] through [`Data::get`], and an integer field narrows through
+/// [`Data::narrow`].
+///
+/// This is the handle type of the data API. `gecode_iris` names it
+/// `gecode_iris::handle::Field`, where generated views and `iris!` import
+/// it, and `gecode_iris::build::Field`, the same type.
 pub struct Field<V, D = handle::D0, O = Required> {
     pub(crate) path: &'static [&'static str],
     pub(crate) origin: Origin,
@@ -152,6 +160,17 @@ impl<V: Leaf, D: Depth, O: Presence> handle::Handle for Field<V, D, O> {
 
     fn view(self, data: &Data) -> Result<Self::View<'_>, AccessError> {
         handle::view::<V, D, O>(data, self.path)
+    }
+}
+
+impl<V: Integer, D: FixedDepth, O: Presence> handle::NarrowHandle for Field<V, D, O> {
+    type Owned<T> = D::Owned<T, O>;
+
+    fn narrow<T: Narrow>(
+        self,
+        data: &Data,
+    ) -> Result<Result<Self::Owned<T>, NarrowingError>, AccessError> {
+        handle::narrow::<V, D, O, T>(data, self.path)
     }
 }
 

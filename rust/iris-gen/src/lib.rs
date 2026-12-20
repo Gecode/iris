@@ -1,4 +1,8 @@
 //! Generate builder programs and typed views from Iris reader specs.
+//!
+//! This is an implementation crate of the Iris tools, published for them.
+//! It is outside the API contract of `gecode-iris`, which callers use:
+//! its items can change in any release.
 mod cpp;
 mod lower;
 pub mod program;

@@ -1,6 +1,6 @@
 //! Each kind of handle field, read with the type `Data::get` documents, and
 //! the borrowed record views of `root`.
-use gecode_iris::build::{Column, D1, Int, Record, Required, Rows};
+use gecode_iris::handle::{Column, D1, Int, Record, Required, Rows};
 use gecode_iris::{Params, iris};
 
 fn main() {
@@ -24,10 +24,10 @@ fn: int
     let data = grid.spec.read(input, "input.txt", &Params::new()).unwrap();
     let n: i64 = data.get(grid.n);
     let scale: f64 = data.get(grid.scale);
-    let row: Column<'_, gecode_iris::build::Float, Required> = data.get(grid.row);
+    let row: Column<'_, gecode_iris::handle::Float, Required> = data.get(grid.row);
     let cells: Column<'_, Record, Required> = data.get(grid.cells);
     let pairs: Rows<'_, Int, D1, Required> = data.get(grid.cells_pair);
-    let labels: Column<'_, gecode_iris::build::Str, Required> = data.get(grid.cells_label);
+    let labels: Column<'_, gecode_iris::handle::Str, Required> = data.get(grid.cells_label);
     let name: Option<&str> = data.get(grid.note_name);
     let entry_fn: i64 = data.get(grid.r#fn);
     assert_eq!((n, scale), (2, 1.5));

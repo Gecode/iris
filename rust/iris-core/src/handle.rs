@@ -27,6 +27,9 @@ use crate::value::{AccessError, Data};
 use gecode_iris_sema::BigInt as BigIntValue;
 use std::{fmt, marker::PhantomData};
 
+mod narrow;
+pub use narrow::{FixedDepth, Integer, Narrow, NarrowHandle, NarrowingError, narrow};
+
 /// Integer leaves, and exact decimals in their stored units.
 #[derive(Debug, Clone, Copy)]
 pub enum Int {}
@@ -453,7 +456,9 @@ impl<'a, V: Leaf, O: Presence> Column<'a, V, O> {
         Some(D0::view::<V, O>(step).expect("the handle's type was checked against the schema"))
     }
 
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = O::Wrap<V::View<'a>>> + 'a {
+    /// The values in order. The iterator borrows the data, not this column,
+    /// so it can outlive the column.
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = O::Wrap<V::View<'a>>> + use<'a, V, O> {
         let column = *self;
         (0..self.len()).map(move |index| column.get(index).expect("the index is below the length"))
     }
@@ -472,11 +477,25 @@ impl<'a, V: Leaf, O: Presence> Column<'a, V, O> {
     }
 }
 
-impl<V, O> fmt::Debug for Column<'_, V, O> {
+/// The path below the array and the values.
+impl<'a, V: Leaf, O: Presence> fmt::Debug for Column<'a, V, O>
+where
+    O::Wrap<V::View<'a>>: fmt::Debug,
+{
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Column")
             .field("path", &self.positions.path)
-            .finish_non_exhaustive()
+            .field("values", &Entries(|| self.iter()))
+            .finish()
+    }
+}
+
+/// The items of the iterator that a function makes, as a list.
+struct Entries<F>(F);
+
+impl<I: Iterator<Item: fmt::Debug>, F: Fn() -> I> fmt::Debug for Entries<F> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list().entries((self.0)()).finish()
     }
 }
 
@@ -527,17 +546,24 @@ impl<'a, V: Leaf, R: Depth, O: Presence> Rows<'a, V, R, O> {
         })
     }
 
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = R::View<'a, V, O>> + 'a {
+    /// The rows in order. The iterator borrows the data, not these rows, so
+    /// it can outlive them.
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = R::View<'a, V, O>> + use<'a, V, R, O> {
         let rows = *self;
         (0..self.len()).map(move |index| rows.row(index))
     }
 }
 
-impl<V, R, O> fmt::Debug for Rows<'_, V, R, O> {
+/// The path below the array and the rows.
+impl<'a, V: Leaf, R: Depth, O: Presence> fmt::Debug for Rows<'a, V, R, O>
+where
+    R::View<'a, V, O>: fmt::Debug,
+{
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Rows")
             .field("path", &self.positions.path)
-            .finish_non_exhaustive()
+            .field("rows", &Entries(|| self.iter()))
+            .finish()
     }
 }
 

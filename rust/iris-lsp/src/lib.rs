@@ -1,4 +1,8 @@
 //! Language server for Iris reader specs, shared by stdio and in-process clients.
+//!
+//! This is an implementation crate of the Iris tools, published for them.
+//! It is outside the API contract of `gecode-iris`, which callers use:
+//! its items can change in any release.
 mod assist;
 mod builtins;
 mod diagnostic;

@@ -1,6 +1,12 @@
 //! Lossless syntax analysis and whitespace-only formatting for Iris 1.0.
 //!
 //! Syntax acceptance does not include name resolution or type checking.
+//!
+//! This is an implementation crate of the Iris tools, published for them;
+//! callers use `gecode-iris`. The items that `gecode-iris` re-exports or
+//! names in its signatures, such as `LanguageVersion`, `DiagnosticCode` and
+//! `TextRange`, are stable through it. The rest is internal and can change
+//! in any release.
 mod checks;
 mod diagnostic;
 mod excerpt;

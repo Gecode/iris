@@ -5,4 +5,4 @@ error[E0308]: mismatched types
   |                                     ^ expected `Expr<_>`, found `Field<Float>`
   |
   = note: expected struct `Expr<_>`
-             found struct `gecode_iris::build::Field<gecode_iris::build::Float>`
+             found struct `gecode_iris::handle::Field<gecode_iris::handle::Float>`

@@ -36,6 +36,10 @@ name = "opening_consumer"
 path = "tests/opening_consumer.rs"
 
 [[test]]
+name = "release_client"
+path = "tests/release_client.rs"
+
+[[test]]
 name = "dzn_export"
 path = "tests/dzn_export.rs"
 

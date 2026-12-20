@@ -7,4 +7,4 @@ error[E0308]: mismatched types
   |            expected due to this
   |
   = note: expected type `i64`
-           found struct `Column<'_, gecode_iris::build::Int, Required>`
+           found struct `Column<'_, gecode_iris::handle::Int, Required>`

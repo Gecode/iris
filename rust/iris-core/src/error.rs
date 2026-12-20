@@ -4,13 +4,44 @@ use serde::Serialize;
 use std::fmt::{self, Write as _};
 use std::ops::Range;
 
+/// The code of an [`Error`], whose registered spelling
+/// [`as_str`](Self::as_str) gives, such as `E-INPUT-MISSING`.
+///
+/// Codes are open to additions (ADR 0020): a new code is a new spelling, and
+/// may be a new variant here or in the nested spec codes. A match outside
+/// this crate therefore needs a wildcard arm. Compare the spelling to tell
+/// codes apart:
+///
+/// ```
+/// # use gecode_iris_core::Error;
+/// fn is_missing_input(error: &Error) -> bool {
+///     error.code.as_str() == "E-INPUT-MISSING"
+/// }
+/// ```
+///
+/// An exhaustive match does not compile:
+///
+/// ```compile_fail
+/// use gecode_iris_core::ErrorCode;
+/// fn exhaustive(code: ErrorCode) -> u8 {
+///     match code {
+///         ErrorCode::Spec(_) | ErrorCode::Registered(_) | ErrorCode::ParamUnknown => 0,
+///     }
+/// }
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ErrorCode {
+    /// A reader-spec or library code, found before any input is read.
     Spec(gecode_iris_sema::ErrorCode),
+    /// A code found while reading input or admitting a call, by its
+    /// registered spelling.
     Registered(&'static str),
+    /// `E-CALL-PARAMETER`: a parameter the reader spec does not declare.
     ParamUnknown,
 }
 impl ErrorCode {
+    /// The registered spelling, as the Specification lists it.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Spec(code) => code.as_str(),
@@ -19,11 +50,36 @@ impl ErrorCode {
         }
     }
 }
+/// One step of a path in the result: a field name or an array index.
+///
+/// It displays as a path writes it: a field as its name and an index as
+/// `[i]`, so that a whole path reads as `jobs[1].steps[0].duration` with a
+/// `.` before each field but the first.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(untagged)]
 pub enum PathElement {
     Field(String),
     Index(usize),
+}
+impl fmt::Display for PathElement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Field(name) => SafeText(name).fmt(f),
+            Self::Index(index) => write!(f, "[{index}]"),
+        }
+    }
+}
+/// A path as text: field names joined by `.`, each index in brackets after
+/// the array it indexes, as `jobs[1].steps[0].duration`.
+pub(crate) fn path_text(path: &[PathElement]) -> String {
+    let mut text = String::new();
+    for element in path {
+        if matches!(element, PathElement::Field(_)) && !text.is_empty() {
+            text.push('.');
+        }
+        write!(text, "{element}").expect("writing to a string cannot fail");
+    }
+    text
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct Location {
@@ -98,6 +154,9 @@ impl Error {
     pub(crate) fn caller(code: &'static str, message: impl Into<String>) -> Self {
         Self::new(ErrorCode::Registered(code), message)
     }
+    /// The error of a reader-spec or library failure. `From` converts an
+    /// owned one.
+    #[doc(hidden)]
     pub fn from_spec(error: &gecode_iris_sema::Error) -> Self {
         let mut result = Self::new(ErrorCode::Spec(error.code), error.message.clone());
         result.details.spec_location = Some(Location {
@@ -197,6 +256,17 @@ impl Error {
     /// The host code that wrote the statement, for a spec from a builder.
     pub fn call_site(&self) -> Option<CallSite> {
         self.details.call_site
+    }
+}
+/// A reader-spec or library failure, such as one of [`Library::parse`] or
+/// [`Library::new`], with its code, message and the span of the text it
+/// names. A library's failure names the library's origin.
+///
+/// [`Library::parse`]: crate::Library::parse
+/// [`Library::new`]: crate::Library::new
+impl From<gecode_iris_sema::Error> for Error {
+    fn from(error: gecode_iris_sema::Error) -> Self {
+        Self::from_spec(&error)
     }
 }
 impl fmt::Display for Error {

@@ -3,7 +3,25 @@ use std::{fmt, sync::Arc};
 use rowan::{TextRange, TextSize};
 
 /// Codes owned by source validation and syntax analysis (Specification §11.4).
+///
+/// Codes are open to additions (ADR 0020), so a match outside this crate
+/// needs a wildcard arm. Compare [`as_str`](Self::as_str), the registered
+/// code, to tell codes apart:
+///
+/// ```compile_fail
+/// use gecode_iris_syntax::DiagnosticCode;
+/// fn exhaustive(code: DiagnosticCode) -> u8 {
+///     match code {
+///         DiagnosticCode::Utf8 | DiagnosticCode::String | DiagnosticCode::Number
+///         | DiagnosticCode::Character | DiagnosticCode::Pattern | DiagnosticCode::Syntax
+///         | DiagnosticCode::Placement | DiagnosticCode::Name | DiagnosticCode::Nesting
+///         | DiagnosticCode::Function | DiagnosticCode::Constant
+///         | DiagnosticCode::LibrarySyntax | DiagnosticCode::LibraryConstant => 0,
+///     }
+/// }
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum DiagnosticCode {
     Utf8,
     String,

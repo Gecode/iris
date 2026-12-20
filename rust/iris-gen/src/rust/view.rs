@@ -18,7 +18,7 @@ const ALLOW: &str = "#[allow(dead_code, non_upper_case_globals)]\n";
 /// same record views, and the same handles as fields beside a `spec` field.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RustView {
-    /// The names of `gecode_iris::build` that the handle types use, sorted.
+    /// The names of `gecode_iris::handle` that the handle types use, sorted.
     pub imports: Vec<String>,
     pub handles: Vec<RustHandle>,
     /// The record views and `fn root(data_: &Data)`, which name the crate
@@ -80,7 +80,7 @@ impl RustView {
         }
         let mut text = String::from(HEADER);
         if !self.handles.is_empty() {
-            text.push_str(&imports(&constants));
+            text.push_str(&imports(&constants, "handle"));
         }
         text.push_str(&self.records);
         text.push_str(&constants);
