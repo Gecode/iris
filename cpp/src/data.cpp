@@ -345,7 +345,7 @@ Value Value::operator[](std::string_view name) const {
   return {columns_, record.children[field_index(record, name)], row};
 }
 
-Field Value::field_at(std::size_t i) const {
+FieldValue Value::field_at(std::size_t i) const {
   const detail::Columns &columns = columns_of(columns_);
   const auto [column, row] = record_of(columns, column_, row_);
   const detail::SchemaNode &node = columns.node(column);

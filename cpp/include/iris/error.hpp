@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <source_location>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -139,6 +140,9 @@ struct ErrorDetails {
   std::optional<std::size_t> instance = std::nullopt;
   /// Further values that explain the error, outermost first
   std::vector<Witness> context{};
+  /// The host code that wrote the responsible statement, when a spec
+  /// builder (iris/build.hpp) built the reader spec
+  std::optional<std::source_location> call_site = std::nullopt;
 };
 
 /**
@@ -185,6 +189,12 @@ public:
   /// Return the further values that explain the error, outermost first
   [[nodiscard]] const std::vector<Witness> &context() const {
     return details_.context;
+  }
+  /// Return the host code that wrote the statement the error belongs to,
+  /// when a spec builder built the reader spec: the statement that holds the
+  /// start of spec_span(). Error documents never include it.
+  [[nodiscard]] const std::optional<std::source_location> &call_site() const {
+    return details_.call_site;
   }
 
 private:

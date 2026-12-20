@@ -124,6 +124,78 @@ add_test(NAME headers-name-no-gecode
   COMMAND "${CMAKE_COMMAND}" "-DHEADERS=${iris_headers}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/no-gecode.cmake")
 
+# The spec builder: the text of its productions, its checks and their call
+# sites, typed reads through its handles, and the types it gives, which the
+# types test checks at compile time.
+add_executable(iris-build-test build_test.cpp)
+target_link_libraries(iris-build-test PRIVATE iris::iris)
+set_target_properties(iris-build-test PROPERTIES CXX_EXTENSIONS OFF)
+iris_set_warnings(iris-build-test)
+add_test(NAME build-api COMMAND iris-build-test)
+add_executable(iris-build-call-sites-test build_call_sites_test.cpp)
+target_link_libraries(iris-build-call-sites-test PRIVATE iris::iris)
+set_target_properties(iris-build-call-sites-test PROPERTIES CXX_EXTENSIONS OFF)
+iris_set_warnings(iris-build-call-sites-test)
+add_test(NAME build-call-sites COMMAND iris-build-call-sites-test)
+add_executable(iris-build-types-test build_types_test.cpp)
+target_link_libraries(iris-build-types-test PRIVATE iris::iris)
+set_target_properties(iris-build-types-test PROPERTIES CXX_EXTENSIONS OFF)
+iris_set_warnings(iris-build-types-test)
+add_test(NAME build-types COMMAND iris-build-types-test)
+
+# Programs the builder and the handles reject at compile time. Each file
+# compiles as it is, and fails with IRIS_EXPECT_FAILURE defined, with a
+# diagnostic that matches its pattern: either test builds one object target
+# in this build tree. In a UTF-8 locale GCC quotes names with multibyte
+# quotes, so a pattern matches a quote with `.*`, never with a single `.`.
+set(iris_compile_failures
+  "operator_wrong_type|invalid operands|no match for .*operator|C267[0-9]"
+  "no_numeric_promotion|invalid operands|no match for .*operator|C267[0-9]"
+  "check_not_bool|no matching|no viable|cannot convert|could not convert|C2664|C2672"
+  "range_mixed_types|no matching|narrow|C2397|C2440|C2664"
+  "get_wrong_type|conversion|cannot convert|C2440"
+  "get_wrong_depth|conversion|cannot convert|C2440"
+  "maybe_where_required|conversion|cannot convert|C2440"
+  "local_as_handle|no matching|C2672|C2039"
+  "param_wrong_type|no matching.*set|C2672|C2664"
+  "pattern_too_few|pattern_placeholders_do_not_match_its_arguments"
+  "pattern_too_many|pattern_placeholders_do_not_match_its_arguments"
+  "pattern_literal_placeholder|pattern_placeholders_do_not_match_its_arguments"
+  "pattern_unpaired_brace|pattern_has_an_unpaired_brace"
+  "narrow_to_float|no matching|C2672"
+  "narrow_to_bool|no matching|C2672"
+  "narrow_from_float|no matching|C2672"
+  "narrow_maybe_column|no matching|C2672"
+  "error_details_positional|no viable conversion|could not convert|cannot convert|no matching|C2440|C2664")
+foreach(entry IN LISTS iris_compile_failures)
+  string(FIND "${entry}" "|" bar)
+  string(SUBSTRING "${entry}" 0 ${bar} case)
+  math(EXPR start "${bar} + 1")
+  string(SUBSTRING "${entry}" ${start} -1 diagnostic)
+  set(source "${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/${case}.cpp")
+  add_library(iris-compiles-${case} OBJECT EXCLUDE_FROM_ALL "${source}")
+  add_library(iris-compile-fails-${case} OBJECT EXCLUDE_FROM_ALL "${source}")
+  target_compile_definitions(iris-compile-fails-${case} PRIVATE IRIS_EXPECT_FAILURE)
+  # clang-tidy reads the file as it compiles, without the failure.
+  set_target_properties(iris-compile-fails-${case} PROPERTIES
+    EXPORT_COMPILE_COMMANDS OFF)
+  foreach(target IN ITEMS iris-compiles-${case} iris-compile-fails-${case})
+    target_link_libraries(${target} PRIVATE iris::iris)
+    set_target_properties(${target} PROPERTIES CXX_EXTENSIONS OFF)
+    iris_set_warnings(${target})
+  endforeach()
+  add_test(NAME compiles-${case}
+    COMMAND "${CMAKE_COMMAND}" --build "${PROJECT_BINARY_DIR}"
+      --target iris-compiles-${case} --config $<CONFIG>)
+  add_test(NAME compile-fails-${case}
+    COMMAND "${CMAKE_COMMAND}" --build "${PROJECT_BINARY_DIR}"
+      --target iris-compile-fails-${case} --config $<CONFIG>)
+  set_tests_properties(compile-fails-${case} PROPERTIES
+    PASS_REGULAR_EXPRESSION "${diagnostic}")
+  set_tests_properties(compiles-${case} compile-fails-${case} PROPERTIES
+    RESOURCE_LOCK iris-build-tree)
+endforeach()
+
 # The consumer project builds and runs against an installed copy, through
 # find_package(iris), and through FetchContent of this source tree. Both
 # build with this build's compiler and flags, and FetchContent builds the
@@ -250,4 +322,71 @@ if(IRIS_CONFORMANCE_TESTS)
     math(EXPR timeout "60 * ${IRIS_CONFORMANCE_CASE_TIMEOUT}")
     set_tests_properties(conformance-${mode} PROPERTIES TIMEOUT ${timeout})
   endforeach()
+endif()
+
+if(IRIS_CONFORMANCE_TESTS AND IRIS_CARGO)
+  # Tests of rust/ that generate C++ and build it with this build's
+  # compiler: the builder round trip, every accepted 1.0 case spec through a
+  # generated builder program, and the generated views of those specs. Both
+  # check the generated code with clang-format 22.1.8 and clang-tidy 22.1.8
+  # when found; the round trip needs that clang-format and is skipped
+  # without it.
+  find_program(IRIS_CLANG_FORMAT clang-format)
+  find_program(IRIS_CLANG_TIDY clang-tidy)
+  # The programs build with this build's compile and link flags, those of
+  # its configuration included, so that a sanitizer preset builds them
+  # sanitized.
+  set(program_cxx_flags "${CMAKE_CXX_FLAGS}")
+  set(program_linker_flags "${CMAKE_EXE_LINKER_FLAGS}")
+  get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+  if(multi_config)
+    foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+      string(TOUPPER "${config}" upper)
+      string(APPEND program_cxx_flags
+        "$<$<CONFIG:${config}>: ${CMAKE_CXX_FLAGS_${upper}}>")
+      string(APPEND program_linker_flags
+        "$<$<CONFIG:${config}>: ${CMAKE_EXE_LINKER_FLAGS_${upper}}>")
+    endforeach()
+  elseif(CMAKE_BUILD_TYPE)
+    string(TOUPPER "${CMAKE_BUILD_TYPE}" upper)
+    string(APPEND program_cxx_flags " ${CMAKE_CXX_FLAGS_${upper}}")
+    string(APPEND program_linker_flags
+      " ${CMAKE_EXE_LINKER_FLAGS_${upper}}")
+  endif()
+  string(STRIP "${program_cxx_flags}" program_cxx_flags)
+  string(STRIP "${program_linker_flags}" program_linker_flags)
+  foreach(test IN ITEMS builder-round-trip generated-views)
+    if(test STREQUAL "builder-round-trip")
+      set(rust_test builder_round_trip_cpp)
+      set(needs_clang_format ON)
+    else()
+      set(rust_test cpp_views)
+      set(needs_clang_format OFF)
+    endif()
+    add_test(NAME ${test}
+      COMMAND "${CMAKE_COMMAND}"
+        -DTEST=${rust_test}
+        -DNEEDS_CLANG_FORMAT=${needs_clang_format}
+        "-DREPOSITORY=${PROJECT_SOURCE_DIR}/.."
+        "-DCARGO=${IRIS_CARGO}"
+        "-DCXX=${CMAKE_CXX_COMPILER}"
+        "-DCXX_FLAGS=${program_cxx_flags}"
+        "-DLINKER_FLAGS=${program_linker_flags}"
+        "-DCMAKE=${CMAKE_COMMAND}"
+        "-DGENERATOR=${CMAKE_GENERATOR}"
+        "-DCLANG_FORMAT=${IRIS_CLANG_FORMAT}"
+        "-DCLANG_TIDY=${IRIS_CLANG_TIDY}"
+        "-DSDKROOT=${CMAKE_OSX_SYSROOT}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cpp-programs.cmake")
+  endforeach()
+  # The round trip builds about 800 programs in rust/target, which one run
+  # at a time may use; the views build one program in a directory of their
+  # own.
+  set_tests_properties(builder-round-trip PROPERTIES
+    TIMEOUT 3600
+    SKIP_REGULAR_EXPRESSION "Skipped: builder_round_trip_cpp needs clang-format"
+    RESOURCE_LOCK iris-cpp-round-trip)
+  set_tests_properties(generated-views PROPERTIES
+    TIMEOUT 1800
+    RESOURCE_LOCK iris-cpp-views)
 endif()

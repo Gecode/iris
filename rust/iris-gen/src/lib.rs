@@ -1,4 +1,5 @@
 //! Generate builder programs and typed views from Iris reader specs.
+mod cpp;
 mod lower;
 pub mod program;
 mod python;
@@ -58,7 +59,10 @@ impl Language {
 
     /// Whether the live language has a view printer for this host.
     pub fn has_view(self) -> bool {
-        matches!(self, Self::Rust | Self::Python | Self::TypeScript)
+        matches!(
+            self,
+            Self::Rust | Self::Python | Self::TypeScript | Self::Cpp
+        )
     }
 }
 
@@ -173,6 +177,7 @@ pub fn builder_code(
         Language::Rust => (rust::handle_names, rust::builder_program),
         Language::Python => (python::handle_names, python::builder_program),
         Language::TypeScript => (typescript::handle_names, typescript::builder_program),
+        Language::Cpp => (cpp::handle_names, cpp::builder_program),
         _ => return Err(ViewError::NoBuilder(language)),
     };
     let names = handle_names(&handles)?;
@@ -180,9 +185,25 @@ pub fn builder_code(
     Ok(builder_program(&program, names))
 }
 
-/// The typed views of `parse`: record views and a handle for each field of
-/// a successful read.
-pub fn view_code(_: &Parse, analysis: &Analysis, language: Language) -> Result<String, ViewError> {
+/// The typed views of `parse`: a handle for each field of a successful
+/// read, and in Rust record views as well.
+pub fn view_code(
+    parse: &Parse,
+    analysis: &Analysis,
+    language: Language,
+) -> Result<String, ViewError> {
+    view_code_from(parse, analysis, language, "spec")
+}
+
+/// The typed views of `parse`, read from the file `origin`, which names
+/// the namespace of a C++ header: `jobshop.iris` gives `jobshop`, and `-`,
+/// standard input, gives `spec`. The other languages ignore it.
+pub fn view_code_from(
+    _: &Parse,
+    analysis: &Analysis,
+    language: Language,
+    origin: &str,
+) -> Result<String, ViewError> {
     let view = view::view(analysis)?;
     match language {
         Language::Rust => Ok(rust_view_of(&view)?.render()),
@@ -191,6 +212,11 @@ pub fn view_code(_: &Parse, analysis: &Analysis, language: Language) -> Result<S
             let handles = view::handles(view.schema);
             let names = typescript::handle_names(&handles)?;
             Ok(typescript::view_module(&handles, &names))
+        }
+        Language::Cpp => {
+            let handles = view::handles(view.schema);
+            let names = cpp::handle_names(&handles)?;
+            Ok(cpp::view_header(&handles, &names, origin))
         }
         _ => Err(ViewError::NoPrinter(language)),
     }

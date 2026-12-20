@@ -15,7 +15,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <variant>
 
 namespace iris {
 
@@ -43,18 +42,17 @@ concept ParamString = std::convertible_to<const T &, std::string_view>;
 
 /**
  * Whether a parameter handle with value type V takes `T`: an `int`
- * handle an integer, a `float` handle or a `num` handle (Number) a number,
- * a `string` handle a string, and a handle of unknown type any of them,
+ * handle an integer, a `float` handle a number, a `string` handle a
+ * string, and a handle of unknown type (iris::Dynamic) any of them,
  * as the conversion in Specification §9.2 accepts them
  */
 template <class V, class T>
-concept ParamAccepts = (std::same_as<V, std::int64_t> && ParamInteger<T>) ||
-                       ((std::same_as<V, double> ||
-                         std::same_as<V, std::variant<std::int64_t, double>>) &&
-                        (ParamInteger<T> || ParamFloat<T>)) ||
-                       (std::same_as<V, std::string> && ParamString<T>) ||
-                       (std::same_as<V, Dynamic> &&
-                        (ParamInteger<T> || ParamFloat<T> || ParamString<T>));
+concept ParamAccepts =
+    (std::same_as<V, std::int64_t> && ParamInteger<T>) ||
+    (std::same_as<V, double> && (ParamInteger<T> || ParamFloat<T>)) ||
+    (std::same_as<V, std::string> && ParamString<T>) ||
+    (std::same_as<V, Dynamic> &&
+     (ParamInteger<T> || ParamFloat<T> || ParamString<T>));
 
 /**
  * A handle a parameter can be set through: one whose entry is a single

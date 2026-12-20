@@ -2,6 +2,7 @@
 
 #include <iris/data.hpp>
 #include <iris/export.hpp>
+#include <iris/handle.hpp>
 
 #include <array>
 #include <concepts>
@@ -153,6 +154,54 @@ narrow(const IntRows &rows, const Allocator &allocator = Allocator(),
   narrowed.reserve(cells);
   for (std::size_t row = 0; row < rows.size(); row++) {
     const std::span<const std::int64_t> values = rows[row];
+    for (std::size_t column = 0; column < values.size(); column++)
+      narrowed.push_back(detail::narrow_at<T>(
+          values[column], std::array{row, column}, call_site));
+  }
+  return narrowed;
+}
+
+/**
+ * Return a copy of the integers of a handle's column `column`, as
+ * Data::get() gives it for a required integer handle of depth 1, as Ts, or
+ * throw NarrowingError for the first that does not fit
+ *
+ * It copies and allocates as narrow() of a span does, and the error names
+ * the index of the value.
+ */
+template <NarrowTarget T, AllocatorOf<T> Allocator = std::allocator<T>>
+[[nodiscard]] std::vector<T, Allocator>
+narrow(const Column<std::int64_t, Presence::Required> &column,
+       const Allocator &allocator = Allocator(),
+       std::source_location call_site = std::source_location::current()) {
+  std::vector<T, Allocator> narrowed(allocator);
+  narrowed.reserve(column.size());
+  for (std::size_t i = 0; i < column.size(); i++)
+    narrowed.push_back(
+        detail::narrow_at<T>(column[i], std::array{i}, call_site));
+  return narrowed;
+}
+
+/**
+ * Return a copy of the integers of a handle's rows `rows`, as Data::get()
+ * gives them for a required integer handle of depth 2, row after row, as
+ * Ts, or throw NarrowingError for the first that does not fit
+ *
+ * It copies and allocates as narrow() of IntRows does: the result holds the
+ * values alone, and the error names the row and column of the value.
+ */
+template <NarrowTarget T, AllocatorOf<T> Allocator = std::allocator<T>>
+[[nodiscard]] std::vector<T, Allocator>
+narrow(const Rows<std::int64_t, 2, Presence::Required> &rows,
+       const Allocator &allocator = Allocator(),
+       std::source_location call_site = std::source_location::current()) {
+  std::size_t cells = 0;
+  for (const Column<std::int64_t, Presence::Required> &row : rows)
+    cells += row.size();
+  std::vector<T, Allocator> narrowed(allocator);
+  narrowed.reserve(cells);
+  for (std::size_t row = 0; row < rows.size(); row++) {
+    const Column<std::int64_t, Presence::Required> values = rows[row];
     for (std::size_t column = 0; column < values.size(); column++)
       narrowed.push_back(detail::narrow_at<T>(
           values[column], std::array{row, column}, call_site));

@@ -51,8 +51,8 @@ namespace; `param` declarations, which the caller sets; a last
 reads once per instance after the prefix; and the export of data as dzn.
 This is the whole of Iris 1.0: every draft conformance case passes. The
 released 0.1.0 and the saved revision
-`e32d9f308c9593116505843ef1f3cb432250cd56` read Iris 0.1, with the spec
-builder, views and caller budgets that the 1.0 library does not have yet;
+`e32d9f308c9593116505843ef1f3cb432250cd56` read Iris 0.1, with the
+caller budgets that the 1.0 library does not have yet;
 [conformance/gaps](../conformance/gaps/README.md) lists the tasks that port
 them.
 
@@ -167,6 +167,42 @@ throws `iris::ResourceStop`, which is not a language error and says nothing
 about the input. The maximum covers parameter defaults, the instances that
 a selection discards, and rendering dzn, which continues from the work its
 read left.
+
+## Typed handles and the spec builder
+
+A handle, `iris::Field<V, D, P>` in `<iris/handle.hpp>`, names an entry of
+the result by its path, with its value type `V`, the number `D` of arrays
+the path crosses, and its presence `P`, `Presence::Required` or
+`Presence::Maybe`. `data.get(handle)` returns what the type says: a
+`std::int64_t`, `double`, `bool`, `std::string_view`, `Value` or matrix at
+depth 0, an `iris::Column` at depth 1, `iris::Rows` deeper down,
+`iris::Values` when the depth is `iris::dynamic_depth`, and a
+`std::optional` at each position that may be absent. `get` throws
+`AccessError` when the data has another shape, and `try_get` returns a
+`std::expected`. `iris::narrow<int>` takes a required int `Column` or
+`Rows` of depth 2, and `params.set(handle, value)` sets a parameter
+through its handle with a value of its type.
+
+```cpp
+constexpr iris::Field<std::int64_t, 2> duration{"jobs.steps.duration"};
+std::int64_t first = data.get(duration)[0][0];
+std::vector<int> durations = iris::narrow<int>(data.get(duration));
+```
+
+`iris gen --lang cpp SPEC` prints a header of such handles for a 1.0 spec,
+one `inline constexpr` handle per entry of the success schema, named by its
+path joined with `_`, in a namespace named after the spec's file.
+`<iris/build.hpp>` is the spec builder: `iris::build::SpecBuilder` writes a
+1.0 reader spec from C++ statements in nested lambdas, which return the
+same handles. Expressions are typed and use the operators,
+`pattern("{} {}", a, b)` checks its placeholders at compile time, and
+`build()` prints the spec and parses it. A mistake throws
+`iris::build::BuildError` with the `std::source_location` of the statement
+that made it, and an error while reading with a built spec carries it as
+`iris::Error::call_site()`. `iris gen builder --lang cpp SPEC` prints a
+builder program for a spec. `<iris/iris.hpp>` includes the handles but not
+the builder. [`docs/builders.md`](../docs/builders.md#c) describes the
+design.
 
 ## Libraries, parameters and dzn
 
@@ -514,7 +550,23 @@ TSPLIB, CVRPLIB and WCNF, parameters, narrowing and dzn, on several
 threads and with the default resource, that a large declared count or matrix allocates
 nothing before its elements, that accessing values allocates nothing, and that all of it is
 returned. `headers-compile-alone` compiles each public header by itself,
-and `headers-name-no-gecode` checks that none names Gecode.
+and `headers-name-no-gecode` checks that none names Gecode. `build-api`
+checks the text of the builder's productions, reads through its handles,
+handles that outlive the builder and its spec, narrowing through handles,
+handles that do not fit the data, `required`, locals without handles, the
+builder's own checks with their kinds and call sites, and the call sites of
+read errors. `build-call-sites` checks, through the public API alone, the
+call site of a language error in a nested block, of a failed check in
+`read` and `try_read`, of `read_all_text` and of an unknown library, and
+that a spec parsed from text has none. `build-types` pins the type that
+`get` returns for every handle form with `static_assert`. The
+`compiles-NAME` and `compile-fails-NAME` pairs compile each of the 18
+cases in `tests/compile_fail`, with and without the misuse, and require
+the second to fail with the expected diagnostic: operands of different
+types, checks that are not booleans, handles of the wrong type, depth or
+presence, a local as a handle, parameters set with a value of another
+type, malformed patterns, narrowing to or from types it does not take,
+and positional error details.
 `consumer-install` installs the build to `build/dev/tests/consumer/prefix`,
 checks that it holds the license and `iris.pc`, and, when pkg-config or
 pkgconf is found and the compiler takes GCC's flags, builds and runs the
@@ -611,8 +663,17 @@ does not match them outside the library on some platforms. On Windows, `memory` 
 links its own `operator new`, so the test's replacement would not see the
 library's allocations.
 
-The 0.1 library's tests, examples, spec builder, views, Gecode example
-ports and benchmark are not in this tree. The C++ workflow runs them at the
+When Cargo is found, `builder-round-trip` runs the C++ round trip of the
+`rust/` row of [AGENTS.md](../AGENTS.md) with this build's compiler and its
+compile and link flags; it is skipped unless `-DIRIS_CLANG_FORMAT=PATH`
+names clang-format 22.1.8, and `-DIRIS_CLANG_TIDY=PATH` adds clang-tidy.
+`generated-views` runs the C++ views test of that row the same way: it
+compiles the views of every accepted spec of `conformance/cases/1.0` and
+`formats` in one program, pins each `get` type and compares every entry
+with untyped access on each case.
+
+The 0.1 library's tests, examples, Gecode example ports and benchmark are
+not in this tree. The C++ workflow runs them at the
 saved revision, and [conformance/gaps](../conformance/gaps/README.md#c)
 lists the tasks that port each family.
 
@@ -775,11 +836,11 @@ recipe of [Packaging](#packaging) in an `ubuntu:24.04` container with only
 the compiler, Ubuntu's CMake, Ninja and pkg-config, and no Rust, as a
 static and as a shared library; runs each fuzz target for two minutes with
 Clang 20; and checks the formatting, runs clang-tidy as above and builds
-`iris-docs`. At the saved revision
-`e32d9f308c9593116505843ef1f3cb432250cd56`, it runs the 0.1 library's
+`iris-docs`. It runs the builder round trip and the generated views with
+GCC 14 and Clang 20, with clang-format and clang-tidy. At the saved
+revision `e32d9f308c9593116505843ef1f3cb432250cd56`, it runs the 0.1 library's
 `ctest` with GCC 14 and checks its frozen counts in
-`conformance/results/cpp.json`, runs the builder round trip and the
-generated views with GCC 14 and Clang 20, and compares the 0.1 Rust driver
+`conformance/results/cpp.json` and compares the 0.1 Rust driver
 with the `asan` driver for five minutes. A failing fuzz or differential job
 uploads its failing inputs or reproducers. CMake 4.4.4 and Ninja come from
 PyPI through uv. For a `cpp-vVERSION` tag,
@@ -792,9 +853,11 @@ GitHub release (see [Install and use](#install-and-use)).
 - `include/iris/`: the public headers. `iris.hpp` includes `spec.hpp`, the
   prepared spec; `library.hpp`, the constants a host binds and their
   portable declaration; `data.hpp`, the schema, values and projections of a
-  result and its dzn; `narrow.hpp`, checked
+  result and its dzn; `handle.hpp`, typed handles and the views
+  `Data::get` returns through them; `narrow.hpp`, checked
   conversions to narrower integers; `params.hpp`; and
-  `error.hpp`, the error registry, `Error` and `ResourceStop`. `export.hpp`
+  `error.hpp`, the error registry, `Error` and `ResourceStop`.
+  `build.hpp`, the spec builder, is included on its own. `export.hpp`
   holds the macros that mark the interface a shared library exports. None
   depends on Gecode.
 - `CHANGELOG.md`: the changes of each release.
@@ -826,7 +889,12 @@ GitHub release (see [Install and use](#install-and-use)).
   allocation hook: the allocator of the library's containers and the scope
   that selects its resource. `spec.cpp` holds the entry points, and
   `params.cpp` and `numbers.cpp` the parameters and number conversions,
-  and `narrow.cpp` the error of narrowing.
+  and `narrow.cpp` the error of narrowing. `handle.cpp` walks a handle's
+  path through a result. `builder/` holds the spec builder: `state.cpp`
+  records its statements, handles and checks, `print.cpp` prints them as
+  Iris text, and `builder.cpp` builds the spec, checks its handles against
+  the success schema and maps errors to call sites; `spec_access.hpp`
+  lets it prepare a spec that keeps the call site of each statement.
 - `driver/`: `iris-driver`, the conformance driver. It speaks the protocol
   in [`conformance/README.md`](../conformance/README.md). `driver.cpp`
   answers a request, and `json.cpp` writes the canonical data and error
@@ -834,7 +902,11 @@ GitHub release (see [Install and use](#install-and-use)).
 - `fuzz/`: the libFuzzer targets `parse.cpp` and `read.cpp`, the
   dictionary `iris.dict`, and `replay.cpp`, which runs a target without
   libFuzzer.
-- `tests/`: the API, narrowing, front-end, excerpt and memory tests;
+- `tests/`: the API, narrowing, front-end, excerpt and memory tests; the
+  builder tests `build_test.cpp`, `build_call_sites_test.cpp` and
+  `build_types_test.cpp`, and the misuse cases of `compile_fail/`;
+  `cpp-programs.cmake`, which runs the builder round trip and the views
+  test through Cargo;
   `conformance.cmake`, which runs the required cases and the development
   accounting, and `runner.cmake`, the runner command it uses;
   `driver-version.cmake`; `dzn-minizinc.cmake`, which loads exported dzn

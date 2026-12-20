@@ -1,0 +1,493 @@
+// Tests of the spec builder: the text of its productions, a job shop built
+// and read through its handles, the builder's own checks with their kinds
+// and call sites, handles that fit or do not fit the success schema,
+// `required`, locals without handles, handles and data that outlive the
+// builder and the spec, narrowing through handles, and fields of another
+// arm below an array.
+
+#include <iris/build.hpp>
+#include <iris/iris.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <exception>
+#include <expected>
+#include <functional>
+#include <iostream>
+#include <optional>
+#include <source_location>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using namespace iris::build;
+
+int failures = 0;
+
+void check(bool condition, std::string_view what,
+           std::source_location where = std::source_location::current()) {
+  if (condition)
+    return;
+  failures++;
+  std::cerr << where.file_name() << ':' << where.line()
+            << ": check failed: " << what << '\n';
+}
+
+void check_text(const SpecBuilder &b, std::string_view expected,
+                std::source_location where = std::source_location::current()) {
+  const std::string text = b.source();
+  if (text == expected)
+    return;
+  failures++;
+  std::cerr << where.file_name() << ':' << where.line() << ": printed\n---\n"
+            << text << "---\ninstead of\n---\n"
+            << expected << "---\n";
+}
+
+/// The BuildError that `call` throws, or nothing
+std::optional<BuildError> build_error(const std::function<void()> &call) {
+  try {
+    call();
+  } catch (const BuildError &error) {
+    return error;
+  }
+  return std::nullopt;
+}
+
+void settings_and_scalar_readers() {
+  SpecBuilder b;
+  b.format("demo");
+  b.comment({"c", "%"});
+  b.separators(",");
+  auto scale = b.param_or("scale", int_(), 2);
+  auto n = b.field("n").read(range({.from = 1}));
+  b.field("x").read(range({.from = 0, .below = n}));
+  b.field("y").read(range({.to = 0}));
+  b.field("z").read(bigint_range({.from = big("1")}));
+  b.field("f").read(float_range({.from = -1.5, .to = 1.5}));
+  b.field("a").read(range({.from = 0}).subtract(1));
+  b.field("d").read(decimal(1).gt(0));
+  b.field("k").read(one_of({"a", "b"}).as_indices_from(1));
+  b.field("w").line().read(rest());
+  b.discard().read(word());
+  b.compute("s", n * scale);
+  check_text(b, "format \"demo\"\n"
+                "comment \"c\" \"%\"\n"
+                "separators \",\"\n"
+                "param scale: int = 2\n"
+                "n: 1..\n"
+                "x: 0..<n\n"
+                "y: ..0\n"
+                "z: 1n..\n"
+                "f: -1.5..1.5\n"
+                "a: 0.. subtract 1\n"
+                "d: decimal places 1 > 0\n"
+                "k: one of \"a\" | \"b\" as indices from 1\n"
+                "w: line rest\n"
+                "_: word\n"
+                "s = n * scale\n");
+}
+
+void arrays_blocks_sections_and_expressions() {
+  SpecBuilder b;
+  auto n = b.field("n").read(range({.from = 1}));
+  b.let("m", n + 1);
+  auto [rows, cells] = b.field("rows").each(n).line().block([&](auto &s1) {
+    s1.field("label").read(word());
+    auto c = s1.field("cells").each(2).read(range({.from = 0}));
+    s1.check(at(c, 0) <= at(c, 1), "ordered");
+    return c;
+  });
+  auto total = b.compute("total", over(rows).sum([&](const auto &r) {
+    return at(get(r, cells), 0);
+  }));
+  auto [w, t] = b.sections(eof()).arms([&](auto &a1) {
+    auto word_arm = a1.arm("w", {"W"}).optional().read(word());
+    auto int_arm = a1.arm("t", {"T"}).many().read(int_());
+    return std::tuple(word_arm, int_arm);
+  });
+  check_text(b, "n: 1..\n"
+                "let m = n + 1\n"
+                "rows: [n] line {\n"
+                "  label: word\n"
+                "  cells: [2] 0..\n"
+                "  check cells[0] <= cells[1] \"ordered\"\n"
+                "}\n"
+                "total = sum(x in rows: x.cells[0])\n"
+                "sections until eof {\n"
+                "  optional w: \"W\" word\n"
+                "  many t: \"T\" int\n"
+                "}\n");
+  static_assert(std::same_as<decltype(rows), Field<Record, 1>>);
+  static_assert(std::same_as<decltype(cells), Field<std::int64_t, 2>>);
+  static_assert(std::same_as<decltype(total), Field<std::int64_t>>);
+  static_assert(
+      std::same_as<decltype(w), Field<std::string, 0, Presence::Maybe>>);
+  static_assert(std::same_as<decltype(t), Field<std::int64_t, 1>>);
+  const iris::Spec spec = b.build();
+  const iris::Data data = spec.read_text("2\na 1 2\nb 3 4\nT 5\nT 6\n");
+  check(data.get(total) == 4, "total");
+  check(!data.get(w).has_value(), "absent optional arm");
+  check(data.get(t).size() == 2 && data.get(t)[1] == 6, "many arm");
+  check(data.get(cells)[1][0] == 3, "cells");
+  check(rows.path() == "rows" && cells.path() == "rows.cells", "paths");
+}
+
+void a_capture_reader_is_escaped_inside_its_pattern() {
+  SpecBuilder b;
+  auto x = b.capture("x", one_of({"a", "b\\c"}));
+  b.line(pattern("{} \"{}", x, discard_capture(one_of({"q"}))));
+  check_text(b, R"(line "{x:one of \"a\" | \"b\\\\c\"} \"{_:one of \"q\"}"
+)");
+  const iris::Data data = b.build().read_text("b\\c \"q\n");
+  check(data.get(x) == "b\\c", "escaped capture");
+}
+
+void a_count_named_key_keeps_its_parentheses() {
+  SpecBuilder b;
+  auto key = b.field("key").read(int_());
+  b.instances([&](auto &i) {
+    i.count(key);
+    i.field("x").read(int_());
+  });
+  check_text(b, "key: int\n"
+                "instances (key) {\n"
+                "  x: int\n"
+                "}\n");
+}
+
+void a_binder_over_a_projected_field_starts_its_paths_at_its_elements() {
+  SpecBuilder b;
+  auto n = b.field("n").read(int_());
+  auto [jobs, inner] = b.field("jobs").each(n).block([&](auto &job) {
+    return job.field("steps").each(n).block(
+        [&](auto &step) { return step.field("machine").read(int_()); });
+  });
+  auto [steps, machine] = inner;
+  b.check(over(jobs).named("job").all([&](const auto &job) {
+    return over(get(job, steps)).named("step").all([&](const auto &step) {
+      return get(step, machine) < n;
+    });
+  }),
+          "machine");
+  check_text(b, "n: int\n"
+                "jobs: [n] {\n"
+                "  steps: [n] {\n"
+                "    machine: int\n"
+                "  }\n"
+                "}\n"
+                "check all(job in jobs: all(step in job.steps: "
+                "step.machine < n)) \"machine\"\n");
+  const iris::Data data = b.build().read_text("2\n0 1\n1 0\n");
+  check(data.get(machine)[1][0] == 1, "machines");
+}
+
+/// The job shop of the C++ section of docs/builders.md, as written there
+void the_job_shop_of_the_guide() {
+  SpecBuilder b;
+  b.comment({"#", "+++"});
+  b.ignore_blank_lines();
+  auto handles = b.instances([&](auto &i) {
+    auto n_jobs = i.capture("n_jobs", range({.from = 1}));
+    auto n_machines = i.capture("n_machines", range({.from = 1}));
+    auto header =
+        i.sections(until(pattern("{} {}", n_jobs, n_machines))).skip_other();
+    auto name = header.arms([&](auto &a) {
+      return a.arm("name", {"instance"}).optional().read(word());
+    });
+    // block returns the record's handle and the lambda's value.
+    auto steps =
+        std::get<1>(i.field("jobs").each(n_jobs).line().block([&](auto &job) {
+          auto fields = std::get<1>(
+              job.field("steps").each(n_machines).block([&](auto &step) {
+                auto machine = step.field("machine").read(
+                    range({.from = 0, .below = n_machines}));
+                auto duration = step.field("duration").read(range({.from = 0}));
+                return std::tuple(machine, duration);
+              }));
+          job.check(distinct(std::get<0>(fields)),
+                    "a job uses a machine twice");
+          return fields;
+        }));
+    i.key(name);
+    auto [machine, duration] = steps;
+    return std::tuple(name, n_jobs, n_machines, machine, duration);
+  });
+  auto [name, n_jobs, n_machines, machine, duration] = handles;
+  check_text(b, R"(comment "#" "+++"
+ignore blank lines
+instances key name {
+  sections until "{n_jobs:1..} {n_machines:1..}" skip other {
+    optional name: "instance" word
+  }
+  jobs: [n_jobs] line {
+    steps: [n_machines] {
+      machine: 0..<n_machines
+      duration: 0..
+    }
+    check distinct(steps.machine) "a job uses a machine twice"
+  }
+}
+)");
+  const iris::Spec spec = b.build();
+  const iris::Data data = spec.read_text(
+      "instance a\n1 1\n0 5\n\ninstance b\n2 2\n0 1 1 2\n1 3 0 4\n",
+      iris::Selector::key("b"));
+  check(data.get(n_jobs) == 2 && data.get(n_machines) == 2, "sizes");
+  const auto first_job = data.get(machine)[0];
+  check(first_job.size() == 2 && first_job[0] == 0 && first_job[1] == 1,
+        "first job");
+  check(data.get(duration)[1][1] == 4, "durations");
+  const std::optional<std::string_view> label = data.get(name);
+  check(label == "b", "key");
+}
+
+/// The handles of a job shop, built in a function so that the builder and
+/// the spec end before the handles are used
+struct JobShop {
+  Field<std::int64_t> n;
+  Field<std::int64_t, 2> machine;
+  Field<std::int64_t, 2> duration;
+};
+
+std::pair<iris::Data, JobShop> read_job_shop(std::string_view input) {
+  SpecBuilder b;
+  auto n = b.field("n").read(range({.from = 1}));
+  auto [jobs, steps] = b.field("jobs").each(n).line().block([&](auto &s1) {
+    auto m = s1.field("m").read(range({.from = 0}));
+    return s1.field("steps").each(m).block([&](auto &s2) {
+      auto machine = s2.field("machine").read(range({.from = 0}));
+      auto duration = s2.field("duration").read(range({.from = 0}));
+      return std::tuple(machine, duration);
+    });
+  });
+  static_cast<void>(jobs);
+  auto [step_records, fields] = steps;
+  static_cast<void>(step_records);
+  auto [machine, duration] = fields;
+  iris::Data data = b.build().read_text(input);
+  return {std::move(data), JobShop{n, machine, duration}};
+}
+
+void handles_and_data_outlive_the_builder_and_the_spec() {
+  auto [data, handles] = read_job_shop("2\n2 0 3 1 2\n1 1 4\n");
+  check(data.get(handles.n) == 2, "n");
+  const auto machines = data.get(handles.machine);
+  check(machines.size() == 2 && machines[0].size() == 2 &&
+            machines[1].size() == 1,
+        "rows of machines");
+  check(machines[0][1] == 1 && machines[1][0] == 1, "machines");
+  check(handles.duration.path() == "jobs.steps.duration", "builder path");
+  // A written-out handle with the same path reads the same.
+  constexpr iris::Field<std::int64_t, 2> written{"jobs.steps.duration"};
+  check(data.get(written)[0][0] == data.get(handles.duration)[0][0],
+        "written-out handle");
+}
+
+void narrowing_through_handles() {
+  auto [data, handles] = read_job_shop("2\n2 0 3 1 300\n1 1 4\n");
+  const std::vector<int> machines =
+      iris::narrow<int>(data.get(handles.machine));
+  check(machines == std::vector<int>{0, 1, 1}, "narrowed rows");
+  try {
+    static_cast<void>(iris::narrow<std::int8_t>(data.get(handles.duration)));
+    check(false, "300 fits no int8");
+  } catch (const iris::NarrowingError &error) {
+    check(error.value() == 300, "the value that does not fit");
+    check(std::vector<std::size_t>(error.indices().begin(),
+                                   error.indices().end()) ==
+              std::vector<std::size_t>{0, 1},
+          "row and column of the value");
+  }
+  const std::vector<int> first =
+      iris::narrow<int>(data.get(handles.machine)[0]);
+  check(first == std::vector<int>{0, 1}, "narrowed column");
+}
+
+void a_handle_must_fit_the_data() {
+  auto [data, handles] = read_job_shop("1\n1 0 3\n");
+  constexpr iris::Field<double> wrong_type{"n"};
+  constexpr iris::Field<std::int64_t, 1> wrong_depth{"jobs.steps.machine"};
+  constexpr iris::Field<std::int64_t> missing{"nothing"};
+  check(!data.try_get(wrong_type).has_value(), "a float handle of an int");
+  check(!data.try_get(wrong_depth).has_value(), "a handle of another depth");
+  check(!data.try_get(missing).has_value(), "a handle of no field");
+  check(data.try_get(handles.n).has_value(), "the handle of the field");
+  // A Maybe handle reads a required field too.
+  check(data.get(handles.n.maybe()) == std::optional<std::int64_t>(1),
+        "maybe of required");
+  // A dynamic handle leaves the value type to the data.
+  check(data.get(handles.n.dynamic()).integer() == 1, "dynamic of int");
+}
+
+void a_field_of_another_arm_is_absent_below_an_array() {
+  const iris::Spec spec =
+      iris::Spec::parse("shape: choice {\n"
+                        "  \"a\" => listed { items: [2] { x: int } }\n"
+                        "  otherwise => counted { items: [2] { y: int } }\n"
+                        "}\n");
+  constexpr iris::Field<std::int64_t, 1, iris::Presence::Maybe> y{
+      "shape.items.y"};
+  constexpr iris::Field<std::int64_t, iris::dynamic_depth,
+                        iris::Presence::Maybe>
+      dynamic_y{"shape.items.y"};
+  // The elements of the listed arm lack `y`, so each position is absent.
+  const iris::Data listed = spec.read_text("a\n1\n2\n");
+  const auto absent = listed.get(y);
+  check(absent && absent->size() == 2 && !(*absent)[0] && !(*absent)[1],
+        "absent below the array of another arm");
+  const auto positions = listed.get(dynamic_y);
+  const auto first = positions[0];
+  const auto second = positions[1];
+  check(positions.size() == 2 && first && first->absent() && second &&
+            second->absent(),
+        "absent dynamic positions");
+  const iris::Data counted = spec.read_text("3\n4\n");
+  const auto values = counted.get(y);
+  check(values && (*values)[0] == 3 && (*values)[1] == 4,
+        "the values of the selected arm");
+}
+
+void required_narrows_presence() {
+  SpecBuilder b;
+  auto w = b.sections(eof()).arms(
+      [&](auto &a1) { return a1.arm("w", {"W"}).optional().read(word()); });
+  auto present = b.required(w);
+  static_assert(std::same_as<decltype(present), Field<std::string>>);
+  // The success schema leaves `w` optional, so build() rejects the claim.
+  const auto error = build_error([&] { static_cast<void>(b.build()); });
+  check(error && error->kind() == BuildErrorKind::Presence,
+        "required of an optional field");
+}
+
+void locals_have_no_handle_and_no_entry() {
+  SpecBuilder b;
+  auto n = b.field("n").read(int_());
+  auto twice = b.let("twice", n * 2);
+  auto shown = b.compute("shown", twice + 1);
+  const iris::Data data = b.build().read_text("3");
+  check(data.get(shown) == 7, "a computed field of a local");
+  constexpr iris::Field<std::int64_t> local{"twice"};
+  check(!data.try_get(local).has_value(), "a local is no field");
+}
+
+void builder_checks() {
+  // A statement in a block that is not the innermost open one.
+  {
+    SpecBuilder b;
+    const auto error = build_error([&] {
+      static_cast<void>(b.field("xs").each(2).block([&](auto &s1) {
+        static_cast<void>(b.field("y").read(int_()));
+        return s1.field("v").read(int_());
+      }));
+      static_cast<void>(b.build());
+    });
+    check(error && error->kind() == BuildErrorKind::Scope, "scope");
+  }
+  // A handle of another builder. The builder records each failure where it
+  // happens and build() reports the first.
+  {
+    SpecBuilder other;
+    auto x = other.field("x").read(int_());
+    SpecBuilder b;
+    const std::source_location site = std::source_location::current();
+    static_cast<void>(b.compute("y", x + 1));
+    const auto error = build_error([&] { static_cast<void>(b.build()); });
+    check(error && error->kind() == BuildErrorKind::Provenance, "provenance");
+    check(error && error->call_site() &&
+              error->call_site()->line() == site.line() + 1,
+          "the call site of the statement");
+  }
+  // A name that has no spelling in Iris text.
+  {
+    SpecBuilder b;
+    static_cast<void>(b.field("a b").read(int_()));
+    const auto error = build_error([&] { static_cast<void>(b.build()); });
+    check(error && error->kind() == BuildErrorKind::Printable, "printable");
+  }
+  // A capture that no line binds.
+  {
+    SpecBuilder b;
+    static_cast<void>(b.capture("a", int_()));
+    const auto error = build_error([&] { static_cast<void>(b.build()); });
+    check(error && error->kind() == BuildErrorKind::Reference,
+          "unbound capture");
+  }
+  // Text the language rejects names the statement and the line.
+  {
+    SpecBuilder b;
+    auto n = b.field("n").read(int_());
+    const std::source_location site = std::source_location::current();
+    static_cast<void>(b.field("n").read(int_()));
+    const auto error = build_error([&] { static_cast<void>(b.build()); });
+    check(error && error->kind() == BuildErrorKind::Language, "language");
+    check(error && error->error().has_value(), "the language error");
+    check(error && error->call_site() &&
+              error->call_site()->line() == site.line() + 1,
+          "the call site of the duplicate");
+    check(error && error->emitted_line() &&
+              error->emitted_line()->second == "n: int",
+          "the emitted line");
+    static_cast<void>(n);
+    const auto tried = b.try_build();
+    check(!tried && tried.error().kind() == BuildErrorKind::Language,
+          "try_build");
+  }
+}
+
+void read_errors_name_the_statement() {
+  SpecBuilder b;
+  auto n = b.field("n").read(int_());
+  const std::source_location site = std::source_location::current();
+  b.check(n > 0, "positive");
+  const iris::Spec spec = b.build();
+  try {
+    static_cast<void>(spec.read_text("0"));
+    check(false, "the check fails");
+  } catch (const iris::Error &error) {
+    check(error.call_site() && error.call_site()->line() == site.line() + 1,
+          "the call site of the check");
+  }
+  // A spec parsed from text has no call sites.
+  const iris::Spec text = iris::Spec::parse(b.source());
+  try {
+    static_cast<void>(text.read_text("0"));
+  } catch (const iris::Error &error) {
+    check(!error.call_site(), "no call site without a builder");
+  }
+}
+
+} // namespace
+
+int main() {
+  try {
+    settings_and_scalar_readers();
+    a_capture_reader_is_escaped_inside_its_pattern();
+    a_count_named_key_keeps_its_parentheses();
+    a_binder_over_a_projected_field_starts_its_paths_at_its_elements();
+    the_job_shop_of_the_guide();
+    arrays_blocks_sections_and_expressions();
+    handles_and_data_outlive_the_builder_and_the_spec();
+    narrowing_through_handles();
+    a_handle_must_fit_the_data();
+    a_field_of_another_arm_is_absent_below_an_array();
+    required_narrows_presence();
+    locals_have_no_handle_and_no_entry();
+    builder_checks();
+    read_errors_name_the_statement();
+  } catch (const std::exception &error) {
+    std::cerr << "unexpected exception: " << error.what() << '\n';
+    return EXIT_FAILURE;
+  }
+  if (failures > 0) {
+    std::cerr << failures << " checks failed\n";
+    return EXIT_FAILURE;
+  }
+  std::cout << "all checks passed\n";
+  return EXIT_SUCCESS;
+}

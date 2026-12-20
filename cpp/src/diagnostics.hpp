@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <source_location>
 #include <string>
 #include <string_view>
 
@@ -25,12 +26,23 @@ struct Text {
 /// its start
 Span span_in(const Text &text, Bytes range);
 
+/// Return `site` as `file:line:column`
+std::string call_site_text(const std::source_location &site);
+
 /// Make errors with the diagnostic of the library, which Error's public
 /// constructor cannot show
 struct ErrorAccess {
+  /// Return the error `code` with `message`, `details` and `diagnostic`
   static Error make(ErrorCode code, std::string message, ErrorDetails details,
                     const std::string &diagnostic) {
     return {code, std::move(message), std::move(details), diagnostic};
+  }
+  /// Return `error` with the call site `site` of the statement it belongs to
+  static Error located(const Error &error, const std::source_location &site) {
+    ErrorDetails details = error.details_;
+    details.call_site = site;
+    return {error.code(), std::string(error.message()), std::move(details),
+            std::string(error.what()) + "\ncall site: " + call_site_text(site)};
   }
   /// Return `error` as an error of the instance `instance`, unless it
   /// already names one, with the same diagnostic

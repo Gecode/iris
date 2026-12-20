@@ -47,6 +47,15 @@ std::string diagnostic(ErrorCode code, std::string_view message,
     text += "\n  spec: " + details.spec_span->origin + ':' +
             std::to_string(details.spec_span->line) + ':' +
             std::to_string(details.spec_span->column);
+  if (details.call_site)
+    text += "\ncall site: " + call_site_text(*details.call_site);
+  return text;
+}
+
+std::string call_site_text(const std::source_location &site) {
+  std::string text = site.file_name();
+  text +=
+      ':' + std::to_string(site.line()) + ':' + std::to_string(site.column());
   return text;
 }
 

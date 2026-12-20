@@ -21,9 +21,11 @@ published result counts.
 their live replacements and the tasks that will port the remaining features.
 The active target lists in the Cargo manifests make this transition explicit.
 The Rust builder, its generator, views and `iris!` read Iris 1.0 and their
-tests are active, and so are the Python generator, round trip and views, and
-the TypeScript generator's tests, its builder round trip and its views test;
-the listed families are the other languages' builders and views.
+tests are active, and so are the Python generator, round trip and views,
+the TypeScript generator's tests, its builder round trip and its views test,
+and the C++ generator's tests and the C++ round trip and views of
+`gecode-iris`; the listed families are the other languages' builders and
+views.
 
 `python-tests.json` does the same for the Python package. It lists no files
 now, since the format builders read Iris 1.0 too, and
@@ -86,8 +88,8 @@ require them all to pass. The ledger `conformance/cases/1.0/from-0.1.toml`
 accounts for the 49 format cases of the saved revision and for every case of
 `conformance/cases/0.1`, which `scripts/check-ledger.sh` and the `ledger`
 test of `rust/iris-conformance` check.
-The Rust corpus tests of `gecode-iris`, the builder round trip and
-`view_soundness`, read the roots in `CORPUS_ROOTS` of
+The Rust corpus tests of `gecode-iris`, the builder round trips, the C++
+views and `view_soundness`, read the roots in `CORPUS_ROOTS` of
 `rust/gecode-iris/tests/round_trip/mod.rs`: `conformance/cases/1.0` and
 `formats`.
 
@@ -116,10 +118,13 @@ the format cases too.
 The C++ test families that use the 0.1 API, corpus or tools are not in the
 live tree. The C++ workflow's `historical` job runs the saved revision's
 `ctest`, and checks its frozen counts in `conformance/results/cpp.json`.
+v1-045 brought the spec builder and the generated views to Iris 1.0: the
+live `ctest` runs `build-api`, `build-call-sites`, `build-types`, the
+`compiles-` and `compile-fails-` pairs, `builder-round-trip` and
+`generated-views`.
 
 | Family at the saved revision | Owning task |
 |---|---|
-| `build-api`, `build-call-sites`, `build-types`, `compile_fail`, `builder-round-trip`, `generated-views` | v1-045 |
 | `cpp/examples` and `format-builders` | v1-059 |
 | `cpp/tests/gecode_examples` and `gecode-example-views` | v1-079 |
 | `budget` | Ported by v1-035 as the resource stops of `spec-api`, including instances that a selection discards; caller budgets belong to v1-004 |

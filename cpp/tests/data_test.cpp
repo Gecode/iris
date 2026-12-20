@@ -90,7 +90,7 @@ void reads_records_and_arrays() {
   check(jobs[1]["steps"].begin() == jobs[1]["steps"].end(),
         "empty steps iterate nothing");
   std::vector<std::string_view> names;
-  for (const iris::Field field : jobs[0].fields())
+  for (const iris::FieldValue field : jobs[0].fields())
     names.push_back(field.name);
   check(names == std::vector<std::string_view>{"m", "steps"},
         "fields in declaration order");

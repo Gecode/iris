@@ -71,12 +71,13 @@ complete -c iris -n "__fish_iris_using_subcommand fmt" -l diff -d 'Print a unifi
 complete -c iris -n "__fish_iris_using_subcommand fmt" -s h -l help -d 'Print help'
 complete -c iris -n "__fish_iris_using_subcommand gen; and not __fish_seen_subcommand_from builder help" -l lang -d 'The language of the generated views' -r -f -a "rust\t''
 python\t''
+cpp\t''
 typescript\t''"
 complete -c iris -n "__fish_iris_using_subcommand gen; and not __fish_seen_subcommand_from builder help" -l stdin-filepath -d 'Name standard input PATH in diagnostics and output; requires the operand -' -r -F
 complete -c iris -n "__fish_iris_using_subcommand gen; and not __fish_seen_subcommand_from builder help" -l library -d 'Register the library declared in FILE before the spec\'s names resolve; repeat to register several in order. - reads standard input' -r -F
 complete -c iris -n "__fish_iris_using_subcommand gen; and not __fish_seen_subcommand_from builder help" -l max-file-bytes -d 'Refuse a reader spec, library or input longer than BYTES' -r
 complete -c iris -n "__fish_iris_using_subcommand gen; and not __fish_seen_subcommand_from builder help" -s h -l help -d 'Print help'
-complete -c iris -n "__fish_iris_using_subcommand gen; and not __fish_seen_subcommand_from builder help" -a "builder" -d 'Generate a builder program that prints the reader spec (Rust, Python and TypeScript for Iris 1.0)'
+complete -c iris -n "__fish_iris_using_subcommand gen; and not __fish_seen_subcommand_from builder help" -a "builder" -d 'Generate a builder program that prints the reader spec (Rust, Python, TypeScript and C++ for Iris 1.0)'
 complete -c iris -n "__fish_iris_using_subcommand gen; and not __fish_seen_subcommand_from builder help" -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c iris -n "__fish_iris_using_subcommand gen; and __fish_seen_subcommand_from builder" -l lang -d 'The language of the program' -r -f -a "rust\t''
 python\t''
@@ -88,7 +89,7 @@ complete -c iris -n "__fish_iris_using_subcommand gen; and __fish_seen_subcomman
 complete -c iris -n "__fish_iris_using_subcommand gen; and __fish_seen_subcommand_from builder" -l library -d 'Register the library declared in FILE before the spec\'s names resolve; repeat to register several in order. - reads standard input' -r -F
 complete -c iris -n "__fish_iris_using_subcommand gen; and __fish_seen_subcommand_from builder" -l max-file-bytes -d 'Refuse a reader spec, library or input longer than BYTES' -r
 complete -c iris -n "__fish_iris_using_subcommand gen; and __fish_seen_subcommand_from builder" -s h -l help -d 'Print help'
-complete -c iris -n "__fish_iris_using_subcommand gen; and __fish_seen_subcommand_from help" -f -a "builder" -d 'Generate a builder program that prints the reader spec (Rust, Python and TypeScript for Iris 1.0)'
+complete -c iris -n "__fish_iris_using_subcommand gen; and __fish_seen_subcommand_from help" -f -a "builder" -d 'Generate a builder program that prints the reader spec (Rust, Python, TypeScript and C++ for Iris 1.0)'
 complete -c iris -n "__fish_iris_using_subcommand gen; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c iris -n "__fish_iris_using_subcommand lsp" -s h -l help -d 'Print help'
 complete -c iris -n "__fish_iris_using_subcommand conformance" -l driver-id -d 'Select this driver\'s known-failure annotations; omitted means no exemptions' -r
@@ -110,4 +111,4 @@ complete -c iris -n "__fish_iris_using_subcommand help; and not __fish_seen_subc
 complete -c iris -n "__fish_iris_using_subcommand help; and not __fish_seen_subcommand_from read list check fmt gen lsp conformance completions man-pages help" -f -a "completions" -d 'Print a shell completion script'
 complete -c iris -n "__fish_iris_using_subcommand help; and not __fish_seen_subcommand_from read list check fmt gen lsp conformance completions man-pages help" -f -a "man-pages" -d 'Write man pages for iris and its commands to a directory'
 complete -c iris -n "__fish_iris_using_subcommand help; and not __fish_seen_subcommand_from read list check fmt gen lsp conformance completions man-pages help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c iris -n "__fish_iris_using_subcommand help; and __fish_seen_subcommand_from gen" -f -a "builder" -d 'Generate a builder program that prints the reader spec (Rust, Python and TypeScript for Iris 1.0)'
+complete -c iris -n "__fish_iris_using_subcommand help; and __fish_seen_subcommand_from gen" -f -a "builder" -d 'Generate a builder program that prints the reader spec (Rust, Python, TypeScript and C++ for Iris 1.0)'

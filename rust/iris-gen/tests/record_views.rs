@@ -18,7 +18,7 @@ fn views_use_the_prepared_schema_even_when_arrays_are_empty() {
     for language in Language::ALL {
         if !matches!(
             language,
-            Language::Rust | Language::Python | Language::TypeScript
+            Language::Rust | Language::Python | Language::TypeScript | Language::Cpp
         ) {
             assert!(matches!(
                 builder_code(&parsed, &analysis, *language),

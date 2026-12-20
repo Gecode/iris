@@ -10,8 +10,10 @@
 // weights are bigints, and the job shop, Sudoku, bin packing and Taillard
 // readers with instances, selected by key and by index, read whole and
 // catalogued, and a job shop bounded by a portable library declaration and
-// a parameter, exported as dzn.
+// a parameter, exported as dzn. A job shop built with the spec builder is
+// read through its handles and a written-out handle.
 
+#include <iris/build.hpp>
 #include <iris/iris.hpp>
 
 #include <array>
@@ -24,6 +26,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 static_assert(iris::Spec::language_version() == "1.0");
@@ -592,6 +595,31 @@ durations: [jobs] line [] 0..
   return true;
 }
 
+bool builds_and_reads_through_handles() {
+  using namespace iris::build;
+  SpecBuilder b;
+  auto n = b.field("n").read(range({.from = 1}));
+  auto [jobs, steps] = b.field("jobs").each(n).line().block([&](auto &s1) {
+    auto m = s1.field("m").read(range({.from = 0}));
+    return s1.field("steps").each(m).block([&](auto &s2) {
+      auto machine = s2.field("machine").read(range({.from = 0, .below = m}));
+      auto duration = s2.field("duration").read(range({.from = 0}));
+      return std::tuple(machine, duration);
+    });
+  });
+  static_cast<void>(jobs);
+  auto [machine, duration] = steps.second;
+  const iris::Data data = b.build().read_text("2\n2 0 4 1 3\n1 0 5\n");
+  constexpr iris::Field<std::int64_t, 2> written{"jobs.steps.duration"};
+  const std::vector<int> machines = iris::narrow<int>(data.get(machine));
+  if ((data.get(n) != 2) || (machines != std::vector<int>{0, 1, 0}) ||
+      (data.get(duration)[1][0] != 5) || (data.get(written)[0][1] != 3)) {
+    std::cerr << "unexpected built job shop\n";
+    return false;
+  }
+  return true;
+}
+
 } // namespace
 
 int main() try {
@@ -780,7 +808,8 @@ RESOURCEAVAILABILITIES:
   }
   if (!reads_matrices_as_expected() || !reads_sections_as_expected() ||
       !reads_routing_as_expected() || !reads_choices_as_expected() ||
-      !reads_instances_as_expected() || !exports_dzn_as_expected())
+      !reads_instances_as_expected() || !exports_dzn_as_expected() ||
+      !builds_and_reads_through_handles())
     return EXIT_FAILURE;
   const iris::Data named =
       iris::Spec::parse("name: word\n").read_text("jobshop\n");

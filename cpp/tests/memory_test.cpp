@@ -466,7 +466,7 @@ void accesses_without_allocating() {
     const ForbidGlobalHeap forbid;
     std::int64_t total = 0;
     for (const iris::Value job : data["jobs"])
-      for (const iris::Field field : job.fields())
+      for (const iris::FieldValue field : job.fields())
         if (field.value.kind() == iris::Kind::Int)
           total += field.value.integer();
     check(total == 2, "the step counts");

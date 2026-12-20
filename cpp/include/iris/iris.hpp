@@ -21,11 +21,17 @@
  *   iris::Span of the reader spec and of the input it concerns, and the
  *   iris::Path of the value. iris::ResourceStop stops a read that exceeds the
  *   implementation's maximum of work.
- * - iris::Params holds the parameters of a read.
+ * - iris::Params holds the parameters of a read, set by name or through a
+ *   handle.
+ * - iris::Field is a typed handle to a field of a result, which
+ *   iris::Data::get() reads as a host type: generated views write handles
+ *   out as constants. `<iris/build.hpp>`, which this header leaves out,
+ *   builds reader specs in C++ and returns handles for what they read.
  */
 
 #include <iris/data.hpp>
 #include <iris/error.hpp>
+#include <iris/handle.hpp>
 #include <iris/instances.hpp>
 #include <iris/library.hpp>
 #include <iris/narrow.hpp>

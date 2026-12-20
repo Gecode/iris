@@ -26,7 +26,7 @@ fn generation_and_check_report_the_same_preparation_error() {
 }
 #[test]
 fn builders_without_an_iris_1_0_backend_name_their_task() {
-    for (language, task) in [("cpp", "v1-045"), ("java", "v1-046"), ("kotlin", "v1-049")] {
+    for (language, task) in [("java", "v1-046"), ("kotlin", "v1-049")] {
         let builder = iris(&["gen", "builder", "--lang", language, "-"], b"x: int");
         assert_eq!(builder.status.code(), Some(1), "{language}");
         assert!(builder.stdout.is_empty());
@@ -35,7 +35,7 @@ fn builders_without_an_iris_1_0_backend_name_their_task() {
             "{language}"
         );
     }
-    let unavailable = iris(&["gen", "--lang", "cpp", "-"], b"x: int");
+    let unavailable = iris(&["gen", "--lang", "java", "-"], b"x: int");
     assert_eq!(unavailable.status.code(), Some(2));
     assert!(unavailable.stdout.is_empty());
 }
@@ -72,6 +72,21 @@ fn the_jobshop_recordings_are_current() {
         (
             &["gen", "--lang", "typescript", "-"][..],
             &include_bytes!("fixtures/jobshop-view.ts")[..],
+        ),
+        (
+            &["gen", "builder", "--lang", "cpp", "-"][..],
+            &include_bytes!("fixtures/jobshop-builder.cpp")[..],
+        ),
+        (
+            &[
+                "gen",
+                "--lang",
+                "cpp",
+                "--stdin-filepath",
+                "jobshop.iris",
+                "-",
+            ][..],
+            &include_bytes!("fixtures/jobshop-view.hpp")[..],
         ),
     ] {
         let output = iris(args, &spec);

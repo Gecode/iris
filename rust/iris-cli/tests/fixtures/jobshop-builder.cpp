@@ -1,55 +1,57 @@
 #include <iris/build.hpp>
 
+#include <cstdint>
 #include <exception>
 #include <iostream>
+#include <tuple>
+#include <utility>
 
 namespace {
 
 using namespace iris::build;
 
-SpecBuilder builder() {
-  SpecBuilder b("jobshop");
-  auto name = b.forward<DynField>("name");
-  auto n_jobs = b.forward<DynField>("n_jobs");
-  auto n_machines = b.forward<DynField>("n_machines");
-  auto machine = b.forward<DynField>("machine");
-  auto duration = b.forward<DynField>("duration");
-  auto job = b.forward_record("job", "jobs");
-  b.comment({"#", "+++"});
-  b.instances([&](auto &s1) {
-    s1.sections({.skip_other = true}, [&](auto &a2) {
-      a2.optional_arm(pattern("instance {}", iris::build::bind(name, word)));
-      auto e1 = pattern("{} {}", iris::build::bind(n_jobs, Range{.from = 1}),
-                        iris::build::bind(n_machines, Range{.from = 1}));
-      a2.arm(e1, {.last = true}, [&](auto &s3) {
-        s3.check(n_jobs <= (host::int_max - 2) / 2 / n_machines,
-                 "there are too many jobs and machines");
-        s3.repeat(n_jobs, [&](auto &s4) {
-          s4.record_as(job);
-          s4.repeat(n_machines, [&](auto &s5) {
-            s5.each_name("step");
-            s5.as_name("steps");
-            s5.read(machine, Range{.from = 0, .below = n_machines});
-            s5.read(duration, Range{.from = 0});
-          });
-        });
-      });
+struct Handles {
+  Field<std::int64_t> n;
+  Field<Record, 1> jobs;
+  Field<std::int64_t, 1> jobs_m;
+  Field<Record, 2> jobs_steps;
+  Field<std::int64_t, 2> jobs_steps_machine;
+  Field<std::int64_t, 2> jobs_steps_duration;
+};
+
+std::pair<SpecBuilder, Handles> builder() {
+  SpecBuilder b;
+  auto n = b.field("n").read(range({.from = 1}));
+  auto t3 = b.field("jobs").each(n).line().block([&](auto &s1) {
+    auto m = s1.field("m").read(range({.from = 0}));
+    auto t1 = s1.field("steps").each(m).block([&](auto &s2) {
+      auto machine = s2.field("machine").read(range({.from = 0, .below = m}));
+      auto duration = s2.field("duration").read(range({.from = 0}));
+      return std::tuple(machine, duration);
     });
-    s1.check(
-        distinct(job.get(machine)),
-        "a job uses a machine twice; each job must use every machine once");
-    auto e2 = sum(over(job.list()).named("j"),
-                  [&](const auto &j) { return sum(j.get(duration)); });
-    s1.check(e2 <= host::int_max, "the total duration is too large");
+    auto [steps, t2] = t1;
+    auto [machine, duration] = t2;
+    s1.check(distinct(machine), "machine used twice");
+    return std::tuple(m, steps, machine, duration);
   });
-  return b;
+  auto [jobs, t4] = t3;
+  auto [m, steps, machine, duration] = t4;
+  Handles handles{
+      .n = n,
+      .jobs = jobs,
+      .jobs_m = m,
+      .jobs_steps = steps,
+      .jobs_steps_machine = machine,
+      .jobs_steps_duration = duration,
+  };
+  return {std::move(b), handles};
 }
 
 } // namespace
 
 int main() {
   try {
-    std::cout << builder().source();
+    std::cout << builder().first.source();
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
     return 1;

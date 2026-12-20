@@ -223,10 +223,10 @@ users expect for nested structure:
 | TypeScript | Callbacks | Return an object and destructure |
 
 Settings such as an arm's `optional` and `many`, or an array's terminator,
-take the language's form for options: builder methods in Rust, designated
-initializers in C++, keyword arguments in Python, named arguments in
-Kotlin, option values as varargs in Java, and an options object in
-TypeScript.
+take the language's form for options: builder methods in Rust, chained
+methods in C++ that each return the arm with a new type, keyword arguments
+in Python, named arguments in Kotlin, option values as varargs in Java, and
+an options object in TypeScript.
 
 ### 6. Operators only where they mean the same thing
 
@@ -331,9 +331,9 @@ diagnostics and generated examples, before choosing its stability tier and
 any opt-in mechanism. No language has a builder tier yet. Interfaces can
 change freely before publication. The published data and generated view guarantees
 apply independently of the builder, as [ADR 0025](adr/0025-public-contracts.md)
-specifies. The Rust, Python and TypeScript sections below describe the 1.0
-builders. The other sections describe the 0.1 builders until their tasks
-port them: C++ v1-045, Java v1-046 and Kotlin v1-049.
+specifies. The Rust, Python, TypeScript and C++ sections below describe the
+1.0 builders. The other sections describe the 0.1 builders until their tasks
+port them: Java v1-046 and Kotlin v1-049.
 
 ## The running example
 
@@ -501,121 +501,121 @@ has a builder tier yet.
 
 ### C++
 
-C++ can overload every operator Iris has, and `pattern` checks its
-placeholders at compile time, as `std::format` does. Gecode 7 models are C++
-programs, so this builder is also the way to keep a model and its reader in
-one language. C++26 reflection (available in GCC 16 with `-freflection`)
-could later read data into a user `struct`. The builder must not depend on
-it while the library targets C++23.
+The C++ builder reads Iris 1.0 and builds the job shop of the Rust
+section. C++ can overload every operator Iris has, and `pattern` checks its
+placeholders against its arguments at compile time, as `std::format` does.
+Gecode 7 models are C++ programs, so this builder is also the way to keep a
+model and its reader in one language. C++26 reflection (available in GCC 16
+with `-freflection`) could later read data into a user `struct`. The
+builder must not depend on it while the library targets C++23.
 
 ```cpp
 #include <iris/build.hpp>
 using namespace iris::build;
 
-SpecBuilder b("jobshop");
+SpecBuilder b;
 b.comment({"#", "+++"});
-auto handles = b.instances([](auto& i) {
-  auto name = i.optional_capture("name", word);
-  auto n_jobs = i.capture("n_jobs", Range{.from = 1});
-  auto n_machines = i.capture("n_machines", Range{.from = 1});
-  auto jobs = i.sections({.skip_other = true}, [&](auto& s) {
-    s.optional_arm(pattern("instance {}", name));
-    return s.arm(pattern("{} {}", n_jobs, n_machines), {.last = true}, [&](auto& a) {
-      a.check(n_jobs <= (host::int_max - 2) / 2 / n_machines,
-              "there are too many jobs and machines");
-      return a.repeat(n_jobs, [&](auto& job) {
-        auto [machine, duration] = job.repeat(n_machines, [&](auto& step) {
-          return std::tuple{step.read("machine", Range{.from = 0, .below = n_machines}),
-                            step.read("duration", Range{.from = 0})};
-        });
-        return std::tuple{job.record(), machine, duration};
-      });
-    });
+b.ignore_blank_lines();
+auto handles = b.instances([&](auto &i) {
+  auto n_jobs = i.capture("n_jobs", range({.from = 1}));
+  auto n_machines = i.capture("n_machines", range({.from = 1}));
+  auto header =
+      i.sections(until(pattern("{} {}", n_jobs, n_machines))).skip_other();
+  auto name = header.arms([&](auto &a) {
+    return a.arm("name", {"instance"}).optional().read(word());
   });
-  auto [job, machine, duration] = jobs;
-  i.check(distinct(job.get(machine)), msg_distinct);
-  i.check(sum(job, [&](const auto& j) { return sum(j.get(duration)); }) <= host::int_max,
-          msg_total);
-  return std::tuple{name, n_jobs, n_machines, machine, duration};
+  // block returns the record's handle and the lambda's value.
+  auto steps =
+      std::get<1>(i.field("jobs").each(n_jobs).line().block([&](auto &job) {
+        auto fields = std::get<1>(
+            job.field("steps").each(n_machines).block([&](auto &step) {
+              auto machine = step.field("machine").read(
+                  range({.from = 0, .below = n_machines}));
+              auto duration = step.field("duration").read(range({.from = 0}));
+              return std::tuple(machine, duration);
+            }));
+        job.check(distinct(std::get<0>(fields)),
+                  "a job uses a machine twice");
+        return fields;
+      }));
+  i.key(name);
+  auto [machine, duration] = steps;
+  return std::tuple(name, n_jobs, n_machines, machine, duration);
 });
 auto [name, n_jobs, n_machines, machine, duration] = handles;
 iris::Spec spec = b.build(); // throws iris::build::BuildError; try_build returns std::expected
 
-auto data = spec.read("jobshop1.txt", {{"instance", "la01"}});
+iris::Data data = spec.read("jobshop1.txt", iris::Selector::key("la01"));
 std::int64_t jobs = data.get(n_jobs);
-std::span<const std::int64_t> first_job = data.get(machine)[0];
+std::int64_t first_machine = data.get(machine)[0][0];
 std::optional<std::string_view> label = data.get(name);
 ```
 
-`cpp/tests/build_test.cpp` builds this program, compares its text with the
-text spec, and reads every jobshop case with it. The handles are bound
-after each block returns, so that names inside a block do not shadow them
-under `-Wshadow`. The free functions (`sum`, `distinct`, `pattern`, the type
-constants `int_`, `float_`, `num`, `word`, `rest`, and so on) are function
-objects, so argument-dependent lookup never replaces them with functions of
-the same name, such as `std::min`. A using-directive makes `iris::build::pow`
-as visible as the C library's `::pow`, which `<math.h>` and MSVC's standard
-headers declare, so an unqualified `pow` is ambiguous unless
-`using iris::build::pow;` stands beside `using namespace iris::build;`.
-`bind` meets the socket function `::bind` of POSIX `<sys/socket.h>` and
-Windows `<winsock2.h>` the same way, and `using iris::build::bind;` settles
-it. The C, C++ and POSIX headers declare no other name of `iris::build`
-globally, but macOS's QuickDraw, which
-`<ApplicationServices/ApplicationServices.h>` includes, declares a global
-type `Pattern`, which `using iris::build::Pattern;` settles. Each of these
-using-declarations goes inside a function or namespace: at global scope it
-collides with the global declaration it is meant to hide.
-`<windows.h>` defines `min` and `max` as macros, which break every
-call of `min` and `max` unless `NOMINMAX` is defined first.
-Generated builders write `iris::build::pow` and `iris::build::bind`.
-`host::int_max` prints `gecode.int_max`;
-the public headers never name Gecode. A host constant is an integer operand;
-`lit(host::int_max)` makes it an `Expr<std::int64_t>`, and
-`host::int_max.dynamic()` an `Expr<Dynamic>` that can be indexed or iterated,
-as in `size(host::int_max.dynamic())`. `else_if` and `else_` are calls on the
-object that `if_` returns, and an optional arm is `optional_arm`. Copying an
-expression copies its whole operation list, so a long chain built in a loop
-should move it: `total = std::move(total) + x`.
+`cpp/tests/build_test.cpp` builds this program, checks that it prints the
+text of the Rust section exactly, and reads an instance by its key. Fields
+read like their text, as in Rust: `field("jobs")`, then the prefixes
+`.each(n)`, `.line()` and the others, then a reader or `block`. The
+handles are bound after each block returns, so that names inside a block
+do not shadow them under `-Wshadow`. `range({.from = 0, .below = n})`
+prints `0..<n` and `.to` an inclusive end; `float_range` and
+`bigint_range` read floats and bigints.
 
-A `BuildError` has a kind, the language error if there is one, the emitted
-text and line, and the `std::source_location` of the host call. The spec
-that `build()` returns keeps the call site of each emitted line, so a
-failure while reading or cataloging gets one as well:
-`iris::Error::call_site()` returns it, and `what()` ends with a
-`call site: file:line:column` line before any earlier rejection. As in
-Rust, a failure that names no statement, such as `E-TRAILING-INPUT`, has no
-call site, nor does a catalog rejection, which is a summary in the data, nor
-a spec parsed from text.
+A handle is an `iris::Field<V, D, P>` with a value type `V`, a depth `D`
+and a presence `P`, as in Rust, and `iris::Data::get` returns what the
+handle's type says: a value at depth 0, a `Column` at depth 1, `Rows` of
+columns deeper down, `Values` at `iris::dynamic_depth`, and
+`std::optional` at each position that is `Presence::Maybe`. `get` throws
+`iris::AccessError` when the data does not have the handle's shape, and
+`try_get` returns a `std::expected` instead. Handles live in
+`<iris/handle.hpp>`, which `<iris/iris.hpp>` includes, so code that only
+reads needs no builder: a generated view, or a handle written out as
+`constexpr iris::Field<std::int64_t, 2> duration{"jobs.steps.duration"}`,
+reads the same as the builder's. The paths of a builder's handles are
+interned for the life of the program, so handles outlive the builder and
+every spec it built. `iris::narrow<int>` narrows a required int `Column`
+or `Rows` of depth 2 into a `std::vector<int>`, checking every value.
 
-C++ errors locate the reader spec by line alone, and the builder prints one
-statement per line, so call sites are mapped by line. A line gets the call
-site of the first statement that starts on it, else of the call that wrote
-the block a `}` closes. The parser, resolver and reader record, inside the
-error, the line of the statement an error belongs to where the error lies
-past it, and that line picks the call site: the declaration before the
-token where its form is checked, the statement at the end of a block, the
-`if` whose block is nested too deeply, a section arm for failures found at
-its `sections` line, and a repeat for failures at its last body line. The
-error's code, message and location do not change. Statements that share a
-line, such as an `if` with an empty block and the `else` after it, share
-the first one's call site.
+`s.required(handle)` asserts presence, `s.compute(name, expr)` gives a
+computed field the depth and presence of its block, and
+`s.compute_as<D, P>(name, expr)` gives it others; `build()` checks each
+assertion and each handle against the success schema and reports one that
+does not fit, at the call that made it. `s.let(name, expr)` returns a
+`Local`, an expression that is not a handle, since a local is not in the
+result. Operands must have one type, as Iris 1.0 requires, so an int
+compared with a string or multiplied by a float does not compile;
+`.dynamic()` turns the static type off and leaves the rest to `build()`.
+`library<std::int64_t>("gecode", "int_max")` names a host constant, and
+the public headers never name Gecode. Binders of comprehensions print as
+fresh names: `over(xs).all([](auto x) { return x > 0; })` prints
+`all(x in xs: x > 0)`. A parameter handle also sets its parameter:
+`params.set(scale, 3)` after `auto scale = b.param("scale", int_())`; a
+value of another type, or a handle to an array, does not compile. Copying
+an expression copies its whole operation list, so a long chain built in a
+loop should move it: `total = std::move(total) + x`.
 
-A parameter handle also sets its parameter: after
-`auto scale = b.param("scale", 3)`, `params.set(scale, 3)` writes the
-integer in decimal, and a float handle's value in the shortest form that
-reads back as the same float, with `.0` on a whole number. A value of
-another type, or a handle to an array, does not compile.
+Every statement method takes a `std::source_location` default argument, so
+each statement records the line that called it. Statements in a helper
+function record the helper's line unless the helper takes and passes on a
+`std::source_location` of its own. The builder's own checks are recorded
+when they happen and `build()` throws the first: a statement through a
+closed block (`BuildErrorKind::Scope`), a handle of another builder
+(`Provenance`), a name or string without a spelling in Iris
+(`Printable`) and a reference that cannot be printed where it is used
+(`Reference`). A language error is `Language`. A `BuildError` has the
+kind, the language error if there is one, the emitted text and line, and
+the call site. The spec that `build()` returns maps each statement's
+offset in the text to its call site, so a failure while reading gets one
+as well: `iris::Error::call_site()` returns it, and `what()` ends with a
+`call site: file:line:column` line. A failure that names no statement,
+such as `E-TRAILING-INPUT`, has no call site, nor does a spec parsed from
+text.
 
-The dynamic forms:
-
-```cpp
-auto x = s.forward<Field<std::int64_t>>("x");
-s.read(x, int_);                   // the first definition binds it
-auto again = s.read(x, float_);    // redefined: returns a DynField
-auto mixed = (lit("1").dynamic() == 1);
-auto zz = s.undefined("zz");
-auto end = s.forward<Field<std::string>>("_"); // only a store binds it
-```
+`iris gen builder --lang cpp SPEC` prints a builder program for a 1.0
+spec: a `Handles` struct with one member per handle, named as the view
+names them, a `builder()` function and a `main` that prints the text.
+Blocks whose lambdas would nest too deep for compilers, which bound the
+nesting of brackets, become functions before `builder()`. No language has
+a builder tier yet.
 
 ### Python
 
@@ -1112,10 +1112,11 @@ absence. That is enough to generate the same handles a builder returns:
   `jobs_steps_machine = iris.declared(("jobs", "steps", "machine"), iris.IntField[list[list[int]]])`,
   read as `data[jobshop.jobs_steps_machine]`; a declared handle reads data,
   but no builder accepts it. Two paths with one name, and the names `ib` and `iris`,
-  are errors. C++, Java and Kotlin still print handles of Iris 0.1 specs,
-  by entry name, until their 1.0 tasks. C++ prints a header of `inline constexpr` handles in a
+  are errors. C++ reads Iris 1.0 too and names its handles by the same
+  rule. Java and Kotlin still print handles of Iris 0.1 specs, by entry
+  name, until their 1.0 tasks. C++ prints a header of `inline constexpr` handles in a
   namespace named after the spec's file, read as
-  `data.get(jobshop::machine)`. Java prints a class of `public static
+  `data.get(jobshop::jobs_steps_machine)`. Java prints a class of `public static
   final` handles named after the spec's file, read as
   `data.get(Jobshop.machine)`, and Kotlin an object of the same handles,
   read as `data[Jobshop.machine]`; above depth 3 their handles read a

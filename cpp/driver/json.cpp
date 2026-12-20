@@ -468,7 +468,7 @@ void append_value(std::string &out, const Value &value);
 /// Append the fields of the record `record` that are present to `out`,
 /// each after a comma unless `first`
 void append_fields(std::string &out, const Value &record, bool first) {
-  for (const Field field : record.fields()) {
+  for (const FieldValue field : record.fields()) {
     // An absent field is left out
     if (!field.value.present())
       continue;

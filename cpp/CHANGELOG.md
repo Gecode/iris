@@ -15,14 +15,38 @@
   a read past the maximum of work throws `iris::ResourceStop`.
 
   The 0.1 features the 1.0 library does not have yet are removed, with the
-  tasks that bring them back: the spec builder `<iris/build.hpp>`, typed
-  handles `<iris/handle.hpp>` and generated views (v1-045), the examples and
-  format builders (v1-059), the ports of Gecode's examples (v1-079), dzn,
-  parameters, library declarations and budgets (v1-035), and the benchmark
-  preset (v1-076).
+  tasks that bring them back: the examples and format builders (v1-059),
+  the ports of Gecode's examples (v1-079), dzn, parameters, library
+  declarations and budgets (v1-035), and the benchmark preset (v1-076).
   The driver reads 1.0 when `--version` is 1.0 or omitted, answers another
   version with an `E-CALL-VERSION` document and exit status 1, and declines
   the operations and options of later tasks as misuse with exit status 2.
+
+- The spec builder `<iris/build.hpp>` builds Iris 1.0 reader specs, and
+  typed handles `<iris/handle.hpp>`, which `<iris/iris.hpp>` includes,
+  read their results. `iris::build::SpecBuilder` writes statements that
+  read like the text: `b.field("jobs").each(n).line().block(...)` is
+  `jobs: [n] line { ... }`, with `read`, `capture`, `sections(...).arms(...)`,
+  `instances`, `if_`, `choice`, `check`, `let` (a `Local`, which has no
+  handle), `compute`, `compute_as`, `required` and `param`. A handle
+  `iris::Field<V, D, P>` is named by its result path, its depth is the
+  number of arrays the path crosses and its presence comes from the success
+  schema, and `iris::Data::get` returns the view its type gives: a value,
+  an `iris::Column`, `iris::Rows` or `iris::Values`, with `std::optional`
+  where the entry may be absent; `try_get` returns a `std::expected`.
+  Below an arm of a choice, also inside its arrays, a field that the
+  selected arm lacks reads as absent. `build()` checks every handle against the schema and throws
+  `iris::build::BuildError`, with the call site of the statement, for one
+  that does not fit and for the builder's own and the language's errors.
+  An error while reading with a built spec carries the call site of its
+  statement as the new `iris::Error::call_site()`. Expressions have one
+  value type, without numeric promotion. `iris::narrow<T>` takes a
+  required int `Column` or `Rows` of depth 2, and `Params::set` through a
+  handle takes a float handle's integers too. The element of
+  `Value::fields()` and `Value::field_at()`, `iris::Field`, is renamed
+  `iris::FieldValue`, since `iris::Field` is the handle now.
+  `iris gen builder --lang cpp` and `iris gen --lang cpp` generate
+  builders and views of 1.0 specs.
 
 - The 1.0 library reads DIMACS CNF and PSPLIB: the settings `comment`,
   `stop`, `separators` and `ignore blank lines`; `word`, `rest`, `raw`,

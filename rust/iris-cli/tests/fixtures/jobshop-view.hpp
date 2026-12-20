@@ -4,15 +4,16 @@
 #include <iris/handle.hpp>
 
 #include <cstdint>
-#include <string>
 
 namespace jobshop {
 
-inline constexpr iris::Field<std::string, 0, iris::Presence::Maybe> name{
-    "name"};
-inline constexpr iris::Field<std::int64_t> n_jobs{"n_jobs"};
-inline constexpr iris::Field<std::int64_t> n_machines{"n_machines"};
-inline constexpr iris::Field<std::int64_t, 2> machine{"machine"};
-inline constexpr iris::Field<std::int64_t, 2> duration{"duration"};
+inline constexpr iris::Field<std::int64_t> n{"n"};
+inline constexpr iris::Field<iris::Record, 1> jobs{"jobs"};
+inline constexpr iris::Field<std::int64_t, 1> jobs_m{"jobs.m"};
+inline constexpr iris::Field<iris::Record, 2> jobs_steps{"jobs.steps"};
+inline constexpr iris::Field<std::int64_t, 2> jobs_steps_machine{
+    "jobs.steps.machine"};
+inline constexpr iris::Field<std::int64_t, 2> jobs_steps_duration{
+    "jobs.steps.duration"};
 
 } // namespace jobshop

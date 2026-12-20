@@ -560,7 +560,7 @@ private:
       for (std::size_t i = 0; i < fields.size(); i++) {
         if (i > 0)
           out_ += ", ";
-        const Field field = fields[i];
+        const FieldValue field = fields[i];
         out_ += field.name;
         out_ += ": ";
         scalar(field.value);

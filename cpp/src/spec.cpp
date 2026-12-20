@@ -7,6 +7,7 @@
 #include "memory.hpp"
 #include "numbers.hpp"
 #include "plan.hpp"
+#include "spec_access.hpp"
 #include "syntax.hpp"
 #include "text.hpp"
 
@@ -16,11 +17,16 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <optional>
+#include <source_location>
+#include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #include <share.h>
@@ -36,6 +42,18 @@ struct SpecImpl {
   String origin;
   String source;
   Plan plan;
+  /// The call sites of the statements of a built reader spec, by start
+  Seq<CallSite> call_sites{};
+
+  /// `error`, with the call site of the statement it belongs to when the
+  /// spec was built
+  [[nodiscard]] Error located(const Error &error) const {
+    if (call_sites.empty() || !error.spec_span() || error.call_site())
+      return error;
+    const std::source_location *site =
+        call_site_at(call_sites, error.spec_span()->start);
+    return (site == nullptr) ? error : ErrorAccess::located(error, *site);
+  }
 
   [[nodiscard]] Text text() const {
     return {.origin = origin, .bytes = source};
@@ -150,6 +168,29 @@ void admit(const detail::Plan &plan, const Selector &selector) {
                   : "the instance key is an int, not a string");
 }
 
+/// Hands instances on to another sink, with the call sites of a built
+/// reader spec in their rejections
+class LocatingSink final : public detail::Sink {
+public:
+  LocatingSink(const detail::SpecImpl &impl, detail::Sink &sink)
+      : impl_(impl), sink_(sink) {}
+
+  void accept(std::size_t index, std::optional<InstanceKey> key,
+              std::optional<Error> rejection,
+              const detail::Columns &columns) override {
+    if (rejection)
+      rejection = impl_.located(*rejection);
+    sink_.accept(index, std::move(key), std::move(rejection), columns);
+  }
+  void accept_whole(detail::Columns columns) override {
+    sink_.accept_whole(std::move(columns));
+  }
+
+private:
+  const detail::SpecImpl &impl_;
+  detail::Sink &sink_;
+};
+
 /// Read the input `text` from `origin` with the spec `impl`, handing each
 /// instance to `sink`, once the call is admitted: `params`, and `selector`
 /// if there is one
@@ -162,7 +203,39 @@ void run(const detail::SpecImpl &impl, std::string_view text,
   // Input floats and float arithmetic round to nearest
   const detail::NearestRounding rounding;
   const detail::Text input{.origin = origin, .bytes = text};
-  detail::execute(impl.plan, impl.text(), input, params, sink);
+  if (impl.call_sites.empty()) {
+    detail::execute(impl.plan, impl.text(), input, params, sink);
+    return;
+  }
+  LocatingSink located(impl, sink);
+  try {
+    detail::execute(impl.plan, impl.text(), input, params, located);
+  } catch (const Error &error) {
+    throw impl.located(error);
+  }
+}
+
+/// Prepare the reader spec `text` from `origin` with `libraries`, keeping
+/// `call_sites`
+std::shared_ptr<const detail::SpecImpl>
+prepare_spec(std::string_view text, std::string_view origin,
+             std::span<const Library> libraries,
+             std::pmr::memory_resource &memory,
+             std::span<const detail::CallSite> call_sites) {
+  const detail::MemoryScope scope(memory);
+  // Float literals round to nearest whatever the caller's rounding mode
+  const detail::NearestRounding rounding;
+  const detail::Text spec{.origin = origin, .bytes = text};
+  check_encoding(spec);
+  const detail::SpecSyntax syntax = detail::parse_spec(spec);
+  detail::Plan plan = detail::prepare(syntax, libraries, spec);
+  return detail::make_shared<const detail::SpecImpl>(detail::SpecImpl{
+      .memory = &memory,
+      .origin = detail::String(origin),
+      .source = detail::String(text),
+      .plan = std::move(plan),
+      .call_sites =
+          detail::Seq<detail::CallSite>(call_sites.begin(), call_sites.end())});
 }
 
 /// Return what `operation` returns, or the Error it throws
@@ -184,18 +257,7 @@ Spec::Spec(std::shared_ptr<const detail::SpecImpl> impl)
 Spec Spec::parse(std::string_view text, std::string_view origin,
                  std::span<const Library> libraries,
                  std::pmr::memory_resource &memory) {
-  const detail::MemoryScope scope(memory);
-  // Float literals round to nearest whatever the caller's rounding mode
-  const detail::NearestRounding rounding;
-  const detail::Text spec{.origin = origin, .bytes = text};
-  check_encoding(spec);
-  const detail::SpecSyntax syntax = detail::parse_spec(spec);
-  detail::Plan plan = detail::prepare(syntax, libraries, spec);
-  return Spec(detail::make_shared<const detail::SpecImpl>(
-      detail::SpecImpl{.memory = &memory,
-                       .origin = detail::String(origin),
-                       .source = detail::String(text),
-                       .plan = std::move(plan)}));
+  return Spec(prepare_spec(text, origin, libraries, memory, {}));
 }
 
 std::expected<Spec, Error> Spec::try_parse(std::string_view text,
@@ -345,5 +407,35 @@ Spec::try_catalog_text(std::string_view text, std::string_view origin,
                        const Params &params) const {
   return attempt([&] { return catalog_text(text, origin, params); });
 }
+
+namespace detail {
+
+const std::source_location *call_site_at(std::span<const CallSite> call_sites,
+                                         std::size_t offset) {
+  const auto after = std::ranges::upper_bound(
+      call_sites, offset, {}, [](const CallSite &site) { return site.start; });
+  if (after == call_sites.begin())
+    return nullptr;
+  return &std::prev(after)->site;
+}
+
+Spec SpecAccess::parse(std::string_view text, std::string_view origin,
+                       std::span<const Library> libraries,
+                       const std::vector<CallSite> &call_sites) {
+  try {
+    return Spec(prepare_spec(text, origin, libraries,
+                             *std::pmr::get_default_resource(), call_sites));
+  } catch (const Error &error) {
+    if (!error.spec_span())
+      throw;
+    const std::source_location *site =
+        call_site_at(call_sites, error.spec_span()->start);
+    if (site == nullptr)
+      throw;
+    throw ErrorAccess::located(error, *site);
+  }
+}
+
+} // namespace detail
 
 } // namespace iris

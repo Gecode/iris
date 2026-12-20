@@ -163,7 +163,7 @@ private:
 };
 
 class Projection;
-struct Field;
+struct FieldValue;
 class Fields;
 class IntMatrix;
 class FloatMatrix;
@@ -257,7 +257,7 @@ private:
   /// Return this value, which must be an array
   [[nodiscard]] IRIS_API Value elements() const;
   /// Return field `i` of a record
-  [[nodiscard]] IRIS_API Field field_at(std::size_t i) const;
+  [[nodiscard]] IRIS_API FieldValue field_at(std::size_t i) const;
 
   const detail::Columns *columns_ = nullptr;
   std::size_t column_ = 0;
@@ -265,14 +265,14 @@ private:
 };
 
 /// A field of a record: its name and value
-struct Field {
+struct FieldValue {
   /// The name
   std::string_view name;
   /// The value
   Value value;
 };
 
-/// The fields of a record in declaration order, a range of Field
+/// The fields of a record in declaration order, a range of FieldValue
 class Fields {
 public:
   /// An iterator over the fields
@@ -287,7 +287,7 @@ public:
   /// Return the number of fields
   [[nodiscard]] std::size_t size() const { return size_; }
   /// Return field `i`
-  [[nodiscard]] Field operator[](std::size_t i) const {
+  [[nodiscard]] FieldValue operator[](std::size_t i) const {
     return record_.field_at(i);
   }
   /// Return an iterator at the first field
@@ -541,6 +541,33 @@ public:
   /// root record, such as `jobs.steps.duration`
   [[nodiscard]] Projection project(std::string_view path) const {
     return root().project(path);
+  }
+
+  /**
+   * Return the view of the field that the typed handle `handle` names, an
+   * iris::Field of `<iris/handle.hpp>`
+   *
+   * Throws AccessError, made at `call_site`, when the handle does not fit
+   * the schema of this data: another value type or depth, a Required handle
+   * of a field that can be absent, or a path that names no field.
+   */
+  template <class Handle>
+  [[nodiscard]] Handle::View
+  get(const Handle &handle,
+      std::source_location call_site = std::source_location::current()) const {
+    return handle.view(*this, call_site);
+  }
+
+  /// Return the view of get(), or the AccessError it throws
+  template <class Handle>
+  [[nodiscard]] std::expected<typename Handle::View, AccessError> try_get(
+      const Handle &handle,
+      std::source_location call_site = std::source_location::current()) const {
+    try {
+      return handle.view(*this, call_site);
+    } catch (const AccessError &error) {
+      return std::unexpected(error);
+    }
   }
   /**
    * Return the data as a dzn document for MiniZinc (spec/1.0/data.md, dzn)

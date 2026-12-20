@@ -4,8 +4,8 @@ Generates spec builder programs and typed views from Iris 1.0 reader specs, as
 described in [docs/builders.md](../../docs/builders.md). It belongs to the
 builder work of [PLAN.md §8.15](../../PLAN.md#815-spec-builders). It depends
 only on `gecode-iris-syntax` and `gecode-iris-sema`, and `iris gen builder` and
-`iris gen` are its commands. Rust, Python and TypeScript have a builder backend
-and a view printer; the other languages answer `ViewError::NoBuilder` or
+`iris gen` are its commands. Rust, Python, TypeScript and C++ have a builder
+backend and a view printer; the other languages answer `ViewError::NoBuilder` or
 `NoPrinter`, naming the task that ports them.
 
 `builder_code` lowers a spec that `iris check` accepts into a `Program`, a flat
@@ -316,74 +316,111 @@ built package; `.github/workflows/typescript.yml` runs them.
 `tests/typescript_project/mod.rs` in gecode-iris holds the project setup and
 the checks that they share.
 
-## Archived 0.1 API
-
-The sections below describe the backends and printers of the other languages
-at revision `e32d9f308c9593116505843ef1f3cb432250cd56`, which their 1.0 tasks
-port. See [development checks](../../conformance/gaps/README.md).
-
 ## The C++ backend
 
-The program is a complete file that includes `<iris/build.hpp>`. Its
-`builder` function, in an anonymous namespace with `using namespace
-iris::build`, returns the `SpecBuilder`, and its `main` prints the spec, or the
-error and exit status 1. It targets C++23 and compiles without warnings under
-the flags of `cpp/`. The output passes, unchanged, clang-format 22.1.8 with
-`cpp/.clang-format` and clang-tidy 22.1.8 with `cpp/.clang-tidy`. It writes
-clang-format's layout itself: each statement's candidate layouts are measured,
-and the one with the fewest lines wins, as in clang-format's penalties for this
-code.
+The program is a complete file that includes `<iris/build.hpp>`. In an
+anonymous namespace with `using namespace iris::build`, a `Handles` struct
+has one member per handle, named as the view names it, and `builder`
+returns the `SpecBuilder` and the `Handles`; `main` prints the spec, or the
+error and exit status 1. Statements read like the text, as in Rust: blocks
+are lambdas taking `auto &` scopes, which return the variables that later
+statements use, as one value or a `std::tuple`, and the statement that calls
+one takes them apart with a structured binding after it returns, so no
+name of a block shadows one outside under `-Wshadow`. The events are walked
+with a loop and a stack of open lambdas, so nothing recurses with the spec.
 
-- Every handle is declared first, as `auto x = b.forward<DynField>("x");` or
-  `b.forward_record("job", "jobs")`, so that a statement may name a handle
-  defined later in the spec.
-- Blocks are lambdas taking `auto &` scopes. A block whose statements would be
-  indented deeper than 10 levels becomes a helper lambda, such as
-  `auto block_1 = [&](Scope<10, Presence::Required> &s10) { ... };`, before the
-  statements of `builder`. A helper takes each type of another helper that it
-  uses as a `const auto &` parameter after its scope.
-- An `if` with an `else` binds its chain, as in `auto c1 = s1.if_(...)`, and
-  continues with `c1.else_if`, `c1.else_` or `c1.else_read_if`.
-- A comprehension body is a lambda that returns it, and a body too deep for its
-  line becomes a helper lambda `body_1`.
-- A literal on the left of an operator goes through `lit`, and `pow` is
-  written `iris::build::pow`.
-- A value too wide for its place goes into `auto e1 = ...;`, and a long string
-  into a `constexpr std::string_view` constant `t1` at the top of the anonymous
-  namespace, split into pieces that each fit a line.
+It targets C++23 and compiles without warnings under the flags of `cpp/`.
+The output passes, unchanged, clang-format 22.1.8 with `cpp/.clang-format`
+and clang-tidy 22.1.8 with `cpp/.clang-tidy`. It writes clang-format's
+layout itself: each statement is kept to the few layouts whose formatting is
+plain, of which clang-format takes the one with the fewest lines, and a part
+that would not fit moves into an `auto` first. A trailing lambda's body
+goes on lines of its own, a string literal too long for any line splits
+after spaces into adjacent literals, and a braced list too long for any line
+wraps inside its brace, as clang-format wraps them. A line that still does
+not fit stands between `// clang-format off` and `// clang-format on`: no
+builder of the format library has one.
 
-Identifiers are lower snake case, as clang-tidy's naming check asks. A name that
-is a C++ keyword, a name of the program or of `iris::build`, a common macro of the
-C and POSIX headers, a numbered name such as `e1` or `block_1`, or the identifier
-of another name gets a numeric suffix: `if` binds `if_2`. C++ has one namespace for
-local variables, so `type b` binds `b_2`. A name stops at 24 columns and a
-comprehension variable at 12; the spelling in the spec stays whole in the string
-that the builder prints. String literals are ASCII, with every other byte as a
-three-digit octal escape, and a string with a NUL is a `std::string_view`
-literal.
+- A block whose lambdas would nest 8 deep in one function, since compilers
+  bound the nesting of brackets, becomes a function before `builder`, such
+  as `auto block_1(Scope<3, Presence::Required> &s4)`, when the type of its
+  scope is known, and takes the variables it uses from outside as
+  parameters: the definitions that the lowered program uses inside the
+  block but binds outside it, and the temporaries of the writer.
+- An operand that a function or operator refuses goes through
+  `.dynamic()`, as Iris 1.0 has no numeric promotion.
+- Binders of comprehensions print as the builder's fresh names; the
+  comparison renames binders, so this changes nothing a spec can observe.
+
+Identifiers are lower snake case, as clang-tidy's naming check asks, and
+ASCII. A local that is a C++ keyword, a macro of the C and POSIX headers or
+of compilers, a function of `iris::build`, a name of the program (`b`,
+`builder`, `handles`, `main`, `error`, `detail`) or the identifier of
+another name gets a numeric suffix, and stops at 24 columns before it. A
+handle never gets a numeric suffix: one that is a keyword, a macro or the
+namespace `iris` or `std` ends in `_field` (`class` is `class_field`, and
+`NULL` is `null`), one wider than 40 columns keeps its start and ends in
+`_` and eight hex digits of an FNV-1a hash of the whole, and two paths of
+one identifier, such as `aB` and `a_b`, or `class` and `class_field`, are a
+`ViewError::HandleName` that names both, from `builder_code` and the view
+alike. String literals are ASCII, with every other byte as a three-digit
+octal escape, and a string with a NUL is a `std::string_view` literal.
+
+## C++ views
+
+`view_code` with `Language::Cpp` prints a header that includes
+`<iris/handle.hpp>` and declares one `inline constexpr` handle per entry of
+the success schema, such as
+`inline constexpr iris::Field<std::int64_t, 2> jobs_steps_machine{"jobs.steps.machine"};`,
+with `iris::Presence::Maybe` for an entry that may be absent and
+`iris::dynamic_depth` for a dynamic one. They live in a namespace named
+after the file name of the spec's origin, which `view_code_from` takes, so
+`job-shop.iris` gives `job_shop::`, a name that starts with a digit gets
+`spec_` first, a keyword gets `_view`, and `-` gives `spec`. Templates take
+any depth, so every depth up to the dynamic one has a typed handle. A
+declaration takes the layout clang-format gives it, and one whose literal is
+too wide for every layout stays on one line between `// clang-format off`
+and `// clang-format on`.
 
 The C++ round trip needs clang-format 22.1.8, CMake 3.28 or newer, and a C++23
-compiler. It generates every builder, checks it with clang-format and, when
-`IRIS_CLANG_TIDY` names clang-tidy 22.1.8, with clang-tidy, builds them against
-`cpp/` with the warnings as errors, runs them and compares the specs they print.
-CMake finds the compiler, so `CXX` and `CMAKE_GENERATOR` choose it, and
-`IRIS_CMAKE` names CMake. `IRIS_CXX_FLAGS` and `IRIS_EXE_LINKER_FLAGS`, when
-set, replace the build's compile and link flags, those of its Debug
-configuration included. From `rust/`, with uv:
+compiler. It generates a builder and a view for every spec of the Rust round
+trip, checks them with clang-format and, when `IRIS_CLANG_TIDY` names
+clang-tidy 22.1.8, with clang-tidy, builds them against `cpp/` with the
+warnings as errors and runs them. Each program checks that every handle of
+its `Handles` has the type and path of the view's handle of that name, and
+prints its spec. The test compares the printed spec with the original as a
+syntax tree and judges every case with the Rust reader on the printed text.
+The views test below compares the entries of every handle with untyped
+access. CMake
+finds the compiler, so `CXX` and `CMAKE_GENERATOR` choose it, and `IRIS_CMAKE`
+names CMake. `IRIS_CXX_FLAGS` and `IRIS_EXE_LINKER_FLAGS`, when set, replace
+the build's compile and link flags, those of its Debug configuration included.
+The views test compiles the views of every spec of `conformance/cases/1.0`
+and `formats` that `iris check` accepts and of extra specs for spellings,
+depth and widths in one program, pins each `get` type with `static_assert`
+and compares every entry with untyped access on each case. From `rust/`, with uv:
 
 ```sh
 IRIS_CLANG_FORMAT="$(uvx --from clang-format==22.1.8 which clang-format)" \
 IRIS_CLANG_TIDY="$(uvx --from clang-tidy==22.1.8 which clang-tidy)" \
   cargo test --locked -p gecode-iris --test builder_round_trip_cpp -- --ignored --nocapture
+cargo test --locked -p gecode-iris --test cpp_views -- --ignored --nocapture
+cargo test --locked -p gecode-iris-gen --test cpp_backend --test cpp_view
 ```
 
 On macOS, export `SDKROOT="$(xcrun --show-sdk-path)"` for clang-tidy. The
-programs build in shards of 24 under `target/tmp/cpp-round-trip`, in one build
+programs build in shards under `target/tmp/cpp-round-trip`, in one build
 directory per compiler and set of flags, so a second run compiles only what
-changed. The `builder-round-trip` test of `cpp/` runs it with that build's
-compiler and its compile and link flags, those of its configuration
-included, so that the `asan` preset builds the programs under ASan and
-UBSan.
+changed. The `builder-round-trip` and `generated-views` tests of `cpp/` run
+them with that build's compiler and its compile and link flags, those of its
+configuration included, so that the `asan` preset builds the programs under
+ASan and UBSan.
+
+## Archived 0.1 API
+
+The sections below describe the backends and printers of the other languages
+at revision `e32d9f308c9593116505843ef1f3cb432250cd56`, which their 1.0 tasks
+port. See [development checks](../../conformance/gaps/README.md).
 
 ## The Java backend
 
@@ -527,18 +564,6 @@ promise that `get` cannot fail on data that a read produces, so an entry is
 `Dynamic` unless its facts leave one value type and one depth. `Num` needs each
 definition to leave both int and float open, so `x:int x:float` is `Dynamic`.
 
-The C++ printer writes a header that includes `<iris/handle.hpp>` and declares
-one `inline constexpr` handle per entry, such as
-`inline constexpr iris::Field<std::int64_t, 2> machine{"machine"};`, in a
-namespace named after the file name of the spec's origin, so `jobshop.iris`
-gives `jobshop::machine`. Templates take any depth, so every depth has a typed
-handle. Identifiers are lower snake case with the builder program's 24-column
-cut, and avoid only keywords, macros and the namespaces `iris` and `std`, which
-a declaration names. A declaration takes the layout clang-format gives it in the
-style of `cpp/.clang-format`; a literal too wide for every layout would make
-clang-format split it, so that declaration stays on one line between
-`// clang-format off` and `// clang-format on`.
-
 The Java printer writes a class named after the file name of the spec's origin
 in upper camel case, so `dimacs-cnf.iris` gives `DimacsCnf`, without a package
 line, which the user adds after the first comment. It declares one
@@ -563,24 +588,6 @@ the standard library's types that it names, such as `kotlin.Long`, since a
 class of the same name in the user's package would take the place of a default
 import but not of an explicit one.
 
-
-`tests/cpp_view.rs` checks the C++ text of each handle type, the namespace,
-the identifiers and the layouts. With CMake 3.28+ and a C++23 compiler,
-
-```sh
-cargo test --locked -p gecode-iris --test cpp_views -- --ignored --nocapture
-```
-
-writes C++ views of every format and of specs that exercise redefinitions,
-reserved names, a depth of 9 and line widths, and builds one program that
-includes them all with the warnings of `cpp/` as errors. The program pins the
-type of `data.get(handle)` for every handle with `static_assert`, reads each
-format case and a case of each spec, compares every entry with untyped access
-and checks that every entry has a handle. With `IRIS_CLANG_FORMAT` naming
-clang-format 22.1.8 the views must be what it writes, and with
-`IRIS_CLANG_TIDY` clang-tidy 22.1.8 must accept them. It prints `C++ views: V
-views, R reads, E entries compared`, and runs as the CTest test
-`generated-views` of `cpp/` with that build's compiler and flags.
 
 `tests/java_view.rs` and `tests/kotlin_view.rs` check the Java and Kotlin
 text of each handle type, the class or object name, the identifiers and the

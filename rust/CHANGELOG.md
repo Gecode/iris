@@ -76,6 +76,19 @@
   is declared as `iris.declared(("jobs", "steps", "machine"), ...)`; two
   paths of one name, or the name `ib` or `iris`, are a `ViewError::HandleName`.
 
+- `iris gen builder --lang cpp` and `iris gen --lang cpp` generate C++
+  builder programs and headers of handles for Iris 1.0 specs, through the
+  1.0 `<iris/build.hpp>` and `<iris/handle.hpp>` of `cpp/`. A C++ handle is
+  named by its result path joined with `_`, like a Rust one, ends in
+  `_field` where it would be a C++ keyword, a common macro or `iris` or
+  `std`, and in a hash past 40 columns; two paths of one identifier are a
+  `ViewError::HandleName` that names both. The new
+  `gecode_iris_gen::view_code_from` takes the file a spec was read from,
+  which names the namespace of a C++ header (`job-shop.iris` gives
+  `job_shop`), and `iris gen --lang cpp` passes it; `view_code` passes
+  `spec`. To migrate, regenerate C++ builders and views of 0.1 specs from
+  their 1.0 ports, and rename handles to their paths.
+
 - gecode-iris-core reads `instances [count] [key path] { ... }` of Iris 1.0.
   `Spec::catalog` and `Spec::catalog_path` return a `Catalog` of
   `CatalogEntry` values, each with its zero-based `index`, its `key` (an

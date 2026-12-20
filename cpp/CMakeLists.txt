@@ -44,6 +44,9 @@ add_library(iris::iris ALIAS iris)
 target_sources(iris
   PRIVATE
     src/bigint.cpp
+    src/builder/builder.cpp
+    src/builder/print.cpp
+    src/builder/state.cpp
     src/choice.cpp
     src/columns.cpp
     src/copy.cpp
@@ -56,6 +59,7 @@ target_sources(iris
     src/excerpt.cpp
     src/execute.cpp
     src/facts.cpp
+    src/handle.cpp
     src/instances.cpp
     src/keyed.cpp
     src/library.cpp
@@ -79,9 +83,11 @@ target_sources(iris
     FILE_SET HEADERS
     BASE_DIRS include
     FILES
+      include/iris/build.hpp
       include/iris/data.hpp
       include/iris/error.hpp
       include/iris/export.hpp
+      include/iris/handle.hpp
       include/iris/instances.hpp
       include/iris/iris.hpp
       include/iris/library.hpp

@@ -45,8 +45,8 @@ concurrency:
 # The test, msvc and sanitizers jobs run ctest, whose conformance tests run
 # the 1.0 cases through the driver with the runner in rust/, so each needs
 # Rust; shared, packager, lint and fuzz do not. The C++ library reads Iris
-# 1.0, so the jobs that test the Iris 0.1 library, its builder, views and
-# differential against Rust check out the saved revision
+# 1.0, so the jobs that test the Iris 0.1 library and its differential
+# against Rust check out the saved revision
 # e32d9f308c9593116505843ef1f3cb432250cd56 whole and need Rust too.
 jobs:
   test:
@@ -424,11 +424,12 @@ jobs:
       - name: Build the API reference
         run: cmake --build cpp/build/dev --target iris-docs
 
-  # At the saved revision: generates a C++ builder program for every accepted
-  # 0.1 corpus spec, checks it with clang-format and clang-tidy, builds it
-  # with the warnings as errors, and compares the spec it prints with the
-  # original. Then checks the generated views of every format with the same
-  # tools. v1-045 brings the builder and views to 1.0.
+  # Generates a C++ builder program for every accepted spec of
+  # conformance/cases/1.0 and formats, checks
+  # it with clang-format and clang-tidy, builds it with the warnings as
+  # errors, and compares the spec it prints with the original. Then checks
+  # the generated views of those specs with the same tools, and reads every
+  # case through them.
   builder-round-trip:
     name: Builder round trip (${{ matrix.compiler }})
     strategy:
@@ -449,8 +450,6 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: e32d9f308c9593116505843ef1f3cb432250cd56
       - name: Install compiler
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.packages }}
       - uses: ./.github/actions/rust-toolchain

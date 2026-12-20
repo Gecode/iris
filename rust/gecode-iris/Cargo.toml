@@ -60,6 +60,14 @@ name = "typescript_views"
 path = "tests/typescript_views.rs"
 
 [[test]]
+name = "builder_round_trip_cpp"
+path = "tests/builder_round_trip_cpp.rs"
+
+[[test]]
+name = "cpp_views"
+path = "tests/cpp_views.rs"
+
+[[test]]
 name = "macro_errors"
 path = "tests/macro_errors.rs"
 

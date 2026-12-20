@@ -178,3 +178,24 @@ pub fn expect_success(mut command: Command, name: &str) -> String {
     );
     stdout
 }
+
+/// The handles that a generated view header declares, as each identifier
+/// with its dotted path: `inline constexpr iris::Field<...> name{"path"};`,
+/// whose path clang-format may move to the next line.
+#[allow(dead_code)]
+pub fn view_handles(view: &str) -> Vec<(String, String)> {
+    let mut handles = Vec::new();
+    for (at, _) in view.match_indices("inline constexpr ") {
+        let declaration = &view[at..];
+        let brace = declaration.find('{').expect("a declaration has a path");
+        let head = declaration[..brace].trim_end();
+        let start = head
+            .rfind(|character: char| !(character.is_ascii_alphanumeric() || character == '_'))
+            .map_or(0, |before| before + 1);
+        let rest = &declaration[brace..];
+        let open = rest.find('"').unwrap() + 1;
+        let close = open + rest[open..].find('"').unwrap();
+        handles.push((head[start..].to_owned(), rest[open..close].to_owned()));
+    }
+    handles
+}

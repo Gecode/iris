@@ -2,7 +2,7 @@
 use super::{
     check::load_spec,
     diagnostics::{ErrorOutput, Failure},
-    operand::Sources,
+    operand::{STDIN, Sources},
 };
 use crate::CheckedSpec;
 use clap::{
@@ -10,7 +10,7 @@ use clap::{
     builder::{PossibleValue, PossibleValuesParser, TypedValueParser},
     error::{ContextKind, ContextValue, Error, ErrorKind},
 };
-use gecode_iris_gen::{Language, ViewError, builder_code, view_code};
+use gecode_iris_gen::{Language, ViewError, builder_code, view_code_from};
 use std::ffi::OsStr;
 use std::{
     io::{self, Write},
@@ -34,7 +34,7 @@ pub(super) struct Arguments {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Generate a builder program that prints the reader spec (Rust, Python and TypeScript for Iris 1.0).
+    /// Generate a builder program that prints the reader spec (Rust, Python, TypeScript and C++ for Iris 1.0).
     Builder {
         /// The language of the program.
         #[arg(long, value_parser = language_parser())]
@@ -113,9 +113,14 @@ pub(super) fn run(arguments: Arguments) -> u8 {
                 builder_code(&checked.parsed, &checked.analysis, lang)
             })
         }
-        (None, Some(lang), Some(spec)) => print_code(&spec, &arguments.stdin, |checked| {
-            view_code(&checked.parsed, &checked.analysis, lang)
-        }),
+        (None, Some(lang), Some(spec)) => {
+            // The file's name names a C++ header's namespace.
+            let name = arguments.stdin.name(&spec).into_owned();
+            let origin = if name == STDIN { "-" } else { name.as_str() };
+            print_code(&spec, &arguments.stdin, |checked| {
+                view_code_from(&checked.parsed, &checked.analysis, lang, origin)
+            })
+        }
         (None, _, _) => unreachable!("clap requires --lang and SPEC without a subcommand"),
     }
 }
