@@ -97,7 +97,7 @@ test("a field named __proto__ is an own property of the copy", () => {
     ["__x", "a"],
   ]);
   assert.equal(odd.get(["__proto__"]), 1);
-  assert.equal(odd.toJSON(), `${JSON.stringify(JSON.parse(odd.toJSON()))}\n`);
+  assert.equal(odd.toCanonicalJSON(), `${JSON.stringify(JSON.parse(odd.toCanonicalJSON()))}\n`);
 });
 
 test("has tests field names of the root record", () => {
@@ -117,14 +117,14 @@ test("a second read leaves retained values intact", () => {
   const first = spec.read(TWO_JOBS);
   const durations = first.project(["jobs", "steps", "duration"]);
   const step = first.get(["jobs", 0, "steps", 1]);
-  const json = first.toJSON();
+  const json = first.toCanonicalJSON();
   const second = spec.read("3\n1 0 7\n0\n1 0 9\n");
   assert.deepEqual(second.project(["jobs", "steps", "duration"]), [[7], [], [9]]);
   assert.deepEqual(durations, [[4, 3], []]);
   assert.deepEqual(step, { machine: 1, duration: 3 });
   assert.deepEqual(first.toObject(), TWO_JOBS_OBJECT);
   assert.deepEqual(first.project(["jobs", "steps", "duration"]), [[4, 3], []]);
-  assert.equal(first.toJSON(), json);
+  assert.equal(first.toCanonicalJSON(), json);
 });
 
 test("access errors are built-in errors naming the path", () => {
@@ -158,7 +158,7 @@ test("int matrices copy into arrays of rows", () => {
   assert.deepEqual(grids.toObject(), { n: 1, grids: [{ cells: ROWS }] });
   assert.deepEqual(grids.project(["grids", "cells"]), [ROWS]);
   assert.equal(
-    grids.toJSON(),
+    grids.toCanonicalJSON(),
     '{"iris":"1.0","schema":{"record":[["n","int"],["grids",{"array":{"record":[["cells",' +
       '{"matrix":"int"}]]}}]]},"data":{"n":1,"grids":[{"cells":{"shape":[2,3],' +
       '"rows":[[1,2,3],[4,5,6]]}}]}}\n',
@@ -212,7 +212,7 @@ test("integers outside the safe range need bigint", () => {
   });
   assert.equal(wide.get(["c"], { bigint: true }), 2n ** 63n - 1n);
   assert.equal(wide.project(["b"], { bigint: true }), -(2n ** 63n));
-  assert.match(wide.toJSON(), /"data":\{"a":9007199254740991,"b":-9223372036854775808,/);
+  assert.match(wide.toCanonicalJSON(), /"data":\{"a":9007199254740991,"b":-9223372036854775808,/);
 });
 
 test("floats are numbers and decimals are ints in their stored units", () => {
@@ -222,7 +222,7 @@ test("floats are numbers and decimals are ints in their stored units", () => {
   assert.ok(Object.is(read.get(["x"]), -0));
   assert.deepEqual(read.toObject({ bigint: true }), { x: -0, y: 1e21, cost: [[366n, 20n]] });
   assert.equal(
-    read.toJSON(),
+    read.toCanonicalJSON(),
     '{"iris":"1.0","schema":{"record":[["x","float"],["y","float"],["cost",' +
       '{"matrix":{"type":"int","places":1}}]]},"data":{"x":-0.0,"y":1e+21,' +
       '"cost":{"shape":[1,2],"rows":[[366,20]]}}}\n',
@@ -249,7 +249,7 @@ test("float matrices copy their cells as numbers", () => {
   assert.throws(() => read.get({ ...handle, valueType: "intMatrix" }), TypeError);
   assert.throws(() => read.get({ ...handle, depth: 2 }), TypeError);
   assert.equal(
-    read.toJSON(),
+    read.toCanonicalJSON(),
     '{"iris":"1.0","schema":{"record":[["m",{"matrix":"float"}]]},"data":{"m":' +
       '{"shape":[2,2],"rows":[[1.5,-0.0],[2.0,30.0]]}}}\n',
   );
@@ -264,7 +264,7 @@ test("bigints are exact integers of any size and strings in JSON", () => {
   assert.deepEqual(read.toObject({ bigint: true }), { x: 0n, y: 7n, m: [[2n ** 64n, -3n]] });
   assert.equal(read.get(["m", 0, 0], { bigint: true }), 2n ** 64n);
   assert.equal(
-    read.toJSON(),
+    read.toCanonicalJSON(),
     '{"iris":"1.0","schema":{"record":[["x","bigint"],["y","bigint"],["m",{"matrix":"bigint"}]]},' +
       '"data":{"x":"0","y":"7","m":{"shape":[1,2],"rows":[["18446744073709551616","-3"]]}}}\n',
   );
@@ -282,7 +282,7 @@ test("a variant copies into its arm's fields after the arm's tag", () => {
   assert.ok(typeof first === "object" && first !== null && !Array.isArray(first));
   assert.deepEqual(Object.keys(first), ["$tag", "weight"]);
   assert.equal(
-    costs.toJSON(),
+    costs.toCanonicalJSON(),
     '{"iris":"1.0","schema":{"record":[["costs",{"array":{"variant":[["hard",{"record":[]}],' +
       '["soft",{"record":[["weight","int"]]}]]}}]]},"data":{"costs":[{"$tag":"soft","weight":4},' +
       '{"$tag":"hard"},{"$tag":"soft","weight":5}]}}\n',
@@ -330,13 +330,13 @@ test("an absent slot is null and a default fills it", () => {
   assert.deepEqual(sparse.toObject(), { weights: [2, 3, null, 2] });
   assert.deepEqual(sparse.project(["weights"], { bigint: true }), [2n, 3n, null, 2n]);
   assert.equal(
-    sparse.toJSON(),
+    sparse.toCanonicalJSON(),
     '{"iris":"1.0","schema":{"record":[["weights",{"array":{"optional":"int"}}]]},' +
       '"data":{"weights":[2,3,null,2]}}\n',
   );
   assert.deepEqual(defaulted.get(["weights"]), [2, 3, 1, 2]);
   assert.equal(
-    defaulted.toJSON(),
+    defaulted.toCanonicalJSON(),
     '{"iris":"1.0","schema":{"record":[["weights",{"array":"int"}]]},' +
       '"data":{"weights":[2,3,1,2]}}\n',
   );
@@ -362,7 +362,7 @@ test("an absent field has no property and a path to it gives null", () => {
   assert.deepEqual(stations.get(["stations", 0, "samples", "row"]), [1, 2]);
   assert.equal(stations.get(["stations", 1, "elevation"]), null);
   assert.deepEqual(stations.project(["stations", "elevation"]), [12, null, 0]);
-  assert.deepEqual(JSON.parse(stations.toJSON()).data, stations.toObject());
+  assert.deepEqual(JSON.parse(stations.toCanonicalJSON()).data, stations.toObject());
 });
 
 test("a path past an absent value throws RangeError", () => {
@@ -458,7 +458,8 @@ import(workerData.entry).then(({ Spec }) => {
     innermost(data.get(["x"], { bigint: true }), deep),
     innermost(data.toObject().x, deep),
     innermost(data.project(["x"]), deep),
-    JSON.parse(data.toJSON()).data.x.flat(Infinity)[0],
+    innermost(data.toJSON().x, deep),
+    JSON.parse(data.toCanonicalJSON()).data.x.flat(Infinity)[0],
   ]);
 });
 `;
@@ -471,5 +472,5 @@ test("deep arrays copy on a small stack", async () => {
   });
   const [message]: unknown[] = await once(worker, "message");
   await worker.terminate();
-  assert.deepEqual(message, [7, 7n, 7, 7, 7]);
+  assert.deepEqual(message, [7, 7n, 7, 7, 7, 7]);
 });

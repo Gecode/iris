@@ -99,7 +99,12 @@ export function respond(args: readonly string[], load: SpecLoader = parseFile): 
     return { status: EXIT_SUCCESS, stdout: document, stderr: "", errors };
   } catch (error) {
     if (error instanceof IrisError) {
-      return { status: EXIT_LANGUAGE_ERROR, stdout: error.toJSON(), stderr: "", errors: [error] };
+      return {
+        status: EXIT_LANGUAGE_ERROR,
+        stdout: error.toCanonicalJSON(),
+        stderr: "",
+        errors: [error],
+      };
     }
     if (error instanceof DOMException && error.name === "NotSupportedError") {
       // An operation that a later task implements is a transport gap.
@@ -147,16 +152,16 @@ function successDocument(
     const errors = [...catalog].flatMap((entry) =>
       entry.rejection === null ? [] : [entry.rejection],
     );
-    return { document: catalog.toJSON(), errors };
+    return { document: catalog.toCanonicalJSON(), errors };
   }
   if (request.operation === "read_all") {
-    return { document: spec.readAll(input, request.input, options).toJSON(), errors: [] };
+    return { document: spec.readAll(input, request.input, options).toCanonicalJSON(), errors: [] };
   }
   const selected =
     request.selector === undefined ? options : { ...options, selector: request.selector };
   const document = request.dzn
     ? spec.dzn(input, request.input, selected)
-    : spec.read(input, request.input, selected).toJSON();
+    : spec.read(input, request.input, selected).toCanonicalJSON();
   return { document, errors: [] };
 }
 

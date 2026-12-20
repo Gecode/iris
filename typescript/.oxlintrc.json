@@ -6,8 +6,9 @@
     "suspicious": "error",
     "perf": "error"
   },
-  // Build output.
-  "ignorePatterns": ["dist/**", "wasm/**", "test-build/**"],
+  // Build output, and the release client, whose views exist only where
+  // release-check/check.ts lints it.
+  "ignorePatterns": ["dist/**", "wasm/**", "test-build/**", "release-check/client.ts"],
   "overrides": [
     {
       "files": ["test/**/*.test.ts", "test/*-smoke.ts"],

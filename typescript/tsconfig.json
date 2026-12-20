@@ -16,5 +16,5 @@
     "noEmit": true,
     "skipLibCheck": false
   },
-  "include": ["src", "scripts", "test"]
+  "include": ["src", "scripts", "test", "release-check/check.ts"]
 }

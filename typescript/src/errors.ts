@@ -1,4 +1,5 @@
 import { formatCallSite, type CallSite, type CallSites } from "./call-sites.js";
+import type { RecordValue } from "./copy.js";
 import type { NarrowTarget } from "./narrowing.js";
 import { pathText, type Path, type PathStep } from "./navigate.js";
 
@@ -57,8 +58,8 @@ const ERROR_CLASSES: ReadonlySet<string> = new Set([
 /**
  * An Iris language error, from parsing a reader spec or from reading an input.
  *
- * The fields come from the canonical error document, which `toJSON()`
- * returns unchanged. An error from a spec made with `gecode-iris/build`
+ * The fields come from the canonical error document, which
+ * `toCanonicalJSON()` returns unchanged. An error from a spec made with `gecode-iris/build`
  * also names the call site of its statement.
  */
 export class IrisError extends Error {
@@ -148,8 +149,19 @@ export class IrisError extends Error {
     return new IrisError(this.#fields, this.#document, diagnostic, this.#statement, site);
   }
 
+  /**
+   * The canonical JSON error document as a plain object, which
+   * `JSON.stringify(error)` writes. Its numbers are byte offsets, lines,
+   * columns and indices into an input, a spec or a result, which `number`
+   * holds exactly.
+   */
+  toJSON(): RecordValue {
+    const document: RecordValue = JSON.parse(this.#document);
+    return document;
+  }
+
   /** The canonical JSON error document. */
-  toJSON(): string {
+  toCanonicalJSON(): string {
     return this.#document;
   }
 }

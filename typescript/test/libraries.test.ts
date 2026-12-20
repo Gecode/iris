@@ -36,7 +36,7 @@ test("typed and portable libraries read alike", () => {
     const input = readFileSync(new URL("input.bin", dir));
     const fromText = Spec.parse(spec, "spec.iris", { libraries: [portable(dir)] }).read(input);
     const fromTable = Spec.parse(spec, "spec.iris", { libraries: [typed] }).read(input);
-    assert.equal(fromTable.toJSON(), fromText.toJSON());
+    assert.equal(fromTable.toCanonicalJSON(), fromText.toCanonicalJSON());
     assert.deepEqual(typed.constants, portable(dir).constants);
   }
 });
@@ -95,7 +95,7 @@ test("a bigint of any size round-trips", () => {
   assert.ok(Library.parse(library.declaration, library.origin).equals(library));
   const data = Spec.parse("x = Big.huge", "s", { libraries: [library] }).read("");
   assert.equal(data.root.x, value);
-  assert.ok(data.toJSON().includes(`"x":"${value}"`));
+  assert.ok(data.toCanonicalJSON().includes(`"x":"${value}"`));
 });
 
 test("libraries and their constants are immutable", () => {

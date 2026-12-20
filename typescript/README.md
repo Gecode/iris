@@ -16,7 +16,7 @@ const spec = Spec.parse(readFileSync("jobshop.iris"), "jobshop.iris");
 const data = spec.read(readFileSync("jobs.txt"), "jobs.txt");
 data.get(["jobs", 0, "steps", 1, "duration"]); // 3
 data.project(["jobs", "steps", "duration"]); // [[4, 3], []]
-process.stdout.write(data.toJSON());
+process.stdout.write(data.toCanonicalJSON());
 ```
 
 The [spec builder](#spec-builder) builds Iris 1.0 reader specs, and
@@ -190,14 +190,20 @@ policy.
   `E-CALL-SELECTOR`.
 - `spec.readAll(input, origin, options)` returns `Instances`, every
   instance as `Data` in input order, with `length`, `at(index)`, iteration,
-  `schema` and `toJSON()` for the canonical document. A rejected instance
-  fails the whole call.
+  `schema`, `toJSON()` for the plain JSON value of each instance, whose
+  `NarrowingError` path starts with the instance's index, `toPlainJSON()`
+  for their plain JSON text as an array, and `toCanonicalJSON()` for the
+  canonical document. A rejected instance fails the whole call.
 - `spec.catalog(input, origin, options)` returns a `Catalog` of
   `CatalogEntry` objects in input order, without instance data. An entry has
   `index`, `key`, an `InstanceKey` such as `{ type: "int", value: 7n }` or
   `null`, and `rejection`, the instance's first failed check as an
-  `IrisError`, or `null`. `catalog.toJSON()` returns the canonical catalog
-  document.
+  `IrisError`, or `null`. `catalog.toCanonicalJSON()` returns the canonical
+  catalog document, and `catalog.toJSON()` the same document as a plain
+  object, with an int key as a `number`: a key beyond
+  `Number.MAX_SAFE_INTEGER` in magnitude throws `NarrowingError` with the
+  path `["catalog", index, "key", "value"]`, as an int does in
+  `data.toJSON()`.
 - `spec.dzn(input, origin, { params, selector, maxWork, signal })` reads one
   instance as `spec.read` does and returns the dzn text of the
   Specification's export. The WebAssembly module renders it, since `Data`
@@ -234,13 +240,24 @@ policy.
 - `data.root` is the root record as a [view](#views), and
   `data.column(names)` gathers the leaves of a projection at once into a
   [column](#columns).
-- `data.toJSON()` returns the canonical JSON document of the Specification's
-  data chapter, ending in a newline: the schema and the data, with matrices
-  as `{"shape": [rows, columns], "rows": [...]}` and bigints as strings of
-  their digits. The package writes it from the decoded columns, in schema
-  order. `JSON.stringify(data)` calls `toJSON` and so produces the document
-  as one JSON string; write `data.toJSON()` directly instead. Dzn text comes
-  from `spec.dzn`.
+- `data.toJSON()` returns the plain JSON value of the Specification's data
+  chapter, so `JSON.stringify(data)` writes the record once as structured
+  JSON: a copy as `toObject()` gives it, except that a `bigint` value is a
+  string of its digits. An int beyond `Number.MAX_SAFE_INTEGER` in
+  magnitude throws `NarrowingError` with its path, rather than round.
+  `JSON.stringify` also writes negative zero as `0` and an integral float
+  without its fraction.
+- `data.toPlainJSON()` returns the same plain JSON as text, without a
+  trailing newline, with every int as its exact integer token across the
+  64-bit range, floats as their shortest round-trip decimals with negative
+  zero kept, and bigints as strings. Read it back with a lossless JSON
+  parser, since `JSON.parse` rounds large integer tokens.
+- `data.toCanonicalJSON()` returns the canonical JSON document, ending in a
+  newline: the schema and the data, with matrices as
+  `{"shape": [rows, columns], "rows": [...]}`, which keeps the shape of a
+  matrix without rows, and bigints as strings of their digits. The package
+  writes both texts from the decoded columns, in schema order. Dzn text
+  comes from `spec.dzn`.
 - Every copying accessor returns a copy, so changing a returned value never
   changes the data. Views and columns never change either, and a later read,
   or disposing of the spec, never changes data read before it.
@@ -281,7 +298,7 @@ Setting a field or element fails, and throws `TypeError` in strict code.
 `util.inspect` in Node shows a view's values. A view's fields are getters on
 its prototype, not own properties, so `JSON.stringify` and `structuredClone`
 of a view give `{}`; copy it with `toPlain` first, or write the whole read
-with `data.toJSON()`. Schemas are frozen.
+with `JSON.stringify(data)`. Schemas are frozen.
 
 ### Columns
 
@@ -307,6 +324,9 @@ accessors, `get`, `project`, `toObject`, `toArray` and `toPlain`, give
 `number` by default and throw `NarrowingError` for a value beyond
 `Number.MAX_SAFE_INTEGER` (2^53 - 1) in magnitude, rather than round it;
 with `{ bigint: true }` they are always exact. Views give `bigint` always.
+`data.toJSON()`, and so `JSON.stringify(data)`, gives ints as `number` and
+throws `NarrowingError` in the same way; `toPlainJSON()` and
+`toCanonicalJSON()` write every int exactly.
 
 `NarrowTarget` names the types a conversion narrows to: `int8`, `uint8`,
 `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64` and `number`, each
@@ -372,7 +392,9 @@ from the canonical error document:
 - `errorClass`, the class the Specification registers for the code:
   `"source"`, `"caller"`, `"input"`, `"structure"`, `"check"`,
   `"evaluation"` or `"export"`;
-- `toJSON()`, the canonical error document.
+- `toCanonicalJSON()`, the canonical error document, and `toJSON()`, the
+  same document as a plain object, so `JSON.stringify(error)` writes it.
+  Its spans have no origin, which the fields above add.
 
 A resource stop throws `ResourceStop`, which is not an `IrisError` and has no
 code. Its `reason` is `"work"` for a spent work budget, `"cancelled"` for an
@@ -413,7 +435,7 @@ with `using` or `spec[Symbol.dispose]()`. Calling `free()` is never required.
 ```ts
 {
   using spec = Spec.parse(text);
-  process.stdout.write(spec.read(input).toJSON());
+  process.stdout.write(spec.read(input).toCanonicalJSON());
 } // the spec's memory is released here
 ```
 
@@ -457,7 +479,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import { Spec } from "gecode-iris";
 
 const { spec, input } = workerData;
-parentPort?.postMessage(Spec.parse(spec).read(input).toJSON());
+parentPort?.postMessage(Spec.parse(spec).read(input).toCanonicalJSON());
 ```
 
 ```ts
@@ -477,6 +499,44 @@ function readWithDeadline(spec: string, input: string, milliseconds: number): Pr
 ```
 
 In a browser, use a Web Worker the same way.
+
+## Public API and stability
+
+[ADR 0025](../docs/adr/0025-public-contracts.md) sets what publication
+protects, and [the API surface report](../docs/api-surface.md) records the
+review of this package.
+
+- **Stable at publication:** the entry points `gecode-iris`,
+  `gecode-iris/inline` and `gecode-iris/manual`, every export of
+  [`src/index.ts`](src/index.ts) with the members its declarations show, the
+  JSON methods (`toPlainJSON` and `toCanonicalJSON` are spellings still
+  under review), and the views of `iris gen --lang typescript`, whose export
+  names, `Handle` type arguments and presence stay the same for an
+  unchanged reader spec and library.
+- **Not covered yet:** `gecode-iris/build` and its `inline` and `manual`
+  variants, whose stability is decided after the builder trials. The data
+  API that the build entry points re-export is the same objects as the
+  stable one. Views import only the `Handle` type of `gecode-iris`, never
+  the builder.
+- **Internal:** members marked `@internal`, which the published
+  declarations leave out (`Data.fromTransfer`, `Data.dataJSON`,
+  `Instances.fromFrame`, `Catalog.fromJSON`, `IrisError.fromDocument`,
+  `IrisError.locate`, the `create` methods of `ResourceStop` and
+  `NarrowingError`, and `Spec.parseBuilt`); the files in `wasm/`; the
+  transfer layout between `rust/iris-js` and the package; and the file
+  layout of `dist/`.
+- **Lifetimes and copies:** a `Spec` holds WebAssembly memory until it is
+  disposed or collected (see [Memory](#memory)). `Data`, `Instances` and
+  `Catalog` own JavaScript copies of their results and never touch
+  WebAssembly memory again. Views and columns borrow from or copy those
+  columns, and they stay valid after later reads and after the spec is
+  disposed (see [Views](#views)). `get`, `project`, `toObject`, `toPlain`,
+  `toArray` and `toJSON` return new copies that share nothing with the
+  data.
+- **Threads:** objects are used on one thread. Each worker initializes its
+  own module and parses its own `Spec`. `Data`, views, columns and errors
+  lose their classes under `structuredClone` and `postMessage`, so send
+  `toCanonicalJSON()` or `toPlainJSON()` text, or the value of `toJSON()`.
 
 ## Spec builder
 
@@ -632,6 +692,12 @@ of the same command, which the CLI's tests keep current.
 [`test/data.test.ts`](test/data.test.ts) checks paths, projections, copies,
 matrices, 64-bit integers, access errors, deep arrays on a small stack, and
 that a second read leaves the values of the first intact;
+[`test/json.test.ts`](test/json.test.ts) checks that `JSON.stringify` writes
+reads, instances, catalogs and errors once, the plain JSON text with exact
+ints, the paths of ints and int keys that do not fit `number`, and, for every case of `conformance/cases/1.0` and `formats/` that
+reads one instance without a selector, parameters or libraries, that the
+plain JSON is the canonical data with matrices as rows and that
+`JSON.stringify` writes it or names the int that does not fit;
 [`test/views.test.ts`](test/views.test.ts) checks views of records, arms,
 arrays and matrices, empty matrix dimensions, schemas and retained views;
 [`test/columns.test.ts`](test/columns.test.ts) checks gathered columns,
@@ -682,6 +748,12 @@ converts numbers checked and uses a library and a work budget, and builds
 and reads a reader spec through `gecode-iris/build`, whose failed
 check must name the consumer's line. It catches declarations and
 files that the repository has but the tarball lacks.
+
+`npm run test:release` runs the [release check](release-check/README.md): a
+hand-written client of the packed package and of fresh views of fixed
+reader specs, type-checked, linted and run in a strict consumer. It needs
+Cargo, or an `iris` executable named by `IRIS_EXECUTABLE`, and is separate
+from the generator and round-trip tests.
 
 Two smoke tests read the same case outside Node:
 

@@ -11,7 +11,7 @@ const second = spec.read("1\n1 0 9\n");
 console.log(JSON.stringify(second.toObject()));
 console.log(JSON.stringify(durations), first.get(["jobs", 0, "steps", -1]));
 console.log(first.has("jobs"), first.has("machines"));
-process.stdout.write(first.toJSON());
+process.stdout.write(first.toCanonicalJSON());
 
 // The root view shares the data and gives ints as bigint; a column gathers
 // the leaves of a field across arrays.

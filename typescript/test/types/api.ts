@@ -60,7 +60,12 @@ export function validUsage(input: Uint8Array): void {
   const selectors: Selector[] = [{ index: 0 }, { index: 1n }, { key: "ta001" }, { key: 7n }];
   spec.read("1 1", "input.txt", { selector: { key: 3 } });
   spec.read("1 1");
-  void [entries, key, rejection, instances, selectors, every.toJSON(), catalog.toJSON()];
+  const plainInstances: RecordValue[] = every.toJSON();
+  const documents: string[] = [every.toPlainJSON(), every.toCanonicalJSON()];
+  const catalogObject: RecordValue = catalog.toJSON();
+  const catalogText: string = catalog.toCanonicalJSON();
+  void [entries, key, rejection, instances, selectors, plainInstances, documents];
+  void [catalogObject, catalogText];
   const present: boolean = data.has("row");
   const path: Path = ["jobs", 0, "steps", -1];
   const value: Value = data.get(path);
@@ -71,8 +76,12 @@ export function validUsage(input: Uint8Array): void {
   const object: RecordValue = data.toObject();
   const exactObject: BigIntRecordValue = data.toObject({ bigint: true });
   const field: Value | undefined = object["row"];
-  const json: string = data.toJSON();
-  void [present, value, armTag, exactValue, projected, exactProjected, field, exactObject, json];
+  const plain: RecordValue = data.toJSON();
+  const texts: string[] = [data.toPlainJSON(), data.toCanonicalJSON()];
+  const objectTag: string | undefined = object.$tag;
+  const exactTag: string | undefined = exactObject.$tag;
+  void [present, value, armTag, exactValue, projected, exactProjected, field, exactObject];
+  void [plain, texts, objectTag, exactTag];
 }
 
 export function viewsAndColumns(data: Data): void {
@@ -142,7 +151,9 @@ export function errorFields(error: unknown): void {
     const path: Path | null = error.path;
     const instance: number | null = error.instance;
     const context: readonly Witness[] = error.context;
-    const text: string = error.diagnostic + error.toJSON() + error.message;
+    const text: string = error.diagnostic + error.toCanonicalJSON() + error.message;
+    const document: RecordValue = error.toJSON();
+    void document;
     void [code, where, path, instance, context, text];
   }
   if (error instanceof IrisError) {
@@ -196,13 +207,17 @@ export function misuse(data: Data, error: IrisError): void {
   data.project(["jobs", 0]);
   // @ts-expect-error -- bigint values are not numbers
   const unsafe: number = data.get(["n"], { bigint: true });
+  // @ts-expect-error -- toJSON gives a value; the texts have their own methods
+  const text: string = data.toJSON();
+  // @ts-expect-error -- a variant's tag is a string
+  const numericTag: RecordValue = { $tag: 1 };
   // @ts-expect-error -- fields are readonly
   error.code = "E-OTHER";
   // @ts-expect-error -- paths are readonly
   error.path?.push(0);
   // @ts-expect-error -- spans are readonly
   if (error.inputSpan !== null) error.inputSpan.start = 0;
-  void [spec, constructed, empty, unsafe];
+  void [spec, constructed, empty, unsafe, text, numericTag];
 }
 
 export function viewAndLibraryMisuse(data: Data): void {

@@ -57,13 +57,13 @@ test("a stale spec disposes without freeing into the new instance", (context) =>
 test("data read before a trap keeps its values, which never touch the module again", () => {
   const spec = Spec.parse(ROW);
   const data = spec.read("2 1 2");
-  const json = data.toJSON();
+  const json = data.toCanonicalJSON();
   const before = activeMemory();
   glue.armTrap();
   assert.throws(() => spec.read("1 1"), IrisInternalError);
   assert.notEqual(activeMemory(), before);
   assert.deepEqual(data.get(["row"]), [1, 2]);
-  assert.equal(data.toJSON(), json);
+  assert.equal(data.toCanonicalJSON(), json);
   assert.deepEqual(spec.read("2 3 4").get(["row"]), [3, 4]);
 });
 

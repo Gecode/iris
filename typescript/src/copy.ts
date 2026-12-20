@@ -28,10 +28,11 @@ import type { RecordColumn, ValueColumn } from "./transfer.js";
  */
 export type Value = number | boolean | string | null | Value[] | RecordValue;
 
-/** A record as an object from field name to value. */
-export interface RecordValue {
-  [field: string]: Value;
-}
+/**
+ * A record as an object from field name to value. The record of a variant's
+ * arm has the arm's tag as `$tag`, which is always a string.
+ */
+export type RecordValue = { [field: string]: Value } & { $tag?: string };
 
 /**
  * A value with integers and bigints as `bigint`, which is always exact, and
@@ -46,10 +47,8 @@ export type BigIntValue =
   | BigIntValue[]
   | BigIntRecordValue;
 
-/** A record with integers as `bigint`. */
-export interface BigIntRecordValue {
-  [field: string]: BigIntValue;
-}
+/** A record with integers as `bigint`, and a variant's arm tag as the string `$tag`. */
+export type BigIntRecordValue = { [field: string]: BigIntValue } & { $tag?: string };
 
 export interface ValueOptions {
   /** Return integers as `bigint`, which is always exact. */

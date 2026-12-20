@@ -18,7 +18,7 @@ import {
   type Handle,
   type ViewOf,
 } from "./handle.js";
-import { valueJSON } from "./json.js";
+import { plainRecord, valueJSON } from "./json.js";
 import { copying } from "./narrowing.js";
 import { checkNames, checkProjection, select, type Path } from "./navigate.js";
 import { schemaJSON, type RecordSchema } from "./schema.js";
@@ -28,7 +28,7 @@ import { rootView, type RecordView } from "./view.js";
 export type { BigIntRecordValue, BigIntValue, RecordValue, Value, ValueOptions } from "./copy.js";
 export type { Path, PathStep } from "./navigate.js";
 
-/** The language version of the canonical documents that `toJSON` renders. */
+/** The language version of the canonical documents that `toCanonicalJSON` renders. */
 export const DOCUMENT_VERSION = "1.0";
 
 /**
@@ -42,7 +42,9 @@ export const DOCUMENT_VERSION = "1.0";
  * given; an integer beyond `Number.MAX_SAFE_INTEGER` in magnitude then
  * throws `NarrowingError`, a `RangeError` with the value's path. `column`
  * gathers the leaves of a field across arrays. Views, copies and columns
- * stay valid whatever is read next. A path through an unknown field, a
+ * stay valid whatever is read next. `toJSON` gives the plain JSON value that
+ * `JSON.stringify(data)` writes, `toPlainJSON` the same JSON as text with
+ * exact ints, and `toCanonicalJSON` the canonical document. A path through an unknown field, a
  * field of an arm that is not selected, past the end of an array or past an
  * absent value throws `RangeError`, and a step that the value at that point
  * cannot take throws `TypeError`.
@@ -146,14 +148,44 @@ export class Data {
     return gather(this.#root, 0, names, []);
   }
 
+  /**
+   * The root record as its plain JSON value, which `JSON.stringify(data)`
+   * writes: a copy as `toObject()` gives it, except that a value of the Iris
+   * type `bigint` is a string of its digits. An int beyond
+   * `Number.MAX_SAFE_INTEGER` in magnitude throws `NarrowingError` with the
+   * path of the first, where `toPlainJSON` and `toCanonicalJSON` write it
+   * exactly.
+   */
+  toJSON(): RecordValue {
+    return this.jsonValue([]);
+  }
+
+  /**
+   * The plain JSON text of the root record, as `JSON.stringify(data)` would
+   * write it, but with every int as its exact integer token, a float with
+   * its fraction or exponent, and negative zero kept. It has no trailing
+   * newline.
+   */
+  toPlainJSON(): string {
+    return valueJSON(this.#root, 0, "plain");
+  }
+
   /** The canonical JSON document of the schema and the data, ending in a newline. */
-  toJSON(): string {
-    return `{"iris":"${DOCUMENT_VERSION}","schema":${schemaJSON(this.#root.schema)},"data":${valueJSON(this.#root, 0)}}\n`;
+  toCanonicalJSON(): string {
+    return `{"iris":"${DOCUMENT_VERSION}","schema":${schemaJSON(this.#root.schema)},"data":${this.dataJSON()}}\n`;
+  }
+
+  /**
+   * @internal The plain JSON value of the root record, as `toJSON` gives it,
+   * with `prefix` before the path of a `NarrowingError`.
+   */
+  jsonValue(prefix: Path): RecordValue {
+    return copying(prefix, () => plainRecord(this.#root, 0));
   }
 
   /** @internal The canonical JSON of the root record alone, without the document around it. */
   dataJSON(): string {
-    return valueJSON(this.#root, 0);
+    return valueJSON(this.#root, 0, "canonical");
   }
 
   #getHandle(handle: Handle, bigint: boolean): unknown {

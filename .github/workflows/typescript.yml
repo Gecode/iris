@@ -134,6 +134,56 @@ jobs:
           path: ${{ runner.temp }}/package/*.tgz
           if-no-files-found: error
 
+  # The release check: a hand-written client of the packed package and of
+  # fresh `iris gen --lang typescript` views of the specs in
+  # typescript/release-check, type-checked, linted and run in a strict
+  # consumer. See typescript/release-check/README.md.
+  client:
+    name: Release client (Node ${{ matrix.node }})
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '26']
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+        working-directory: typescript
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: typescript/package-lock.json
+      - uses: ./.github/actions/rust-toolchain
+      - name: Cache wasm-bindgen CLI
+        id: bindings
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/iris-typescript-tools/wasm-bindgen-0.2.129
+          key: typescript-wasm-bindgen-${{ runner.os }}-${{ runner.arch }}-0.2.129
+      - name: Install wasm-bindgen CLI
+        if: steps.bindings.outputs.cache-hit != 'true'
+        run: cargo install wasm-bindgen-cli --locked --version 0.2.129 --root "$HOME/.cache/iris-typescript-tools/wasm-bindgen-0.2.129"
+      - name: Add wasm-bindgen CLI to PATH
+        run: echo "$HOME/.cache/iris-typescript-tools/wasm-bindgen-0.2.129/bin" >> "$GITHUB_PATH"
+      - name: Cache Cargo artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: typescript-client-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          restore-keys: |
+            typescript-client-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+      - run: npm ci
+      - name: Build package
+        run: npm run build
+      - name: Release client
+        run: npm run test:release
+
   # Generates a TypeScript builder program and view for every accepted 1.0
   # spec, checks every program in batches of oxfmt and oxlint and in one tsc
   # run with the package's settings, runs them in one Node process against

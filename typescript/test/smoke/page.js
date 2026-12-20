@@ -7,4 +7,4 @@ import opening from "./opening.json" with { type: "json" };
 
 const data = iris.Spec.parse(opening.spec, "spec.iris").read(opening.input, "input.bin");
 document.body.dataset.checked = JSON.stringify(checkedConversions(iris, data));
-document.body.dataset.result = data.toJSON();
+document.body.dataset.result = data.toCanonicalJSON();

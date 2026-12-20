@@ -183,9 +183,11 @@ export function copying<T>(prefix: Path, copy: () => T): T {
 
 /** An integer as a `bigint`, or as a `number` when it is safe, else a `Misfit`. */
 export function integer(value: bigint, bigint: boolean): bigint | number {
-  if (bigint) {
-    return value;
-  }
+  return bigint ? value : safeNumber(value);
+}
+
+/** An integer as a `number` when it is safe, else a `Misfit`. */
+export function safeNumber(value: bigint): number {
   if (value > SAFE || value < -SAFE) {
     throw new Misfit(value);
   }

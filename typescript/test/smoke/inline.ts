@@ -8,4 +8,4 @@ if (specPath === undefined || inputPath === undefined) {
   throw new Error("usage: inline.ts SPEC INPUT");
 }
 const spec = Spec.parse(readFileSync(specPath), specPath);
-process.stdout.write(spec.read(readFileSync(inputPath), inputPath).toJSON());
+process.stdout.write(spec.read(readFileSync(inputPath), inputPath).toCanonicalJSON());

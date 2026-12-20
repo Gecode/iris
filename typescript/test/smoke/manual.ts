@@ -11,4 +11,4 @@ if (specPath === undefined || inputPath === undefined) {
 assert.throws(() => Spec.parse(readFileSync(specPath)), /await initialize\(\) first/);
 await initialize(readFileSync(new URL("../../wasm/iris_js_bg.wasm", import.meta.url)));
 const spec = Spec.parse(readFileSync(specPath), specPath);
-process.stdout.write(spec.read(readFileSync(inputPath), inputPath).toJSON());
+process.stdout.write(spec.read(readFileSync(inputPath), inputPath).toCanonicalJSON());

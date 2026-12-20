@@ -104,7 +104,10 @@ test("a budget also counts discarded instances", () => {
     stopOf(() => spec.catalog(SHOP_INPUT, "<input>", { maxWork: budget - 1 })).reason,
     "work",
   );
-  assert.equal(spec.catalog(SHOP_INPUT, "<input>", { maxWork: budget }).toJSON(), catalog.toJSON());
+  assert.equal(
+    spec.catalog(SHOP_INPUT, "<input>", { maxWork: budget }).toCanonicalJSON(),
+    catalog.toCanonicalJSON(),
+  );
 });
 
 test("a budget is a nonnegative integer within 64 bits", () => {

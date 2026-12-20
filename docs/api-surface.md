@@ -818,6 +818,126 @@ data or views.
 - (b) A `FutureWarning` when `gecode_iris.build` is imported.
 - (c) An experimental import path, such as `gecode_iris.experimental.build`.
 
+### 6.2 TypeScript
+
+The state of the follow-ups for `gecode-iris`, as of task v1-008. The
+builder's tier is not decided here; task v1-014 decides it.
+
+| Follow-up | State | Evidence |
+|---|---|---|
+| 1. Package boundaries | Documented: stable, not covered and internal names, lifetimes, copies and threads | `typescript/README.md`, section "Public API and stability" |
+| 2. Data and reading contracts | Covered through the public API, including whole-file validation of a selected read, int keys against indices, digit-string keys, repeated keys, `readAll` against selected reads, and the spans of a failure under a library-bounded spec | `typescript/test/spec.test.ts`, `data.test.ts`, `views.test.ts`, `columns.test.ts`, `libraries.test.ts`, `limits.test.ts`, `errors.test.ts` |
+| 3. Structured errors | `code` is a string from the Rust reader, so new codes are additive; paths, spans and locations are tested | `typescript/test/errors.test.ts`, `spec.test.ts` |
+| 4. CLI and machine contracts | `toJSON()` corrected, see below; the canonical documents are unchanged and drive the conformance suite | `typescript/test/json.test.ts`, `conformance.test.ts` |
+| 5. Generated clients | A hand-written client type-checks and reads fresh views with explicit names and types | `typescript/release-check/`, the `client` job of `.github/workflows/typescript.yml` |
+| 6. Builder trial | Done, recorded below; tier open | this section |
+
+**The JSON contract.** `JSON.stringify(data)` wrote the canonical document
+as one JSON string, since `toJSON()` returned text. `Data`, `Instances`,
+`Catalog` and `IrisError` now follow one rule: `toJSON()` returns a JSON
+value, so `JSON.stringify` writes it once.
+
+- `Data.toJSON()` is the [plain JSON](../spec/1.0/data.md#json) of the
+  data as a value: records without absent fields, `$tag` first, matrices
+  as arrays of rows, absent elements as `null` and big integers as
+  strings. An int beyond 2^53 - 1 in magnitude throws `NarrowingError`
+  with the path of the first one. `Instances.toJSON()` is the array of
+  those values, and such a path starts with the instance's index.
+- `Data.toPlainJSON()` and `Instances.toPlainJSON()` write the same plain
+  JSON as text, with every int exact.
+- `toCanonicalJSON()` on all four types returns the text that `toJSON()`
+  returned before. `Catalog.toJSON()` and `IrisError.toJSON()` return that
+  document as a plain object. A catalog's int key is a `number`, as an int
+  is in `Data.toJSON()`, and one beyond 2^53 - 1 throws `NarrowingError`
+  with the path `["catalog", index, "key", "value"]`. An error's numbers are
+  offsets, coordinates and indices bounded by an input, a spec or a result,
+  which `number` holds exactly.
+
+`test/json.test.ts` compares `toJSON()` and `toPlainJSON()` with the
+expected data of every successful `read` case in `conformance/cases/1.0`
+and `formats`: 233 compared, 4 of them with an int that `toJSON()` must
+refuse, and 35 with a selector, a library or parameters skipped. The names `toPlainJSON` and
+`toCanonicalJSON` follow `toObject`, `toArray` and `toTypedArray`, and are
+proposals for review before publication. A rejected alternative was
+`JSON.rawJSON` inside `toJSON()`: it makes big ints exact, but the value
+then holds opaque objects instead of plain data, and runtime support
+varies.
+
+**Views and the builder.** `Handle`, `ViewOf` and `BigIntViewOf` are in
+the main entry point, and the views that `iris gen --lang typescript`
+prints import only `type { Handle as $Handle }` from `gecode-iris`.
+Python's handle move has no TypeScript counterpart. `gecode-iris/build`
+re-exports the data API as the same objects, so the builder's tier cannot
+reach data or views.
+
+**The client check.** `typescript/release-check/client.ts` is written by
+hand against fixed copies of the opening job shop bounded by a `Gecode`
+library, QAPLIB and WCNF. It names every handle and its type, pins what
+`data.get` returns at compile time, and type-checks against fresh views in
+a strict consumer of the packed package, with `noUncheckedIndexedAccess`,
+`exactOptionalPropertyTypes` and without `skipLibCheck`. It compares typed
+with dynamic access and checks matrices, bigints, errors with their spans,
+narrowing, retained results and selection. CI runs it on Node 22 and 26.
+It found two things:
+
+- The WCNF view stops at the dynamic `formula_clauses`, since projections
+  cannot pass through a variant of several arms; the client reads the
+  weights through paths. Python found the same.
+- `$tag` on `RecordValue` and `BigIntRecordValue` was typed as a field
+  value. It is now `string | undefined` through an intersection type,
+  which also type-checks in the package check's consumer without
+  `exactOptionalPropertyTypes`.
+
+**Open: generated record types.** [ADR 0012](adr/0012-variant-types.md)
+and the [data interface](../spec/1.0/data.md#the-interface) give
+TypeScript a read-only discriminated union with optional properties. At
+run time records behave so: views are read-only, `$tag` is on the selected
+arm and absent fields are `undefined`. Statically, the view generator
+prints handles only, and a record handle reads as the index-signature
+`RecordValue`, with no typed fields or tag literals. Python's view
+generator prints handles only too; Rust prints record views. Generating
+record types adds a stable generated interface and needs a decision before
+publication.
+
+**The builder trial.**
+
+- Construction and typed use: the 13 hand-written format builders in
+  `typescript/examples/build-*.ts` pass tsc and oxlint, and
+  `test/format-builders.test.ts` reads all 52 format cases through them.
+- Generated examples: `iris gen builder --lang typescript` prints a program
+  for each of the 13 format specs. In a strict consumer of the packed
+  package each passes tsc, oxlint with the package's configuration and
+  oxfmt, and runs; `iris check` accepts what it prints, and for DIMACS CNF,
+  the job shop, QAPLIB and TSPTW the text equals the format's file byte for
+  byte. The builder round trip compares all 13 with their formats as
+  syntax trees, among 329 specs compared with no difference.
+- Diagnostics, in scratch copies of the job shop and DIMACS CNF builders,
+  each a `BuildError` whose call site names the line of the call: a
+  statement on an outer scope inside an open block is kind `"scope"` ("this
+  statement goes to a block that is not the innermost open one"); a
+  computed field given a handle of the wrong depth is kind `"handle"`; a
+  field named `"clause list"` is kind `"printable"`; a second root field
+  `clauses` is kind `"language"` with `E-SOURCE-DUPLICATE` and the emitted
+  line; a reader left without its final part is kind `"scope"`. tsc flags
+  none of them.
+- Friction: `eachAs` names its index, so the built PSPLIB text has `i` to
+  `i5` where the format reuses `i`; oxlint's `no-shadow` rejects nested
+  callbacks that reuse a scope's name, and the distinct names it asks for
+  let an author reach an outer scope, which only the builder reports; arm
+  fields come out as `"maybe"` handles, so `build-wcnf.ts` writes `?? []`;
+  a `Field.declared` handle of the wrong depth builds, and fails only at
+  `data.get` with a `TypeError`; before this task `$tag` was typed as a
+  field value on record copies.
+
+**Opt-in options for v1-014.** None of them touches data or views.
+
+- (a) A documented provisional status of the `gecode-iris/build` entry
+  points, with TSDoc `@experimental` on their exports. Proposed as the
+  default, since it costs data, views and generated programs nothing.
+- (b) An experimental entry point, such as `gecode-iris/experimental/build`.
+- (c) A warning when the entry point is imported, which browsers and
+  workerd make noisy.
+
 ## 7. Questions this report leaves open
 
 | Question | Settled by |

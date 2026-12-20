@@ -223,7 +223,7 @@ test("schemas describe the read, the spec and each view", () => {
 
 test("schemas cannot be changed", () => {
   const read = spec.read("2\n2 0 4 1 3\n0\n");
-  const document = read.toJSON();
+  const document = read.toCanonicalJSON();
   const variant = Spec.parse(COSTS).read("h 5 h");
   for (const schema of [read.schema, spec.schema, variant.schema]) {
     const nodes: object[] = [];
@@ -241,7 +241,7 @@ test("schemas cannot be changed", () => {
   assert.throws(() => Reflect.apply(Array.prototype.pop, named, []), TypeError);
   assert.equal(Reflect.set(named[0] ?? [], 0, "zzz"), false);
   assert.equal(Reflect.set(read.schema, "kind", "array"), false);
-  assert.equal(read.toJSON(), document);
+  assert.equal(read.toCanonicalJSON(), document);
   assert.equal(read.root["n"], 2n);
 });
 

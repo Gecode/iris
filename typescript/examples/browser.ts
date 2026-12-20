@@ -7,7 +7,7 @@ if (input === null || output === null) throw new Error("the page needs a textare
 
 input.addEventListener("input", () => {
   try {
-    output.textContent = spec.read(input.value, "textarea").toJSON();
+    output.textContent = spec.read(input.value, "textarea").toCanonicalJSON();
   } catch (error) {
     if (!(error instanceof IrisError)) throw error;
     output.textContent = error.diagnostic;

@@ -156,7 +156,13 @@ console.log(data.project(["jobs", "steps", "duration"]));   // [ [ 4, 3 ], [] ]
   maxWork, signal })`, `spec.readAll(input, origin, options)`,
   `spec.catalog(input, origin, options)` and `spec.dzn(...)`.
 - Errors throw `IrisError` with `code`, `errorClass`, `path`, `inputSpan`
-  and `diagnostic`. `data.toJSON()` is the canonical document.
+  and `diagnostic`.
+- `JSON.stringify(data)` writes the record as plain JSON, through
+  `data.toJSON()`, which gives the plain value with big integers as
+  strings and throws `NarrowingError` for an int beyond 2^53 - 1 in
+  magnitude. `data.toPlainJSON()` gives the same JSON as text with every
+  int exact, and `data.toCanonicalJSON()` the canonical document with the
+  schema.
 - `get`, `project`, `toObject`, `toArray` and `toPlain` give ints and big
   integers as `number`, and throw `NarrowingError` for a value beyond
   `Number.MAX_SAFE_INTEGER` (2^53 - 1) in magnitude rather than round it.

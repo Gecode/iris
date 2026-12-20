@@ -25,4 +25,4 @@ await pending;
 assert.equal(initialize(new Uint8Array()), pending);
 globalThis.gc?.();
 await new Promise((resolve) => setTimeout(resolve, 10));
-process.stdout.write(spec.read(readFileSync(inputPath), inputPath).toJSON());
+process.stdout.write(spec.read(readFileSync(inputPath), inputPath).toCanonicalJSON());

@@ -63,7 +63,8 @@
     "lint": "oxlint --type-aware --deny-warnings",
     "test:browser": "node --test --test-force-exit test/browser-smoke.ts",
     "test:workerd": "node --test --test-force-exit test/workerd-smoke.ts",
-    "test:package": "node --test test/package-smoke.ts"
+    "test:package": "node --test test/package-smoke.ts",
+    "test:release": "node release-check/check.ts"
   },
   "devDependencies": {
     "@types/node": "22.20.5",

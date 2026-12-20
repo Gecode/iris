@@ -32,7 +32,7 @@ test("a spec error has a spec span and no input span", () => {
   assert.deepEqual(error.context, []);
   assert.equal(error.callSite, null);
   assert.equal(error.diagnostic, "bad.iris:2:4: unknown reader");
-  assert.equal(JSON.parse(error.toJSON()).spec_span.origin, null);
+  assert.equal(JSON.parse(error.toCanonicalJSON()).spec_span.origin, null);
 });
 
 test("a read error has both spans, the value's path and the case's document", () => {
@@ -52,7 +52,7 @@ test("a read error has both spans, the value's path and the case's document", ()
   assert.ok(Object.isFrozen(error.path));
   assert.ok(Object.isFrozen(error.inputSpan));
   const expected = JSON.parse(readFileSync(new URL("error.json", MACHINE), "utf8"));
-  const actual = JSON.parse(error.toJSON());
+  const actual = JSON.parse(error.toCanonicalJSON());
   // The case leaves the message open, as the Specification does.
   assert.deepEqual({ ...actual, message: "" }, expected);
   assert.equal(
@@ -102,7 +102,7 @@ test("each error has the class of its code", () => {
   for (const [operation, code, errorClass] of cases) {
     const error = irisError(operation);
     assert.deepEqual([error.code, error.errorClass], [code, errorClass]);
-    assert.equal(JSON.parse(error.toJSON()).class, errorClass);
+    assert.equal(JSON.parse(error.toCanonicalJSON()).class, errorClass);
   }
 });
 

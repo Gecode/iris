@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { IrisError, languageVersion, Library, Spec } from "gecode-iris";
+import { IrisError, languageVersion, Library, Spec, type Selector } from "gecode-iris";
 
 const ROW = "n: int\nrow: [n] int\n";
 const OPENING = new URL(
@@ -45,10 +45,10 @@ test("reads input text and bytes, many times from one spec", () => {
   }
 });
 
-test("toJSON matches the opening case", () => {
+test("toCanonicalJSON matches the opening case", () => {
   const spec = Spec.parse(readFileSync(new URL("spec.iris", OPENING)), "spec.iris");
   const data = spec.read(readFileSync(new URL("input.bin", OPENING)), "input.bin");
-  assert.equal(data.toJSON(), readFileSync(new URL("expected.json", OPENING), "utf8"));
+  assert.equal(data.toCanonicalJSON(), readFileSync(new URL("expected.json", OPENING), "utf8"));
 });
 
 test("an unknown parameter is a caller error, reported in caller order", () => {
@@ -106,6 +106,88 @@ test("a selector picks one instance by index or key", () => {
   );
 });
 
+// The instance-read example of the Specification's operations chapter.
+const NAMED = `count: line 0..
+instances count key name {
+  name: line word
+  value: line int
+  check value >= 0 at value "negative score"
+}
+`;
+const NAMED_INPUT = "2\n2\n7\nb\n-1\n";
+
+test("a string key of digits selects by key, never by index", () => {
+  const spec = Spec.parse(NAMED);
+  assert.deepEqual(spec.read(NAMED_INPUT, "in.txt", { selector: { key: "2" } }).toObject(), {
+    count: 2,
+    name: "2",
+    value: 7,
+  });
+  assert.throws(
+    () => spec.read(NAMED_INPUT, "in.txt", { selector: { index: 1 } }),
+    (error: unknown) =>
+      error instanceof IrisError && error.code === "E-CHECK-FAILED" && error.instance === 1,
+  );
+  assert.throws(
+    () => spec.read(NAMED_INPUT, "in.txt", { selector: { key: 2 } }),
+    hasCode("E-CALL-SELECTOR"),
+  );
+  assert.deepEqual(
+    [...spec.catalog(NAMED_INPUT)].map(({ key, rejection }) => [key, rejection?.code ?? null]),
+    [
+      [{ type: "string", value: "2" }, null],
+      [{ type: "string", value: "b" }, "E-CHECK-FAILED"],
+    ],
+  );
+});
+
+test("an int key is typed: a number or bigint key and an index pick different instances", () => {
+  const spec = Spec.parse("instances key id {\n  id: int\n  n: int\n}\n");
+  const input = "2 10\n0 20\n1 30\n";
+  const pick = (selector: Selector): unknown => spec.read(input, "in.txt", { selector }).get(["n"]);
+  assert.equal(pick({ key: 2 }), 10);
+  assert.equal(pick({ key: 2n }), 10);
+  assert.equal(pick({ index: 2 }), 30);
+  assert.throws(() => pick({ key: "2" }), hasCode("E-CALL-SELECTOR"));
+});
+
+test("a read validates the whole file before it selects", () => {
+  const spec = Spec.parse("instances {\n  n: int\n  xs: [n] int\n}\n");
+  assert.throws(
+    () => spec.read("1 5\n3 1 2\n", "in.txt", { selector: { index: 0 } }),
+    (error: unknown) =>
+      error instanceof IrisError && error.code === "E-INPUT-MISSING" && error.instance === 1,
+  );
+});
+
+test("a repeated key is ambiguous for a read but listed by index", () => {
+  const spec = Spec.parse("instances key name {\n  name: word\n  n: int\n}\n");
+  const input = "a 1\na 2\n";
+  assert.throws(
+    () => spec.read(input, "in.txt", { selector: { key: "a" } }),
+    hasCode("E-CALL-SELECTION"),
+  );
+  assert.equal(spec.read(input, "in.txt", { selector: { index: 1 } }).get(["n"]), 2);
+  assert.deepEqual(
+    [...spec.catalog(input)].map(({ index, key }) => [index, key]),
+    [
+      [0, { type: "string", value: "a" }],
+      [1, { type: "string", value: "a" }],
+    ],
+  );
+});
+
+test("readAll gives each instance as a read by its index does", () => {
+  const spec = Spec.parse(NAMED);
+  const input = "2\nx\n7\ny\n8\n";
+  const every = spec.readAll(input, "in.txt");
+  assert.equal(every.length, 2);
+  for (const [index, data] of [...every].entries()) {
+    const read = spec.read(input, "in.txt", { selector: { index } });
+    assert.equal(data.toCanonicalJSON(), read.toCanonicalJSON());
+  }
+});
+
 test("selectors are checked before they reach the reader", () => {
   const spec = Spec.parse(KEYED);
   // Plain JavaScript can pass any selector, so the call skips the types.
@@ -137,7 +219,7 @@ test("readAll returns every instance and its document", () => {
   );
   assert.deepEqual(every.at(-1)?.toObject(), { name: "c", n: 2 });
   assert.equal(every.at(3), undefined);
-  assert.deepEqual(JSON.parse(every.toJSON()), {
+  assert.deepEqual(JSON.parse(every.toCanonicalJSON()), {
     iris: "1.0",
     schema: {
       array: {
@@ -155,7 +237,7 @@ test("readAll returns every instance and its document", () => {
   });
   const none = Spec.parse("instances {\n  n: int\n}\n").readAll("");
   assert.equal(none.length, 0);
-  assert.deepEqual(JSON.parse(none.toJSON()).data, []);
+  assert.deepEqual(JSON.parse(none.toCanonicalJSON()).data, []);
   assert.throws(
     () => Spec.parse(KEYED).readAll(THREE),
     (error: unknown) => error instanceof IrisError && error.instance === 1,
@@ -179,8 +261,8 @@ test("a catalog lists keys and rejections", () => {
   assert.equal(rejection.code, "E-CHECK-FAILED");
   assert.equal(rejection.instance, 1);
   assert.deepEqual([rejection.inputSpan?.origin, rejection.inputSpan?.start], ["in.txt", 6]);
-  const document = JSON.parse(catalog.toJSON());
-  assert.deepEqual(document.catalog[1].rejection, JSON.parse(rejection.toJSON()));
+  const document = JSON.parse(catalog.toCanonicalJSON());
+  assert.deepEqual(document.catalog[1].rejection, JSON.parse(rejection.toCanonicalJSON()));
   const ints = Spec.parse("instances key id {\n  id: int\n}\n").catalog("9007199254740993\n");
   assert.deepEqual(ints.at(0)?.key, { type: "int", value: 9007199254740993n });
 });
@@ -221,6 +303,29 @@ test("libraries are registered in order before the spec, and fail first", () => 
     // @ts-expect-error -- a library is a Library, not a [text, origin] pair.
     () => Spec.parse(GECODE, "g", { libraries: [["library Gecode\nlet max_int = 2\n", "g"]] }),
     TypeError,
+  );
+});
+
+test("a failure under a library's bound keeps its spans, origins and path", () => {
+  const small = Library.parse("library Gecode\nlet max_int = 2\n", "small.iris-library");
+  const spec = Spec.parse(GECODE, "gecode.iris", { libraries: [small] });
+  assert.throws(
+    () => spec.read("3", "in.txt"),
+    (error: unknown) => {
+      assert.ok(error instanceof IrisError);
+      assert.equal(error.code, "E-INPUT-BOUNDS");
+      assert.deepEqual(error.path, ["n"]);
+      assert.deepEqual(error.inputSpan, { origin: "in.txt", start: 0, end: 1, line: 1, column: 1 });
+      assert.deepEqual(error.specSpan, {
+        origin: "gecode.iris",
+        start: 37,
+        end: 45,
+        line: 2,
+        column: 4,
+      });
+      assert.equal(GECODE.slice(37, 45), "1..limit");
+      return true;
+    },
   );
 });
 

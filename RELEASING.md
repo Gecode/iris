@@ -319,7 +319,10 @@ An authorized `typescript-vVERSION` tag starts the
 [release workflow](.github/workflows/typescript-release.yml). It checks that the
 tag names the version in `typescript/package.json`, runs the whole
 [TypeScript workflow](.github/workflows/typescript.yml) and publishes the tarball
-that workflow packed, with provenance.
+that workflow packed, with provenance. That workflow's `client` job runs the
+[release check](typescript/release-check/README.md), a hand-written client of
+the packed package and of fresh views. After publication, a change that fails
+it is a breaking change.
 
 npm trusted publishing is configured on a package that already exists. The
 first release, 0.1.0, was published by hand from the tarball its release run

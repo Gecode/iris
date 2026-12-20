@@ -10,7 +10,7 @@ if (specPath === undefined || inputPath === undefined) {
 }
 const spec = iris.Spec.parse(readFileSync(specPath), specPath);
 const data = spec.read(readFileSync(inputPath), inputPath);
-process.stdout.write(data.toJSON());
+process.stdout.write(data.toCanonicalJSON());
 void import("./checked.js").then(({ checkedConversions }) => {
   process.stdout.write(`${JSON.stringify(checkedConversions(iris, data))}\n`);
 });

@@ -58,7 +58,7 @@ test("large data keeps its values after the instance is replaced", () => {
   assert.ok(Array.isArray(row));
   assert.equal(row.length, Math.ceil(MEMORY_THRESHOLD / 16));
   assert.ok(row.every((value) => value === 7));
-  assert.ok(data.toJSON().length > MEMORY_THRESHOLD / 8);
+  assert.ok(data.toCanonicalJSON().length > MEMORY_THRESHOLD / 8);
 });
 
 test("the old memory is collected after a replacement", async () => {

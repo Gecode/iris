@@ -20,4 +20,4 @@ await assert.rejects(initialize(unlinkable));
 const module = readFileSync(new URL("../../wasm/iris_js_bg.wasm", import.meta.url));
 await initialize(Promise.resolve(`data:application/wasm;base64,${module.toString("base64")}`));
 const spec = Spec.parse(readFileSync(specPath), specPath);
-process.stdout.write(spec.read(readFileSync(inputPath), inputPath).toJSON());
+process.stdout.write(spec.read(readFileSync(inputPath), inputPath).toCanonicalJSON());

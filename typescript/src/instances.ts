@@ -2,8 +2,10 @@
 // its instances.
 import { rejection } from "./backend.js";
 import type { CallSites } from "./call-sites.js";
-import { Data, DOCUMENT_VERSION } from "./data.js";
+import { Data, DOCUMENT_VERSION, type RecordValue } from "./data.js";
 import type { IrisError } from "./errors.js";
+import { copying, safeNumber } from "./narrowing.js";
+import type { Path } from "./navigate.js";
 import { schemaJSON, type RecordSchema } from "./schema.js";
 import { decodeSchema } from "./transfer.js";
 
@@ -69,8 +71,22 @@ export class Instances implements Iterable<Data> {
     return this.#items[Symbol.iterator]();
   }
 
+  /**
+   * The plain JSON value of each instance, as `Data.toJSON` gives it, which
+   * `JSON.stringify(instances)` writes as an array. The path of a
+   * `NarrowingError` starts with the instance's index.
+   */
+  toJSON(): RecordValue[] {
+    return this.#items.map((item, index) => item.jsonValue([index]));
+  }
+
+  /** The plain JSON text of every instance as an array, as `Data.toPlainJSON` writes each. */
+  toPlainJSON(): string {
+    return `[${this.#items.map((item) => item.toPlainJSON()).join(",")}]`;
+  }
+
   /** The canonical JSON document of every instance, ending in a newline. */
-  toJSON(): string {
+  toCanonicalJSON(): string {
     const data = this.#items.map((item) => item.dataJSON()).join(",");
     return `{"iris":"${DOCUMENT_VERSION}","schema":{"array":${schemaJSON(this.schema)}},"data":[${data}]}\n`;
   }
@@ -135,10 +151,41 @@ export class Catalog implements Iterable<CatalogEntry> {
     return this.#entries[Symbol.iterator]();
   }
 
+  /**
+   * The canonical JSON catalog document as a plain object, which
+   * `JSON.stringify(catalog)` writes. An int key is a `number`, as an int is
+   * in `Data.toJSON`: a key beyond `Number.MAX_SAFE_INTEGER` in magnitude
+   * throws `NarrowingError` with the path `["catalog", index, "key",
+   * "value"]`, where `toCanonicalJSON` writes it exactly.
+   */
+  toJSON(): RecordValue {
+    return {
+      catalog: this.#entries.map((entry, index) => entryJSON(entry, ["catalog", index])),
+      iris: DOCUMENT_VERSION,
+    };
+  }
+
   /** The canonical JSON catalog document, ending in a newline. */
-  toJSON(): string {
+  toCanonicalJSON(): string {
     return this.#document;
   }
+}
+
+/**
+ * The plain object of a catalog entry, in the canonical document's member
+ * order, with `path` before the path of a `NarrowingError`.
+ */
+function entryJSON(entry: CatalogEntry, path: Path): RecordValue {
+  const { index, key } = entry;
+  const failure = entry.rejection === null ? null : entry.rejection.toJSON();
+  if (key === null) {
+    return { index, rejection: failure };
+  }
+  const value =
+    key.type === "int"
+      ? copying([...path, "key", "value"], () => safeNumber(key.value))
+      : key.value;
+  return { index, key: { type: key.type, value }, rejection: failure };
 }
 
 function catalogEntry(entry: unknown, sites: CallSites | null): CatalogEntry {

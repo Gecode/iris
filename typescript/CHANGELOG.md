@@ -13,12 +13,27 @@
   `Data.int`, `Data.ints`, `Data.bigInt`, `Data.bigInts`, `Data.float`,
   `Data.floats`, `Data.string`, `Data.strings`, `Data.value`, the `Entry`,
   `ValueType` and `Location` types and float values are gone.
+- `toJSON()` returns a JSON value instead of text, so `JSON.stringify` writes
+  a read, its instances, a catalog or an error once, as structured JSON
+  instead of a JSON string that holds the document. `Data.toJSON()` returns
+  the plain JSON value of the root record: ints as `number`, throwing
+  `NarrowingError` with the path of one beyond `Number.MAX_SAFE_INTEGER`,
+  bigints as strings, matrices as arrays of rows, and a variant's tag as
+  `$tag` first. `Instances.toJSON()` returns the value of each instance,
+  with the instance's index first in a `NarrowingError` path, and
+  `Catalog.toJSON()` and `IrisError.toJSON()` their canonical documents as
+  plain objects, with an int key of a catalog as an int of `Data.toJSON()`.
+  The text that `toJSON()` returned is now
+  `toCanonicalJSON()`, and the new `Data.toPlainJSON()` and
+  `Instances.toPlainJSON()` write plain JSON text with every int exact.
+- `RecordValue` and `BigIntRecordValue` type the `$tag` of a variant's arm
+  as `string`, where it had the type of any field.
 - `IrisError` has `inputSpan` and `specSpan` (`Span`, with byte offsets, line,
   column and origin), `path` with field names and indices, `instance`, and
   `context` as a list of `Witness` values, in place of `inputLocation`,
   `specLocation`, `recordPath` and the context string.
-- The package writes `Data.toJSON()` from the copied record, so it no longer
-  calls into WebAssembly. `Data.toDzn` is gone: the copied record keeps no
+- The package writes the canonical document from the copied record, so it no
+  longer calls into WebAssembly. `Data.toDzn` is gone: the copied record keeps no
   handle into the module, so the new `Spec.dzn(input, origin, options)` reads
   one instance, with the options of `read`, and returns the dzn text of the
   Specification's export, rendered in Rust; a schema without a dzn form
@@ -71,7 +86,7 @@
   `{ selector: { key } }`.
 - `Data` reads `bigint` values and the variants of `choice` readers. A
   bigint copies into an integer as an int does, `number` unless
-  `{ bigint: true }` is given, and `toJSON` writes it as a string of its
+  `{ bigint: true }` is given, and JSON writes it as a string of its
   digits. A variant copies into the object of its selected arm's record with
   the arm's tag as `$tag` first, so `$tag` discriminates the arms. A path
   step `"$tag"` selects the tag, a field that only another arm declares

@@ -10,7 +10,7 @@ import input from "../../../../conformance/cases/1.0/spec-examples/README--openi
 import { checkedConversions } from "../checked.js";
 
 const data = iris.Spec.parse(specText, "spec.iris").read(input, "input.bin");
-const json = data.toJSON();
+const json = data.toCanonicalJSON();
 const checkedJson = JSON.stringify(checkedConversions(iris, data));
 
 const [built, n] = buildSpec((b) => {
