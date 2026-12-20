@@ -111,7 +111,8 @@ differences D`.
 
 ## The Python backend
 
-The program is a complete module that imports `gecode_iris.build as ib`. A
+The program is a complete module that imports `gecode_iris.build as ib`, and
+`gecode_iris as iris` when it declares a handle. A
 frozen `Handles` dataclass has one field per handle, named as the view names
 it, its `builder` function returns the `SpecBuilder` and the handles, and
 running the module prints the spec. Statements read like the text, as in Rust:
@@ -139,26 +140,30 @@ nothing has to run ruff on it.
 
 Locals follow the Rust backend's rules with Python's keywords, its soft
 keywords (`match`, `case`, `type`, `lazy` and `_`), the names in `builtins` of
-Python 3.10 and 3.15, and the program's names (`b`, `ib`, `builder`,
+Python 3.10 and 3.15, and the program's names (`b`, `ib`, `iris`, `builder`,
 `Handles`, numbered names such as `e1` and `block_2`, and E741's `l`, `O` and
 `I`): `b` is `b_2`. A local stops at 24 columns; the spelling in the spec stays
 whole in the string that the builder prints. A handle is named by its result
 path joined with `_`, in snake case, with a `_` after a name that Python has,
 such as `print_` or `l_`, and never with a numeric suffix: two
 paths of one identifier, such as a root field `a_b` and the field `b` of a
-record `a`, and the identifier `ib`, which a view module's handles sit beside,
-are a `ViewError::HandleName`. String literals are ASCII, with everything else
+record `a`, and the identifiers `ib` and `iris`, which a module's handles sit
+beside, are a `ViewError::HandleName`. A handle that no definition of the
+program has the type of, such as a field of a record type that a whole record
+reads, is declared by its path through the data API, with
+`iris.declared(path, handle type)` and an `iris.*` handle type. String literals are ASCII, with everything else
 as `\xNN`, `\uNNNN` or `\UNNNNNNNN`, for the same reason as in Rust.
 
 ## Python views
 
-The Python printer writes a module that imports `gecode_iris.build as ib` and
-declares one handle per field of a result with `ib.declared(path, handle
-type)`, named as the builder program names its handles, such as
-`jobs_steps_machine = ib.declared(("jobs", "steps", "machine"),
-ib.IntField[list[list[int]]])`, with `| None` inside the brackets where the
+The Python printer writes a module that imports `gecode_iris as iris`, the
+data API alone, never the builder, and declares one handle per field of a
+result with `iris.declared(path, handle type)`, named as the builder program
+names its handles, such as
+`jobs_steps_machine = iris.declared(("jobs", "steps", "machine"),
+iris.IntField[list[list[int]]])`, with `| None` inside the brackets where the
 schema marks the field absent. A depth above 8 and a field without one value
-type and depth give `ib.DynField`. A declaration has the three layouts
+type and depth give `iris.DynField`. A declaration has the three layouts
 `ruff format` gives a call of two arguments. The output passes
 `ruff format --check`, `ruff check` with B, I and UP, and ty, and its handles
 type-check under pyright and mypy.
@@ -187,8 +192,11 @@ syntax only have their programs checked and run. `python_views` writes a view
 of every such spec and of specs that exercise dynamic, absent, escaped and long
 handles, checks them with ruff and ty, checks `data[handle]` of every handle
 with pyright and mypy in strict mode, and reads each case through its view,
-comparing every entry with untyped access. It prints `Python views: M modules,
-R reads, E entries compared`.
+comparing every entry with untyped access, and fails if a view imports
+`gecode_iris.build`. It prints `Python views: M modules,
+R reads, E entries compared`. Neither test stands for callers: the hand-written
+client in [`python/release-check`](../../python/release-check/README.md) checks
+fresh views against the names and types it expects.
 
 ## The TypeScript backend
 

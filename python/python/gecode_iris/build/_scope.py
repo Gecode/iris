@@ -7,10 +7,11 @@ from types import TracebackType
 from typing import Any, Generic, TypeVar
 
 from gecode_iris._error import CallSite, Error
+from gecode_iris._handle import AccessError, check
 from gecode_iris._native import Library, Spec
 from gecode_iris.build._error import BuildError, Issue
-from gecode_iris.build._expr import _of_kind, kind_of, operand
-from gecode_iris.build._handle import AccessError, Field, check, make, parse
+from gecode_iris.build._expr import _of_kind, described, kind_of, operand
+from gecode_iris.build._handle import Field, make, parse
 from gecode_iris.build._pattern import check_pattern, pattern_tokens
 from gecode_iris.build._print import is_name, quoted, render
 from gecode_iris.build._reader import (
@@ -345,7 +346,7 @@ class Scope(Generic[_O]):
         """The same handle, asserted to be present whenever a read succeeds.
         ``build()`` checks the assertion against the reader spec's schema."""
         if not isinstance(field, Field):
-            raise TypeError(f"required takes a handle, not {type(field).__name__}")
+            raise TypeError(f"required takes a builder's handle, not {described(field)}")
         state = self._state
         origin = field._origin
         record = 0
@@ -1298,5 +1299,5 @@ def _mismatch(path: tuple[str, ...], error: AccessError, site: CallSite) -> Issu
 def maybe(field: Any) -> Any:
     """The same handle as possibly absent."""
     if not isinstance(field, Field):
-        raise TypeError(f"maybe takes a handle, not {type(field).__name__}")
+        raise TypeError(f"maybe takes a builder's handle, not {described(field)}")
     return make(field._path, field._origin, field._value, field._depth, True)

@@ -307,7 +307,9 @@ An authorized `python-vVERSION` tag starts the
 [release workflow](.github/workflows/python-release.yml). It checks that the tag
 names the version in `python/Cargo.toml`, runs the whole
 [Python workflow](.github/workflows/python.yml) (lint, every wheel, the source
-distribution, conformance) and uploads those exact files to PyPI, through trusted
+distribution, conformance, and the
+[release check](python/release-check/README.md) of the public API against
+freshly generated views) and uploads those exact files to PyPI, through trusted
 publishing with no stored token. The PyPI trusted publisher and the `pypi`
 environment with its required reviewer are set up.
 

@@ -378,11 +378,33 @@ fn identifiers_are_snake_case_and_avoid_python_and_the_program() {
 fn handle_names_follow_the_view_rules() {
     let error = builder("handles: int\nHandles: int\n").unwrap_err();
     assert!(matches!(error, ViewError::HandleName { .. }), "{error}");
-    let error = builder("ib: int\n").unwrap_err();
+    for alias in ["ib", "iris"] {
+        let error = builder(&format!("{alias}: int\n")).unwrap_err();
+        assert!(
+            matches!(error, ViewError::HandleName { other: None, .. }),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn a_handle_without_a_definition_is_declared_through_the_data_api() {
+    let code = builder("type P = { a: int }\np: P\n").unwrap();
     assert!(
-        matches!(error, ViewError::HandleName { other: None, .. }),
-        "{error}"
+        code.contains("import gecode_iris as iris\nimport gecode_iris.build as ib\n"),
+        "{code}"
     );
+    assert!(
+        code.contains("    p: ib.RecordField[ib.Record]\n"),
+        "{code}"
+    );
+    assert!(code.contains("    p_a: iris.IntField[int]\n"), "{code}");
+    assert!(
+        code.contains("p_a=iris.declared((\"p\", \"a\"), iris.IntField[int])"),
+        "{code}"
+    );
+    let plain = builder("n: int\n").unwrap();
+    assert!(!plain.contains("import gecode_iris as iris"), "{plain}");
 }
 
 #[test]

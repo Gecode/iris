@@ -735,6 +735,89 @@ adopted contracts and real use. ADR 0025 leaves these changes, crate versions,
 markers and API spellings open. Document the public contract of each
 stable data or handle type independently of the builder's eventual tier.
 
+### 6.1 Python
+
+The state of the follow-ups for `gecode_iris`, as of task v1-007. The
+builder's tier is not decided here; task v1-013 decides it.
+
+| Follow-up | State | Evidence |
+|---|---|---|
+| 1. Package boundaries | Documented: stable, not covered and internal names, copies, lifetimes and threads | `python/README.md`, section "Public API and stability" |
+| 2. Data and reading contracts | Covered through the public API, including whole-file validation of a selected read, files of no instances, int keys against indices, digit-string keys, repeated keys, and failures under a library-bounded spec | `python/tests/test_data.py`, `test_bulk.py`, `test_spec.py`, `test_limits.py`, `test_error.py`, `test_handles.py` |
+| 3. Structured errors | `code` is a string from the Rust reader, so new codes are additive; paths, spans and locations are tested | `python/tests/test_error.py` |
+| 4. CLI and machine contracts | The `iris` script is the Rust command line, compared with its recordings | `python/tests/test_cli.py`, `test_conformance.py` |
+| 5. Generated clients | A hand-written client type-checks and reads fresh views with explicit names and types | `python/release-check/`, the `client` job of `.github/workflows/python.yml` |
+| 6. Builder trial | Done, recorded below; tier open | this section |
+
+**The handle move.** The handle classes `Field`, `IntField`,
+`BigIntField`, `FloatField`, `BoolField`, `StrField`, `RecordField`,
+`MatrixField` and `DynField`, and `declared(path, kind)`, belong to
+`gecode_iris` (`python/python/gecode_iris/_handle.py`). They are typed keys
+without operators. The builder's classes of the same names derive from them
+and from the builder's expressions, so `data[handle]` reads both, and the
+builder's opt-in marker, whichever it is, cannot reach a view. Views that
+`iris gen --lang python` prints import `gecode_iris as iris` alone, and
+tests check that importing `gecode_iris` or a view never imports
+`gecode_iris.build`. `ib.declared` is gone without a re-export, which
+replaces the proposal in [section 3.2](#32-python); ADR 0025 needs no shims
+before publication. A declared handle is no builder expression: type
+checkers reject it in builder calls, and the builder raises `TypeError` at
+the call. The spellings, the same class names in both modules,
+`iris.declared` and the reserved view alias `iris`, are proposals for review
+before publication.
+
+**The client check.** `python/release-check/client.py` is written by hand
+against fixed copies of the opening job shop bounded by a `Gecode` library,
+QAPLIB and WCNF. It names every handle and its type, pins what
+`data[handle]` returns with `assert_type`, passes mypy and pyright in strict
+mode, compares typed with dynamic access, and checks errors, narrowing,
+retained results and selection. CI runs it against the manylinux wheel on
+Python 3.10 and 3.15. It found that the WCNF view stops at the dynamic
+`formula_clauses`, since projections and columns cannot pass through a
+variant of several arms; a typed weight is a question for views and
+routing, not for Python.
+
+**The builder trial.**
+
+- Construction and typed use: the 13 hand-written format builders in
+  `python/examples/build_*.py` pass mypy and pyright in strict mode, and
+  `tests/test_format_builders.py` reads every format case through them.
+- Generated examples: `iris gen builder --lang python` prints a program
+  for each of the 13 format specs; each runs, and what it prints compares
+  equal with the original as a syntax tree. In strict mode 6 programs do
+  not type-check: mypy reports 11 unannotated helper functions, such as
+  `def read_1(r):`, and pyright 142 errors. Without strict mode, mypy passes
+  and pyright still reports 15 errors in 3 programs: with an unannotated
+  reader function `define_type` falls to its first overload, so a named
+  type of floats or bigints reads as an `IntField`, and a string default of
+  `read_or` matches no overload. The round trip checks generated programs
+  with ruff and ty only.
+- Diagnostics, in scratch copies of the job shop and DIMACS CNF builders: a
+  statement on an outer scope inside an open block is kind `"scope"` ("this
+  statement goes to a block that is not the innermost open one"); a computed
+  field given a handle of the wrong depth is kind `"handle"`; a field named
+  `"clause list"` is kind `"printable"`; a second root field `vars` is kind
+  `"language"` with `E-SOURCE-DUPLICATE`. Each names the line of the call in
+  `call_site`. Neither type checker flags any of the four, nor an array
+  handle used in a scalar comparison outside its block, which `build()`
+  reports as `E-SOURCE-TYPE`.
+- Friction: `==` builds an expression, so handles are compared with `is`;
+  `and`, `or` and `not` cannot build expressions; `/`, `//`, `%` and `**`
+  raise; scopes are typed as `Scope0` to `Scope8`, and a handle deeper than
+  eight arrays is a `DynField`; the builder's stub has 6,550 lines; line
+  patterns are t-strings only on Python 3.14 and later; generated programs
+  spell bigints as strings, `ib.big("1")`; and before the handle move a
+  declared handle type-checked as a builder expression.
+
+**Opt-in options for v1-013.** With the handle move, none of them touches
+data or views.
+
+- (a) A documented provisional status of `gecode_iris.build`, with no
+  runtime marker. Proposed as the default, since it costs generated
+  programs and users nothing.
+- (b) A `FutureWarning` when `gecode_iris.build` is imported.
+- (c) An experimental import path, such as `gecode_iris.experimental.build`.
+
 ## 7. Questions this report leaves open
 
 | Question | Settled by |

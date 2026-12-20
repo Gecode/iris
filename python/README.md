@@ -171,6 +171,33 @@ or example that still uses the 0.1 API.
   beneath empty arrays too, and a path through a variant of more than one
   arm raises `KeyError`. `data.project()` is the whole record.
 
+### Typed handles
+
+- A typed handle names one entry of the result by its path and says what
+  reading it gives. `declared(path, kind)` makes one, where `path` is a
+  tuple of field names and `kind` a handle class with its value type:
+  `IntField`, `BigIntField`, `FloatField`, `BoolField`, `StrField`,
+  `RecordField`, `MatrixField` or `DynField`, all subclasses of `Field`.
+  `iris.declared(("jobs", "steps", "machine"), iris.IntField[list[list[int]]])`
+  reads a `list[list[int]]`: each array on the path adds a `list[...]`, and
+  an entry that can be absent adds `| None`. Deeper than eight arrays, use
+  `DynField`, which reads `Any`. A malformed path or kind raises
+  `TypeError`.
+- `data[handle]` checks the handle against the read's schema and returns
+  the entry with the exact type that type checkers see. Each array on the
+  handle's path becomes a fresh `list`, and a scalar becomes a Python value,
+  but a record or matrix at the end of the path, also through a `DynField`,
+  is a view that shares the read's data, as attribute and mapping access
+  give. A path that the schema lacks raises `KeyError`, a value type
+  or depth that differs from the schema's raises `TypeError`, and an absent
+  value read through a handle without `| None` raises `KeyError`.
+- Handles are keys with a `path` and nothing more: they have no operators,
+  compare by identity and hold no data, so threads can share them. The
+  handles that `gecode_iris.build` returns derive from these classes, so
+  `data[handle]` reads them too. The views that `iris gen --lang python`
+  prints are modules of declared handles and import only `gecode_iris`;
+  importing `gecode_iris` never imports `gecode_iris.build`.
+
 ### Bulk access and narrowing
 
 - `data.column(*names)` and `array.column(*names)` gather the scalar leaves
@@ -230,6 +257,44 @@ The Rust `Spec` must stay on one thread, so the Python `Spec` keeps the spec
 source and its libraries and parses again for each read, which takes
 microseconds.
 
+## Public API and stability
+
+Until publication the API can change freely; from publication,
+[ADR 0025](../docs/adr/0025-public-contracts.md) sets what holds.
+
+- Stable at publication: every name in `gecode_iris.__all__`, the typed
+  handle classes and `declared` included, with their documented behavior;
+  for an unchanged reader spec and library declarations, the names, handle
+  types, nesting and presence of what `iris gen --lang python` prints; and
+  the `iris` script under the CLI contract of the
+  [CLI README](../rust/iris-cli/README.md).
+- Not covered: human messages and `str(error)`, `repr`, docstrings, the
+  layout of generated modules and the alias they import `gecode_iris` as.
+- Internal: `gecode_iris._native` and every module or attribute whose name
+  starts with an underscore, among them `Spec._parse_built`,
+  `Spec._call_sites`, `_handle_values`, `run_cli` and the `_iris_read`
+  protocol through which `data[handle]` reads a handle.
+- The builder, `gecode_iris.build`, has no stability tier yet. Task v1-013
+  decides it after the trial recorded in
+  [the API inventory](../docs/api-surface.md#61-python); the data and view
+  guarantees above hold whichever way a reader spec was written.
+- Copies: views copy nothing; `project`, `to_python`, `to_dict` and
+  `to_list` copy into plain values; `data[handle]` builds fresh lists for
+  the arrays on its path but returns records and matrices as views; a
+  `Column` owns the leaves it gathered; `to_numpy` copies once into the
+  numpy array.
+- Lifetimes and threads: a `Data`, its views and every `Instances` stay
+  valid after the `Spec`, later reads and the values they came from are
+  gone. `Spec`, `Data`, views, handles and `CancellationToken` can be
+  shared between threads.
+
+`release-check/` holds a hand-written client of these contracts, separate
+from the generator's tests: it generates views of fixed copies of three
+reader specs, type-checks the client against them with mypy and pyright in
+strict mode, and runs it on the installed package. Update the client with
+each intentional change to the contract until publication; see
+[its README](release-check/README.md).
+
 ## Spec builders
 
 `gecode_iris.build`, imported as `ib` by convention, writes an Iris 1.0
@@ -288,21 +353,27 @@ Type checkers read the handle types from the stub
 `uv run --no-sync python -I scripts/build-stub.py` writes from
 `scripts/build-stub.pyi.in`; `tests/test_package.py` checks that it is
 current. `iris gen builder --lang python SPEC` prints a builder program
-for a spec, and `rust/gecode-iris`'s ignored `python_round_trip` test runs
+for a spec; an entry that no statement of the program has a handle of,
+such as a field of a record type that a whole record reads, gets one by
+`iris.declared(path, handle type)`. `rust/gecode-iris`'s ignored
+`python_round_trip` test runs
 one for every spec in `conformance/cases/1.0` and `formats`; see
 [gecode-iris-gen](../rust/iris-gen/README.md#python-views) for its command.
 
 A text spec gets the same handles from `iris gen --lang python SPEC`, which
 prints a module with one handle per entry of the result, named after its
-path and made by `ib.declared(path, handle type)`:
+path and made by `iris.declared(path, handle type)` from the data API, so a
+view imports `gecode_iris` alone:
 
 ```python
-jobs_steps_machine = ib.declared(("jobs", "steps", "machine"), ib.IntField[list[list[int]]])
+jobs_steps_machine = iris.declared(("jobs", "steps", "machine"), iris.IntField[list[list[int]]])
 ```
 
 `data[jobshop.jobs_steps_machine]` then reads and types the entry as a
 builder's handle does. A declared handle comes from no builder, so no
-builder accepts it. `rust/gecode-iris`'s ignored `python_views` test checks
+builder accepts it: type checkers reject it as an expression, and the
+builder raises `TypeError` naming the declared handle. `rust/gecode-iris`'s
+ignored `python_views` test checks
 the generated views of every spec in `conformance/cases/1.0` and `formats`
 with ruff, ty, pyright and mypy, and reads each case through them; see
 [gecode-iris-gen](../rust/iris-gen/README.md#python-views) for its command.
@@ -507,6 +578,16 @@ uv pip install --python "$TMPDIR/iris-py3.10/bin/python" target/wheels/*.whl --g
 `tests/test_cli.py` then runs the `iris` script that the wheel installed into
 that environment.
 
+The release check of the [public API](#public-api-and-stability) needs
+numpy and the `lint` group, and runs with any interpreter whose environment
+has the package installed, the development one included:
+
+```sh
+uv run --no-sync --with numpy python -I release-check/check.py
+uv pip install --python "$TMPDIR/iris-py3.10/bin/python" numpy --group lint
+"$TMPDIR/iris-py3.10/bin/python" -I release-check/check.py
+```
+
 ## Guide examples
 
 `examples/` holds the examples of the site's
@@ -633,6 +714,9 @@ what it built; see [RELEASING.md](../RELEASING.md#python).
   3.15, and runs pytest without and with numpy, which includes the 1.0
   conformance accounting, and the `iris` script. The musllinux wheels run in
   an Alpine container.
+- `client` installs the manylinux x86_64 wheel with numpy and the `lint`
+  group on Python 3.10 and 3.15 and runs the
+  [release check](release-check/README.md).
 
 The [site workflow](../.github/workflows/site.yml) also runs on changes to
 `python/`, since its build renders the API reference from the package. Until

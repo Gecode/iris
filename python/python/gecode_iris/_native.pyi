@@ -28,8 +28,9 @@ Constant: TypeAlias = bool | int | BigInt | float | str
 _T_co = TypeVar("_T_co", covariant=True)
 
 class _Handle(Protocol[_T_co]):
-    """A handle of ``gecode_iris.build``, which reads its field of a
-    ``Data``."""
+    """A typed handle, such as ``gecode_iris.IntField[int]``, which reads its
+    field of a ``Data``. The protocol is internal; the handle classes of
+    ``gecode_iris`` and of ``gecode_iris.build`` implement it."""
 
     def _iris_read(self, data: Data, /) -> _T_co: ...
 
@@ -342,8 +343,8 @@ class Data(Record):
     def __getitem__(self, key: str | tuple[PathStep, ...], /) -> Value: ...
     @overload
     def __getitem__(self, key: _Handle[_T], /) -> _T:
-        """The field of a handle of ``gecode_iris.build``, such as
-        ``ib.IntField[list[int]]``, as its type says: one list for each
+        """The field of a typed handle, such as
+        ``iris.IntField[list[int]]``, as its type says: one list for each
         array its path crosses, and ``None`` at an absent position of a
         ``Maybe`` handle.
 

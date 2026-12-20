@@ -29,6 +29,8 @@ import itertools
 from collections.abc import Callable
 from typing import Any, Generic, NoReturn, TypeVar
 
+from gecode_iris._handle import Field as DataField
+
 Op = tuple[Any, ...]
 Ops = tuple[Op, ...]
 
@@ -179,7 +181,7 @@ class _Members(Expr):
         from gecode_iris.build._handle import Field
 
         if not isinstance(field, Field):
-            raise TypeError(f"get takes a field handle, not {type(field).__name__}")
+            raise TypeError(f"get takes a builder's field handle, not {described(field)}")
         return _of_kind(_expression_kind(field._value), (*self._ops, ("member_of", field._origin)))
 
     def member(self, name: str) -> DynExpr:
@@ -238,7 +240,15 @@ def operand(value: object, kind: str) -> Ops:
         return (("float", value),)
     if isinstance(value, str):
         return (("str", value),)
-    raise TypeError(f"{type(value).__name__} is not an Iris expression")
+    raise TypeError(f"{described(value)} is not an Iris expression")
+
+
+def described(value: object) -> str:
+    """How an error names ``value``: its class, or for a handle of the data
+    API, which no builder made, the field it declares."""
+    if isinstance(value, DataField):
+        return f"the declared handle of '{'.'.join(value.path)}'"
+    return type(value).__name__
 
 
 def kind_of(value: object) -> str:
@@ -253,7 +263,7 @@ def kind_of(value: object) -> str:
         return "float"
     if isinstance(value, str):
         return "str"
-    raise TypeError(f"{type(value).__name__} is not an Iris expression")
+    raise TypeError(f"{described(value)} is not an Iris expression")
 
 
 def expression(value: object) -> Expr:

@@ -73,8 +73,8 @@
   python` and `iris gen --lang python` work for 1.0 specs and
   `Language::Python.has_view()` is true. A Python handle is named by its
   result path joined with `_`, with a `_` after a name that Python has, and
-  is declared as `ib.declared(("jobs", "steps", "machine"), ...)`; two
-  paths of one name, or the name `ib`, are a `ViewError::HandleName`.
+  is declared as `iris.declared(("jobs", "steps", "machine"), ...)`; two
+  paths of one name, or the name `ib` or `iris`, are a `ViewError::HandleName`.
 
 - gecode-iris-core reads `instances [count] [key path] { ... }` of Iris 1.0.
   `Spec::catalog` and `Spec::catalog_path` return a `Catalog` of

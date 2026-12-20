@@ -180,15 +180,25 @@ def report(source: bytes) -> str | None:
 
 
 def handles(data: iris.Data) -> None:
-    import gecode_iris.build as ib
-
-    n = ib.declared(("n",), ib.IntField[int])
-    row = ib.declared(("row",), ib.IntField[list[int]])
-    maybe = ib.declared(("t", "v"), ib.FloatField[list[float | None] | None])
-    grid = ib.declared(("grid",), ib.MatrixField[iris.Matrix[int]])
-    anything = ib.declared(("x",), ib.DynField)
+    n = iris.declared(("n",), iris.IntField[int])
+    row = iris.declared(("row",), iris.IntField[list[int]])
+    big = iris.declared(("top",), iris.BigIntField[int | None])
+    maybe = iris.declared(("t", "v"), iris.FloatField[list[float | None] | None])
+    flag = iris.declared(("flag",), iris.BoolField[bool])
+    name = iris.declared(("name",), iris.StrField[str])
+    jobs = iris.declared(("jobs",), iris.RecordField[list[iris.Record]])
+    grid = iris.declared(("grid",), iris.MatrixField[iris.Matrix[int]])
+    anything = iris.declared(("x",), iris.DynField)
+    assert_type(n, iris.IntField[int])
     assert_type(data[n], int)
     assert_type(data[row], list[int])
+    assert_type(data[big], int | None)
     assert_type(data[maybe], list[float | None] | None)
+    assert_type(data[flag], bool)
+    assert_type(data[name], str)
+    assert_type(data[jobs], list[iris.Record])
     assert_type(data[grid], iris.Matrix[int])
     assert_type(data[anything], Any)
+    path: tuple[str, ...] = n.path
+    field: iris.Field[int] = n
+    del path, field

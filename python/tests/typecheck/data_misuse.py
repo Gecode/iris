@@ -35,6 +35,13 @@ iris.fields(data["row"])  # error: fields takes a record
 iris.tag(3)  # error: tag takes a record
 iris.BigInt("12")  # error: the value is an int
 iris.Schema("integer")  # error: no such kind
+n = iris.declared(("n",), iris.IntField[int])
+iris.declared("n", iris.IntField[int])  # error: the path is a tuple
+iris.declared(("n",), int)  # error: the kind is a handle class
+text: str = data[n]  # error: an int handle reads an int
+n + 1  # error: a handle of the data API has no operators
+less = n < 2  # error: a handle of the data API has no operators
+same: iris.IntField[str] = n  # error: the value type is part of the handle type
 
 
 def shape_of(view: iris.Matrix[int]) -> list[int]:

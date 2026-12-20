@@ -8,8 +8,9 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
 from gecode_iris._error import CallSite
+from gecode_iris._handle import DEEPEST_STATIC
 from gecode_iris.build._expr import Expr, IntExpr, operand
-from gecode_iris.build._handle import DEEPEST_STATIC, Field, make
+from gecode_iris.build._handle import Field, make
 from gecode_iris.build._print import quoted
 from gecode_iris.build._site import caller
 from gecode_iris.build._state import ATOM, EXPR, SUM, State, Token

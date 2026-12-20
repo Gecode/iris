@@ -43,17 +43,20 @@ import importlib
 import json
 import sys
 
-import gecode_iris.build as ib
-
 root = pathlib.Path(sys.argv[1])
 sys.path.insert(0, str(root / "src"))
 sys.setrecursionlimit(100_000)
 entries = 0
 
 
+def data_class(handle):
+    """The data API's class of a view's or a builder's handle."""
+    return next(cls for cls in type(handle).__mro__ if cls.__module__ == "gecode_iris")
+
+
 def same(name, left, right):
     """Whether a view handle and a builder handle have one type and path."""
-    if type(left) is not type(right) or (left.path, left._depth, left._maybe) != (
+    if data_class(left) is not data_class(right) or (left.path, left._depth, left._maybe) != (
         right.path,
         right._depth,
         right._maybe,
@@ -81,7 +84,7 @@ for entry in manifest:
     pairs = []
     if entry["view"]:
         view = importlib.import_module(f"view_{name}")
-        declared = {key for key, value in vars(view).items() if isinstance(value, ib.Field)}
+        declared = {key for key, value in vars(view).items() if isinstance(value, iris.Field)}
         if declared != set(named):
             print(f"DIFF {name}: view handles {sorted(declared)} != {sorted(named)}")
         for key in sorted(declared & set(named)):

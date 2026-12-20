@@ -69,8 +69,10 @@ python-version = "3.10"
 [tool.ty.src]
 # The misuse files' errors are intended; pyright and mypy check that they are
 # reported. The t-string files need Python 3.14: check them with
-# `ty check --python-version 3.14 FILE...`.
+# `ty check --python-version 3.14 FILE...`. The release check's client imports
+# views that release-check/check.py generates, which type-checks it.
 exclude = [
+    "release-check/client.py",
     "tests/typecheck/data_misuse.py",
     "tests/typecheck/build_misuse.py",
     "tests/test_build_tstrings.py",

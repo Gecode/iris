@@ -221,6 +221,93 @@ def test_a_catalog_lists_keys_and_rejections() -> None:
     }
 
 
+COUNTED_SPEC = "count: int\ninstances count {\n  n: int\n  xs: [n] int\n}\n"
+
+
+def test_a_truncated_later_instance_fails_every_operation() -> None:
+    """Every operation validates the whole file first, so the truncated
+    second instance fails a read of the first, with its own span."""
+    spec = iris.Spec.parse(COUNTED_SPEC, origin="counted.iris")
+    source = b"2\n2 1 2\n3 1"
+    operations = [
+        lambda: spec.read(source, index=0, origin="cut.txt"),
+        lambda: spec.read_all(source, origin="cut.txt"),
+        lambda: spec.catalog(source, origin="cut.txt"),
+    ]
+    for operation in operations:
+        with pytest.raises(iris.Error) as raised:
+            operation()
+        error = raised.value
+        assert (error.code, error.instance, error.path) == ("E-INPUT-MISSING", 1, ("xs", 1))
+        assert error.input_span == range(11, 11)
+        assert error.input_location == iris.Location("cut.txt", 3, 4)
+        span = error.spec_span
+        assert span is not None
+        assert COUNTED_SPEC[span.start : span.stop] == "int"
+
+
+def test_a_file_of_zero_instances_reads_and_lists_nothing() -> None:
+    spec = iris.Spec.parse("count: int\ninstances count key name {\n  name: word\n}\n")
+    every = spec.read_all(b"0\n")
+    assert len(every) == 0
+    assert list(every) == []
+    assert json.loads(every.to_json()) == {
+        "iris": "1.0",
+        "schema": {"array": {"record": [["count", "int"], ["name", "string"]]}},
+        "data": [],
+    }
+    catalog = spec.catalog(b"0\n")
+    assert list(catalog) == []
+    assert json.loads(catalog.to_json()) == {"iris": "1.0", "catalog": []}
+    with pytest.raises(iris.Error) as raised:
+        spec.read(b"0\n")
+    assert raised.value.code == "E-CALL-SELECTION"
+
+
+def test_an_int_key_selects_by_value_and_an_index_by_position() -> None:
+    spec = iris.Spec.parse("instances key id {\n  id: int\n  n: int\n}\n")
+    source = b"7 70\n0 0\n1 10\n"
+    assert spec.key_schema == iris.Schema("int")
+    assert spec.read(source, key=1).to_dict() == {"id": 1, "n": 10}
+    assert spec.read(source, index=1).to_dict() == {"id": 0, "n": 0}
+    assert [(entry.index, entry.key) for entry in spec.catalog(source)] == [
+        (0, 7),
+        (1, 0),
+        (2, 1),
+    ]
+    with pytest.raises(iris.Error) as raised:
+        spec.read(source, key=2)
+    assert raised.value.code == "E-CALL-SELECTION"
+    with pytest.raises(iris.Error) as raised:
+        spec.read(source, key="1")
+    assert raised.value.code == "E-CALL-SELECTOR"
+
+
+def test_a_digit_string_key_is_never_tried_as_an_index() -> None:
+    spec = iris.Spec.parse("instances key name {\n  name: word\n  n: int\n}\n")
+    source = b"2 7\n0 5\n1 6\n"
+    assert spec.read(source, key="2").to_dict() == {"name": "2", "n": 7}
+    assert spec.read(source, index=2).to_dict() == {"name": "1", "n": 6}
+    with pytest.raises(iris.Error) as raised:
+        spec.read(source, key="5")
+    assert raised.value.code == "E-CALL-SELECTION"
+
+
+def test_a_repeated_key_is_ambiguous_but_listable_by_index() -> None:
+    spec = iris.Spec.parse("instances key name {\n  name: word\n  n: int\n}\n")
+    source = b"a 1\nb 2\na 3\n"
+    with pytest.raises(iris.Error) as raised:
+        spec.read(source, key="a")
+    assert (raised.value.code, raised.value.instance) == ("E-CALL-SELECTION", None)
+    assert [(entry.index, entry.key) for entry in spec.catalog(source)] == [
+        (0, "a"),
+        (1, "b"),
+        (2, "a"),
+    ]
+    assert spec.read(source, index=2).to_dict() == {"name": "a", "n": 3}
+    assert [item["n"] for item in spec.read_all(source)] == [1, 2, 3]
+
+
 @pytest.mark.parametrize(
     ("params", "message"),
     [

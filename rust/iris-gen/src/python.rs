@@ -58,9 +58,11 @@ fn quoted(text: &str) -> String {
     literal
 }
 
-/// The names that the generated code keeps for itself: the module alias of
-/// `gecode_iris.build`, which a view module's handles sit beside.
-const RESERVED_HANDLES: &[&str] = &["ib"];
+/// The names that the generated code keeps for itself: the module aliases of
+/// `gecode_iris.build` and `gecode_iris`, which a builder program's and a
+/// view module's handles sit beside. Both outputs keep both, so a spec's
+/// handles have the same names in each.
+const RESERVED_HANDLES: &[&str] = &["ib", "iris"];
 
 /// The identifier of each handle: its result path joined with `_`, in snake
 /// case, with a `_` after a name that Python has. Two paths with one
@@ -89,29 +91,68 @@ pub(crate) fn handle_names(specs: &[HandleSpec]) -> Result<Vec<String>, ViewErro
     Ok(identifiers)
 }
 
-/// The handle class of `value` and the Python type of one of its values.
-fn handle_class(value: Value) -> (&'static str, &'static str) {
+/// The module whose handle classes a handle type names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Handles {
+    /// `gecode_iris.build`, as `ib`: handles that are also expressions, for
+    /// builder programs.
+    Builder,
+    /// `gecode_iris`, as `iris`: the data API's handles, for views and the
+    /// fields that a builder program declares by their paths.
+    Data,
+}
+
+impl Handles {
+    /// The module alias.
+    fn alias(self) -> &'static str {
+        match self {
+            Handles::Builder => "ib",
+            Handles::Data => "iris",
+        }
+    }
+}
+
+/// The handle class of `value`, without its module alias, and for a record
+/// or a matrix the view class that one value reads as, which the alias
+/// prefixes too; a scalar reads as the plain type of `scalar_type`.
+fn handle_class(value: Value) -> (&'static str, Option<&'static str>) {
     match value {
-        Value::Int => ("ib.IntField", "int"),
-        Value::BigInt => ("ib.BigIntField", "int"),
-        Value::Float => ("ib.FloatField", "float"),
-        Value::Bool => ("ib.BoolField", "bool"),
-        Value::Str => ("ib.StrField", "str"),
-        Value::Record => ("ib.RecordField", "ib.Record"),
-        Value::Matrix(Cell::Float) => ("ib.MatrixField", "ib.Matrix[float]"),
-        Value::Matrix(_) => ("ib.MatrixField", "ib.Matrix[int]"),
-        Value::Dyn => ("ib.DynField", ""),
+        Value::Int => ("IntField", None),
+        Value::BigInt => ("BigIntField", None),
+        Value::Float => ("FloatField", None),
+        Value::Bool => ("BoolField", None),
+        Value::Str => ("StrField", None),
+        Value::Record => ("RecordField", Some("Record")),
+        Value::Matrix(Cell::Float) => ("MatrixField", Some("Matrix[float]")),
+        Value::Matrix(_) => ("MatrixField", Some("Matrix[int]")),
+        Value::Dyn => ("DynField", None),
+    }
+}
+
+/// The Python type of one value of a scalar handle class.
+fn scalar_type(value: Value) -> &'static str {
+    match value {
+        Value::Float => "float",
+        Value::Bool => "bool",
+        Value::Str => "str",
+        _ => "int",
     }
 }
 
 /// The handle type of a value at `depth` arrays, `None` when the depth is
-/// not static: `ib.IntField[list[int | None] | None]` for a possibly absent
-/// int below one array, and `ib.DynField` for a value of no static type.
-fn handle_type(value: Value, depth: Option<usize>, maybe: bool) -> Doc {
-    let (class, leaf) = handle_class(value);
+/// not static, with the classes of `handles`:
+/// `iris.IntField[list[int | None] | None]` for a possibly absent int below
+/// one array, and `iris.DynField` for a value of no static type.
+fn handle_type(value: Value, depth: Option<usize>, maybe: bool, handles: Handles) -> Doc {
+    let alias = handles.alias();
+    let (class, view) = handle_class(value);
     let Some(depth) = depth.filter(|_| value != Value::Dyn) else {
-        return Doc::Atom("ib.DynField".into());
+        return Doc::Atom(format!("{alias}.DynField"));
     };
+    let leaf = view.map_or_else(
+        || scalar_type(value).to_owned(),
+        |view| format!("{alias}.{view}"),
+    );
     let wrap = |doc: Doc| {
         if maybe {
             Doc::Union(vec![doc, Doc::Atom("None".into())])
@@ -119,19 +160,20 @@ fn handle_type(value: Value, depth: Option<usize>, maybe: bool) -> Doc {
             doc
         }
     };
-    let mut doc = wrap(Doc::Atom(leaf.into()));
+    let mut doc = wrap(Doc::Atom(leaf));
     for _ in 0..depth {
         doc = wrap(Doc::Subscript("list".into(), Box::new(doc)));
     }
-    Doc::Subscript(class.into(), Box::new(doc))
+    Doc::Subscript(format!("{alias}.{class}"), Box::new(doc))
 }
 
-/// The handle type of `spec`.
-fn spec_type(spec: &HandleSpec) -> Doc {
-    handle_type(spec.value, spec.depth, spec.maybe)
+/// The handle type of `spec`, with the classes of `handles`.
+fn spec_type(spec: &HandleSpec, handles: Handles) -> Doc {
+    handle_type(spec.value, spec.depth, spec.maybe, handles)
 }
 
-/// `ib.declared(("a", "b"), T)` for the handle of `spec`.
+/// `iris.declared(("a", "b"), T)` for the handle of `spec`: a handle of the
+/// data API, which no builder made.
 fn declared(spec: &HandleSpec) -> Doc {
     let path = spec
         .path
@@ -139,8 +181,8 @@ fn declared(spec: &HandleSpec) -> Doc {
         .map(|part| Doc::Atom(quoted(part)))
         .collect();
     Doc::Call(
-        "ib.declared".into(),
-        vec![Doc::Tuple(path), spec_type(spec)],
+        "iris.declared".into(),
+        vec![Doc::Tuple(path), spec_type(spec, Handles::Data)],
     )
 }
 
@@ -306,12 +348,35 @@ mod tests {
 
     #[test]
     fn handle_types_nest_lists_and_absence() {
-        let doc = handle_type(Value::Int, Some(1), true);
+        let doc = handle_type(Value::Int, Some(1), true, Handles::Builder);
         assert_eq!(doc.flat(), "ib.IntField[list[int | None] | None]");
-        assert_eq!(handle_type(Value::Dyn, Some(1), true).flat(), "ib.DynField");
         assert_eq!(
-            handle_type(Value::Matrix(Cell::BigInt), Some(0), false).flat(),
+            handle_type(Value::Dyn, Some(1), true, Handles::Builder).flat(),
+            "ib.DynField"
+        );
+        assert_eq!(
+            handle_type(
+                Value::Matrix(Cell::BigInt),
+                Some(0),
+                false,
+                Handles::Builder
+            )
+            .flat(),
             "ib.MatrixField[ib.Matrix[int]]"
+        );
+    }
+
+    #[test]
+    fn data_handle_types_name_the_data_api() {
+        let doc = handle_type(Value::Record, Some(1), false, Handles::Data);
+        assert_eq!(doc.flat(), "iris.RecordField[list[iris.Record]]");
+        assert_eq!(
+            handle_type(Value::Matrix(Cell::Float), Some(0), true, Handles::Data).flat(),
+            "iris.MatrixField[iris.Matrix[float] | None]"
+        );
+        assert_eq!(
+            handle_type(Value::Bool, None, false, Handles::Data).flat(),
+            "iris.DynField"
         );
     }
 }

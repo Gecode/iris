@@ -37,6 +37,7 @@ import gecode_iris
 import gecode_iris._cli
 import gecode_iris._data
 import gecode_iris._error
+import gecode_iris._handle
 import gecode_iris._native
 import gecode_iris._schema
 import gecode_iris.build
@@ -157,6 +158,17 @@ def defining_sources() -> Generator[None]:
             "NarrowingError",
         ),
         gecode_iris._data: ("BigInt",),
+        gecode_iris._handle: (
+            "Field",
+            "IntField",
+            "BigIntField",
+            "FloatField",
+            "BoolField",
+            "StrField",
+            "RecordField",
+            "MatrixField",
+            "DynField",
+        ),
         gecode_iris._schema: ("Schema",),
     }
     sources: dict[object, str] = {

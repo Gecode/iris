@@ -3,9 +3,11 @@
 
 import math
 import sys
+from typing import Any
 
 import pytest
 
+import gecode_iris as iris
 import gecode_iris.build as ib
 
 
@@ -70,11 +72,15 @@ def test_a_handle_of_another_builder_is_a_provenance_error() -> None:
 
 
 def test_a_declared_field_is_not_a_builder_handle() -> None:
+    """A handle of the data API has no operators, and no builder takes it:
+    Python finds the mistake at the call, where Rust's build() reports it."""
     b = ib.SpecBuilder()
-    declared = ib.declared(("x",), ib.IntField[int])
+    declared: Any = iris.declared(("x",), iris.IntField[int])
     b.field("x").read(ib.int_)
-    b.compute("y", declared + 1)
-    assert kind(b) == "provenance"
+    with pytest.raises(TypeError):
+        declared + 1
+    with pytest.raises(TypeError, match="the declared handle of 'x' is not an Iris expression"):
+        b.compute("y", declared)
 
 
 def test_names_and_numbers_without_a_spelling_are_printable_errors() -> None:
@@ -172,11 +178,15 @@ def test_an_optional_computed_field_given_a_required_handle_is_a_presence_error(
 
 
 def test_a_declared_handle_of_another_value_type_is_a_handle_error() -> None:
+    """A builder takes no declared handle; a handle that the builder types
+    with another value type than its field's is a handle error."""
     b = ib.SpecBuilder()
-    b.field("n").read(ib.int_)
-    declared = ib.declared(("n",), ib.FloatField[float | None])
+    n = b.field("n").read(ib.int_)
+    declared: Any = iris.declared(("n",), iris.FloatField[float | None])
+    with pytest.raises(TypeError, match="the declared handle of 'n'"):
+        b.required(declared)
     line = here() + 1
-    b.required(declared)
+    b.compute("m", n, as_=ib.FloatField[float | None])
     error = build_error(b)
     assert error.kind == "handle"
     assert line_of(error) == line

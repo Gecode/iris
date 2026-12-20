@@ -41,8 +41,9 @@ from typing import Any, Generic, NoReturn, TypeAlias, TypeVar, overload
 
 from typing_extensions import Self
 
+import gecode_iris._handle as _data
 from gecode_iris._error import CallSite as CallSite
-from gecode_iris._native import Data, Library, Spec
+from gecode_iris._native import Library, Spec
 from gecode_iris._native import Matrix as Matrix
 from gecode_iris._native import Record as Record
 from gecode_iris.build._error import BuildError as BuildError
@@ -389,49 +390,38 @@ def over(domain: DynExpr) -> Over[DynExpr]:
 
 # Handles
 
-class Field(Generic[_T_co]):
-    """A typed handle: the name of a result field. ``data[handle]`` reads its
-    value, of type ``_T_co``. In a builder a handle is also an expression."""
+class Field(_data.Field[_T_co]):
+    """A builder's handle: a typed handle that is also an expression of the
+    builder that made it. ``data[handle]`` reads its value, of type
+    ``_T_co``, as it reads a handle of ``gecode_iris``. A handle that
+    ``gecode_iris.declared`` makes comes from no builder, so no builder takes
+    it."""
 
-    @property
-    def path(self) -> tuple[str, ...]:
-        """The field names from the root record to the field."""
-
-    def _iris_read(self, data: Data, /) -> _T_co: ...
-
-class IntField(IntExpr, Field[_T_co]):
+class IntField(IntExpr, _data.IntField[_T_co], Field[_T_co]):
     """A handle of an ``int`` or decimal field."""
 
-class BigIntField(BigIntExpr, Field[_T_co]):
+class BigIntField(BigIntExpr, _data.BigIntField[_T_co], Field[_T_co]):
     """A handle of a ``bigint`` field."""
 
-class FloatField(FloatExpr, Field[_T_co]):
+class FloatField(FloatExpr, _data.FloatField[_T_co], Field[_T_co]):
     """A handle of a ``float`` field."""
 
-class BoolField(BoolExpr, Field[_T_co]):
+class BoolField(BoolExpr, _data.BoolField[_T_co], Field[_T_co]):
     """A handle of a ``bool`` field."""
 
-class StrField(StrExpr, Field[_T_co]):
+class StrField(StrExpr, _data.StrField[_T_co], Field[_T_co]):
     """A handle of a ``string`` field."""
 
-class RecordField(RecordExpr, Field[_T_co]):
+class RecordField(RecordExpr, _data.RecordField[_T_co], Field[_T_co]):
     """A handle of a record or variant field, which reads ``Record`` views."""
 
-class MatrixField(DynExpr, Field[_T_co]):
+class MatrixField(DynExpr, _data.MatrixField[_T_co], Field[_T_co]):
     """A handle of a matrix field, which reads ``Matrix`` views. In an
     expression its value type is left to the reader spec."""
 
-class DynField(DynExpr, Field[Any]):
+class DynField(DynExpr, _data.DynField, Field[Any]):
     """A handle whose value type or depth is left to the data: variant arms
     that disagree, or more than eight arrays."""
-
-def declared(path: tuple[str, ...], kind: type[_F]) -> _F:
-    """A handle for the field at ``path`` of a text spec, of the handle type
-    ``kind``, such as ``ib.IntField[list[int]]`` or ``ib.DynField``.
-
-    ``iris gen --lang python SPEC`` prints one for each field. It reads data
-    as a builder's handle does, but no builder accepts it, since it comes
-    from none."""
 
 # @maybe
 

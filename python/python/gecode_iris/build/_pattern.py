@@ -7,6 +7,7 @@ import sys
 from typing import Any
 
 from gecode_iris._error import CallSite
+from gecode_iris.build._expr import described
 from gecode_iris.build._handle import Field
 from gecode_iris.build._print import quoted
 from gecode_iris.build._state import State, Token
@@ -69,7 +70,7 @@ def check_pattern(pattern: object) -> list[object]:
         if not isinstance(part, str | Field | DiscardCapture):
             raise TypeError(
                 "a pattern part is text, a capture handle or ib.discard_capture(reader), "
-                f"not {type(part).__name__}"
+                f"not {described(part)}"
             )
     return [part for part in parts if not (isinstance(part, str) and part == "")]
 

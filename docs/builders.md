@@ -1109,9 +1109,9 @@ absence. That is enough to generate the same handles a builder returns:
   results and get no handle. Python reads Iris 1.0 too and prints one
   module-level handle per entry with the same names, and `_` after a name
   that Python has:
-  `jobs_steps_machine = ib.declared(("jobs", "steps", "machine"), ib.IntField[list[list[int]]])`,
+  `jobs_steps_machine = iris.declared(("jobs", "steps", "machine"), iris.IntField[list[list[int]]])`,
   read as `data[jobshop.jobs_steps_machine]`; a declared handle reads data,
-  but no builder accepts it. Two paths with one name, and the name `ib`,
+  but no builder accepts it. Two paths with one name, and the names `ib` and `iris`,
   are errors. C++, Java and Kotlin still print handles of Iris 0.1 specs,
   by entry name, until their 1.0 tasks. C++ prints a header of `inline constexpr` handles in a
   namespace named after the spec's file, read as

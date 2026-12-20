@@ -24,7 +24,12 @@ b.check(n / 2 > 0, "m")  # error: Iris division is div()
 b.check(n % 2 == 0, "m")  # error: the Iris remainder is rem()
 b.field("xs").each("n")  # error: the count is an int expression
 b.line([n])  # error: a pattern is a tuple, not a list
-ib.declared("f", ib.IntField[int])  # error: the path is a tuple
+declared = iris.declared(("n",), iris.IntField[int])
+b.let("y", declared)  # error: a declared handle is no builder expression
+b.required(declared)  # error: no builder takes a declared handle
+b.line(("n ", declared))  # error: no builder takes a declared handle
+b.compute("y", n, as_=iris.IntField[int])  # error: as_ names a builder's handle type
+builder_handle: ib.IntField[int] = declared  # error: a declared handle is no builder handle
 b.compute("c", n, as_=int)  # error: as_ names a handle type
 b.required(n + 1)  # error: required takes a handle
 b.sections("END")  # error: sections take ib.until or ib.eof

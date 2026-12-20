@@ -89,7 +89,8 @@ impl PySpec {
 
     /// Parses the text of a built spec, whose errors name the call sites that
     /// `call_sites` maps statements to, with `libraries` as for `parse`.
-    /// `gecode_iris.build` calls this.
+    /// `gecode_iris.build` calls this; it is internal, as every name with a
+    /// leading underscore is.
     #[staticmethod]
     #[pyo3(signature = (text, origin, call_sites, libraries = None))]
     fn _parse_built(

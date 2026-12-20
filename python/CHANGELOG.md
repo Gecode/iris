@@ -94,13 +94,16 @@
   `get(handle)` or `member(name)`, `ib.over(...)` builds comprehensions and
   `ib.library(...)` library constants. `data[handle]` raises `TypeError`
   when the handle does not match the field and `KeyError` when the field is
-  absent. `ib.declared(path, handle type)` takes a result path, a tuple of
-  field names. The 0.1 statements, `forward`, `set`, `ib.bind`,
-  `data.ints(handle, ...)`, `data.array(handle, ...)` and the
-  `gecode_iris.build.gecode` module are gone. `iris gen builder --lang
-  python` and `iris gen --lang python` print 1.0 builders and views, whose
-  handles are named by their result paths, `jobs_steps_machine` for
-  `jobs.steps.machine`; two paths of one name, or the name `ib`, are an
+  absent. The handle classes, `Field` and `IntField` to `DynField`, and
+  `declared(path, handle type)`, which takes a result path, a tuple of field
+  names, belong to `gecode_iris`, so `iris.declared` replaces
+  `ib.declared`; the builder's handles derive from them. The 0.1
+  statements, `forward`, `set`, `ib.bind`, `data.ints(handle, ...)`,
+  `data.array(handle, ...)` and the `gecode_iris.build.gecode` module are
+  gone. `iris gen builder --lang python` and `iris gen --lang python` print
+  1.0 builders and views, whose handles are named by their result paths,
+  `jobs_steps_machine` for `jobs.steps.machine`; a view imports `gecode_iris` as `iris` and never
+  the builder. Two paths of one name, or the name `ib` or `iris`, are an
   error in place of a numeric suffix. To migrate, rewrite builders with the
   1.0 statements, or generate them with `iris gen builder --lang python`,
   and rename handles to their paths.

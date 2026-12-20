@@ -1,5 +1,5 @@
-//! The Python view: a module of `ib.declared` handles, one for each field of
-//! a successful read.
+//! The Python view: a module of `iris.declared` handles, one for each field
+//! of a successful read. It imports only the data API, `gecode_iris`.
 use super::{Doc, declared, handle_names, indented};
 use crate::ViewError;
 use crate::view::HandleSpec;
@@ -14,7 +14,7 @@ pub(crate) fn view_module(specs: &[HandleSpec]) -> Result<String, ViewError> {
     let names = handle_names(specs)?;
     let mut text = DOCSTRING.to_owned();
     if !specs.is_empty() {
-        text.push_str("\nimport gecode_iris.build as ib\n\n");
+        text.push_str("\nimport gecode_iris as iris\n\n");
     }
     for (spec, name) in specs.iter().zip(&names) {
         let lines = Doc::Keyword(format!("{name} = "), Box::new(declared(spec))).lines(0, "", "");

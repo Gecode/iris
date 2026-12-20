@@ -67,6 +67,35 @@ def test_a_spec_error_has_only_a_spec_location() -> None:
     assert error.context == ()
 
 
+BOUNDED = "n: 1..Gecode.max_int\nxs: [n] 0..Gecode.max_int\n"
+
+
+def test_a_library_bound_without_its_library_names_the_namespace() -> None:
+    with pytest.raises(iris.Error) as raised:
+        iris.Spec.parse(BOUNDED, origin="bounded.iris")
+    error = raised.value
+    assert (error.code, error.error_class) == ("E-SOURCE-LIBRARY", "source")
+    assert error.spec_span == range(6, 12)
+    assert BOUNDED[6:12] == "Gecode"
+    assert error.spec_location == iris.Location("bounded.iris", 1, 7)
+    assert (error.input_span, error.path) == (None, None)
+
+
+def test_a_library_bound_fails_an_input_with_its_path_and_span() -> None:
+    library = iris.Library.parse("library Gecode\nlet max_int = 5\n", "gecode.iris-library")
+    spec = iris.Spec.parse(BOUNDED, origin="bounded.iris", libraries=[library])
+    assert spec.read(b"2 3 5").to_dict() == {"n": 2, "xs": [3, 5]}
+    with pytest.raises(iris.Error) as raised:
+        spec.read(b"2 3 9", origin="in.txt")
+    error = raised.value
+    assert (error.code, error.path) == ("E-INPUT-BOUNDS", ("xs", 1))
+    assert error.input_span == range(4, 5)
+    assert error.input_location == iris.Location("in.txt", 1, 5)
+    span = error.spec_span
+    assert span is not None
+    assert BOUNDED[span.start : span.stop] == "0..Gecode.max_int"
+
+
 def test_error_class_is_the_class_of_the_code() -> None:
     assert parse_error().error_class == "source"
     assert read_error(DUPLICATE_MACHINE).error_class == "check"

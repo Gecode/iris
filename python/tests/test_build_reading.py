@@ -100,9 +100,9 @@ def test_a_field_of_some_arms_reads_through_a_handle_that_fits_each_of_them() ->
     assert data[r] is None
     assert data[w] == 4
     with pytest.raises(KeyError, match="absent"):
-        data[ib.declared(("shape", "r"), ib.IntField[int])]
+        data[iris.declared(("shape", "r"), iris.IntField[int])]
     with pytest.raises(TypeError, match="value type"):
-        data[ib.declared(("shape", "r"), ib.FloatField[float | None])]
+        data[iris.declared(("shape", "r"), iris.FloatField[float | None])]
 
 
 def test_a_mismatched_handle_is_an_access_error() -> None:
@@ -111,11 +111,11 @@ def test_a_mismatched_handle_is_an_access_error() -> None:
     b.field("xs").each(n).read(ib.int_)
     data = read(b, "2 5 6")
     with pytest.raises(TypeError, match="value type"):
-        data[ib.declared(("n",), ib.FloatField[float])]
+        data[iris.declared(("n",), iris.FloatField[float])]
     with pytest.raises(TypeError, match="depth"):
-        data[ib.declared(("xs",), ib.IntField[int])]
-    assert data[ib.declared(("xs",), ib.DynField)] == [5, 6]
-    assert data[ib.declared(("xs",), ib.IntField[list[int]])] == [5, 6]
+        data[iris.declared(("xs",), iris.IntField[int])]
+    assert data[iris.declared(("xs",), iris.DynField)] == [5, 6]
+    assert data[iris.declared(("xs",), iris.IntField[list[int]])] == [5, 6]
 
 
 def test_reading_a_mismatched_handle_names_the_field() -> None:
@@ -123,7 +123,7 @@ def test_reading_a_mismatched_handle_names_the_field() -> None:
     b.field("n").read(ib.int_)
     data = read(b, "2")
     with pytest.raises(TypeError, match="field 'n' does not match its handle"):
-        data[ib.declared(("n",), ib.StrField[str])]
+        data[iris.declared(("n",), iris.StrField[str])]
 
 
 def test_let_locals_are_absent_from_the_result() -> None:
@@ -135,7 +135,7 @@ def test_let_locals_are_absent_from_the_result() -> None:
     assert '"more"' in repr(spec.schema)
     assert '"twice"' not in repr(spec.schema)
     data = spec.read(b"4", origin="input.txt")
-    assert data[ib.declared(("more",), ib.IntField[int])] == 9
+    assert data[iris.declared(("more",), iris.IntField[int])] == 9
 
 
 def test_a_discarded_arm_reads_its_section_and_keeps_nothing() -> None:

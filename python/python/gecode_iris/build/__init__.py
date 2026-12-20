@@ -11,8 +11,11 @@ is never compared with a string. ``build()`` prints the text, parses it and
 checks every handle against the schema, and maps any failure to the call
 site of the statement that caused it.
 
-``iris gen --lang python SPEC`` prints the same handles for a text spec,
-made with ``declared``.
+Every handle is also a handle of the data API: the classes derive from
+``gecode_iris.IntField`` and its siblings, so ``data[handle]`` reads them as
+it reads the handles that ``gecode_iris.declared`` makes and
+``iris gen --lang python SPEC`` prints. Those come from no builder, so no
+builder takes them.
 """
 
 from typing import NoReturn, TypeAlias
@@ -58,7 +61,6 @@ from gecode_iris.build._handle import (
     MatrixField,
     RecordField,
     StrField,
-    declared,
 )
 from gecode_iris.build._pattern import DiscardCapture, discard_capture
 from gecode_iris.build._reader import (
@@ -296,7 +298,6 @@ __all__ = [
     "chars",
     "chars_of",
     "decimal",
-    "declared",
     "discard_capture",
     "distinct",
     "div",

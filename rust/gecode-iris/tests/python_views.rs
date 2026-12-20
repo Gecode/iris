@@ -214,12 +214,15 @@ import importlib
 import json
 import sys
 
-import gecode_iris.build as ib
-
 root = pathlib.Path(sys.argv[1])
 sys.path.insert(0, str(root / "src"))
 entries = 0
 manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+# The views import only the data API.
+for entry in manifest:
+    importlib.import_module(entry["module"])
+if "gecode_iris.build" in sys.modules:
+    print("DIFF a view imports gecode_iris.build")
 for entry in manifest:
     name = entry["module"]
     libraries = [
@@ -227,7 +230,7 @@ for entry in manifest:
     ]
     spec = iris.Spec.load(entry["spec"], libraries=libraries)
     view = importlib.import_module(name)
-    pairs = sorted((key, value) for key, value in vars(view).items() if isinstance(value, ib.Field))
+    pairs = sorted((key, value) for key, value in vars(view).items() if isinstance(value, iris.Field))
     if len(pairs) != entry["handles"]:
         print(f"DIFF {name}: {len(pairs)} handles, not {entry['handles']}")
     entries += compare(spec, entry["reads"], pairs, name)

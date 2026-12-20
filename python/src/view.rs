@@ -176,8 +176,8 @@ impl PyRecord {
 
     /// The value at a field name, or at a path of names and indices given
     /// as a tuple; `"$tag"` names the tag of a variant's selected arm. The
-    /// `Data` of a read also takes a handle of `gecode_iris.build`, which
-    /// reads its field.
+    /// `Data` of a read also takes a typed handle of `gecode_iris`, or of
+    /// `gecode_iris.build`, which reads its field.
     fn __getitem__<'py>(
         slf: &Bound<'py, Self>,
         key: &Bound<'py, PyAny>,
@@ -535,8 +535,8 @@ fn python_value<'py>(
     }
 }
 
-/// The values of the field at `path` of `data`, as a handle of
-/// `gecode_iris.build` reads them: one list for each array on the way and
+/// The values of the field at `path` of `data`, as a typed handle of
+/// `gecode_iris` reads them: one list for each array on the way and
 /// below the field, crossing the selected arm of each variant, with `None`
 /// where an optional value is absent or the selected arm lacks the next
 /// field. A record, matrix or array beneath no further path is a view, and a

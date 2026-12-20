@@ -302,6 +302,35 @@ jobs:
               /tmp/env/bin/iris check ../conformance/cases/1.0/spec-examples/README--opening-jobshop/spec.iris
             '
 
+  # The release check: a hand-written client of the data API, type-checked
+  # in strict mode and run against views that the wheel's iris writes.
+  client:
+    name: Release check client (Python ${{ matrix.python }})
+    needs: wheel
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.15']
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wheel-manylinux-x86_64
+          path: dist
+      - name: Install wheel with numpy, mypy and pyright
+        working-directory: python
+        run: |
+          uv venv --python "${{ matrix.python }}" "$RUNNER_TEMP/iris-env"
+          uv pip install --python "$RUNNER_TEMP/iris-env/bin/python" ../dist/*.whl numpy --group lint
+      - name: Run the client against fresh views
+        working-directory: python
+        run: '"$RUNNER_TEMP/iris-env/bin/python" -I release-check/check.py'
+
   builder-round-trip:
     name: Builder round trip (Python ${{ matrix.python }})
     needs: wheel

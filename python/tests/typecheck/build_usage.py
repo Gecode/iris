@@ -192,8 +192,10 @@ def settings_and_expressions(data: iris.Data) -> iris.Spec:
     return b.build(libraries=[iris.Library("Gecode", {"max_int": 2147483647})])
 
 
-def declared(data: iris.Data) -> None:
-    rows = ib.declared(("jobs", "m"), ib.IntField[list[int]])
-    assert_type(data[rows], list[int])
-    anything = ib.declared(("jobs",), ib.DynField)
-    assert_type(data[anything], Any)
+def builder_handles_are_data_handles(data: iris.Data) -> None:
+    b = ib.SpecBuilder()
+    n = b.field("n").read(ib.int_)
+    as_data: iris.IntField[int] = n
+    keyed: iris.Field[int] = n
+    assert_type(data[as_data], int)
+    assert_type(data[keyed], int)
