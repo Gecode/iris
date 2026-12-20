@@ -5,42 +5,52 @@ from typing import NamedTuple
 import gecode_iris as iris
 import gecode_iris.build as ib
 
+# A cell's character; its position is the digit, so "." is 0, an empty cell.
+DIGITS = ".123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0"
+
 
 class Sudoku(NamedTuple):
-    """A Sudoku reader: the grid size, the box size, and the cells, with 0 for a
-    blank."""
+    """A reader of Sudoku puzzles, any number to a file: a header line with
+    the size and the box shape, then one line of cells per row."""
 
     spec: iris.Spec
     n: ib.IntField[int]
-    box_width: ib.IntField[int]
-    box_height: ib.IntField[int]
+    width: ib.IntField[int]
+    height: ib.IntField[int]
     cells: ib.IntField[list[list[int]]]
 
 
-SYMBOLS = "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0"
-"""Cell values from 1 to 36, so ``1`` reads as 1 and ``0`` as 36."""
+def read_size(reader: ib.Read0[ib.Required]) -> ib.IntField[int]:
+    return reader.read(ib.int_range(1, 36))
 
 
 def sudoku() -> Sudoku:
     b = ib.SpecBuilder("sudoku")
-    with b.instances() as i:
-        n = i.capture("n", ib.at_least(1))
-        box_width = i.capture("box_width", ib.at_least(1))
-        box_height = i.capture("box_height", ib.at_least(1))
-        i.line(("# size=", n, " box=", box_width, "x", box_height))
-        cells = i.read("cells", ib.alphabet(SYMBOLS, blank=".").dims(n, n))
-        i.check(box_width * box_height == n, "boxes must tile the grid")
-        i.check(ib.max(cells) <= n, "a value is larger than the size of the grid")
-    return Sudoku(b.build(), n, box_width, box_height, cells)
+    size = b.define_type("Size", read_size)
+    with b.instances() as puzzle:
+        n = puzzle.capture("n", size)
+        width = puzzle.capture("width", size)
+        height = puzzle.capture("height", size)
+        puzzle.line(("# size=", n, " box=", width, "x", height))
+        puzzle.check(width * height == n, "wrong box area")
+        digits = ib.chars_of(DIGITS).as_indices_from(0)
+        cells = puzzle.field("cells").each(n).line().read(digits)
+        rows = ib.over(cells).named("row")
+        puzzle.check(rows.all(lambda row: ib.size(row) == n), "wrong row width")
+        puzzle.check(
+            rows.all(lambda row: ib.over(row).named("cell").all(lambda cell: cell <= n)),
+            "digit too large",
+        )
+    return Sudoku(b.build(), n, width, height, cells)
 
 
 def main() -> None:
     puzzle = sudoku()
-    data = puzzle.spec.read("formats/sudoku/cases/four-by-four/input.txt")
-    n, width, height = data[puzzle.n], data[puzzle.box_width], data[puzzle.box_height]
-    print(f"{n}x{n} grid with {width}x{height} boxes")
-    for row in data[puzzle.cells]:
-        print(row)
+    for data in puzzle.spec.read_all("formats/sudoku/cases/four-by-four/input.txt"):
+        n = data[puzzle.n]
+        print(f"{n}x{n} grid with {data[puzzle.width]}x{data[puzzle.height]} boxes")
+        for row in data[puzzle.cells]:
+            print("  " + " ".join(DIGITS[digit] for digit in row))
 
 
 if __name__ == "__main__":

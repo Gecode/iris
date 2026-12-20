@@ -7,94 +7,72 @@ import gecode_iris.build as ib
 
 
 class Tsplib(NamedTuple):
-    """A TSPLIB reader. A file gives either an explicit distance matrix or node
-    coordinates, from which the distances follow."""
+    """A TSPLIB reader. A file gives either an explicit distance matrix, in
+    one of nine packings, or node coordinates, from which the distances
+    follow; the other is absent."""
 
     spec: iris.Spec
     name: ib.StrField[str | None]
     n: ib.IntField[int]
-    edge_weight_type: ib.StrField[str | None]
-    weight: ib.IntField[list[list[int]] | None]
-    x: ib.FloatField[list[float] | None]
-    y: ib.FloatField[list[float] | None]
+    metric: ib.StrField[str]
+    weights: ib.MatrixField[iris.Matrix[int] | None]
+    x: ib.FloatField[list[float | None] | None]
+    y: ib.FloatField[list[float | None] | None]
 
 
-class Coordinates(NamedTuple):
-    """The entries of one section of numbered coordinates."""
-
-    nodes: ib.Record
-    x: ib.FloatField[list[float] | None]
-    y: ib.FloatField[list[float] | None]
-
-
-def one_of(entry: ib.StrField[str | None], *values: str) -> ib.IntExpr:
-    """Whether ``entry`` is one of ``values``: ``entry == "A" || entry == "B"``."""
-    first, *rest = values
-    test = entry == first
-    for value in rest:
-        test = test | (entry == value)
-    return test
+PACKINGS = {
+    "FULL_MATRIX": ib.Packing.FULL,
+    "LOWER_ROW": ib.Packing.LOWER_BY_ROWS,
+    "UPPER_ROW": ib.Packing.UPPER_BY_ROWS,
+    "LOWER_COL": ib.Packing.LOWER_BY_COLUMNS,
+    "UPPER_COL": ib.Packing.UPPER_BY_COLUMNS,
+    "LOWER_DIAG_ROW": ib.Packing.LOWER_DIAGONAL_BY_ROWS,
+    "UPPER_DIAG_ROW": ib.Packing.UPPER_DIAGONAL_BY_ROWS,
+    "LOWER_DIAG_COL": ib.Packing.LOWER_DIAGONAL_BY_COLUMNS,
+    "UPPER_DIAG_COL": ib.Packing.UPPER_DIAGONAL_BY_COLUMNS,
+}
 
 
-Sections = ib.Arms[ib.Scope0[ib.Required], ib.Scope0[None]]
+def read_metric(reader: ib.Read0[ib.Required]) -> ib.StrField[str]:
+    return reader.read(ib.one_of("EXPLICIT", "EUC_2D", "CEIL_2D", "ATT", "GEO"))
 
 
-@ib.track_caller
-def coordinate_section(arms: Sections, title: str, n: ib.IntField[int], prefix: str) -> Coordinates:
-    """Adds the optional section ``title`` of ``n`` lines ``node x y``, with the
-    entries named ``{prefix}node``, ``{prefix}x`` and ``{prefix}y``."""
-    with arms.arm(title, optional=True) as a, a.repeat(n) as line:
-        line.read(f"{prefix}node", ib.int_)
-        x = line.read(f"{prefix}x", ib.float_)
-        y = line.read(f"{prefix}y", ib.float_)
-    return Coordinates(line.record, x, y)
+def read_coord(reader: ib.Read0[ib.Required]) -> ib.FloatField[float]:
+    return reader.read(ib.float_range(-1e9, 1e9))
+
+
+def read_packing(reader: ib.Read0[ib.Required]) -> ib.StrField[str]:
+    return reader.read(ib.layouts(PACKINGS))
 
 
 def tsplib() -> Tsplib:
     b = ib.SpecBuilder("tsplib")
-    b.comment("COMMENT")
-    name = b.optional_capture("name", ib.rest)
-    problem_type = b.optional_capture("type", ib.word)
-    n = b.capture("n", ib.int_range(2, 46340))
-    edge_weight_type = b.optional_capture("edge_weight_type", ib.word)
-    edge_weight_format = b.optional_capture("edge_weight_format", ib.word)
-    node_coord_type = b.optional_capture("node_coord_type", ib.word)
-    display_data_type = b.optional_capture("display_data_type", ib.word)
-    with b.sections(until="EOF") as s:
-        s.arm(("NAME : ", name), optional=True)
-        s.arm(("TYPE : ", problem_type), optional=True)
-        s.arm(("DIMENSION : ", n))
-        s.arm(("EDGE_WEIGHT_TYPE : ", edge_weight_type), optional=True)
-        s.arm(("EDGE_WEIGHT_FORMAT : ", edge_weight_format), optional=True)
-        s.arm(("NODE_COORD_TYPE : ", node_coord_type), optional=True)
-        s.arm(("DISPLAY_DATA_TYPE : ", display_data_type), optional=True)
-        coordinates = coordinate_section(s, "NODE_COORD_SECTION", n, "")
-        with s.arm("EDGE_WEIGHT_SECTION", optional=True) as a:
-            with a.if_(~ib.defined(edge_weight_format)) as t:
-                t.set(edge_weight_format, "FULL_MATRIX")
-            bound = ib.div(ib.gecode.INT_MAX, n)
-            weights = ib.int_range(0, bound).dims(n, n).layout(edge_weight_format)
-            weight = a.read("weight", weights)
-        coordinate_section(s, "DISPLAY_DATA_SECTION", n, "display_")
-    with b.if_(~ib.defined(edge_weight_type)) as t:
-        t.set(edge_weight_type, "EXPLICIT")
-
-    x, y = coordinates.x, coordinates.y
-    with b.if_(edge_weight_type == "EXPLICIT") as t:
-        t.check(ib.defined(weight), "no EDGE_WEIGHT_SECTION")
-        t.check(ib.size(weight) == n, "edge weights do not match DIMENSION")
-    with b.else_() as e:
-        e.check(
-            one_of(edge_weight_type, "EUC_2D", "CEIL_2D", "ATT", "GEO"),
-            "EDGE_WEIGHT_TYPE must be EXPLICIT, EUC_2D, CEIL_2D, ATT, or GEO",
-        )
-        e.check(ib.defined(x), "no NODE_COORD_SECTION")
-        e.check(ib.size(coordinates.nodes) == n, "coordinates do not match DIMENSION")
-        e.check(
-            (x >= -1e9) & (x <= 1e9) & (y >= -1e9) & (y <= 1e9),
-            "coordinates must be between -1e9 and 1e9",
-        )
-    return Tsplib(b.build(), name, n, edge_weight_type, weight, x, y)
+    metric_type = b.define_type("Metric", read_metric)
+    coord = b.define_type("Coord", read_coord)
+    packing_type = b.define_type("Packing", read_packing)
+    with b.sections(ib.until("EOF")) as arms:
+        name = arms.arm("name", "NAME :").optional().read(ib.rest)
+        arms.arm("comments", "COMMENT :").many().read(ib.rest)
+        arms.arm("kind", "TYPE :").optional().read(ib.word)
+        n = arms.arm("n", "DIMENSION :").read(ib.int_range(2))
+        metric = arms.arm("metric", "EDGE_WEIGHT_TYPE :").read_or(metric_type, "EXPLICIT")
+        packing = arms.arm("packing", "EDGE_WEIGHT_FORMAT :").read_or(packing_type, "FULL_MATRIX")
+        arms.arm("coord_type", "NODE_COORD_TYPE :").optional().read(ib.word)
+        arms.arm("display_type", "DISPLAY_DATA_TYPE :").optional().read(ib.word)
+        nodes = arms.arm("nodes", "NODE_COORD_SECTION").required_when(metric != "EXPLICIT")
+        with nodes.after().keyed(n, "id", 1) as node:
+            node.field("id").read(ib.int_)
+            x = node.field("x").read(coord)
+            y = node.field("y").read(coord)
+        distances = ib.matrix(n, n, ib.int_range(0), layout=packing)
+        weight_section = arms.arm("weights", "EDGE_WEIGHT_SECTION")
+        weights = weight_section.required_when(metric == "EXPLICIT").after().read(distances)
+        display = arms.arm("display", "DISPLAY_DATA_SECTION").optional()
+        with display.after().keyed(n, "id", 1) as point:
+            point.field("id").read(ib.int_)
+            point.field("x").read(ib.float_)
+            point.field("y").read(ib.float_)
+    return Tsplib(b.build(), name, n, metric, weights, x, y)
 
 
 def main() -> None:
@@ -102,15 +80,12 @@ def main() -> None:
     for case in ["explicit-five", "euc-2d-five"]:
         data = problem.spec.read(f"formats/tsplib/cases/{case}/input.txt")
         name = data[problem.name] or "unnamed"
-        weight_type = data[problem.edge_weight_type] or "?"
-        print(f"{name}: {data[problem.n]} cities, {weight_type}")
-        weight = data[problem.weight]
-        if weight is not None:
-            for row in weight:
-                print(f"  {row}")
-        x, y = data[problem.x], data[problem.y]
-        if x is not None and y is not None:
-            print(f"  x {x}\n  y {y}")
+        print(f"{name}: {data[problem.n]} cities, {data[problem.metric]}")
+        weights, x, y = data[problem.weights], data[problem.x], data[problem.y]
+        print(f"  weights {'absent' if weights is None else weights.to_list()}")
+        print(
+            f"  coordinates {'absent' if x is None or y is None else list(zip(x, y, strict=True))}"
+        )
 
 
 if __name__ == "__main__":

@@ -69,15 +69,12 @@ python-version = "3.10"
 [tool.ty.src]
 # The misuse files' errors are intended; pyright and mypy check that they are
 # reported. The t-string files need Python 3.14: check them with
-# `ty check --python-version 3.14 FILE...`. The format builders listed in
-# ../conformance/gaps/python-tests.json still use the Iris 0.1 builder and
-# wait for their task there.
+# `ty check --python-version 3.14 FILE...`.
 exclude = [
     "tests/typecheck/data_misuse.py",
     "tests/typecheck/build_misuse.py",
     "tests/test_build_tstrings.py",
     "tests/typecheck/build_tstrings.py",
-    "examples/build_*.py",
 ]
 
 # numpy is optional: the stubs name its array type, and the guide's array

@@ -1,6 +1,10 @@
 u8_01: 8 items
-  capacity 150, at best 4 bins
-  sizes [21, 99, 64, 40, 83, 58, 77, 33]
+  capacity 150.0, at best 4 bins
+  sizes 21.0, 99.0, 64.0, 40.0, 83.0, 58.0, 77.0, 33.0
 t6_00: 6 items
   capacity 100.0, at best 2 bins
-  sizes [36.6, 25.4, 49.2, 37.5, 25.9, 25.4]
+  sizes 36.6, 25.4, 49.2, 37.5, 25.9, 25.4
+catalog:
+  0 u5_00: ok
+  1 u5_01: E-CHECK-FAILED item does not fit
+  2 u5_02: ok

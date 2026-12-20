@@ -46,9 +46,10 @@ commands; its build checks that they still appear here.
 `LANGUAGE_VERSION: str`, exported by `gecode_iris`, reports `"1.0"` from the
 Rust reader. The package reads this one language. The conformance driver
 answers any other `--version` with the `E-CALL-VERSION` error document and
-exit 1, as the Rust driver does. The spec builder in `gecode_iris.build` and the files that
-[`python-tests.json`](../conformance/gaps/python-tests.json) lists still use
-the 0.1 data API and wait for their tasks there.
+exit 1, as the Rust driver does. The spec builder in `gecode_iris.build`
+writes Iris 1.0 too, and
+[`python-tests.json`](../conformance/gaps/python-tests.json) lists no test
+or example that still uses the 0.1 API.
 
 ### Specs and libraries
 
@@ -236,9 +237,8 @@ reader spec from Python code. It follows the
 [builder design brief](../docs/builders.md) and the Rust
 `gecode_iris::build` module statement for statement: `b.source()` returns
 the emitted text, and `b.build()` parses it into an ordinary `Spec`. The
-builder is pure Python; the format builders in `examples/` still use the
-0.1 builder and wait for task v1-062 in
-[`python-tests.json`](../conformance/gaps/python-tests.json).
+builder is pure Python. The `build_*.py` files in `examples/` build each
+reader spec of `formats/` this way.
 
 ```python
 from gecode_iris import build as ib
@@ -427,11 +427,11 @@ full signatures. `tests/test_package.py` fails when the stub and the module
 declare different names. The builder's stub names numpy's array type;
 numpy is optional, so `[tool.ty.analysis]` lets ty pass without it, and
 treats that type as unknown. ty skips `tests/typecheck/data_misuse.py`,
-whose errors are intended, and the files that
+whose errors are intended. `tests/conftest.py` and `tests/test_examples.py`
+skip the files that
 [`python-tests.json`](../conformance/gaps/python-tests.json) lists, which
-`tests/conftest.py` and `tests/test_examples.py` skip too.
-`tests/test_inventory.py` checks that every listed file exists, names its
-task and has a live replacement.
+are none now, and `tests/test_inventory.py` checks that every listed file
+exists, names its task and has a live replacement.
 
 Run the test suite without numpy and with it. `--with` adds numpy for one
 run without installing it into `.venv`; the tests that need numpy are
@@ -457,7 +457,7 @@ uv run --no-sync pyright tests/typecheck/data_misuse.py
 The last two commands exit with status 1. Each reports errors on every
 marked line and on no other line.
 
-The saved 0.1 builder's handle types have the same pair of files, `build_usage.py`,
+The builder's handle types have the same pair of files, `build_usage.py`,
 whose `assert_type` calls pin the type of each value type, depth and
 presence, and `build_misuse.py`. `build_tstrings.py` uses t-strings, so the
 checkers read it as Python 3.14:
@@ -474,6 +474,15 @@ uv run --no-sync --with numpy pyright --pythonversion 3.14 tests/typecheck/build
 ty skips the misuse files and the t-string files; check the t-string files
 with `uv run --no-sync ty check --python-version 3.14
 tests/test_build_tstrings.py tests/typecheck/build_tstrings.py`.
+
+The format builders in `examples/` give each handle the exact type that
+`data[handle]` returns, so both checkers in strict mode check them against
+the stub, with the test that reads every format case through them:
+
+```sh
+uv run --no-sync mypy examples/build_*.py tests/test_format_builders.py
+uv run --no-sync pyright examples/build_*.py tests/test_format_builders.py
+```
 
 Check the Rust crate from the repository root:
 
@@ -515,14 +524,20 @@ a file in `examples/` does not appear in the guide or a `.sh` recording
 differs from the Rust CLI. After changing an example, run it from the
 repository root and update its `.out` file.
 
-The `build_*.py` examples are the 0.1 format builders, one per directory in
-`formats/`; they and `tests/test_format_builders.py` wait for task v1-062. `tests/test_format_builders.py` (part of pytest) runs the installed
-`iris conformance` on each format directory with
-`tests/format_builder_driver.py`, a conformance driver that answers with the
-spec the format's builder builds in place of the case's own. The runner judges
-every case as it judges any driver, so the builder must give each case's
-expected data or error with its parameters and operation, as the Rust test
-`rust/gecode-iris/tests/format_builders.rs` requires of the Rust builders.
+The `build_*.py` examples are the format builders, one per directory in
+`formats/`. Each function, named after its format, returns a named tuple of
+the built `Spec` and the typed handles that a solver needs, and each example
+reads real cases of its format. `tests/test_format_builders.py` (part of
+pytest) reads every case of every format through the spec the format's
+builder builds, with the case's operation, selector and parameters, and
+compares the data or error document with the expected one, spec spans
+aside: a built spec prints one statement to a line, so its spans differ
+from those of the format's text, and the conformance runner, which compares
+them, cannot judge it. In their place, an error whose expected document has
+a spec span must name its statement's line in the builder's file as
+`call_site`, and one without must have none. The test also checks each
+error's `code`, `path`, `input_span` and `instance` attributes, and that
+each built spec has the schema of the format's text.
 Run it alone with `uv run --no-sync pytest tests/test_format_builders.py`.
 
 ## API reference

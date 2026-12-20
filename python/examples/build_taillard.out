@@ -1,10 +1,11 @@
-instance 5678: 4 jobs on 2 machines, bounds 27..30
-  durations [9, 1, 6, 8]
-  durations [2, 7, 5, 3]
-instance 4321: 3 jobs on 3 machines, bounds 11..14
-  durations [3, 2, 4]
-  durations [2, 5, 1]
-  durations [4, 3, 2]
-  machines [0, 1, 2]
-  machines [1, 2, 0]
-  machines [2, 0, 1]
+flow shop 5678: 4 jobs on 2 machines, bounds 27..30
+  machine seed None
+  by machine [[9, 1, 6, 8], [2, 7, 5, 3]]
+job shop 4321: 3 jobs on 3 machines, bounds 11..14
+  machine seed 8765
+  by job [[3, 2, 4], [2, 5, 1], [4, 3, 2]]
+  machine order [[0, 1, 2], [1, 2, 0], [2, 0, 1]]
+catalog:
+  0 seed 1111: ok
+  1 seed 3333: E-CHECK-FAILED machine repeated
+  2 seed 5555: E-CHECK-FAILED bounds reversed

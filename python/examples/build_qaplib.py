@@ -7,22 +7,21 @@ import gecode_iris.build as ib
 
 
 class Qaplib(NamedTuple):
-    """A QAPLIB reader: the size n, then the n x n matrices A and B. QAPLIB says
-    only that one is the flow matrix and the other the distance matrix."""
+    """A QAPLIB reader: the size, then the flow and distance matrices, whose
+    rows may wrap across lines."""
 
     spec: iris.Spec
     n: ib.IntField[int]
-    a: ib.IntField[list[list[int]]]
-    b: ib.IntField[list[list[int]]]
+    a: ib.MatrixField[iris.Matrix[int]]
+    b: ib.MatrixField[iris.Matrix[int]]
 
 
 def qaplib() -> Qaplib:
-    b = ib.SpecBuilder("qaplib")
-    # Numbers are separated by any white space, so a matrix row may span lines.
-    n = b.read("n", ib.at_least(1))
-    matrix_a = b.read("a", ib.int_.dims(n, n))
-    matrix_b = b.read("b", ib.int_.dims(n, n))
-    return Qaplib(b.build(), n, matrix_a, matrix_b)
+    builder = ib.SpecBuilder("qaplib")
+    n = builder.field("n").read(ib.int_range(1))
+    a = builder.field("a").read(ib.matrix(n, n, ib.int_, wrapped=True))
+    b = builder.field("b").read(ib.matrix(n, n, ib.int_, wrapped=True))
+    return Qaplib(builder.build(), n, a, b)
 
 
 def main() -> None:
@@ -30,7 +29,7 @@ def main() -> None:
     data = problem.spec.read("formats/qaplib/cases/wrapped-rows/input.txt")
     print(f"size {data[problem.n]}")
     for name, matrix in [("A", data[problem.a]), ("B", data[problem.b])]:
-        print(f"{name}:")
+        print(f"{name}, shape {matrix.shape}:")
         for row in matrix:
             print(f"  {row}")
 

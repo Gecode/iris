@@ -73,6 +73,11 @@ jobs:
           done
           uv run --no-sync --with numpy mypy --python-version 3.14 tests/typecheck/build_tstrings.py
           uv run --no-sync --with numpy pyright --pythonversion 3.14 tests/typecheck/build_tstrings.py
+      # The format builders pin the handle types of real formats.
+      - name: Type-check the format builders
+        run: |
+          uv run --no-sync mypy examples/build_*.py tests/test_format_builders.py
+          uv run --no-sync pyright examples/build_*.py tests/test_format_builders.py
       - name: Check stubs reject misuse on each marked line
         run: |
           for name in data_misuse build_misuse; do

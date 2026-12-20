@@ -7,76 +7,71 @@ import gecode_iris.build as ib
 
 
 class Cvrplib(NamedTuple):
-    """A CVRPLIB reader for the capacitated vehicle routing problem: the vehicle
-    capacity, the demand of each node, the depots, and either an explicit
-    distance matrix or node coordinates."""
+    """A CVRPLIB reader for capacitated vehicle routing: the TSPLIB sections
+    of a graph, given by distances or by coordinates, with a demand per node
+    and the depots."""
 
     spec: iris.Spec
     name: ib.StrField[str | None]
     n: ib.IntField[int]
     capacity: ib.IntField[int]
-    edge_weight_type: ib.StrField[str]
-    weight: ib.IntField[list[list[int]] | None]
-    x: ib.FloatField[list[float] | None]
-    y: ib.FloatField[list[float] | None]
-    demand: ib.IntField[list[int]]
-    depot: ib.IntField[list[int]]
+    metric: ib.StrField[str]
+    weights: ib.MatrixField[iris.Matrix[int] | None]
+    x: ib.FloatField[list[float | None] | None]
+    y: ib.FloatField[list[float | None] | None]
+    demands: ib.IntField[list[int]]
+    depots: ib.IntField[list[int]]
+
+
+def read_metric(reader: ib.Read0[ib.Required]) -> ib.StrField[str]:
+    return reader.read(ib.one_of("EXPLICIT", "EUC_2D"))
+
+
+def read_coord(reader: ib.Read0[ib.Required]) -> ib.FloatField[float]:
+    return reader.read(ib.float_range(-1e9, 1e9))
+
+
+def read_packing(reader: ib.Read0[ib.Required]) -> ib.StrField[str]:
+    return reader.read(
+        ib.layouts({"FULL_MATRIX": ib.Packing.FULL, "LOWER_ROW": ib.Packing.LOWER_BY_ROWS})
+    )
 
 
 def cvrplib() -> Cvrplib:
     b = ib.SpecBuilder("cvrplib")
-    name = b.optional_capture("name", ib.rest)
-    comment = b.optional_capture("comment", ib.rest)
-    n = b.capture("n", ib.int_range(2, 46340))
-    capacity = b.capture("capacity", ib.at_least(1))
-    edge_weight_type = b.capture("edge_weight_type", ib.word)
-    edge_weight_format = b.optional_capture("edge_weight_format", ib.word)
-    display_data_type = b.optional_capture("display_data_type", ib.word)
-    with b.sections(until="EOF") as s:
-        s.arm(("NAME : ", name), optional=True)
-        s.arm(("COMMENT : ", comment), optional=True)
-        s.arm("TYPE : CVRP")
-        s.arm(("DIMENSION : ", n))
-        s.arm(("CAPACITY : ", capacity))
-        s.arm(("EDGE_WEIGHT_TYPE : ", edge_weight_type))
-        s.arm(("EDGE_WEIGHT_FORMAT : ", edge_weight_format), optional=True)
-        s.arm(("DISPLAY_DATA_TYPE : ", display_data_type), optional=True)
-        with s.arm("NODE_COORD_SECTION", optional=True) as a, a.repeat(n) as node:
-            node.as_name("nodes")
-            node.index(1)
-            x = node.read("x", ib.float_)
-            y = node.read("y", ib.float_)
-        with s.arm("EDGE_WEIGHT_SECTION", optional=True) as a:
-            with a.if_(~ib.defined(edge_weight_format)) as t:
-                t.set(edge_weight_format, "FULL_MATRIX")
-            bound = ib.div(ib.gecode.INT_MAX, n)
-            weights = ib.int_range(0, bound).dims(n, n).layout(edge_weight_format)
-            weight = a.read("weight", weights)
-        with s.arm("DEMAND_SECTION") as a, a.repeat(n) as node:
-            node.as_name("demands")
-            node.index(1)
-            demand = node.read("demand", ib.at_least(0))
-        demands = node.record
-        with s.arm("DEPOT_SECTION") as a:
-            depot = a.list("depot", ib.int_range(1, n).until(-1))
-
-    with b.if_(edge_weight_type == "EXPLICIT") as t:
-        t.check(ib.defined(weight), "EXPLICIT needs an EDGE_WEIGHT_SECTION")
-    with b.else_() as e:
-        e.check(edge_weight_type == "EUC_2D", "EDGE_WEIGHT_TYPE must be EXPLICIT or EUC_2D")
-        e.check(ib.defined(x), "EUC_2D needs a NODE_COORD_SECTION")
-        e.check(
-            (x >= -1e9) & (x <= 1e9) & (y >= -1e9) & (y <= 1e9),
-            "coordinates must be between -1e9 and 1e9",
-        )
-    b.check(demand <= capacity, "a demand exceeds CAPACITY")
-    b.check(ib.size(depot) >= 1, "DEPOT_SECTION lists no depot")
-    b.check(ib.distinct(depot), "DEPOT_SECTION lists a depot twice")
+    metric_type = b.define_type("Metric", read_metric)
+    coord = b.define_type("Coord", read_coord)
+    packing_type = b.define_type("Packing", read_packing)
+    with b.sections(ib.until("EOF")) as arms:
+        name = arms.arm("name", "NAME :").optional().read(ib.rest)
+        arms.arm("comments", "COMMENT :").many().read(ib.rest)
+        arms.discard("TYPE :").read(ib.one_of("CVRP"))
+        n = arms.arm("n", "DIMENSION :").read(ib.int_range(2))
+        capacity = arms.arm("capacity", "CAPACITY :").read(ib.int_range(1))
+        metric = arms.arm("metric", "EDGE_WEIGHT_TYPE :").read(metric_type)
+        packing = arms.arm("packing", "EDGE_WEIGHT_FORMAT :").read_or(packing_type, "FULL_MATRIX")
+        arms.arm("display_type", "DISPLAY_DATA_TYPE :").optional().read(ib.word)
+        nodes = arms.arm("nodes", "NODE_COORD_SECTION").required_when(metric == "EUC_2D")
+        with nodes.after().keyed(n, "id", 1) as node:
+            node.field("id").read(ib.int_)
+            x = node.field("x").read(coord)
+            y = node.field("y").read(coord)
+        distances = ib.matrix(n, n, ib.int_range(0), layout=packing)
+        weight_section = arms.arm("weights", "EDGE_WEIGHT_SECTION")
+        weights = weight_section.required_when(metric == "EXPLICIT").after().read(distances)
+        with arms.arm("demands", "DEMAND_SECTION").after().keyed(n, "id", 1) as demand:
+            demand.field("id").read(ib.int_)
+            amount = demand.field("amount").read(ib.int_range(0))
+        depot_section = arms.arm("depots", "DEPOT_SECTION").after().until_number(-1)
+        depots = depot_section.read(ib.int_range(1, n))
+    demands = demand.record
+    b.check(ib.over(demands).all(lambda d: d.get(amount) <= capacity), "demand over capacity")
+    b.check((ib.size(depots) > 0) & ib.distinct(depots), "need distinct depots")
     b.check(
-        ib.all(depot, lambda d: demands.list[d - 1][demand] == 0),
-        "a depot must have demand 0",
+        ib.over(depots).all(lambda d: demands.at(d - 1).get(amount) == 0),
+        "depot has demand",
     )
-    return Cvrplib(b.build(), name, n, capacity, edge_weight_type, weight, x, y, demand, depot)
+    return Cvrplib(b.build(), name, n, capacity, metric, weights, x, y, amount, depots)
 
 
 def main() -> None:
@@ -85,15 +80,13 @@ def main() -> None:
         data = problem.spec.read(f"formats/cvrplib/cases/{case}/input.txt")
         name = data[problem.name] or "unnamed"
         print(f"{name}: {data[problem.n]} nodes, capacity {data[problem.capacity]}")
-        print(f"  {data[problem.edge_weight_type]}, depots {data[problem.depot]}")
-        print(f"  demands {data[problem.demand]}")
-        weight = data[problem.weight]
-        if weight is not None:
-            for row in weight:
-                print(f"  {row}")
-        x, y = data[problem.x], data[problem.y]
-        if x is not None and y is not None:
-            print(f"  x {x}\n  y {y}")
+        print(f"  {data[problem.metric]}, depots {data[problem.depots]}")
+        print(f"  demands {data[problem.demands]}")
+        weights, x, y = data[problem.weights], data[problem.x], data[problem.y]
+        print(f"  weights {'absent' if weights is None else weights.to_list()}")
+        print(
+            f"  coordinates {'absent' if x is None or y is None else list(zip(x, y, strict=True))}"
+        )
 
 
 if __name__ == "__main__":

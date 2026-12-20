@@ -1,8 +1,14 @@
 handmade-or: 3 jobs on 3 machines
-job 0: machines [0, 1, 2], durations [2, 3, 1]
-job 1: machines [1, 2, 0], durations [1, 4, 2]
-job 2: machines [2, 0, 1], durations [3, 1, 2]
+  job 0: m0 for 2, m1 for 3, m2 for 1
+  job 1: m1 for 1, m2 for 4, m0 for 2
+  job 2: m2 for 3, m0 for 1, m1 for 2
+unnamed: 3 jobs on 3 machines
+  job 0: m0 for 3, m2 for 2, m1 for 4
+  job 1: m1 for 2, m0 for 1, m2 for 3
+  job 2: m2 for 4, m1 for 3, m0 for 2
 
-E-CHECK-FAILED at formats/jobshop/cases/duplicate-machine/input.txt:3:1
-check failed for record 1 of 'jobs': a job uses a machine twice; each job must use every machine once
-call site: build_jobshop.py:43, in jobshop()
+E-CHECK-FAILED at formats/jobshop/cases/duplicate-machine/input.txt:3:5
+a job uses a machine twice
+path ('jobs', 0, 'steps', 1, 'machine')
+token '0'
+call site: build_jobshop.py:38, in jobshop()

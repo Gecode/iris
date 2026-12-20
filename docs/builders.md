@@ -1218,6 +1218,9 @@ Each implementation's builder is tested in four ways:
    TypeScript ones are in `typescript/examples`, which
    `test/format-builders.test.ts` runs on every format case inside
    `npm test`.
+   The Python ones are in `python/examples`, through which pytest's
+   `tests/test_format_builders.py` reads every format case, judging an
+   error's place in the spec by its call site in the builder.
 3. **Type tests.** Accesses must have the expected types, and misuse must
    fail to compile: Rust `trybuild`, TypeScript `@ts-expect-error` with
    a local type-equality helper, Python `assert_type` under pyright and mypy, C++

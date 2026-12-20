@@ -26,8 +26,8 @@ the TypeScript generator's tests, its builder round trip and its views test;
 the listed families are the other languages' builders and views and the
 format builders.
 
-`python-tests.json` does the same for the Python package. Its tests skip the
-listed files, the format builders, which still use the 0.1 builder, and
+`python-tests.json` does the same for the Python package. It lists no files
+now, since the format builders read Iris 1.0 too, and
 `python/tests/test_conformance.py` requires the Python driver to fail exactly
 the cases in `rust.json`. Cases the Rust driver refuses as transport gaps
 must also be transport gaps for Python. Like the Rust driver, the Python

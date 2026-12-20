@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -71,17 +70,8 @@ class Request:
     libraries: tuple[str, ...] = ()
 
 
-# Turns a spec path and its libraries, in registration order, into a spec.
-Load = Callable[[str, Sequence[iris.Library]], iris.Spec]
-
-
-def load_spec(path: str, libraries: Sequence[iris.Library]) -> iris.Spec:
-    return iris.Spec.load(path, libraries=libraries)
-
-
-def main(args: list[str], load: Load = load_spec) -> int:
-    """Answer the request in ``args``, with ``load`` turning its spec path into a
-    spec; tests/format_builder_driver.py builds the spec instead."""
+def main(args: list[str]) -> int:
+    """Answer the request in ``args``."""
     try:
         request = parse_request(args)
     except Misuse as error:
@@ -90,7 +80,7 @@ def main(args: list[str], load: Load = load_spec) -> int:
         if request.version != SUPPORTED_VERSION:
             write(VERSION_REFUSAL)
             return EXIT_LANGUAGE_ERROR
-        status, document = outcome(request, load)
+        status, document = outcome(request)
         write(document)
     except NotImplementedError as error:
         return report(EXIT_MISUSE, str(error))
@@ -99,20 +89,20 @@ def main(args: list[str], load: Load = load_spec) -> int:
     return status
 
 
-def outcome(request: Request, load: Load) -> tuple[int, str]:
+def outcome(request: Request) -> tuple[int, str]:
     """Return the exit status and its document; a language error is a result."""
     try:
-        return EXIT_SUCCESS, success_document(request, load)
+        return EXIT_SUCCESS, success_document(request)
     except iris.Error as error:
         return EXIT_LANGUAGE_ERROR, error.to_json()
 
 
-def success_document(request: Request, load: Load) -> str:
+def success_document(request: Request) -> str:
     """Return the success document: parse JSON, data JSON or dzn text."""
     if request.operation == "catalog" and request.dzn:
         raise NotImplementedError("catalog data has no dzn form in Iris 1.0 (spec/1.0/data.md)")
     libraries = [iris.Library.parse(Path(path).read_bytes(), path) for path in request.libraries]
-    spec = load(request.spec, libraries)
+    spec = iris.Spec.load(request.spec, libraries=libraries)
     if request.input is None:
         return PARSE_SUCCESS
     if request.operation == "catalog":
