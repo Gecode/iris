@@ -1,5 +1,6 @@
 // The read fuzz target: it reads one fuzz input as a reader spec and its data
-// input, then renders every result the way the conformance driver does.
+// input, then renders every result as the canonical document that the
+// conformance driver writes.
 //
 // It splits its input as the Rust read target does: the bytes before the
 // first NUL byte are the reader spec and the bytes after it are the data
@@ -7,8 +8,6 @@
 // corpus therefore works unchanged. Reading stops at the implementation's
 // maximum of work, so a slow but legal input ends in a resource stop rather
 // than a timeout.
-
-#include "json.hpp"
 
 #include <iris/spec.hpp>
 
@@ -20,7 +19,7 @@ namespace {
 
 void render(const iris::Error &error) {
   [[maybe_unused]] const std::string_view message = error.what();
-  [[maybe_unused]] const auto json = iris::driver::encode_error(error);
+  [[maybe_unused]] const auto json = error.canonical_json();
 }
 
 /// Prepare `spec_source` and read `input` with it, rendering the result.
@@ -35,7 +34,7 @@ void read(std::string_view spec_source, std::string_view input) {
     render(data.error());
     return;
   }
-  [[maybe_unused]] const auto json = iris::driver::encode_data(*data);
+  [[maybe_unused]] const auto json = data->canonical_json();
 }
 
 } // namespace

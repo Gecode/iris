@@ -55,9 +55,16 @@ constexpr int language_error_status = 1;
 constexpr int misuse_status = 2;
 constexpr int host_failure_status = 3;
 
+/// Return the canonical document `document` as one line of output
+std::string output_line(std::string_view document) {
+  std::string line(document);
+  line += '\n';
+  return line;
+}
+
 /// Return the answer of the language error `error`
 Answer error_answer(iris::Error error) {
-  std::string output = iris::driver::encode_error(error);
+  std::string output = output_line(error.canonical_json());
   std::vector<iris::Error> errors;
   errors.push_back(std::move(error));
   return {.output = std::move(output),
@@ -73,7 +80,7 @@ Answer catalog_answer(const iris::Catalog &catalog) {
     if (entry.rejection())
       rejections.push_back(*entry.rejection());
   }
-  return {.output = iris::driver::encode_catalog(catalog),
+  return {.output = output_line(catalog.canonical_json()),
           .status = 0,
           .errors = std::move(rejections)};
 }
@@ -98,9 +105,9 @@ Answer execute_request(const Request &request,
   if (!spec)
     return error_answer(spec.error());
   if (request.operation == Operation::Parse)
-    return {.output = "{\"iris\":" +
-                      iris::driver::quote_json(iris::Spec::language_version()) +
-                      ",\"parsed\":true}\n",
+    return {.output = R"({"iris":")" +
+                      std::string(iris::Spec::language_version()) +
+                      R"(","parsed":true})" + "\n",
             .status = 0};
   iris::Params params;
   for (const auto &[name, value] : request.params)
@@ -111,7 +118,7 @@ Answer execute_request(const Request &request,
         spec->try_read_all_text(input, request.input_path, params);
     if (!instances)
       return error_answer(instances.error());
-    return {.output = iris::driver::encode_instances(*instances), .status = 0};
+    return {.output = output_line(instances->canonical_json()), .status = 0};
   }
   if (request.operation == Operation::Catalog) {
     const auto catalog =
@@ -132,7 +139,7 @@ Answer execute_request(const Request &request,
       return error_answer(document.error());
     return {.output = std::string(*document), .status = 0};
   }
-  return {.output = iris::driver::encode_data(*data), .status = 0};
+  return {.output = output_line(data->canonical_json()), .status = 0};
 }
 
 Operation parse_operation(std::string_view command) {

@@ -2,12 +2,12 @@
 
 #include "memory.hpp"
 #include "plan.hpp"
+#include "work.hpp"
 
 #include <iris/data.hpp>
 
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <memory>
 #include <memory_resource>
 #include <span>
@@ -86,7 +86,7 @@ struct Columns {
   std::pmr::memory_resource *memory = &Allocator<char>().memory();
   /// The work left to the read when it handed these columns on, which
   /// rendering them as dzn continues to charge
-  std::uint64_t work = std::numeric_limits<std::uint64_t>::max();
+  Work work{};
 };
 
 /// The owned result of a read

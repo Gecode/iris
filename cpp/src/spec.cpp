@@ -191,12 +191,13 @@ private:
   detail::Sink &sink_;
 };
 
-/// Read the input `text` from `origin` with the spec `impl`, handing each
-/// instance to `sink`, once the call is admitted: `params`, and `selector`
-/// if there is one
+/// Read the input `text` from `origin` with the spec `impl` within the
+/// limits of `options`, handing each instance to `sink`, once the call is
+/// admitted: `params`, and `selector` if there is one
 void run(const detail::SpecImpl &impl, std::string_view text,
          std::string_view origin, const Params &params,
-         const Selector *selector, detail::Sink &sink) {
+         const Selector *selector, const ReadOptions &options,
+         detail::Sink &sink) {
   admit(impl.plan, params);
   if (selector != nullptr)
     admit(impl.plan, *selector);
@@ -204,12 +205,12 @@ void run(const detail::SpecImpl &impl, std::string_view text,
   const detail::NearestRounding rounding;
   const detail::Text input{.origin = origin, .bytes = text};
   if (impl.call_sites.empty()) {
-    detail::execute(impl.plan, impl.text(), input, params, sink);
+    detail::execute(impl.plan, impl.text(), input, params, options, sink);
     return;
   }
   LocatingSink located(impl, sink);
   try {
-    detail::execute(impl.plan, impl.text(), input, params, located);
+    detail::execute(impl.plan, impl.text(), input, params, options, located);
   } catch (const Error &error) {
     throw impl.located(error);
   }
@@ -301,111 +302,121 @@ std::optional<Kind> Spec::key_kind() const {
   return instances->key_kind;
 }
 
-Data Spec::read(const std::filesystem::path &path, const Params &params) const {
+Data Spec::read(const std::filesystem::path &path, const Params &params,
+                const ReadOptions &options) const {
   const detail::MemoryScope scope(*impl_->memory);
-  return read_text(read_file(path), origin_of(path), params);
+  return read_text(read_file(path), origin_of(path), params, options);
 }
 
 Data Spec::read(const std::filesystem::path &path, const Selector &selector,
-                const Params &params) const {
+                const Params &params, const ReadOptions &options) const {
   const detail::MemoryScope scope(*impl_->memory);
-  return read_text(read_file(path), selector, origin_of(path), params);
+  return read_text(read_file(path), selector, origin_of(path), params, options);
 }
 
 Data Spec::read_text(std::string_view text, std::string_view origin,
-                     const Params &params) const {
+                     const Params &params, const ReadOptions &options) const {
   const detail::MemoryScope scope(*impl_->memory);
   detail::SelectingSink sink(nullptr);
-  run(*impl_, text, origin, params, nullptr, sink);
+  run(*impl_, text, origin, params, nullptr, options, sink);
   return sink.finish();
 }
 
 Data Spec::read_text(std::string_view text, const Selector &selector,
-                     std::string_view origin, const Params &params) const {
+                     std::string_view origin, const Params &params,
+                     const ReadOptions &options) const {
   const detail::MemoryScope scope(*impl_->memory);
   detail::SelectingSink sink(&selector);
-  run(*impl_, text, origin, params, &selector, sink);
+  run(*impl_, text, origin, params, &selector, options, sink);
   return sink.finish();
 }
 
 std::expected<Data, Error> Spec::try_read(const std::filesystem::path &path,
-                                          const Params &params) const {
+                                          const Params &params,
+                                          const ReadOptions &options) const {
   const detail::MemoryScope scope(*impl_->memory);
-  return try_read_text(read_file(path), origin_of(path), params);
+  return try_read_text(read_file(path), origin_of(path), params, options);
 }
 
 std::expected<Data, Error> Spec::try_read(const std::filesystem::path &path,
                                           const Selector &selector,
-                                          const Params &params) const {
+                                          const Params &params,
+                                          const ReadOptions &options) const {
   const detail::MemoryScope scope(*impl_->memory);
-  return try_read_text(read_file(path), selector, origin_of(path), params);
+  return try_read_text(read_file(path), selector, origin_of(path), params,
+                       options);
 }
 
-std::expected<Data, Error> Spec::try_read_text(std::string_view text,
-                                               std::string_view origin,
-                                               const Params &params) const {
-  return attempt([&] { return read_text(text, origin, params); });
+std::expected<Data, Error>
+Spec::try_read_text(std::string_view text, std::string_view origin,
+                    const Params &params, const ReadOptions &options) const {
+  return attempt([&] { return read_text(text, origin, params, options); });
 }
 
-std::expected<Data, Error> Spec::try_read_text(std::string_view text,
-                                               const Selector &selector,
-                                               std::string_view origin,
-                                               const Params &params) const {
-  return attempt([&] { return read_text(text, selector, origin, params); });
+std::expected<Data, Error>
+Spec::try_read_text(std::string_view text, const Selector &selector,
+                    std::string_view origin, const Params &params,
+                    const ReadOptions &options) const {
+  return attempt(
+      [&] { return read_text(text, selector, origin, params, options); });
 }
 
 Instances Spec::read_all(const std::filesystem::path &path,
-                         const Params &params) const {
+                         const Params &params,
+                         const ReadOptions &options) const {
   const detail::MemoryScope scope(*impl_->memory);
-  return read_all_text(read_file(path), origin_of(path), params);
+  return read_all_text(read_file(path), origin_of(path), params, options);
 }
 
 Instances Spec::read_all_text(std::string_view text, std::string_view origin,
-                              const Params &params) const {
+                              const Params &params,
+                              const ReadOptions &options) const {
   const detail::MemoryScope scope(*impl_->memory);
   detail::CollectingSink sink(impl_->plan.schema);
-  run(*impl_, text, origin, params, nullptr, sink);
+  run(*impl_, text, origin, params, nullptr, options, sink);
   return sink.finish();
 }
 
 std::expected<Instances, Error>
-Spec::try_read_all(const std::filesystem::path &path,
-                   const Params &params) const {
+Spec::try_read_all(const std::filesystem::path &path, const Params &params,
+                   const ReadOptions &options) const {
   const detail::MemoryScope scope(*impl_->memory);
-  return try_read_all_text(read_file(path), origin_of(path), params);
+  return try_read_all_text(read_file(path), origin_of(path), params, options);
 }
 
 std::expected<Instances, Error>
 Spec::try_read_all_text(std::string_view text, std::string_view origin,
-                        const Params &params) const {
-  return attempt([&] { return read_all_text(text, origin, params); });
+                        const Params &params,
+                        const ReadOptions &options) const {
+  return attempt([&] { return read_all_text(text, origin, params, options); });
 }
 
-Catalog Spec::catalog(const std::filesystem::path &path,
-                      const Params &params) const {
+Catalog Spec::catalog(const std::filesystem::path &path, const Params &params,
+                      const ReadOptions &options) const {
   const detail::MemoryScope scope(*impl_->memory);
-  return catalog_text(read_file(path), origin_of(path), params);
+  return catalog_text(read_file(path), origin_of(path), params, options);
 }
 
 Catalog Spec::catalog_text(std::string_view text, std::string_view origin,
-                           const Params &params) const {
+                           const Params &params,
+                           const ReadOptions &options) const {
   const detail::MemoryScope scope(*impl_->memory);
   detail::CatalogingSink sink;
-  run(*impl_, text, origin, params, nullptr, sink);
+  run(*impl_, text, origin, params, nullptr, options, sink);
   return sink.finish();
 }
 
 std::expected<Catalog, Error>
-Spec::try_catalog(const std::filesystem::path &path,
-                  const Params &params) const {
+Spec::try_catalog(const std::filesystem::path &path, const Params &params,
+                  const ReadOptions &options) const {
   const detail::MemoryScope scope(*impl_->memory);
-  return try_catalog_text(read_file(path), origin_of(path), params);
+  return try_catalog_text(read_file(path), origin_of(path), params, options);
 }
 
 std::expected<Catalog, Error>
 Spec::try_catalog_text(std::string_view text, std::string_view origin,
-                       const Params &params) const {
-  return attempt([&] { return catalog_text(text, origin, params); });
+                       const Params &params, const ReadOptions &options) const {
+  return attempt([&] { return catalog_text(text, origin, params, options); });
 }
 
 namespace detail {

@@ -589,6 +589,18 @@ public:
   [[nodiscard]] IRIS_API std::pmr::string dzn() const;
   /// Return dzn(), or the language error it throws
   [[nodiscard]] IRIS_API std::expected<std::pmr::string, Error> try_dzn() const;
+  /**
+   * Return the canonical data document of a read (spec/1.0/data.md,
+   * operation documents): `{"iris":"1.0","schema":S,"data":v}`, with the
+   * schema of the root record and its values, without a trailing newline
+   *
+   * Absent fields are left out of records, a bigint is a string of all its
+   * digits, and a float is the shortest spelling that reads back. The text
+   * is a copy, allocated from the memory resource of the spec that read the
+   * data. Rendering is linear in the data, so unlike dzn() it charges no
+   * work and cannot stop.
+   */
+  [[nodiscard]] IRIS_API std::pmr::string canonical_json() const;
 
 private:
   friend struct detail::DataAccess;

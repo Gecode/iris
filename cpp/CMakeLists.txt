@@ -61,6 +61,7 @@ target_sources(iris
     src/facts.cpp
     src/handle.cpp
     src/instances.cpp
+    src/json.cpp
     src/keyed.cpp
     src/library.cpp
     src/lexer.cpp

@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <exception>
 #include <expected>
@@ -1325,6 +1326,69 @@ void stops_at_the_work_limit() {
         "a resource stop in read_all");
   check(stops([&] { return instances.try_catalog_text(many); }),
         "a resource stop in a catalog");
+  // A caller's limit is no larger maximum
+  const iris::ReadOptions unlimited{
+      .max_work = std::numeric_limits<std::uint64_t>::max()};
+  check(stops([&] {
+          return instances.try_read_text(many, iris::Selector::index(1),
+                                         "<input>", {}, unlimited);
+        }),
+        "the implementation's maximum below the caller's limit");
+}
+
+/// Whether `call` throws a ResourceStop whose message names the caller's
+/// limit
+template <class Call> bool stops_at_callers_limit(Call call) {
+  try {
+    static_cast<void>(call());
+  } catch (const iris::ResourceStop &stop) {
+    return std::string_view(stop.what()).contains("caller's maximum");
+  }
+  return false;
+}
+
+void stops_at_the_callers_limit() {
+  // Only the discarded first instance is long
+  const iris::Spec spec =
+      iris::Spec::parse("n: int\ninstances n {\n  m: 0..\n  rows: [m] {}\n}\n");
+  constexpr std::string_view input = "2\n200\n1\n";
+  const iris::ReadOptions small{.max_work = 100};
+  check(spec.read_text(input, iris::Selector::index(1))["m"].integer() == 1 &&
+            spec.read_all_text(input).size() == 2 &&
+            spec.catalog_text(input).size() == 2,
+        "no limit unless the caller sets one");
+  check(stops_at_callers_limit([&] {
+          return spec.read_text(input, iris::Selector::index(1), "<input>", {},
+                                small);
+        }),
+        "a limit over a discarded instance");
+  check(stops_at_callers_limit([&] {
+          return spec.try_read_text(input, iris::Selector::index(1), "<input>",
+                                    {}, small);
+        }),
+        "try_ forms throw the stop too");
+  check(stops_at_callers_limit([&] {
+          return spec.try_read_all_text(input, "<input>", {}, small);
+        }),
+        "a limit in read_all");
+  check(stops_at_callers_limit(
+            [&] { return spec.try_catalog_text(input, "<input>", {}, small); }),
+        "a limit in a catalog");
+  // dzn continues what the read left: with the smallest limit that reads
+  // the file, nothing is left to render it
+  const iris::Spec one = iris::Spec::parse("xs: [3] int\n");
+  std::optional<iris::Data> tight;
+  for (std::uint64_t limit = 1; !tight && (limit < 10000); limit++) {
+    try {
+      tight = one.read_text("1 2 3", "<input>", {},
+                            iris::ReadOptions{.max_work = limit});
+    } catch (const iris::ResourceStop &) {
+      continue;
+    }
+  }
+  check(tight && stops_at_callers_limit([&] { return tight->dzn(); }) &&
+            one.read_text("1 2 3").dzn() == "xs = [1, 2, 3];\n",
+        "dzn after a read at its limit");
 }
 
 /// Whether `call` throws std::system_error
@@ -1416,6 +1480,7 @@ int main() {
     locates_read_errors();
     rejects_parameters();
     stops_at_the_work_limit();
+    stops_at_the_callers_limit();
     loads_and_reads_files();
   } catch (const std::exception &error) {
     std::cerr << "unexpected exception: " << error.what() << '\n';

@@ -16,9 +16,9 @@ namespace iris::detail {
 
 namespace {
 
-/// The work a read may do: a fixed allowance and a multiple of the input
-/// size and the size of the plan, so that a read with little input cannot
-/// repeat without end
+/// The implementation's maximum of the work a read may do: a fixed allowance
+/// and a multiple of the input size and the size of the plan, so that a read
+/// with little input cannot repeat without end
 std::uint64_t work_limit(const Plan &plan, std::size_t input_size) {
   constexpr std::uint64_t base = std::uint64_t{1} << 22;
   constexpr std::uint64_t per_byte = 16;
@@ -55,9 +55,9 @@ bool Limits::admits_bigint(std::string_view value) const {
 }
 
 Executor::Executor(const Plan &plan, const Text &spec, const Text &input,
-                   const Params &params)
+                   const Params &params, const ReadOptions &options)
     : plan_(plan), spec_(spec), input_(input), params_(params),
-      work_(work_limit(plan, input.bytes.size())),
+      work_(work_limit(plan, input.bytes.size()), options.max_work),
       cursor_(input, spec, plan.input, work_), columns_(plan.schema),
       origins_(columns_.columns.size()) {}
 
@@ -66,7 +66,7 @@ void Executor::run(Sink &sink) {
     // One instance, at index 0 without a key
     reader(*plan_.root);
     exhaust();
-    columns_.work = work_.remaining();
+    columns_.work = work_;
     sink.accept_whole(std::move(columns_));
     return;
   }
@@ -108,7 +108,7 @@ void Executor::instances(const PlanInstances &instances, Sink &sink) {
     }
     instance_.reset();
     finish_record(0, records_.back().start());
-    columns_.work = work_.remaining();
+    columns_.work = work_;
     sink.accept(index, std::move(key), std::exchange(rejection_, std::nullopt),
                 columns_);
     // Only the prefix stays for the next instance
@@ -804,8 +804,8 @@ void Executor::note_read(std::size_t start) {
 }
 
 void execute(const Plan &plan, const Text &spec, const Text &input,
-             const Params &params, Sink &sink) {
-  Executor(plan, spec, input, params).run(sink);
+             const Params &params, const ReadOptions &options, Sink &sink) {
+  Executor(plan, spec, input, params, options).run(sink);
 }
 
 } // namespace iris::detail

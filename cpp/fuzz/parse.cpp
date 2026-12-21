@@ -4,8 +4,6 @@
 // when the bytes are not valid UTF-8 (spec/1.0/lexical.md). Nesting beyond the
 // implementation's limit is a resource stop, which ends the input too.
 
-#include "json.hpp"
-
 #include <iris/spec.hpp>
 
 #include <array>
@@ -90,7 +88,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data,
     std::abort();
   if (!spec) {
     [[maybe_unused]] const std::string_view message = spec.error().what();
-    [[maybe_unused]] const auto json = iris::driver::encode_error(spec.error());
+    [[maybe_unused]] const auto json = spec.error().canonical_json();
   }
   return 0;
 }

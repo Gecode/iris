@@ -7,6 +7,7 @@
 #include <iris/error.hpp>
 #include <iris/instances.hpp>
 #include <iris/params.hpp>
+#include <iris/spec.hpp>
 
 #include <cstddef>
 #include <optional>
@@ -39,11 +40,12 @@ public:
 };
 
 /// Read `input` with `plan`, prepared from the reader spec `spec`, with the
-/// arguments `params`, whose names the plan declares, and hand each instance
-/// to `sink`, validating the whole input. Throws Error for every language
-/// error but a failed check of an instance, which is its rejection, and
-/// ResourceStop when the read exceeds the maximum of work.
+/// arguments `params`, whose names the plan declares, and the limits of
+/// `options`, and hand each instance to `sink`, validating the whole input.
+/// Throws Error for every language error but a failed check of an instance,
+/// which is its rejection, and ResourceStop when the read exceeds the
+/// implementation's maximum of work or the caller's.
 void execute(const Plan &plan, const Text &spec, const Text &input,
-             const Params &params, Sink &sink);
+             const Params &params, const ReadOptions &options, Sink &sink);
 
 } // namespace iris::detail

@@ -1019,6 +1019,145 @@ view handle. The alternatives are a
 stable builder, or a builder kept in a crate that stays below 1.0. The
 maintainer records the decision with the other builder tiers.
 
+### 6.4 C++
+
+The state of the follow-ups for the C++ library, as of task v1-004. The
+spellings it adds, `canonical_json()`, `ReadOptions` and the narrowing
+additions, are proposals for review before publication. The builder's tier
+is not decided here; the maintainer decides it after trying the builders,
+in task v1-010.
+
+| Follow-up | State | Evidence |
+|---|---|---|
+| 1. Package boundaries | Documented: the source contract, what it leaves out, what is not covered yet and what is internal, with the ABI stated apart, lifetimes, copies and threads | `cpp/README.md`, section "Public API and stability" |
+| 2. Data and reading contracts | Covered through the public API: libraries, whole-file reads, `read_all`, `catalog`, selection by index and key, the caller's limits, retained results, matrix shapes, exact bigints, absent values, narrowing with its path and reads on threads | `cpp/tests/spec_test.cpp`, `data_test.cpp`, `narrow_test.cpp`, `memory_test.cpp`, the release client |
+| 3. Structured errors | `ErrorCode` and `ErrorClass` are documented as open: a `switch` needs a `default` branch, and enumerator values are outside the contract; the enum is checked against the registry | `cpp/tests/error_codes_test.cpp`, test `error-codes` |
+| 4. CLI and machine contracts | The canonical documents moved from the driver into the library, see below; the driver's output is unchanged byte for byte on every 1.0 case and format case | `cpp/tests/data_test.cpp`, `conformance-required`, `conformance-gaps` |
+| 5. Generated clients | A hand-written client builds against the installed package and views generated fresh, with explicit names and types, and runs | `cpp/tests/release-client/`, tests `release-client-views` and `release-client` |
+| 6. Builder trial | Done, recorded below; tier open | this section |
+
+**Canonical JSON.** `Data::canonical_json()`, `Instances::canonical_json()`
+and `Catalog::canonical_json()` return the
+[operation documents](../spec/1.0/data.md#operation-documents) of `read`,
+`read_all` and `catalog`, and `Error::canonical_json()` the
+[structured error](../spec/1.0/errors.md), each without a trailing newline.
+The first three allocate from the spec's memory resource, as `dzn()` does,
+and are not metered, since rendering is linear in the result. An error's
+origin, message or path name that is not UTF-8 is repaired to U+FFFD. The
+conformance driver and the fuzz targets print these documents, and the
+driver's output on the 657 cases of `conformance/cases/1.0` and the 52 of
+`formats` is the same as before the move. C++ has no plain JSON form of
+the data, which TypeScript's `toJSON()` and Python's `to_python()` give.
+
+**Caller limits.** `iris::ReadOptions{.max_work = units}` is a new last
+parameter, with a default, of each of the sixteen `read`, `read_all` and
+`catalog` forms. The read stops at the lower of the caller's maximum and
+the implementation's, which covers parameter defaults, the instances that a
+selection discards and the dzn of the data, and throws
+`iris::ResourceStop`, whose message says which maximum stopped it. A
+`try_` form throws it too, since it is no language error. A unit is a step
+of this implementation and is not comparable with Rust's.
+
+**Narrowing path.** `iris::narrow<T>(data, handle)` narrows the values of
+a required integer handle of depth 0, 1 or 2, row after row as the other
+bulk forms do. Its `NarrowingError` adds `path()`, the path of the first
+value that does not fit, which [the data interface](../spec/1.0/data.md#the-interface)
+asks for, and names it in the message:
+`jobs[1].steps[0].duration is 3000000000, which does not fit in the target
+range -2147483648..2147483647`. Narrowing without a handle keeps its
+position among the values narrowed and has no path.
+
+**Error codes.** The `error-codes` test reads the registry table of
+`spec/1.0/errors.md` and requires the 45 enumerators of `ErrorCode`, in
+order, to have its spellings and classes. A `switch` in the test names
+every enumerator, so with `-Werror=switch` (or MSVC's `/we4062`) a code
+added to the enum fails the build until the test names it, and two
+`static_assert`s require the code the test marks last to be the highest,
+so the enum has no code that the registry lacks. A copy of `cpp/` without
+the repository around it leaves the test out.
+
+**The client check.** `cpp/tests/release-client/main.cpp` is written by
+hand against fixed copies of the opening job shop and a keyed suite, both
+bounded by a `Gecode` library declaration, and against QAPLIB and WCNF from
+`formats/`. Each run generates its views with `iris gen --lang cpp`,
+requires them to include `<iris/handle.hpp>` alone, and builds the client
+with C++23 and warnings as errors against the package that
+`consumer-install` installs, with clang-tidy when it is version 22.1.8. The client
+pins every handle's type and what `Data::get` returns for it with
+`static_assert`, compares the handles with records and projections, and
+checks preparation errors, an input bound with its whole error document,
+selection, `read_all`, the catalog, the caller's limit, narrowing with its
+path, results that outlive their spec and later reads, and reads on
+threads. As in Python and TypeScript, the WCNF view stops at the dynamic
+`formula_clauses`, so its weights are read through `iris::Values` and
+paths.
+
+**Open questions.**
+
+- The ABI of 1.x: whether it holds within a major version, and the soname
+  rule that says so. Within 0.x the soname changes with each minor version.
+- The constructor contract: `Error`, `NarrowingError`, `AccessError` and
+  `Library` have public constructors, and `ErrorDetails` relies on its
+  member order. Which constructors a host may call, and whether members
+  may be added only at the end, is open.
+- Generated record accessors: C++ views give handles only, while Rust's
+  views also give record views such as `view::root(&data).jobs()`.
+- The projection shape: `Projection` has a rank and `int_rows()` covers
+  rank 2 only; whether typed `Column` and `Rows` replace it for callers is
+  open.
+- A plain JSON form of the data, apart from the canonical document.
+- Narrowing through a handle covers required integer handles of depth 0
+  to 2; `Maybe` handles, bigints and matrices have no form.
+- No public function renders a `Path` in Iris notation; the release client
+  joins the elements itself, as the Rust client does.
+
+**The builder trial.**
+
+- Construction and typed use: the 13 headers `cpp/examples/build_*.hpp`
+  build the readers of `formats/`, and `format-builders` reads all 52
+  format cases through them, 13 formats with none skipped.
+- Generated examples: the C++ round trip generated 1,014 programs,
+  compared 329 specs as syntax trees with 130 skipped, 685 extra and no
+  differences, compared 3,181 handles in 578 case reads, and found
+  clang-format 22.1.8 and clang-tidy 22.1.8 clean. `iris gen builder --lang
+  cpp` for each of the 13 format specs, in a scratch directory, compiles
+  with `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
+  -Wold-style-cast -Werror`, runs and prints its reader, and passes
+  clang-format and clang-tidy without a `NOLINT`. The generated views of
+  332 specs, 1,360 handles, compare 1,455 entries in 284 reads.
+- Diagnostics, in scratch copies of the job shop and DIMACS CNF builders,
+  each with the line of the defect as its call site: a statement on an
+  outer scope inside an open block is kind `Scope` ("this statement goes
+  to a block that is not the innermost open one"); a handle of another
+  builder in a pattern is `Provenance`; a capture that no pattern uses is
+  `Reference`; a field named `"clause list"` is `Printable`; a second root
+  field `n` is `Language` with `E-SOURCE-DUPLICATE`; and a tag test
+  `is(get(c, cost), "sof")` is `Language` with `E-SOURCE-NAME`. The
+  compiler catches none of these. It does catch a builder handle given to a
+  `Field` of another depth ("no viable conversion from `Field<[...], 1,
+  [...]>` to `Field<[...], 2, [...]>`"), while a handle written out with
+  the wrong depth fails only at `Data::get` with `AccessError`.
+- Friction: `block()` returns a pair, so readers unpack handles with
+  `std::get<1>` or structured bindings; handle structs spell out every
+  `Field<V, D, P>`, such as `WcnfHandles`; choice tags are strings checked
+  only by `build()`; bigints are written `big("...")`. Compile time is no
+  friction: `<iris/build.hpp>`, 2,912 lines, adds about 0.1 s to a
+  translation unit, and a generated builder compiles in about 0.9 s with
+  Apple Clang. `Field::maybe()` and `dynamic()` belong to the handle, so
+  views and builders share them.
+
+**Opt-in options for v1-010.** None of them reaches data or views, since
+views include `<iris/handle.hpp>` alone and the builder's operators live
+in `iris::build`. The maintainer chooses after trying the builders.
+
+- (a) A documented provisional status of `<iris/build.hpp>`, with a
+  Doxygen `\warning` and no other marker.
+- (b) A required macro, such as `IRIS_UNSTABLE_BUILD`, without which the
+  header stops with `#error`.
+- (c) A namespace that says so, such as `iris::experimental::build`, or a
+  versioned inline namespace.
+- (d) A separate CMake target for the builder, such as `iris::build`.
+
 ## 7. Questions this report leaves open
 
 | Question | Settled by |

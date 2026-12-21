@@ -1,12 +1,10 @@
 // Tests of the public API for data: values, schemas and projections of the
 // opening job shop, strings and discarded reads, matrices, floats and
 // decimals, absent values, bigints and variants of WCNF and Taillard
-// headers, the misuse that AccessError reports, the driver's JSON of
-// data, and its dzn.
+// headers, the misuse that AccessError reports, the canonical JSON of
+// data, instances, catalogs and errors, and dzn.
 
 #include <iris/iris.hpp>
-
-#include "json.hpp"
 
 #include <array>
 #include <cstddef>
@@ -214,13 +212,12 @@ void reads_strings_and_discards() {
   check(misuse([&] { static_cast<void>(name.size()); }), "size of a string");
   check(misuse([&] { static_cast<void>(data["length"].text()); }),
         "text of an int");
-  check(iris::driver::encode_data(data) ==
+  check(data.canonical_json() ==
             R"({"iris":"1.0","schema":{"record":[["name","string"],)"
             R"(["title","string"],["length","int"]]},"data":{"name":")"
             "\xc3\xa9"
-            R"(","title":"a b","length":1}})"
-            "\n",
-        "the driver's JSON of strings");
+            R"(","title":"a b","length":1}})",
+        "the JSON of strings");
 }
 
 /// A matrix without rows, which keeps its columns, and a matrix whose rows
@@ -258,13 +255,12 @@ void reads_matrices() {
   check(misuse([&] { static_cast<void>(cost[0]); }), "element of a matrix");
   check(misuse([&] { static_cast<void>(data["n"].int_matrix()); }),
         "matrix of an int");
-  check(iris::driver::encode_data(data) ==
+  check(data.canonical_json() ==
             R"({"iris":"1.0","schema":{"record":[["n","int"],)"
             R"(["cost",{"matrix":"int"}],["pairs",{"matrix":"int"}]]},)"
             R"("data":{"n":0,"cost":{"shape":[0,3],"rows":[]},)"
-            R"("pairs":{"shape":[2,2],"rows":[[1,2],[3,4]]}}})"
-            "\n",
-        "the driver's JSON of matrices");
+            R"("pairs":{"shape":[2,2],"rows":[[1,2],[3,4]]}}})",
+        "the JSON of matrices");
 }
 
 /// Floats, exact decimals and a packed matrix of floats
@@ -316,13 +312,12 @@ void reads_floats_and_decimals() {
         "an int matrix of floats");
   check(data.schema().field("weights").element().kind() == iris::Kind::Float,
         "the schema of float cells");
-  check(iris::driver::encode_data(
-            iris::Spec::parse("x: float\nd: decimal places 2\n")
-                .read_text("2 -0.05")) ==
+  check(iris::Spec::parse("x: float\nd: decimal places 2\n")
+                .read_text("2 -0.05")
+                .canonical_json() ==
             R"({"iris":"1.0","schema":{"record":[["x","float"],)"
-            R"(["d",{"type":"int","places":2}]]},"data":{"x":2.0,"d":-5}})"
-            "\n",
-        "the driver's JSON of a float and a decimal");
+            R"(["d",{"type":"int","places":2}]]},"data":{"x":2.0,"d":-5}})",
+        "the JSON of a float and a decimal");
 }
 
 /// A reader whose optional arms and keyed rows leave values absent
@@ -376,15 +371,14 @@ void reads_absent_values() {
         "values of an optional projection");
   check(!data.project("pts").optional(), "projection without optional");
   check(
-      iris::driver::encode_data(data) ==
+      data.canonical_json() ==
           R"({"iris":"1.0","schema":{"record":[["title",{"optional":"string"}],)"
           R"(["values",{"optional":{"array":"int"}}],)"
           R"(["grid",{"optional":{"matrix":"int"}}],)"
           R"(["point",{"optional":{"record":[["x","int"],["y","int"]]}}],)"
           R"(["weights",{"array":{"optional":"int"}}],)"
           R"(["pts",{"array":{"record":[["p",{"optional":{"record":[["x","int"]]}}]]}}]]},)"
-          R"("data":{"weights":[5,null],"pts":[{"p":{"x":3}},{}]}})"
-          "\n",
+          R"("data":{"weights":[5,null],"pts":[{"p":{"x":3}},{}]}})",
       "JSON of absent values");
 }
 
@@ -442,6 +436,15 @@ std::string repository_file(const std::filesystem::path &path) {
   return text.str();
 }
 
+/// The document in the file `path` below the repository, without the
+/// newline that ends the file
+std::string expected_document(const std::filesystem::path &path) {
+  std::string text = repository_file(path);
+  if (text.ends_with('\n'))
+    text.pop_back();
+  return text;
+}
+
 void encodes_json() {
   const std::filesystem::path opening_case =
       "conformance/cases/1.0/spec-examples/README--opening-jobshop";
@@ -449,9 +452,9 @@ void encodes_json() {
       std::filesystem::path(IRIS_REPOSITORY) / opening_case / "spec.iris");
   const iris::Data data = spec.read(std::filesystem::path(IRIS_REPOSITORY) /
                                     opening_case / "input.bin");
-  check(iris::driver::encode_data(data) ==
-            repository_file(opening_case / "expected.json"),
-        "the driver's JSON is the case's");
+  check(data.canonical_json() ==
+            std::string_view(expected_document(opening_case / "expected.json")),
+        "the canonical JSON is the case's");
 }
 
 void encodes_instances_and_catalogs() {
@@ -459,34 +462,82 @@ void encodes_instances_and_catalogs() {
       "conformance/cases/1.0/spec-examples/cases--all-shared-fields";
   const iris::Spec spec = iris::Spec::load(
       std::filesystem::path(IRIS_REPOSITORY) / all_case / "spec.iris");
-  check(iris::driver::encode_instances(spec.read_all(
-            std::filesystem::path(IRIS_REPOSITORY) / all_case / "input.bin")) ==
-            repository_file(all_case / "expected.json"),
-        "the driver's JSON of instances is the case's");
+  check(spec.read_all(std::filesystem::path(IRIS_REPOSITORY) / all_case /
+                      "input.bin")
+                .canonical_json() ==
+            std::string_view(expected_document(all_case / "expected.json")),
+        "the canonical JSON of instances is the case's");
+  check(iris::Spec::parse("instances { x: int }\n")
+                .read_all_text("")
+                .canonical_json() ==
+            R"({"iris":"1.0","schema":{"array":{"record":[["x","int"]]}},)"
+            R"("data":[]})",
+        "no instances keep their schema");
   const iris::Spec keyed =
       iris::Spec::parse("instances key k {\n  k: word\n  v: int\n"
                         "  check v > 0 \"positive\"\n}\n",
                         "keyed.iris");
-  check(iris::driver::encode_catalog(keyed.catalog_text("a 1\nb 0\n", "in")) ==
-            "{\"iris\":\"1.0\",\"catalog\":[{\"index\":0,\"key\":{\"type\":"
-            "\"string\",\"value\":\"a\"},\"rejection\":null},{\"index\":1,"
-            "\"key\":{\"type\":\"string\",\"value\":\"b\"},\"rejection\":{"
-            "\"iris\":\"1.0\",\"code\":\"E-CHECK-FAILED\",\"class\":\"check\","
-            "\"message\":\"positive\",\"spec_span\":{\"origin\":\"keyed.iris\","
-            "\"start\":39,\"end\":44,\"line\":4,\"column\":3},\"input_span\":{"
-            "\"origin\":\"in\",\"start\":6,\"end\":7,\"line\":2,\"column\":3},"
-            "\"path\":[\"v\"],\"instance\":1,\"context\":[]}}]}\n",
-        "the driver's JSON of a catalog, with a rejection");
+  constexpr std::string_view rejection =
+      "{\"iris\":\"1.0\",\"code\":\"E-CHECK-FAILED\",\"class\":\"check\","
+      "\"message\":\"positive\",\"spec_span\":{\"origin\":\"keyed.iris\","
+      "\"start\":39,\"end\":44,\"line\":4,\"column\":3},\"input_span\":{"
+      "\"origin\":\"in\",\"start\":6,\"end\":7,\"line\":2,\"column\":3},"
+      "\"path\":[\"v\"],\"instance\":1,\"context\":[]}";
+  const iris::Catalog catalog = keyed.catalog_text("a 1\nb 0\n", "in");
+  check(catalog.canonical_json() ==
+            std::string_view(
+                "{\"iris\":\"1.0\",\"catalog\":[{\"index\":0,\"key\":{\"type\":"
+                "\"string\",\"value\":\"a\"},\"rejection\":null},{\"index\":1,"
+                "\"key\":{\"type\":\"string\",\"value\":\"b\"},\"rejection\":" +
+                std::string(rejection) + "}]}"),
+        "the canonical JSON of a catalog, with a rejection");
+  const std::optional<iris::Error> &rejected = catalog[1].rejection();
+  check(rejected && (rejected->canonical_json() == rejection),
+        "the rejection is an error document");
   const iris::Spec ints = iris::Spec::parse("instances key k { k: int }\n");
-  check(iris::driver::encode_catalog(ints.catalog_text("-4")) ==
-            "{\"iris\":\"1.0\",\"catalog\":[{\"index\":0,\"key\":{\"type\":"
-            "\"int\",\"value\":-4},\"rejection\":null}]}\n",
-        "the driver's JSON of an int key");
-  check(iris::driver::encode_catalog(
-            iris::Spec::parse("x: int\n").catalog_text("1")) ==
-            "{\"iris\":\"1.0\",\"catalog\":[{\"index\":0,\"rejection\":"
-            "null}]}\n",
-        "the driver's JSON of a file without instances");
+  check(ints.catalog_text("-4").canonical_json() ==
+            R"({"iris":"1.0","catalog":[{"index":0,"key":{"type":)"
+            R"("int","value":-4},"rejection":null}]})",
+        "the canonical JSON of an int key");
+  check(iris::Spec::parse("x: int\n").catalog_text("1").canonical_json() ==
+            R"({"iris":"1.0","catalog":[{"index":0,"rejection":null}]})",
+        "the canonical JSON of a file without instances");
+}
+
+void encodes_errors() {
+  const auto read =
+      iris::Spec::parse("x: int, check x > 0 \"positive\"", "s.iris")
+          .try_read_text("0", "in");
+  check(!read && read.error().canonical_json() ==
+                     R"({"iris":"1.0","code":"E-CHECK-FAILED","class":"check",)"
+                     R"("message":"positive","spec_span":{"origin":"s.iris",)"
+                     R"("start":8,"end":13,"line":1,"column":9},"input_span":)"
+                     R"({"origin":"in","start":0,"end":1,"line":1,"column":1},)"
+                     R"("path":["x"],"instance":null,"context":[]})",
+        "the canonical JSON of a failed check");
+  // A host error with bytes that are not UTF-8 in its origin, message and
+  // path, a witness and no instance
+  const iris::Error error(
+      iris::ErrorCode::InputToken, "bad \xff \"quote\"\n",
+      {.input_span = iris::Span{.origin = "in\xc3",
+                                .start = 1,
+                                .end = 2,
+                                .line = 1,
+                                .column = 2},
+       .path = iris::Path{"a\xfe", std::size_t{3}},
+       .context = {iris::Witness{.path = iris::Path{"w"},
+                                 .input_span = std::nullopt}},
+       .call_site = std::source_location::current()});
+  check(error.canonical_json() ==
+            R"({"iris":"1.0","code":"E-INPUT-TOKEN","class":"input",)"
+            "\"message\":\"bad \xef\xbf\xbd \\\"quote\\\"\\u000a\","
+            R"("spec_span":null,"input_span":{"origin":"in)"
+            "\xef\xbf\xbd"
+            R"(","start":1,"end":2,"line":1,"column":2},"path":["a)"
+            "\xef\xbf\xbd"
+            R"(",3],"instance":null,"context":[{"path":["w"],)"
+            R"("input_span":null}]})",
+        "an error document repairs UTF-8 and leaves out the call site");
 }
 
 /// The WCNF reader of spec/1.0/formats.md, with `total` added to its
@@ -641,7 +692,7 @@ void reads_taillard_headers() {
         "an extra token in a strict row");
 }
 
-/// Whether the driver's JSON of the case `name` is its expected.json
+/// Whether the canonical JSON of the case `name` is its expected.json
 bool encodes_case(std::string_view name) {
   const std::filesystem::path path =
       std::filesystem::path("conformance/cases/1.0/spec-examples") / name;
@@ -649,8 +700,8 @@ bool encodes_case(std::string_view name) {
       std::filesystem::path(IRIS_REPOSITORY) / path / "spec.iris");
   const iris::Data data =
       spec.read(std::filesystem::path(IRIS_REPOSITORY) / path / "input.bin");
-  return iris::driver::encode_data(data) ==
-         repository_file(path / "expected.json");
+  return data.canonical_json() ==
+         std::string_view(expected_document(path / "expected.json"));
 }
 
 void encodes_variants_and_bigints() {
@@ -669,7 +720,8 @@ void reads_on_threads() {
     for (std::size_t i = 0; i < threads.size(); i++)
       threads.at(i) = std::jthread([&spec, &results, i] {
         for (int k = 0; k < 20; k++)
-          results.at(i) = iris::driver::encode_data(spec.read_text(jobs_input));
+          results.at(i) =
+              std::string(spec.read_text(jobs_input).canonical_json());
       });
   }
   for (const std::string &result : results)
@@ -780,6 +832,7 @@ int main() {
     outlives_the_spec_and_later_reads();
     encodes_json();
     encodes_instances_and_catalogs();
+    encodes_errors();
     reads_bigints_and_variants();
     reads_bigint_matrices();
     reads_taillard_headers();

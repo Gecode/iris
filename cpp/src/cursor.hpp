@@ -2,34 +2,12 @@
 
 #include "diagnostics.hpp"
 #include "syntax.hpp"
+#include "work.hpp"
 
 #include <cstddef>
-#include <cstdint>
 #include <optional>
 
 namespace iris::detail {
-
-/// The work left to a read, which stops it when it runs out
-/// (spec/1.0/operations.md, resource limits)
-class Work {
-public:
-  explicit Work(std::uint64_t limit) : remaining_(limit) {}
-
-  /// Count one step of work. Throws ResourceStop when none is left.
-  void charge() { charge(1); }
-  /// Count `steps` steps of work. Throws ResourceStop when too few are
-  /// left.
-  void charge(std::uint64_t steps) {
-    if (remaining_ < steps)
-      throw ResourceStop("the read exceeded the maximum of work");
-    remaining_ -= steps;
-  }
-  /// Return the steps of work left
-  [[nodiscard]] std::uint64_t remaining() const { return remaining_; }
-
-private:
-  std::uint64_t remaining_;
-};
 
 /**
  * The position of a read in its input (spec/1.0/reading.md, cursor)

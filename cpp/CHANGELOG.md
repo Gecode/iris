@@ -183,9 +183,38 @@
   failed check now selects that value as the witness, and the dynamic
   subscripts of the witness are the error's context. The work limit covers
   parameter defaults, discarded instances and rendering dzn; caller budgets
-  belong to v1-004. The driver implements `dzn` with `--selector` and a
+  came with v1-004. The driver implements `dzn` with `--selector` and a
   repeatable `--library FILE`; `catalog --format dzn` stays misuse, naming
   v1-065.
+
+- The public API for Iris 1.0 is checked against 1.0 consumers. The new
+  spellings below are proposals for review before publication, and may
+  still change:
+  - `Data::canonical_json()`, `Instances::canonical_json()`,
+    `Catalog::canonical_json()` and `Error::canonical_json()` return the
+    canonical documents of `spec/1.0/data.md` and `errors.md` without a
+    trailing newline. The first three allocate from the spec's memory
+    resource and are not metered; an error's origin, message or path name
+    that is not UTF-8 is repaired to U+FFFD. The conformance driver and the
+    fuzz targets now print the library's documents, byte for byte as
+    before.
+  - `iris::ReadOptions{.max_work = units}`, a new last parameter of every
+    read, `read_all` and `catalog`, sets the caller's maximum of work below
+    the implementation's. It covers discarded instances and the dzn of the
+    data, and a read past it throws `iris::ResourceStop` naming the
+    caller's maximum.
+  - `iris::narrow<T>(data, handle)` narrows through a required integer
+    handle of depth 0, 1 or 2, and `NarrowingError::path()` gives the path
+    of the value that does not fit, such as `jobs[1].steps[0].duration`,
+    which its message names.
+
+  Adding a defaulted parameter changes the ABI and the type of a read's
+  address; code compiled against an earlier build must be rebuilt. The
+  README's new section "Public API and stability" states the source
+  contract, what is internal and the ABI separately, and that `ErrorCode`
+  grows. The test `error-codes` compares `ErrorCode` with the registry, and
+  `release-client` builds a hand-written client against the installed
+  package and views generated fresh, as the release check.
 
 - `Value::project` and `Data::project` continue through the arrays after
   the last field of their path, as the Specification and Rust do, so

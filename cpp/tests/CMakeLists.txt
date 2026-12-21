@@ -24,17 +24,34 @@ if(IRIS_MINIZINC)
       -P "${CMAKE_CURRENT_SOURCE_DIR}/dzn-minizinc.cmake")
 endif()
 
-# The data test also checks the driver's JSON of data, so it builds that
-# too, and it renders on a thread of its own.
+# The data test renders on a thread of its own.
 find_package(Threads REQUIRED)
-add_executable(iris-data-test data_test.cpp ../driver/json.cpp)
-target_include_directories(iris-data-test PRIVATE "${PROJECT_SOURCE_DIR}/driver")
+add_executable(iris-data-test data_test.cpp)
 target_link_libraries(iris-data-test PRIVATE iris::iris Threads::Threads)
 target_compile_definitions(iris-data-test PRIVATE
   "IRIS_REPOSITORY=\"${PROJECT_SOURCE_DIR}/..\"")
 set_target_properties(iris-data-test PROPERTIES CXX_EXTENSIONS OFF)
 iris_set_warnings(iris-data-test)
 add_test(NAME data-api COMMAND iris-data-test)
+
+# ErrorCode against the registry of the Specification, which a copy of
+# cpp/ without the repository around it does not hold
+set(iris_error_registry "${PROJECT_SOURCE_DIR}/../spec/1.0/errors.md")
+if(EXISTS "${iris_error_registry}")
+  add_executable(iris-error-codes-test error_codes_test.cpp)
+  target_link_libraries(iris-error-codes-test PRIVATE iris::iris)
+  set_target_properties(iris-error-codes-test PROPERTIES CXX_EXTENSIONS OFF)
+  iris_set_warnings(iris-error-codes-test)
+  # A switch that misses a code of ErrorCode is an error, also with MSVC,
+  # whose warning C4062 is off by default.
+  if(MSVC)
+    target_compile_options(iris-error-codes-test PRIVATE /we4062)
+  elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(iris-error-codes-test PRIVATE -Werror=switch)
+  endif()
+  add_test(NAME error-codes
+    COMMAND iris-error-codes-test "${iris_error_registry}")
+endif()
 
 add_executable(iris-narrow-test narrow_test.cpp)
 target_link_libraries(iris-narrow-test PRIVATE iris::iris)
@@ -463,4 +480,33 @@ if(IRIS_CONFORMANCE_TESTS AND IRIS_CARGO)
   set_tests_properties(generated-views PROPERTIES
     TIMEOUT 1800
     RESOURCE_LOCK iris-cpp-views)
+
+  # The release client, a program written by hand against the installed
+  # package, builds with views generated fresh from its reader specs and
+  # runs. It is the release check of the C++ API (RELEASING.md).
+  if(IRIS_INSTALL)
+    set(release_dir "${CMAKE_CURRENT_BINARY_DIR}/release-client")
+    add_test(NAME release-client-views
+      COMMAND "${CMAKE_COMMAND}"
+        "-DCARGO=${IRIS_CARGO}"
+        "-DREPOSITORY=${PROJECT_SOURCE_DIR}/.."
+        "-DWORK=${release_dir}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/release-client-views.cmake")
+    set_tests_properties(release-client-views PROPERTIES
+      TIMEOUT 1800
+      FIXTURES_SETUP iris-release-views)
+    add_test(NAME release-client
+      COMMAND "${CMAKE_CTEST_COMMAND}"
+        --build-and-test "${CMAKE_CURRENT_SOURCE_DIR}/release-client"
+          "${release_dir}/build"
+        --build-generator "${CMAKE_GENERATOR}"
+        --build-makeprogram "${CMAKE_MAKE_PROGRAM}"
+        --build-options ${consumer_options}
+          "-DCMAKE_PREFIX_PATH=${consumer_dir}/prefix"
+          "-DIRIS_RELEASE_VIEWS=${release_dir}/views"
+          "-DIRIS_CLANG_TIDY=${IRIS_CLANG_TIDY}"
+        --test-command iris-release-client "${release_dir}/specs")
+    set_tests_properties(release-client PROPERTIES
+      FIXTURES_REQUIRED "iris-installed;iris-release-views")
+  endif()
 endif()

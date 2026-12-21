@@ -127,6 +127,11 @@ public:
   [[nodiscard]] iterator begin() const { return {*this, 0}; }
   /// Return an iterator past the last record
   [[nodiscard]] iterator end() const { return {*this, size()}; }
+  /// Return the canonical document of read_all() (spec/1.0/data.md,
+  /// operation documents): `{"iris":"1.0","schema":{"array":S},"data":[...]}`
+  /// with the record of each instance, without a trailing newline. It is
+  /// allocated and rendered as Data::canonical_json().
+  [[nodiscard]] IRIS_API std::pmr::string canonical_json() const;
 
 private:
   friend struct detail::InstancesAccess;
@@ -187,6 +192,12 @@ public:
   [[nodiscard]] iterator begin() const { return {*this, 0}; }
   /// Return an iterator past the last entry
   [[nodiscard]] iterator end() const { return {*this, size()}; }
+  /// Return the canonical catalog document (spec/1.0/data.md, operation
+  /// documents): `{"iris":"1.0","catalog":[...]}` with the index, key and
+  /// rejection of each entry, a rejection as Error::canonical_json() writes
+  /// it, without a trailing newline. It is allocated from the memory
+  /// resource of the spec that read the file, as Data::canonical_json().
+  [[nodiscard]] IRIS_API std::pmr::string canonical_json() const;
 
 private:
   friend struct detail::InstancesAccess;

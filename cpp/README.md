@@ -150,23 +150,37 @@ converts one integer, and the same with a span of integers or the
 fit throws `iris::NarrowingError`, an `AccessError` that names the value,
 its position among the values narrowed, the range of the target type and
 the caller's line. The read stays successful and its `Data` unchanged.
+Narrowing through a required integer handle reads the handle's values, of
+depth 0, 1 or 2, and its error also names their path in the result,
+`NarrowingError::path()`, such as `jobs[1].steps[0].duration`.
 
 ```cpp
 const int jobs = iris::narrow<int>(data["n"].integer());
 std::vector<int> durations =
     iris::narrow<int>(data.project("jobs.steps.duration").int_rows());
+std::vector<int> same = iris::narrow<int>(data, view::jobs_steps_duration);
 ```
 
 Every language error is an `iris::Error` with the members of the canonical
 error document of [errors.md](../spec/1.0/errors.md): a code of the 1.0
 registry, its class, the reader-spec span, the input span, the path of the
 value and the further values that explain a check. `what()` renders a
-diagnostic with an excerpt for people. A read that exceeds the
+diagnostic with an excerpt for people, and `canonical_json()` returns the
+canonical document itself. A read that exceeds the
 implementation's maximum of work, or a reader spec that nests too deeply,
 throws `iris::ResourceStop`, which is not a language error and says nothing
 about the input. The maximum covers parameter defaults, the instances that
 a selection discards, and rendering dzn, which continues from the work its
-read left.
+read left. A caller sets a lower maximum of its own with the last argument
+of every read, `iris::ReadOptions{.max_work = units}`; a unit is a step of
+this implementation, not comparable with others.
+
+`Data::canonical_json()`, `Instances::canonical_json()` and
+`Catalog::canonical_json()` return the documents of `read`, `read_all` and
+`catalog` in [data.md](../spec/1.0/data.md#operation-documents), as the
+conformance driver prints them, without a trailing newline: absent fields
+left out, bigints as strings. They allocate from the spec's memory resource
+and are not metered.
 
 ## Typed handles and the spec builder
 
@@ -293,6 +307,81 @@ the library; an `iris::Library` is the caller's and uses its own; and
 reading a file opens it with the C library, whose `FILE` may come from
 `malloc`. With `std::pmr::new_delete_resource()`, the library allocates
 through `std::allocator`, which allocates as that resource does.
+
+## Public API and stability
+
+Until publication the API can change freely; from publication,
+[ADR 0025](../docs/adr/0025-public-contracts.md) sets what holds. The C++
+promise has two parts, stated apart: the source contract and the ABI.
+
+The source contract, from publication: code that compiles against 1.0.0
+compiles against every 1.x and behaves as documented.
+
+- Stable at publication: every name of `<iris/iris.hpp>` and the headers it
+  includes outside `iris::detail` and private members, with its documented
+  behavior: `Spec`, `ReadOptions`, `Library`, `Params`, `Data`, `Value`,
+  `Schema`, `Fields`, `FieldValue`, `Projection`, `IntRows`, the matrices,
+  `Instances`, `Catalog`, `CatalogEntry`, `InstanceKey`, `Selector`, the
+  handles `Field`, `Column`, `Rows`, `Values`, `Presence` and
+  `dynamic_depth`, `narrow` with `NarrowTarget` and `AllocatorOf`, `Error`,
+  `ErrorDetails`, `Span`, `Witness`, `Path`, `ErrorCode`, `ErrorClass`,
+  `ResourceStop`, `AccessError`, `NarrowingError` and the canonical JSON of
+  `canonical_json()`. For an unchanged reader spec and library
+  declarations, the namespace, names, value types, depths and presence of
+  the handles that `iris gen --lang cpp` prints are stable too.
+- Proposed, for review before publication: the spellings
+  `canonical_json()`, `ReadOptions` and its member `max_work`,
+  `NarrowingError::path()` and `narrow` through a handle. Their behavior
+  follows [the data interface](../spec/1.0/data.md#the-interface); their
+  names may still change.
+- Open to additions: `ErrorCode` and `ErrorClass` gain enumerators in minor
+  releases, as the registry of [spec/1.0/errors.md](../spec/1.0/errors.md)
+  grows, and `Kind` gains them as the data model grows. A `switch` over
+  them needs a `default` branch, and code that stores or compares codes
+  uses the enumerators or `code_name()`, never their integer values, which
+  are outside the contract. Removing or renaming a code is a major release.
+  The `error-codes` test checks that the enum has exactly the registry's
+  codes, in its order and with their classes. `ReadOptions` and `ErrorDetails` gain members at their end,
+  so set them by name with designated initializers, and functions gain
+  trailing parameters with defaults.
+- Not covered: taking the address of a library function, which a new
+  defaulted parameter changes; declaring library names yourself instead of
+  including the headers; specializing the library's templates; the
+  concrete types of iterators, which only their `iterator` aliases name;
+  the wording of messages and of `what()`; and the layout of a generated
+  view.
+- Not covered yet: the spec builder `<iris/build.hpp>` and `iris::build`
+  have no stability tier. The maintainer decides it after trying the
+  builders, with the C++ trial recorded in
+  [the API inventory](../docs/api-surface.md#64-c); the data and view
+  guarantees above hold however a reader spec was written.
+- Internal: `iris::detail`, which the headers must show; the macros of
+  `export.hpp`, apart from `IRIS_SHARED` for a shared library used without
+  CMake or pkg-config; the conformance driver; and the files of `src/`.
+
+The ABI, apart: within 0.x the shared library's soname is
+`libiris.so.MAJOR.MINOR`, and the CMake package accepts only the same minor
+version, so a program links the minor version it was built against, with
+the same compiler and standard library. Whether 1.x keeps an ABI within a
+major version, and its soname rule, is still open.
+
+- Copies and lifetimes: copies of a `Spec`, `Data`, `Instances` and
+  `Catalog` share their immutable state. `Value`, `Schema`, `Projection`,
+  the matrices, the `std::string_view`s of strings and bigints, and
+  `Column`, `Rows` and `Values` borrow the `Data` they came from, and the
+  handle's path too: a `Field` made from a temporary string dangles. A
+  result stays valid after its spec and later reads are gone. `narrow`,
+  `dzn()` and `canonical_json()` copy. The memory resource must outlive the
+  spec and its results, and errors own what they hold.
+- Threads: a `Spec`, its results and their views may be used from many
+  threads at once through `const` members. Distinct `Params` and `Library`
+  objects may be used on different threads.
+
+`tests/release-client` holds a hand-written client of these contracts,
+separate from the generator's tests: it builds against the installed
+package with views generated fresh from fixed reader specs, and runs (see
+[its README](tests/release-client/README.md)). Update it with each
+intentional change to the contract until publication.
 
 ## Install and use
 
@@ -433,7 +522,8 @@ Add `-DBUILD_SHARED_LIBS=ON` for a shared library (see
 `-DIRIS_CONFORMANCE_TESTS=OFF` leaves out the tests that run the
 conformance runner in `rust/` or need Cargo: the two conformance tests,
 `format-builders`, `format-builder-sources`, `example-view`,
-`builder-round-trip` and `generated-views`. Without it, configuring fails
+`builder-round-trip`, `generated-views`, `release-client-views` and
+`release-client`. Without it, configuring fails
 when it finds no `cargo` and no runner is named (see below). Every other
 test of [Build and test](#build-and-test) needs only the compiler and CMake.
 
@@ -508,7 +598,9 @@ ctest --preset dev
 `ctest` runs the tests below. `spec-api` checks preparation and its errors
 and spans, the library constants and the `iris` namespace, the errors of
 reads, files and parameters, two reads with one spec, and the resource
-stop, the spans of pattern captures and the cursor's settings, the source
+stop, the caller's maximum of work, `ReadOptions::max_work`, in reads,
+discarded instances, `read_all`, `catalog` and dzn, the spans of pattern
+captures and the cursor's settings, the source
 and read errors of matrices, check locations that are evaluated only
 when the check fails, the preparation errors of sections, defaults and
 keys that settle while reading, the preparation and read errors of
@@ -532,13 +624,18 @@ exact sum of weights beyond 64 bits, the arms of variant schemas before
 and after a check establishes a tag, a bigint matrix, the Taillard headers
 in both matrix layouts with their strict rows, the misuse that
 `AccessError` reports, data that outlives its spec, reads on threads, and
-the driver's JSON against the opening case and the cases of WCNF and of
-empty and nested variants, and the dzn of scalars, offsets, empty levels
+the canonical JSON of data, instances, catalogs and errors against the
+opening case, the cases of WCNF and of empty and nested variants, an empty
+`read_all` and errors whose origin or message is not UTF-8, and the dzn of scalars, offsets, empty levels
 and simple choices with its export errors. `narrow` checks narrowing at
 the bounds of 8-, 32- and 64-bit targets, negative values to unsigned
 types, empty spans and rows, the position of the first value that does not
 fit after an empty row, a copy into a memory resource, the caller's line
-and the read that stays intact. `driver-version` checks that the
+and the read that stays intact, and narrowing through handles of depth 0,
+1 and 2, whose error names the path of the value, such as
+`jobs[1].steps[0].duration`. `error-codes` compares `ErrorCode`, its
+spellings and classes with the registry table of `spec/1.0/errors.md`; a
+copy of `cpp/` without the repository around it leaves it out. `driver-version` checks that the
 driver reads 1.0 whether or not it is requested, answers another version
 with an `E-CALL-VERSION` document, renders `dzn`, binds `--library`
 declarations with their errors, and declines `catalog --format dzn` as
@@ -548,7 +645,7 @@ lexer's tokens and the parser's nesting limit through the internal headers.
 allocation hook: it replaces the global `operator new` and checks that
 preparing, loading, reading and projecting with a counting resource
 allocate from it alone, also for strings, sections and the readers of
-TSPLIB, CVRPLIB and WCNF, parameters, narrowing and dzn, on several
+TSPLIB, CVRPLIB and WCNF, parameters, narrowing, dzn and canonical JSON, on several
 threads and with the default resource, that a large declared count or matrix allocates
 nothing before its elements, that accessing values allocates nothing, and that all of it is
 returned. `headers-compile-alone` compiles each public header by itself,
@@ -703,7 +800,13 @@ names clang-format 22.1.8, and `-DIRIS_CLANG_TIDY=PATH` adds clang-tidy.
 `generated-views` runs the C++ views test of that row the same way: it
 compiles the views of every accepted spec of `conformance/cases/1.0` and
 `formats` in one program, pins each `get` type and compares every entry
-with untyped access on each case.
+with untyped access on each case. `release-client-views` generates the
+views of the release client with the `iris` CLI, and `release-client`
+builds the client in `tests/release-client` against the prefix of
+`consumer-install` and runs it, with clang-tidy when `IRIS_CLANG_TIDY`
+names clang-tidy 22.1.8; with another version, the client's build says
+that it skips clang-tidy (see
+[Public API and stability](#public-api-and-stability)).
 
 The 0.1 library's tests, Gecode example ports, `examples/from_gecode.cpp`
 and benchmark are not in this tree. The C++ workflow runs them at the
@@ -829,7 +932,7 @@ tools pinned through PyPI:
 
 ```sh
 git ls-files 'cpp/*.hpp' 'cpp/*.cpp' | xargs uvx clang-format==22.1.8 --dry-run --Werror
-git ls-files 'cpp/*.cpp' | xargs uvx clang-tidy==22.1.8 -p cpp/build/dev --quiet
+git ls-files 'cpp/*.cpp' ':!:cpp/tests/release-client/*' | xargs uvx clang-tidy==22.1.8 -p cpp/build/dev --quiet
 ```
 
 Replace `--dry-run --Werror` with `-i` to rewrite the files. clang-tidy reads
@@ -837,6 +940,9 @@ Replace `--dry-run --Werror` with `-i` to rewrite the files. clang-tidy reads
 macOS, run `export SDKROOT="$(xcrun --show-sdk-path)"` first, so that the
 clang-tidy wheel finds the standard library headers. `.clang-tidy` treats
 every warning as an error and states why each dropped check is dropped.
+The release client includes views that exist only in its test's build, so
+the second command leaves it out; its test runs clang-tidy on it when
+`IRIS_CLANG_TIDY` names clang-tidy 22.1.8.
 
 ## Linux
 
@@ -917,12 +1023,13 @@ GitHub release (see [Install and use](#install-and-use)).
   with the exact arithmetic of `bigint.cpp`, and `copy.cpp` the copies of
   computed fields. It stores the result in the columns of `columns.cpp`,
   which `data.cpp` views and `instances.cpp` collects for `read_all` and
-  `catalog`; `dzn.cpp` plans and writes the dzn export of a result. `diagnostics.cpp` and `excerpt.cpp` make errors and their
+  `catalog`, and `json.cpp` writes as canonical JSON; `dzn.cpp` plans and writes the dzn export of a result. `diagnostics.cpp` and `excerpt.cpp` make errors and their
   excerpts, and `error.cpp` holds the registry. `memory.hpp` holds the
   allocation hook: the allocator of the library's containers and the scope
   that selects its resource. `spec.cpp` holds the entry points, and
   `params.cpp` and `numbers.cpp` the parameters and number conversions,
-  and `narrow.cpp` the error of narrowing. `handle.cpp` walks a handle's
+  and `narrow.cpp` the error of narrowing and the path of its value.
+  `work.hpp` counts the work of a read against both maximums. `handle.cpp` walks a handle's
   path through a result. `builder/` holds the spec builder: `state.cpp`
   records its statements, handles and checks, `print.cpp` prints them as
   Iris text, and `builder.cpp` builds the spec, checks its handles against
@@ -930,8 +1037,8 @@ GitHub release (see [Install and use](#install-and-use)).
   lets it prepare a spec that keeps the call site of each statement.
 - `driver/`: `iris-driver`, the conformance driver. It speaks the protocol
   in [`conformance/README.md`](../conformance/README.md). `driver.cpp`
-  answers a request, and `json.cpp` writes the canonical data and error
-  documents.
+  answers a request with the library's canonical JSON, and `json.cpp`
+  decodes the JSON of its `--params` and `--selector` options.
 - `examples/`: the programs of the C++ guide and the format builders
   `build_NAME.hpp` with their programs `build_NAME.cpp`, each with the
   recording `NAME.out` of what it prints; `print.hpp`, which prints lists
@@ -940,7 +1047,8 @@ GitHub release (see [Install and use](#install-and-use)).
 - `fuzz/`: the libFuzzer targets `parse.cpp` and `read.cpp`, the
   dictionary `iris.dict`, and `replay.cpp`, which runs a target without
   libFuzzer.
-- `tests/`: the API, narrowing, front-end, excerpt and memory tests; the
+- `tests/`: the API, narrowing, error-code, front-end, excerpt and memory
+  tests; the
   builder tests `build_test.cpp`, `build_call_sites_test.cpp` and
   `build_types_test.cpp`, and the misuse cases of `compile_fail/`;
   `cpp-programs.cmake`, which runs the builder round trip and the views
@@ -959,4 +1067,6 @@ into MiniZinc; `no-gecode.cmake`; `exported-types.cmake`, which
   installs the build, checks the license and `iris.pc`, and builds
   `consumer/main.cpp` through pkg-config; and `jobshop-consumer/`, an
   external project that reads the opening job shop into a Gecode-style
-  class against the installed package.
+  class against the installed package; and `release-client/`, the
+  hand-written release check, with `release-client-views.cmake`, which
+  generates its views.

@@ -7,6 +7,7 @@
 #include <iris/library.hpp>
 #include <iris/params.hpp>
 
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <memory>
@@ -21,6 +22,30 @@ namespace detail {
 struct SpecImpl;
 struct SpecAccess;
 } // namespace detail
+
+/**
+ * The limits a caller sets for one read, read_all() or catalog()
+ * (spec/1.0/operations.md, resource limits)
+ *
+ * Library callers opt in to limits: by default only the implementation's
+ * maximum of work can stop an operation. A limit applies to the whole
+ * operation, the instances that a selection discards included, and dzn()
+ * continues what the read left of it. An operation that exceeds a limit
+ * throws ResourceStop, which says nothing about whether the input is valid.
+ * Members may be added at the end, so set them by name:
+ *
+ * ```cpp
+ * const iris::Data data =
+ *     spec.read(path, {}, iris::ReadOptions{.max_work = 1'000'000});
+ * ```
+ */
+struct ReadOptions {
+  /// The most units of work the operation may do, or nothing for the
+  /// implementation's maximum alone. A unit is a step of this library's
+  /// reader, such as a token, a byte of a line or a value, so the same
+  /// limit stops other implementations at other points.
+  std::optional<std::uint64_t> max_work = std::nullopt;
+};
 
 /**
  * A prepared reader spec
@@ -54,7 +79,9 @@ struct SpecAccess;
  * Each operation that throws an Error has a `try_` variant that returns it
  * instead. Both still throw std::system_error for a file that cannot be
  * read, ResourceStop when a read exceeds the implementation's maximum of
- * work, AccessError for misuse, and std::bad_alloc.
+ * work or the limit of its ReadOptions, AccessError for misuse, and
+ * std::bad_alloc. Every read, read_all() and catalog() takes ReadOptions
+ * last.
  */
 class Spec {
 public:
@@ -104,7 +131,8 @@ public:
   /// for every language error, and std::system_error if the file cannot be
   /// read.
   [[nodiscard]] IRIS_API Data read(const std::filesystem::path &path,
-                                   const Params &params = {}) const;
+                                   const Params &params = {},
+                                   const ReadOptions &options = {}) const;
   /// Read the input file at `path` like read(), but return the record of
   /// the instance that `selector` names. A key selector of another kind
   /// than the key, or for a reader spec without one, is an `E-CALL-SELECTOR`
@@ -112,78 +140,87 @@ public:
   /// a key that several have, is an `E-CALL-SELECTION` error.
   [[nodiscard]] IRIS_API Data read(const std::filesystem::path &path,
                                    const Selector &selector,
-                                   const Params &params = {}) const;
+                                   const Params &params = {},
+                                   const ReadOptions &options = {}) const;
   /// Read the input `text` from `origin`, which names it in errors, like
   /// read(). Throws Error for every language error.
   [[nodiscard]] IRIS_API Data read_text(std::string_view text,
                                         std::string_view origin = "<input>",
-                                        const Params &params = {}) const;
+                                        const Params &params = {},
+                                        const ReadOptions &options = {}) const;
   /// Read the input `text` from `origin` and select with `selector`, like
   /// read() with a selector.
   [[nodiscard]] IRIS_API Data read_text(std::string_view text,
                                         const Selector &selector,
                                         std::string_view origin = "<input>",
-                                        const Params &params = {}) const;
+                                        const Params &params = {},
+                                        const ReadOptions &options = {}) const;
   /// Read like read(), but return a language error instead of throwing it.
   [[nodiscard]] IRIS_API std::expected<Data, Error>
-  try_read(const std::filesystem::path &path, const Params &params = {}) const;
+  try_read(const std::filesystem::path &path, const Params &params = {},
+           const ReadOptions &options = {}) const;
   /// Read like read() with a selector, but return a language error
   /// instead of throwing it.
   [[nodiscard]] IRIS_API std::expected<Data, Error>
   try_read(const std::filesystem::path &path, const Selector &selector,
-           const Params &params = {}) const;
+           const Params &params = {}, const ReadOptions &options = {}) const;
   /// Read like read_text(), but return the Error instead of throwing it.
   [[nodiscard]] IRIS_API std::expected<Data, Error>
   try_read_text(std::string_view text, std::string_view origin = "<input>",
-                const Params &params = {}) const;
+                const Params &params = {},
+                const ReadOptions &options = {}) const;
   /// Read like read_text() with a selector, but return the Error instead
   /// of throwing it.
   [[nodiscard]] IRIS_API std::expected<Data, Error>
   try_read_text(std::string_view text, const Selector &selector,
-                std::string_view origin = "<input>",
-                const Params &params = {}) const;
+                std::string_view origin = "<input>", const Params &params = {},
+                const ReadOptions &options = {}) const;
 
   /// Read every instance of the input file at `path` and return their
   /// records in file order. The first failed check of any instance is the
   /// error, after the whole file is read. Throws like read().
-  [[nodiscard]] IRIS_API Instances read_all(const std::filesystem::path &path,
-                                            const Params &params = {}) const;
+  [[nodiscard]] IRIS_API Instances
+  read_all(const std::filesystem::path &path, const Params &params = {},
+           const ReadOptions &options = {}) const;
   /// Read every instance of the input `text` from `origin` like
   /// read_all().
-  [[nodiscard]] IRIS_API Instances
-  read_all_text(std::string_view text, std::string_view origin = "<input>",
-                const Params &params = {}) const;
+  [[nodiscard]] IRIS_API Instances read_all_text(
+      std::string_view text, std::string_view origin = "<input>",
+      const Params &params = {}, const ReadOptions &options = {}) const;
   /// Read like read_all(), but return a language error instead of throwing
   /// it.
   [[nodiscard]] IRIS_API std::expected<Instances, Error>
-  try_read_all(const std::filesystem::path &path,
-               const Params &params = {}) const;
+  try_read_all(const std::filesystem::path &path, const Params &params = {},
+               const ReadOptions &options = {}) const;
   /// Read like read_all_text(), but return the Error instead of throwing
   /// it.
   [[nodiscard]] IRIS_API std::expected<Instances, Error>
   try_read_all_text(std::string_view text, std::string_view origin = "<input>",
-                    const Params &params = {}) const;
+                    const Params &params = {},
+                    const ReadOptions &options = {}) const;
 
   /// Read every instance of the input file at `path` and return the index,
   /// key and first failed check of each in file order, which are not
   /// errors. Throws like read().
   [[nodiscard]] IRIS_API Catalog catalog(const std::filesystem::path &path,
-                                         const Params &params = {}) const;
+                                         const Params &params = {},
+                                         const ReadOptions &options = {}) const;
   /// Catalog the instances of the input `text` from `origin` like
   /// catalog().
-  [[nodiscard]] IRIS_API Catalog
-  catalog_text(std::string_view text, std::string_view origin = "<input>",
-               const Params &params = {}) const;
+  [[nodiscard]] IRIS_API Catalog catalog_text(
+      std::string_view text, std::string_view origin = "<input>",
+      const Params &params = {}, const ReadOptions &options = {}) const;
   /// Catalog like catalog(), but return a language error instead of
   /// throwing it.
   [[nodiscard]] IRIS_API std::expected<Catalog, Error>
-  try_catalog(const std::filesystem::path &path,
-              const Params &params = {}) const;
+  try_catalog(const std::filesystem::path &path, const Params &params = {},
+              const ReadOptions &options = {}) const;
   /// Catalog like catalog_text(), but return the Error instead of throwing
   /// it.
   [[nodiscard]] IRIS_API std::expected<Catalog, Error>
   try_catalog_text(std::string_view text, std::string_view origin = "<input>",
-                   const Params &params = {}) const;
+                   const Params &params = {},
+                   const ReadOptions &options = {}) const;
 
 private:
   friend struct detail::SpecAccess;

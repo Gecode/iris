@@ -130,7 +130,7 @@ it runs `example-NAME` for each program in `cpp/examples`, `example-view`,
 | `cpp/examples` and `format-builders` | Ported by v1-059: the thirteen format builders with their programs and recordings, the guide programs `read`, `files`, `access`, `output`, `errors`, `expected` and `memory`, and `view.sh`, run by `example-NAME`, `example-view`, `format-builders` and `format-builder-sources` |
 | `cpp/examples/from_gecode.cpp` | v1-079 |
 | `cpp/tests/gecode_examples` and `gecode-example-views` | v1-079 |
-| `budget` | Ported by v1-035 as the resource stops of `spec-api`, including instances that a selection discards; caller budgets belong to v1-004 |
+| `budget` | Ported by v1-035 as the resource stops of `spec-api`, including instances that a selection discards; v1-004 added the caller's `ReadOptions::max_work`, tested in `spec-api` and the release client |
 | `dzn-names` and `dzn-conformance` | Retired by v1-035: the `data-api` export-name tests replace `dzn-names`, since 1.0 builds no `Data` from entries, and the dzn conformance cases, with `dzn-minizinc`, replace `dzn-conformance` |
 | `catalog-conformance` | Covered by the live `conformance-required` and `conformance-gaps` tests, which run the 1.0 `catalog` cases through the runner (v1-034) |
 | `bench-summary` and the `bench` preset | v1-076 |

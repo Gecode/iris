@@ -11,9 +11,7 @@ endif()
 
 foreach(target IN ITEMS parse read)
   set(executable iris-fuzz-${target})
-  # The targets render data and errors with the driver's canonical JSON.
-  add_executable(${executable} ${target}.cpp ../driver/json.cpp)
-  target_include_directories(${executable} PRIVATE "${PROJECT_SOURCE_DIR}/driver")
+  add_executable(${executable} ${target}.cpp)
   target_link_libraries(${executable} PRIVATE iris::iris)
   set_target_properties(${executable} PROPERTIES CXX_EXTENSIONS OFF)
   iris_set_warnings(${executable})

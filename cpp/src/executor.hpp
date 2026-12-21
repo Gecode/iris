@@ -176,7 +176,7 @@ struct Limits {
 class Executor {
 public:
   Executor(const Plan &plan, const Text &spec, const Text &input,
-           const Params &params);
+           const Params &params, const ReadOptions &options);
 
   /// Read the whole input, handing each instance to `sink`
   void run(Sink &sink);

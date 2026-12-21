@@ -196,6 +196,12 @@ public:
   [[nodiscard]] const std::optional<std::source_location> &call_site() const {
     return details_.call_site;
   }
+  /// Return the canonical error document (spec/1.0/errors.md, structured
+  /// errors) without a trailing newline: the code, class, message, spans,
+  /// path, instance and context, each null or empty when absent. Bytes of
+  /// an origin, message or path name that are not UTF-8 become U+FFFD. The
+  /// call site is never part of it.
+  [[nodiscard]] IRIS_API std::string canonical_json() const;
 
 private:
   friend struct detail::ErrorAccess;
@@ -211,7 +217,8 @@ private:
 };
 
 /**
- * A read stopped by the implementation's maximum of work or nesting
+ * A read stopped by the implementation's maximum of work or nesting, or by
+ * the caller's maximum of work, ReadOptions::max_work
  *
  * It yields no result and says nothing about whether the input is valid, so
  * it is not a language Error (spec/1.0/operations.md, resource limits).

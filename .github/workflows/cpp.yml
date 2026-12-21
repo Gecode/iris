@@ -47,7 +47,9 @@ concurrency:
 
 # The test, msvc and sanitizers jobs run ctest, whose conformance tests run
 # the 1.0 cases through the driver with the runner in rust/, so each needs
-# Rust; shared, packager, lint and fuzz do not. The C++ library reads Iris
+# Rust; shared, packager, lint and fuzz do not. Their ctest also runs the
+# release client, which builds against the installed package with views
+# that the iris CLI in rust/ generates. The C++ library reads Iris
 # 1.0, so the jobs that test the Iris 0.1 library and its differential
 # against Rust check out the saved revision
 # e32d9f308c9593116505843ef1f3cb432250cd56 whole and need Rust too.
@@ -423,7 +425,9 @@ jobs:
           CXX: clang++-20
         run: cmake --preset dev -DIRIS_CONFORMANCE_TESTS=OFF
       - name: Lint
-        run: git ls-files 'cpp/*.cpp' | xargs uvx clang-tidy==22.1.8 -p cpp/build/dev --quiet
+        # The release client includes views that only its test generates; that
+        # test runs clang-tidy on it when it finds clang-tidy.
+        run: git ls-files 'cpp/*.cpp' ':!:cpp/tests/release-client/*' | xargs uvx clang-tidy==22.1.8 -p cpp/build/dev --quiet
       - name: Build the API reference
         run: cmake --build cpp/build/dev --target iris-docs
 

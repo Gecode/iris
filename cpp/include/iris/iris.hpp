@@ -10,17 +10,21 @@
  *   iris::Library, and reads input with it: the record of one instance,
  *   which an iris::Selector picks by index or iris::InstanceKey, the
  *   iris::Instances of all of them, or a iris::Catalog of their indices,
- *   keys and rejections.
+ *   keys and rejections. iris::ReadOptions sets the caller's limits of a
+ *   read.
  * - iris::Data owns the record a read produces. iris::Value views one of its
  *   values without copying it, iris::Projection the values a field path
  *   selects through arrays, and iris::Schema their shape.
- *   iris::AccessError reports misuse of these views.
+ *   iris::AccessError reports misuse of these views. Data, Instances and
+ *   Catalog render their canonical JSON documents.
  * - iris::narrow() converts integers of the data to a narrower host type,
- *   and iris::NarrowingError reports one that does not fit.
+ *   and iris::NarrowingError reports one that does not fit, with its path
+ *   when it was narrowed through a handle.
  * - iris::Error is a language error, with an iris::ErrorCode, the
  *   iris::Span of the reader spec and of the input it concerns, and the
- *   iris::Path of the value. iris::ResourceStop stops a read that exceeds the
- *   implementation's maximum of work.
+ *   iris::Path of the value, and its canonical JSON document.
+ *   iris::ResourceStop stops a read that exceeds the implementation's
+ *   maximum of work or the caller's.
  * - iris::Params holds the parameters of a read, set by name or through a
  *   handle.
  * - iris::Field is a typed handle to a field of a result, which

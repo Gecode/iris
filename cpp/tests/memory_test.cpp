@@ -169,7 +169,8 @@ const std::array<iris::Library, 1> &libraries() {
   return bound;
 }
 
-/// Read the opening job shop and project it with `memory` as the only heap
+/// Read the opening job shop, project it and render its canonical JSON with
+/// `memory` as the only heap
 void reads_with_resource() {
   CountingResource memory;
   {
@@ -183,6 +184,10 @@ void reads_with_resource() {
     check(durations.int_rows()[0].size() == 2, "projection");
     check(durations.row(1).ints().empty(), "an empty row");
     check(spec.schema().field("jobs").kind() == iris::Kind::Array, "schema");
+    const std::pmr::string json = data.canonical_json();
+    check(json.get_allocator().resource() == &memory &&
+              json.ends_with(R"("steps":[]}]}})"),
+          "the canonical JSON in the resource");
   }
   check(forbidden_allocations == 0, "no global allocation");
   check(memory.allocations() > 0, "allocations from the resource");
@@ -450,6 +455,9 @@ void reads_instances_with_resource() {
     check(catalog.size() == 3 &&
               catalog[1].key() == std::optional{iris::InstanceKey("i1")},
           "every key");
+    check(all.canonical_json().get_allocator().resource() == &memory &&
+              catalog.canonical_json().get_allocator().resource() == &memory,
+          "the canonical JSON of instances and catalogs in the resource");
   }
   check(forbidden_allocations == 0, "no global allocation for instances");
   check(memory.outstanding() == 0, "all memory of instances returned");

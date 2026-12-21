@@ -697,7 +697,7 @@ std::pmr::string Data::dzn() const {
   // Floats are spelled and read back rounding to nearest
   const detail::NearestRounding rounding;
   const detail::Seq<Assignment> assignments = Planner().plan(schema());
-  detail::Work work(columns.work);
+  detail::Work work = columns.work;
   std::pmr::string out(columns.memory);
   Renderer(out, work).render(root(), assignments);
   return out;

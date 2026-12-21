@@ -1,6 +1,7 @@
 // Tests of checked narrowing: the boundaries of the target types, values
 // that do not fit and where the error places them, copies of spans and rows
-// into a memory resource, and the read that stays intact after a failure.
+// into a memory resource, the read that stays intact after a failure, and
+// narrowing through handles with the path of the misfit in the result.
 
 #include <iris/iris.hpp>
 
@@ -176,6 +177,73 @@ jobs: [n] line {
         "the data after a failed conversion");
 }
 
+/// Whether `error` places its value at `path` and says so in its message
+bool places(const std::optional<iris::NarrowingError> &error,
+            const iris::Path &path, std::string_view message) {
+  return error && error->path() && (*error->path() == path) &&
+         std::string_view(error->what()).starts_with(message);
+}
+
+void narrows_through_handles() {
+  const iris::Spec spec = iris::Spec::parse(R"(n: 1..
+jobs: [n] line {
+  m: 0..
+  steps: [m] {
+    machine: 0..<m
+    duration: 0..
+  }
+}
+)",
+                                            "opening.iris");
+  constexpr iris::Field<std::int64_t> n("n");
+  constexpr iris::Field<std::int64_t, 1> m("jobs.m");
+  constexpr iris::Field<std::int64_t, 2> duration("jobs.steps.duration");
+  // The first job has no steps, so the misfit is the first value of the
+  // second row
+  const iris::Data data =
+      spec.read_text("3\n0\n2 0 2147483648 1 3\n1 0 7\n", "jobs.txt");
+  check(iris::narrow<int>(data, n) == 3, "a handle of depth 0");
+  check(iris::narrow<std::uint8_t>(data, m) ==
+            std::vector<std::uint8_t>{0, 2, 1},
+        "a handle of depth 1");
+  const auto beyond = misfit([&] { return iris::narrow<int>(data, duration); });
+  check(
+      names<int>(beyond, 2147483648, {1, 0}) &&
+          places(beyond,
+                 {"jobs", std::size_t{1}, "steps", std::size_t{0}, "duration"},
+                 "jobs[1].steps[0].duration is 2147483648, which does not "
+                 "fit in the target range -2147483648..2147483647"),
+      "the path of a misfit after an empty row");
+  std::pmr::monotonic_buffer_resource memory;
+  const auto durations = iris::narrow<std::int64_t>(
+      data, duration, std::pmr::polymorphic_allocator<std::int64_t>(&memory));
+  check((durations.get_allocator().resource() == &memory) &&
+            (std::vector<std::int64_t>(durations.begin(), durations.end()) ==
+             std::vector<std::int64_t>{2147483648, 3, 7}),
+        "the read after a failed conversion, into a memory resource");
+  const iris::Data flat =
+      iris::Spec::parse("y: int\nxs: [2] int\n", "flat.iris")
+          .read_text("300\n1 300\n", "flat.txt");
+  check(places(misfit([&] {
+                 return iris::narrow<std::int8_t>(
+                     flat, iris::Field<std::int64_t>("y"));
+               }),
+               {"y"},
+               "y is 300, which does not fit in the target range "
+               "-128..127"),
+        "the path of a misfit of depth 0");
+  check(places(misfit([&] {
+                 return iris::narrow<std::int8_t>(
+                     flat, iris::Field<std::int64_t, 1>("xs"));
+               }),
+               {"xs", std::size_t{1}}, "xs[1] is 300"),
+        "the path of a misfit of depth 1");
+  const std::array<std::int64_t, 1> loose{300};
+  const auto unplaced =
+      misfit([&] { return iris::narrow<std::int8_t>(std::span(loose)); });
+  check(unplaced && !unplaced->path(), "no path without a handle");
+}
+
 } // namespace
 
 int main() {
@@ -185,6 +253,7 @@ int main() {
     narrows_rows();
     names_the_call_site();
     keeps_the_read();
+    narrows_through_handles();
   } catch (const std::exception &error) {
     std::cerr << "unexpected exception: " << error.what() << '\n';
     return EXIT_FAILURE;

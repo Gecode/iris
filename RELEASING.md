@@ -347,7 +347,11 @@ license and `iris.pc`, and builds a consumer against the installed package,
 through pkg-config, and through FetchContent of the archive by URL and hash. Last,
 it creates the GitHub release for the tag with both files, and with the
 changelog section as its notes. [cpp/README.md](cpp/README.md#install-and-use)
-says what the archive holds and how projects use it.
+says what the archive holds and how projects use it. The release check of the
+API is ctest's `release-client`, a hand-written client built against the
+installed package and fresh views (see
+[cpp/README.md](cpp/README.md#public-api-and-stability)); after publication, a
+change that breaks it is a breaking change.
 
 To prepare a release, set the version in `cpp/CMakeLists.txt`, move the
 changelog's `Unreleased` entries into a `## VERSION - DATE` section, and check
