@@ -240,7 +240,9 @@ pkg-config or pkgconf is on `PATH`, saying that it skips this otherwise. It
 then builds and runs `cpp/tests/consumer` against the installed
 package, builds and runs `cpp/tests/jobshop-consumer` against it, which
 fails to configure unless the package holds a static library without
-dependencies, and builds and runs `cpp/tests/consumer` again through
+dependencies, builds the ports of Gecode's examples in
+`cpp/tests/gecode_examples` against it and runs their tests on the cases of
+`formats/` in the checkout, and builds and runs `cpp/tests/consumer` again through
 FetchContent of the archive by `file://` URL and SHA-256 hash. It uses
 `cmake` (3.28 or newer) and `ninja` from `PATH` and the compiler that `CXX`
 names, works in a temporary directory that it removes unless `WORKDIR` is

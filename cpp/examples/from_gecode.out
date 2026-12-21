@@ -1,0 +1,31 @@
+3 jobs on 3 machines
+job 0: machines [0, 2, 1], durations [3, 2, 4]
+job 1: machines [1, 0, 2], durations [2, 1, 3]
+job 2: machines [2, 1, 0], durations [4, 3, 2]
+horizon 24
+name = <>;
+n_jobs = 3;
+n_machines = 3;
+jobs_steps_offsets = [0, 3, 6, 9];
+jobs_steps_machine = [0, 2, 1, 1, 0, 2, 2, 1, 0];
+jobs_steps_duration = [3, 2, 4, 2, 1, 3, 4, 3, 2];
+status 0
+3 jobs on 3 machines
+job 0: machines [0, 1, 2], durations [2, 3, 1]
+job 1: machines [1, 2, 0], durations [1, 4, 2]
+job 2: machines [2, 0, 1], durations [3, 1, 2]
+horizon 19
+name = "handmade-or";
+n_jobs = 3;
+n_machines = 3;
+jobs_steps_offsets = [0, 3, 6, 9];
+jobs_steps_machine = [0, 1, 2, 1, 2, 0, 2, 0, 1];
+jobs_steps_duration = [2, 3, 1, 1, 4, 2, 3, 1, 2];
+status 0
+E-CALL-SELECTION
+no instance has the key "missing" [E-CALL-SELECTION]
+status 1
+usage error: parameter assignment 'horizon' has no '='; expected NAME=VALUE
+status 2
+access error: the handle of `n_jobs` names no field of the result
+status 3

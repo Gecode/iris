@@ -57,6 +57,13 @@
   `iris gen builder --lang cpp` and `iris gen --lang cpp` generate
   builders and views of 1.0 specs.
 
+- The ports of Gecode's examples return for Iris 1.0: job shop, TSPTW,
+  Sudoku, Nonogram, SAT and TSP in `tests/gecode_examples`, a project of
+  its own that `ctest` builds against the installed package and that
+  `scripts/check-cpp-dist.sh` builds against the release archive.
+  `examples/from_gecode.cpp` reads a job shop as a Gecode script does, with
+  `iris::Selector::key` for `-instance-name`.
+
 - The 1.0 library reads DIMACS CNF and PSPLIB: the settings `comment`,
   `stop`, `separators` and `ignore blank lines`; `word`, `rest`, `raw`,
   `subtract` and discarded reads `_: reader`; line patterns, readers named

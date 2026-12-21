@@ -2,8 +2,10 @@
 # Builds and installs a C++ release archive as a project of its own, checks
 # that the install holds the license and iris.pc, then builds and runs
 # cpp/tests/consumer against the installed copy, through pkg-config when it
-# is found, and through FetchContent of the archive, and
-# cpp/tests/jobshop-consumer against the installed static library. See
+# is found, and through FetchContent of the archive,
+# cpp/tests/jobshop-consumer against the installed static library, and the
+# ports of Gecode's examples in cpp/tests/gecode_examples against the
+# installed copy, with the cases of formats/ in this checkout. See
 # scripts/README.md.
 set -euo pipefail
 
@@ -15,6 +17,7 @@ archive=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 consumer="$repo_dir/cpp/tests/consumer"
 jobshop_consumer="$repo_dir/cpp/tests/jobshop-consumer"
+gecode_examples="$repo_dir/cpp/tests/gecode_examples"
 consumer_install="$repo_dir/cpp/tests/consumer-install.cmake"
 
 name=$(basename "$archive" .tar.gz)
@@ -45,7 +48,7 @@ else
 fi
 work=$(cd "$work" && pwd)
 rm -rf "$work/src" "$work/build" "$work/prefix" "$work/pkg-config" "$work/find-package" \
-  "$work/fetch-content" "$work/jobshop-consumer"
+  "$work/fetch-content" "$work/jobshop-consumer" "$work/gecode-examples"
 mkdir "$work/src"
 
 # One top-level directory, named after the archive.
@@ -83,6 +86,12 @@ cmake -S "$jobshop_consumer" -B "$work/jobshop-consumer" -G Ninja -DCMAKE_BUILD_
   -DIRIS_EXPECTED_LINKAGE=STATIC
 cmake --build "$work/jobshop-consumer"
 "$work/jobshop-consumer/jobshop-consumer"
+
+cmake -S "$gecode_examples" -B "$work/gecode-examples" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_COMPILE_WARNING_AS_ERROR=ON "-DCMAKE_PREFIX_PATH=$work/prefix" \
+  "-DIRIS_REPOSITORY=$repo_dir"
+cmake --build "$work/gecode-examples"
+ctest --test-dir "$work/gecode-examples" --output-on-failure
 
 cmake -S "$consumer" -B "$work/fetch-content" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_COMPILE_WARNING_AS_ERROR=ON "-DIRIS_URL=file://$archive" "-DIRIS_URL_SHA256=$hash"

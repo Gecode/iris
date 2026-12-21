@@ -453,8 +453,10 @@ argument names another, and fails unless `CMakeLists.txt` there declares
 ARCHIVE` builds and installs the archive as a project of its own, checks that
 the install holds the license and `iris.pc`, then builds and runs
 `tests/consumer` against the installed copy, through pkg-config when it is
-found, and through FetchContent of the archive by URL and hash, and
-`tests/jobshop-consumer` against the installed static library. [RELEASING.md](../RELEASING.md#c) describes a
+found, and through FetchContent of the archive by URL and hash,
+`tests/jobshop-consumer` against the installed static library, and the
+ports of Gecode's examples in `tests/gecode_examples` against the installed
+copy. [RELEASING.md](../RELEASING.md#c) describes a
 release.
 
 ### Static and shared libraries
@@ -522,8 +524,8 @@ Add `-DBUILD_SHARED_LIBS=ON` for a shared library (see
 `-DIRIS_CONFORMANCE_TESTS=OFF` leaves out the tests that run the
 conformance runner in `rust/` or need Cargo: the two conformance tests,
 `format-builders`, `format-builder-sources`, `example-view`,
-`builder-round-trip`, `generated-views`, `release-client-views` and
-`release-client`. Without it, configuring fails
+`builder-round-trip`, `generated-views`, `release-client-views`,
+`release-client` and `gecode-example-views`. Without it, configuring fails
 when it finds no `cargo` and no runner is named (see below). Every other
 test of [Build and test](#build-and-test) needs only the compiler and CMake.
 
@@ -693,7 +695,16 @@ the opening job shop into a `JobShop` class of `int`s, and checks the
 (machine, duration) pairs around an empty job, a duration beyond `int` that
 only narrowing rejects, the bound on the number of jobs, the error codes,
 paths and input spans of the opening failure inputs, and that results and
-views outlive their spec and later reads. `fuzz-replay-parse` and
+views outlive their spec and later reads. `gecode-examples` builds the
+project in `tests/gecode_examples` against the same prefix: the ports of
+six of Gecode's examples, each reading the cases of its format in
+`formats/` from the repository root through the format's embedded spec and
+generated views, and checking the data and errors against the cases, the
+ports' accessors against untyped access, values worked out by hand,
+numbers beyond `int`, and the allocations of the read and of each port
+(see [docs/gecode-7-example-friction.md](../docs/gecode-7-example-friction.md)).
+`gecode-example-views`, which needs Cargo, checks that the ports' views are
+what `iris gen --lang cpp` prints. `fuzz-replay-parse` and
 `fuzz-replay-read` run the two fuzz targets (see [Fuzzing](#fuzzing)) over
 every file in `conformance/cases/1.0`. When the configure step finds
 `IRIS_MINIZINC`, as a CMake variable or in the environment, naming a
@@ -708,7 +719,8 @@ format builders, `examples/build_NAME.hpp`, each write a reader of
 `build_NAME.cpp` read the format's cases through those handles and print a
 failure's code, input position, token, path and call site, the file and
 line of the builder statement. `read`, `files`, `access`, `output`,
-`errors`, `expected` and `memory` are the programs of the C++ guide.
+`errors`, `expected` and `memory` are the programs of the C++ guide, and
+`from_gecode` that of its Gecode guide.
 `format-builder-spans` checks how the format builder driver below
 translates spec spans.
 
@@ -808,8 +820,7 @@ names clang-tidy 22.1.8; with another version, the client's build says
 that it skips clang-tidy (see
 [Public API and stability](#public-api-and-stability)).
 
-The 0.1 library's tests, Gecode example ports, `examples/from_gecode.cpp`
-and benchmark are not in this tree. The C++ workflow runs them at the
+The 0.1 library's tests and benchmark are not in this tree. The C++ workflow runs them at the
 saved revision, and [conformance/gaps](../conformance/gaps/README.md#c)
 lists the tasks that port each family.
 
@@ -1067,6 +1078,8 @@ into MiniZinc; `no-gecode.cmake`; `exported-types.cmake`, which
   installs the build, checks the license and `iris.pc`, and builds
   `consumer/main.cpp` through pkg-config; and `jobshop-consumer/`, an
   external project that reads the opening job shop into a Gecode-style
-  class against the installed package; and `release-client/`, the
+  class against the installed package; `gecode_examples/`, the ports of
+  Gecode's examples and their tests, with `gecode-example-views.cmake`,
+  which checks their views; and `release-client/`, the
   hand-written release check, with `release-client-views.cmake`, which
   generates its views.

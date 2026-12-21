@@ -286,6 +286,21 @@ if(IRIS_INSTALL)
         -DIRIS_EXPECTED_LINKAGE=${linkage}
       --test-command jobshop-consumer)
   set_tests_properties(jobshop-consumer PROPERTIES FIXTURES_REQUIRED iris-installed)
+
+  # The ports of Gecode's examples build against the installed copy alone
+  # and read the cases of formats/ from the repository root.
+  if(iris_has_conformance)
+    add_test(NAME gecode-examples
+      COMMAND "${CMAKE_CTEST_COMMAND}"
+        --build-and-test "${CMAKE_CURRENT_SOURCE_DIR}/gecode_examples"
+          "${CMAKE_CURRENT_BINARY_DIR}/gecode_examples"
+        --build-generator "${CMAKE_GENERATOR}"
+        --build-makeprogram "${CMAKE_MAKE_PROGRAM}"
+        --build-options ${consumer_options} "-DCMAKE_PREFIX_PATH=${consumer_dir}/prefix"
+          "-DIRIS_REPOSITORY=${PROJECT_SOURCE_DIR}/.."
+        --test-command "${CMAKE_CTEST_COMMAND}" --output-on-failure)
+    set_tests_properties(gecode-examples PROPERTIES FIXTURES_REQUIRED iris-installed)
+  endif()
 endif()
 
 # The examples of the C++ guide and the format builders, which read files
@@ -415,6 +430,16 @@ if(IRIS_CONFORMANCE_TESTS AND IRIS_CARGO)
       "-DREPOSITORY=${PROJECT_SOURCE_DIR}/.."
       -P "${CMAKE_CURRENT_SOURCE_DIR}/example-view.cmake")
   set_tests_properties(example-view PROPERTIES TIMEOUT 1800)
+
+  # The views of the ported Gecode examples are what the CLI in rust/
+  # prints for their reader specs.
+  add_test(NAME gecode-example-views
+    COMMAND "${CMAKE_COMMAND}"
+      "-DREPOSITORY=${PROJECT_SOURCE_DIR}/.."
+      "-DCARGO=${IRIS_CARGO}"
+      "-DVIEWS=${CMAKE_CURRENT_SOURCE_DIR}/gecode_examples/views"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/gecode-example-views.cmake")
+  set_tests_properties(gecode-example-views PROPERTIES TIMEOUT 1800)
 
   # Tests of rust/ that generate C++ and build it with this build's
   # compiler: the builder round trip, every accepted 1.0 case spec through a

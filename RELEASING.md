@@ -344,7 +344,8 @@ archive `iris-cpp-VERSION.tar.gz` and its checksum
 `iris-cpp-VERSION.tar.gz.sha256` with `scripts/cpp-dist.sh`. It then builds the
 archive as a project of its own, installs it, checks that the install holds the
 license and `iris.pc`, and builds a consumer against the installed package,
-through pkg-config, and through FetchContent of the archive by URL and hash. Last,
+through pkg-config, and through FetchContent of the archive by URL and hash, and
+the ports of Gecode's examples against the installed package. Last,
 it creates the GitHub release for the tag with both files, and with the
 changelog section as its notes. [cpp/README.md](cpp/README.md#install-and-use)
 says what the archive holds and how projects use it. The release check of the
