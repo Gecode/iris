@@ -15,8 +15,8 @@
   a read past the maximum of work throws `iris::ResourceStop`.
 
   The 0.1 features the 1.0 library does not have yet are removed, with the
-  tasks that bring them back: the examples and format builders (v1-059),
-  the ports of Gecode's examples (v1-079), dzn, parameters, library
+  tasks that bring them back: the ports of Gecode's examples, with
+  `examples/from_gecode.cpp` (v1-079), dzn, parameters, library
   declarations and budgets (v1-035), and the benchmark preset (v1-076).
   The driver reads 1.0 when `--version` is 1.0 or omitted, answers another
   version with an `E-CALL-VERSION` document and exit status 1, and declines
@@ -38,6 +38,15 @@
   selected arm lacks reads as absent. `build()` checks every handle against the schema and throws
   `iris::build::BuildError`, with the call site of the statement, for one
   that does not fit and for the builder's own and the language's errors.
+
+- The examples return for Iris 1.0. `cpp/examples` has a hand-written
+  builder for each of the thirteen formats in `formats/`, a header with a
+  function that writes the reader into a `SpecBuilder` and returns its
+  handles, with a program that reads the format's cases through them and
+  prints an error's call site in the header. The guide programs `read`,
+  `files`, `access`, `output`, `errors`, `expected` and `memory` and the
+  view `view.sh` are back too. `ctest` runs each program against its
+  recording and every format case through its builder.
   An error while reading with a built spec carries the call site of its
   statement as the new `iris::Error::call_site()`. Expressions have one
   value type, without numeric promotion. `iris::narrow<T>` takes a

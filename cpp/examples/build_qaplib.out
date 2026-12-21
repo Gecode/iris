@@ -1,0 +1,18 @@
+size 5
+A:
+  [0, 2, 4, 6, 8]
+  [2, 0, 2, 4, 6]
+  [4, 2, 0, 2, 4]
+  [6, 4, 2, 0, 2]
+  [8, 6, 4, 2, 0]
+B:
+  [0, 5, 1, 0, 3]
+  [5, 0, 2, 7, 0]
+  [1, 2, 0, 4, 6]
+  [0, 7, 4, 0, 1]
+  [3, 0, 6, 1, 0]
+
+E-INPUT-LINE-EXTRA: unexpected input at the end of the line
+at formats/qaplib/cases/short-row/input.txt:5:3, token '2'
+path a[1]
+call site: build_qaplib.hpp:19

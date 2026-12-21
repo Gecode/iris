@@ -1,0 +1,17 @@
+handmade-explicit-five: 5 cities
+  type TSP, node coordinates absent
+  EXPLICIT, packing FULL_MATRIX
+  points absent
+  weights [[0, 2, 4, 6, 3], [2, 0, 5, 4, 7], [4, 5, 0, 3, 6], [6, 4, 3, 0, 2], [3, 7, 6, 2, 0]]
+  display type absent, display x absent
+handmade-euc-2d-five: 5 cities
+  type TSP, node coordinates TWOD_COORDS
+  EUC_2D, packing FULL_MATRIX
+  points [(0, 0), (3, 0), (3, 4), (0, 4), (1.5, 2)]
+  weights absent
+  display type absent, display x absent
+
+E-STRUCTURE-MISSING: the section does not occur
+at formats/tsplib/cases/missing-weights/input.txt:5:1, token 'EOF'
+path weights
+call site: build_tsplib.hpp:87

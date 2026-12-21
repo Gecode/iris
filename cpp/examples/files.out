@@ -1,0 +1,6 @@
+0 A accepted
+1 B negative
+2 C accepted
+3 1
+E-CHECK-FAILED 1 value
+[(3, A, 1), (3, B, 2), (3, C, 3)]

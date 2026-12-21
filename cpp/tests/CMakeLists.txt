@@ -271,6 +271,43 @@ if(IRIS_INSTALL)
   set_tests_properties(jobshop-consumer PROPERTIES FIXTURES_REQUIRED iris-installed)
 endif()
 
+# The examples of the C++ guide and the format builders, which read files
+# under formats/ and conformance/ from the repository root. Each must print
+# its recorded output.
+if(iris_has_conformance)
+  file(GLOB example_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/examples/*.cpp")
+  foreach(source IN LISTS example_sources)
+    cmake_path(GET source STEM example)
+    add_executable(iris-example-${example} "${source}")
+    target_link_libraries(iris-example-${example} PRIVATE iris::iris)
+    set_target_properties(iris-example-${example} PROPERTIES CXX_EXTENSIONS OFF)
+    iris_set_warnings(iris-example-${example})
+    add_test(NAME example-${example}
+      COMMAND "${CMAKE_COMMAND}"
+        "-DEXAMPLE=$<TARGET_FILE:iris-example-${example}>"
+        "-DRECORDING=${PROJECT_SOURCE_DIR}/examples/${example}.out"
+        "-DREPOSITORY=${PROJECT_SOURCE_DIR}/.."
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/example.cmake")
+  endforeach()
+endif()
+
+# A driver that answers with the spec of the format's builder in examples/
+# in place of the case's own, for the format-builders test below, and the
+# translation of its spec spans. They build without that test too, so that
+# clang-tidy finds them in the compile database.
+add_executable(iris-format-builder-driver format_builder_driver.cpp
+  format_builder_spans.cpp ../driver/driver.cpp ../driver/json.cpp)
+target_include_directories(iris-format-builder-driver PRIVATE
+  "${PROJECT_SOURCE_DIR}/driver" "${PROJECT_SOURCE_DIR}/examples")
+add_executable(iris-format-builder-spans-test format_builder_spans_test.cpp
+  format_builder_spans.cpp)
+foreach(target IN ITEMS iris-format-builder-driver iris-format-builder-spans-test)
+  target_link_libraries(${target} PRIVATE iris::iris)
+  set_target_properties(${target} PROPERTIES CXX_EXTENSIONS OFF)
+  iris_set_warnings(${target})
+endforeach()
+add_test(NAME format-builder-spans COMMAND iris-format-builder-spans-test)
+
 if(IRIS_CONFORMANCE_TESTS)
   # The conformance tests run the cases with the iris-conformance that
   # IRIS_CONFORMANCE_RUNNER names, or else with the one in rust/ through
@@ -322,9 +359,46 @@ if(IRIS_CONFORMANCE_TESTS)
     math(EXPR timeout "60 * ${IRIS_CONFORMANCE_CASE_TIMEOUT}")
     set_tests_properties(conformance-${mode} PROPERTIES TIMEOUT ${timeout})
   endforeach()
+
+  # Every case of every format through the format's builder in examples/.
+  add_test(NAME format-builders
+    COMMAND "${CMAKE_COMMAND}"
+      "-DDRIVER=$<TARGET_FILE:iris-format-builder-driver>"
+      "-DREPOSITORY=${PROJECT_SOURCE_DIR}/.."
+      "-DRUNNER=${runner}"
+      -DRUNNER_KIND=${runner_kind}
+      "-DCASE_TIMEOUT=${IRIS_CONFORMANCE_CASE_TIMEOUT}"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/format-builders.cmake")
+  # Each built text has the syntax tree of its format's reader spec. The
+  # runner compares the trees with the grammar of spec/1.0 through uv.
+  find_program(IRIS_UV uv)
+  if(IRIS_UV)
+    add_test(NAME format-builder-sources
+      COMMAND "${CMAKE_COMMAND}"
+        "-DDRIVER=$<TARGET_FILE:iris-format-builder-driver>"
+        "-DREPOSITORY=${PROJECT_SOURCE_DIR}/.."
+        "-DRUNNER=${runner}"
+        -DRUNNER_KIND=${runner_kind}
+        "-DCASE_TIMEOUT=${IRIS_CONFORMANCE_CASE_TIMEOUT}"
+        "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/format-builder-sources"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/format-builder-sources.cmake")
+    set_tests_properties(format-builder-sources PROPERTIES TIMEOUT ${timeout})
+  else()
+    message(STATUS "No uv: leaving out format-builder-sources")
+  endif()
+  set_tests_properties(format-builders PROPERTIES TIMEOUT ${timeout})
 endif()
 
 if(IRIS_CONFORMANCE_TESTS AND IRIS_CARGO)
+  # The guide's view, examples/view.sh, prints examples/view.out through
+  # the CLI in rust/.
+  add_test(NAME example-view
+    COMMAND "${CMAKE_COMMAND}"
+      "-DCARGO=${IRIS_CARGO}"
+      "-DREPOSITORY=${PROJECT_SOURCE_DIR}/.."
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/example-view.cmake")
+  set_tests_properties(example-view PROPERTIES TIMEOUT 1800)
+
   # Tests of rust/ that generate C++ and build it with this build's
   # compiler: the builder round trip, every accepted 1.0 case spec through a
   # generated builder program, and the generated views of those specs. Both

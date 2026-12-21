@@ -1216,7 +1216,10 @@ Each implementation's builder is tested in four ways:
    Their tests read the format's cases and compare the data with the
    expected results. Every language has them: the C++ ones are headers in
    `cpp/examples`, which the CTest test `format-builders` runs on every
-   format case, the Java and Kotlin ones are in `java/iris-examples`, whose
+   format case, taking the reader spec's spans only where both select the
+   same text and requiring every located error's call site in the header,
+   while `format-builder-sources` compares each built text with its format
+   as a syntax tree, the Java and Kotlin ones are in `java/iris-examples`, whose
    `FormatBuildersTest` does the same inside `./gradlew build`, and the
    TypeScript ones are in `typescript/examples`, which
    `test/format-builders.test.ts` runs on every format case inside

@@ -1,0 +1,13 @@
+handmade-or: 3 jobs on 3 machines
+  job 0: (0, 2) (1, 3) (2, 1)
+  job 1: (1, 1) (2, 4) (0, 2)
+  job 2: (2, 3) (0, 1) (1, 2)
+(no name): 3 jobs on 3 machines
+  job 0: (0, 3) (2, 2) (1, 4)
+  job 1: (1, 2) (0, 1) (2, 3)
+  job 2: (2, 4) (1, 3) (0, 2)
+
+E-CHECK-FAILED: a job uses a machine twice
+at formats/jobshop/cases/duplicate-machine/input.txt:3:5, token '0'
+path jobs[0].steps[1].machine
+call site: build_jobshop.hpp:43

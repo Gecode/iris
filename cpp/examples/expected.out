@@ -1,0 +1,3 @@
+E-SOURCE-NAME: no reader of this name is declared before
+[10, 20, 30]
+E-INPUT-TOKEN at row[1]: expected an integer

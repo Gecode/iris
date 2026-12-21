@@ -1,0 +1,10 @@
+4x4 grid with 2x2 boxes
+[1, 0, 0, 4]
+[0, 4, 1, 0]
+[0, 1, 4, 0]
+[4, 0, 0, 1]
+
+E-CHECK-FAILED: wrong box area
+at formats/sudoku/cases/bad-box-size/input.txt:1:8, token '4'
+path n
+call site: build_sudoku.hpp:28

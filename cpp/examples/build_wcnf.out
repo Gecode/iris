@@ -1,0 +1,19 @@
+hard-and-soft: current layout, top absent
+  hard: weight absent, literals [1, 2, -3]
+  soft: weight 5, literals [-1]
+  hard: weight absent, literals [-2, 3]
+  soft: weight 3, literals [2]
+  soft: weight 3, literals [-3, 1]
+p-line-top: legacy layout, top 10
+  hard: weight 10, literals [1, 2, -3]
+  soft: weight 5, literals [-1]
+  hard: weight 10, literals [-2, 3]
+  soft: weight 4, literals [2]
+top-beyond-64-bits: legacy layout, top 18446744073709551615
+  soft: weight 9223372036854775807, literals [-1]
+  soft: weight 9223372036854775807, literals [-2]
+
+E-INPUT-BOUNDS: the number is outside the declared range
+at formats/wcnf/cases/weight-beyond-64-bits/input.txt:3:1, token '9223372036854775808'
+path formula.clauses[1].cost.weight
+call site: build_wcnf.hpp:40

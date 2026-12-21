@@ -1,0 +1,11 @@
+five-by-five: 5x5 board
+  rows: [[1, 1], [1, 1], [1], [1, 1], [1, 1]]
+  columns: [[1, 1], [1, 1], [1], [1, 1], [1, 1]]
+columns-alias: 5x5 board
+  rows: [[1, 1], [1, 1], [1], [1, 1], [1, 1]]
+  columns: [[1, 1], [1, 1], [1], [1, 1], [1, 1]]
+
+E-CHECK-FAILED: row does not fit
+at formats/nonogram/cases/row-too-wide/input.txt:5:1
+path rows[0]
+call site: build_nonogram.hpp:51

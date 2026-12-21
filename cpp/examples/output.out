@@ -1,0 +1,4 @@
+vars = 3;
+n = 3;
+clauses_offsets = [0, 3, 3, 4];
+clauses_values = [1, -3, 2, 3];

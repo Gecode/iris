@@ -2153,6 +2153,8 @@ public:
   /// finishes the reader it is given and returns its handle, whose value
   /// type and depth the named reader keeps.
   template <class F>
+  // A statement, whose handle the caller may not need:
+  // NOLINTNEXTLINE(modernize-use-nodiscard)
   auto define_type(
       std::string_view name, F body,
       std::source_location site = std::source_location::current()) const {
@@ -2442,6 +2444,8 @@ public:
   }
 
   /// `name: "LABEL" { ... }`
+  // A statement, whose handle the caller may not need:
+  // NOLINTNEXTLINE(modernize-use-nodiscard)
   template <class F> auto block(F body) const {
     detail::Tokens tokens = detail::arm_head(core_, false);
     tokens.push_back({.kind = detail::Token::Kind::Open});
@@ -2453,6 +2457,8 @@ public:
 
   /// `name: after "LABEL" reader`: the section's reader starts after its
   /// label line; `body` finishes the reader it is given
+  // A statement, whose handle the caller may not need:
+  // NOLINTNEXTLINE(modernize-use-nodiscard)
   template <class F> auto after(F body) const {
     detail::begin_arm(core_, detail::arm_head(core_, true));
     return body(

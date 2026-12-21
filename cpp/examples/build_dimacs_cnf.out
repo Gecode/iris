@@ -1,0 +1,13 @@
+three-variables: 3 variables
+  [1, -2]
+  [2, 3, -1]
+  [-3]
+clause-across-lines: 3 variables
+  [1, -3, 2]
+  []
+  [3]
+
+E-INPUT-BOUNDS: the integer is outside the declared range
+at formats/dimacs-cnf/cases/literal-out-of-range/input.txt:2:3, token '4'
+path clauses[0][1]
+call site: build_dimacs_cnf.hpp:26

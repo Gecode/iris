@@ -1,6 +1,8 @@
 // The protocol of the conformance runner (conformance/README.md) for parse,
-// read, read_all, catalog and dzn, with library files, which iris-driver
-// answers. A catalog in dzn is driver misuse until its task lands.
+// read, read_all, catalog and dzn, with library files. iris-driver answers
+// with the reader spec in the request's spec file, and the format builder
+// driver of the tests with the spec that a builder builds. A catalog in dzn
+// is driver misuse until its task lands.
 
 #include "driver.hpp"
 #include "json.hpp"
@@ -30,6 +32,7 @@
 
 namespace {
 
+using iris::driver::Answer;
 using iris::driver::Misuse;
 
 enum class Operation { Parse, Read, ReadAll, Catalog, Dzn };
@@ -47,42 +50,53 @@ struct Request {
   std::string version{iris::Spec::language_version()};
 };
 
-struct Response {
-  std::string output;
-  int status = 0;
-};
-
 /// Exit statuses of the driver protocol
 constexpr int language_error_status = 1;
 constexpr int misuse_status = 2;
 constexpr int host_failure_status = 3;
 
-/// Return the response for the language error `error`
-Response error_response(const iris::Error &error) {
-  std::cerr << error.what() << '\n';
-  return {.output = iris::driver::encode_error(error),
-          .status = language_error_status};
+/// Return the answer of the language error `error`
+Answer error_answer(iris::Error error) {
+  std::string output = iris::driver::encode_error(error);
+  std::vector<iris::Error> errors;
+  errors.push_back(std::move(error));
+  return {.output = std::move(output),
+          .status = language_error_status,
+          .errors = std::move(errors)};
 }
 
-Response execute_request(const Request &request) {
+/// Return the answer of the catalog `catalog`, whose rejections are its
+/// errors
+Answer catalog_answer(const iris::Catalog &catalog) {
+  std::vector<iris::Error> rejections;
+  for (const iris::CatalogEntry &entry : catalog) {
+    if (entry.rejection())
+      rejections.push_back(*entry.rejection());
+  }
+  return {.output = iris::driver::encode_catalog(catalog),
+          .status = 0,
+          .errors = std::move(rejections)};
+}
+
+Answer execute_request(const Request &request,
+                       const iris::driver::PrepareSpec &prepare) {
   if (request.version != iris::Spec::language_version())
-    return error_response(
+    return error_answer(
         iris::Error(iris::ErrorCode::CallVersion,
                     "this package reads Iris " +
                         std::string(iris::Spec::language_version()) + ", not " +
                         request.version));
-  const std::string text = iris::driver::read_binary_file(request.spec_path);
   std::vector<iris::Library> libraries;
   for (const std::string &path : request.library_paths) {
     auto library =
         iris::Library::try_parse(iris::driver::read_binary_file(path), path);
     if (!library)
-      return error_response(library.error());
+      return error_answer(library.error());
     libraries.push_back(std::move(*library));
   }
-  const auto spec = iris::Spec::try_parse(text, request.spec_path, libraries);
+  const auto spec = prepare(request.spec_path, libraries);
   if (!spec)
-    return error_response(spec.error());
+    return error_answer(spec.error());
   if (request.operation == Operation::Parse)
     return {.output = "{\"iris\":" +
                       iris::driver::quote_json(iris::Spec::language_version()) +
@@ -96,26 +110,26 @@ Response execute_request(const Request &request) {
     const auto instances =
         spec->try_read_all_text(input, request.input_path, params);
     if (!instances)
-      return error_response(instances.error());
+      return error_answer(instances.error());
     return {.output = iris::driver::encode_instances(*instances), .status = 0};
   }
   if (request.operation == Operation::Catalog) {
     const auto catalog =
         spec->try_catalog_text(input, request.input_path, params);
     if (!catalog)
-      return error_response(catalog.error());
-    return {.output = iris::driver::encode_catalog(*catalog), .status = 0};
+      return error_answer(catalog.error());
+    return catalog_answer(*catalog);
   }
   const std::expected<iris::Data, iris::Error> data =
       request.selector ? spec->try_read_text(input, *request.selector,
                                              request.input_path, params)
                        : spec->try_read_text(input, request.input_path, params);
   if (!data)
-    return error_response(data.error());
+    return error_answer(data.error());
   if (request.operation == Operation::Dzn) {
     const auto document = data->try_dzn();
     if (!document)
-      return error_response(document.error());
+      return error_answer(document.error());
     return {.output = std::string(*document), .status = 0};
   }
   return {.output = iris::driver::encode_data(*data), .status = 0};
@@ -216,7 +230,21 @@ std::string read_binary_file(const std::string &path) {
   return bytes;
 }
 
-int run(int argc, char **argv) {
+Answer answer(int argc, char **argv, const PrepareSpec &prepare) {
+  return execute_request(parse_request(argc, argv), prepare);
+}
+
+Answer answer(int argc, char **argv) {
+  return answer(
+      argc, argv,
+      [](const std::string &spec_path, std::span<const Library> libraries) {
+        return Spec::try_parse(read_binary_file(spec_path), spec_path,
+                               libraries);
+      });
+}
+
+int run(int argc, char **argv,
+        const std::function<Answer(int argc, char **argv)> &respond) {
 #ifdef SIGPIPE
   // Let failed pipe writes reach the host-failure boundary.
   std::signal(SIGPIPE, SIG_IGN);
@@ -226,12 +254,16 @@ int run(int argc, char **argv) {
   _setmode(_fileno(stdout), _O_BINARY);
 #endif
   try {
-    const Response response = execute_request(parse_request(argc, argv));
-    std::cout << response.output;
+    const Answer result = respond(argc, argv);
+    if (result.status != 0) {
+      for (const Error &error : result.errors)
+        std::cerr << error.what() << '\n';
+    }
+    std::cout << result.output;
     std::cout.flush();
     if (!std::cout)
       throw std::runtime_error("cannot write stdout");
-    return response.status;
+    return result.status;
   } catch (const Misuse &error) {
     std::cerr << "iris-driver: " << error.what() << '\n';
     return misuse_status;
@@ -239,6 +271,12 @@ int run(int argc, char **argv) {
     std::cerr << "iris-driver: " << error.what() << '\n';
     return host_failure_status;
   }
+}
+
+int run(int argc, char **argv) {
+  return run(argc, argv, [](int count, char **arguments) {
+    return answer(count, arguments);
+  });
 }
 
 } // namespace iris::driver

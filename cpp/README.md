@@ -430,10 +430,12 @@ DESTDIR="$PWD/stage" cmake --install build
 
 Add `-DBUILD_SHARED_LIBS=ON` for a shared library (see
 [Static and shared libraries](#static-and-shared-libraries)).
-`-DIRIS_CONFORMANCE_TESTS=OFF` leaves out the two conformance tests, which
-run the conformance runner in `rust/`. Without it, configuring fails when it
-finds no `cargo` and no runner is named (see below). Every other test of
-[Build and test](#build-and-test) needs only the compiler and CMake.
+`-DIRIS_CONFORMANCE_TESTS=OFF` leaves out the tests that run the
+conformance runner in `rust/` or need Cargo: the two conformance tests,
+`format-builders`, `format-builder-sources`, `example-view`,
+`builder-round-trip` and `generated-views`. Without it, configuring fails
+when it finds no `cargo` and no runner is named (see below). Every other
+test of [Build and test](#build-and-test) needs only the compiler and CMake.
 
 The install holds:
 
@@ -602,6 +604,17 @@ MiniZinc 2.11 executable, `dzn-minizinc` loads the driver's dzn of the
 offset, choice, bigint and float cases into small models, and checks that a
 name collision fails before any text is written.
 
+`example-NAME` builds each program `examples/NAME.cpp`, runs it from the
+repository root and requires it to print `examples/NAME.out`. The thirteen
+format builders, `examples/build_NAME.hpp`, each write a reader of
+`formats/` into a `SpecBuilder` and return its handles; their programs
+`build_NAME.cpp` read the format's cases through those handles and print a
+failure's code, input position, token, path and call site, the file and
+line of the builder statement. `read`, `files`, `access`, `output`,
+`errors`, `expected` and `memory` are the programs of the C++ guide.
+`format-builder-spans` checks how the format builder driver below
+translates spec spans.
+
 `conformance-required` runs the cases of the finished steps of the
 [reader-case table](../docs/1.0-reader-cases.md), the opening job shop,
 DIMACS CNF and PSPLIB, QAPLIB and time windows, Nonogram and DIMACS
@@ -617,6 +630,26 @@ accounting, not a conformance pass. Run one alone with, for example,
 `ctest --preset dev -R conformance-required`. The first conformance run
 builds the runner with Cargo, unless `-DIRIS_CONFORMANCE_RUNNER` names a
 built one (see [Packaging](#packaging)).
+
+`format-builders` runs every case of every format in `formats/` through
+`iris-format-builder-driver`, which answers with the spec that the format's
+builder builds in place of the case's own, and prints the cases of each
+format and `Format builders: 13 formats, 52 cases, 0 skipped`. Every case
+must pass, none may be skipped, and each format needs a builder, a program
+and a recording. The built text has its own layout, so the driver takes the
+spec spans of the format's reader spec only where both select the same
+text, and it requires each error with a spec span to name a line of the
+builder's header as its call site. When uv is found,
+`format-builder-sources` compares each built text with the format's reader
+spec as a syntax tree, through the grammar of `spec/1.0`. When Cargo is
+found, `example-view` runs the `iris` command of `examples/view.sh` and
+requires it to print `examples/view.out`. One format by hand, from the
+repository root:
+
+```sh
+(cd rust && cargo run --locked -p gecode-iris-conformance -- run --version 1.0 --driver "\"$PWD/../cpp/build/dev/tests/iris-format-builder-driver\" jobshop" ../formats/jobshop)
+cpp/build/dev/tests/iris-format-builder-driver --source jobshop
+```
 
 To run the runner by hand, from the repository root:
 
@@ -672,8 +705,8 @@ compiles the views of every accepted spec of `conformance/cases/1.0` and
 `formats` in one program, pins each `get` type and compares every entry
 with untyped access on each case.
 
-The 0.1 library's tests, examples, Gecode example ports and benchmark are
-not in this tree. The C++ workflow runs them at the
+The 0.1 library's tests, Gecode example ports, `examples/from_gecode.cpp`
+and benchmark are not in this tree. The C++ workflow runs them at the
 saved revision, and [conformance/gaps](../conformance/gaps/README.md#c)
 lists the tasks that port each family.
 
@@ -899,6 +932,11 @@ GitHub release (see [Install and use](#install-and-use)).
   in [`conformance/README.md`](../conformance/README.md). `driver.cpp`
   answers a request, and `json.cpp` writes the canonical data and error
   documents.
+- `examples/`: the programs of the C++ guide and the format builders
+  `build_NAME.hpp` with their programs `build_NAME.cpp`, each with the
+  recording `NAME.out` of what it prints; `print.hpp`, which prints lists
+  and the members of an error; and `view.sh`, the command that prints the
+  view `view.out`.
 - `fuzz/`: the libFuzzer targets `parse.cpp` and `read.cpp`, the
   dictionary `iris.dict`, and `replay.cpp`, which runs a target without
   libFuzzer.
@@ -908,7 +946,12 @@ GitHub release (see [Install and use](#install-and-use)).
   `cpp-programs.cmake`, which runs the builder round trip and the views
   test through Cargo;
   `conformance.cmake`, which runs the required cases and the development
-  accounting, and `runner.cmake`, the runner command it uses;
+  accounting, and `runner.cmake`, the runner commands it uses;
+  `example.cmake` and `example-view.cmake`, which run the examples;
+  `format_builder_driver.cpp`, a driver that answers with the format
+  builders, with the span translation of `format_builder_spans.cpp`;
+  `format-builders.cmake` and `format-builder-sources.cmake`, which run the
+  format cases through it and compare the built texts;
   `driver-version.cmake`; `dzn-minizinc.cmake`, which loads exported dzn
 into MiniZinc; `no-gecode.cmake`; `exported-types.cmake`, which
   checks the exception types a shared library exports; `consumer/`, a

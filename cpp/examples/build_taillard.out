@@ -1,0 +1,23 @@
+flow-shop-second: flow shop 5678, 4 jobs on 2 machines
+  bounds 27..30, machine seed absent
+  by machine [[9, 1, 6, 8], [2, 7, 5, 3]]
+  by job absent
+  machine order absent
+seed-selector: flow shop 5678, 4 jobs on 2 machines
+  bounds 27..30, machine seed absent
+  by machine [[9, 1, 6, 8], [2, 7, 5, 3]]
+  by job absent
+  machine order absent
+job-shop: job shop 4321, 3 jobs on 3 machines
+  bounds 11..14, machine seed 8765
+  by machine absent
+  by job [[3, 2, 4], [2, 5, 1], [4, 3, 2]]
+  machine order [[0, 1, 2], [1, 2, 0], [2, 0, 1]]
+1111: accepted
+3333: rejected, machine repeated at shop.order[0][1]
+5555: rejected, bounds reversed at shop.lower
+
+E-CHECK-FAILED: machine repeated
+at formats/taillard/cases/repeated-machine/input.txt:15:6, token '2'
+path shop.order[0][1]
+call site: build_taillard.hpp:76

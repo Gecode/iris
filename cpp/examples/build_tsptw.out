@@ -1,0 +1,9 @@
+3 nodes
+node 0: open 0..20, distances [0, 2, 4]
+node 1: open 2..8, distances [3, 0, 2]
+node 2: open 5..12, distances [4, 3, 0]
+
+E-CHECK-FAILED: window closes before it opens
+at formats/tsptw/cases/reversed-window/input.txt:6:3, token '2'
+path nodes[1].due
+call site: build_tsptw.hpp:30

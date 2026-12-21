@@ -1,0 +1,8 @@
+E-CHECK-FAILED check jobs[0].steps[1].machine: machine used twice
+  input conformance/cases/1.0/read/opening-jobshop-duplicate/input.bin:2:7, bytes 8..9
+  spec conformance/cases/1.0/spec-examples/README--opening-jobshop/spec.iris:8:3, bytes 91..96
+E-INPUT-MISSING input jobs[0].steps[0].duration: expected an integer
+  input conformance/cases/1.0/read/opening-jobshop-missing-duration/input.bin:2:4, bytes 5..5
+  spec conformance/cases/1.0/spec-examples/README--opening-jobshop/spec.iris:6:15, bytes 81..84
+shop.order[0][1]: machine repeated
+  around shop.order[0], conformance/cases/1.0/spec-examples/cases--taillard-catalog-spans/input.bin:15:3, bytes 374..374

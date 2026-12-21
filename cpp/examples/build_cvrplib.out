@@ -1,0 +1,17 @@
+handmade-n4-k2: 4 nodes, capacity 100
+  EXPLICIT, packing LOWER_ROW
+  display type NO_DISPLAY
+  depots [1], demands [0, 60, 30, 50]
+  points absent
+  weights [[0, 12, 15, 20], [12, 0, 9, 14], [15, 9, 0, 11], [20, 14, 11, 0]]
+handmade-n6-k2: 6 nodes, capacity 10
+  EUC_2D, packing FULL_MATRIX
+  display type absent
+  depots [1], demands [0, 4, 5, 6, 3, 2]
+  points [(50, 50), (20, 70), (35, 85), (80, 60), (75, 20), (40.5, 15)]
+  weights absent
+
+E-CHECK-FAILED: depot has demand
+at formats/cvrplib/cases/depot-demand/input.txt:12:3, token '2'
+path demands[0].amount
+call site: build_cvrplib.hpp:101

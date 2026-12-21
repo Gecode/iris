@@ -121,11 +121,14 @@ live tree. The C++ workflow's `historical` job runs the saved revision's
 v1-045 brought the spec builder and the generated views to Iris 1.0: the
 live `ctest` runs `build-api`, `build-call-sites`, `build-types`, the
 `compiles-` and `compile-fails-` pairs, `builder-round-trip` and
-`generated-views`.
+`generated-views`. v1-059 brought the examples and format builders back:
+it runs `example-NAME` for each program in `cpp/examples`, `example-view`,
+`format-builder-spans`, `format-builders` and `format-builder-sources`.
 
 | Family at the saved revision | Owning task |
 |---|---|
-| `cpp/examples` and `format-builders` | v1-059 |
+| `cpp/examples` and `format-builders` | Ported by v1-059: the thirteen format builders with their programs and recordings, the guide programs `read`, `files`, `access`, `output`, `errors`, `expected` and `memory`, and `view.sh`, run by `example-NAME`, `example-view`, `format-builders` and `format-builder-sources` |
+| `cpp/examples/from_gecode.cpp` | v1-079 |
 | `cpp/tests/gecode_examples` and `gecode-example-views` | v1-079 |
 | `budget` | Ported by v1-035 as the resource stops of `spec-api`, including instances that a selection discards; caller budgets belong to v1-004 |
 | `dzn-names` and `dzn-conformance` | Retired by v1-035: the `data-api` export-name tests replace `dzn-names`, since 1.0 builds no `Data` from entries, and the dzn conformance cases, with `dzn-minizinc`, replace `dzn-conformance` |
