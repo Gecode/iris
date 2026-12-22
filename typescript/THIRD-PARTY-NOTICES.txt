@@ -264,10 +264,10 @@ MIT License (MIT), used by:
   quote 1.0.47
   rowan 0.16.1
   rustc-hash 1.1.0
-  serde 1.0.229
-  serde_core 1.0.229
-  serde_derive 1.0.229
-  serde_json 1.0.154
+  serde 1.0.230
+  serde_core 1.0.230
+  serde_derive 1.0.230
+  serde_json 1.0.157
   syn 3.0.9
   unicode-ident 1.0.27
   zmij 1.0.23
