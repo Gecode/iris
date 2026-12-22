@@ -2,7 +2,8 @@
 //! its layout, and requires it to leave every generated program as it is.
 //!
 //! The programs of a batch are modules of one root file, so a worker runs
-//! `rustfmt` once. Each length is swept without gaps, because a width that
+//! `rustfmt` once per batch. `rustfmt` takes seconds on a deeply nested program
+//! and milliseconds on others, so the workers take small batches in turn. Each length is swept without gaps, because a width that
 //! the backend gets wrong can be off by a single column.
 use std::{
     fmt::Write as _,
@@ -10,6 +11,7 @@ use std::{
     num::NonZero,
     path::{Path, PathBuf},
     process::{Command, Output},
+    sync::atomic::{AtomicUsize, Ordering},
     thread,
 };
 
@@ -105,23 +107,32 @@ fn check_batch(directory: &Path, index: usize, batch: &[(String, String)]) -> Ou
     check(&directory.join(format!("batch_{index}.rs")), &paths)
 }
 
+/// The programs that one run of `rustfmt` checks.
+const BATCH: usize = 12;
+
 #[test]
 fn rustfmt_leaves_every_width_as_generated() {
     let directory = fresh_directory("layout-sweep");
     let programs = sweep();
     let workers = thread::available_parallelism().map_or(1, NonZero::get);
+    let batches: Vec<_> = programs.chunks(BATCH).collect();
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut outputs = Vec::new();
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(batch) = batches.get(index) else {
+                return outputs;
+            };
+            outputs.push(check_batch(&directory, index, batch));
+        }
+    };
     let outputs: Vec<Output> = thread::scope(|scope| {
-        let batches = programs.chunks(programs.len().div_ceil(workers));
-        let handles: Vec<_> = batches
-            .enumerate()
-            .map(|(index, batch)| {
-                let directory = &directory;
-                scope.spawn(move || check_batch(directory, index, batch))
-            })
-            .collect();
-        let joined = handles.into_iter().map(|handle| handle.join().unwrap());
-        joined.collect()
+        let handles: Vec<_> = (0..workers).map(|_| scope.spawn(work)).collect();
+        let joined = handles.into_iter();
+        joined.flat_map(|handle| handle.join().unwrap()).collect()
     });
+    assert_eq!(outputs.len(), batches.len());
 
     let failed: Vec<&Output> = outputs
         .iter()
