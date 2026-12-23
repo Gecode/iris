@@ -5,10 +5,7 @@ use super::{
     operand::Sources,
 };
 use clap::Args;
-use gecode_iris_core::{
-    Data, HostError, InstanceKey, Instances, Library, Params, ReadOptions, Selector, Spec,
-    record::Schema,
-};
+use gecode_iris_core::{Data, HostError, Instances, Library, Params, ReadOptions, Selector, Spec};
 use std::{
     collections::HashSet,
     io::{self, Write},
@@ -94,15 +91,7 @@ impl Selection {
         if let Some(index) = self.index {
             return Some(Selector::Index(index));
         }
-        let key = self.key.as_ref()?;
-        let int = match spec.key_schema().map(Schema::required) {
-            Some(Schema::Int) => key.parse().ok(),
-            _ => None,
-        };
-        Some(Selector::Key(int.map_or_else(
-            || InstanceKey::String(key.clone()),
-            InstanceKey::Int,
-        )))
+        Some(spec.key_selector(self.key.as_ref()?))
     }
 }
 

@@ -1,0 +1,4 @@
+line "{k:word} : {v:int}"
+line "{j:word} : {w:int}"
+line "{p:word} : {q:word}"
+line "{a:int} :"

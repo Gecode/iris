@@ -2,8 +2,8 @@
 //! readers, and the static input start of each.
 use super::{
     Adjustment, Block, CellOrder, ChoiceScope, Constant, Count, Expression, ExpressionKind,
-    InputStart, KeyedRows, LayoutTable, Limit, LineContext, MatrixLayout, Reader, ReaderKind,
-    Resolver, RowBoundary, Schema, Statement, Traversal, Triangle, VariantArm, keyword,
+    InputStart, KeyedRows, Labels, LayoutTable, Limit, LineContext, MatrixLayout, Reader,
+    ReaderKind, Resolver, RowBoundary, Schema, Statement, Traversal, Triangle, VariantArm, keyword,
     scope::Entry, span, tokens,
 };
 use crate::{
@@ -341,17 +341,10 @@ impl Resolver<'_> {
     }
     /// `layouts { "WORD" => ORDER, ... }` with distinct words.
     fn layouts(&self, node: &SyntaxNode) -> Result<LayoutTable, Error> {
-        let mut entries: Vec<(String, CellOrder)> = Vec::new();
+        let mut table = LayoutTable::default();
         for packing in node.children().filter(|child| child.kind() == K::Packing) {
             let words = tokens(&packing);
             let word = DecodedString::new(words[0].text()).text;
-            if entries.iter().any(|(entry, _)| *entry == word) {
-                return Err(self.error(
-                    ErrorCode::NameConflict,
-                    words[0].text_range(),
-                    "this word already names a layout",
-                ));
-            }
             let has = |text: &str| words.iter().any(|token| token.text() == text);
             let order = if has("full") {
                 CellOrder::Full
@@ -370,9 +363,15 @@ impl Resolver<'_> {
                     },
                 }
             };
-            entries.push((word, order));
+            if !table.insert(word, order) {
+                return Err(self.error(
+                    ErrorCode::NameConflict,
+                    words[0].text_range(),
+                    "this word already names a layout",
+                ));
+            }
         }
-        Ok(LayoutTable { entries })
+        Ok(table)
     }
     /// `if CONDITION then READER else READER`, whose readers must give one
     /// schema. Both readers are resolved, though only one runs.
@@ -562,20 +561,18 @@ impl Resolver<'_> {
             .children()
             .find(|child| child.kind() == K::Labels)
             .expect("vocabulary words");
-        let mut words: Vec<String> = Vec::new();
+        let mut words = Labels::default();
         for token in tokens(&labels)
             .into_iter()
             .filter(|t| t.kind() == K::String)
         {
-            let word = DecodedString::new(token.text()).text;
-            if words.contains(&word) {
+            if !words.insert(DecodedString::new(token.text()).text) {
                 return Err(self.error(
                     ErrorCode::NameConflict,
                     token.text_range(),
                     "this word is already in the vocabulary",
                 ));
             }
-            words.push(word);
         }
         let base = self.index_base(node, words.len())?;
         let schema = if base.is_some() {
@@ -601,9 +598,9 @@ impl Resolver<'_> {
             ));
         };
         let decoded = DecodedString::new(string.text());
-        let mut alphabet: Vec<char> = Vec::new();
+        let mut alphabet = Labels::default();
         for (at, symbol) in decoded.text.char_indices() {
-            if alphabet.contains(&symbol) {
+            if !alphabet.insert(symbol) {
                 // The repeated character's spelling inside the string.
                 let start = string.text_range().start();
                 let boundary =
@@ -614,7 +611,6 @@ impl Resolver<'_> {
                     "this character is already in the alphabet",
                 ));
             }
-            alphabet.push(symbol);
         }
         if alphabet.is_empty() {
             return Err(self.error(

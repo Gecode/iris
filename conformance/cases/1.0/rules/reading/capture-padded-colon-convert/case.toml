@@ -1,0 +1,5 @@
+# Derivation: The capture before the padded colon ends at the first colon, so it
+#   converts the slice x alone: a token error at [0,1), not at the whole token.
+operation = "read"
+section = "spec/1.0/reading.md#patterns"
+source = "spec:spec/1.0/reading.md#patterns"

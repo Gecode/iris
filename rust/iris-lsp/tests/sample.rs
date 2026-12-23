@@ -137,3 +137,29 @@ fn editor_defaults_stop_a_huge_count_at_the_work_limit() {
     assert!(diagnostic.message.contains("work limit of 10000000 steps"));
     client.shutdown();
 }
+
+#[test]
+fn a_fix_clears_its_diagnostics_before_the_sample_read_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("input"), "abc\n").unwrap();
+    let uri = file_uri(&dir.path().join("reader.iris"));
+    let mut client = Client::new(json!({}));
+    client.open(&uri, 1, "# iris: sample input\nx: @\n");
+    let broken = client.diagnostics(&uri, Some(1)).diagnostics;
+    assert_eq!(broken.len(), 1, "{broken:?}");
+    client.change(
+        &uri,
+        2,
+        vec![lsp_types::TextDocumentContentChangeEvent {
+            range: None,
+            range_length: None,
+            text: "# iris: sample input\nx: int\n".into(),
+        }],
+    );
+    // The syntax error goes at once; the read's failure follows it.
+    assert!(client.diagnostics(&uri, Some(2)).diagnostics.is_empty());
+    let read = client.diagnostics(&uri, Some(2)).diagnostics;
+    assert_eq!(read.len(), 1, "{read:?}");
+    assert!(read[0].message.contains("integer"), "{read:?}");
+    client.shutdown();
+}

@@ -18,6 +18,8 @@ fn counts_json_writes_the_runners_counts() {
         .arg("conformance")
         .arg(&driver)
         .arg(runner_tests.join("fixtures/passing"))
+        // The canned driver answers the runner's fixtures as 0.1 cases.
+        .args(["--version", "0.1"])
         .arg("--counts-json")
         .arg(&counts)
         .output()

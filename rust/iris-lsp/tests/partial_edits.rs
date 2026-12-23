@@ -299,6 +299,9 @@ jobs: [n] line {
                 text: "# iris: sample good".into(),
             }],
         );
+        // The directive error clears at once, and the sample read
+        // publishes again with its outcome.
+        assert!(client.diagnostics(&uri, Some(3)).diagnostics.is_empty());
         assert!(client.diagnostics(&uri, Some(3)).diagnostics.is_empty());
         let found = hints(&mut client, &uri, &corrected, utf8);
         let sample = found

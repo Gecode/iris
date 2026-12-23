@@ -7,6 +7,7 @@
 mod choices;
 mod expressions;
 mod facts;
+mod labels;
 mod naming;
 mod patterns;
 mod readers;
@@ -21,6 +22,7 @@ use gecode_iris_syntax::{
     DecodedString, Diagnostic, DiagnosticCode, Parse, SourceLocation, SyntaxKind as K, SyntaxNode,
     SyntaxToken, TextRange,
 };
+pub use labels::Labels;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -373,14 +375,14 @@ pub enum ReaderKind {
     /// its spelling, or with a base as the base plus its zero-based
     /// position.
     OneOf {
-        words: Vec<String>,
+        words: Labels<String>,
         base: Option<i64>,
     },
     /// `chars [ALPHABET [as indices from BASE]]`: the rest of a bounded
     /// line as an array of one-scalar strings, which an alphabet restricts,
     /// or with a base as the base plus each scalar's position in it.
     Chars {
-        alphabet: Option<Vec<char>>,
+        alphabet: Option<Labels<char>>,
         base: Option<i64>,
     },
     /// The rest of a bounded line, without its outer padding.
@@ -481,17 +483,23 @@ pub struct KeyedRows {
     pub row: Reader,
 }
 /// The words of a `layouts` declaration and their cell orders.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LayoutTable {
-    pub entries: Vec<(String, CellOrder)>,
+    words: Labels<String>,
+    orders: Vec<CellOrder>,
 }
 impl LayoutTable {
+    /// Add `word` naming `order`, and tell whether `word` was new.
+    pub fn insert(&mut self, word: String, order: CellOrder) -> bool {
+        let fresh = self.words.insert(word);
+        if fresh {
+            self.orders.push(order);
+        }
+        fresh
+    }
     /// The cell order `word` names.
     pub fn order(&self, word: &str) -> Option<CellOrder> {
-        self.entries
-            .iter()
-            .find(|(entry, _)| entry == word)
-            .map(|(_, order)| *order)
+        self.words.position(word).map(|at| self.orders[at])
     }
 }
 /// The order in which a matrix reads its cells.

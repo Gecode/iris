@@ -348,6 +348,9 @@ fn iris_lsp_reads_a_bad_sample_and_navigates_through_a_partial_edit() {
         "textDocument/didChange",
         json!({"textDocument": {"uri": uri, "version": 3}, "contentChanges": [{"text": corrected}]}),
     );
+    // The syntax error clears at once, and the sample read publishes again
+    // with its outcome.
+    assert_eq!(server.diagnostics(3), Vec::<Value>::new());
     assert_eq!(server.diagnostics(3), Vec::<Value>::new());
     let hints = server.request(
         "textDocument/inlayHint",

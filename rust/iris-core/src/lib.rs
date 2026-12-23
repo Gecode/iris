@@ -271,6 +271,18 @@ impl Spec {
         self.read(&bytes, &path.to_string_lossy(), params)
     }
 
+    /// The selector of the key that a command line or directive spells as
+    /// `key`: an int key when the declared key, optional or not, is an int
+    /// and `key` spells one, and otherwise a string key, which a read
+    /// rejects with `E-CALL-SELECTOR` unless the declared key is a string.
+    pub fn key_selector(&self, key: &str) -> Selector {
+        let int = match self.key_schema().map(record::Schema::required) {
+            Some(record::Schema::Int) => key.parse().ok(),
+            _ => None,
+        };
+        Selector::Key(int.map_or_else(|| InstanceKey::String(key.to_owned()), InstanceKey::Int))
+    }
+
     /// The key path's schema, an int or a string possibly optional, or
     /// `None` when instances have no key.
     pub fn key_schema(&self) -> Option<&record::Schema> {

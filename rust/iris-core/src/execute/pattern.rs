@@ -111,12 +111,15 @@ impl<'a> Execution<'a> {
         let Some(captures) = self.structure(&pattern.items, item)? else {
             return Ok(None);
         };
+        self.charge_bytes(captures.iter().map(ExactSizeIterator::len).sum())?;
         let spelled = capture_readers(pattern)
             .zip(&captures)
             .all(|((reader, _), bytes)| self.spells(reader.base(), bytes.clone()));
         Ok(spelled.then_some(captures))
     }
-    /// The capture slices of a line matching `items`, or `None`.
+    /// The capture slices of a line matching `items`, or `None`, charged by
+    /// the bytes each item scans, since a choice matches the same line
+    /// against each of its branches.
     fn structure(
         &mut self,
         items: &[PatternItem],
@@ -140,21 +143,27 @@ impl<'a> Execution<'a> {
                             Some(literal) => (literal, true),
                             None => (piece, false),
                         };
+                        self.charge_bytes(literal.len())?;
                         if !bytes[at..].starts_with(literal.as_bytes()) {
                             return Ok(None);
                         }
                         at += literal.len();
                         if colon {
-                            at = blanks(at);
+                            let end = blanks(at);
+                            self.charge_bytes(end - at)?;
+                            at = end;
                             if bytes.get(at) != Some(&b':') {
                                 return Ok(None);
                             }
-                            at = blanks(at + 1);
+                            let end = blanks(at + 1);
+                            self.charge_bytes(end - at)?;
+                            at = end;
                         }
                     }
                 }
                 PatternItem::Blank { optional } => {
                     let end = blanks(at);
+                    self.charge_bytes(end - at)?;
                     if end == at && !optional {
                         return Ok(None);
                     }
@@ -170,16 +179,32 @@ impl<'a> Execution<'a> {
                     while end < line.end && !matches!(bytes[end], b' ' | b'\t') {
                         end += 1;
                     }
-                    if let Some(PatternItem::Text(text)) = items.get(index + 1) {
-                        let first = text.chars().next().expect("nonempty text");
+                    self.charge_bytes(end - at)?;
+                    // Literal text right after the capture ends it at the
+                    // first scalar of that text, which the token must hold.
+                    // Optional blanks and then a colon end it at the token's
+                    // first colon, if it holds one.
+                    let delimiter = match (items.get(index + 1), items.get(index + 2)) {
+                        (Some(PatternItem::Text(text)), _) => {
+                            Some((text.chars().next().expect("nonempty text"), true))
+                        }
+                        (
+                            Some(PatternItem::Blank { optional: true }),
+                            Some(PatternItem::Text(text)),
+                        ) if text.starts_with(':') => Some((':', false)),
+                        _ => None,
+                    };
+                    if let Some((first, required)) = delimiter {
                         let mut delimiter = [0; 4];
                         let delimiter = first.encode_utf8(&mut delimiter).as_bytes();
+                        self.charge_bytes(end - at)?;
                         match bytes[at..end]
                             .windows(delimiter.len())
                             .position(|window| window == delimiter)
                         {
                             Some(offset) => end = at + offset,
-                            None => return Ok(None),
+                            None if required => return Ok(None),
+                            None => {}
                         }
                     }
                     if end == at {

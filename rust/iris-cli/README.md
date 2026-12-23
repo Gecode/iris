@@ -43,13 +43,12 @@ cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris path/to/input.tx
 cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris path/to/input.txt --error-format json
 cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris - < path/to/input.txt
 cargo run --locked -p gecode-iris-cli -- list path/to/spec.iris path/to/input.txt
-cargo run --locked -p gecode-iris-cli -- list path/to/spec.iris path/to/input.txt --dzn
 cargo run --locked -p gecode-iris-cli -- fmt path/to/spec.iris
 cargo run --locked -p gecode-iris-cli -- fmt --check --diff path/to/directory
 cargo run --locked -p gecode-iris-cli -- gen builder --lang rust path/to/spec.iris
 cargo run --locked -p gecode-iris-cli -- gen --lang rust path/to/spec.iris
 cargo run --locked -p iris-driver -- parse path/to/spec.iris --version 0.1
-cargo run --locked -p gecode-iris-cli -- conformance target/debug/iris-driver ../conformance/cases/0.1/smoke
+cargo run --locked -p gecode-iris-cli -- conformance --version 1.0 target/debug/iris-driver ../formats
 cargo run --locked -p gecode-iris-cli -- completions bash
 cargo run --locked -p gecode-iris-cli -- man-pages path/to/man1
 cargo test --locked -p gecode-iris-cli
@@ -233,7 +232,9 @@ setting.
 
 `iris list` prints each input's instance count, then a line for each
 instance with a key or a rejection: its index, its key and `(rejected:
-MESSAGE)` for its first failed check. `--json` prints the canonical catalog
+MESSAGE)` for its first failed check. A string key is quoted and escaped as
+`read --summary` shows strings, so `"7"` differs from the int key `7`, and
+control characters in a key or message never reach the terminal. `--json` prints the canonical catalog
 document `{"iris":"1.0","catalog":[...]}` of each input, one per line, as
 `iris-driver catalog` does. The Specification gives catalog data no dzn form,
 so `list` has no `--dzn`.
@@ -246,17 +247,17 @@ of `conformance/cases/1.0` and `formats`.
 ## Conformance
 
 `iris conformance DRIVER [ROOTS...] [--driver-id ID] [--filter TEXT]
-[--version 0.1] [--timeout SECONDS]` reuses the `gecode-iris-conformance` library.
+[--version 1.0] [--timeout SECONDS]` reuses the `gecode-iris-conformance` library.
 It prints the same case lines and final report as `iris-conformance run`.
 The driver is a command string split using shell quoting, with no shell
 execution or expansion; quote paths with spaces inside the string. Roots are
 relative to the invocation directory. With none, the default is
-`conformance/cases/0.1`, intended for invocation from the repository root;
+`conformance/cases/1.0`, intended for invocation from the repository root;
 from `rust/` or an installed binary, supply explicit roots.
 
-The language version defaults to `0.1` (the only supported version), and the
-positive timeout defaults to 30 seconds per case. `--filter` selects a path
-substring. `--driver-id` selects that driver's precise known-failure annotations;
+The language version defaults to `1.0`, the only version the driver reads,
+and the positive timeout defaults to 30 seconds per case. `--filter` selects
+a path substring. `--driver-id` selects that driver's precise known-failure annotations;
 without it, no exemptions apply. Exemptions cannot hide arbitrary differences;
 stale annotations produce XPASS and fail the run. These options mirror
 `iris-conformance run`, with its `--driver` supplied positionally.
@@ -311,11 +312,15 @@ Errors go to stderr; the server exits 0 after shutdown/exit, or 1 on failure.
 [approved style](../../docs/formatting.md). Directory operands recurse into
 all regular files whose names end in `.iris`, including hidden files and
 files matched by `.gitignore`. Explicit file operands may have any suffix.
-Symlinks are skipped, including explicit operands; directory symlinks are
-never traversed. Directory entries are processed in path order. A changed file
-is written to a temporary file beside it, which then replaces the original with
-the original's permissions, so a failed write leaves the original intact. The
-directory must therefore be writable.
+An explicit operand that is a symbolic link is followed: the file or
+directory it names is formatted, and a changed file is written in place of
+the link's target, so the link stays a link. Symbolic links met while walking
+a directory are skipped, files and directories alike. Directory entries are
+processed in path order. A changed file is written to a temporary file beside
+it, which then replaces the original with the original's permissions, so a
+failed write leaves the original intact. The directory must therefore be
+writable. A read-only file that needs formatting is refused with an error on
+stderr and exit 1, since the replacement would bypass its permissions.
 
 - `--check` leaves files unchanged, reports each file that would change on
   stderr, and exits 1 if any would change.

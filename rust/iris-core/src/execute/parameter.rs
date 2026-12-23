@@ -32,9 +32,9 @@ impl<'a> Execution<'a> {
         }
         Ok(match value {
             Scalar::Int(value) => Evaluated::Int(value),
-            Scalar::BigInt(value) => Evaluated::BigInt(value),
+            Scalar::BigInt(value) => Evaluated::BigInt(value.into()),
             Scalar::Float(value) => Evaluated::Float(value),
-            Scalar::String(value) => Evaluated::String(value),
+            Scalar::String(value) => Evaluated::String(value.into()),
             Scalar::Bool(_) => unreachable!("a parameter reads no bool"),
         })
     }
@@ -59,7 +59,7 @@ impl<'a> Execution<'a> {
                 .filter(|value| value.is_finite())
                 .map(Scalar::Float),
             R::Word => Some(Scalar::String(text.into())),
-            R::OneOf { words, base: None } if words.iter().any(|word| word == text) => {
+            R::OneOf { words, base: None } if words.contains(text) => {
                 Some(Scalar::String(text.into()))
             }
             _ => None,

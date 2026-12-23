@@ -6,8 +6,8 @@ use crate::{
     libraries::LibraryDirective,
 };
 use gecode_iris_core::{
-    CancellationToken, Failure, HostError, InstanceKey, Library, Params, ReadOptions, Selector,
-    Spec, record, summary,
+    CancellationToken, Failure, HostError, Library, Params, ReadOptions, Selector, Spec, record,
+    summary,
 };
 use gecode_iris_syntax::{SyntaxKind, SyntaxNode, TextRange, TextSize};
 use lsp_types::{
@@ -78,6 +78,9 @@ pub(crate) struct Samples {
     pub libraries: Vec<Diagnostic>,
     /// What hovering each `library` directive shows.
     pub library_notes: Vec<(TextRange, String)>,
+    /// The diagnostics last published without sample outcomes, or `None`
+    /// before the first publication.
+    pub shown: Option<Vec<Diagnostic>>,
 }
 #[derive(Clone)]
 pub(crate) enum Outcome {
@@ -620,10 +623,7 @@ fn read_job(job: &Job) -> Option<Vec<ReadOutput>> {
 fn selector(spec: &Spec, selection: &Selection) -> Selector {
     match selection {
         Selection::Index(index) => Selector::Index(*index),
-        Selection::Key(key) => Selector::Key(match (spec.key_schema(), key.parse()) {
-            (Some(record::Schema::Int), Ok(key)) => InstanceKey::Int(key),
-            _ => InstanceKey::String(key.clone()),
-        }),
+        Selection::Key(key) => spec.key_selector(key),
     }
 }
 

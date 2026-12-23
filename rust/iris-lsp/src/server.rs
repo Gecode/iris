@@ -457,15 +457,25 @@ impl Server {
         document.samples.library_notes = loaded.notes;
         document.samples.directives = directives.samples;
         document.samples.outcomes.clear();
+        // Without sample outcomes, these are the diagnostics of the buffer
+        // as it now is.
+        let diagnostics = document.samples.diagnostics(&positions);
+        let version = document.version;
         if errors.is_empty() && document.samples.directives.iter().any(|d| d.path.is_some()) {
             document.samples.cancellation = Some(gecode_iris_core::CancellationToken::default());
             if self.queued.insert(uri.clone()) {
                 self.pending.push_back(uri.clone());
             }
-            return Ok(());
+            // The read publishes them again with its outcomes. Until then,
+            // replace shown diagnostics that no longer hold, which a read
+            // queued behind another document's would otherwise keep.
+            let shown = document.samples.shown.replace(diagnostics.clone());
+            if shown.is_none_or(|shown| shown == diagnostics) {
+                return Ok(());
+            }
+        } else {
+            document.samples.shown = Some(diagnostics.clone());
         }
-        let diagnostics = document.samples.diagnostics(&positions);
-        let version = document.version;
         self.send_diagnostics(PublishDiagnosticsParams::new(
             uri.clone(),
             diagnostics,

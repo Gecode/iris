@@ -5,7 +5,7 @@
 //! demanding expression when it is absent.
 use super::{
     Absence, Access, Evaluated, Execution, Origin, Selection, ValueLocation, Witness,
-    scalar::Scalar,
+    scalar::{Scalar, ScalarRef},
 };
 use crate::{Failure, error::PathElement, record::Column};
 use gecode_iris_sema::{
@@ -16,7 +16,7 @@ use gecode_iris_sema::{
     },
 };
 use gecode_iris_syntax::TextRange;
-use std::{cmp::Ordering, collections::HashSet, sync::Arc};
+use std::{cmp::Ordering, collections::HashSet, rc::Rc, sync::Arc};
 
 impl Execution<'_> {
     /// The value at `selection`: an optional value resolved to its element
@@ -190,36 +190,43 @@ impl Execution<'_> {
             _ => unreachable!("prepared array"),
         }
     }
-    fn integer(&self, value: &Evaluated) -> i64 {
-        match self.scalar_value(value) {
-            Scalar::Int(value) => value,
+    pub(super) fn integer(&self, value: &Evaluated) -> i64 {
+        match self.scalar_of(value) {
+            ScalarRef::Int(value) => value,
             _ => unreachable!("prepared integer expression"),
         }
     }
     fn float(&self, value: &Evaluated) -> f64 {
-        match self.scalar_value(value) {
-            Scalar::Float(value) => value,
+        match self.scalar_of(value) {
+            ScalarRef::Float(value) => value,
             _ => unreachable!("prepared float expression"),
         }
     }
-    /// The scalar a present scalar `value` holds.
-    pub(super) fn scalar_value(&self, value: &Evaluated) -> Scalar {
+    /// The scalar a present scalar `value` holds, borrowing its text.
+    pub(super) fn scalar_of<'v>(&'v self, value: &'v Evaluated) -> ScalarRef<'v> {
         match value {
-            Evaluated::Int(value) | Evaluated::Size(value, _) => Scalar::Int(*value),
-            Evaluated::BigInt(value) => Scalar::BigInt(value.clone()),
-            Evaluated::Float(value) => Scalar::Float(*value),
-            Evaluated::Bool(value, _) => Scalar::Bool(*value),
-            Evaluated::String(text) => Scalar::String(text.clone()),
+            Evaluated::Int(value) | Evaluated::Size(value, _) => ScalarRef::Int(*value),
+            Evaluated::BigInt(value) => ScalarRef::BigInt(value),
+            Evaluated::Float(value) => ScalarRef::Float(*value),
+            Evaluated::Bool(value, _) => ScalarRef::Bool(*value),
+            Evaluated::String(text) => ScalarRef::String(text),
             Evaluated::Stored(selected) => match &self.columns[selected.column] {
-                Column::Int(values) => Scalar::Int(values[selected.row]),
-                Column::BigInt(values) => Scalar::BigInt(values[selected.row].clone()),
-                Column::Float(values) => Scalar::Float(values[selected.row]),
-                Column::String(values) => Scalar::String(values[selected.row].clone()),
-                Column::Bool(values) => Scalar::Bool(values[selected.row]),
+                Column::Int(values) => ScalarRef::Int(values[selected.row]),
+                Column::BigInt(values) => ScalarRef::BigInt(&values[selected.row]),
+                Column::Float(values) => ScalarRef::Float(values[selected.row]),
+                Column::String(values) => ScalarRef::String(&values[selected.row]),
+                Column::Bool(values) => ScalarRef::Bool(values[selected.row]),
                 _ => unreachable!("prepared scalar column"),
             },
             _ => unreachable!("prepared scalar value"),
         }
+    }
+    /// A copy of the scalar a present scalar `value` holds, charged by the
+    /// bytes of its text.
+    pub(super) fn scalar_value(&mut self, value: &Evaluated) -> Result<Scalar, Failure> {
+        let bytes = self.scalar_of(value).text_len();
+        self.charge_bytes(bytes)?;
+        Ok(self.scalar_of(value).to_scalar())
     }
     /// `value`, or a failure at `span` when it is absent.
     pub(super) fn demand(&self, value: Evaluated, span: TextRange) -> Result<Evaluated, Failure> {
@@ -270,7 +277,7 @@ impl Execution<'_> {
     pub(super) fn eval_scalar(&mut self, expression: &Expression) -> Result<Scalar, Failure> {
         let value = self.compute(expression)?;
         let value = self.demand(value, expression.span)?;
-        Ok(self.scalar_value(&value))
+        self.scalar_value(&value)
     }
     /// Evaluate a boolean and the witness that locates it, with the
     /// subscripts on the witness's path.
@@ -346,18 +353,14 @@ impl Execution<'_> {
         for index in 0..len {
             self.charge()?;
             let value = self.demand(self.element_of(array, index), span)?;
-            let fresh = match self.scalar_value(&value) {
-                Scalar::Int(value) => self.seen.insert(value),
-                Scalar::BigInt(value) => {
-                    self.charge_digits(&value)?;
-                    others.insert(Key::Text(value.as_str().to_owned()))
-                }
-                Scalar::String(text) => {
-                    self.charge_text(&text)?;
-                    others.insert(Key::Text(text))
-                }
-                Scalar::Float(value) => others.insert(Key::Float((value + 0.0).to_bits())),
-                Scalar::Bool(value) => others.insert(Key::Bool(value)),
+            let bytes = self.scalar_of(&value).text_len();
+            self.charge_bytes(bytes)?;
+            let fresh = match self.scalar_of(&value) {
+                ScalarRef::Int(value) => self.seen.insert(value),
+                ScalarRef::BigInt(value) => others.insert(Key::Text(value.as_str().to_owned())),
+                ScalarRef::String(text) => others.insert(Key::Text(text.to_owned())),
+                ScalarRef::Float(value) => others.insert(Key::Float((value + 0.0).to_bits())),
+                ScalarRef::Bool(value) => others.insert(Key::Bool(value)),
             };
             if !fresh {
                 return Ok((false, self.location(&value)));
@@ -390,7 +393,7 @@ impl Execution<'_> {
         span: TextRange,
         name: TextRange,
     ) -> Result<Evaluated, Failure> {
-        let mut best: Option<(Evaluated, Scalar)> = None;
+        let mut best: Option<Evaluated> = None;
         let wanted = if greatest {
             Ordering::Greater
         } else {
@@ -399,16 +402,16 @@ impl Execution<'_> {
         for index in 0..self.array_len(array) {
             self.charge()?;
             let element = self.demand(self.element_of(array, index), span)?;
-            let value = self.scalar_value(&element);
-            let better = best
-                .as_ref()
-                .is_none_or(|(_, best)| value.order(best) == wanted);
+            let better = match &best {
+                Some(best) => self.order(&element, best)? == wanted,
+                None => true,
+            };
             if better {
-                best = Some((element, value));
+                best = Some(element);
             }
         }
         match best {
-            Some((element, _)) => Ok(element),
+            Some(element) => Ok(element),
             None => Err(self.evaluation_error("E-EVAL-EMPTY", "the array has no elements", name)),
         }
     }
@@ -705,13 +708,19 @@ impl Execution<'_> {
     }
     /// A literal or a binding.
     #[inline(never)]
-    fn leaf(&self, expression: &Expression) -> Result<Evaluated, Failure> {
+    fn leaf(&mut self, expression: &Expression) -> Result<Evaluated, Failure> {
         Ok(match &expression.kind {
             E::Int(value) => Evaluated::Int(*value),
-            E::BigInt(value) => Evaluated::BigInt(value.clone()),
+            E::BigInt(value) => {
+                self.charge_digits(value)?;
+                Evaluated::BigInt(Rc::new(value.clone()))
+            }
             E::Float(value) => Evaluated::Float(*value),
             E::Bool(value) => Evaluated::Bool(*value, None),
-            E::String(text) => Evaluated::String(text.clone()),
+            E::String(text) => {
+                self.charge_text(text)?;
+                Evaluated::String(text.as_str().into())
+            }
             E::Binding { level, slot } => {
                 match self.bindings[self.frames[*level] + slot].clone() {
                     // An outer boolean cannot locate a failure inside a binder.
@@ -931,11 +940,12 @@ impl Execution<'_> {
                 Ok(Evaluated::Float(-self.float(&value)))
             }
             UnaryOperator::Negate if expression.schema == Schema::BigInt => {
-                let Scalar::BigInt(value) = self.scalar_value(&value) else {
+                let ScalarRef::BigInt(value) = self.scalar_of(&value) else {
                     unreachable!("prepared bigint operand")
                 };
-                self.charge_digits(&value)?;
-                Ok(Evaluated::BigInt(-value))
+                let negated = -value;
+                self.charge_digits(&negated)?;
+                Ok(Evaluated::BigInt(Rc::new(negated)))
             }
             UnaryOperator::Negate => self
                 .integer(&value)
@@ -1006,17 +1016,17 @@ impl Execution<'_> {
         operands: [(&Expression, &Evaluated); 2],
         [mark, middle]: [usize; 2],
     ) -> Result<Evaluated, Failure> {
-        let (a, b) = (
-            self.scalar_value(operands[0].1),
-            self.scalar_value(operands[1].1),
-        );
-        if let Scalar::BigInt(a) = &a {
-            self.charge_digits(a)?;
-        }
-        let holds = compare(comparison, a.order(&b));
+        let holds = compare(comparison, self.order(operands[0].1, operands[1].1)?);
         let witness = self.compared(operands, [mark, middle, self.subscripts.len()]);
         self.subscripts.truncate(mark);
         Ok(Evaluated::Bool(holds, witness))
+    }
+    /// The order of two present scalars of one type, charged by the bytes
+    /// of text that comparing them can examine.
+    fn order(&mut self, left: &Evaluated, right: &Evaluated) -> Result<Ordering, Failure> {
+        let bytes = self.scalar_of(left).compared_len(self.scalar_of(right));
+        self.charge_bytes(bytes)?;
+        Ok(self.scalar_of(left).order(self.scalar_of(right)))
     }
     /// The size of `value` of `schema`: the elements of an array, the rows
     /// of a matrix or the Unicode scalar values of a string, whose bytes it
@@ -1024,10 +1034,11 @@ impl Execution<'_> {
     fn size(&mut self, value: &Evaluated, schema: &Schema) -> Result<usize, Failure> {
         match schema {
             Schema::String => {
-                let Scalar::String(text) = self.scalar_value(value) else {
+                let bytes = self.scalar_of(value).text_len();
+                self.charge_bytes(bytes)?;
+                let ScalarRef::String(text) = self.scalar_of(value) else {
                     unreachable!("a prepared string")
                 };
-                self.charge_text(&text)?;
                 Ok(text.chars().count())
             }
             _ => Ok(self.array_len(value)),
@@ -1070,22 +1081,22 @@ impl Execution<'_> {
         right: &Evaluated,
         span: TextRange,
     ) -> Result<Evaluated, Failure> {
-        let result = match (self.scalar_value(left), self.scalar_value(right)) {
-            (Scalar::Int(a), Scalar::Int(b)) => calculate(operator, a, b).map(Evaluated::Int),
-            (Scalar::Float(a), Scalar::Float(b)) => {
+        let digits = self
+            .scalar_of(left)
+            .text_len()
+            .max(self.scalar_of(right).text_len());
+        self.charge_bytes(digits)?;
+        let result = match (self.scalar_of(left), self.scalar_of(right)) {
+            (ScalarRef::Int(a), ScalarRef::Int(b)) => calculate(operator, a, b).map(Evaluated::Int),
+            (ScalarRef::Float(a), ScalarRef::Float(b)) => {
                 calculate_float(operator, a, b).map(Evaluated::Float)
             }
-            (Scalar::BigInt(a), Scalar::BigInt(b)) => {
-                self.charge_digits(if a.as_str().len() > b.as_str().len() {
-                    &a
-                } else {
-                    &b
-                })?;
-                Ok(Evaluated::BigInt(match operator {
-                    ArithmeticOperator::Add => &a + &b,
-                    ArithmeticOperator::Subtract => &a - &b,
+            (ScalarRef::BigInt(a), ScalarRef::BigInt(b)) => {
+                Ok(Evaluated::BigInt(Rc::new(match operator {
+                    ArithmeticOperator::Add => a + b,
+                    ArithmeticOperator::Subtract => a - b,
                     _ => unreachable!("bigints take addition and subtraction only"),
-                }))
+                })))
             }
             _ => unreachable!("prepared numeric operands of one type"),
         };
@@ -1105,7 +1116,7 @@ enum Key {
 fn zero(schema: &Schema) -> Evaluated {
     match schema {
         Schema::Float => Evaluated::Float(0.0),
-        Schema::BigInt => Evaluated::BigInt(BigInt::zero()),
+        Schema::BigInt => Evaluated::BigInt(Rc::new(BigInt::zero())),
         _ => Evaluated::Int(0),
     }
 }

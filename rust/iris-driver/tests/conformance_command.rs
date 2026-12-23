@@ -96,26 +96,26 @@ fn conformance_options_exemptions_and_exit_statuses() {
 }
 
 #[test]
-fn conformance_defaults_to_the_frozen_suite_with_an_external_driver() {
+fn conformance_defaults_to_the_1_0_suite_with_an_external_driver() {
     let dir = tempfile::tempdir().unwrap();
-    let suite = dir.path().join("conformance/cases/0.1");
+    let suite = dir.path().join("conformance/cases/1.0");
     let case = suite.join("test");
     std::fs::create_dir_all(&case).unwrap();
     std::fs::write(
         suite.join("suite.toml"),
-        "language = '0.1'\nversion = '0.1.0'\n",
+        "language = '1.0'\nversion = '1.0.0-draft.1'\n",
     )
     .unwrap();
     std::fs::write(case.join("case.toml"), "operation = 'parse'\n").unwrap();
     std::fs::write(case.join("spec.iris"), "x: int").unwrap();
     std::fs::write(
         case.join("expected.json"),
-        r#"{"iris":"0.1","parsed":true}"#,
+        r#"{"iris":"1.0","parsed":true}"#,
     )
     .unwrap();
     std::fs::write(
         case.join("canned.json"),
-        r#"{"operation":"parse","version":"0.1","output_file":"expected.json"}"#,
+        r#"{"operation":"parse","version":"1.0","output_file":"expected.json"}"#,
     )
     .unwrap();
     let fixtures =

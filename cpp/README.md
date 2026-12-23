@@ -564,7 +564,7 @@ To run the conformance tests without Rust, name a built runner with
 The runner must be an `iris-conformance` whose `run` subcommand has
 `--gaps`, which `cargo install --locked --path rust/iris-conformance` builds
 from this checkout on any machine with Rust. The `iris` CLI's
-`iris conformance` subcommand runs the 0.1 suite without the development
+`iris conformance` subcommand runs cases without the development
 accounting, so configuring rejects it with a message that the 1.0
 accounting needs iris-conformance or cargo.
 

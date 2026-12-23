@@ -1622,6 +1622,16 @@
       "task": "v1-037",
       "kind": "language"
     },
+    "conformance/cases/1.0/rules/reading/capture-padded-colon": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/capture-padded-colon-convert": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
     "conformance/cases/1.0/rules/reading/capture-vocabulary": {
       "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
       "task": "v1-037",

@@ -127,12 +127,14 @@ enum Evaluated {
     /// The size of a collection, located at the collection when a check
     /// compares it.
     Size(i64, Option<ValueLocation>),
-    BigInt(BigInt),
+    /// A bigint, shared so that a binding copies no digits.
+    BigInt(Rc<BigInt>),
     /// A finite computed float.
     Float(f64),
     /// A boolean and the witness that locates it when it fails a check.
     Bool(bool, Option<Witness>),
-    String(String),
+    /// A string, shared so that a binding copies no text.
+    String(Rc<str>),
     /// A missing value.
     Absent(Absence),
     /// An array computed by `flatten`, whose elements keep their own
@@ -299,11 +301,15 @@ impl<'a> Execution<'a> {
     fn charge_digits(&mut self, value: &BigInt) -> Result<(), Failure> {
         self.charge_text(value.as_str())
     }
-    /// Charge the work of handling `text`: one unit for every
-    /// [`BYTES_PER_UNIT`] of its bytes, so that a stop stays prompt however
-    /// long the values are.
+    /// Charge the work of handling `text`.
     fn charge_text(&mut self, text: &str) -> Result<(), Failure> {
-        for _ in 0..text.len() / BYTES_PER_UNIT {
+        self.charge_bytes(text.len())
+    }
+    /// Charge the work of handling `bytes` bytes: one unit for every
+    /// [`BYTES_PER_UNIT`] of them, so that a stop stays prompt however long
+    /// the values are.
+    fn charge_bytes(&mut self, bytes: usize) -> Result<(), Failure> {
+        for _ in 0..bytes / BYTES_PER_UNIT {
             self.charge()?;
         }
         Ok(())
@@ -906,7 +912,7 @@ impl<'a> Execution<'a> {
                 self.scalar(reader, column)?;
             }
             R::Chars { alphabet, base } => {
-                self.characters(reader.span, alphabet.as_deref(), *base, column)?;
+                self.characters(reader.span, alphabet.as_ref(), *base, column)?;
             }
             R::Keyed(rows) => self.keyed_rows(rows, column)?,
             R::Matrix {
@@ -964,5 +970,79 @@ impl<'a> Execution<'a> {
             ));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod work {
+    use crate::{Params, ReadOptions, Spec};
+
+    /// The work units that reading `input` through `source` charges.
+    fn units(source: &str, input: &str) -> u64 {
+        let spec = Spec::parse(source.as_bytes(), "spec").unwrap();
+        let options = ReadOptions::default();
+        let collect = super::Collect::Select(None);
+        let (_, units) = spec
+            .run(input.as_bytes(), "input", &Params::new(), &options, collect)
+            .unwrap();
+        units
+    }
+
+    /// The extra units that `input(2 * bytes)` charges over `input(bytes)`.
+    fn growth(source: &str, bytes: usize, input: impl Fn(usize) -> String) -> u64 {
+        units(source, &input(2 * bytes)) - units(source, &input(bytes))
+    }
+
+    const ELEMENTS: usize = 100;
+    const BYTES: usize = 800;
+
+    /// The elements that each evaluate a check once.
+    fn elements() -> String {
+        "0 ".repeat(ELEMENTS)
+    }
+
+    #[test]
+    fn string_comparisons_charge_the_bytes_they_compare() {
+        let source = "s: word\nt: word\nxs: [] int\ncheck all(x in xs: s == t) \"eq\"";
+        let growth = growth(source, BYTES, |bytes| {
+            let word = "a".repeat(bytes);
+            format!("{word}\n{word}\n{}", elements())
+        });
+        // Each of the comparisons examines BYTES more bytes.
+        assert!(growth >= (ELEMENTS * BYTES / 8) as u64, "{growth}");
+    }
+
+    #[test]
+    fn bigint_comparisons_charge_the_digits_they_compare() {
+        let source = "b: bigint\nc: bigint\nxs: [] int\ncheck all(x in xs: b <= c) \"le\"";
+        let growth = growth(source, BYTES, |bytes| {
+            let digits = "9".repeat(bytes);
+            format!("{digits}\n{digits}\n{}", elements())
+        });
+        assert!(growth >= (ELEMENTS * BYTES / 8) as u64, "{growth}");
+    }
+
+    #[test]
+    fn computed_copies_charge_the_text_they_copy() {
+        let source = "t: word\nxs: [] { v: int, s = t }";
+        let growth = growth(source, BYTES, |bytes| {
+            format!("{}\n{}", "a".repeat(bytes), elements())
+        });
+        assert!(growth >= (ELEMENTS * BYTES / 8) as u64, "{growth}");
+    }
+
+    #[test]
+    fn choice_branches_charge_the_bytes_they_scan() {
+        const BRANCHES: usize = 10;
+        let branches: String = (0..BRANCHES)
+            .map(|branch| format!("  \"{{a:word}}q{branch}{{b:word}}\" => q{branch} {{}}\n"))
+            .collect();
+        let source = format!("c: choice {{\n{branches}  otherwise => other {{ w: word }}\n}}");
+        // Each branch scans the token for its `q` and finds none.
+        let growth = growth(&source, BYTES * ELEMENTS, |bytes| "a".repeat(bytes));
+        assert!(
+            growth >= (BRANCHES * BYTES * ELEMENTS / 8) as u64,
+            "{growth}"
+        );
     }
 }

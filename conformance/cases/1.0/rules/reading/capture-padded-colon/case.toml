@@ -1,0 +1,7 @@
+# Derivation: A token capture before optional padding and a literal colon ends at the
+#   first colon of its token, as one right before the colon does: x:5 gives k = x and
+#   v = 5. Without a colon in the token it ends at the blank, so y : 6 still reads. The
+#   first colon ends it, so c:d:e gives p = c and q = d:e, and 7: gives a = 7.
+operation = "read"
+section = "spec/1.0/reading.md#patterns"
+source = "spec:spec/1.0/reading.md#patterns"

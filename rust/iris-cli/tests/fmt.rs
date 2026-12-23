@@ -267,7 +267,7 @@ fn rejects_invalid_usage_and_invalid_width_without_writing() {
 
 #[cfg(unix)]
 #[test]
-fn skips_file_and_directory_symlinks_including_operands() {
+fn skips_file_and_directory_symlinks_met_in_directories() {
     use std::os::unix::fs::symlink;
     let root = sandbox();
     let outside = sandbox();
@@ -276,11 +276,63 @@ fn skips_file_and_directory_symlinks_including_operands() {
     symlink(outside.path(), path.join("linked")).unwrap();
     symlink(outside.path().join("spec.iris"), path.join("linked.iris")).unwrap();
     symlink(path, path.join("loop")).unwrap();
-    assert_status(&fmt(path, &[".", "linked", "linked.iris"], b""), 0);
+    assert_status(&fmt(path, &["."], b""), 0);
     assert_eq!(
         fs::read(outside.path().join("spec.iris")).unwrap(),
         b"x:int"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn follows_symlink_operands_and_rewrites_their_targets() {
+    use std::os::unix::fs::symlink;
+    let root = sandbox();
+    let outside = sandbox();
+    let path = root.path();
+    let target = outside.path().join("spec.iris");
+    fs::write(&target, SOURCE).unwrap();
+    symlink(&target, path.join("linked.iris")).unwrap();
+    symlink(outside.path(), path.join("linked")).unwrap();
+    let check = fmt(path, &["--check", "linked.iris"], b"");
+    assert_status(&check, 1);
+    assert_eq!(check.stderr, b"linked.iris: would reformat\n");
+    let check = fmt(path, &["--check", "linked"], b"");
+    assert_status(&check, 1);
+    assert!(String::from_utf8_lossy(&check.stderr).starts_with("linked/spec.iris"));
+    assert_status(&fmt(path, &["linked.iris"], b""), 0);
+    assert_eq!(fs::read_to_string(&target).unwrap(), FLAT);
+    assert!(
+        fs::symlink_metadata(path.join("linked.iris"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    fs::write(&target, SOURCE).unwrap();
+    assert_status(&fmt(path, &["linked"], b""), 0);
+    assert_eq!(fs::read_to_string(&target).unwrap(), FLAT);
+}
+
+#[test]
+fn refuses_to_replace_a_read_only_file() {
+    let root = sandbox();
+    let path = root.path();
+    let spec = path.join("spec.iris");
+    fs::write(&spec, SOURCE).unwrap();
+    let mut permissions = fs::metadata(&spec).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&spec, permissions).unwrap();
+    let output = fmt(path, &["spec.iris"], b"");
+    assert_status(&output, 1);
+    assert_eq!(output.stderr, b"spec.iris: the file is read-only\n");
+    assert_eq!(fs::read_to_string(&spec).unwrap(), SOURCE);
+    // Checking writes nothing, so it reports the file as usual.
+    assert_status(&fmt(path, &["--check", "spec.iris"], b""), 1);
+    // Windows cannot remove the directory while the file is read-only.
+    let mut permissions = fs::metadata(&spec).unwrap().permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    fs::set_permissions(&spec, permissions).unwrap();
 }
 
 #[test]

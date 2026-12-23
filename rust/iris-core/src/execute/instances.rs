@@ -291,7 +291,7 @@ impl<'a> Execution<'a> {
             };
             Ok(match this.compute(key)? {
                 Evaluated::Absent(_) => None,
-                value => Some(match this.scalar_value(&value) {
+                value => Some(match this.scalar_value(&value)? {
                     super::scalar::Scalar::Int(value) => InstanceKey::Int(value),
                     super::scalar::Scalar::String(text) => InstanceKey::String(text),
                     _ => unreachable!("a prepared key is an int or a string"),

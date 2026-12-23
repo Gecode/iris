@@ -141,7 +141,7 @@ impl Execution<'_> {
                 self.origins[target].push(origin);
             }
             _ => {
-                let scalar = self.scalar_value(&value);
+                let scalar = self.scalar_value(&value)?;
                 let origin = self.copied(self.location(&value), mode);
                 self.push_scalar(target, scalar, origin);
             }

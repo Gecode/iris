@@ -72,7 +72,9 @@ fn list(arguments: &Arguments, params: &gecode_iris_core::Params) -> Result<Vec<
     Ok(document)
 }
 /// Prints the instance count, then one line for each instance with a key or
-/// a rejection: its zero-based index, its key and its rejection message.
+/// a rejection: its zero-based index, its key and its rejection message. A
+/// string key is quoted and escaped as the summary shows strings, so it
+/// differs from an int key and from a rejection, and a message is escaped.
 fn write_catalog(out: &mut impl Write, path: &str, catalog: &Catalog) -> io::Result<()> {
     let count = catalog.len();
     writeln!(
@@ -87,11 +89,11 @@ fn write_catalog(out: &mut impl Write, path: &str, catalog: &Catalog) -> io::Res
         write!(out, "  {}", entry.index())?;
         match entry.key() {
             Some(InstanceKey::Int(key)) => write!(out, " {key}")?,
-            Some(InstanceKey::String(key)) => write!(out, " {key}")?,
+            Some(InstanceKey::String(key)) => write!(out, " {key:?}")?,
             None => {}
         }
         if let Some(rejection) = entry.rejection() {
-            write!(out, " (rejected: {})", rejection.message())?;
+            write!(out, " (rejected: {})", rejection.message().escape_debug())?;
         }
         writeln!(out)?;
     }

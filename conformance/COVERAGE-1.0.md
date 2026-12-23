@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 189 rule rows in 34 sections.
+that test it, not every one. It has 190 rule rows in 34 sections.
 
 The kind of a case says where it comes from:
 
@@ -158,6 +158,7 @@ keeps its own [coverage map](COVERAGE.md).
 | `{{` and `}}` are literal braces | [literal-braces](cases/1.0/rules/reading/literal-braces) | New |
 | Pattern blanks match runs of blanks, or none beside a colon | [patterns-1](cases/1.0/carried/structure/patterns-1), [pattern-blank-tab](cases/1.0/carried/pinned/pattern-blank-tab), [patterns-2](cases/1.0/carried/structure/patterns-2) | Carried |
 | A token capture before literal text ends at its first scalar | [robustness-6](cases/1.0/carried/structure/robustness-6), [patterns-1](cases/1.0/carried/structure/patterns-1) | Carried |
+| A token capture before padding and a literal colon ends at its first colon | [capture-padded-colon](cases/1.0/rules/reading/capture-padded-colon), [capture-padded-colon-convert](cases/1.0/rules/reading/capture-padded-colon-convert) | New |
 | `line of "*"` requires copies of one scalar | [alphabets-2](cases/1.0/carried/types/alphabets-2), [psplib/four-jobs](../formats/psplib/cases/four-jobs) | Format, Carried |
 
 ## [Repetition](../spec/1.0/reading.md#repetition)

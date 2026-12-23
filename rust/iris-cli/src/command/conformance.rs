@@ -7,7 +7,7 @@ pub struct Arguments {
     /// Driver executable and optional prefix arguments, using shell quoting (no shell runs).
     driver: String,
     /// Case roots, relative to the current directory.
-    #[arg(default_value = "conformance/cases/0.1")]
+    #[arg(default_value = "conformance/cases/1.0")]
     roots: Vec<PathBuf>,
     /// Select this driver's known-failure annotations; omitted means no exemptions.
     #[arg(long)]
@@ -19,7 +19,7 @@ pub struct Arguments {
     #[arg(long)]
     skip: Vec<String>,
     /// Language version used by the cases and driver.
-    #[arg(long, default_value = "0.1")]
+    #[arg(long, default_value = "1.0")]
     version: String,
     /// Positive timeout in seconds per case.
     #[arg(long, default_value = "30", value_parser = parse_timeout)]

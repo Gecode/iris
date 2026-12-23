@@ -673,16 +673,17 @@ gamma
 
 ```list
 input.txt: 3 instances
-  0 alpha
-  1 beta (rejected: negative total)
-  2 gamma
+  0 "alpha"
+  1 "beta" (rejected: negative total)
+  2 "gamma"
 ```
 
 - `iris read` with neither `--index` nor `--key` needs exactly one
   instance; otherwise it fails with `E-CALL-SELECTION`.
 - `--index N` (zero-based) or `--key K` selects one; `--all` reads every
   instance into a JSON array and fails on the first rejected one.
-- `iris list` lists every instance with its key and rejection.
+- `iris list` lists every instance with its key, a string key quoted,
+  and its rejection.
 - Every operation validates the whole file first: a malformed last
   instance fails a read of the first.
 - Only a false check rejects an instance. Inside an instance, after the

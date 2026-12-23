@@ -4,7 +4,7 @@ use super::{Execution, Origin, cursor::Cursor};
 use crate::{Failure, record::Column};
 use gecode_iris_sema::{
     BigInt, DecimalError, decimal_units, is_decimal_spelling,
-    prepare::{Constant, DefaultValue, Expression, Reader, ReaderKind as R},
+    prepare::{Constant, DefaultValue, Expression, Labels, Reader, ReaderKind as R},
 };
 use gecode_iris_syntax::TextRange;
 use std::{cmp::Ordering, ops::Range};
@@ -52,6 +52,56 @@ pub(super) enum Scalar {
     Float(f64),
     String(String),
     Bool(bool),
+}
+/// A present scalar with its text borrowed, as expressions compare and
+/// combine it.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum ScalarRef<'v> {
+    Int(i64),
+    BigInt(&'v BigInt),
+    /// A finite float.
+    Float(f64),
+    String(&'v str),
+    Bool(bool),
+}
+impl ScalarRef<'_> {
+    /// The order of two scalars of one type. Floats are finite, and their
+    /// zeros are equal.
+    pub(super) fn order(self, other: ScalarRef<'_>) -> Ordering {
+        match (self, other) {
+            (Self::Int(a), ScalarRef::Int(b)) => a.cmp(&b),
+            (Self::BigInt(a), ScalarRef::BigInt(b)) => a.cmp(b),
+            (Self::Float(a), ScalarRef::Float(b)) => a.partial_cmp(&b).expect("finite floats"),
+            (Self::String(a), ScalarRef::String(b)) => a.cmp(b),
+            (Self::Bool(a), ScalarRef::Bool(b)) => a.cmp(&b),
+            _ => unreachable!("prepared operands of one type"),
+        }
+    }
+    /// The bytes of a string's text or a bigint's digits, and zero for any
+    /// other scalar.
+    pub(super) fn text_len(self) -> usize {
+        match self {
+            Self::BigInt(value) => value.as_str().len(),
+            Self::String(text) => text.len(),
+            _ => 0,
+        }
+    }
+    /// The most bytes that ordering this scalar and `other` examines: those
+    /// of the shorter text, since a comparison stops at the first
+    /// difference.
+    pub(super) fn compared_len(self, other: ScalarRef<'_>) -> usize {
+        self.text_len().min(other.text_len())
+    }
+    /// The scalar with its text copied.
+    pub(super) fn to_scalar(self) -> Scalar {
+        match self {
+            Self::Int(value) => Scalar::Int(value),
+            Self::BigInt(value) => Scalar::BigInt(value.clone()),
+            Self::Float(value) => Scalar::Float(value),
+            Self::String(text) => Scalar::String(text.to_owned()),
+            Self::Bool(value) => Scalar::Bool(value),
+        }
+    }
 }
 impl Scalar {
     /// The order of two scalars of one type. Floats are finite, and their
@@ -153,7 +203,7 @@ impl<'a> Execution<'a> {
     pub(super) fn characters(
         &mut self,
         span: TextRange,
-        alphabet: Option<&[char]>,
+        alphabet: Option<&Labels<char>>,
         base: Option<i64>,
         column: usize,
     ) -> Result<(), Failure> {
@@ -170,7 +220,7 @@ impl<'a> Execution<'a> {
             self.charge()?;
             let start = line.start + offset;
             let bytes = start..start + symbol.len_utf8();
-            let value = match alphabet.map(|alphabet| alphabet.iter().position(|c| *c == symbol)) {
+            let value = match alphabet.map(|alphabet| alphabet.position(&symbol)) {
                 Some(None) => {
                     self.path.push(super::PathPart::Index(at));
                     return Err(self.input_error(
@@ -271,7 +321,7 @@ impl<'a> Execution<'a> {
                 ref words, base, ..
             } => {
                 let word = text(&self.cursor, bytes.clone());
-                let Some(position) = words.iter().position(|listed| *listed == word) else {
+                let Some(position) = words.position(word.as_str()) else {
                     return Err(self.input_error(
                         "E-INPUT-SYMBOL",
                         "the word is not in the vocabulary",
@@ -300,7 +350,7 @@ impl<'a> Execution<'a> {
             R::Int { .. } | R::BigInt { .. } => digits(unsigned),
             R::Decimal { .. } => is_decimal_spelling(unsigned),
             R::Float { .. } => float_spelling(unsigned),
-            R::OneOf { words, .. } => words.contains(&text),
+            R::OneOf { words, .. } => words.contains(text.as_str()),
             R::Layouts(table) => table.order(&text).is_some(),
             _ => true,
         }

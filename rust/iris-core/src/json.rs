@@ -11,7 +11,7 @@ impl Data {
         let record = self.record().ok_or_else(|| {
             serde_json::Error::io(std::io::Error::new(
                 std::io::ErrorKind::Unsupported,
-                "flat column JSON is unavailable for Iris 1.0 (v1-053)",
+                "data built with `Data::from_entries` has no JSON form in Iris 1.0",
             ))
         })?;
         serde_json::to_writer(&mut *out, &record.canonical())?;

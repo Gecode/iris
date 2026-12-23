@@ -155,7 +155,7 @@ fn duplicate_keys_select_by_index_and_list_every_instance() {
     assert_eq!(json(&third), serde_json::json!({"name": "A", "v": 3}));
     assert_eq!(
         stdout(&files.iris(&["list", "keys.iris", "keys.txt"])),
-        "keys.txt: 3 instances\n  0 A\n  1 B\n  2 A\n"
+        "keys.txt: 3 instances\n  0 \"A\"\n  1 \"B\"\n  2 \"A\"\n"
     );
 }
 
@@ -305,6 +305,24 @@ fn list_prints_a_listing_or_the_catalog_document() {
         [None, Some("E-CHECK-FAILED"), None, Some("E-CHECK-FAILED")]
     );
     assert_usage_error(&files.iris(&["list", "checked.iris", "checked.txt", "--dzn"]));
+}
+
+#[test]
+fn list_quotes_and_escapes_string_keys() {
+    let files = Files::new(&[
+        ("text.iris", "instances key k { k: line raw }"),
+        ("text.txt", "7\na (rejected: x)\u{1b}[2J\n"),
+        ("int.iris", "instances key k { k: int }"),
+        ("int.txt", "7"),
+    ]);
+    assert_eq!(
+        stdout(&files.iris(&["list", "text.iris", "text.txt"])),
+        "text.txt: 2 instances\n  0 \"7\"\n  1 \"a (rejected: x)\\u{1b}[2J\"\n"
+    );
+    assert_eq!(
+        stdout(&files.iris(&["list", "int.iris", "int.txt"])),
+        "int.txt: 1 instance\n  0 7\n"
+    );
 }
 
 #[test]

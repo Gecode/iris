@@ -168,6 +168,15 @@
   first instance. Both directive spellings are tooling choices that can
   still change before the 1.0 packages are published.
 
+- gecode-iris-sema's prepared label sets index their labels:
+  `Reader::OneOf` holds `words: Labels<String>`, `Reader::Chars` holds
+  `alphabet: Option<Labels<char>>`, and `LayoutTable` keeps its words
+  private behind `insert` and `order`, in place of the public `entries`.
+  `Labels` keeps the labels in order (`as_slice`) and finds a label's
+  position in constant time (`position`, `contains`), so a word, character
+  or layout lookup no longer scans every label. To migrate, read the labels
+  through `as_slice`.
+
 ### Library
 
 - The front end follows the Specification where it did not. Only space,
@@ -201,6 +210,24 @@
   `DiagnosticCode::Nesting`, whose `as_str()` is now `resource-stop` rather
   than `E-SOURCE-CONTEXT`, and gecode-iris-sema as
   `ErrorCode::Syntax(DiagnosticCode::Nesting)`.
+
+- Reads charge the work of comparing, copying and scanning text: a
+  comparison of two strings or bigints charges the bytes of the shorter, a
+  computed string or bigint the bytes it copies, `size`, `distinct`, the
+  extrema and arithmetic on bigints the bytes they visit, and a choice or
+  pattern the bytes each branch scans before it fails. A comparison of two
+  stored values no longer copies them.
+- A token capture followed by optional blanks and a literal starting with `:`
+  ends at its first `:`, as the Specification's pattern rules say:
+  `"{k:word} : {v:int}"` reads `x:5`. It used to take `x:5` as the word and
+  fail.
+- `Spec::key_selector` turns a key from the command line or an editor into
+  a selector: an int when the instances' key is an int and the text spells
+  one, a string otherwise. `iris read --key` and the language server's
+  `key=K` share it, so the language server now selects an optional int key
+  by its number.
+- The JSON error of data built with `Data::from_entries` no longer names a
+  pending task.
 
 - `Data::narrow` converts an integer or bigint handle of fixed depth into
   `i8` to `i64`, `u8` to `u64`, `isize` or `usize` in one pass, keeping its
@@ -287,13 +314,14 @@
   that matches `HostError::Io` for these calls also needs `HostError::File`.
   `HostError` implements `source()` for both variants.
 - Error excerpts follow one policy, `gecode_iris_syntax::Excerpt`, for read
-  errors and reader-spec errors alike: at most the first 100 bytes of the
-  line, cut at a character boundary, with tabs expanded to stops every 8
+  errors and reader-spec errors alike: a line of at most 100 bytes whole,
+  and of a longer line a window of at most 100 bytes that starts 50 bytes
+  before the reported offset, kept within the line, with each end moved
+  inward to a character boundary and `...` on each cut side, with tabs expanded to stops every 8
   cells and other control characters escaped. The caret goes under the
   character at the reported column, also when the column falls inside that
   character, counting a character whose East_Asian_Width is W or F in
-  Unicode 17.0.0 as two cells, or under the `...` when the column lies past
-  the cut. `Error::caret` returns the caret's offset in cells, and the
+  Unicode 17.0.0 as two cells. `Error::caret` returns the caret's offset in cells, and the
   language server's sample diagnostics place their caret by it. A read
   error used to show a tab as `\t` and pad the caret with one space per byte
   of the column, so an error at column 1,000,000 printed a million spaces.
@@ -518,6 +546,18 @@
   zsh, fish, PowerShell or Elvish, and `iris man-pages DIR`, which writes a man
   page for `iris` and each of its commands. The release archives include the
   bash, zsh and fish completions and the man pages in `share/`.
+- `iris list` writes a string key quoted and escaped, as the summary does,
+  and escapes a rejection's message, so a key such as `7` or one with a
+  control character is shown unambiguously.
+- `iris fmt` follows an operand that is a symbolic link and formats the file
+  it names, keeping the link; links met while walking a directory are still
+  skipped. A read-only file is refused with the error "the file is
+  read-only" and exit status 1, in place of being replaced.
+- `iris conformance` runs `conformance/cases/1.0` with `--version 1.0` by
+  default, in place of the 0.1 suite.
+- `iris lsp` publishes the diagnostics of an edit at once when they differ
+  from those shown, so a corrected error disappears before a queued sample
+  read ends, and the read publishes again with its outcome.
 - Add `--counts-json PATH` to `iris conformance` and `iris-conformance run`,
   which writes the run's passed, failed, exempted and skipped cases by
   operation and area as JSON, with the roots, the driver ID and a digest of
