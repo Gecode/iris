@@ -251,8 +251,8 @@ impl Execution<'_> {
     }
     /// Evaluate `expression` and demand its value.
     fn value(&mut self, expression: &Expression) -> Result<Evaluated, Failure> {
-        let value = self.evaluate(expression)?;
-        self.demand(value, expression.span)
+        self.evaluate(expression)
+            .and_then(|value| self.demand(value, expression.span))
     }
     /// Evaluate `expression` where no witness is pending, as for a
     /// computed field, forgetting the subscripts it evaluates.
@@ -279,10 +279,10 @@ impl Execution<'_> {
         expression: &Expression,
     ) -> Result<(bool, Option<Witness>), Failure> {
         let mark = self.subscripts.len();
-        match self.value(expression)? {
-            Evaluated::Bool(value, witness) => Ok((value, self.subscripted(witness, mark))),
+        self.value(expression).map(|value| match value {
+            Evaluated::Bool(value, witness) => (value, self.subscripted(witness, mark)),
             _ => unreachable!("prepared boolean"),
-        }
+        })
     }
     /// `witness` with the subscripts evaluated since `mark` after those it
     /// has, forgetting every subscript since `mark`.
@@ -447,56 +447,127 @@ impl Execution<'_> {
         body: &Expression,
     ) -> Result<(bool, Option<Witness>), Failure> {
         let start = self.subscripts.len();
-        let array = self.value(source)?;
-        // The subscripts of the collection come before those of an element.
-        let collection = self.subscripts.len();
-        let sourced = |this: &Self, witness: Option<Witness>| {
-            witness.map(|mut witness| {
-                witness
-                    .subscripts
-                    .splice(0..0, this.subscripts[start..collection].iter().copied());
-                witness
-            })
+        let binder = Binder {
+            level,
+            filter,
+            body,
         };
+        self.value(source)
+            .and_then(|array| self.quantify_over(quantifier, &binder, start, &array))
+    }
+    /// [`Self::quantify`] over the evaluated `array`, whose subscripts
+    /// start at `start`.
+    fn quantify_over(
+        &mut self,
+        quantifier: Quantifier,
+        binder: &Binder<'_>,
+        start: usize,
+        array: &Evaluated,
+    ) -> Result<(bool, Option<Witness>), Failure> {
+        // The subscripts of the collection come before those of an element.
+        let collection = start..self.subscripts.len();
         let all = quantifier == Quantifier::All;
-        for index in 0..self.array_len(&array) {
-            self.charge()?;
-            let element = self.element_of(&array, index);
-            debug_assert_eq!(self.frames.len(), level);
-            let outcome = self.frame(|this| {
-                this.bindings.push(element.clone());
-                this.binders.push(level);
-                let selected = match filter {
-                    Some(filter) => this.condition(filter)?.0,
-                    None => true,
-                };
-                let outcome = if selected {
-                    Some(this.condition(body)?)
-                } else {
-                    None
-                };
-                this.binders.pop();
-                Ok(outcome)
-            })?;
-            self.subscripts.truncate(collection);
-            if let Some((holds, witness)) = outcome
-                && holds != all
-            {
-                if !all {
-                    return Ok((holds, None));
-                }
-                let witness = match witness {
-                    Some(witness) => Some(self.enclosed(witness, &element)),
-                    None => self.location(&element).map(Witness::new),
-                };
-                return Ok((holds, sourced(self, witness)));
+        for index in 0..self.array_len(array) {
+            if let Some(decided) = self.quantify_element(all, binder, array, index, &collection)? {
+                return Ok(decided);
             }
         }
+        Ok(self.undecided(all, array, collection))
+    }
+    /// The outcome of a quantifier, `all` or `any`, that no element of
+    /// `array` decides, located with the subscripts of the collection.
+    #[inline(never)]
+    fn undecided(
+        &self,
+        all: bool,
+        array: &Evaluated,
+        collection: std::ops::Range<usize>,
+    ) -> (bool, Option<Witness>) {
         let witness = (!all)
-            .then(|| self.location(&array))
+            .then(|| self.location(array))
             .flatten()
             .map(Witness::new);
-        Ok((all, sourced(self, witness)))
+        (all, self.sourced(witness, collection))
+    }
+    /// The outcome of a quantifier when its element `index` of `array`
+    /// decides it.
+    fn quantify_element(
+        &mut self,
+        all: bool,
+        binder: &Binder<'_>,
+        array: &Evaluated,
+        index: usize,
+        collection: &std::ops::Range<usize>,
+    ) -> Result<Option<(bool, Option<Witness>)>, Failure> {
+        self.charge()?;
+        let element = self.element_of(array, index);
+        self.quantified(binder, element.clone())
+            .map(|outcome| self.decided(all, outcome, &element, collection))
+    }
+    /// The filter and the body of a quantifier on `element`: `None` when
+    /// the filter drops it.
+    fn quantified(
+        &mut self,
+        binder: &Binder<'_>,
+        element: Evaluated,
+    ) -> Result<Option<(bool, Option<Witness>)>, Failure> {
+        debug_assert_eq!(self.frames.len(), binder.level);
+        self.frame(|this| {
+            this.bindings.push(element);
+            this.binders.push(binder.level);
+            this.selected(binder.filter)
+                .and_then(|selected| selected.then(|| this.condition(binder.body)).transpose())
+                .inspect(|_| {
+                    this.binders.pop();
+                })
+        })
+    }
+    /// Whether `filter`, if any, holds.
+    fn selected(&mut self, filter: Option<&Expression>) -> Result<bool, Failure> {
+        filter.map_or(Ok(true), |filter| {
+            self.condition(filter).map(|(holds, _)| holds)
+        })
+    }
+    /// The outcome of a quantifier, `all` or `any`, that the `outcome` on
+    /// `element` decides, located with the subscripts of the collection.
+    #[inline(never)]
+    fn decided(
+        &mut self,
+        all: bool,
+        outcome: Option<(bool, Option<Witness>)>,
+        element: &Evaluated,
+        collection: &std::ops::Range<usize>,
+    ) -> Option<(bool, Option<Witness>)> {
+        self.subscripts.truncate(collection.end);
+        let (holds, witness) = outcome.filter(|(holds, _)| *holds != all)?;
+        if !all {
+            return Some((holds, None));
+        }
+        let witness = self.failing(witness, element);
+        Some((holds, self.sourced(witness, collection.clone())))
+    }
+    /// The witness of an `all` that fails on `element`.
+    #[inline(never)]
+    fn failing(&self, witness: Option<Witness>, element: &Evaluated) -> Option<Witness> {
+        match witness {
+            Some(witness) => Some(self.enclosed(witness, element)),
+            None => self.location(element).map(Witness::new),
+        }
+    }
+    /// `witness` with the subscripts of the collection, at `collection`,
+    /// before its own.
+    #[inline(never)]
+    fn sourced(
+        &self,
+        witness: Option<Witness>,
+        collection: std::ops::Range<usize>,
+    ) -> Option<Witness> {
+        witness.map(|mut witness| {
+            witness
+                .subscripts
+                .splice(0..0, self.subscripts[collection].iter().copied());
+            witness
+        })
     }
     /// `sum(x in source where filter: body)`, with the binder at `level`,
     /// in order from zero of `schema`.
@@ -509,34 +580,51 @@ impl Execution<'_> {
         schema: &Schema,
         name: TextRange,
     ) -> Result<Evaluated, Failure> {
-        let array = self.value(source)?;
+        let binder = Binder {
+            level,
+            filter,
+            body,
+        };
+        self.value(source)
+            .and_then(|array| self.sum_over(&binder, &array, schema, name))
+    }
+    /// [`Self::summation`] over the evaluated `array`.
+    fn sum_over(
+        &mut self,
+        binder: &Binder<'_>,
+        array: &Evaluated,
+        schema: &Schema,
+        name: TextRange,
+    ) -> Result<Evaluated, Failure> {
         let collection = self.subscripts.len();
         let mut total = zero(schema);
-        for index in 0..self.array_len(&array) {
+        for index in 0..self.array_len(array) {
             self.charge()?;
-            let element = self.element_of(&array, index);
-            debug_assert_eq!(self.frames.len(), level);
-            let term = self.frame(|this| {
-                this.bindings.push(element);
-                this.binders.push(level);
-                let selected = match filter {
-                    Some(filter) => this.condition(filter)?.0,
-                    None => true,
-                };
-                let term = if selected {
-                    Some(this.value(body)?)
-                } else {
-                    None
-                };
-                this.binders.pop();
-                Ok(term)
-            })?;
+            let element = self.element_of(array, index);
+            let term = self.summand(binder, element)?;
             self.subscripts.truncate(collection);
             if let Some(term) = term {
                 total = self.arithmetic(ArithmeticOperator::Add, &total, &term, name)?;
             }
         }
         Ok(total)
+    }
+    /// The term of a sum on `element`: `None` when the filter drops it.
+    fn summand(
+        &mut self,
+        binder: &Binder<'_>,
+        element: Evaluated,
+    ) -> Result<Option<Evaluated>, Failure> {
+        debug_assert_eq!(self.frames.len(), binder.level);
+        self.frame(|this| {
+            this.bindings.push(element);
+            this.binders.push(binder.level);
+            this.selected(binder.filter)
+                .and_then(|selected| selected.then(|| this.value(binder.body)).transpose())
+                .inspect(|_| {
+                    this.binders.pop();
+                })
+        })
     }
     /// `witness` with the binder element `element` before the binder
     /// elements it has, unless the element is absent.
@@ -549,120 +637,36 @@ impl Execution<'_> {
         }
         witness
     }
+    /// The value of `expression`. Only a dispatch and the small function
+    /// of each compound form sit on the recursion, and each form's own work
+    /// is in a function of its own, so that deep nesting needs little stack.
     pub(super) fn evaluate(&mut self, expression: &Expression) -> Result<Evaluated, Failure> {
-        self.charge()?;
+        self.charge().and_then(|()| self.dispatch(expression))
+    }
+    fn dispatch(&mut self, expression: &Expression) -> Result<Evaluated, Failure> {
         match &expression.kind {
-            E::Int(value) => Ok(Evaluated::Int(*value)),
-            E::BigInt(value) => Ok(Evaluated::BigInt(value.clone())),
-            E::Float(value) => Ok(Evaluated::Float(*value)),
-            E::Bool(value) => Ok(Evaluated::Bool(*value, None)),
-            E::String(text) => Ok(Evaluated::String(text.clone())),
-            E::Binding { level, slot } => {
-                let value = self.bindings[self.frames[*level] + slot].clone();
-                Ok(match value {
-                    // An outer boolean cannot locate a failure inside a binder.
-                    Evaluated::Bool(value, _) if !self.witnesses(expression) => {
-                        Evaluated::Bool(value, None)
-                    }
-                    value => value,
-                })
-            }
-            E::Field { base, slot } => {
-                let base = self.evaluate(base)?;
-                Ok(self.field(base, *slot))
-            }
-            E::Member { base, member } => {
-                let base = self.evaluate(base)?;
-                Ok(self.member(base, member))
-            }
-            E::TagTest { operand, arm } => {
-                let mark = self.subscripts.len();
-                let value = self.value(operand)?;
-                let witness = self.location(&value).filter(|_| self.witnesses(operand));
-                Ok(Evaluated::Bool(
-                    self.selected_arm(&value) == *arm,
-                    self.subscripted(witness.map(Witness::new), mark),
-                ))
-            }
+            E::Field { base, slot } => self.field_value(base, *slot),
+            E::Member { base, member } => self.member_value(base, member),
+            E::TagTest { operand, arm } => self.tag_test(operand, *arm),
             E::Index {
                 base,
                 index,
                 subscript,
-            } => {
-                let base = self.value(base)?;
-                let index = self.value(index)?;
-                // An input value that computes a subscript is context for a
-                // witness on this path.
-                if let Some(location) = self.location(&index) {
-                    self.subscripts.push(location);
-                }
-                let index = self.integer(&index);
-                match usize::try_from(index) {
-                    Ok(index) if index < self.array_len(&base) => Ok(self.element_of(&base, index)),
-                    _ => {
-                        Err(self.evaluation_error("E-EVAL-INDEX", "index out of range", *subscript))
-                    }
-                }
-            }
+            } => self.index(base, index, *subscript),
             E::Call {
                 function,
                 name_span,
                 argument,
-            } => {
-                let mark = self.subscripts.len();
-                let array = self.value(argument)?;
-                let span = argument.span;
-                match function {
-                    Function::Size => {
-                        let location = self.location(&array).filter(|_| self.witnesses(argument));
-                        self.subscripts.truncate(mark);
-                        let size = self.size(&array, argument.schema.required())?;
-                        Ok(Evaluated::Size(size as i64, location))
-                    }
-                    Function::Distinct => {
-                        let (value, witness) = self.distinct(&array, span)?;
-                        let witness = witness.filter(|_| self.witnesses(argument));
-                        Ok(Evaluated::Bool(
-                            value,
-                            self.subscripted(witness.map(Witness::new), mark),
-                        ))
-                    }
-                    Function::Sum => self.sum(&array, &expression.schema, span, *name_span),
-                    Function::Min => self.extremum(&array, false, span, *name_span),
-                    Function::Max => self.extremum(&array, true, span, *name_span),
-                }
-            }
-            E::Present { argument, .. } => {
-                let mark = self.subscripts.len();
-                let value = self.evaluate(argument)?;
-                let witness = self.location(&value).filter(|_| self.witnesses(argument));
-                Ok(Evaluated::Bool(
-                    !matches!(value, Evaluated::Absent(_)),
-                    self.subscripted(witness.map(Witness::new), mark),
-                ))
-            }
+            } => self.call(expression, *function, *name_span, argument),
+            E::Present { argument, .. } => self.present(argument),
             E::Round {
                 rounding,
                 name_span,
                 argument,
-            } => {
-                let value = self.value(argument)?;
-                round(*rounding, self.float(&value))
-                    .map(Evaluated::Int)
-                    .ok_or_else(|| {
-                        self.evaluation_error(
-                            "E-EVAL-OVERFLOW",
-                            "the integer is outside the signed 64-bit range",
-                            *name_span,
-                        )
-                    })
-            }
+            } => self.rounded(*rounding, *name_span, argument),
             E::Flatten {
                 argument, layer, ..
-            } => {
-                let array = self.value(argument)?;
-                self.flatten(&array, *layer)
-            }
+            } => self.flattened(argument, *layer),
             E::Comprehension {
                 quantifier,
                 level,
@@ -670,18 +674,7 @@ impl Execution<'_> {
                 filter,
                 body,
                 ..
-            } => {
-                let mark = self.subscripts.len();
-                let (value, witness) =
-                    self.quantify(*quantifier, *level, source, filter.as_deref(), body)?;
-                // A failing `all` descends into its failing element; the
-                // collection of a failing `any` locates only when it depends
-                // on the current binder.
-                let witness =
-                    witness.filter(|_| *quantifier == Quantifier::All || self.witnesses(source));
-                self.subscripts.truncate(mark);
-                Ok(Evaluated::Bool(value, witness))
-            }
+            } => self.comprehension(*quantifier, *level, source, filter.as_deref(), body),
             E::Summation {
                 name_span,
                 level,
@@ -700,93 +693,330 @@ impl Execution<'_> {
                 operator,
                 operator_span,
                 operand,
-            } => {
-                let value = self.value(operand)?;
-                match operator {
-                    // A negated direct path keeps its location, but no witness
-                    // descends through a negation into a compound operand.
-                    UnaryOperator::Not => {
-                        let Evaluated::Bool(v, witness) = value else {
-                            unreachable!("boolean operand")
-                        };
-                        Ok(Evaluated::Bool(
-                            !v,
-                            witness.filter(|_| direct_path(operand)),
-                        ))
-                    }
-                    UnaryOperator::Negate if expression.schema == Schema::Float => {
-                        Ok(Evaluated::Float(-self.float(&value)))
-                    }
-                    UnaryOperator::Negate if expression.schema == Schema::BigInt => {
-                        let Scalar::BigInt(value) = self.scalar_value(&value) else {
-                            unreachable!("prepared bigint operand")
-                        };
-                        self.charge_digits(&value)?;
-                        Ok(Evaluated::BigInt(-value))
-                    }
-                    UnaryOperator::Negate => self
-                        .integer(&value)
-                        .checked_neg()
-                        .map(Evaluated::Int)
-                        .ok_or_else(|| {
-                            self.evaluation_error(
-                                "E-EVAL-OVERFLOW",
-                                "integer overflow",
-                                *operator_span,
-                            )
-                        }),
-                }
-            }
+            } => self.unary(expression, *operator, *operator_span, operand),
             E::Binary {
                 operator,
                 operator_span,
                 left,
                 right,
-            } => {
-                let mark = self.subscripts.len();
-                let left_value = self.value(left)?;
-                match *operator {
-                    BinaryOperator::Logical(logical) => {
-                        let Evaluated::Bool(value, _) = left_value else {
-                            unreachable!("boolean operand")
-                        };
-                        let decided = match logical {
-                            LogicalOperator::And => !value,
-                            LogicalOperator::Or => value,
-                        };
-                        if decided {
-                            Ok(left_value)
-                        } else {
-                            // Only the deciding operand's subscripts locate.
-                            self.subscripts.truncate(mark);
-                            self.value(right)
-                        }
+            } => self.binary(*operator, *operator_span, left, right),
+            _ => self.leaf(expression),
+        }
+    }
+    /// A literal or a binding.
+    #[inline(never)]
+    fn leaf(&self, expression: &Expression) -> Result<Evaluated, Failure> {
+        Ok(match &expression.kind {
+            E::Int(value) => Evaluated::Int(*value),
+            E::BigInt(value) => Evaluated::BigInt(value.clone()),
+            E::Float(value) => Evaluated::Float(*value),
+            E::Bool(value) => Evaluated::Bool(*value, None),
+            E::String(text) => Evaluated::String(text.clone()),
+            E::Binding { level, slot } => {
+                match self.bindings[self.frames[*level] + slot].clone() {
+                    // An outer boolean cannot locate a failure inside a binder.
+                    Evaluated::Bool(value, _) if !self.witnesses(expression) => {
+                        Evaluated::Bool(value, None)
                     }
-                    BinaryOperator::Comparison(comparison) => {
-                        let middle = self.subscripts.len();
-                        let right_value = self.value(right)?;
-                        let (a, b) = (
-                            self.scalar_value(&left_value),
-                            self.scalar_value(&right_value),
-                        );
-                        if let Scalar::BigInt(a) = &a {
-                            self.charge_digits(a)?;
-                        }
-                        let holds = compare(comparison, a.order(&b));
-                        let witness = self.compared(
-                            [(left, &left_value), (right, &right_value)],
-                            [mark, middle, self.subscripts.len()],
-                        );
-                        self.subscripts.truncate(mark);
-                        Ok(Evaluated::Bool(holds, witness))
-                    }
-                    BinaryOperator::Arithmetic(arithmetic) => {
-                        let right_value = self.value(right)?;
-                        self.arithmetic(arithmetic, &left_value, &right_value, *operator_span)
-                    }
+                    value => value,
                 }
             }
+            _ => unreachable!("a compound expression"),
+        })
+    }
+    fn tag_test(&mut self, operand: &Expression, arm: usize) -> Result<Evaluated, Failure> {
+        let mark = self.subscripts.len();
+        self.value(operand)
+            .map(|value| self.tag_test_of(operand, arm, &value, mark))
+    }
+    #[inline(never)]
+    fn tag_test_of(
+        &mut self,
+        operand: &Expression,
+        arm: usize,
+        value: &Evaluated,
+        mark: usize,
+    ) -> Evaluated {
+        let witness = self.location(value).filter(|_| self.witnesses(operand));
+        Evaluated::Bool(
+            self.selected_arm(value) == arm,
+            self.subscripted(witness.map(Witness::new), mark),
+        )
+    }
+    fn index(
+        &mut self,
+        base: &Expression,
+        index: &Expression,
+        subscript: TextRange,
+    ) -> Result<Evaluated, Failure> {
+        self.value(base)
+            .and_then(|base| self.subscript(&base, index, subscript))
+    }
+    fn subscript(
+        &mut self,
+        base: &Evaluated,
+        index: &Expression,
+        subscript: TextRange,
+    ) -> Result<Evaluated, Failure> {
+        self.value(index)
+            .and_then(|index| self.element_at(base, &index, subscript))
+    }
+    /// The element of `base` at `index`.
+    #[inline(never)]
+    fn element_at(
+        &mut self,
+        base: &Evaluated,
+        index: &Evaluated,
+        subscript: TextRange,
+    ) -> Result<Evaluated, Failure> {
+        // An input value that computes a subscript is context for a
+        // witness on this path.
+        if let Some(location) = self.location(index) {
+            self.subscripts.push(location);
         }
+        let index = self.integer(index);
+        match usize::try_from(index) {
+            Ok(index) if index < self.array_len(base) => Ok(self.element_of(base, index)),
+            _ => Err(self.evaluation_error("E-EVAL-INDEX", "index out of range", subscript)),
+        }
+    }
+    fn call(
+        &mut self,
+        expression: &Expression,
+        function: Function,
+        name_span: TextRange,
+        argument: &Expression,
+    ) -> Result<Evaluated, Failure> {
+        let mark = self.subscripts.len();
+        self.value(argument)
+            .and_then(|array| self.call_of(expression, function, name_span, argument, &array, mark))
+    }
+    /// `function` on the value `array` of `argument`.
+    #[inline(never)]
+    fn call_of(
+        &mut self,
+        expression: &Expression,
+        function: Function,
+        name_span: TextRange,
+        argument: &Expression,
+        array: &Evaluated,
+        mark: usize,
+    ) -> Result<Evaluated, Failure> {
+        let span = argument.span;
+        match function {
+            Function::Size => {
+                let location = self.location(array).filter(|_| self.witnesses(argument));
+                self.subscripts.truncate(mark);
+                let size = self.size(array, argument.schema.required())?;
+                Ok(Evaluated::Size(size as i64, location))
+            }
+            Function::Distinct => {
+                let (value, witness) = self.distinct(array, span)?;
+                let witness = witness.filter(|_| self.witnesses(argument));
+                Ok(Evaluated::Bool(
+                    value,
+                    self.subscripted(witness.map(Witness::new), mark),
+                ))
+            }
+            Function::Sum => self.sum(array, &expression.schema, span, name_span),
+            Function::Min => self.extremum(array, false, span, name_span),
+            Function::Max => self.extremum(array, true, span, name_span),
+        }
+    }
+    fn present(&mut self, argument: &Expression) -> Result<Evaluated, Failure> {
+        let mark = self.subscripts.len();
+        self.evaluate(argument)
+            .map(|value| self.present_of(argument, &value, mark))
+    }
+    #[inline(never)]
+    fn present_of(&mut self, argument: &Expression, value: &Evaluated, mark: usize) -> Evaluated {
+        let witness = self.location(value).filter(|_| self.witnesses(argument));
+        Evaluated::Bool(
+            !matches!(value, Evaluated::Absent(_)),
+            self.subscripted(witness.map(Witness::new), mark),
+        )
+    }
+    fn field_value(&mut self, base: &Expression, slot: usize) -> Result<Evaluated, Failure> {
+        self.evaluate(base).map(|base| self.field(base, slot))
+    }
+    fn member_value(
+        &mut self,
+        base: &Expression,
+        member: &Arc<Member>,
+    ) -> Result<Evaluated, Failure> {
+        self.evaluate(base).map(|base| self.member(base, member))
+    }
+    fn flattened(&mut self, argument: &Expression, layer: Layer) -> Result<Evaluated, Failure> {
+        self.value(argument)
+            .and_then(|array| self.flatten(&array, layer))
+    }
+    fn rounded(
+        &mut self,
+        rounding: Rounding,
+        name_span: TextRange,
+        argument: &Expression,
+    ) -> Result<Evaluated, Failure> {
+        self.value(argument)
+            .and_then(|value| self.rounded_of(rounding, name_span, &value))
+    }
+    #[inline(never)]
+    fn rounded_of(
+        &self,
+        rounding: Rounding,
+        name_span: TextRange,
+        value: &Evaluated,
+    ) -> Result<Evaluated, Failure> {
+        round(rounding, self.float(value))
+            .map(Evaluated::Int)
+            .ok_or_else(|| {
+                self.evaluation_error(
+                    "E-EVAL-OVERFLOW",
+                    "the integer is outside the signed 64-bit range",
+                    name_span,
+                )
+            })
+    }
+    fn comprehension(
+        &mut self,
+        quantifier: Quantifier,
+        level: usize,
+        source: &Expression,
+        filter: Option<&Expression>,
+        body: &Expression,
+    ) -> Result<Evaluated, Failure> {
+        let mark = self.subscripts.len();
+        self.quantify(quantifier, level, source, filter, body)
+            .map(|(value, witness)| {
+                // A failing `all` descends into its failing element; the
+                // collection of a failing `any` locates only when it
+                // depends on the current binder.
+                let witness =
+                    witness.filter(|_| quantifier == Quantifier::All || self.witnesses(source));
+                self.subscripts.truncate(mark);
+                Evaluated::Bool(value, witness)
+            })
+    }
+    fn unary(
+        &mut self,
+        expression: &Expression,
+        operator: UnaryOperator,
+        operator_span: TextRange,
+        operand: &Expression,
+    ) -> Result<Evaluated, Failure> {
+        self.value(operand)
+            .and_then(|value| self.unary_of(expression, operator, operator_span, operand, value))
+    }
+    #[inline(never)]
+    fn unary_of(
+        &mut self,
+        expression: &Expression,
+        operator: UnaryOperator,
+        operator_span: TextRange,
+        operand: &Expression,
+        value: Evaluated,
+    ) -> Result<Evaluated, Failure> {
+        match operator {
+            // A negated direct path keeps its location, but no witness
+            // descends through a negation into a compound operand.
+            UnaryOperator::Not => {
+                let Evaluated::Bool(v, witness) = value else {
+                    unreachable!("boolean operand")
+                };
+                Ok(Evaluated::Bool(
+                    !v,
+                    witness.filter(|_| direct_path(operand)),
+                ))
+            }
+            UnaryOperator::Negate if expression.schema == Schema::Float => {
+                Ok(Evaluated::Float(-self.float(&value)))
+            }
+            UnaryOperator::Negate if expression.schema == Schema::BigInt => {
+                let Scalar::BigInt(value) = self.scalar_value(&value) else {
+                    unreachable!("prepared bigint operand")
+                };
+                self.charge_digits(&value)?;
+                Ok(Evaluated::BigInt(-value))
+            }
+            UnaryOperator::Negate => self
+                .integer(&value)
+                .checked_neg()
+                .map(Evaluated::Int)
+                .ok_or_else(|| {
+                    self.evaluation_error("E-EVAL-OVERFLOW", "integer overflow", operator_span)
+                }),
+        }
+    }
+    fn binary(
+        &mut self,
+        operator: BinaryOperator,
+        operator_span: TextRange,
+        left: &Expression,
+        right: &Expression,
+    ) -> Result<Evaluated, Failure> {
+        let mark = self.subscripts.len();
+        self.value(left).and_then(|left_value| {
+            self.right_operand(operator, operator_span, mark, [left, right], left_value)
+        })
+    }
+    /// The operator of a binary expression on its evaluated left operand.
+    fn right_operand(
+        &mut self,
+        operator: BinaryOperator,
+        operator_span: TextRange,
+        mark: usize,
+        [left, right]: [&Expression; 2],
+        left_value: Evaluated,
+    ) -> Result<Evaluated, Failure> {
+        match operator {
+            BinaryOperator::Logical(logical) => {
+                let decided = match (logical, &left_value) {
+                    (LogicalOperator::And, Evaluated::Bool(value, _)) => !value,
+                    (LogicalOperator::Or, Evaluated::Bool(value, _)) => *value,
+                    _ => unreachable!("boolean operand"),
+                };
+                if decided {
+                    Ok(left_value)
+                } else {
+                    // Only the deciding operand's subscripts locate.
+                    self.subscripts.truncate(mark);
+                    self.value(right)
+                }
+            }
+            BinaryOperator::Comparison(comparison) => {
+                let middle = self.subscripts.len();
+                self.value(right).and_then(|right_value| {
+                    self.comparison(
+                        comparison,
+                        [(left, &left_value), (right, &right_value)],
+                        [mark, middle],
+                    )
+                })
+            }
+            BinaryOperator::Arithmetic(arithmetic) => self.value(right).and_then(|right_value| {
+                self.arithmetic(arithmetic, &left_value, &right_value, operator_span)
+            }),
+        }
+    }
+    /// The comparison of the evaluated `operands`, whose subscripts start
+    /// at `marks`.
+    #[inline(never)]
+    fn comparison(
+        &mut self,
+        comparison: ComparisonOperator,
+        operands: [(&Expression, &Evaluated); 2],
+        [mark, middle]: [usize; 2],
+    ) -> Result<Evaluated, Failure> {
+        let (a, b) = (
+            self.scalar_value(operands[0].1),
+            self.scalar_value(operands[1].1),
+        );
+        if let Scalar::BigInt(a) = &a {
+            self.charge_digits(a)?;
+        }
+        let holds = compare(comparison, a.order(&b));
+        let witness = self.compared(operands, [mark, middle, self.subscripts.len()]);
+        self.subscripts.truncate(mark);
+        Ok(Evaluated::Bool(holds, witness))
     }
     /// The size of `value` of `schema`: the elements of an array, the rows
     /// of a matrix or the Unicode scalar values of a string, whose bytes it
@@ -992,4 +1222,11 @@ fn calculate(
         ArithmeticOperator::Remainder => Some(a.wrapping_rem(b)),
     }
     .ok_or(("E-EVAL-OVERFLOW", "integer overflow"))
+}
+/// The binder of a comprehension or a sum: its scope level, its filter and
+/// its body.
+struct Binder<'a> {
+    level: usize,
+    filter: Option<&'a Expression>,
+    body: &'a Expression,
 }

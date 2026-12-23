@@ -41,8 +41,9 @@ pub enum LiteralValue {
 }
 
 /// Parse a portable library declaration. A malformed declaration fails with
-/// `E-LIBRARY-SYNTAX` at its first unexpected token, or at the zero-width end
-/// for a missing one. A literal that its type cannot represent, or a second
+/// `E-LIBRARY-SYNTAX` at its first forbidden character or invalid string, a
+/// NUL before others, then at its first unexpected token, or at the
+/// zero-width end for a missing one. A literal that its type cannot represent, or a second
 /// constant of one name, fails with `E-LIBRARY-CONSTANT`. Invalid UTF-8
 /// fails with `E-SPEC-UTF8`, as in a reader spec.
 pub fn parse_library(source: &[u8], origin: &str) -> Result<LibraryDeclaration, Diagnostic> {
@@ -63,6 +64,15 @@ pub fn parse_library(source: &[u8], origin: &str) -> Result<LibraryDeclaration, 
         }
     };
     let lexed = lexer::lex(text, origin.clone());
+    // A forbidden character or an invalid string is no part of a
+    // declaration; the first one, a NUL before others, is the failure.
+    if let Some(diagnostic) = lexed.diagnostics.into_iter().next() {
+        return Err(Diagnostic {
+            code: DiagnosticCode::LibrarySyntax,
+            phase: DiagnosticPhase::Parsing,
+            ..diagnostic
+        });
+    }
     let tokens = lexed
         .tokens
         .into_iter()
@@ -196,10 +206,7 @@ impl LibraryParser<'_> {
         let number = match self.token() {
             Some(token)
                 if token.line == first.line
-                    && matches!(
-                        token.kind,
-                        K::Integer | K::BigInteger | K::Float | K::Invalid
-                    ) =>
+                    && matches!(token.kind, K::Integer | K::BigInteger | K::Float) =>
             {
                 token.clone()
             }
@@ -228,14 +235,15 @@ impl LibraryParser<'_> {
                     _ => digits.into(),
                 })
             }
+            // A subnormal value, or underflow to zero, is representable.
             K::Float => {
                 let value: f64 = digits.parse().expect("the lexer accepts float spellings");
+                if !value.is_finite() {
+                    return Err(unrepresentable(self));
+                }
                 LiteralValue::Float(if negative { -value } else { value })
             }
-            // The lexer rejects a number spelling that is not finite or that
-            // underflows, as it does in a reader spec.
-            _ if is_number_spelling(digits) => return Err(unrepresentable(self)),
-            _ => return Err(self.unexpected("expected a literal")),
+            _ => unreachable!("the token is a number"),
         };
         self.pos += 1;
         Ok((value, text_range(whole.start, whole.end)))
@@ -280,23 +288,6 @@ impl LibraryParser<'_> {
 fn range(range: TextRange) -> Range<usize> {
     usize::from(range.start())..usize::from(range.end())
 }
-/// Whether `text` is spelled like an int or float literal: digits,
-/// optionally a point and digits, then optionally an exponent.
-fn is_number_spelling(text: &str) -> bool {
-    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
-    let (mantissa, exponent) = match text.split_once(['e', 'E']) {
-        Some((mantissa, exponent)) => (mantissa, Some(exponent)),
-        None => (text, None),
-    };
-    let mantissa = match mantissa.split_once('.') {
-        Some((whole, fraction)) => digits(whole) && digits(fraction),
-        None => digits(mantissa),
-    };
-    mantissa
-        && exponent
-            .is_none_or(|exponent| digits(exponent.strip_prefix(['+', '-']).unwrap_or(exponent)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,14 +329,24 @@ mod tests {
         assert_eq!(failure("library A let x = 1"), (LibrarySyntax, 10..13));
         assert_eq!(failure("library A\nlet x =\n1"), (LibrarySyntax, 18..19));
         assert_eq!(failure("library A\nlet x = -\n1"), (LibrarySyntax, 20..21));
-        assert_eq!(failure("library A\nlet x = 1e\n"), (LibrarySyntax, 18..20));
+        // `1e` is the int 1 and then the name e.
+        assert_eq!(failure("library A\nlet x = 1e\n"), (LibrarySyntax, 19..20));
+        assert_eq!(failure("library A\nlet x = 1.\n"), (LibrarySyntax, 19..20));
         assert_eq!(
             failure("library A\nlet x = -1e999\n"),
             (LibraryConstant, 18..24)
         );
         assert_eq!(
-            failure("library A\nlet x = 1e-400\n"),
-            (LibraryConstant, 18..24)
+            failure("library A\nlet x = \"a\tb\"\n"),
+            (LibrarySyntax, 18..21)
+        );
+        assert_eq!(
+            failure("library A # \u{0}\nlet x = 1"),
+            (LibrarySyntax, 12..13)
+        );
+        assert_eq!(
+            failure("library A\nlet x = 1\u{c}"),
+            (LibrarySyntax, 19..20)
         );
         assert_eq!(
             failure("library A\nlet x = -9223372036854775809\n"),
@@ -363,6 +364,12 @@ mod tests {
         assert_eq!(
             parse_library(b"library A\n\xff", "lib").unwrap_err().code,
             DiagnosticCode::Utf8
+        );
+        // Subnormal values and underflow to signed zero are representable.
+        let tiny = parse_library(b"library A\nlet x = 5e-324\nlet y = -1e-400", "lib").unwrap();
+        assert_eq!(tiny.constants[0].value, LiteralValue::Float(5e-324));
+        assert!(
+            matches!(tiny.constants[1].value, LiteralValue::Float(zero) if zero == 0.0 && zero.is_sign_negative())
         );
         let minimum = parse_library(b"library A\nlet x = -9223372036854775808", "lib").unwrap();
         assert_eq!(minimum.constants[0].value, LiteralValue::Int(i64::MIN));

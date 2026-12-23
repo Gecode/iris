@@ -1,10 +1,10 @@
 //! Readers: scalars, repetitions, matrices, lines, records and named
 //! readers, and the static input start of each.
 use super::{
-    Adjustment, CellOrder, ChoiceScope, Constant, Count, Expression, ExpressionKind, InputStart,
-    KeyedRows, LayoutTable, Limit, LineContext, MatrixLayout, Reader, ReaderKind, Resolver,
-    RowBoundary, Schema, Statement, Traversal, Triangle, VariantArm, keyword, scope::Entry, span,
-    tokens,
+    Adjustment, Block, CellOrder, ChoiceScope, Constant, Count, Expression, ExpressionKind,
+    InputStart, KeyedRows, LayoutTable, Limit, LineContext, MatrixLayout, Reader, ReaderKind,
+    Resolver, RowBoundary, Schema, Statement, Traversal, Triangle, VariantArm, keyword,
+    scope::Entry, span, tokens,
 };
 use crate::{
     Error, ErrorCode,
@@ -15,13 +15,83 @@ use gecode_iris_syntax::{
 };
 use std::sync::Arc;
 
+#[inline(never)]
+fn record_reader_of(node: &SyntaxNode, block: Block) -> Reader {
+    Reader {
+        schema: Schema::Record(block.fields.clone()),
+        kind: ReaderKind::Record(block),
+        span: span(node),
+    }
+}
+
+/// What a repetition's element needs from the rest of its repetition.
+struct RepeatHead {
+    element: SyntaxNode,
+    until: Option<SyntaxNode>,
+    count: Option<Count>,
+    index: bool,
+    brackets: TextRange,
+}
+
+/// The deepest nesting of readers and expressions that preparation
+/// resolves, counting each expansion of a named reader, and the record of
+/// each branch of a choice, which nests in the choice's variant. The parser
+/// bounds the nesting of each kind that it sees, but named readers can nest
+/// deeper than any one definition, and the kinds nest in one another.
+/// Measured in a debug build, the deepest nesting that the parser and this
+/// maximum admit takes at most about 1.45 MiB of stack to prepare, read and
+/// export, which leaves more than a quarter of the 2 MiB stack of a spawned
+/// thread to spare. It admits 256 nested blocks or expressions with room for
+/// what they contain.
+pub(super) const MAX_DEPTH: usize = 320;
+
 impl Resolver<'_> {
-    /// Resolve the reader of a `Type` node, or a reader node itself.
+    /// Resolve the reader of a `Type` node, or a reader node itself. The
+    /// readers and expressions being resolved, named readers' expansions
+    /// included, nest at most [`MAX_DEPTH`] deep: deeper nesting stops
+    /// preparation.
     pub(super) fn reader(
         &mut self,
         node: &SyntaxNode,
         context: LineContext,
     ) -> Result<Reader, Error> {
+        if self.depth >= MAX_DEPTH {
+            return Err(self.nesting_stop(span(node)));
+        }
+        self.descend();
+        let reader = self.nested_reader(node, context);
+        self.depth -= 1;
+        reader
+    }
+    /// Resolve the expression of `node`, nested as [`Self::reader`] says.
+    pub(super) fn expression(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
+        if self.depth >= MAX_DEPTH {
+            return Err(self.nesting_stop(span(node)));
+        }
+        self.descend();
+        let expression = self.nested_expression(node);
+        self.depth -= 1;
+        expression
+    }
+    /// Count one more reader or expression nested in those being resolved.
+    pub(super) fn descend(&mut self) {
+        self.depth += 1;
+        self.deepest = self.deepest.max(self.depth);
+    }
+    /// The stop at a reader or an expression nested too deeply.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn nesting_stop(&self, span: TextRange) -> Error {
+        self.error(
+            ErrorCode::Syntax(DiagnosticCode::Nesting),
+            span,
+            "readers and expressions are nested too deeply for this implementation",
+        )
+    }
+    // Readers nest through this function, so it only dispatches: its frame,
+    // and each one on the way back to it, bounds how deep a stack of a given
+    // size lets readers nest.
+    fn nested_reader(&mut self, node: &SyntaxNode, context: LineContext) -> Result<Reader, Error> {
         let (node, adjustment) = if node.kind() == K::Type {
             let mut children = node.children();
             (
@@ -31,13 +101,42 @@ impl Resolver<'_> {
         } else {
             (node.clone(), None)
         };
-        let reader_span = span(&node);
+        match node.kind() {
+            K::Conditional => self.conditional(&node, context),
+            K::Keyed => self.keyed_rows(&node, context),
+            K::TypeName => self.type_name(&node, context),
+            K::ArrayReader => self.repeat(&node, context),
+            K::Matrix => self.matrix(&node, context),
+            K::LineReader => self.line_reader(&node, context),
+            K::Choice => self.choice(&node, context),
+            K::Block => self.record_reader(&node, context),
+            _ => self.scalar_reader(&node, adjustment.as_ref(), context),
+        }
+    }
+    /// A use of a named reader.
+    #[inline(never)]
+    fn type_name(&mut self, node: &SyntaxNode, context: LineContext) -> Result<Reader, Error> {
+        let name = tokens(&node.first_child().expect("type name"))[0].clone();
+        self.named(name.text(), name.text_range(), context)
+    }
+    /// A record: the fields of a block.
+    #[inline(never)]
+    fn record_reader(&mut self, node: &SyntaxNode, context: LineContext) -> Result<Reader, Error> {
+        let block = self.record(node, context);
+        block.map(|block| record_reader_of(node, block))
+    }
+    /// A reader that contains no other reader.
+    #[inline(never)]
+    fn scalar_reader(
+        &mut self,
+        node: &SyntaxNode,
+        adjustment: Option<&SyntaxNode>,
+        context: LineContext,
+    ) -> Result<Reader, Error> {
+        let reader_span = span(node);
         let (kind, schema) = match node.kind() {
             K::BaseType => match node.to_string().trim() {
-                "int" => (
-                    self.int(None, None, false, adjustment.as_ref())?,
-                    Schema::Int,
-                ),
+                "int" => (self.int(None, None, false, adjustment)?, Schema::Int),
                 "float" => (
                     ReaderKind::Float {
                         lower: None,
@@ -65,32 +164,17 @@ impl Resolver<'_> {
                 }
                 _ => return Err(self.error(ErrorCode::Name, reader_span, "unknown reader")),
             },
-            K::Range => self.range(&node, adjustment.as_ref())?,
-            K::Decimal => self.decimal(&node)?,
-            K::Vocabulary => self.vocabulary(&node)?,
+            K::Range => self.range(node, adjustment)?,
+            K::Decimal => self.decimal(node)?,
+            K::Vocabulary => self.vocabulary(node)?,
             K::Alphabet => {
-                self.inside_line(tokens(&node)[0].text_range(), context)?;
-                self.characters(&node)?
+                self.inside_line(tokens(node)[0].text_range(), context)?;
+                self.characters(node)?
             }
             K::Layouts => (
-                ReaderKind::Layouts(Arc::new(self.layouts(&node)?)),
+                ReaderKind::Layouts(Arc::new(self.layouts(node)?)),
                 Schema::String,
             ),
-            K::Conditional => return self.conditional(&node, context),
-            K::Keyed => return self.keyed_rows(&node, context),
-            K::TypeName => {
-                let name = tokens(&node.first_child().expect("type name"))[0].clone();
-                return self.named(name.text(), name.text_range(), context);
-            }
-            K::ArrayReader => return self.repeat(&node, context),
-            K::Matrix => return self.matrix(&node, context),
-            K::LineReader => return self.line_reader(&node, context),
-            K::Choice => return self.choice(&node, context),
-            K::Block => {
-                let block = self.record(&node, context)?;
-                let schema = Schema::Record(block.fields.clone());
-                (ReaderKind::Record(block), schema)
-            }
             _ => {
                 return Err(self.error(
                     ErrorCode::Syntax(DiagnosticCode::Syntax),
@@ -292,25 +376,67 @@ impl Resolver<'_> {
     }
     /// `if CONDITION then READER else READER`, whose readers must give one
     /// schema. Both readers are resolved, though only one runs.
+    // The branches nest through this function, so the work before and
+    // after them is done in functions of their own.
     fn conditional(&mut self, node: &SyntaxNode, context: LineContext) -> Result<Reader, Error> {
-        let if_keyword = tokens(node)[0].text_range();
-        let mut children = node.children();
-        let condition = self.expression(&children.next().expect("condition"))?;
+        self.condition(node)
+            .and_then(|condition| self.branches(node, condition, context))
+    }
+    /// The condition of `if CONDITION then READER else READER`.
+    #[inline(never)]
+    fn condition(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
+        let condition = self.expression(&node.first_child().expect("condition"))?;
         self.require(&condition, &Schema::Bool)?;
-        let mut branch = |resolver: &mut Self, holds: bool| {
-            let kept = resolver.scopes.assumptions();
-            let facts = resolver.established(&condition, holds);
-            resolver.scopes.assume(facts);
-            let reader = resolver.reader(&children.next().expect("conditional reader"), context);
-            resolver.scopes.forget(kept);
-            reader
-        };
-        let then = branch(self, true)?;
-        let otherwise = branch(self, false)?;
+        Ok(condition)
+    }
+    /// The conditional reader `node` on `condition`.
+    fn branches(
+        &mut self,
+        node: &SyntaxNode,
+        condition: Expression,
+        context: LineContext,
+    ) -> Result<Reader, Error> {
+        let mut branches = node.children().skip(1);
+        let then = self.branch(&condition, true, branches.next(), context)?;
+        let otherwise = self.branch(&condition, false, branches.next(), context)?;
+        self.conditional_reader(node, condition, then, otherwise)
+    }
+    /// The reader of a branch, resolved where `condition` is known to be
+    /// `holds`. It is boxed here, so that the frames that nest conditional
+    /// readers stay small.
+    fn branch(
+        &mut self,
+        condition: &Expression,
+        holds: bool,
+        node: Option<SyntaxNode>,
+        context: LineContext,
+    ) -> Result<Box<Reader>, Error> {
+        let kept = self.assume_branch(condition, holds);
+        let reader = self.reader(&node.expect("conditional reader"), context);
+        self.scopes.forget(kept);
+        reader.map(Box::new)
+    }
+    /// Assume what `condition` establishes where it is `holds`, and return
+    /// the assumptions to restore afterwards.
+    #[inline(never)]
+    fn assume_branch(&mut self, condition: &Expression, holds: bool) -> usize {
+        let kept = self.scopes.assumptions();
+        let facts = self.established(condition, holds);
+        self.scopes.assume(facts);
+        kept
+    }
+    #[inline(never)]
+    fn conditional_reader(
+        &self,
+        node: &SyntaxNode,
+        condition: Expression,
+        then: Box<Reader>,
+        otherwise: Box<Reader>,
+    ) -> Result<Reader, Error> {
         if then.schema != otherwise.schema {
             return Err(self.error(
                 ErrorCode::Type,
-                if_keyword,
+                tokens(node)[0].text_range(),
                 "the readers of a conditional give different schemas",
             ));
         }
@@ -318,8 +444,8 @@ impl Resolver<'_> {
             schema: then.schema.clone(),
             kind: ReaderKind::Conditional {
                 condition,
-                then: Box::new(then),
-                otherwise: Box::new(otherwise),
+                then,
+                otherwise,
             },
             span: span(node),
         })
@@ -520,7 +646,7 @@ impl Resolver<'_> {
         else {
             return Ok(None);
         };
-        let base = token.text().parse::<i64>().map_err(|_| {
+        let base = super::spelling(&token).parse::<i64>().map_err(|_| {
             self.error(
                 ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Number),
                 token.text_range(),
@@ -546,6 +672,12 @@ impl Resolver<'_> {
         use_span: TextRange,
         context: LineContext,
     ) -> Result<Reader, Error> {
+        self.reader_index(name, use_span)
+            .and_then(|index| self.expand(index, context, use_span))
+    }
+    /// The index of the named reader `name`, whose use it records.
+    #[inline(never)]
+    fn reader_index(&mut self, name: &str, use_span: TextRange) -> Result<usize, Error> {
         match self.scopes.lookup(name) {
             None => Err(self.error(ErrorCode::Name, use_span, "unknown reader")),
             Some((_, Entry::Value { .. })) => {
@@ -554,7 +686,7 @@ impl Resolver<'_> {
             Some((_, Entry::Type(index))) => {
                 let index = *index;
                 self.refer_reader(use_span, index);
-                self.expand(index, context, use_span)
+                Ok(index)
             }
         }
     }
@@ -565,22 +697,59 @@ impl Resolver<'_> {
         use_span: TextRange,
     ) -> Result<Reader, Error> {
         let inner = match self.scopes.expansion(index, context) {
-            Some(inner) => inner,
-            None => {
-                let node = self.scopes.definition(index).node.clone();
-                let saved = self.scopes.enter_definition(index);
-                let resolved = self.reader(&node, context);
-                self.scopes.leave_definition(saved);
-                let inner = Arc::new(resolved?);
-                self.scopes.remember(index, context, inner.clone());
-                inner
-            }
+            Some((inner, height)) => self.reuse(inner, height, use_span),
+            None => self.expand_definition(index, context),
         };
-        Ok(Reader {
+        inner.map(|inner| Reader {
             schema: inner.schema.clone(),
             kind: ReaderKind::Named(inner),
             span: use_span,
         })
+    }
+    /// Reuse an expansion whose readers and expressions nest `height`
+    /// deep, which nests as deeply here as if it were resolved again.
+    #[inline(never)]
+    fn reuse(
+        &mut self,
+        inner: Arc<Reader>,
+        height: usize,
+        use_span: TextRange,
+    ) -> Result<Arc<Reader>, Error> {
+        if self.depth + height > MAX_DEPTH {
+            return Err(self.nesting_stop(use_span));
+        }
+        self.deepest = self.deepest.max(self.depth + height);
+        Ok(inner)
+    }
+    /// Resolve the definition of the named reader `index` where it is
+    /// used, and remember the result and its height for later uses in the
+    /// same scope.
+    #[inline(never)]
+    fn expand_definition(
+        &mut self,
+        index: usize,
+        context: LineContext,
+    ) -> Result<Arc<Reader>, Error> {
+        let node = self.scopes.definition(index).node.clone();
+        let saved = self.scopes.enter_definition(index);
+        let outside = std::mem::replace(&mut self.deepest, self.depth);
+        let resolved = self.reader(&node, context);
+        let height = self.deepest - self.depth;
+        self.deepest = self.deepest.max(outside);
+        self.scopes.leave_definition(saved);
+        resolved.map(|reader| self.remember(index, context, reader, height))
+    }
+    #[inline(never)]
+    fn remember(
+        &mut self,
+        index: usize,
+        context: LineContext,
+        reader: Reader,
+        height: usize,
+    ) -> Arc<Reader> {
+        let inner = Arc::new(reader);
+        self.scopes.remember(index, context, inner.clone(), height);
+        inner
     }
     /// A matrix of int, decimal or float cells, in row order or a packed
     /// layout.
@@ -666,7 +835,33 @@ impl Resolver<'_> {
             span: span(node),
         })
     }
+    // Elements nest through this function, so the work before and after
+    // the element is done in functions of their own.
     fn repeat(&mut self, node: &SyntaxNode, context: LineContext) -> Result<Reader, Error> {
+        self.repeat_head(node, context)
+            .and_then(|head| self.repeat_element(node, head, context))
+    }
+    /// The element of `[COUNT] [as NAME] ELEMENT`, and then the repetition.
+    fn repeat_element(
+        &mut self,
+        node: &SyntaxNode,
+        head: RepeatHead,
+        context: LineContext,
+    ) -> Result<Reader, Error> {
+        let element = self.reader(&head.element, context);
+        if head.index {
+            self.scopes.pop();
+        }
+        element.and_then(|element| self.repeat_reader(node, head, element, context))
+    }
+    /// The count and index of `[COUNT] [as NAME] ELEMENT`, with the index
+    /// bound in a new scope for the element.
+    #[inline(never)]
+    fn repeat_head(
+        &mut self,
+        node: &SyntaxNode,
+        context: LineContext,
+    ) -> Result<RepeatHead, Error> {
         let children: Vec<_> = node.children().collect();
         let (element_node, head) = children.split_last().expect("element reader");
         let words = tokens(node);
@@ -712,14 +907,29 @@ impl Resolver<'_> {
             );
             self.bind_name(slot, id);
         }
-        let element = self.reader(element_node, context);
-        if index.is_some() {
-            self.scopes.pop();
-        }
-        let element = element?;
-        let count = match (count, head.first()) {
+        Ok(RepeatHead {
+            element: element_node.clone(),
+            until: head
+                .first()
+                .filter(|until| until.kind() == K::Until)
+                .cloned(),
+            count,
+            index: index.is_some(),
+            brackets,
+        })
+    }
+    /// The repetition of `element` that `head` counts.
+    #[inline(never)]
+    fn repeat_reader(
+        &self,
+        node: &SyntaxNode,
+        head: RepeatHead,
+        element: Reader,
+        context: LineContext,
+    ) -> Result<Reader, Error> {
+        let count = match (head.count, head.until) {
             (Some(count), _) => count,
-            (None, Some(until)) => self.until(until, &element, context)?,
+            (None, Some(until)) => self.until(&until, &element, context)?,
             (None, None) => {
                 if matches!(
                     element.base().kind,
@@ -742,18 +952,21 @@ impl Resolver<'_> {
                 let Some(start) = start(&element) else {
                     return Err(self.error(
                         ErrorCode::Context,
-                        brackets,
+                        head.brackets,
                         "an open repetition needs an element that reads input",
                     ));
                 };
-                Count::Open { start, brackets }
+                Count::Open {
+                    start,
+                    brackets: head.brackets,
+                }
             }
         };
         Ok(Reader {
             schema: Schema::Array(Box::new(element.schema.clone())),
             kind: ReaderKind::Repeat {
                 count,
-                index: index.is_some(),
+                index: head.index,
                 element: Box::new(element),
             },
             span: span(node),
@@ -815,9 +1028,9 @@ impl Resolver<'_> {
             K::String if !negative => Ok(Constant::String(DecodedString::new(token.text()).text)),
             K::Integer => {
                 let text = if negative {
-                    format!("-{}", token.text())
+                    format!("-{}", super::spelling(&token))
                 } else {
-                    token.text().into()
+                    super::spelling(&token)
                 };
                 text.parse().map(Constant::Int).map_err(|_| {
                     self.error(
@@ -828,7 +1041,7 @@ impl Resolver<'_> {
                 })
             }
             K::BigInteger => {
-                let value = super::expressions::big_integer(token.text());
+                let value = super::expressions::big_integer(&super::spelling(&token));
                 Ok(Constant::BigInt(if negative { -value } else { value }))
             }
             _ => Err(self.error(

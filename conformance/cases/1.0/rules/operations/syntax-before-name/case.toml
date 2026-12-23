@@ -1,0 +1,5 @@
+# Derivation: Preparation validates syntax before it resolves declarations, so the unexpected ] at
+#   [13,14) wins over the discard name _ before it.
+operation = "parse"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/errors.md#errors-and-stops"

@@ -1225,9 +1225,13 @@ before M4e.
   valid UTF-8, including string literals and comments. Gecode 6.5.0
   accepts any bytes inside strings and comments; this is the same
   deliberate difference as for input.
-- **Float underflow:** a float token whose value is nonzero but rounds to
-  a subnormal number or to zero is rejected, as the reference build does.
-  This gives every implementation the same portable rule.
+- **Float underflow:** in Iris 0.1, a float token whose value is nonzero
+  but rounds to a subnormal number or to zero is rejected, as the
+  reference build does. Iris 1.0 permits subnormals and underflow to
+  signed zero in reader specs, libraries, builders and input alike
+  ([ADR 0021](docs/adr/0021-resource-limits.md)), and only an
+  unrepresentable literal is an error. Each rule is the same for every
+  implementation of its version.
 - **Formatter settings:** the line width is the only setting, read from
   `max_line_length` in `.editorconfig`, with 100 as the default (§8.12).
 - **Logo:** the flower mark in `brand/` (§8.11), drawn with the Gecode

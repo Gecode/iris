@@ -11,6 +11,8 @@ impl Resolver<'_> {
         node: &SyntaxNode,
         target: &mut Fields<'_>,
     ) -> Result<Pattern, Error> {
+        // The span walks the whole pattern, so it is computed once.
+        let pattern_span = span(node);
         let mut items = Vec::new();
         for child in node.children() {
             match child.kind() {
@@ -27,7 +29,7 @@ impl Resolver<'_> {
                         items.push(PatternItem::Blank { optional: false });
                     }
                 }
-                K::Capture => items.push(self.capture(&child, span(node), target)?),
+                K::Capture => items.push(self.capture(&child, pattern_span, target)?),
                 _ => {}
             }
         }
@@ -37,7 +39,6 @@ impl Resolver<'_> {
         while matches!(items.last(), Some(PatternItem::Blank { .. })) {
             items.pop();
         }
-        let pattern_span = span(node);
         let final_rest = |item: &PatternItem| {
             matches!(item, PatternItem::Capture { reader, .. }
                 if matches!(reader.base().kind, ReaderKind::Rest))

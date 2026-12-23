@@ -1,0 +1,2 @@
+gecode: { k: int }
+x = gecode.k

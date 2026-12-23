@@ -64,7 +64,7 @@ impl Parser<'_> {
             self.bump();
             self.expression()?;
         }
-        self.name(true)?;
+        self.name()?;
         self.require(":")?;
         if self.at("after") && self.next_kind_is(K::String) {
             self.bump();

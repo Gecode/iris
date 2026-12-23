@@ -1,0 +1,5 @@
+# Derivation: Source uses LF or CRLF, space and tab. A lone CR is no line break and no blank: a
+#   forbidden character at the CR, [6,7), not a syntax error at y.
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/reading.md#source"

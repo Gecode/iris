@@ -1,0 +1,5 @@
+# Derivation: The grammar admits a binder after any function name. max takes no binder, so the
+#   wrong form of arguments is a type error at the name, [16,19).
+operation = "parse"
+section = "spec/1.0/values.md#expressions-and-checks"
+source = "spec:spec/1.0/values.md#expressions-and-checks"

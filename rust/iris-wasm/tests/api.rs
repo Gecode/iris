@@ -22,3 +22,18 @@ fn preparation_and_formatting_report_the_actual_language() {
     assert_eq!(output["category"], "unsupported");
     assert!(output["message"].as_str().unwrap().contains("v1-053"));
 }
+
+#[test]
+fn nesting_beyond_the_maxima_is_a_resource_stop() {
+    let spec = format!("{}y: int{}", "x: {".repeat(257), "}".repeat(257));
+    let request = json!({"language":"1.0","spec":spec,"specOrigin":"reader"}).to_string();
+    let checked: Value = serde_json::from_str(&iris_wasm::check(&request)).unwrap();
+    assert_eq!(checked["kind"], "host", "{checked}");
+    assert_eq!(checked["category"], "resource");
+    assert!(
+        checked["message"]
+            .as_str()
+            .unwrap()
+            .contains("nested too deeply for this implementation")
+    );
+}

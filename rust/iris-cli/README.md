@@ -93,7 +93,8 @@ text.
 
 A failure outside the language has no code and prints as one line of text in
 both formats, naming the file: a file that cannot be read, a file longer than
-`--max-file-bytes`, an operation stopped at `--max-work`, and a failed write.
+`--max-file-bytes`, an operation stopped at `--max-work`, a reader spec nested
+deeper than this implementation follows, and a failed write.
 A stop at a limit names the option that raises it, as in `in.txt: stopped at
 the work limit of 10000000 units (raise it with --max-work)`, and never prints
 an error document.

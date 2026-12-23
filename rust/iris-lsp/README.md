@@ -55,7 +55,10 @@ an error; a full replacement or close/open can resynchronize the buffer.
 The server reuses `gecode-iris-syntax` and `gecode-iris-sema`. It publishes at
 most one checker error, the one `iris check` reports, with its registered
 code, message, source range, and a `codeDescription` link, followed by the
-diagnostics of `# iris:` directives and sample reads. The Specification lets
+diagnostics of `# iris:` directives and sample reads. A reader spec nested
+deeper than this implementation follows has, in place of the checker error,
+one diagnostic with the tooling code `nesting-limit`, a resource stop rather
+than a language error. The Specification lets
 an editor report several errors in no portable order; this server keeps the
 first, so every published diagnostic is one the buffer itself has. LSP
 document text is Unicode, so invalid file bytes cannot produce

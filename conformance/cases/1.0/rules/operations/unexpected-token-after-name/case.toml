@@ -1,0 +1,5 @@
+# Derivation: A statement's name needs : or = after it. A syntax error selects the unexpected
+#   token, int at [2,5), not the name.
+operation = "parse"
+section = "spec/1.0/operations.md#exact-diagnostic-spans"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

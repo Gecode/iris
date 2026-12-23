@@ -1,0 +1,4 @@
+x: choice {
+  "{v:float}" => number {}
+  "{w:word}" => name {}
+}

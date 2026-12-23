@@ -6,12 +6,19 @@
 //! failure there never tries a later branch.
 use super::{Execution, Origin};
 use crate::{Failure, record::Column};
-use gecode_iris_sema::prepare::{Choice, ChoiceScope};
+use gecode_iris_sema::prepare::{Branch, Choice, ChoiceScope};
 use std::ops::Range;
 
 impl<'a> Execution<'a> {
     /// Read `choice` into the variant `column`.
     pub(super) fn choice(&mut self, choice: &'a Choice, column: usize) -> Result<(), Failure> {
+        self.select_arm(choice)
+            .and_then(|selected| self.read_arm(choice, column, selected))
+    }
+    /// The arm of `choice` whose pattern matches the next item, with its
+    /// captures, where the choice starts and the item.
+    #[inline(never)]
+    fn select_arm(&mut self, choice: &'a Choice) -> Result<SelectedArm, Failure> {
         let entry = self.cursor.offset;
         let item = match choice.scope {
             ChoiceScope::Token => self.cursor.next_token()?,
@@ -50,55 +57,86 @@ impl<'a> Execution<'a> {
                 item,
             ));
         };
-        self.read_arm(choice, column, arm, captures, entry, item)
+        Ok(SelectedArm {
+            arm,
+            captures,
+            entry,
+            item,
+        })
     }
-    /// Read arm `arm` of the variant `column` with its branch, whose
-    /// pattern matched `item` with `captures`. A fallback starts at
-    /// `entry`, before the untouched item.
+    /// Read the `selected` arm of the variant `column`. Readers nest
+    /// through this function, so the work before and after the arm's
+    /// statements is in functions of its own.
     fn read_arm(
         &mut self,
         choice: &'a Choice,
         column: usize,
-        arm: usize,
-        captures: Vec<Range<usize>>,
-        entry: usize,
-        item: Range<usize>,
+        selected: SelectedArm,
     ) -> Result<(), Failure> {
-        let branch = &choice.branches[arm];
+        let branch = &choice.branches[selected.arm];
+        let record = self.open_arm(column, selected.arm);
+        let start = selected.item.start;
+        self.entries.push(start);
+        let read = self.frame(|this| {
+            this.arm_pattern(choice, branch, record, selected)
+                .and_then(|()| this.statements(&branch.block.statements, record))
+        });
+        self.entries.pop();
+        read.map(|()| self.close_arm(column, record, start))
+    }
+    /// Add arm `arm` to the variant `column`, and return its record. The
+    /// value exists before its fields, so that a failure inside the arm
+    /// has the variant's path.
+    #[inline(never)]
+    fn open_arm(&mut self, column: usize, arm: usize) -> usize {
         let Column::Variant { arms, .. } = &self.columns[column] else {
             unreachable!("variant column")
         };
         let record = arms[arm];
         let row = self.columns[record].len();
-        // The value exists before its fields, so that a failure inside the
-        // arm has the variant's path.
         let Column::Variant { tags, rows, .. } = &mut self.columns[column] else {
             unreachable!("variant column")
         };
         tags.push(arm);
         rows.push(row);
-        let start = item.start;
-        self.entries.push(start);
-        let read = self.frame(|this| {
-            match (&branch.pattern, choice.scope) {
-                (Some(pattern), ChoiceScope::Token) => {
-                    this.captures(pattern, captures, record)?;
-                    this.cursor.offset = item.end;
-                }
-                (Some(pattern), ChoiceScope::Line) => {
-                    this.captures(pattern, captures, record)?;
-                    this.cursor.offset = this.cursor.rest_of_line().end;
-                    this.end_line(choice.keyword)?;
-                }
-                (None, ChoiceScope::Token) => this.cursor.offset = entry,
-                (None, ChoiceScope::Line) => this.cursor.release_line(),
+        record
+    }
+    /// Store the captures of the `selected` arm's pattern in `record`, and
+    /// move past its item. A fallback starts before the untouched item.
+    #[inline(never)]
+    fn arm_pattern(
+        &mut self,
+        choice: &'a Choice,
+        branch: &'a Branch,
+        record: usize,
+        selected: SelectedArm,
+    ) -> Result<(), Failure> {
+        match (&branch.pattern, choice.scope) {
+            (Some(pattern), ChoiceScope::Token) => {
+                self.captures(pattern, selected.captures, record)?;
+                self.cursor.offset = selected.item.end;
             }
-            this.statements(&branch.block.statements, record)
-        });
-        self.entries.pop();
-        read?;
-        self.finish_record(record, start);
-        self.origins[column].push(Origin::Start(start));
+            (Some(pattern), ChoiceScope::Line) => {
+                self.captures(pattern, selected.captures, record)?;
+                self.cursor.offset = self.cursor.rest_of_line().end;
+                self.end_line(choice.keyword)?;
+            }
+            (None, ChoiceScope::Token) => self.cursor.offset = selected.entry,
+            (None, ChoiceScope::Line) => self.cursor.release_line(),
+        }
         Ok(())
     }
+    #[inline(never)]
+    fn close_arm(&mut self, column: usize, record: usize, start: usize) {
+        self.finish_record(record, start);
+        self.origins[column].push(Origin::Start(start));
+    }
+}
+/// The arm of a choice that matches an item: its captures, where the choice
+/// starts and the item.
+struct SelectedArm {
+    arm: usize,
+    captures: Vec<Range<usize>>,
+    entry: usize,
+    item: Range<usize>,
 }

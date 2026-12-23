@@ -44,13 +44,13 @@ struct Scope {
     visible_facts: usize,
 }
 /// A named reader: its definition and the expansions made so far, keyed by
-/// the level and line context of the use.
+/// the level and line context of the use, each with its height.
 pub(super) struct Definition {
     pub node: SyntaxNode,
     /// The visible length of the entries and of the facts of every
     /// scope up to the defining one.
     snapshot: Vec<(usize, usize)>,
-    expansions: HashMap<(usize, LineContext), Arc<Reader>>,
+    expansions: HashMap<(usize, LineContext), (Arc<Reader>, usize)>,
 }
 #[derive(Default)]
 pub(super) struct Scopes {
@@ -162,15 +162,25 @@ impl Scopes {
     pub fn definition(&self, index: usize) -> &Definition {
         &self.definitions[index]
     }
-    pub fn expansion(&self, index: usize, context: LineContext) -> Option<Arc<Reader>> {
+    /// The expansion of the named reader `index` for a use in `context`,
+    /// and how deeply its readers and expressions nest, if it was made.
+    pub fn expansion(&self, index: usize, context: LineContext) -> Option<(Arc<Reader>, usize)> {
         self.definitions[index]
             .expansions
             .get(&(self.level(), context))
             .cloned()
     }
-    pub fn remember(&mut self, index: usize, context: LineContext, reader: Arc<Reader>) {
+    pub fn remember(
+        &mut self,
+        index: usize,
+        context: LineContext,
+        reader: Arc<Reader>,
+        height: usize,
+    ) {
         let key = (self.level(), context);
-        self.definitions[index].expansions.insert(key, reader);
+        self.definitions[index]
+            .expansions
+            .insert(key, (reader, height));
     }
     /// Restrict visibility to the definition's view and return what to
     /// restore afterwards.

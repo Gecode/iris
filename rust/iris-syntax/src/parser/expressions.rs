@@ -1,14 +1,18 @@
 use super::{C, Check, K, PResult, Parser};
-use crate::shown_text;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ExpressionForm {
     Name,
+    /// A string literal alone.
+    String,
     Other,
 }
 
-/// The precedence of a tag test `v is tag`, that of the order comparisons.
-const TAG_TEST: u8 = 4;
+/// The precedence of the comparisons, the tag test `v is tag` included.
+/// A comparison does not chain: its operands are sums.
+const COMPARISON: u8 = 3;
+/// The precedence of a sum, the operand of a comparison.
+const SUM: u8 = 5;
 
 impl Parser<'_> {
     pub(super) fn expression(&mut self) -> PResult<ExpressionForm> {
@@ -16,7 +20,7 @@ impl Parser<'_> {
     }
     /// An expression without comparisons or logical operators.
     pub(super) fn sum(&mut self) -> PResult<ExpressionForm> {
-        self.binary(5)
+        self.binary(SUM)
     }
 
     fn binary(&mut self, minimum: u8) -> PResult<ExpressionForm> {
@@ -25,30 +29,38 @@ impl Parser<'_> {
         let depth = self.expression_depth;
         let result = (|| {
             let mut form = self.unary()?;
+            let mut compared = false;
             loop {
-                if minimum <= TAG_TEST && self.option("is") {
-                    self.enter_expression()?;
+                let tag_test = minimum <= COMPARISON && self.option("is");
+                let level = if tag_test {
+                    COMPARISON
+                } else {
+                    match self.binary_precedence() {
+                        Some(level) if level >= minimum => level,
+                        _ => break,
+                    }
+                };
+                if level == COMPARISON {
+                    if compared {
+                        return self.fail(C::Syntax, "comparisons do not chain");
+                    }
+                    compared = true;
+                }
+                self.enter_expression()?;
+                form = ExpressionForm::Other;
+                if tag_test {
                     self.builder.start_node_at(checkpoint, K::TagTest.into());
                     self.bump();
                     let tag = self.require_kind(K::Ident);
                     self.finish();
                     tag?;
-                    form = ExpressionForm::Other;
                     continue;
                 }
-                let Some(level) = self.binary_precedence() else {
-                    break;
-                };
-                if level < minimum {
-                    break;
-                }
-                self.enter_expression()?;
                 self.builder.start_node_at(checkpoint, K::Binary.into());
                 self.bump();
-                let rhs = self.binary(level + 1);
+                let rhs = self.binary(if level == COMPARISON { SUM } else { level + 1 });
                 self.finish();
                 rhs?;
-                form = ExpressionForm::Other;
             }
             Ok(form)
         })();
@@ -63,16 +75,15 @@ impl Parser<'_> {
         match self.text() {
             "||" => Some(1),
             "&&" => Some(2),
-            "==" | "!=" => Some(3),
-            "<" | ">" | "<=" | ">=" => Some(4),
-            "+" | "-" => Some(5),
-            "*" | "/" | "%" => Some(6),
+            "==" | "!=" | "<" | ">" | "<=" | ">=" => Some(COMPARISON),
+            "+" | "-" => Some(SUM),
+            "*" | "/" | "%" => Some(SUM + 1),
             _ => None,
         }
     }
     fn enter_expression(&mut self) -> PResult {
-        if self.expression_depth == 256 {
-            self.fail(C::Nesting, "expressions are nested too deeply")
+        if self.expression_depth == super::MAX_EXPRESSION_DEPTH {
+            self.stop("expressions are nested too deeply")
         } else {
             self.expression_depth += 1;
             Ok(())
@@ -88,32 +99,22 @@ impl Parser<'_> {
             self.finish();
             result
         } else {
-            self.power()
+            self.postfix()
         };
         self.expression_depth -= 1;
         result
     }
-    fn power(&mut self) -> PResult<ExpressionForm> {
-        self.trivia();
-        let checkpoint = self.builder.checkpoint();
-        let form = self.postfix()?;
-        if !self.at("^") {
-            return Ok(form);
-        }
-        self.builder.start_node_at(checkpoint, K::Power.into());
-        self.bump();
-        let result = self.unary();
-        self.finish();
-        result.map(|_| ExpressionForm::Other)
-    }
-    /// An atom: a literal, name, call or parenthesized expression, with any
-    /// field and index suffixes.
+    /// An atom: a literal, call or parenthesized expression, or a path,
+    /// which is a name with any field and index suffixes.
     pub(super) fn postfix(&mut self) -> PResult<ExpressionForm> {
         self.trivia();
         let checkpoint = self.builder.checkpoint();
         let depth = self.expression_depth;
         let result = (|| {
             let mut form = self.primary()?;
+            if form != ExpressionForm::Name {
+                return Ok(form);
+            }
             while self.at("[") || self.at(".") {
                 let field = self.at(".");
                 self.builder.start_node_at(
@@ -151,19 +152,24 @@ impl Parser<'_> {
     fn primary(&mut self) -> PResult<ExpressionForm> {
         self.trivia();
         match self.kind() {
-            Some(K::Integer | K::BigInteger | K::Float | K::String) => {
+            Some(kind @ (K::Integer | K::BigInteger | K::Float | K::String)) => {
                 self.start(K::Literal);
                 self.bump();
                 self.finish();
-                Ok(ExpressionForm::Other)
+                Ok(if kind == K::String {
+                    ExpressionForm::String
+                } else {
+                    ExpressionForm::Other
+                })
             }
             Some(K::Punct) if self.at("(") => {
                 self.start(K::Parenthesized);
                 self.bump();
-                let result = self.expression().and_then(|form| {
-                    self.require(")")?;
-                    Ok(form)
-                });
+                // A parenthesized expression is no path, whatever it holds.
+                let result = self
+                    .expression()
+                    .and_then(|_| self.require(")"))
+                    .map(|()| ExpressionForm::Other);
                 self.finish();
                 result
             }
@@ -171,28 +177,11 @@ impl Parser<'_> {
             _ => self.fail(C::Syntax, "expected an expression"),
         }
     }
+    /// A name, or a call: the binder form `NAME(x in e: e)`, with an
+    /// optional `where` filter, or arguments. Which functions there are, and
+    /// which form each takes, is for preparation to check.
     fn name_expression(&mut self) -> PResult<ExpressionForm> {
         let token = self.token().expect("identifier token").clone();
-        let name = self.text().to_owned();
-        if name.starts_with("gecode.") {
-            self.start(K::HostConstant);
-            self.bump();
-            let result = if matches!(name.as_str(), "gecode.int_min" | "gecode.int_max") {
-                Ok(ExpressionForm::Other)
-            } else {
-                self.diagnostic_at(
-                    C::Constant,
-                    format!(
-                        "unknown Gecode constant '{}' (known: gecode.int_max, gecode.int_min)",
-                        shown_text(&name)
-                    ),
-                    &token,
-                );
-                Err(())
-            };
-            self.finish();
-            return result;
-        }
         let checkpoint = self.builder.checkpoint();
         self.bump();
         if !self.at("(") {
@@ -201,8 +190,7 @@ impl Parser<'_> {
             return Ok(ExpressionForm::Name);
         }
         self.bump();
-        let comprehension = matches!(name.as_str(), "all" | "any" | "sum" | "count")
-            && self.kind() == Some(K::Ident)
+        let comprehension = self.kind() == Some(K::Ident)
             && self.token_at(self.stream.significant(self.position() + 1), "in");
         self.builder.start_node_at(
             checkpoint,
@@ -218,20 +206,14 @@ impl Parser<'_> {
                 self.stream.raw_offset(token.range.start) as u32,
             ))
         } else {
-            self.arguments(&name, &token)
+            self.arguments()
         };
         self.finish();
         result.map(|_| ExpressionForm::Other)
     }
     fn comprehension(&mut self, target: crate::TextSize) -> PResult {
         let binding = self.raw_position();
-        let binder = self.token().cloned();
-        let name = self.name(true)?;
-        if name == "_" {
-            let binder = binder.expect("a binder name was read");
-            self.diagnostic_at(C::Name, "'_' cannot be bound", &binder);
-            return Err(());
-        }
+        self.name()?;
         self.checkpoint(Check::BindingName, binding);
         self.require("in")?;
         self.expression()?;
@@ -249,7 +231,7 @@ impl Parser<'_> {
         self.checkpoint(Check::ComprehensionComplete, target);
         Ok(())
     }
-    fn arguments(&mut self, name: &str, callee: &crate::lexer::Token) -> PResult {
+    fn arguments(&mut self) -> PResult {
         // The grammar requires an argument. The number and form of the
         // arguments of a built-in function are a type question for
         // preparation, in source order with the other declarations.
@@ -262,25 +244,6 @@ impl Parser<'_> {
                 break;
             }
         }
-        self.require(")")?;
-        if FUNCTIONS.contains(&name) {
-            Ok(())
-        } else {
-            self.diagnostic_at(C::Function, unknown_function(name), callee);
-            Err(())
-        }
-    }
-}
-
-/// The functions a call can name.
-const FUNCTIONS: [&str; 13] = [
-    "all", "any", "ceil", "count", "distinct", "flatten", "floor", "max", "min", "present",
-    "round", "size", "sum",
-];
-fn unknown_function(name: &str) -> String {
-    let message = format!("unknown function '{}'", shown_text(name));
-    match crate::closest_name(name, FUNCTIONS) {
-        Some(function) => format!("{message} (did you mean '{function}'?)"),
-        None => message,
+        self.require(")")
     }
 }

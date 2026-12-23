@@ -1,0 +1,5 @@
+# Derivation: FLOAT needs a digit after the point, so 1. lexes as INT 1 followed by an unexpected
+#   . at [5,6). Malformed number spellings are syntax errors.
+operation = "parse"
+section = "spec/1.0/values.md#numbers"
+source = "spec:spec/1.0/errors.md#draft-registry"

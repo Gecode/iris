@@ -176,7 +176,8 @@ fn extrema_and_distinct_take_the_specified_domains() {
     }
     assert_eq!(code("xs: [2] int\nm = max(xs, xs)"), Some("E-SOURCE-TYPE"));
     assert_eq!(code("xs: [2] int\nm = count(xs)"), Some("E-SOURCE-NAME"));
-    assert_eq!(code("m = 2 ^ 3"), Some("E-SOURCE-SYNTAX"));
+    // No token starts with '^', so it is an unrecognized character.
+    assert_eq!(code("m = 2 ^ 3"), Some("E-SOURCE-CHARACTER"));
 }
 
 #[test]
@@ -319,4 +320,86 @@ fn analyze_is_analysis_without_libraries() {
         Some("E-SOURCE-LIBRARY")
     );
     assert!(analyze_with_libraries(&parsed, &[shop()]).is_valid());
+}
+
+#[test]
+fn a_pattern_with_many_captures_prepares_in_linear_time() {
+    // Locating each capture by the whole pattern took time quadratic in the
+    // pattern: 1,000 captures took five seconds in a release build.
+    let captures = vec!["{_:int}"; 3_000].join(" ");
+    let source = format!("line \"{captures}\"\n");
+    let start = std::time::Instant::now();
+    assert_eq!(code(&source), None);
+    let elapsed = start.elapsed();
+    assert!(elapsed < std::time::Duration::from_secs(10), "{elapsed:?}");
+}
+
+#[test]
+fn gecode_is_an_ordinary_name() {
+    let gecode = Library::new("gecode", [("k", LibraryValue::Int(5))]).unwrap();
+    assert_eq!(code_with("x = gecode.k", &[gecode]), None);
+    assert_eq!(code("gecode: { k: int }\nx = gecode.k"), None);
+    // Without a binding the 0.1 spelling has a hint, after resolution.
+    let (code, message) = analyzed("x = gecode.max_int", &[]).unwrap_err();
+    assert_eq!(code, "E-SOURCE-LIBRARY");
+    assert!(message.contains("'Gecode.max_int'"), "{message}");
+}
+
+#[test]
+fn float_and_decimal_captures_overlap_words_without_duplicating_them() {
+    let choice = |first: &str, second: &str| {
+        format!("x: choice {{\n \"{first}\" => a {{}}\n \"{second}\" => b {{}}\n}}")
+    };
+    assert_eq!(code(&choice("{v:float}", "{w:word}")), None);
+    assert_eq!(code(&choice("{v:decimal places 2}", "{w:word}")), None);
+    assert_eq!(code(&choice("{v:float}", "{w:decimal places 1}")), None);
+    assert_eq!(
+        code(&choice("{v:float}", "{w:float}")),
+        Some("E-SOURCE-DUPLICATE")
+    );
+    assert_eq!(
+        code(&choice("{v:decimal places 1}", "{w:decimal places 3}")),
+        Some("E-SOURCE-DUPLICATE")
+    );
+}
+
+#[test]
+fn a_syntax_error_anywhere_comes_before_other_errors() {
+    for source in [
+        "let _ = 1\nz: ]",
+        "x = gecode.max_int\nz: ]",
+        "xs: [1] int\ncheck all(_ in xs: true) \"m\"\nz: ]",
+        "instances { x: int }\ny: int\nz: ]",
+        "x = 99999999999999999999\ny: int y",
+        "x = foo(1)\nz: ]",
+    ] {
+        assert_eq!(code(source), Some("E-SOURCE-SYNTAX"), "{source}");
+    }
+}
+
+#[test]
+fn float_literals_may_underflow_but_not_overflow() {
+    assert_eq!(code("x = 1e-310\ny: -5e-324..1e-400"), None);
+    assert_eq!(code("x = 1e309"), Some("E-SOURCE-NUMBER"));
+    assert_eq!(code("x: -1e999..0"), Some("E-SOURCE-NUMBER"));
+}
+
+#[test]
+fn a_capture_reader_decodes_escapes_in_its_numbers() {
+    assert_eq!(code("x: line \"{v:\\u{31}..\\u{39}}\""), None);
+    assert_eq!(
+        code("x: line \"{v:\\u{31}e999..}\""),
+        Some("E-SOURCE-NUMBER")
+    );
+}
+
+#[test]
+fn instances_end_the_spec_and_functions_resolve_after_parsing() {
+    assert_eq!(
+        code("instances { x: int }\ny: int"),
+        Some("E-SOURCE-CONTEXT")
+    );
+    let (code, message) = analyzed("x = szie(\"ab\")", &[]).unwrap_err();
+    assert_eq!(code, "E-SOURCE-NAME");
+    assert_eq!(message, "unknown function 'szie' (did you mean 'size'?)");
 }

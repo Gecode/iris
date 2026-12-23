@@ -2,13 +2,13 @@ use crate::{
     document::{LineIndex, PositionEncoding, Positions},
     libraries::Libraries,
 };
-use gecode_iris_sema::Error;
+use gecode_iris_sema::{Error, ErrorCode};
 use lsp_types::{
     CodeDescription, Diagnostic, DiagnosticRelatedInformation, DiagnosticSeverity, NumberOrString,
     Range,
 };
 
-use gecode_iris_syntax::LanguageVersion;
+use gecode_iris_syntax::{DiagnosticCode, LanguageVersion};
 
 fn code_description(code: &str) -> CodeDescription {
     CodeDescription {
@@ -22,13 +22,22 @@ fn code_description(code: &str) -> CodeDescription {
     }
 }
 
-/// The checker's error at `range`, with its code and documentation link.
+/// The checker's error at `range`, with its code and documentation link. A
+/// nesting stop is no language error: it has a tooling code and no link.
 pub(crate) fn checker_error(error: &Error, range: Range) -> Diagnostic {
+    let stop = error.code == ErrorCode::Syntax(DiagnosticCode::Nesting);
     Diagnostic {
         range,
         severity: Some(DiagnosticSeverity::ERROR),
-        code: Some(NumberOrString::String(error.code.as_str().into())),
-        code_description: Some(code_description(error.code.as_str())),
+        code: Some(NumberOrString::String(
+            if stop {
+                "nesting-limit"
+            } else {
+                error.code.as_str()
+            }
+            .into(),
+        )),
+        code_description: (!stop).then(|| code_description(error.code.as_str())),
         source: Some("iris".into()),
         message: error.message.clone(),
         ..Diagnostic::default()

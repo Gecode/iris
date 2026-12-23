@@ -1,0 +1,5 @@
+# Derivation: Literal NUL is rejected anywhere, comments included: a forbidden character at the NUL,
+#   [10,11). The spec is spec.bin because a committed .iris file holds valid Iris.
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/reading.md#source"

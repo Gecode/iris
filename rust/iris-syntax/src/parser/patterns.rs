@@ -112,14 +112,20 @@ impl Parser<'_> {
             .unwrap_or("")
             .len()
             + 1;
+        // A nesting stop stays a stop.
         for diagnostic in &mut self.diagnostics[first..] {
+            if diagnostic.code == C::Nesting {
+                continue;
+            }
             diagnostic.code = C::Pattern;
             diagnostic.range = range;
             diagnostic.location.line = line;
             diagnostic.location.column = Some(column);
         }
         for check in &mut self.checks {
-            if matches!(check.kind, Check::Diagnostic(index) if index >= first) {
+            if matches!(check.kind, Check::Diagnostic(index)
+                if index >= first && self.diagnostics[index].code != C::Nesting)
+            {
                 check.target = range.start();
                 check.range = range;
                 check.location.line = line;
@@ -181,14 +187,7 @@ impl Parser<'_> {
                 }
             })
         };
-        if !self.eof() {
-            self.start(K::Error);
-            while !self.eof() {
-                self.bump();
-            }
-            self.finish();
-        }
-        self.trivia();
+        self.rest();
         self.stream = outer;
         result
     }

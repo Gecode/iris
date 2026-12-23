@@ -1,0 +1,5 @@
+# Derivation: A comparison takes one operator: the grammar's comparison has at most one, so the
+#   second == at [18,20) is unexpected.
+operation = "parse"
+section = "spec/1.0/values.md#expressions-and-checks"
+source = "spec:spec/1.0/grammar.lark"

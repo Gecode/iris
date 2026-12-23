@@ -1,0 +1,5 @@
+# Derivation: Number representability is checked after the outer grammar, so the unexpected y at
+#   [32,33) wins over the integer beyond 64 bits before it.
+operation = "parse"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/errors.md#draft-registry"

@@ -81,9 +81,14 @@ name conflicts, reading-type compatibility, and record scopes belong to
 `gecode-iris-sema`. In particular, `x:unknown`, `a[1]:rest`, and
 `type t=alphabet "ab" line "{x:t}"` retain syntax for that later analysis.
 The parser only tracks completed named-type spellings to select the grammar's
-type alternative; it does not resolve aliases. Fixed function names, call forms
-and arities, host constants, forbidden definition names, placement, and both
-operational nesting counters are checked here.
+type alternative; it does not resolve aliases. Function names, call forms and
+arities, host constants, forbidden definition names and the placement of
+statements belong to `gecode-iris-sema` too, so that a syntax error anywhere in
+the reader spec comes first. The parser checks only that `each` opens its
+repeat, and its three nesting maxima: 256 blocks, 320 readers and 256
+expressions, each operator of a flat chain counting. Exceeding one is a
+`Nesting` diagnostic, a resource stop of this implementation rather than a
+language error.
 
 Diagnostics carry a registered code, a raw half-open byte range, a reported
 reader-spec location, and a phase. Ordinary reported columns are absent even

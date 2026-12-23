@@ -214,3 +214,14 @@ fn a_discarded_arm_reads_its_section_and_keeps_nothing() {
     let schema = format!("{:?}", b.build().unwrap().schema());
     assert!(!schema.contains("\"_\""), "{schema}");
 }
+
+#[test]
+fn subnormal_and_underflowing_float_literals_build_and_read() {
+    let b = SpecBuilder::new();
+    let tiny = b.compute("tiny", lit(f64::from_bits(1)));
+    let negative = b.compute("negative", lit(-1e-310));
+    assert_eq!(b.source(), "tiny = 5e-324\nnegative = -1e-310\n");
+    let data = read(&b, "");
+    assert_eq!(data.get(tiny).to_bits(), 1);
+    assert_eq!(data.get(negative), -1e-310);
+}

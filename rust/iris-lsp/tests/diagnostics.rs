@@ -360,7 +360,13 @@ fn messages_quote_a_long_spec_token_in_part() {
     let token = "q".repeat(1 << 20);
     let shown = format!("{}...", "q".repeat(100));
     for (index, (source, message)) in [
-        (format!("{token}\n"), format!("unknown statement '{shown}'")),
+        (
+            format!("{token}\n"),
+            format!(
+                "expected ':' or '=' after the name '{shown}', which starts no statement, \
+                 found end of spec"
+            ),
+        ),
         (
             format!("\"{token}\"\n"),
             format!("expected a statement, found \"{shown}\""),

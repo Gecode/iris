@@ -1597,6 +1597,11 @@
       "task": "v1-037",
       "kind": "language"
     },
+    "conformance/cases/1.0/rules/operations/field-named-gecode": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
     "conformance/cases/1.0/rules/operations/instance-field-collision": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-042",
@@ -1606,6 +1611,11 @@
       "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-042",
       "kind": "transport"
+    },
+    "conformance/cases/1.0/rules/operations/syntax-before-number": {
+      "reason": "The Java reader checks that a number is representable while it parses, so it answers E-SOURCE-NUMBER before a later syntax error; step 1.",
+      "task": "v1-037",
+      "kind": "language"
     },
     "conformance/cases/1.0/rules/reading/capture-number": {
       "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
@@ -1620,6 +1630,11 @@
     "conformance/cases/1.0/rules/reading/capture-vocabulary-duplicate": {
       "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
       "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/choice-float-word": {
+      "reason": "Ordered choices and exact big integers need step 5.",
+      "task": "v1-041",
       "kind": "language"
     },
     "conformance/cases/1.0/rules/reading/count-overflow": {
@@ -1658,6 +1673,21 @@
       "kind": "language"
     },
     "conformance/cases/1.0/rules/reading/stop-empty": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/string-escape-character": {
+      "reason": "The Java lexer ends the span of a malformed Unicode escape inside the multibyte character that ends it; step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/values/binder-on-max": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/values/float-subnormal-literal": {
       "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
       "task": "v1-037",
       "kind": "language"

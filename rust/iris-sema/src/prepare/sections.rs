@@ -592,5 +592,6 @@ fn numeric_spelling(node: &SyntaxNode) -> Option<String> {
         ("", node.clone())
     };
     let token = tokens(&literal).into_iter().next()?;
-    matches!(token.kind(), K::Integer | K::Float).then(|| format!("{sign}{}", token.text()))
+    matches!(token.kind(), K::Integer | K::Float)
+        .then(|| format!("{sign}{}", super::spelling(&token)))
 }

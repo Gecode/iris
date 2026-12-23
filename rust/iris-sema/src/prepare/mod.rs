@@ -18,7 +18,8 @@ mod statements;
 use crate::{BigInt, Error, ErrorCode, Library, names};
 pub(crate) use expressions::INTRINSICS;
 use gecode_iris_syntax::{
-    Parse, SourceLocation, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange,
+    DecodedString, Diagnostic, DiagnosticCode, Parse, SourceLocation, SyntaxKind as K, SyntaxNode,
+    SyntaxToken, TextRange,
 };
 use std::sync::Arc;
 
@@ -809,9 +810,10 @@ pub(crate) fn prepare_with_names(
 
 fn resolve(resolver: &mut Resolver<'_>) -> Result<Prepared, Error> {
     let parsed = resolver.parsed;
-    if let Some(diagnostic) = parsed.diagnostics().first() {
+    if let Some(diagnostic) = first_diagnostic(parsed.diagnostics()) {
         return Err(diagnostic.into());
     }
+    resolver.floats()?;
     register(resolver.libraries)?;
     let (settings, body, instances) = resolver.root(&parsed.syntax())?;
     Ok(Prepared {
@@ -821,6 +823,18 @@ fn resolve(resolver: &mut Resolver<'_>) -> Result<Prepared, Error> {
         instances,
         settings,
     })
+}
+
+/// The parse diagnostic to report. The outer grammar rejects encoding,
+/// character, string and syntax errors anywhere in the spec before the prose
+/// rules apply, so a pattern error, which the decoded pattern's own rules
+/// find, comes after every such error even when it lies earlier. A nesting
+/// stop ends the parse and keeps its place among the grammar errors.
+fn first_diagnostic(diagnostics: &[Diagnostic]) -> Option<&Diagnostic> {
+    diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.code != DiagnosticCode::Pattern)
+        .or_else(|| diagnostics.first())
 }
 
 /// Fail at the namespace of the first library that repeats an earlier
@@ -865,6 +879,12 @@ struct Resolver<'a> {
     requirements: Vec<facts::Requirement>,
     /// Where names are defined and used, when the caller asks.
     names: Option<names::Recorder>,
+    /// How many readers and expressions are being resolved, one inside the
+    /// other.
+    depth: usize,
+    /// The greatest `depth` reached, counting the expansions of named
+    /// readers that were reused.
+    deepest: usize,
 }
 impl<'a> Resolver<'a> {
     fn new(parsed: &'a Parse, libraries: &'a [Library]) -> Self {
@@ -877,6 +897,30 @@ impl<'a> Resolver<'a> {
             records: 0,
             requirements: Vec::new(),
             names: None,
+            depth: 0,
+            deepest: 0,
+        }
+    }
+    /// Fail at the first float literal beyond the finite binary64 range.
+    /// Representability, like syntax, is a property of the spelling, so it
+    /// is checked before declarations are resolved.
+    fn floats(&self) -> Result<(), Error> {
+        let overflow = self
+            .parsed
+            .syntax()
+            .descendants_with_tokens()
+            .filter_map(|element| element.into_token())
+            .find(|token| {
+                token.kind() == K::Float
+                    && !spelling(token).parse::<f64>().is_ok_and(f64::is_finite)
+            });
+        match overflow {
+            Some(token) => Err(self.error(
+                ErrorCode::Syntax(DiagnosticCode::Number),
+                token.text_range(),
+                "the float is beyond the finite binary64 range",
+            )),
+            None => Ok(()),
         }
     }
     fn error(&self, code: ErrorCode, span: TextRange, message: &str) -> Error {
@@ -901,15 +945,44 @@ fn tokens(node: &SyntaxNode) -> Vec<SyntaxToken> {
         .filter(|t| !matches!(t.kind(), K::Whitespace | K::Comment))
         .collect()
 }
+/// The spelling of a number token. A token of a capture's reader keeps the
+/// raw source of its pattern, so its escapes are decoded here.
+fn spelling(token: &SyntaxToken) -> String {
+    let text = token.text();
+    if text.contains('\\') {
+        DecodedString::new(&format!("\"{text}\"")).text
+    } else {
+        text.to_owned()
+    }
+}
 /// The range from the first to the last significant token of `node`.
+/// Both ends are found without visiting the tokens between them, so the
+/// span of every node on a path down the tree costs time in its depth.
 fn span(node: &SyntaxNode) -> TextRange {
-    let mut significant = node
+    let first = node
         .descendants_with_tokens()
         .filter_map(|e| e.into_token())
-        .filter(|t| !matches!(t.kind(), K::Whitespace | K::Comment));
-    let first = significant.next().expect("a node has a significant token");
-    let last = significant.last().unwrap_or_else(|| first.clone());
+        .find(significant)
+        .expect("a node has a significant token");
+    let start = node.text_range().start();
+    let mut last = node.last_token();
+    while let Some(token) = last.take_if(|token| !significant(token)) {
+        last = token
+            .prev_token()
+            .filter(|before| before.text_range().start() >= start);
+    }
+    // A node that ends in an empty node has no last token of its own.
+    let last = last.unwrap_or_else(|| {
+        node.descendants_with_tokens()
+            .filter_map(|e| e.into_token())
+            .filter(significant)
+            .last()
+            .expect("a node has a significant token")
+    });
     TextRange::new(first.text_range().start(), last.text_range().end())
+}
+fn significant(token: &SyntaxToken) -> bool {
+    !matches!(token.kind(), K::Whitespace | K::Comment)
 }
 /// The span of the first token of `node` spelled `text`.
 fn keyword(node: &SyntaxNode, text: &str) -> Option<TextRange> {

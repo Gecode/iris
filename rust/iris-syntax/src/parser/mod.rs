@@ -18,6 +18,23 @@ use tree::TreeBuilder;
 
 type PResult<T = ()> = Result<T, ()>;
 
+/// The nesting maxima of this implementation. Exceeding one stops the parse
+/// with a [`C::Nesting`] diagnostic, a resource stop rather than a language
+/// error (Specification, errors.md, "Resource and I/O stops"). They bound
+/// the depth of the tree rather than of the parser's own calls, since every
+/// later pass over the tree recurses: a flat operator chain counts each
+/// operator, and the reader of a block field counts as a reader inside the
+/// reader of its block. Each kind reaches its maximum alone within the 2 MiB
+/// stack of a spawned thread in a debug build, which parsing, formatting and
+/// generating views measured with half the stack or more to spare.
+/// Preparation counts readers and expressions together against its own
+/// maximum, since named readers nest further than any definition and the
+/// kinds nest in one another.
+pub(crate) const MAX_BLOCK_DEPTH: usize = 256;
+/// The deepest nesting of readers, which at least 256 blocks need.
+pub(crate) const MAX_READER_DEPTH: usize = 320;
+pub(crate) const MAX_EXPRESSION_DEPTH: usize = 256;
+
 struct Stream {
     text: String,
     tokens: Vec<Token>,
@@ -63,12 +80,14 @@ struct Parser<'a> {
     /// Where the statement or section arm being parsed starts.
     owner: TextSize,
     block_depth: usize,
+    reader_depth: usize,
     expression_depth: usize,
+    /// Whether a nesting maximum stopped the parse: every later token reads
+    /// as the end of the spec, and only the stop is reported.
+    stopped: bool,
     // Declaration order supports scope rollback; counts retain shadowed names.
     type_names: Vec<TypeName>,
     type_name_counts: HashMap<TypeName, usize>,
-    /// The keyword of the top-level `instances`, once parsed.
-    instances_seen: Option<Token>,
 }
 
 /// A declared type name. Scaling tests count comparisons with source text,
@@ -101,17 +120,18 @@ pub(crate) fn parse(
         checks: Vec::new(),
         owner: TextSize::new(0),
         block_depth: 0,
+        reader_depth: 0,
         expression_depth: 0,
+        stopped: false,
         type_names: Vec::new(),
         type_name_counts: HashMap::new(),
-        instances_seen: None,
     };
     parser.start(K::Root);
     while !parser.eof() {
         parser.statement(true, false);
         parser.separator();
     }
-    parser.trivia();
+    parser.rest();
     parser.finish();
     (parser.builder.finish(), parser.diagnostics, parser.checks)
 }
@@ -162,6 +182,9 @@ impl Parser<'_> {
         self.stream.significant(self.stream.pos)
     }
     fn token(&self) -> Option<&Token> {
+        if self.stopped {
+            return None;
+        }
         self.stream.tokens.get(self.position())
     }
     fn kind(&self) -> Option<K> {
@@ -259,6 +282,9 @@ impl Parser<'_> {
         );
     }
     fn report(&mut self, code: C, message: String, range: Range<usize>, line: usize) {
+        if self.stopped {
+            return;
+        }
         self.checkpoint(
             Check::Diagnostic(self.diagnostics.len()),
             TextSize::new(range.start as u32),
@@ -294,6 +320,25 @@ impl Parser<'_> {
             _ => format!("'{}'", shown_text(self.text())),
         }
     }
+    /// Stop the parse at the current token: a nesting maximum is exceeded.
+    fn stop<T>(&mut self, message: &str) -> PResult<T> {
+        self.diagnostic(C::Nesting, format!("{message} for this implementation"));
+        self.stopped = true;
+        Err(())
+    }
+    /// The tokens that remain in the current stream, in an error node if any
+    /// is significant: those a stop or a failure left unparsed.
+    fn rest(&mut self) {
+        if self.stream.significant(self.stream.pos) < self.stream.tokens.len() {
+            self.start(K::Error);
+            while self.stream.significant(self.stream.pos) < self.stream.tokens.len() {
+                self.trivia();
+                self.emit_current();
+            }
+            self.finish();
+        }
+        self.trivia();
+    }
     fn fail<T>(&mut self, code: C, message: impl Into<String>) -> PResult<T> {
         let message = message.into();
         let message = if message.starts_with("expected ") {
@@ -304,26 +349,16 @@ impl Parser<'_> {
         self.diagnostic(code, message);
         Err(())
     }
-    fn name(&mut self, allow_discard: bool) -> PResult<String> {
-        self.described_name(allow_discard, "a name")
+    /// A name. Whether it may be declared, the discard name `_` included,
+    /// is for name resolution.
+    fn name(&mut self) -> PResult<String> {
+        self.described_name("a name")
     }
-    fn described_name(&mut self, allow_discard: bool, description: &str) -> PResult<String> {
+    fn described_name(&mut self, description: &str) -> PResult<String> {
         if self.kind() != Some(K::Ident) {
             return self.fail(C::Syntax, format!("expected {description}"));
         }
         let name = self.text().to_owned();
-        if name.starts_with("gecode.") {
-            return self.fail(
-                C::Name,
-                format!(
-                    "'{}' cannot be defined: names starting with 'gecode.' are Gecode constants",
-                    shown_text(&name)
-                ),
-            );
-        }
-        if !allow_discard && name == "_" {
-            return self.fail(C::Name, format!("'{name}' cannot be defined here"));
-        }
         self.bump();
         Ok(name)
     }
@@ -396,61 +431,30 @@ impl Parser<'_> {
         };
         self.trivia();
         self.start(kind);
-        let result = self.owning(|parser| {
-            if let Some(keyword) = parser
-                .instances_seen
-                .clone()
-                .filter(|_| top && kind != K::Format)
-            {
-                parser.diagnostic_at(
-                    C::Placement,
-                    "'instances' must be the last statement of the spec",
-                    &keyword,
-                );
-                Err(())
-            } else {
-                parser.statement_contents(kind, top, first_in_repeat)
-            }
-        });
+        let result = self.owning(|parser| parser.statement_contents(kind, first_in_repeat));
         if result.is_err() {
             self.recover_statement(before, top);
         }
         self.finish();
     }
-    fn statement_contents(&mut self, kind: K, top: bool, first_in_repeat: bool) -> PResult {
+    fn statement_contents(&mut self, kind: K, first_in_repeat: bool) -> PResult {
         if kind == K::Declaration {
             return self.declaration();
         }
         if kind == K::Error {
-            return if self.kind() == Some(K::Ident) {
-                self.fail(C::Syntax, unknown_statement(self.text()))
-            } else {
-                self.fail(C::Syntax, "expected a statement")
-            };
-        }
-        if kind == K::Format && top {
-            return self.format();
-        }
-        if matches!(kind, K::Setting | K::Format) && !top {
-            return self.fail(
-                C::Placement,
-                format!(
-                    "the setting '{}' must be at the top level of the spec",
-                    self.text()
-                ),
-            );
-        }
-        if kind == K::Instances && !top {
-            let keyword = self.token().cloned();
-            self.bump();
-            if let Some(keyword) = keyword {
-                self.diagnostic_at(
-                    C::Placement,
-                    "'instances' must be at the top level of the spec",
-                    &keyword,
-                );
+            // A statement can start with a name, which `:` or `=` follows:
+            // the token after it is the unexpected one.
+            if self.kind() != Some(K::Ident) {
+                return self.fail(C::Syntax, "expected a statement");
             }
-            return Err(());
+            let name = self.text().to_owned();
+            self.bump();
+            return self.fail(C::Syntax, after_unknown_statement(&name));
+        }
+        // Settings, `format` and `instances` parse in every block; where
+        // they may occur is for preparation to check.
+        if kind == K::Format {
+            return self.format();
         }
         if kind == K::Each && !first_in_repeat {
             self.bump();
@@ -460,7 +464,6 @@ impl Parser<'_> {
             );
         }
         let keyword = self.text().to_owned();
-        let keyword_token = self.token().cloned();
         self.bump();
         match kind {
             K::Setting => match keyword.as_str() {
@@ -470,11 +473,9 @@ impl Parser<'_> {
                 _ => self.string("separator characters"),
             },
             K::Expect => self.string("a literal token"),
-            K::Each => self
-                .described_name(true, "a name for each record")
-                .map(|_| ()),
+            K::Each => self.described_name("a name for each record").map(|_| ()),
             K::Param => {
-                self.described_name(false, "a parameter name")?;
+                self.described_name("a parameter name")?;
                 self.require(":")?;
                 self.read_type()?;
                 if self.eat("=") {
@@ -483,7 +484,7 @@ impl Parser<'_> {
                 Ok(())
             }
             K::Let => {
-                self.name(false)?;
+                self.name()?;
                 self.require("=")?;
                 self.expression().map(|_| ())
             }
@@ -496,7 +497,7 @@ impl Parser<'_> {
             }
             K::TypeDefinition => {
                 let target = self.raw_position();
-                let name = self.described_name(false, "a type name")?;
+                let name = self.described_name("a type name")?;
                 self.checkpoint(Check::TypeDefinitionName, target);
                 self.require("=")?;
                 self.read_type()?;
@@ -508,7 +509,7 @@ impl Parser<'_> {
                 Ok(())
             }
             K::List => {
-                self.name(true)?;
+                self.name()?;
                 self.require(":")?;
                 let target = self.raw_position();
                 self.read_type()?;
@@ -532,12 +533,11 @@ impl Parser<'_> {
                     self.expression()?;
                 }
                 if self.eat("as") {
-                    self.described_name(true, "a name for the records")?;
+                    self.described_name("a name for the records")?;
                 }
                 self.block(true)
             }
             K::Instances => {
-                self.instances_seen = keyword_token;
                 self.instances_header()?;
                 self.block(false)
             }
@@ -572,7 +572,7 @@ impl Parser<'_> {
         words.iter().try_for_each(|word| self.require(word))
     }
     fn declaration(&mut self) -> PResult {
-        self.name(true)?;
+        self.name()?;
         if self.eat("=") {
             self.expression().map(|_| ())
         } else {
@@ -633,7 +633,7 @@ impl Parser<'_> {
         let result = (|| {
             self.strings("a terminating token")?;
             if self.eat("store") {
-                self.name(true)?;
+                self.name()?;
             }
             Ok(())
         })();
@@ -671,10 +671,8 @@ impl Parser<'_> {
         self.start(K::Block);
         let result = (|| {
             self.require("{")?;
-            if self.block_depth == 256 {
-                self.diagnostic(C::Nesting, "blocks are nested too deeply");
-                self.skip_block_tail();
-                return Err(());
+            if self.block_depth == MAX_BLOCK_DEPTH {
+                return self.stop("blocks are nested too deeply");
             }
             self.block_depth += 1;
             let scope = self.type_names.len();
@@ -711,8 +709,8 @@ impl Parser<'_> {
         self.block(false)?;
         if self.eat("else") {
             if self.at("if") {
-                if self.block_depth == 256 {
-                    return self.fail(C::Nesting, "blocks are nested too deeply");
+                if self.block_depth == MAX_BLOCK_DEPTH {
+                    return self.stop("blocks are nested too deeply");
                 }
                 self.block_depth += 1;
                 self.statement(false, false);
@@ -746,23 +744,6 @@ impl Parser<'_> {
         }
         self.finish();
     }
-    fn skip_block_tail(&mut self) {
-        self.start(K::Error);
-        let mut depth = 1;
-        while !self.eof() {
-            if self.at("{") {
-                depth += 1;
-            }
-            if self.at("}") {
-                depth -= 1;
-            }
-            self.bump();
-            if depth == 0 {
-                break;
-            }
-        }
-        self.finish();
-    }
 }
 
 /// The keywords that begin a statement or setting.
@@ -782,8 +763,13 @@ pub(super) const STATEMENT_KEYWORDS: [&str; 14] = [
     "stop",
     "type",
 ];
-fn unknown_statement(name: &str) -> String {
-    let message = format!("unknown statement '{}'", shown_text(name));
+/// The message at the token after a name that starts no statement: the
+/// name of a declaration needs `:` or `=`, unless it is a misspelled keyword.
+fn after_unknown_statement(name: &str) -> String {
+    let message = format!(
+        "expected ':' or '=' after the name '{}', which starts no statement",
+        shown_text(name)
+    );
     match crate::closest_name(name, STATEMENT_KEYWORDS) {
         Some(keyword) => format!("{message} (did you mean '{keyword}'?)"),
         None => message,

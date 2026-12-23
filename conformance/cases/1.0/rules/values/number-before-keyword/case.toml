@@ -1,0 +1,5 @@
+# Derivation: 2else lexes as INT 2 followed by the keyword else, which cannot follow a count: a
+#   syntax error at else, [5,9), not a malformed number.
+operation = "parse"
+section = "spec/1.0/values.md#numbers"
+source = "spec:spec/1.0/errors.md#draft-registry"

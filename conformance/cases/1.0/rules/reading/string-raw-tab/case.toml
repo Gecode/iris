@@ -1,0 +1,5 @@
+# Derivation: The grammar's STRING excludes \x00-\x1f, so a raw tab needs the escape \t. The
+#   malformed string spans from its opening quote through the tab, [4,7).
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

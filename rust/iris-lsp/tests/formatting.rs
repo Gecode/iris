@@ -309,8 +309,8 @@ fn range_edits_never_split_a_crlf_pair() {
             json!({})
         });
         let uri = "untitled:crlf-boundary".parse().unwrap();
-        // The formatter's range starts between this CR and LF, which no
-        // protocol position can address.
+        // A comment ends before the CR of its CRLF, so the formatter's
+        // range starts before the pair and replaces it whole.
         let source = "# keep\r\nx:int";
         client.open(&uri, 1, source);
         let cursor = Position::new(1, 0);
@@ -323,7 +323,7 @@ fn range_edits_never_split_a_crlf_pair() {
             FormatOptions::default(),
         )
         .unwrap();
-        assert_eq!(usize::from(formatted.range.start()), 7);
+        assert_eq!(usize::from(formatted.range.start()), 6);
         let mut expected = source.to_owned();
         for edit in formatted.edits.iter().rev() {
             expected.replace_range(
@@ -332,7 +332,8 @@ fn range_edits_never_split_a_crlf_pair() {
             );
         }
         assert_eq!(apply(source, &edits, utf8), expected);
-        assert!(expected.starts_with("# keep\r\n"));
+        // The formatter writes line feeds.
+        assert_eq!(expected, "# keep\nx: int\n");
         client.shutdown();
     }
 }

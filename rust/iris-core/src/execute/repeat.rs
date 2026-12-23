@@ -3,7 +3,7 @@
 //! count reserves storage.
 use super::{Evaluated, Execution, PathPart, scalar::Scalar};
 use crate::{Failure, record::Column};
-use gecode_iris_sema::prepare::{Constant, Count, InputStart, Reader, ReaderKind as R};
+use gecode_iris_sema::prepare::{Constant, Count, Expression, InputStart, Reader, ReaderKind as R};
 use gecode_iris_syntax::TextRange;
 
 impl<'a> Execution<'a> {
@@ -19,58 +19,130 @@ impl<'a> Execution<'a> {
             unreachable!("array column")
         };
         let entry = self.cursor.offset;
+        self.elements(count, index, element, child)
+            .map(|()| self.close_repetition(column, child, entry))
+    }
+    /// The elements of a repetition, each in its own function, so that only
+    /// the form being read sits on the stack while elements nest.
+    fn elements(
+        &mut self,
+        count: &'a Count,
+        index: bool,
+        element: &'a Reader,
+        child: usize,
+    ) -> Result<(), Failure> {
         match count {
             Count::Evaluated(expression) => {
-                let count = self.eval_int(expression)?;
-                let count = u64::try_from(count).map_err(|_| {
-                    self.evaluation_error("E-EVAL-COUNT", "count is negative", expression.span)
-                })?;
-                for at in 0..count {
-                    self.element(at as usize, index, element, child)?;
-                }
+                self.evaluated_elements(expression, index, element, child)
             }
-            Count::Read(reader) => {
-                for at in 0..self.read_count(reader)? {
-                    self.element(at, index, element, child)?;
-                }
-            }
+            Count::Read(reader) => self.read_elements(reader, index, element, child),
             Count::Open { start, brackets } => {
-                let mut at = 0;
-                while self.has_next(*start)? {
-                    let entry = self.cursor.offset;
-                    self.element(at, index, element, child)?;
-                    if self.cursor.offset == entry {
-                        self.path.push(PathPart::Index(at));
-                        return Err(self.cursor_error(
-                            "E-NO-PROGRESS",
-                            "an element of an open repetition read no input",
-                            *brackets,
-                        ));
-                    }
-                    at += 1;
-                }
+                self.open_elements(*start, *brackets, index, element, child)
             }
             Count::UntilBlank { or_eof, keyword } => {
-                let mut at = 0;
-                while !self.blank_delimiter(*or_eof, *keyword)? {
-                    self.element(at, index, element, child)?;
-                    at += 1;
-                }
+                self.blank_elements(*or_eof, *keyword, index, element, child)
             }
             Count::Sentinel { value, keyword } => {
-                let mut at = 0;
-                while !self.sentinel(at, value, *keyword, element, child)? {
-                    at += 1;
-                }
+                self.sentinel_elements(value, *keyword, element, child)
             }
         }
+    }
+    fn evaluated_elements(
+        &mut self,
+        expression: &Expression,
+        index: bool,
+        element: &'a Reader,
+        child: usize,
+    ) -> Result<(), Failure> {
+        let count = self.evaluated_count(expression)?;
+        for at in 0..count {
+            self.element(at, index, element, child)?;
+        }
+        Ok(())
+    }
+    /// The value of the count `expression`, which must not be negative.
+    #[inline(never)]
+    fn evaluated_count(&mut self, expression: &Expression) -> Result<usize, Failure> {
+        let count = self.eval_int(expression)?;
+        u64::try_from(count)
+            .map(|count| count as usize)
+            .map_err(|_| {
+                self.evaluation_error("E-EVAL-COUNT", "count is negative", expression.span)
+            })
+    }
+    fn read_elements(
+        &mut self,
+        reader: &'a Reader,
+        index: bool,
+        element: &'a Reader,
+        child: usize,
+    ) -> Result<(), Failure> {
+        for at in 0..self.read_count(reader)? {
+            self.element(at, index, element, child)?;
+        }
+        Ok(())
+    }
+    fn open_elements(
+        &mut self,
+        start: InputStart,
+        brackets: TextRange,
+        index: bool,
+        element: &'a Reader,
+        child: usize,
+    ) -> Result<(), Failure> {
+        let mut at = 0;
+        while self.has_next(start)? {
+            let entry = self.cursor.offset;
+            self.element(at, index, element, child)?;
+            if self.cursor.offset == entry {
+                self.path.push(PathPart::Index(at));
+                return Err(self.cursor_error(
+                    "E-NO-PROGRESS",
+                    "an element of an open repetition read no input",
+                    brackets,
+                ));
+            }
+            at += 1;
+        }
+        Ok(())
+    }
+    fn blank_elements(
+        &mut self,
+        or_eof: bool,
+        keyword: TextRange,
+        index: bool,
+        element: &'a Reader,
+        child: usize,
+    ) -> Result<(), Failure> {
+        let mut at = 0;
+        while !self.blank_delimiter(or_eof, keyword)? {
+            self.element(at, index, element, child)?;
+            at += 1;
+        }
+        Ok(())
+    }
+    fn sentinel_elements(
+        &mut self,
+        value: &'a Constant,
+        keyword: TextRange,
+        element: &'a Reader,
+        child: usize,
+    ) -> Result<(), Failure> {
+        let mut at = 0;
+        while !self.sentinel(at, value, keyword, element, child)? {
+            at += 1;
+        }
+        Ok(())
+    }
+    /// End the repetition in `column`, whose elements are in `child`.
+    #[inline(never)]
+    fn close_repetition(&mut self, column: usize, child: usize, entry: usize) {
         let end = self.columns[child].len();
         let Column::Array { offsets, .. } = &mut self.columns[column] else {
             unreachable!("array column")
         };
         offsets.push(end);
         self.finish_collection(column, entry);
-        Ok(())
     }
     /// Read element `at` into `column`, binding the index when `index`.
     fn element(
@@ -82,16 +154,17 @@ impl<'a> Execution<'a> {
     ) -> Result<(), Failure> {
         self.charge()?;
         self.path.push(PathPart::Index(at));
-        if index {
+        let read = if index {
             self.frame(|this| {
                 this.bindings.push(Evaluated::Int(at as i64));
                 this.reader(element, column)
-            })?;
+            })
         } else {
-            self.reader(element, column)?;
-        }
-        self.path.pop();
-        Ok(())
+            self.reader(element, column)
+        };
+        read.map(|_| {
+            self.path.pop();
+        })
     }
     /// Whether the input has a next item for an element starting at `start`.
     pub(super) fn has_next(&mut self, start: InputStart) -> Result<bool, Failure> {

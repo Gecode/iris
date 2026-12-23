@@ -54,6 +54,8 @@ pub(super) fn load_spec(path: &Path, sources: &Sources) -> Result<(CheckedSpec, 
                 libraries: &libraries,
             },
         )),
+        // The stop's location names the file.
+        Err(CheckFailure::Stop(error)) => Err(Failure::other(error)),
         Err(error) => Err(Failure::other(format!("{origin}: {error}"))),
     }
 }

@@ -10,7 +10,7 @@ pub mod protocol;
 pub use command::run;
 use gecode_iris_sema::Analysis;
 pub use gecode_iris_sema::render_error;
-use gecode_iris_syntax::{LanguageVersion, Parse, ParseError};
+use gecode_iris_syntax::{DiagnosticCode, LanguageVersion, Parse, ParseError};
 
 #[derive(Debug)]
 pub struct CheckedSpec {
@@ -21,12 +21,16 @@ pub struct CheckedSpec {
 pub enum CheckFailure {
     Language(gecode_iris_sema::Error),
     Host(ParseError),
+    /// The spec nests deeper than this implementation follows: a resource
+    /// stop, which `error` locates, and no language error.
+    Stop(gecode_iris_sema::Error),
 }
 impl std::fmt::Display for CheckFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Language(error) => error.fmt(f),
             Self::Host(error) => error.fmt(f),
+            Self::Stop(error) => error.fmt(f),
         }
     }
 }
@@ -49,7 +53,13 @@ pub fn check_spec_with_libraries(
     )?;
     let analysis = gecode_iris_sema::analyze_with_libraries(&parsed, libraries);
     if let Some(error) = analysis.first_error() {
-        return Err(CheckFailure::Language(error.clone()));
+        return Err(
+            if error.code == gecode_iris_sema::ErrorCode::Syntax(DiagnosticCode::Nesting) {
+                CheckFailure::Stop(error.clone())
+            } else {
+                CheckFailure::Language(error.clone())
+            },
+        );
     }
     Ok(CheckedSpec { parsed, analysis })
 }

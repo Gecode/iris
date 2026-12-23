@@ -170,6 +170,38 @@
 
 ### Library
 
+- The front end follows the Specification where it did not. Only space,
+  tab, LF and CRLF separate tokens: NUL anywhere, comments included, a lone
+  CR, a vertical tab or a form feed is `E-SOURCE-CHARACTER`, and a raw
+  control character in a string is `E-SOURCE-STRING`. Numbers lex exactly
+  as the grammar's INT, FLOAT and BIG, so `1.`, `1.5e` and `2else` are
+  syntax errors at the unexpected token. Float literals in reader specs,
+  library declarations, `Library::new` and the builders may be subnormal or
+  underflow to signed zero, as input may. Comparisons do not chain, and
+  only a path takes fields and indices, so `(xs)[0]` is a syntax error. Every
+  function call admits the binder form, and a built-in that takes no binder
+  is a type error at its name. `gecode` is an ordinary name, so a field
+  `gecode` and its members resolve. A syntax error anywhere wins over name,
+  number and placement errors before it, and the error after a statement's
+  name is at the unexpected token. A float or decimal capture no longer
+  conflicts with a word capture in a choice, and the numbers of a capture's
+  reader may be spelled with escapes. A malformed `\u{...}` escape
+  no longer panics, and preparing a pattern with many captures takes linear
+  time.
+
+- Nesting deeper than this implementation follows is a resource stop, never
+  a language error or a stack overflow: `Spec::parse` fails with
+  `HostError::ResourceLimit`. The parser stops at 256 nested blocks, 320
+  nested readers and 256 nested expressions, where each operator of a flat
+  chain counts. Preparation stops at 320 readers and expressions nested
+  together, counting named readers' expansions and the record of each
+  choice's branch. In a debug build, the deepest nesting these maxima admit
+  takes at most about 1.45 MiB of stack to prepare, read and export, within
+  a spawned thread's 2 MiB. gecode-iris-syntax reports the stop as
+  `DiagnosticCode::Nesting`, whose `as_str()` is now `resource-stop` rather
+  than `E-SOURCE-CONTEXT`, and gecode-iris-sema as
+  `ErrorCode::Syntax(DiagnosticCode::Nesting)`.
+
 - `Data::narrow` converts an integer or bigint handle of fixed depth into
   `i8` to `i64`, `u8` to `u64`, `isize` or `usize` in one pass, keeping its
   shape and `Option` slots. A value that does not fit is a `NarrowingError`
@@ -386,6 +418,12 @@
   the spans of a declaration's names.
 
 ### CLI
+
+- A reader spec nested deeper than the implementation follows stops `iris
+  check`, `read`, `list`, `fmt` and `gen` with its location as text and exit
+  status 1, and `iris-driver` with exit status 3. `iris lsp` shows it as
+  one diagnostic with the tooling code `nesting-limit` and no documentation
+  link.
 
 - `iris read` selects an instance with `--index N` or `--key K`, where K is
   an int when the declared key is an int and K spells one, and reads every

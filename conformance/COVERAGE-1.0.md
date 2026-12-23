@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 180 rule rows in 34 sections.
+that test it, not every one. It has 189 rule rows in 34 sections.
 
 The kind of a case says where it comes from:
 
@@ -72,7 +72,9 @@ keeps its own [coverage map](COVERAGE.md).
 | Unary minus on 9223372036854775808 forms the minimum integer | [cases--minimum-literal](cases/1.0/spec-examples/cases--minimum-literal) | Example |
 | `bigint` allows sign, comparison, addition, subtraction and sum only | [cases--bigint-plus](cases/1.0/spec-examples/cases--bigint-plus), [cases--bigint-sign-arithmetic](cases/1.0/spec-examples/cases--bigint-sign-arithmetic), [cases--bigint-product](cases/1.0/spec-examples/cases--bigint-product), [cases--bigint-count](cases/1.0/spec-examples/cases--bigint-count) | Example |
 | A bigint literal ends in `n` in the reader spec, never in the input | [cases--bigint-suffix-input](cases/1.0/spec-examples/cases--bigint-suffix-input), [cases--bigint-zero](cases/1.0/spec-examples/cases--bigint-zero) | Example |
+| Numbers lex exactly as the grammar's INT, FLOAT and BIG; a malformed spelling is a syntax error at the unexpected token | [float-without-fraction-digits](cases/1.0/rules/values/float-without-fraction-digits), [float-without-exponent-digits](cases/1.0/rules/values/float-without-exponent-digits), [number-before-keyword](cases/1.0/rules/values/number-before-keyword) | New |
 | `float` is binary64: subnormals, signed zero and in-order sums | [float-below-normal](cases/1.0/carried/pinned/float-below-normal), [float-underflow-to-zero](cases/1.0/carried/pinned/float-underflow-to-zero), [cases--float-ordered-sum](cases/1.0/spec-examples/cases--float-ordered-sum), [cases--float-negative-zero-dzn](cases/1.0/spec-examples/cases--float-negative-zero-dzn) | Example, Carried |
+| Float literals in the reader spec permit subnormals and underflow to signed zero | [float-subnormal-literal](cases/1.0/rules/values/float-subnormal-literal) | New |
 | A nonfinite float result fails | [errors--error-eval-nonfinite](cases/1.0/spec-examples/errors--error-eval-nonfinite), [float-infinity-upper](cases/1.0/carried/pinned/float-infinity-upper) | Example, Carried |
 | `floor`, `ceil` and `round` convert to int and fail outside its range | [cases--positive-round](cases/1.0/spec-examples/cases--positive-round), [cases--round-overflow](cases/1.0/spec-examples/cases--round-overflow) | Example |
 | `decimal places p` reads exact decimal text as an int | [cases--decimal-rounding](cases/1.0/spec-examples/cases--decimal-rounding), [cases--decimal-precision](cases/1.0/spec-examples/cases--decimal-precision), [cases--decimal-overflow](cases/1.0/spec-examples/cases--decimal-overflow) | Example |
@@ -85,12 +87,14 @@ keeps its own [coverage map](COVERAGE.md).
 | Rule | Cases | Kind |
 |---|---|---|
 | Precedence, left-to-right evaluation and short circuits | [expressions-1](cases/1.0/carried/expressions/expressions-1), [failure-locations-9](cases/1.0/carried/expressions/failure-locations-9) | Carried |
+| A comparison takes a single operator; comparisons do not chain | [comparison-chain](cases/1.0/rules/values/comparison-chain) | New |
+| Fields and indices follow only a path, which starts with a name | [index-after-parentheses](cases/1.0/rules/values/index-after-parentheses) | New |
 | `!` and checks need a boolean, with no truthiness | [cases--nonboolean-check](cases/1.0/spec-examples/cases--nonboolean-check), [expressions-2](cases/1.0/carried/expressions/expressions-2) | Example, Carried |
 | A subscript must be an in-bounds int | [errors--error-eval-index](cases/1.0/spec-examples/errors--error-eval-index), [expressions-3](cases/1.0/carried/expressions/expressions-3), [expressions-6](cases/1.0/carried/expressions/expressions-6), [expressions-7](cases/1.0/carried/expressions/expressions-7) | Example, Carried |
 | `size`, `distinct`, `sum`, `min` and `max` on arrays and strings | [arithmetic-1](cases/1.0/carried/expressions/arithmetic-1), [expressions-13](cases/1.0/carried/expressions/expressions-13), [cases--empty-bigint-sum](cases/1.0/spec-examples/cases--empty-bigint-sum), [cases--float-ordered-sum](cases/1.0/spec-examples/cases--float-ordered-sum) | Example, Carried |
 | An extremum of an empty array fails | [errors--error-eval-empty](cases/1.0/spec-examples/errors--error-eval-empty), [cases--unguarded-empty-min](cases/1.0/spec-examples/cases--unguarded-empty-min) | Example |
 | `all`, `any` and `sum` with binders and `where` filters | [expressions-1](cases/1.0/carried/expressions/expressions-1), [check-comprehension](cases/1.0/carried/smoke/check-comprehension), [cases--filtered-presence-stays-optional](cases/1.0/spec-examples/cases--filtered-presence-stays-optional), [failure-locations-7](cases/1.0/carried/expressions/failure-locations-7) | Example, Carried |
-| A built-in function with a wrong argument form is a type error; other names are unbound | [checks-2](cases/1.0/carried/expressions/checks-2), [comprehensions-5](cases/1.0/carried/expressions/comprehensions-5), [comprehensions-8](cases/1.0/carried/expressions/comprehensions-8), [checks-1](cases/1.0/carried/expressions/checks-1) | Carried |
+| A built-in function with a wrong argument form is a type error; other names are unbound | [checks-2](cases/1.0/carried/expressions/checks-2), [comprehensions-5](cases/1.0/carried/expressions/comprehensions-5), [comprehensions-8](cases/1.0/carried/expressions/comprehensions-8), [checks-1](cases/1.0/carried/expressions/checks-1), [binder-on-max](cases/1.0/rules/values/binder-on-max) | Carried, New |
 | All expressions are type checked before reading, even skipped ones | [cases--empty-string-sum](cases/1.0/spec-examples/cases--empty-string-sum), [expressions-9](cases/1.0/carried/expressions/expressions-9), [expressions-10](cases/1.0/carried/expressions/expressions-10), [cases--unbound-unselected-arm](cases/1.0/spec-examples/cases--unbound-unselected-arm) | Example, Carried |
 
 ## [What a successful check establishes](../spec/1.0/values.md#what-a-successful-check-establishes)
@@ -108,9 +112,11 @@ keeps its own [coverage map](COVERAGE.md).
 
 | Rule | Cases | Kind |
 |---|---|---|
-| Source is UTF-8 without NUL; names are ASCII identifiers | [errors--error-source-utf8](cases/1.0/spec-examples/errors--error-source-utf8), [errors--error-source-character](cases/1.0/spec-examples/errors--error-source-character), [named-range-nul](cases/1.0/carried/pinned/named-range-nul) | Example, Carried |
+| Source is UTF-8 without NUL; names are ASCII identifiers | [errors--error-source-utf8](cases/1.0/spec-examples/errors--error-source-utf8), [errors--error-source-character](cases/1.0/spec-examples/errors--error-source-character), [named-range-nul](cases/1.0/carried/pinned/named-range-nul), [source-nul-comment](cases/1.0/rules/reading/source-nul-comment) | Example, Carried, New |
+| Only LF, CRLF, space and tab are blank; a lone CR or a form feed is a forbidden character | [source-lone-cr](cases/1.0/rules/reading/source-lone-cr), [source-form-feed](cases/1.0/rules/reading/source-form-feed) | New |
 | Contextual words are ordinary names outside their productions | [types-5](cases/1.0/carried/reader-specs/types-5), [types-7](cases/1.0/carried/reader-specs/types-7) | Carried |
 | Strings decode `\n`, `\r`, `\t`, `\"`, `\\` and one-scalar `\u{...}` escapes | [strings-1](cases/1.0/carried/reader-specs/strings-1), [cases--unicode-scalar-escape](cases/1.0/spec-examples/cases--unicode-scalar-escape), [cases--surrogate-string-escape](cases/1.0/spec-examples/cases--surrogate-string-escape), [strings-2](cases/1.0/carried/reader-specs/strings-2), [strings-3](cases/1.0/carried/reader-specs/strings-3) | Example, Carried |
+| A string holds no raw control character; a malformed escape spans through the character that ends it | [string-raw-tab](cases/1.0/rules/reading/string-raw-tab), [string-escape-character](cases/1.0/rules/reading/string-escape-character) | New |
 | Statements are separated by a newline or comma; comments run to the line end | [reading--header-block](cases/1.0/spec-examples/reading--header-block), [errors-4](cases/1.0/carried/reader-specs/errors-4), [strings-4](cases/1.0/carried/reader-specs/strings-4) | Example, Carried |
 | Settings come before the first statement, `format` first, each at most once | [cases--settings-prefix](cases/1.0/spec-examples/cases--settings-prefix), [cases--late-setting](cases/1.0/spec-examples/cases--late-setting), [cases--repeated-setting](cases/1.0/spec-examples/cases--repeated-setting), [robustness-2](cases/1.0/carried/reader-specs/robustness-2) | Example, Carried |
 | A statement after `instances` is a context error at `instances` | [instances-12](cases/1.0/carried/reader-specs/instances-12) | Carried |
@@ -175,6 +181,7 @@ keeps its own [coverage map](COVERAGE.md).
 | `line choice` and token choices commit to the first matching pattern | [reading--bounded-choice](cases/1.0/spec-examples/reading--bounded-choice), [reading--token-patterns](cases/1.0/spec-examples/reading--token-patterns), [cases--move-bound-commits](cases/1.0/spec-examples/cases--move-bound-commits) | Example |
 | Line patterns as choices start the body after the line | [reading--ordered-label](cases/1.0/spec-examples/reading--ordered-label), [cases--literal-first](cases/1.0/spec-examples/cases--literal-first), [cases--literal-last](cases/1.0/spec-examples/cases--literal-last), [cases--label-word](cases/1.0/spec-examples/cases--label-word) | Example |
 | Identical patterns after normalization are rejected | [cases--identical-choice-spellings](cases/1.0/spec-examples/cases--identical-choice-spellings), [cases--identical-bounded-spellings](cases/1.0/spec-examples/cases--identical-bounded-spellings) | Example |
+| A float or decimal capture may overlap a word capture | [choice-float-word](cases/1.0/rules/reading/choice-float-word) | New |
 | A too-large or out-of-range capture fails after the commit | [cases--label-overflow](cases/1.0/spec-examples/cases--label-overflow), [cases--label-bound](cases/1.0/spec-examples/cases--label-bound), [cases--interval-reversed](cases/1.0/spec-examples/cases--interval-reversed) | Example |
 | `otherwise` starts at the untouched item; without it, an unknown variant | [cases--empty-choice-fallback](cases/1.0/spec-examples/cases--empty-choice-fallback), [cases--move-unknown](cases/1.0/spec-examples/cases--move-unknown), [cases--wcnf-soft-fallback](cases/1.0/spec-examples/cases--wcnf-soft-fallback) | Example |
 | A choice reader keeps its line context | [cases--named-choice-line-context](cases/1.0/spec-examples/cases--named-choice-line-context) | Example |
@@ -213,7 +220,9 @@ keeps its own [coverage map](COVERAGE.md).
 |---|---|---|
 | A request for another language version is a caller error | [errors--error-call-version](cases/1.0/spec-examples/errors--error-call-version) | Example |
 | A reader spec is prepared before input; a broken one never runs | [parse-only](cases/1.0/carried/smoke/parse-only), [parse-line-error](cases/1.0/carried/smoke/parse-line-error) | Carried |
+| Syntax is validated before names and numbers, so a later syntax error wins | [syntax-before-name](cases/1.0/rules/operations/syntax-before-name), [syntax-before-number](cases/1.0/rules/operations/syntax-before-number) | New |
 | Libraries supply qualified constants, with an intrinsic `iris` namespace | [cases--portable-library](cases/1.0/spec-examples/cases--portable-library), [cases--library-all-scalars](cases/1.0/spec-examples/cases--library-all-scalars), [types-1](cases/1.0/carried/types/types-1) | Example, Carried |
+| The leading name of a path is looked up in lexical scope, so a field may be named `gecode` | [field-named-gecode](cases/1.0/rules/operations/field-named-gecode) | New |
 | Duplicate, reserved, missing or unknown libraries and members fail before reading | [cases--library-duplicate-namespace](cases/1.0/spec-examples/cases--library-duplicate-namespace), [cases--library-reserved-namespace](cases/1.0/spec-examples/cases--library-reserved-namespace), [cases--library-unknown-member](cases/1.0/spec-examples/cases--library-unknown-member), [cases--library-duplicate-constant](cases/1.0/spec-examples/cases--library-duplicate-constant) | Example |
 | Library declarations use literals only | [cases--library-nonliteral-library](cases/1.0/spec-examples/cases--library-nonliteral-library), [cases--library-nonfinite-library](cases/1.0/spec-examples/cases--library-nonfinite-library), [cases--library-mixed-library-bound](cases/1.0/spec-examples/cases--library-mixed-library-bound) | Example |
 | Parameters convert one token, take defaults lazily and add no fields | [params](cases/1.0/carried/smoke/params), [cases--lazy-default](cases/1.0/spec-examples/cases--lazy-default), [cases--default-division](cases/1.0/spec-examples/cases--default-division), [operations--library-limit](cases/1.0/spec-examples/operations--library-limit) | Example, Carried |
@@ -270,7 +279,7 @@ language decides.
 
 | Rule | Cases | Kind |
 |---|---|---|
-| Source errors select the token, name, keyword or construct the table names | [errors--error-source-syntax](cases/1.0/spec-examples/errors--error-source-syntax), [errors--error-source-name](cases/1.0/spec-examples/errors--error-source-name), [errors--error-source-context](cases/1.0/spec-examples/errors--error-source-context), [errors--error-source-type](cases/1.0/spec-examples/errors--error-source-type) | Example |
+| Source errors select the token, name, keyword or construct the table names | [errors--error-source-syntax](cases/1.0/spec-examples/errors--error-source-syntax), [errors--error-source-name](cases/1.0/spec-examples/errors--error-source-name), [errors--error-source-context](cases/1.0/spec-examples/errors--error-source-context), [errors--error-source-type](cases/1.0/spec-examples/errors--error-source-type), [unexpected-token-after-name](cases/1.0/rules/operations/unexpected-token-after-name) | Example, New |
 | A bad subscript selects the bracketed subscript | [expressions-6](cases/1.0/carried/expressions/expressions-6), [expressions-8](cases/1.0/carried/expressions/expressions-8), [spec-record-lists-24](cases/1.0/carried/expressions/spec-record-lists-24) | Carried |
 | A compound scalar reader spans its tokens and bounds, excluding `subtract` | [cases--sentinel-bound](cases/1.0/spec-examples/cases--sentinel-bound), [types-2](cases/1.0/carried/types/types-2) | Example, Carried |
 | A captured reader uses its substring in the source string | [types-3](cases/1.0/carried/types/types-3), [cases--label-bound](cases/1.0/spec-examples/cases--label-bound) | Example, Carried |
@@ -410,7 +419,7 @@ rejection. The `errors--` cases are the registry's own reproducers.
 | Code | Class | Cases |
 |---|---|---|
 | `E-SPEC-UTF8` | source | [errors--error-source-utf8](cases/1.0/spec-examples/errors--error-source-utf8) |
-| `E-SOURCE-CHARACTER` | source | [errors--error-source-character](cases/1.0/spec-examples/errors--error-source-character) |
+| `E-SOURCE-CHARACTER` | source | [errors--error-source-character](cases/1.0/spec-examples/errors--error-source-character), [source-nul-comment](cases/1.0/rules/reading/source-nul-comment), [source-lone-cr](cases/1.0/rules/reading/source-lone-cr) |
 | `E-SOURCE-STRING` | source | [errors--error-source-string](cases/1.0/spec-examples/errors--error-source-string), [strings-2](cases/1.0/carried/reader-specs/strings-2), [strings-3](cases/1.0/carried/reader-specs/strings-3) |
 | `E-SOURCE-NUMBER` | source | [errors--error-source-number](cases/1.0/spec-examples/errors--error-source-number), [capture-number](cases/1.0/rules/reading/capture-number), [arithmetic-6](cases/1.0/carried/types/arithmetic-6) |
 | `E-SOURCE-SYNTAX` | source | [errors--error-source-syntax](cases/1.0/spec-examples/errors--error-source-syntax), [let-reader](cases/1.0/rules/values/let-reader), [comprehensions-8](cases/1.0/carried/expressions/comprehensions-8) |

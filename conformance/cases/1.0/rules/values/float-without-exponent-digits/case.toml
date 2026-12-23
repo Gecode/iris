@@ -1,0 +1,5 @@
+# Derivation: FLOAT needs a digit after the exponent marker, so 1.5e lexes as FLOAT 1.5 followed by
+#   the unexpected name e at [7,8).
+operation = "parse"
+section = "spec/1.0/values.md#numbers"
+source = "spec:spec/1.0/errors.md#draft-registry"

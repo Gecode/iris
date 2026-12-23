@@ -1,0 +1,5 @@
+# Derivation: The leading name of a path is looked up in lexical scope. gecode is the field before
+#   it, not a library, so gecode.k is its member.
+operation = "read"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#prepare-once"

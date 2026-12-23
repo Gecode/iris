@@ -42,6 +42,38 @@ fn version_refusal_and_unavailable_operations_have_distinct_statuses() {
 }
 
 #[test]
+fn nesting_beyond_the_maxima_stops_parse_and_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let reader = dir.path().join("reader.iris");
+    let input = dir.path().join("input.txt");
+    let blocks = 257;
+    std::fs::write(
+        &reader,
+        format!("{}y: int{}\n", "x: {".repeat(blocks), "}".repeat(blocks)),
+    )
+    .unwrap();
+    std::fs::write(&input, "1\n").unwrap();
+    for operation in ["parse", "read"] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_iris-driver"));
+        command.arg(operation).arg(&reader);
+        if operation == "read" {
+            command.arg(&input);
+        }
+        let output = command.args(["--version", "1.0"]).output().unwrap();
+        assert_eq!(output.status.code(), Some(3), "{operation}: {output:?}");
+        assert!(output.stdout.is_empty(), "{operation}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        // A read reports the stop as the host failure it is in the API.
+        let expected = if operation == "parse" {
+            "nested too deeply for this implementation"
+        } else {
+            "resource limit"
+        };
+        assert!(stderr.contains(expected), "{operation}: {stderr}");
+    }
+}
+
+#[test]
 fn whole_file_operations_and_selectors_follow_the_protocol() {
     let dir = tempfile::tempdir().unwrap();
     let reader = dir.path().join("reader.iris");

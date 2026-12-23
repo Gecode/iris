@@ -20,7 +20,10 @@ use crate::{
 use cursor::Cursor;
 use gecode_iris_sema::{
     BigInt,
-    prepare::{Expression, Field, Member, Prepared, Reader, ReaderKind as R, Schema, Statement},
+    prepare::{
+        Count, Expression, Field, Member, Prepared, Reader, ReaderKind as R, Schema, Statement,
+        Target,
+    },
 };
 use gecode_iris_syntax::TextRange;
 use std::{collections::HashSet, ops::Range, rc::Rc, sync::Arc};
@@ -544,10 +547,10 @@ impl<'a> Execution<'a> {
     ) -> Result<T, Failure> {
         let start = self.bindings.len();
         self.frames.push(start);
-        let result = body(self)?;
-        self.bindings.truncate(start);
-        self.frames.pop();
-        Ok(result)
+        body(self).inspect(|_| {
+            self.bindings.truncate(start);
+            self.frames.pop();
+        })
     }
     /// The values in `slots` of the innermost scope level.
     fn exported(&self, slots: &[usize]) -> Vec<Evaluated> {
@@ -658,80 +661,102 @@ impl<'a> Execution<'a> {
         }
     }
     /// Run statements writing the fields of the record `column`.
+    // Records nest through this function and `read_field`, so the
+    // statements that cannot nest are run by `statement`.
     fn statements(&mut self, statements: &'a [Statement], column: usize) -> Result<(), Failure> {
         for statement in statements {
             self.charge()?;
-            match statement {
+            let done = match statement {
                 Statement::Read {
                     reader,
                     target: Some(target),
-                } => {
-                    self.path.push(PathPart::Field(&target.name));
-                    let selected = self.reader(reader, self.record_field(column, target.field))?;
-                    self.path.pop();
-                    self.bindings.push(Evaluated::Stored(selected));
+                } => self.read_field(reader, target, column),
+                _ => self.statement(statement, column),
+            };
+            done?;
+        }
+        Ok(())
+    }
+    /// Read the field `target` of the record `column` with `reader`.
+    fn read_field(
+        &mut self,
+        reader: &'a Reader,
+        target: &'a Target,
+        column: usize,
+    ) -> Result<(), Failure> {
+        self.path.push(PathPart::Field(&target.name));
+        let selected = self.reader(reader, self.record_field(column, target.field))?;
+        self.path.pop();
+        self.bindings.push(Evaluated::Stored(selected));
+        Ok(())
+    }
+    /// Run a statement other than a read into a field.
+    #[inline(never)]
+    fn statement(&mut self, statement: &'a Statement, column: usize) -> Result<(), Failure> {
+        match statement {
+            Statement::Read {
+                target: Some(_), ..
+            } => unreachable!("a read into a field is run by `statements`"),
+            Statement::Read {
+                reader,
+                target: None,
+            } => self.discard(reader)?,
+            Statement::Compute {
+                name,
+                expression,
+                field,
+            } => {
+                self.path.push(PathPart::Field(name));
+                let value = self.compute(expression)?;
+                self.path.pop();
+                if let Some(field) = field {
+                    let target = self.record_field(column, *field);
+                    self.store_computed(target, &value, expression.span)?;
                 }
-                Statement::Read {
-                    reader,
-                    target: None,
-                } => self.discard(reader)?,
-                Statement::Compute {
-                    name,
-                    expression,
-                    field,
-                } => {
-                    self.path.push(PathPart::Field(name));
-                    let value = self.compute(expression)?;
-                    self.path.pop();
-                    if let Some(field) = field {
-                        let target = self.record_field(column, *field);
-                        self.store_computed(target, &value, expression.span)?;
+                self.bindings.push(value);
+            }
+            Statement::Check {
+                expression,
+                at,
+                message,
+                span,
+            } => {
+                // A rejected instance skips its later checks, but goes on
+                // reading and computing.
+                if self.rejection.is_some() {
+                    return Ok(());
+                }
+                let (passed, witness) = self.condition(expression)?;
+                if !passed {
+                    let witness = match at {
+                        Some(path) => self.explicit_location(path)?.map(Witness::new),
+                        None => witness,
+                    };
+                    let failure = self.check_failure(message, *span, witness.as_ref(), column);
+                    if self.instance.is_none() {
+                        return Err(failure.into());
                     }
-                    self.bindings.push(value);
+                    self.rejection = Some(failure);
                 }
-                Statement::Check {
-                    expression,
-                    at,
-                    message,
-                    span,
-                } => {
-                    // A rejected instance skips its later checks, but goes on
-                    // reading and computing.
-                    if self.rejection.is_some() {
-                        continue;
-                    }
-                    let (passed, witness) = self.condition(expression)?;
-                    if !passed {
-                        let witness = match at {
-                            Some(path) => self.explicit_location(path)?.map(Witness::new),
-                            None => witness,
-                        };
-                        let failure = self.check_failure(message, *span, witness.as_ref(), column);
-                        if self.instance.is_none() {
-                            return Err(failure.into());
-                        }
-                        self.rejection = Some(failure);
-                    }
-                }
-                Statement::Expect { text, span } => self.expect(text, *span)?,
-                Statement::LineOf {
-                    keyword,
-                    symbol,
-                    span,
-                } => self.line_of(*keyword, *symbol, *span)?,
-                Statement::SkipBlankLines { keyword } => {
-                    self.finish_line(*keyword)?;
-                    self.cursor.skip_blank_lines()?;
-                }
-                Statement::Inline { reader, exports } => {
-                    let values = self.inline(reader, column, exports)?;
-                    self.bindings.extend(values);
-                }
-                Statement::Sections(sections) => self.sections(sections, column)?,
-                Statement::Param(parameter) => {
-                    let value = self.parameter(parameter)?;
-                    self.bindings.push(value);
-                }
+            }
+            Statement::Expect { text, span } => self.expect(text, *span)?,
+            Statement::LineOf {
+                keyword,
+                symbol,
+                span,
+            } => self.line_of(*keyword, *symbol, *span)?,
+            Statement::SkipBlankLines { keyword } => {
+                self.finish_line(*keyword)?;
+                self.cursor.skip_blank_lines()?;
+            }
+            Statement::Inline { reader, exports } => {
+                let values = self.inline(reader, column, exports)?;
+                self.bindings.extend(values);
+            }
+            Statement::Sections(sections) => self.sections(sections, column)?,
+            Statement::Param(parameter) => {
+                let value = self.parameter(parameter)?;
+                self.bindings.push(value);
             }
         }
         Ok(())
@@ -803,8 +828,70 @@ impl<'a> Execution<'a> {
     ) -> Result<(), Failure> {
         self.copy(value, target, copy::Mode::Alias, range)
     }
+    // Readers nest through this function, so it dispatches the readers that
+    // contain others, and `selection` reads the rest.
     fn reader(&mut self, reader: &'a Reader, column: usize) -> Result<Selection, Failure> {
-        self.charge()?;
+        self.charge()
+            .and_then(|()| self.nested_reader(reader, column))
+    }
+    // Readers nest through this function, so it only dispatches: its frame,
+    // and each one on the way back to it, bounds how deep a stack of a given
+    // size lets readers nest.
+    fn nested_reader(&mut self, reader: &'a Reader, column: usize) -> Result<Selection, Failure> {
+        match &reader.kind {
+            R::Conditional {
+                condition,
+                then,
+                otherwise,
+            } => self.conditional(condition, then, otherwise, column),
+            R::Repeat {
+                count,
+                index,
+                element,
+            } => self.repeated(count, *index, element, column),
+            R::Record(block) => self.record(&block.statements, column),
+            R::Line { keyword, element } => self.line(*keyword, element, column),
+            R::Named(inner) => self.reader(inner, column),
+            _ => self.selection(reader, column),
+        }
+    }
+    /// `if CONDITION then READER else READER`.
+    fn conditional(
+        &mut self,
+        condition: &Expression,
+        then: &'a Reader,
+        otherwise: &'a Reader,
+        column: usize,
+    ) -> Result<Selection, Failure> {
+        self.condition(condition)
+            .and_then(|(holds, _)| self.reader(if holds { then } else { otherwise }, column))
+    }
+    /// `[COUNT] ELEMENT`, selected at the row it adds.
+    fn repeated(
+        &mut self,
+        count: &'a Count,
+        index: bool,
+        element: &'a Reader,
+        column: usize,
+    ) -> Result<Selection, Failure> {
+        let row = self.columns[column].len();
+        self.repeat(count, index, element, column)
+            .map(|()| Selection::new(column, row))
+    }
+    /// The elements of a bare `line READER`.
+    fn line(
+        &mut self,
+        keyword: TextRange,
+        element: &'a Reader,
+        column: usize,
+    ) -> Result<Selection, Failure> {
+        self.begin_line(keyword)
+            .and_then(|()| self.reader(element, column))
+            .and_then(|selected| self.end_line(keyword).map(|()| selected))
+    }
+    /// Read with a reader that `reader` does not dispatch.
+    #[inline(never)]
+    fn selection(&mut self, reader: &'a Reader, column: usize) -> Result<Selection, Failure> {
         let row = self.columns[column].len();
         match &reader.kind {
             R::Int { .. }
@@ -821,24 +908,7 @@ impl<'a> Execution<'a> {
             R::Chars { alphabet, base } => {
                 self.characters(reader.span, alphabet.as_deref(), *base, column)?;
             }
-            R::Conditional {
-                condition,
-                then,
-                otherwise,
-            } => {
-                let reader = if self.condition(condition)?.0 {
-                    then
-                } else {
-                    otherwise
-                };
-                return self.reader(reader, column);
-            }
             R::Keyed(rows) => self.keyed_rows(rows, column)?,
-            R::Repeat {
-                count,
-                index,
-                element,
-            } => self.repeat(count, *index, element, column)?,
             R::Matrix {
                 rows,
                 columns,
@@ -846,13 +916,6 @@ impl<'a> Execution<'a> {
                 boundary,
                 layout,
             } => self.matrix(rows, columns, element, *boundary, layout.as_ref(), column)?,
-            R::Record(block) => return self.record(&block.statements, column),
-            R::Line { keyword, element } => {
-                self.begin_line(*keyword)?;
-                let selected = self.reader(element, column)?;
-                self.end_line(*keyword)?;
-                return Ok(selected);
-            }
             R::Pattern { keyword, pattern } => {
                 let entry = self.cursor.offset;
                 self.entered(entry, |this| {
@@ -861,7 +924,11 @@ impl<'a> Execution<'a> {
                 self.finish_record(column, entry);
             }
             R::Choice(choice) => self.choice(choice, column)?,
-            R::Named(inner) => return self.reader(inner, column),
+            R::Conditional { .. }
+            | R::Repeat { .. }
+            | R::Record(_)
+            | R::Line { .. }
+            | R::Named(_) => unreachable!("`reader` dispatches readers that contain others"),
         }
         Ok(Selection::new(column, row))
     }

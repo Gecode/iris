@@ -142,7 +142,9 @@ fn source_trivia_and_token_boundaries() {
         for (before, after) in [
             ("", ""),
             (" \t\r\n\n", ""),
-            ("\n# comment  \r\n\n\n", "# comment  \r\n"),
+            // A comment ends before the carriage return of a CRLF line
+            // break, which the formatter writes as a line feed.
+            ("\n# comment  \r\n\n\n", "# comment  \n"),
             ("x: [0] {\n\n}\n", "x: [0] {}\n"),
             (
                 "x: [1] {\n\n a:int\n\n b:int\n\n}\n",
@@ -155,12 +157,12 @@ fn source_trivia_and_token_boundaries() {
             ("let x=1\n\n+2", "let x = 1\n\n  + 2\n"),
             (
                 "let x=1 # same token  \r\n+2",
-                "let x = 1 # same token  \r\n  + 2\n",
+                "let x = 1 # same token  \n  + 2\n",
             ),
             ("a:int , b:int", "a: int,\nb: int\n"),
             (
-                "line \"{x:0 .. 9}\t{y: word} \\\"\\u{e9}\\\\\"",
-                "line \"{x:0 .. 9}\t{y: word} \\\"\\u{e9}\\\\\"\n",
+                "line \"{x:0 .. 9}\\t{y: word} \\\"\\u{e9}\\\\\"",
+                "line \"{x:0 .. 9}\\t{y: word} \\\"\\u{e9}\\\\\"\n",
             ),
             ("x:raw", "x: raw\n"),
         ] {

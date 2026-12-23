@@ -120,3 +120,115 @@ fn instances_take_an_optional_count_and_key_path() {
     let tree = support::tree(&parsed.syntax());
     assert!(tree.contains("(Parenthesized"), "{tree}");
 }
+
+/// The code and raw span of the first diagnostic of `source`.
+fn first_diagnostic(source: &str) -> (&'static str, std::ops::Range<usize>) {
+    let parsed = parse(source.as_bytes(), "reader", LanguageVersion::SUPPORTED).unwrap();
+    let diagnostic = parsed.diagnostics().first().expect("a diagnostic");
+    (
+        diagnostic.code.as_str(),
+        diagnostic.range.start().into()..diagnostic.range.end().into(),
+    )
+}
+
+#[test]
+fn only_line_feeds_spaces_and_tabs_are_blank() {
+    for (source, span) in [
+        ("x: int # a\0b\n", 10..11),
+        ("x: int\ry: int\n", 6..7),
+        ("x:\u{b}int\n", 2..3),
+        ("x:\u{c}int\n", 2..3),
+        // A NUL comes first, wherever it is.
+        ("x:\u{c}int # \0\n", 9..10),
+        ("s = \"a\0b\"\n", 6..7),
+        ("x = 2 ^ 3\n", 6..7),
+    ] {
+        assert_eq!(
+            first_diagnostic(source),
+            ("E-SOURCE-CHARACTER", span),
+            "{source:?}"
+        );
+    }
+    let crlf = parse(
+        b"x: int\r\ny: int # c\r\n",
+        "reader",
+        LanguageVersion::SUPPORTED,
+    )
+    .unwrap();
+    assert!(crlf.diagnostics().is_empty(), "{:?}", crlf.diagnostics());
+}
+
+#[test]
+fn strings_hold_no_raw_control_characters_and_escapes_end_on_characters() {
+    for (source, span) in [("x = \"a\tb\"\n", 4..7), ("expect \"\\u{1ß}\"\n", 7..14)] {
+        assert_eq!(
+            first_diagnostic(source),
+            ("E-SOURCE-STRING", span),
+            "{source:?}"
+        );
+    }
+}
+
+#[test]
+fn syntax_errors_are_at_the_unexpected_token() {
+    for (source, span) in [
+        // Numbers lex as the grammar's INT, FLOAT and BIG and no further.
+        ("x = 1.\n", 5..6),
+        ("x = 1.5e\n", 7..8),
+        ("k = 5.e3\n", 5..6),
+        ("x: [2else] int\n", 5..9),
+        ("type C = -1e1.5..2\n", 13..14),
+        // Comparisons do not chain.
+        ("x: int\nb = x == 1 == true\n", 18..20),
+        // A name that starts no statement.
+        ("x int\n", 2..5),
+        ("x", 1..1),
+        ("optional b: \"B\" {}\n", 9..10),
+        // Only a path, which starts with a name, takes fields and indices.
+        ("xs: [2] int\nx = (xs)[0]\n", 20..21),
+        ("xs: [2] int\nx = size(xs)[0]\n", 24..25),
+        ("x = \"ab\".k\n", 8..9),
+        // Nor is a parenthesized name a reader.
+        ("type T = int\nx: (T) y\n", 20..21),
+    ] {
+        assert_eq!(
+            first_diagnostic(source),
+            ("E-SOURCE-SYNTAX", span),
+            "{source:?}"
+        );
+    }
+}
+
+#[test]
+fn every_call_may_take_a_binder() {
+    for source in [
+        "xs: [2] int\nx = max(v in xs: v)\n",
+        "x = foo(v in xs: v)\n",
+    ] {
+        let parsed = parse(source.as_bytes(), "reader", LanguageVersion::SUPPORTED).unwrap();
+        assert!(
+            parsed.diagnostics().is_empty(),
+            "{source} {:?}",
+            parsed.diagnostics()
+        );
+    }
+}
+
+#[test]
+fn a_string_where_a_reader_belongs_names_labels() {
+    // The span is the unexpected token; the message explains the string.
+    let parsed = parse(b"value: \"v\" 0..\n", "reader", LanguageVersion::SUPPORTED).unwrap();
+    let diagnostic = &parsed.diagnostics()[0];
+    assert_eq!(
+        diagnostic.range,
+        gecode_iris_syntax::TextRange::new(11.into(), 12.into())
+    );
+    assert!(
+        diagnostic.message.starts_with("a string is no reader")
+            && diagnostic
+                .message
+                .ends_with("(labels belong in 'sections')"),
+        "{}",
+        diagnostic.message
+    );
+}

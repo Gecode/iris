@@ -536,3 +536,27 @@ fn limits_are_finite_by_default_and_can_be_raised() {
     let help = stdout(&files.iris(&["read", "--help"]));
     assert!(help.contains("[default: 10000000]") && help.contains("[default: 67108864]"));
 }
+
+#[test]
+fn nesting_beyond_the_maxima_stops_every_command_at_its_place() {
+    let blocks = 257;
+    let deep = format!("{}y: int{}", "x: {".repeat(blocks), "}".repeat(blocks));
+    let files = Files::new(&[("deep.iris", &deep), ("one.txt", "1")]);
+    // The stop is at the first statement inside the 257th block.
+    let expected = format!(
+        "deep.iris:1:{}: blocks are nested too deeply for this implementation\n",
+        "x: {".len() * blocks + 1
+    );
+    for format in ["human", "json"] {
+        for args in [
+            &["check", "deep.iris"][..],
+            &["read", "deep.iris", "one.txt"],
+            &["list", "deep.iris", "one.txt"],
+        ] {
+            let output = files.iris(&[args, &["--error-format", format]].concat());
+            assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
+            assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
+            assert_eq!(stderr(&output), expected, "{args:?}");
+        }
+    }
+}

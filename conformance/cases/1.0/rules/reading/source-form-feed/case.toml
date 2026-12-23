@@ -1,0 +1,5 @@
+# Derivation: Only space and tab separate tokens on a line: a form feed is a forbidden character at
+#   its byte, [2,3).
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/reading.md#source"

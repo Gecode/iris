@@ -123,7 +123,17 @@ impl Resolver<'_> {
         let mut statements = Vec::new();
         let mut instances = None;
         let mut placement = Placement::default();
+        let mut instances_keyword = None;
         for child in node.children() {
+            if let Some(keyword) = instances_keyword
+                && child.kind() != K::Format
+            {
+                return Err(self.error(
+                    ErrorCode::Context,
+                    keyword,
+                    "'instances' must be the last statement of the spec",
+                ));
+            }
             if super::settings::is_setting(&child) {
                 self.setting(&child, &mut placement)?;
                 continue;
@@ -142,6 +152,7 @@ impl Resolver<'_> {
             }
             placement.statement(&child);
             if child.kind() == K::Instances {
+                instances_keyword = Some(tokens(&child)[0].text_range());
                 instances = Some(self.instances(&child, &mut fields.target())?);
                 continue;
             }
@@ -235,9 +246,11 @@ impl Resolver<'_> {
         self.scopes.push();
         let mut fields = self.new_fields();
         self.produce(span(node), || Producer::Record(fields.record()));
-        let statements = self.statements(node, &mut fields.target(), context)?;
-        self.scopes.pop();
-        Ok(fields.block(statements))
+        self.statements(node, &mut fields.target(), context)
+            .map(|statements| {
+                self.scopes.pop();
+                fields.block(statements)
+            })
     }
     pub(super) fn statements(
         &mut self,
@@ -247,20 +260,54 @@ impl Resolver<'_> {
     ) -> Result<Vec<Statement>, Error> {
         let mut statements = Vec::new();
         for child in node.children() {
-            statements.extend(self.statement(&child, target, context)?);
+            self.statement(&child, target, context)
+                .map(|statement| statements.extend(statement))?;
         }
         Ok(statements)
     }
+    // Blocks nest through this function, so it only dispatches the
+    // statements that can contain readers.
     fn statement(
         &mut self,
         node: &SyntaxNode,
         target: &mut Fields<'_>,
         context: LineContext,
     ) -> Result<Option<Statement>, Error> {
+        match node.kind() {
+            K::Declaration | K::Let => self.declaration(node, target, context),
+            K::Sections => self.sections_statement(node, target, context),
+            K::Line => self.line(node, target, context),
+            _ => self.flat_statement(node, target, context),
+        }
+    }
+    /// A `sections` statement.
+    fn sections_statement(
+        &mut self,
+        node: &SyntaxNode,
+        target: &mut Fields<'_>,
+        context: LineContext,
+    ) -> Result<Option<Statement>, Error> {
+        self.sections(node, target, context).map(Some)
+    }
+    /// A `line` statement.
+    fn line(
+        &mut self,
+        node: &SyntaxNode,
+        target: &mut Fields<'_>,
+        context: LineContext,
+    ) -> Result<Option<Statement>, Error> {
+        self.line_statement(node, target, context).map(Some)
+    }
+    /// A statement that contains no reader.
+    #[inline(never)]
+    fn flat_statement(
+        &mut self,
+        node: &SyntaxNode,
+        target: &mut Fields<'_>,
+        context: LineContext,
+    ) -> Result<Option<Statement>, Error> {
         let statement = match node.kind() {
-            K::Declaration | K::Let => self.declaration(node, target, context)?,
             K::Check => self.check(node, target)?,
-            K::Sections => self.sections(node, target, context)?,
             K::TypeDefinition => {
                 self.type_definition(node, target)?;
                 return Ok(None);
@@ -277,7 +324,6 @@ impl Resolver<'_> {
                 self.line_boundary(keyword, context)?;
                 Statement::SkipBlankLines { keyword }
             }
-            K::Line => self.line_statement(node, target, context)?,
             K::Param => {
                 return Err(self.error(
                     ErrorCode::Context,
@@ -460,7 +506,19 @@ impl Resolver<'_> {
         node: &SyntaxNode,
         target: &mut Fields<'_>,
         context: LineContext,
-    ) -> Result<Statement, Error> {
+    ) -> Result<Option<Statement>, Error> {
+        self.declared(node, target).and_then(|declared| {
+            if declared.reads {
+                self.read_declaration(&declared.name, &declared.value, target, context)
+            } else {
+                self.computed_declaration(declared.local, &declared.name, &declared.value, target)
+                    .map(Some)
+            }
+        })
+    }
+    /// The name and value of a declaration, which must be declarable.
+    #[inline(never)]
+    fn declared(&self, node: &SyntaxNode, target: &Fields<'_>) -> Result<Declared, Error> {
         let local = node.kind() == K::Let;
         let name = tokens(node)[usize::from(local)].clone();
         let value = node.children().next().expect("declared value");
@@ -476,23 +534,56 @@ impl Resolver<'_> {
         if !discarded {
             self.declarable(&name, target)?;
         }
-        if reads {
-            let reader = self.reader(&value, context)?;
-            let sources = self.reader_sources(&reader);
-            let target = (!discarded).then(|| Target {
-                name: name.text().into(),
-                field: self.declare_field(
-                    &name,
-                    &reader.schema,
-                    public(&reader),
-                    layout_tree(&reader),
-                    sources,
-                    target,
-                ),
-            });
-            return Ok(Statement::Read { reader, target });
-        }
-        let expression = self.expression(&value)?;
+        Ok(Declared {
+            local,
+            name,
+            value,
+            reads,
+        })
+    }
+    /// `NAME: READER`, or `_: READER`, which discards the result.
+    fn read_declaration(
+        &mut self,
+        name: &SyntaxToken,
+        value: &SyntaxNode,
+        target: &mut Fields<'_>,
+        context: LineContext,
+    ) -> Result<Option<Statement>, Error> {
+        self.reader(value, context)
+            .map(|reader| Some(self.read_statement(name, reader, target)))
+    }
+    /// The statement that reads with `reader` into the field `name`.
+    #[inline(never)]
+    fn read_statement(
+        &mut self,
+        name: &SyntaxToken,
+        reader: Reader,
+        target: &mut Fields<'_>,
+    ) -> Statement {
+        let sources = self.reader_sources(&reader);
+        let target = (name.text() != "_").then(|| Target {
+            name: name.text().into(),
+            field: self.declare_field(
+                name,
+                &reader.schema,
+                public(&reader),
+                layout_tree(&reader),
+                sources,
+                target,
+            ),
+        });
+        Statement::Read { reader, target }
+    }
+    /// `NAME = EXPRESSION`, or `let NAME = EXPRESSION` when `local`.
+    #[inline(never)]
+    fn computed_declaration(
+        &mut self,
+        local: bool,
+        name: &SyntaxToken,
+        value: &SyntaxNode,
+        target: &mut Fields<'_>,
+    ) -> Result<Statement, Error> {
+        let expression = self.expression(value)?;
         let alias = self.alias(&expression);
         let sources = self.expression_sources(&expression);
         let field = if local {
@@ -500,7 +591,7 @@ impl Resolver<'_> {
                 .scopes
                 .bind_value(name.text(), expression.schema.clone());
             let id = self.define_name(
-                &name,
+                name,
                 DefinitionKind::Local,
                 &expression.schema,
                 sources,
@@ -511,7 +602,7 @@ impl Resolver<'_> {
         } else {
             // A computed value has no inferred decimal scale.
             let schema = expression.schema.unscaled();
-            Some(self.declare_field(&name, &schema, schema.clone(), None, sources, target))
+            Some(self.declare_field(name, &schema, schema.clone(), None, sources, target))
         };
         let slot = self.scopes.next_slot() - 1;
         let record = field.map(|field| (target.record, field));
@@ -725,4 +816,12 @@ fn string_token(node: &SyntaxNode) -> SyntaxToken {
         .into_iter()
         .find(|token| token.kind() == K::String)
         .expect("string token")
+}
+/// The parts of a declaration: whether it is a `let` binding, its name, its
+/// value and whether the value is a reader.
+struct Declared {
+    local: bool,
+    name: SyntaxToken,
+    value: SyntaxNode,
+    reads: bool,
 }

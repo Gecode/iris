@@ -98,6 +98,11 @@ pub fn check(request_json: &str) -> String {
         let colors = presentation::colors(&parsed, &request.spec);
         let analysis = gecode_iris_sema::analyze(&parsed);
         if let Some(error) = analysis.first_error() {
+            if error.code
+                == gecode_iris_sema::ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Nesting)
+            {
+                return Err(host("resource", &error.to_string()));
+            }
             let core_error = gecode_iris_core::Error::from_spec(error);
             return Ok(
                 json!({"kind":"language", "code":error.code.as_str(), "diagnostic":cli_diagnostic(&gecode_iris_sema::render_error(error, request.spec.as_bytes()), error.code.as_str()), "range":presentation::range(error.range, &request.spec), "specLocation":core_error.spec_location(), "errorJson":error_json(&core_error), "colors":colors}),

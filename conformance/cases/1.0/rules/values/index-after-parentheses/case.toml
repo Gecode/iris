@@ -1,0 +1,5 @@
+# Derivation: Fields and indices follow a path, which starts with a name: in the grammar a
+#   parenthesized expression is an atom that is no path, so the [ at [20,21) is unexpected.
+operation = "parse"
+section = "spec/1.0/values.md#expressions-and-checks"
+source = "spec:spec/1.0/grammar.lark"

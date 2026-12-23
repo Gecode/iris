@@ -62,6 +62,13 @@ impl Spec {
             })?;
         let analysis = gecode_iris_sema::analyze_with_libraries(&parsed, libraries);
         if let Some(error) = analysis.first_error() {
+            // A nesting maximum of this implementation is a resource stop,
+            // not a language error.
+            if error.code
+                == gecode_iris_sema::ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Nesting)
+            {
+                return Err(HostError::ResourceLimit.into());
+            }
             return Err(Error::from_spec(error).into());
         }
         Ok(Self {

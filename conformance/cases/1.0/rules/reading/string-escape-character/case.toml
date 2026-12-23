@@ -1,0 +1,6 @@
+# Derivation: A \u{...} escape holds hexadecimal digits only. The malformed string spans from its
+#   opening quote through the first character that ends the escape, the two-byte ß,
+#   [7,14).
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

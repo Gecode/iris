@@ -140,6 +140,12 @@
   data is unchanged.
 - The package includes `THIRD-PARTY-NOTICES.txt`, with the licences of the
   Rust crates compiled into the WebAssembly module.
+- A subnormal float, or one that underflows to zero, is a valid library
+  constant, builder literal and reader-spec literal, as the README states:
+  `Library.fromConstants` with `{ type: "float", value: 5e-324 }` and
+  `floatLit(5e-324)` no longer throw `E-SOURCE-NUMBER`. A reader spec nested
+  deeper than the Rust front end follows makes `Spec.parse` throw
+  `ResourceStop` rather than trap.
 
 ## 0.1.0 - 2026-11-08
 

@@ -2,10 +2,15 @@ use super::{C, Check, K, PResult, Parser, STATEMENT_KEYWORDS, expressions::Expre
 
 impl Parser<'_> {
     pub(super) fn read_type(&mut self) -> PResult {
+        if self.reader_depth == super::MAX_READER_DEPTH {
+            return self.stop("readers are nested too deeply");
+        }
         self.trivia();
         let target = self.raw_position();
         self.start(K::Type);
+        self.reader_depth += 1;
         let result = self.type_contents();
+        self.reader_depth -= 1;
         self.finish();
         if result.is_ok() {
             self.checkpoint(Check::TypeUse, target);
@@ -96,18 +101,31 @@ impl Parser<'_> {
             };
         }
         let checkpoint = self.builder.checkpoint();
+        let first = self.found();
         let lower = if self.at("..") || self.at("..<") {
             None
         } else {
             Some(self.expression()?)
         };
         if !self.at("..") && !self.at("..<") {
-            if lower == Some(ExpressionForm::Name) {
-                self.builder.start_node_at(checkpoint, K::TypeName.into());
-                self.finish();
-                return Ok(());
-            }
-            return self.fail(C::Syntax, "expected a numeric range");
+            return match lower {
+                Some(ExpressionForm::Name) => {
+                    self.builder.start_node_at(checkpoint, K::TypeName.into());
+                    self.finish();
+                    Ok(())
+                }
+                // Only a range can start with a string, so the token after
+                // it is the unexpected one.
+                Some(ExpressionForm::String) => self.fail(
+                    C::Syntax,
+                    format!(
+                        "a string is no reader: {first} can only start a range, so '..' \
+                         must follow it, found {} (labels belong in 'sections')",
+                        self.found()
+                    ),
+                ),
+                _ => self.fail(C::Syntax, "expected a numeric range"),
+            };
         }
         self.builder.start_node_at(checkpoint, K::Range.into());
         let result = self.range_tail(lower.is_some());
@@ -139,7 +157,7 @@ impl Parser<'_> {
                 self.finish();
                 result?;
             } else if self.eat("as") {
-                self.described_name(true, "a name for the index")?;
+                self.described_name("a name for the index")?;
             }
         }
         self.require("]")?;
@@ -184,7 +202,7 @@ impl Parser<'_> {
         self.bump();
         self.postfix()?;
         self.require("by")?;
-        self.described_name(false, "the key field")?;
+        self.described_name("the key field")?;
         self.require("from")?;
         self.require_kind(K::Integer)?;
         self.require("line")?;

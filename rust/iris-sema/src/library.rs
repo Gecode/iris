@@ -71,8 +71,8 @@ impl Library {
     /// A typed table: its portable declaration, parsed. A namespace that is
     /// not a name fails with `E-SOURCE-LIBRARY`; a constant name that is not
     /// a name, a repeated name or a float that is not finite fails with
-    /// `E-LIBRARY-CONSTANT`. A subnormal float fails too, as its literal
-    /// does in a reader spec.
+    /// `E-LIBRARY-CONSTANT`. A subnormal float is valid, as its literal is
+    /// in a reader spec.
     pub fn new<N: Into<String>>(
         namespace: &str,
         constants: impl IntoIterator<Item = (N, LibraryValue)>,
@@ -273,10 +273,9 @@ mod tests {
             code("A", "x", LibraryValue::Float(f64::INFINITY)),
             ("E-LIBRARY-CONSTANT", 2)
         );
-        assert_eq!(
-            code("A", "x", LibraryValue::Float(f64::MIN_POSITIVE / 2.0)),
-            ("E-LIBRARY-CONSTANT", 2)
-        );
+        let subnormal = f64::MIN_POSITIVE / 2.0;
+        let library = Library::new("A", [("x", LibraryValue::Float(subnormal))]).unwrap();
+        assert_eq!(library.get("x"), Some(&LibraryValue::Float(subnormal)));
         let repeated = Library::new(
             "A",
             [("x", LibraryValue::Int(1)), ("x", LibraryValue::Int(2))],

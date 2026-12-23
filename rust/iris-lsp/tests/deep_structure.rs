@@ -38,9 +38,9 @@ fn params(uri: &Uri, extra: Value) -> Value {
     params
 }
 
-#[test]
-fn requests_on_the_deepest_accepted_spec_fit_a_main_thread_stack() {
-    let mut client = Client::with_server(
+/// A client of a server on a thread with the main thread's stack.
+fn client() -> Client {
+    Client::with_server(
         json!({"textDocument": {"documentSymbol": {"hierarchicalDocumentSymbolSupport": true}}}),
         |connection| {
             std::thread::Builder::new()
@@ -50,7 +50,12 @@ fn requests_on_the_deepest_accepted_spec_fit_a_main_thread_stack() {
                 .join()
                 .unwrap()
         },
-    );
+    )
+}
+
+#[test]
+fn requests_on_the_deepest_accepted_spec_fit_a_main_thread_stack() {
+    let mut client = client();
     let uri: Uri = "file:///deep.iris".parse().unwrap();
     let source = deep_spec();
     client.open(&uri, 1, &source);
@@ -101,5 +106,53 @@ fn requests_on_the_deepest_accepted_spec_fit_a_main_thread_stack() {
         definition.response_result.unwrap()[0]["range"]["start"],
         json!({"line": 0, "character": 0})
     );
+    client.shutdown();
+}
+
+#[test]
+fn nesting_beyond_the_maxima_is_one_stop_that_every_request_survives() {
+    let mut client = client();
+    let mut named = "type T0 = int\n".to_owned();
+    for level in 1..2_000 {
+        named += &format!("type T{level} = [1] T{}\n", level - 1);
+    }
+    named += "x: T1999\n";
+    let sources = [
+        format!("r: {}int{}\n", "{ a: ".repeat(257), " }".repeat(257)),
+        format!("let p = {}1{}\n", "(".repeat(100_000), ")".repeat(100_000)),
+        named,
+    ];
+    let options = json!({"tabSize": 4, "insertSpaces": true});
+    for (version, source) in (1..).zip(sources) {
+        let uri: Uri = format!("file:///deep{version}.iris").parse().unwrap();
+        client.open(&uri, version, &source);
+        let diagnostics = client.diagnostics(&uri, Some(version)).diagnostics;
+        let [diagnostic] = &diagnostics[..] else {
+            panic!("{diagnostics:?}")
+        };
+        // A stop of this implementation, not an error of the language.
+        assert_eq!(
+            diagnostic.code,
+            Some(lsp_types::NumberOrString::String("nesting-limit".into()))
+        );
+        assert!(diagnostic.code_description.is_none());
+        assert!(
+            diagnostic.message.ends_with("for this implementation"),
+            "{diagnostic:?}"
+        );
+        let start = Position::new(0, 4);
+        for (method, extra) in [
+            ("textDocument/documentSymbol", json!({})),
+            ("textDocument/foldingRange", json!({})),
+            ("textDocument/semanticTokens/full", json!({})),
+            ("textDocument/hover", json!({"position": start})),
+            ("textDocument/completion", json!({"position": start})),
+            ("textDocument/definition", json!({"position": start})),
+            ("textDocument/formatting", json!({"options": options})),
+        ] {
+            let response = client.request(method, params(&uri, extra));
+            assert!(response.response_result.is_ok(), "{method}: {response:?}");
+        }
+    }
     client.shutdown();
 }

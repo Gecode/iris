@@ -126,6 +126,12 @@
   thread with a 64 KiB stack.
 - The wheels and the source distribution include `THIRD-PARTY-NOTICES.txt`,
   with the licences of the Rust crates compiled into the extension.
+- A subnormal float, or one that underflows to zero, is a valid library
+  constant, builder literal and reader-spec literal, as the README states:
+  `Library("G", {"f": 5e-324})` and `b.check(f != 5e-324, ...)` no longer
+  raise `E-SOURCE-NUMBER`. A reader spec nested deeper than the Rust front
+  end follows makes `Spec.parse` raise `ResourceStop` rather than crash the
+  process.
 
 ## 0.1.0 - 2026-11-08
 

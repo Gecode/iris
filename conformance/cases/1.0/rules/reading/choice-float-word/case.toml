@@ -1,0 +1,5 @@
+# Derivation: A float capture recognizes numeric syntax and a word capture any token: a broader
+#   overlap, which is legal. abc is no float, so the second branch reads it.
+operation = "read"
+section = "spec/1.0/reading.md#alternatives"
+source = "spec:spec/1.0/reading.md#alternatives"

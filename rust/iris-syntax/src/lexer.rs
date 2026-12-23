@@ -24,27 +24,44 @@ pub(crate) struct Lexed {
 }
 
 /// Scan the complete source before the parser sees any token.
+///
+/// A NUL anywhere, comments and strings included, is reported before every
+/// other diagnostic, as the source's encoding is validated before its
+/// tokens. Only LF, CRLF, space and tab are blank; a lone CR, like any other
+/// control character outside a comment or string, is a forbidden character.
 pub(crate) fn lex(source: &str, origin: Arc<str>) -> Lexed {
     let bytes = source.as_bytes();
     let mut tokens = Vec::new();
+    let mut nul_diagnostics = Vec::new();
     let mut diagnostics = Vec::new();
     let mut offset = 0;
     let mut line = 1;
+    let located = |start: usize, end: usize, line: usize, code, message: String| Diagnostic {
+        code,
+        message,
+        range: text_range(start, end),
+        location: SourceLocation {
+            origin: origin.clone(),
+            line,
+            column: Some(source[..start].rsplit('\n').next().unwrap_or("").len() + 1),
+        },
+        phase: DiagnosticPhase::Lexing,
+    };
     while offset < bytes.len() {
         let start = offset;
-        let mut error = None;
-        let mut string_error = None;
+        let mut failure = None;
         let kind = match bytes[offset] {
-            b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c => {
-                offset += 1;
-                while offset < bytes.len() && bytes[offset].is_ascii_whitespace() {
-                    offset += 1;
-                }
+            b' ' | b'\t' | b'\n' => {
+                offset = blank_end(bytes, offset);
+                K::Whitespace
+            }
+            b'\r' if bytes.get(offset + 1) == Some(&b'\n') => {
+                offset = blank_end(bytes, offset);
                 K::Whitespace
             }
             b'#' => {
                 offset += 1;
-                while offset < bytes.len() && bytes[offset] != b'\n' {
+                while offset < bytes.len() && !matches!(bytes[offset], b'\n' | b'\r') {
                     offset += 1;
                 }
                 K::Comment
@@ -54,43 +71,21 @@ pub(crate) fn lex(source: &str, origin: Arc<str>) -> Lexed {
                 offset = scan.end;
                 match scan.failure {
                     None => K::String,
-                    Some(failure) => {
-                        string_error = Some(failure);
-                        error = Some(DiagnosticCode::String);
+                    Some(string) => {
+                        failure = Some((DiagnosticCode::String, string.message, string.end));
                         K::Invalid
                     }
                 }
             }
             b'0'..=b'9' => {
-                offset = scan_number(bytes, offset);
-                if big_integer_suffix(bytes, start, offset) {
-                    offset += 1;
-                    K::BigInteger
-                } else {
-                    match number_kind(&source[start..offset]) {
-                        Some(kind) => kind,
-                        None => {
-                            error = Some(DiagnosticCode::Number);
-                            K::Invalid
-                        }
-                    }
-                }
+                let (end, kind) = scan_number(bytes, offset);
+                offset = end;
+                kind
             }
             byte if is_name_start(byte) => {
                 offset += 1;
                 while offset < bytes.len() && is_name_character(bytes[offset]) {
                     offset += 1;
-                }
-                if &source[start..offset] == "gecode"
-                    && bytes.get(offset) == Some(&b'.')
-                    && bytes
-                        .get(offset + 1)
-                        .is_some_and(|&byte| is_name_character(byte))
-                {
-                    offset += 2;
-                    while offset < bytes.len() && is_name_character(bytes[offset]) {
-                        offset += 1;
-                    }
                 }
                 K::Ident
             }
@@ -105,47 +100,39 @@ pub(crate) fn lex(source: &str, origin: Arc<str>) -> Lexed {
                 } else {
                     let ch = rest.chars().next().expect("offset precedes EOF");
                     offset += ch.len_utf8();
-                    if "{}[]()=<>+-*/%^!,.:|".contains(ch) {
+                    if "{}[]()=<>+-*/%!,.:|".contains(ch) {
                         K::Punct
                     } else {
-                        error = Some(DiagnosticCode::Character);
+                        if ch != '\0' {
+                            failure =
+                                Some((DiagnosticCode::Character, forbidden_character(ch), offset));
+                        }
                         K::Invalid
                     }
                 }
             }
         };
-        if let Some(code) = error {
-            // A string's span runs through its invalid escape, or to the end
-            // of the source when it is unclosed; its token still ends at the
-            // line break, so that parsing can recover on the next line.
-            let (message, end) = match code {
-                DiagnosticCode::String => {
-                    let failure = string_error.take().expect("failed string scan");
-                    (failure.message, failure.end)
-                }
-                DiagnosticCode::Number => (
-                    format!("bad number {}", shown_text(&source[start..offset])),
-                    offset,
-                ),
-                _ => (
-                    format!(
-                        "unexpected character '{}'",
-                        shown_text(&source[start..offset])
-                    ),
-                    offset,
-                ),
-            };
-            diagnostics.push(Diagnostic {
-                code,
-                message,
-                range: text_range(start, end),
-                location: SourceLocation {
-                    origin: origin.clone(),
-                    line,
-                    column: Some(source[..start].rsplit('\n').next().unwrap_or("").len() + 1),
-                },
-                phase: DiagnosticPhase::Lexing,
-            });
+        // A string's span runs through its first invalid character or
+        // escape, or to the end of the source when it is unclosed; its token
+        // still ends at the line break, so that parsing can recover on the
+        // next line.
+        if let Some((code, message, end)) = failure {
+            diagnostics.push(located(start, end, line, code, message));
+        }
+        for (at, _) in source[start..offset].match_indices('\0') {
+            let at = start + at;
+            let line = line
+                + bytes[start..at]
+                    .iter()
+                    .filter(|&&byte| byte == b'\n')
+                    .count();
+            nul_diagnostics.push(located(
+                at,
+                at + 1,
+                line,
+                DiagnosticCode::Character,
+                "a reader spec cannot contain NUL".into(),
+            ));
         }
         tokens.push(Token {
             kind,
@@ -157,9 +144,31 @@ pub(crate) fn lex(source: &str, origin: Arc<str>) -> Lexed {
             .filter(|&&byte| byte == b'\n')
             .count();
     }
+    nul_diagnostics.append(&mut diagnostics);
     Lexed {
         tokens,
-        diagnostics,
+        diagnostics: nul_diagnostics,
+    }
+}
+
+/// The end of the blank run at `offset`: spaces, tabs, LFs and CRLFs.
+fn blank_end(bytes: &[u8], mut offset: usize) -> usize {
+    while let Some(&byte) = bytes.get(offset) {
+        match byte {
+            b' ' | b'\t' | b'\n' => offset += 1,
+            b'\r' if bytes.get(offset + 1) == Some(&b'\n') => offset += 2,
+            _ => break,
+        }
+    }
+    offset
+}
+
+/// The message for a character that no token admits here.
+fn forbidden_character(ch: char) -> String {
+    match ch {
+        '\r' => "a carriage return must be followed by a line feed".into(),
+        '^' => "unexpected character '^' (Iris 1.0 has no power operator)".into(),
+        _ => format!("unexpected character '{}'", shown_text(&ch.to_string())),
     }
 }
 
@@ -211,7 +220,20 @@ fn scan_string(source: &str, start: usize) -> StringScan {
                     failure,
                 };
             }
-            b'\n' => return unclosed(offset, failure),
+            // A string ends at a line break; a CR that no LF follows is
+            // still no part of a string.
+            b'\n' | b'\r' => return unclosed(offset, failure),
+            // A NUL is reported on its own, before any string error.
+            0 => offset += 1,
+            control @ 0x01..=0x1f => {
+                failure.get_or_insert_with(|| StringFailure {
+                    message: format!(
+                        "a string cannot contain the control character U+{control:04X} (use \\t, \\n, \\r or \\u{{...}})"
+                    ),
+                    end: offset + 1,
+                });
+                offset += 1;
+            }
             b'\\' => match scan_escape(source, offset) {
                 Ok(next) => offset = next,
                 Err(end) if bytes.get(end).is_none() && end == offset + 1 => {
@@ -250,7 +272,7 @@ fn scan_escape(source: &str, offset: usize) -> Result<usize, usize> {
     let bytes = source.as_bytes();
     match bytes.get(offset + 1) {
         Some(b'n' | b'r' | b't' | b'\\' | b'"') => Ok(offset + 2),
-        Some(b'u') => scan_unicode_escape(bytes, offset + 2),
+        Some(b'u') => scan_unicode_escape(source, offset + 2),
         None | Some(b'\n') => Err(offset + 1),
         Some(_) => {
             let ch = source[offset + 1..].chars().next().expect("not EOF");
@@ -260,7 +282,10 @@ fn scan_escape(source: &str, offset: usize) -> Result<usize, usize> {
 }
 
 /// Scans `{h...}` at `offset`: one to six hex digits naming a Unicode scalar.
-fn scan_unicode_escape(bytes: &[u8], offset: usize) -> Result<usize, usize> {
+/// An invalid escape ends after the first character that cannot continue
+/// it, unless that character ends the string or its line.
+fn scan_unicode_escape(source: &str, offset: usize) -> Result<usize, usize> {
+    let bytes = source.as_bytes();
     if bytes.get(offset) != Some(&b'{') {
         return Err(offset);
     }
@@ -270,10 +295,9 @@ fn scan_unicode_escape(bytes: &[u8], offset: usize) -> Result<usize, usize> {
         end += 1;
     }
     if bytes.get(end) != Some(&b'}') {
-        return Err(if matches!(bytes.get(end), None | Some(b'"' | b'\n')) {
-            end
-        } else {
-            end + 1
+        return Err(match source[end..].chars().next() {
+            None | Some('"' | '\n' | '\r') => end,
+            Some(ch) => end + ch.len_utf8(),
         });
     }
     let digits = &bytes[digits_start..end];
@@ -287,75 +311,39 @@ fn scan_unicode_escape(bytes: &[u8], offset: usize) -> Result<usize, usize> {
     }
 }
 
-fn scan_number(bytes: &[u8], start: usize) -> usize {
-    let mut end = start;
-    while end < bytes.len() {
-        if bytes[end..].starts_with(b"..") {
-            break;
-        }
-        let byte = bytes[end];
-        if byte.is_ascii_digit()
-            || matches!(byte, b'.' | b'e' | b'E')
-            || (matches!(byte, b'+' | b'-') && end > start && matches!(bytes[end - 1], b'e' | b'E'))
-        {
+/// The end and kind of the number at `start`, spelled exactly as the
+/// grammar's `BIG`, `FLOAT` or `INT`: digits and `n`; digits, then a point
+/// and digits with an optional complete exponent, or a complete exponent
+/// alone; or digits. A point or exponent marker that does not complete a
+/// float is left for the next token. Whether the value is representable is
+/// for preparation to decide.
+fn scan_number(bytes: &[u8], start: usize) -> (usize, K) {
+    let digits_end = |from: usize| {
+        let mut end = from;
+        while bytes.get(end).is_some_and(u8::is_ascii_digit) {
             end += 1;
-        } else {
-            break;
         }
+        end
+    };
+    let integer = digits_end(start);
+    if bytes.get(integer) == Some(&b'n') {
+        return (integer + 1, K::BigInteger);
     }
-    end
-}
-
-/// Whether the digits at `start..end` carry the suffix of a `bigint`
-/// literal: an `n` directly after them that no name character continues.
-fn big_integer_suffix(bytes: &[u8], start: usize, end: usize) -> bool {
-    bytes[start..end].iter().all(u8::is_ascii_digit)
-        && bytes.get(end) == Some(&b'n')
-        && !bytes
-            .get(end + 1)
-            .is_some_and(|&byte| is_name_character(byte))
-}
-
-fn number_kind(text: &str) -> Option<K> {
-    if text.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Some(K::Integer);
-    }
-    let bytes = text.as_bytes();
-    let mut pos = 0;
-    while pos < bytes.len() && bytes[pos].is_ascii_digit() {
-        pos += 1;
-    }
-    if bytes.get(pos) == Some(&b'.') {
-        pos += 1;
-        while pos < bytes.len() && bytes[pos].is_ascii_digit() {
-            pos += 1;
-        }
-    }
-    let significand_end = pos;
-    if matches!(bytes.get(pos), Some(b'e' | b'E')) {
-        pos += 1;
-        if matches!(bytes.get(pos), Some(b'+' | b'-')) {
-            pos += 1;
-        }
-        let exponent_start = pos;
-        while pos < bytes.len() && bytes[pos].is_ascii_digit() {
-            pos += 1;
-        }
-        if pos == exponent_start {
+    let exponent = |from: usize| {
+        if !matches!(bytes.get(from), Some(b'e' | b'E')) {
             return None;
         }
+        let digits = from + 1 + usize::from(matches!(bytes.get(from + 1), Some(b'+' | b'-')));
+        let end = digits_end(digits);
+        (end > digits).then_some(end)
+    };
+    if bytes.get(integer) == Some(&b'.') && bytes.get(integer + 1).is_some_and(u8::is_ascii_digit) {
+        let fraction = digits_end(integer + 1);
+        return (exponent(fraction).unwrap_or(fraction), K::Float);
     }
-    if pos != bytes.len() {
-        return None;
-    }
-    let value = text.parse::<f64>().ok()?;
-    let exact_zero = bytes[..significand_end]
-        .iter()
-        .all(|&byte| matches!(byte, b'0' | b'.'));
-    if !value.is_finite() || (!exact_zero && (value == 0.0 || value.is_subnormal())) {
-        None
-    } else {
-        Some(K::Float)
+    match exponent(integer) {
+        Some(end) => (end, K::Float),
+        None => (integer, K::Integer),
     }
 }
 

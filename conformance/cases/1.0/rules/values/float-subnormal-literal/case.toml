@@ -1,0 +1,5 @@
+# Derivation: Float literals round to nearest binary64, permitting subnormals and underflow to
+#   signed zero, as input does. -1e-400 negates positive zero.
+operation = "read"
+section = "spec/1.0/values.md#numbers"
+source = "spec:spec/1.0/values.md#numbers"

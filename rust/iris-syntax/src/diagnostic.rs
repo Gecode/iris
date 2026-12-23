@@ -6,7 +6,8 @@ use rowan::{TextRange, TextSize};
 ///
 /// Codes are open to additions (ADR 0020), so a match outside this crate
 /// needs a wildcard arm. Compare [`as_str`](Self::as_str), the registered
-/// code, to tell codes apart:
+/// code or, for a [`Nesting`](Self::Nesting) stop, `resource-stop`, to tell
+/// codes apart:
 ///
 /// ```compile_fail
 /// use gecode_iris_syntax::DiagnosticCode;
@@ -31,6 +32,9 @@ pub enum DiagnosticCode {
     Syntax,
     Placement,
     Name,
+    /// No language error: the spec nests deeper than this implementation
+    /// follows, a resource stop. It has no registered code, and
+    /// [`as_str`](Self::as_str) names it `resource-stop`.
     Nesting,
     Function,
     Constant,
@@ -53,7 +57,7 @@ impl DiagnosticCode {
             Self::Syntax => "E-SOURCE-SYNTAX",
             Self::Placement => "E-SOURCE-CONTEXT",
             Self::Name => "E-SOURCE-NAME",
-            Self::Nesting => "E-SOURCE-CONTEXT",
+            Self::Nesting => "resource-stop",
             Self::Function => "E-SOURCE-NAME",
             Self::Constant => "E-SOURCE-LIBRARY",
             Self::LibrarySyntax => "E-LIBRARY-SYNTAX",
