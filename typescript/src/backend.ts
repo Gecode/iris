@@ -192,7 +192,9 @@ function call<T>(operation: () => T): T {
   try {
     return operation();
   } catch (thrown) {
-    if (thrown instanceof WebAssembly.RuntimeError) {
+    // An engine's RangeError, such as exhausted stack, can unwind through
+    // wasm frames that never return, so it is a trap as well.
+    if (thrown instanceof WebAssembly.RuntimeError || thrown instanceof RangeError) {
       throw trapped(thrown);
     }
     // Glue errors are not strings; they propagate unchanged.
@@ -205,7 +207,7 @@ function call<T>(operation: () => T): T {
 }
 
 /** The instance's state is unknown after a trap, so it is replaced. */
-function trapped(trap: WebAssembly.RuntimeError): IrisInternalError {
+function trapped(trap: Error): IrisInternalError {
   replaceOrDefer();
   return new IrisInternalError(
     `the WebAssembly module trapped (${trap.message}); later calls use a new instance`,

@@ -181,7 +181,11 @@ impl Renderer<'_> {
                     };
                     let inner = if !typed {
                         operand.dynamic()
-                    } else if operand.bare && !operand.text.starts_with(['-', '!']) {
+                    } else if operand.bare && sign == "!" {
+                        // Rust would fold `!` on a `bool`, so its operand is
+                        // always an expression.
+                        format!("lit({})", operand.text)
+                    } else if operand.bare && !operand.text.starts_with('-') {
                         operand.text.clone()
                     } else if operand.bare {
                         format!("lit({})", operand.text)
@@ -194,7 +198,7 @@ impl Renderer<'_> {
                         text: format!("{sign}{inner}"),
                         value: if typed { operand.value } else { Value::Dyn },
                         precedence: UNARY,
-                        bare: operand.bare && typed,
+                        bare: operand.bare && typed && inner == operand.text,
                         binders: operand.binders,
                     }
                 }

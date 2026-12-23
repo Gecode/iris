@@ -372,6 +372,16 @@ def test_indices_select_rows_and_cells_of_a_matrix(grids: iris.Data) -> None:
     assert grids.grids[0].cells[0, -1] == 3
 
 
+def test_slices_of_a_matrix_are_lists_of_rows(grids: iris.Data) -> None:
+    cells = grids.grids[0].cells
+    assert cells[0:1] == [[1, 2, 3]]
+    assert cells[::-1] == [[4, 5, 6], [1, 2, 3]]
+    assert cells[5:] == []
+    assert cells[-1:] == [[4, 5, 6]]
+    with pytest.raises(ValueError, match="slice step cannot be zero"):
+        cells[::0]
+
+
 @pytest.mark.parametrize(
     ("text", "shape"),
     [

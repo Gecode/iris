@@ -231,11 +231,9 @@ and `lsp_server` types". Checked against the JSON:
   `ErrorCode::Spec` holds sema's `ErrorCode`, and `LanguageVersion`,
   `TextRange` and `TextSize` come from syntax. A stable umbrella therefore
   pins those parts of sema and syntax too, unless they are hidden.
-- `Spec` is neither `Send` nor `Sync`, because it keeps syntax nodes; `Data`
-  is both. The umbrella documents it (`rust/gecode-iris/src/lib.rs:126`),
-  and the Python binding keeps the source and parses again for each
-  operation so that one Python `Spec` can be shared between threads
-  (`python/src/spec.rs:13`).
+- `Spec`, `Data` and `Library` are `Send` and `Sync`
+  (`rust/gecode-iris/src/lib.rs:69`). The Python binding holds one parsed
+  `Spec`, which threads share (`python/src/spec.rs:27`).
 - Builder plumbing sits in core's public API: `Spec::with_call_sites`,
   `Spec::call_sites` (`rust/iris-core/src/lib.rs:68`, `:75`) and
   `CallSites`, used only by `gecode-iris-build`. So does the CLI's summary
@@ -493,7 +491,7 @@ offers today; "none" means the operation does not exist in that API.
 | dzn | `Data::to_dzn`, `write_dzn`, `dzn.rs:26`, `:35` | `to_dzn()`, `_native.pyi:92` | `toDzn()`, `data.ts:191` | `Data::dzn()`, `data.hpp:576` | `Data.toDzn()`, `Data.java:100` | — |
 | Errors: code, message, input location, reader spec location, context, record path, call site | `Error` with `code` and accessors, `error.rs:124`–`286`; `Failure` separates host and unsupported failures, `lib.rs:297` | `Error` with the same fields; host failures raise built-in exceptions, `_error.py` | `IrisError`, `errors.ts:20`; `IrisInternalError` | `Error` with `ErrorDetails`, `error.hpp:104`, `:148`; files throw `std::system_error` | `IrisException` with a sealed `IrisError`, `IrisException.java:23` | Error codes are an enum in Rust, C++ and Java and a string in Python and TypeScript |
 | Budgets and cancellation | Budgets fixed by Specification §10; `ReadOptions` with a `CancellationToken`, reads only, `cancellation.rs:20` | budgets fixed; no cancellation | budgets fixed; no cancellation | budgets fixed; no cancellation | budgets fixed; interruption cancels, `Spec.java:31` | design-015 decides whether budgets are language semantics |
-| Concurrency | `Spec` is neither `Send` nor `Sync`; `Data` is both | one `Spec` shared between threads; it parses again for each operation, `python/src/spec.rs:13` | single-threaded; a `Spec` is disposable, `spec.ts:58` | threads read with one `Spec` at once, `spec.hpp:25`; tested under TSan | a `Spec` is immutable and shared, `Spec.java:29` | Rust is the exception |
+| Concurrency | `Spec`, `Data` and `Library` are `Send` and `Sync` | one parsed `Spec` shared between threads, `python/src/spec.rs:27` | single-threaded; a `Spec` is disposable, `spec.ts:58` | threads read with one `Spec` at once, `spec.hpp:25`; tested under TSan | a `Spec` is immutable and shared, `Spec.java:29` | TypeScript is the exception |
 
 **Operations to propose for every data API.** The rows of the table
 fall into two groups. An API offers each required operation, in its own

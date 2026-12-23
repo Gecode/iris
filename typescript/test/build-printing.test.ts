@@ -300,6 +300,32 @@ v: if flag > 3 then {
   );
 });
 
+test("reader ints take bigints beyond the safe integers", () => {
+  assertPrints(
+    (b) => {
+      b.field("g")
+        .untilNumber(-(2n ** 63n))
+        .read(int());
+      b.field("k").read(oneOf(["x", "y"]).asIndicesFrom(2n ** 53n + 1n));
+      b.field("l")
+        .line()
+        .read(charsOf("ab").asIndicesFrom(2n ** 53n + 1n));
+      const n = b.field("n").read(int());
+      b.field("rows").keyed(n, "id", 2n ** 53n + 1n, (row) => {
+        row.field("id").read(int());
+      });
+    },
+    `g: [until -9223372036854775808] int
+k: one of "x" | "y" as indices from 9007199254740993
+l: line chars "ab" as indices from 9007199254740993
+n: int
+rows: keyed n by id from 9007199254740993 line {
+  id: int
+}
+`,
+  );
+});
+
 test("keyed rows and choices", () => {
   assertPrints(
     (b) => {
@@ -560,8 +586,6 @@ again = header.x + 1
 });
 
 // Nested callbacks recurse in the caller; the builder's printing does not.
-// The WebAssembly reader's stack holds about 150 levels, so the deepest text
-// is printed and a shallower one is built.
 test("deep nesting prints without recursion", () => {
   const nest = (scope: Scope<HandleDepth, Presence>, depth: number): void => {
     if (depth === 0) {
@@ -585,9 +609,9 @@ test("deep nesting prints without recursion", () => {
       .block((s) => nest(s, depth));
     return b;
   };
-  const text = nested(200).source();
-  assert.equal(text.split("r: {").length - 1, 200);
-  nested(100).build();
+  const deepest = nested(200);
+  assert.equal(deepest.source().split("r: {").length - 1, 200);
+  deepest.build();
 });
 
 /** The program of rust/iris-build/tests/determinism.rs. */

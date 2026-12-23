@@ -132,6 +132,18 @@
   raise `E-SOURCE-NUMBER`. A reader spec nested deeper than the Rust front
   end follows makes `Spec.parse` raise `ResourceStop` rather than crash the
   process.
+- The spec builder checks every name a function or method takes: `name`,
+  both parts of `library`, `is_`, each part of `member`, a binder of
+  `over(...).named` and the key field of `keyed`. Text that is not an Iris
+  name, or is `_`, fails `build()` with a printable error at the call,
+  where it used to be printed into the spec as written; a name that is not
+  a `str` raises `TypeError`.
+- A slice of a `Matrix` view is a list of its rows, as a slice of an
+  `Array` is a list of its elements: `matrix[1:3]` gives rows 1 and 2.
+- `Schema` compares and hashes without recursion, so schemas of any depth
+  can be compared.
+- A `Spec` holds the parsed spec and shares it between threads, where it
+  used to parse its source again for each read.
 
 ## 0.1.0 - 2026-11-08
 

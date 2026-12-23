@@ -8,7 +8,7 @@
 //! oxfmt hugs it, except for the two arms of an `if`, which go one to a
 //! line. The events are walked with a loop and a stack of open functions,
 //! so nothing recurses with the spec.
-use super::expr::{Js, LINE_WIDTH, Operand, Renderer, TAB, int_literal};
+use super::expr::{Js, LINE_WIDTH, Operand, Renderer, TAB, number_literal};
 use super::names::Identifiers;
 use super::view::path_lines;
 use super::{handle_parts, quoted, type_argument_lines};
@@ -859,7 +859,7 @@ impl Writer<'_> {
                 }
                 let reader = Js::call("oneOf", &[labels]);
                 match base {
-                    Some(base) => reader.method("asIndicesFrom", &[int_literal(*base)]),
+                    Some(base) => reader.method("asIndicesFrom", &[number_literal(*base)]),
                     None => reader,
                 }
             }
@@ -934,7 +934,7 @@ impl Writer<'_> {
                     None => Js::call("chars", &[]),
                 };
                 match base {
-                    Some(base) => reader.method("asIndicesFrom", &[int_literal(*base)]),
+                    Some(base) => reader.method("asIndicesFrom", &[number_literal(*base)]),
                     None => reader,
                 }
             }
@@ -1176,7 +1176,7 @@ impl Writer<'_> {
             Prefix::UntilBlank => ("untilBlank", Vec::new()),
             Prefix::UntilBlankOrEof => ("untilBlankOrEof", Vec::new()),
             Prefix::UntilString(text) => ("until", vec![Js::name(quoted(text))]),
-            Prefix::UntilNumber(value) => ("untilNumber", vec![Js::name(value.to_string())]),
+            Prefix::UntilNumber(value) => ("untilNumber", vec![number_literal(*value)]),
             Prefix::UntilBigInt(digits) => ("untilBigint", vec![Js::name(quoted(digits))]),
             Prefix::Line => ("line", Vec::new()),
         };
@@ -1245,7 +1245,7 @@ impl Writer<'_> {
                     Finish::Choice => (Kind::Choice, 'c', "choice", Vec::new()),
                     Finish::Keyed { count, by, base } => {
                         let count = self.argument(count, Value::Int);
-                        let leading = vec![count, Js::name(quoted(by)), int_literal(*base)];
+                        let leading = vec![count, Js::name(quoted(by)), number_literal(*base)];
                         (Kind::Scope, 's', "keyed", leading)
                     }
                     Finish::Read(_) | Finish::If(_) => unreachable!("handled above"),

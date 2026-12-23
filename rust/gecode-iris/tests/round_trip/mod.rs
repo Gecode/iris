@@ -50,6 +50,15 @@ impl CorpusSpec {
 /// format library.
 pub const CORPUS_ROOTS: &[&str] = &["conformance/cases/1.0", "formats"];
 
+/// Escapes in the blanks of patterns, which a builder program must pass on
+/// as the blanks they stand for.
+pub const BLANK_ESCAPES: &str = "line \"a\\tb\\u{20}c {n:int}\"\n\
+                                 sections until \"\\tEND\" {\n  x: \"x\" int\n}\n";
+
+/// `!` on boolean literals, which a builder program must not fold.
+pub const NEGATED_LITERALS: &str =
+    "n: int\ncheck n != 0 && !(!false) \"z\"\ncheck !true || n > 0 \"t\"\n";
+
 /// Every distinct spec under [`CORPUS_ROOTS`], without the cases that
 /// request another language version: the same bytes with the same library
 /// files are one spec.

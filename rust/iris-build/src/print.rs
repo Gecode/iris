@@ -3,7 +3,7 @@
 use crate::error::{BuildErrorKind, Issue};
 use crate::expr::{Op, Quantifier, UnaryOp};
 use crate::state::{Level, State, Token};
-use crate::text::{float_magnitude, quoted};
+use crate::text::{float_magnitude, name_problem, quoted};
 use gecode_iris_core::CallSites;
 use std::collections::{HashMap, HashSet};
 
@@ -253,8 +253,15 @@ fn expression(ops: &[Op], level: Level, names: &mut Names) -> Printed {
             Op::Bool(value) => (value.to_string(), ATOM),
             Op::Ref(_) => ("_".into(), ATOM),
             Op::Binder(id, _) => (names.binder(*id), ATOM),
-            Op::Name(name) => ((*name).into(), ATOM),
-            Op::Library(namespace, name) => (format!("{namespace}.{name}"), ATOM),
+            Op::Name(name) => {
+                problems.extend(name_problem(name));
+                ((*name).into(), ATOM)
+            }
+            Op::Library(namespace, name) => {
+                problems.extend(name_problem(namespace));
+                problems.extend(name_problem(name));
+                (format!("{namespace}.{name}"), ATOM)
+            }
             Op::Path(path) => (path.clone(), ATOM),
             Op::Index(definition) => (names.index(*definition), ATOM),
             Op::Unary(operator) => {
@@ -285,10 +292,13 @@ fn expression(ops: &[Op], level: Level, names: &mut Names) -> Printed {
                 )
             }
             Op::Is(tag) => {
+                problems.extend(name_problem(tag));
                 let operand = wrap(stack.pop().expect("an operand"), SUM);
                 (format!("{operand} is {tag}"), COMPARISON)
             }
             Op::Member(path) => {
+                // A path of names, such as the one from a handle's member.
+                problems.extend(path.split('.').find_map(name_problem));
                 let operand = wrap(stack.pop().expect("an operand"), ATOM);
                 (format!("{operand}.{path}"), ATOM)
             }
@@ -320,6 +330,7 @@ fn expression(ops: &[Op], level: Level, names: &mut Names) -> Printed {
                     Quantifier::Sum => "sum",
                 };
                 let name = names.binder(*binder);
+                problems.extend(name_problem(&name));
                 let condition = condition.map_or(String::new(), |c| format!(" where {c}"));
                 (
                     format!("{function}({name} in {domain}{condition}: {body})"),

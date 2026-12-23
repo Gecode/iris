@@ -146,6 +146,25 @@
   `floatLit(5e-324)` no longer throw `E-SOURCE-NUMBER`. A reader spec nested
   deeper than the Rust front end follows makes `Spec.parse` throw
   `ResourceStop` rather than trap.
+- The spec builder checks every name a function or method takes: `name`,
+  both parts of `library`, `is`, each part of `member`, a binder of
+  `over(...).named` and the key field of `keyed`. Text that is not an Iris
+  name, or is `_`, fails `build()` with a printable error at the call,
+  where it used to be printed into the spec as written.
+- The ints a reader takes, `asIndicesFrom`, `untilNumber` and the base of
+  `keyed`, are `number | bigint`. A `number` beyond the safe integers or a
+  fraction fails `build()` at the call, and `iris gen builder --lang
+  typescript` writes a bigint literal such as `9007199254740993n` for an int
+  beyond the safe integers, whose digits a `number` literal lost.
+- `Instances.at` and `Catalog.at` throw `TypeError` for an index that is not
+  an integer, where they took a fraction's integer part and `NaN` as 0.
+- A `RangeError` from a JavaScript engine whose stack runs out inside the
+  WebAssembly module is a trap: it throws `IrisInternalError` and the
+  package replaces the instance, which it used to leave broken.
+- The WebAssembly module is linked with an 8 MiB stack in place of 1 MiB,
+  so a spec of 256 nested blocks reads instead of trapping.
+- The conformance driver's message for `catalog --format dzn` is the Rust
+  driver's.
 
 ## 0.1.0 - 2026-11-08
 

@@ -390,9 +390,9 @@ class Matrix(Generic[_T]):
     """A view of a matrix: a sequence of rows.
 
     The cells are ``int``s for ints, for decimals in their stored units and
-    for bigints of any size, or ``float``s. ``matrix[i]`` is a row as a list
-    and ``matrix[i, j]`` a cell. A matrix keeps its column count when it has
-    no rows.
+    for bigints of any size, or ``float``s. ``matrix[i]`` is a row as a list,
+    ``matrix[i:j]`` a list of rows and ``matrix[i, j]`` a cell. A matrix
+    keeps its column count when it has no rows.
     """
 
     @property
@@ -409,6 +409,10 @@ class Matrix(Generic[_T]):
     @overload
     def __getitem__(self, key: int, /) -> list[_T]:
         """The row at an index, which counts from the end when negative."""
+
+    @overload
+    def __getitem__(self, key: slice, /) -> list[list[_T]]:
+        """A list of the rows of a slice."""
 
     @overload
     def __getitem__(self, key: tuple[int, int], /) -> _T:

@@ -136,7 +136,7 @@ function successDocument(
 ): { document: string; errors: readonly IrisError[] } {
   if (request.operation === "catalog" && request.dzn) {
     throw new DOMException(
-      "catalog dzn has no form in the Specification yet; its command line is task v1-065",
+      "catalog data has no dzn form in Iris 1.0 (spec/1.0/data.md)",
       "NotSupportedError",
     );
   }

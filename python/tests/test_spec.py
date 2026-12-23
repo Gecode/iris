@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
@@ -370,6 +371,27 @@ def test_a_spec_has_the_schema_of_its_record_and_key() -> None:
     keyed = iris.Spec.parse("instances key name {\n  name: line word\n  value: line int\n}\n")
     assert keyed.key_schema == iris.Schema("string")
     assert keyed.read_all(b"a\n1\n").schema == keyed.schema
+
+
+def test_deep_schemas_compare_and_hash_without_recursion() -> None:
+    def nested(depth: int, leaf: Literal["int", "float"]) -> iris.Schema:
+        schema = iris.Schema(leaf)
+        for _ in range(depth):
+            schema = iris.Schema("array", element=schema)
+        return schema
+
+    depth = 5 * sys.getrecursionlimit()
+    first, second = nested(depth, "int"), nested(depth, "int")
+    assert first == second
+    assert hash(first) == hash(second)
+    assert {first: 1}[second] == 1
+    assert first != nested(depth, "float")
+    record = iris.Schema("record", fields=(("x", first),))
+    assert record == iris.Schema("record", fields=(("x", second),))
+    assert record != iris.Schema("record", fields=(("y", second),))
+    assert record != iris.Schema("variant", arms=(("x", second),))
+    assert iris.Schema("int", places=2) != iris.Schema("int")
+    assert iris.Schema("int") != "int"
 
 
 def test_a_key_of_the_wrong_kind_is_a_selector_error() -> None:

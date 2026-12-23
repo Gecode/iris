@@ -27,10 +27,7 @@ const HASHED_TAIL: usize = 9;
 pub(super) fn handle_identifier(name: &str) -> String {
     let identifier = snake_case(name, "name");
     if identifier.len() > WIDEST_ACCESSOR {
-        // FNV-1a: stable across platforms and releases.
-        let hash = identifier.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
-            (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
-        });
+        let hash = hash(&identifier);
         let start = identifier[..WIDEST_ACCESSOR - HASHED_TAIL].trim_end_matches('_');
         format!("{start}_{hash:08x}")
     } else if NOT_RAW.contains(&identifier.as_str()) {
@@ -42,8 +39,36 @@ pub(super) fn handle_identifier(name: &str) -> String {
     }
 }
 
+/// FNV-1a of `text`: stable across platforms and releases.
+fn hash(text: &str) -> u32 {
+    text.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    })
+}
+
+/// The identifier of a record view type or variant named by `words`, the
+/// snake case words of `name` joined with `_`, in upper camel case. One
+/// wider than `widest` keeps its start and ends in eight hex digits of a
+/// hash of the whole, so that it depends on no other name, and `Self`
+/// becomes `Self_`. Two names can have one identifier.
+pub(super) fn type_identifier(words: &str, widest: usize) -> String {
+    let identifier: String = words
+        .split('_')
+        .filter(|word| !word.is_empty())
+        .map(|word| word[..1].to_ascii_uppercase() + &word[1..])
+        .collect();
+    if identifier.len() > widest {
+        let hash = hash(&identifier);
+        format!("{}{hash:08x}", &identifier[..widest - 8])
+    } else if identifier == "Self" {
+        "Self_".to_owned()
+    } else {
+        identifier
+    }
+}
+
 /// `name` in snake case, as `non_snake_case` wants it, with no leading digit.
-fn snake_case(name: &str, fallback: &str) -> String {
+pub(super) fn snake_case(name: &str, fallback: &str) -> String {
     let characters: Vec<char> = name.chars().collect();
     let mut text = String::with_capacity(name.len() + 2);
     for (index, &character) in characters.iter().enumerate() {
@@ -78,14 +103,14 @@ fn snake_case(name: &str, fallback: &str) -> String {
 /// Keep accessor names bounded before adding a collision suffix.
 const WIDEST_ACCESSOR: usize = 40;
 
-/// Gives every name a Rust identifier that nothing else has.
+/// Gives every local of a builder program a Rust identifier that nothing
+/// else has.
 #[derive(Debug, Default)]
 pub(super) struct Identifiers {
     taken: HashSet<String>,
     /// The first suffix of each base that `unused` has not tried. Nothing leaves
     /// `taken`, so a suffix it rejected once stays rejected.
     next_suffixes: HashMap<String, usize>,
-    assigned: HashMap<String, String>,
     /// How many candidates `unused` has rejected.
     #[cfg(test)]
     rejected: usize,
@@ -95,19 +120,6 @@ impl Identifiers {
     fn reserved(&self, name: &str) -> bool {
         KEYWORDS.contains(&name) || RESERVED_NAMES.contains(&name)
     }
-    /// The identifier of `name`, the same one each time.
-    pub(super) fn named(&mut self, name: &str) -> String {
-        if let Some(identifier) = self.assigned.get(name) {
-            return identifier.clone();
-        }
-        let mut base = snake_case(name, "name");
-        base.truncate(WIDEST_ACCESSOR);
-        base.truncate(base.trim_end_matches('_').len());
-        let identifier = self.unused(base);
-        self.assigned.insert(name.to_owned(), identifier.clone());
-        identifier
-    }
-
     /// A new identifier for `name`, whatever was given before.
     pub(super) fn fresh(&mut self, name: &str) -> String {
         let mut base = snake_case(name, "name");
@@ -178,7 +190,7 @@ mod tests {
         let prefix = "n".repeat(WIDEST_ACCESSOR);
         let mut identifiers = Identifiers::default();
         for index in 0..NAMES {
-            identifiers.named(&format!("{prefix}{index}"));
+            identifiers.fresh(&format!("{prefix}{index}"));
         }
         assert_eq!(identifiers.taken.len(), NAMES);
         assert!(

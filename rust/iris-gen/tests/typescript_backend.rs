@@ -35,6 +35,28 @@ fn assert_statements(cases: &[(&str, &[&str])]) {
     }
 }
 
+/// An int literal of a reader beyond the safe integers is a `bigint`, which
+/// the builder takes there.
+#[test]
+fn reader_ints_beyond_the_safe_integers_are_bigints() {
+    let source = "i: [until -9223372036854775808] int\n\
+                  b: line chars \"ab\" as indices from 9007199254740993\n\
+                  c: one of \"x\" | \"y\" as indices from 9007199254740993\n\
+                  n: int\nk: keyed n by id from 9007199254740993 line { id: int }\n\
+                  j: [until -5] int\n";
+    let code = code(source);
+    for expected in [
+        ".untilNumber(-9223372036854775808n)",
+        ".asIndicesFrom(9007199254740993n)",
+        "oneOf([\"x\", \"y\"]).asIndicesFrom(9007199254740993n)",
+        ".keyed(n, \"id\", 9007199254740993n, ",
+        ".untilNumber(-5)",
+    ] {
+        assert!(code.contains(expected), "{expected} in:\n{code}");
+    }
+    assert!(!code.contains("intLit"), "{code}");
+}
+
 #[test]
 fn the_program_exports_its_handles_and_a_builder_and_prints_its_source() {
     let source = "n: int\njobs: [n] line {\n  m: int\n  \

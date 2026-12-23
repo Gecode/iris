@@ -105,7 +105,10 @@ test("read_all and catalog print their documents, and catalog dzn is misuse", ()
   const dzn = keyed("catalog", "--format", "dzn");
   assert.equal(dzn.status, 2);
   assert.equal(dzn.stdout.length, 0);
-  assert.match(dzn.stderr.toString(), /v1-065/);
+  assert.match(
+    dzn.stderr.toString(),
+    /catalog data has no dzn form in Iris 1\.0 \(spec\/1\.0\/data\.md\)/u,
+  );
 });
 
 test("dzn renders the selected instance and requires a selection", () => {

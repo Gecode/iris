@@ -177,6 +177,15 @@
   or layout lookup no longer scans every label. To migrate, read the labels
   through `as_slice`.
 
+- Record views name their accessors as the handles are named, `r#fn`,
+  `self_` and `fn_2` for fields `fn`, `self` and `fn_2`, never with a
+  numeric suffix. Their types join the path's words in upper camel case,
+  end in a hash past 60 columns and are `Self_` for a path `self`, in place
+  of `Self2`. Two views or two arms of one variant that would share a name
+  are the new `ViewError::RecordViewName`, naming both. To migrate, call
+  the accessors by their handle names and rename one of two clashing
+  fields or arms.
+
 ### Library
 
 - The front end follows the Specification where it did not. Only space,
@@ -444,6 +453,17 @@
   names up to the first error. `analyze` and `analyze_with_libraries` are
   unchanged. `Library::namespace_range` and `Library::constant_range` give
   the spans of a declaration's names.
+
+- gecode-iris-build checks every name a method takes: `name`, both parts of
+  `library`, `is`, each part of `member`, a binder of `over(...).named` and
+  the key field of `keyed`. Text that is not an Iris name, or is `_`, fails
+  `build()` with `BuildErrorKind::Printable` at the call, where it used to
+  be printed into the spec as written.
+
+- gecode-iris-gen decodes escapes in the blanks of a pattern, so a builder
+  program for `line "a\tb {n:int}"` writes a tab where it wrote `\\t`, and
+  the Rust and C++ backends print `!` on a boolean literal as `!lit(false)`,
+  where they used to fold it into the host literal `lit(!false)`.
 
 ### CLI
 

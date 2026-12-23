@@ -5,7 +5,7 @@ use crate::field::{Field, Local, Origin, Param, Valued, intern};
 use crate::pattern::Pattern;
 use crate::reader::{Discard, Inline, Named, NamedReader, Raise, Read, Reads, Scalar};
 use crate::state::{Kind, Level, Returned, Shared, State, Token};
-use crate::text::{is_name, quoted};
+use crate::text::{name_problem, quoted};
 use gecode_iris_core::handle::{D0, Depth, Leaf, Maybe, Presence, Required};
 use gecode_iris_core::{AccessError, CallSite, Library, Spec};
 use std::marker::PhantomData;
@@ -29,13 +29,10 @@ pub struct Scope<D = D0, O = Required> {
     marker: PhantomData<fn() -> (D, O)>,
 }
 
-fn checked_name(state: &mut State, name: &str, site: CallSite) -> &'static str {
-    if !is_name(name) || name == "_" {
-        state.issue(
-            BuildErrorKind::Printable,
-            format!("{name:?} is not a name; names are identifiers other than `_`"),
-            site,
-        );
+/// `name` interned, with a `Printable` issue at `site` unless it is a name.
+pub(crate) fn checked_name(state: &mut State, name: &str, site: CallSite) -> &'static str {
+    if let Some(problem) = name_problem(name) {
+        state.issue(BuildErrorKind::Printable, problem, site);
     }
     intern(name)
 }

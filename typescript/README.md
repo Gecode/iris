@@ -125,9 +125,9 @@ The export conditions of `gecode-iris` choose the entry point:
 The `inline` entry point embeds the module as base64 in
 `wasm/iris_js_inline.js` and compiles it synchronously, so it needs no file
 access, `fetch` or bundler support, and it works anywhere that compiles
-WebAssembly from bytes; workerd does not. The embedded module is 829,167
-bytes (810 KiB) raw and 354,160 bytes gzipped, a third more than the 621,859
-bytes (607 KiB) raw and 269,803 bytes gzipped of the `.wasm` file; `npm run
+WebAssembly from bytes; workerd does not. The embedded module is 840,131
+bytes (820 KiB) raw and 358,706 bytes gzipped, a third more than the 630,083
+bytes (615 KiB) raw and 272,736 bytes gzipped of the `.wasm` file; `npm run
 build` prints both. Chrome compiles modules up to 8 MB synchronously on the
 main thread, so the inline entry also works in a page.
 
@@ -189,8 +189,9 @@ policy.
   `RangeError`, and a key of the wrong type is the language error
   `E-CALL-SELECTOR`.
 - `spec.readAll(input, origin, options)` returns `Instances`, every
-  instance as `Data` in input order, with `length`, `at(index)`, iteration,
-  `schema`, `toJSON()` for the plain JSON value of each instance, whose
+  instance as `Data` in input order, with `length`, `at(index)` (which, like
+  a catalog's, throws `TypeError` for an index that is not an integer),
+  iteration, `schema`, `toJSON()` for the plain JSON value of each instance, whose
   `NarrowingError` path starts with the instance's index, `toPlainJSON()`
   for their plain JSON text as an array, and `toCanonicalJSON()` for the
   canonical document. A rejected instance fails the whole call.
@@ -415,9 +416,15 @@ that the reader does not support, and `Error` otherwise.
 
 A trap in the WebAssembly module, which only a bug in the package can cause,
 throws `IrisInternalError`. It is a subclass of `Error`, not of `IrisError`, and
-its `cause` is the original `WebAssembly.RuntimeError`. The package then
+its `cause` is the original `WebAssembly.RuntimeError`, or the `RangeError` of
+a JavaScript engine whose own stack ran out inside the module. The package then
 replaces the WebAssembly instance with a fresh one from the same compiled
 module, so later calls work, including calls on specs parsed before the trap.
+
+The module is linked with an 8 MiB stack, so blocks and expressions nest as
+deeply as the parser allows, 256 blocks and about 255 levels of an
+expression, in Node and in a page, through every entry point. Deeper blocks
+and expressions fail with an `IrisError`.
 
 If creating the fresh instance fails, the call still throws its own error, or
 returns its result after a call that leaves memory past the threshold. The replacement stays pending and is
@@ -649,7 +656,8 @@ npm run test:types
 
 `npm test` runs [`scripts/test.ts`](scripts/test.ts), which first builds the test build into the ignored `test-build/`
 directory: `node scripts/build.ts --fault-injection` builds `rust/iris-js` with
-its `fault-injection` feature, which adds the internal `armTrap` export, into
+its `fault-injection` feature, which adds the internal `armTrap` and
+`armStackOverflow` exports, into
 `test-build/wasm/` and copies `dist/` beside it. The package code is the same,
 but it loads the module that can force a trap; the published module has no
 such export. It then runs every `test/**/*.test.ts` file with `node:test`
@@ -670,9 +678,9 @@ threshold with the published module and checks that specs parsed earlier and
 data read earlier keep working, that memory returns to a fresh instance's
 size, and that the old memory is garbage-collected; `npm test` runs
 Node with `--expose-gc` for it. It also checks that only the test build's
-module exports `armTrap`. [`test/traps.test.ts`](test/traps.test.ts) forces
-traps through the test build in parsing and reading, checks that data read
-before a trap keeps its values, checks that
+module exports `armTrap` and `armStackOverflow`. [`test/traps.test.ts`](test/traps.test.ts) forces
+traps and an exhausted engine stack through the test build in parsing and
+reading, checks that data read before a trap keeps its values, checks that
 every call replaces an instance whose memory is past the threshold, and makes
 instantiation fail to check that a failed replacement never hides a call's
 result or error. Both use the internal `instanceMemory` export of
@@ -784,8 +792,8 @@ Wrangler's usage metrics off.
 [`test/conformance-driver.ts`](test/conformance-driver.ts) speaks the
 [driver protocol](../conformance/README.md#four-driver-commands) through the
 public API, with each `--library` file read by `Library.parse` and passed
-to `Spec.parse` in order, and `dzn` through `spec.dzn`. It refuses catalog dzn, which has no form in the
-Specification yet, with exit status 2. Its exported `respond` answers one
+to `Spec.parse` in order, and `dzn` through `spec.dzn`. It refuses catalog dzn, which has no form in Iris 1.0
+([data.md](../spec/1.0/data.md)), with exit status 2, as the Rust driver does. Its exported `respond` answers one
 request without writing anything, for the format builder driver. From the
 repository root:
 

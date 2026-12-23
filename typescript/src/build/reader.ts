@@ -3,7 +3,7 @@ import type { CallSite } from "../call-sites.js";
 import type { HandleDepth, HandleValue, Presence } from "../handle.js";
 import { operandOps, type Op, type Operable, type Operand, type Origin } from "./expr.js";
 import { Field, Index } from "./field.js";
-import { Choice, Scope } from "./scope.js";
+import { checkedName, Choice, Scope } from "./scope.js";
 import { caller } from "./site.js";
 import { CLOSE, expr, OPEN, text, type State, type Token } from "./state.js";
 import { quoted } from "./text.js";
@@ -69,9 +69,18 @@ export class Scalar<V extends HandleValue> extends Reader<V, 0> {
   }
 
   /** `... as indices from b`: the position of the label, counting from `b`. Applies to `one of`. */
-  asIndicesFrom(this: Scalar<"string">, base: number): Scalar<"int"> {
-    return new Scalar("int", [...this.tokens, text(` as indices from ${base}`)]);
+  asIndicesFrom(this: Scalar<"string">, base: number | bigint): Scalar<"int"> {
+    return new Scalar("int", [...this.tokens, text(" as indices from "), intToken(base)]);
   }
+}
+
+/**
+ * An int literal in a reader, a safe integer or a `bigint`, which `build()`
+ * refuses when it is neither or is beyond 64 bits, as it does in an
+ * expression.
+ */
+function intToken(value: number | bigint): Token {
+  return expr([{ op: "int", value }], "expr");
 }
 
 function scalar<V extends HandleValue>(valueType: V, spelling: string): Scalar<V> {
@@ -316,8 +325,8 @@ export class Chars<V extends "string" | "int"> extends Reader<V, 1> {
   }
 
   /** `... as indices from b`: each character's position in the alphabet. */
-  asIndicesFrom(this: Chars<"string">, base: number): Chars<"int"> {
-    return new Chars("int", [...this.tokens, text(` as indices from ${base}`)]);
+  asIndicesFrom(this: Chars<"string">, base: number | bigint): Chars<"int"> {
+    return new Chars("int", [...this.tokens, text(" as indices from "), intToken(base)]);
   }
 }
 
@@ -548,9 +557,9 @@ export class Read<D extends HandleDepth, P extends Presence, K extends Target> {
     return this.#prefix([text(`[until ${quoted(sentinel)}] `)]);
   }
 
-  /** `[until -1] scalar`: scalars up to a sentinel number. */
-  untilNumber(sentinel: number): Read<Next<D>, P, K> {
-    return this.#prefix([text(`[until ${sentinel}] `)]);
+  /** `[until -1] scalar`: scalars up to a sentinel int, a safe integer or a `bigint`. */
+  untilNumber(sentinel: number | bigint): Read<Next<D>, P, K> {
+    return this.#prefix([text("[until "), intToken(sentinel), text("] ")]);
   }
 
   /** `[until 0n] scalar`: scalars up to a bigint sentinel, given by its digits. */
@@ -648,13 +657,16 @@ export class Read<D extends HandleDepth, P extends Presence, K extends Target> {
   keyed<R>(
     count: Operand<"int">,
     by: string,
-    base: number,
+    base: number | bigint,
     body: (scope: Scope<Next<D>, P>) => R,
   ): [Out<K, "record", Next<D>, P>, R] {
+    const { state, site } = this.#context;
     const open = [
       text("keyed "),
       expr(operandOps(count, "int"), "atom"),
-      text(` by ${by} from ${base} line`),
+      text(` by ${checkedName(state, by, site)} from `),
+      intToken(base),
+      text(" line"),
     ];
     return this.#scoped(open, false, nextOf(this.#depth), body, true);
   }

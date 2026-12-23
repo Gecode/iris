@@ -59,6 +59,14 @@ def is_name(name: str) -> bool:
     return _NAME.match(name) is not None
 
 
+def name_problem(name: str) -> str | None:
+    """Why ``name`` cannot be printed where a name is required, if it
+    cannot: it is not an identifier, or it is ``_``."""
+    if is_name(name) and name != "_":
+        return None
+    return f"{quoted(name)} is not a name; names are identifiers other than `_`"
+
+
 class Rendered:
     __slots__ = ("issues", "sites", "text")
 
@@ -224,6 +232,13 @@ def _starts_with_key(text: str) -> bool:
     return rest != text and (rest == "" or rest[0] in ".[")
 
 
+def _check_names(problems: list[str], *names: str) -> None:
+    for name in names:
+        problem = name_problem(name)
+        if problem is not None:
+            problems.append(problem)
+
+
 def expression(ops: tuple[Any, ...], level: int, names: _Names) -> tuple[str, list[str]]:
     """Print postfix ``ops`` at ``level``, without recursion, with the
     problems of values that have no spelling."""
@@ -255,9 +270,13 @@ def expression(ops: tuple[Any, ...], level: int, names: _Names) -> tuple[str, li
             item = ("_", _ATOM)
         elif tag == "binder":
             item = (names.binder(op[1]), _ATOM)
-        elif tag in ("name", "path"):
+        elif tag == "name":
+            _check_names(problems, op[1])
+            item = (op[1], _ATOM)
+        elif tag == "path":
             item = (op[1], _ATOM)
         elif tag == "library":
+            _check_names(problems, op[1], op[2])
             item = (f"{op[1]}.{op[2]}", _ATOM)
         elif tag == "index":
             item = (names.index(op[1]), _ATOM)
@@ -270,8 +289,11 @@ def expression(ops: tuple[Any, ...], level: int, names: _Names) -> tuple[str, li
             low, high = (_SUM, _SUM) if precedence == _COMPARISON else (precedence, precedence + 1)
             item = (f"{_wrap(left, low)} {op[1]} {_wrap(right, high)}", precedence)
         elif tag == "is":
+            _check_names(problems, op[1])
             item = (f"{_wrap(stack.pop(), _SUM)} is {op[1]}", _COMPARISON)
         elif tag == "member":
+            # A path of names, such as the one from a handle's member.
+            _check_names(problems, *op[1].split("."))
             item = (f"{_wrap(stack.pop(), _ATOM)}.{op[1]}", _ATOM)
         elif tag == "member_of":
             item = (f"{_wrap(stack.pop(), _ATOM)}._", _ATOM)
@@ -284,7 +306,9 @@ def expression(ops: tuple[Any, ...], level: int, names: _Names) -> tuple[str, li
             body = _wrap(stack.pop(), _OR)
             condition = f" where {_wrap(stack.pop(), _OR)}" if op[4] else ""
             domain = _wrap(stack.pop(), _OR)
-            item = (f"{op[1]}({names.binder(op[2])} in {domain}{condition}: {body})", _ATOM)
+            binder = names.binder(op[2])
+            _check_names(problems, binder)
+            item = (f"{op[1]}({binder} in {domain}{condition}: {body})", _ATOM)
         else:
             raise AssertionError(f"unknown operation {tag}")
         stack.append(item)

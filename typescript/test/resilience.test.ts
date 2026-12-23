@@ -29,8 +29,10 @@ function counted(n: number): string {
 const LARGE = counted(Math.ceil(MEMORY_THRESHOLD / 16));
 
 test("only the test build's module can force a trap", () => {
-  assert.ok(!exportNames("../wasm").includes("armTrap"));
-  assert.ok(exportNames("../test-build/wasm").includes("armTrap"));
+  for (const name of ["armTrap", "armStackOverflow"]) {
+    assert.ok(!exportNames("../wasm").includes(name));
+    assert.ok(exportNames("../test-build/wasm").includes(name));
+  }
 });
 
 test("a read past the memory threshold leaves a fresh instance", () => {

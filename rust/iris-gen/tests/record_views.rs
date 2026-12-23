@@ -57,11 +57,11 @@ fn variant_views_are_enums_of_arm_payloads_and_bigints_borrow_exact_values() {
     .unwrap();
     let source = view_code(&parsed, &analyze(&parsed), Language::Rust).unwrap();
     assert!(source.contains(
-        "pub enum RootX<'a> {\n    Number(RootXNumber<'a>),\n    Self2(RootXSelf<'a>),\n}"
+        "pub enum RootX<'a> {\n    Number(RootXNumber<'a>),\n    Self_(RootXSelf<'a>),\n}"
     ));
     assert!(source.contains("\"number\" => Self::Number(RootXNumber(value_)),"));
-    assert!(source.contains("_ => Self::Self2(RootXSelf(value_)),"));
-    assert!(source.contains("Self::Self2(_) => \"self\","));
+    assert!(source.contains("_ => Self::Self_(RootXSelf(value_)),"));
+    assert!(source.contains("Self::Self_(_) => \"self\","));
     assert!(
         source.contains(
             "fn x(self) -> RootX<'a> {\n        RootX::new(self.0.field(\"x\").unwrap())"
@@ -69,4 +69,75 @@ fn variant_views_are_enums_of_arm_payloads_and_bigints_borrow_exact_values() {
     );
     assert!(source.contains("fn value(self) -> &'a gecode_iris::BigInt"));
     assert!(source.contains("fn cells(self) -> gecode_iris::record::BigIntMatrix<'a>"));
+}
+
+fn rust_view(source: &str) -> Result<String, ViewError> {
+    let parsed = parse(source.as_bytes(), "reader", LanguageVersion::SUPPORTED).unwrap();
+    view_code(&parsed, &analyze(&parsed), Language::Rust)
+}
+
+/// An accessor has its handle's name, whatever the order of the fields.
+#[test]
+fn accessors_are_named_as_handles_are() {
+    for source in [
+        "fn: int\nfn_2: int\nmatch: int\nself: int\nr: { super: int }\n",
+        "r: { super: int }\nself: int\nmatch: int\nfn_2: int\nfn: int\n",
+    ] {
+        let source = rust_view(source).unwrap();
+        for (accessor, field) in [
+            ("r#fn", "fn"),
+            ("fn_2", "fn_2"),
+            ("r#match", "match"),
+            ("self_", "self"),
+            ("super_", "super"),
+        ] {
+            assert!(
+                source.contains(&format!(
+                    "pub fn {accessor}(self) -> i64 {{\n        self.0.field(\"{field}\")"
+                )),
+                "{source}"
+            );
+        }
+        assert!(source.contains("pub const r#fn: Field<Int>"), "{source}");
+        assert!(source.contains("pub fn r(self) -> RootR<'a>"), "{source}");
+    }
+}
+
+/// Two arms or two records whose views would share one name are an error,
+/// never a numeric suffix.
+#[test]
+fn views_that_would_share_a_name_are_an_error() {
+    let arms = "v: choice {\n  \"a\" => one_x { q: int }\n  otherwise => oneX { r: int }\n}\n";
+    assert_eq!(
+        rust_view(arms).unwrap_err(),
+        ViewError::RecordViewName {
+            identifier: "OneX".into(),
+            first: "the arm 'one_x' of 'v'".into(),
+            second: "the arm 'oneX' of 'v'".into(),
+        }
+    );
+    let types = "v: choice {\n  \"a\" => p { q: int }\n  otherwise => z { r: int }\n}\n\
+                 v_p: { s: int }\n";
+    assert_eq!(
+        rust_view(types).unwrap_err().to_string(),
+        "the record views of the arm 'p' of 'v' and 'v_p' would both be named `RootVP`; \
+         rename one of them"
+    );
+}
+
+/// A long path ends its type name in a hash of the whole, so that two long
+/// paths with one start have types of their own.
+#[test]
+fn long_type_names_end_in_a_hash() {
+    let long = "a".repeat(70);
+    let source = rust_view(&format!("{long}1: {{ x: int }}\n{long}2: {{ x: int }}\n")).unwrap();
+    let types: Vec<&str> = source
+        .lines()
+        .filter_map(|line| line.strip_prefix("pub struct "))
+        .map(|line| line.split('<').next().unwrap())
+        .collect();
+    let long: Vec<&&str> = types.iter().filter(|ty| **ty != "Root").collect();
+    assert_eq!(long.len(), 2, "{source}");
+    assert!(long.iter().all(|ty| ty.len() == 60), "{types:?}");
+    assert_ne!(long[0], long[1]);
 }

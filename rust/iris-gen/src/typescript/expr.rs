@@ -199,6 +199,17 @@ pub(super) fn int_literal(value: i64) -> Js {
     }
 }
 
+/// `value` where the builder takes a `number | bigint`: a `bigint`
+/// literal beyond the safe integers.
+pub(super) fn number_literal(value: i64) -> Js {
+    const SAFE: i64 = (1 << 53) - 1;
+    if (-SAFE..=SAFE).contains(&value) {
+        Js::name(value.to_string())
+    } else {
+        Js::name(format!("{value}n"))
+    }
+}
+
 fn float_literal(value: f64) -> Js {
     Js::call("floatLit", &[Js::name(format!("{value:?}"))])
 }

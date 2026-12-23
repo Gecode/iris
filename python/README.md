@@ -126,7 +126,8 @@ or example that still uses the 0.1 API.
   absent optional element is `None`. A matrix of ints, decimals, bigints or
   floats is a `Matrix` view: `shape` is `(rows, columns)`, kept when there
   are no rows, `strides` is `(columns, 1)` in cells, `len` counts rows,
-  `matrix[i]` is a row as a list and `matrix[i, j]` a cell.
+  `matrix[i]` is a row as a list, a slice such as `matrix[1:3]` a list of
+  rows, and `matrix[i, j]` a cell.
 - A scalar is an `int`, `float`, `bool` or `str`. An exact decimal is an
   `int` in its stored units: with `places` from its `Schema`,
   `Decimal(units).scaleb(-places)` is the exact value. A bigint is an exact
@@ -253,9 +254,8 @@ or example that still uses the 0.1 API.
   otherwise.
 
 The reader releases the GIL, and one `Spec` can be shared between threads.
-The Rust `Spec` must stay on one thread, so the Python `Spec` keeps the spec
-source and its libraries and parses again for each read, which takes
-microseconds.
+The Python `Spec` holds the Rust `Spec`, which is `Send` and `Sync`, so the
+spec is parsed once and every read on any thread uses it.
 
 ## Public API and stability
 

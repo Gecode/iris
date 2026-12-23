@@ -1,6 +1,6 @@
 //! Readers: scalars, matrices and the fluent field statement.
 use crate::expr::{BigInt, Bool, Float, Int, IntoExpr, Op, Operand, Str, Value};
-use crate::field::{Field, Index, Origin, Valued, intern};
+use crate::field::{Field, Index, Origin, Valued};
 use crate::scope::{Context, Scope};
 use crate::state::{Kind, Level, Opaque, Shared, Token};
 use crate::text::quoted;
@@ -822,10 +822,11 @@ impl<D: Depth, O: Presence, T: Target> Read<D, O, T> {
         base: i64,
         body: impl FnOnce(&Scope<D::Next, O>) -> R,
     ) -> (T::Out<crate::expr::Record, D::Next, O>, R) {
+        let by = crate::scope::checked_name(&mut self.state.borrow_mut(), by, self.site);
         let open = vec![
             Token::Text("keyed ".into()),
             Token::Expr(count.operand().ops, Level::Atom),
-            Token::Text(format!(" by {} from {base} line", intern(by))),
+            Token::Text(format!(" by {by} from {base} line")),
         ];
         self.raise::<D::Next>()
             .scoped(open, false, |scope: &Scope<D::Next, O>| {

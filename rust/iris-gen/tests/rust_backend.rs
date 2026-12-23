@@ -25,6 +25,22 @@ fn assert_statements(cases: &[(&str, &[&str])]) {
     }
 }
 
+/// An escape in a pattern's blanks is a blank of the pattern, never a
+/// backslash.
+#[test]
+fn escapes_in_the_blanks_of_a_pattern_are_decoded() {
+    assert_statements(&[
+        (
+            "line \"a\\tb\\u{20}c {n:int}\"\n",
+            &["b.line(pattern!(\"a\\tb c {n}\"));"],
+        ),
+        (
+            "sections until \"\\tEND\" {\n  x: \"x\" int\n}\n",
+            &["let r1 = b.sections(until(\"\\tEND\"));"],
+        ),
+    ]);
+}
+
 #[test]
 fn settings() {
     assert_statements(&[
@@ -277,6 +293,12 @@ fn expressions() {
             "check x >= 0 && !(x < 0) \"sign\"",
             "b.check(x.ge(0) & (!x.lt(0)), \"sign\");",
         ),
+        // `!` on a literal stays in the spec; Rust would fold it.
+        (
+            "check x > 0 && !(!false) \"not\"",
+            "b.check(x.gt(0) & (!(!lit(false))), \"not\");",
+        ),
+        ("check !true \"true\"", "b.check(!lit(true), \"true\");"),
         (
             "check v is p || x == 1 \"tag\"",
             "b.check(v.is(\"p\") | x.eq(1), \"tag\");",

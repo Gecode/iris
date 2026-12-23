@@ -29,6 +29,13 @@ pub(crate) fn float_magnitude(value: f64) -> Option<String> {
     value.is_finite().then(|| format!("{:?}", value.abs()))
 }
 
+/// Why `name` cannot be printed where a name is required, if it cannot:
+/// it is not an identifier, or it is `_`.
+pub(crate) fn name_problem(name: &str) -> Option<String> {
+    (!is_name(name) || name == "_")
+        .then(|| format!("{name:?} is not a name; names are identifiers other than `_`"))
+}
+
 /// Whether `name` is an Iris name.
 pub(crate) fn is_name(name: &str) -> bool {
     let mut characters = name.chars();

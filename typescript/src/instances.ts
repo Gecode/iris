@@ -62,9 +62,12 @@ export class Instances implements Iterable<Data> {
     return this.#items.length;
   }
 
-  /** The instance at an index, counting from the end when negative, or `undefined`. */
+  /**
+   * The instance at an index, counting from the end when negative, or
+   * `undefined`. An index that is not a safe integer throws `TypeError`.
+   */
   at(index: number): Data | undefined {
-    return this.#items.at(index);
+    return this.#items.at(checkedIndex(index));
   }
 
   [Symbol.iterator](): Iterator<Data> {
@@ -142,9 +145,12 @@ export class Catalog implements Iterable<CatalogEntry> {
     return this.#entries.length;
   }
 
-  /** The entry at an index, counting from the end when negative, or `undefined`. */
+  /**
+   * The entry at an index, counting from the end when negative, or
+   * `undefined`. An index that is not a safe integer throws `TypeError`.
+   */
   at(index: number): CatalogEntry | undefined {
-    return this.#entries.at(index);
+    return this.#entries.at(checkedIndex(index));
   }
 
   [Symbol.iterator](): Iterator<CatalogEntry> {
@@ -221,4 +227,12 @@ function instanceKey(key: unknown): InstanceKey | null {
 
 function member(value: unknown, name: string): unknown {
   return typeof value === "object" && value !== null ? Reflect.get(value, name) : undefined;
+}
+
+/** `index`, which must be a safe integer, as the views' `at` requires. */
+function checkedIndex(index: number): number {
+  if (!Number.isSafeInteger(index)) {
+    throw new TypeError("an index is an integer");
+  }
+  return index;
 }

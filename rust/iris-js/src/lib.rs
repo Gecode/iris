@@ -50,8 +50,12 @@
 //! The wasm32 export `instance_memory` is internal to the package and absent
 //! from its published declarations: it gives the instance's memory, which the
 //! package measures after each call. With the off-by-default `fault-injection`
-//! feature, the internal export `armTrap` lets the package's tests force the
-//! trap that a bug would cause; the published module never has it.
+//! feature, the internal exports `armTrap` and `armStackOverflow` let the
+//! package's tests force the trap that a bug would cause and the `RangeError`
+//! of an exhausted engine stack; the published module never has them.
+//!
+//! The module is linked with an 8 MiB stack (`build.rs`) in place of the
+//! target's 1 MiB, so that specs at the language's nesting limits fit.
 pub mod library;
 pub mod transfer;
 
@@ -249,10 +253,35 @@ pub fn arm_trap() {
     TRAP_ARMED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
+#[cfg(all(target_arch = "wasm32", feature = "fault-injection"))]
+static OVERFLOW_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Internal, for the package's tests: the next `parse`, `read`, `readAll`,
+/// `catalog` or `dzn` recurses until the engine's stack runs out, which the
+/// engine reports as a `RangeError` rather than a trap.
+#[cfg(all(target_arch = "wasm32", feature = "fault-injection"))]
+#[wasm_bindgen(js_name = armStackOverflow)]
+pub fn arm_stack_overflow() {
+    OVERFLOW_ARMED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// One more call for each level, until the engine's stack runs out first.
+#[cfg(all(target_arch = "wasm32", feature = "fault-injection"))]
+fn recurse(depth: u64) -> u64 {
+    if depth == u64::MAX {
+        return depth;
+    }
+    std::hint::black_box(recurse(std::hint::black_box(depth + 1))).wrapping_add(1)
+}
+
 fn trap_if_armed() {
     #[cfg(all(target_arch = "wasm32", feature = "fault-injection"))]
     if TRAP_ARMED.swap(false, std::sync::atomic::Ordering::Relaxed) {
         core::arch::wasm32::unreachable();
+    }
+    #[cfg(all(target_arch = "wasm32", feature = "fault-injection"))]
+    if OVERFLOW_ARMED.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        std::hint::black_box(recurse(0));
     }
 }
 

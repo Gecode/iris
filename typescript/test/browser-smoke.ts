@@ -76,11 +76,13 @@ after(async () => {
 test("the browser entry parses at module scope after top-level await", async () => {
   assert.deepEqual(JSON.parse(await resultOf("/browser.html")), expected);
   assert.deepEqual(JSON.parse(await resultOf("/browser.html", "checked")), expectedConversions);
+  assert.equal(await resultOf("/browser.html", "deep"), "7");
 });
 
 test("the inline entry parses at module scope in a page", async () => {
   assert.deepEqual(JSON.parse(await resultOf("/inline.html")), expected);
   assert.deepEqual(JSON.parse(await resultOf("/inline.html", "checked")), expectedConversions);
+  assert.equal(await resultOf("/inline.html", "deep"), "7");
 });
 
 for (const path of ["/build.html", "/build-inline.html"]) {

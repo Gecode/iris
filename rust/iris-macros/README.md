@@ -36,7 +36,8 @@ leaves the field absent in some result. A keyword is raw, as `r#fn`, and a name
 wider than 40 columns ends in a hash of the whole, as in `iris gen`. A field
 whose handle would be named `spec` or `root`, or two paths of one name, such as a
 root field `a_b` and the field `b` of a record `a`, are a compile error that
-names both, as `iris gen` fails for them. The
+names both, as `iris gen` fails for them, and so are two record views of one
+name, such as the arms `one_x` and `oneX` of a choice. The
 expansion allows no lint, so it compiles under `#![forbid(dead_code)]`. Code
 outside the block cannot name `TypedSpec`; the `gecode-iris` documentation says
 how to keep the parts in a named type.

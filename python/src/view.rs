@@ -365,13 +365,23 @@ impl PyMatrix {
         self.shape().0
     }
 
-    /// The row at an index as a list, or the cell at `(row, column)`.
+    /// The row at an index as a list, a list of the rows of a slice, as an
+    /// `Array` gives its elements, or the cell at `(row, column)`.
     fn __getitem__<'py>(
         &self,
         py: Python<'py>,
         key: &Bound<'py, PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        item(py, &self.cursor, key)
+        let Ok(slice) = key.cast::<PySlice>() else {
+            return item(py, &self.cursor, key);
+        };
+        let rows = isize::try_from(self.shape().0).expect("a row count fits isize");
+        let bounds = slice.indices(rows)?;
+        let rows = (0..bounds.slicelength).map(|taken| {
+            let at = bounds.start + bounds.step * isize::try_from(taken).expect("within isize");
+            item(py, &self.cursor, &at.into_pyobject(py)?.into_any())
+        });
+        Ok(PyList::new(py, rows.collect::<PyResult<Vec<_>>>()?)?.into_any())
     }
 
     fn __iter__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {

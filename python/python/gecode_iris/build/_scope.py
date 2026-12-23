@@ -13,7 +13,7 @@ from gecode_iris.build._error import BuildError, Issue
 from gecode_iris.build._expr import _of_kind, described, kind_of, operand
 from gecode_iris.build._handle import Field, make, parse
 from gecode_iris.build._pattern import check_pattern, pattern_tokens
-from gecode_iris.build._print import is_name, quoted, render
+from gecode_iris.build._print import name_problem, quoted, render
 from gecode_iris.build._reader import (
     DiscardRead,
     Read,
@@ -33,15 +33,12 @@ _O = TypeVar("_O")
 _P = TypeVar("_P")
 
 
-def _checked_name(state: State, name: str, site: CallSite) -> str:
+def checked_name(state: State, name: str, site: CallSite) -> str:
     if not isinstance(name, str):
         raise TypeError(f"a name is a str, not {type(name).__name__}")
-    if not is_name(name) or name == "_":
-        state.issue(
-            "printable",
-            f"{quoted(name)} is not a name; names are identifiers other than `_`",
-            site,
-        )
+    problem = name_problem(name)
+    if problem is not None:
+        state.issue("printable", problem, site)
     return name
 
 
@@ -176,7 +173,7 @@ class Scope(Generic[_O]):
     def field(self, name: str) -> Any:
         """``name: reader``: a field, finished by its reader."""
         site = caller()
-        _checked_name(self._state, name, site)
+        checked_name(self._state, name, site)
         return Read._begin(
             self._state, self._scope, _Named(name), site, f"{name}: ", self._depth, self._maybe
         )
@@ -195,7 +192,7 @@ class Scope(Generic[_O]):
         ``ib.IntField[list[int]]`` for a copy of the projection ``xs.x``.
         ``build()`` checks the handle against the reader spec's schema."""
         site = caller()
-        _checked_name(self._state, name, site)
+        checked_name(self._state, name, site)
         kind = kind_of(value)
         if as_ is None:
             depth, maybe = self._depth, self._maybe
@@ -213,7 +210,7 @@ class Scope(Generic[_O]):
         """``let name = expr``: a value for later expressions, absent from the
         result. It returns an expression, not a handle."""
         site = caller()
-        _checked_name(self._state, name, site)
+        checked_name(self._state, name, site)
         kind = kind_of(value)
         self._statement(site, (("text", f"let {name} = "), ("expr", operand(value, kind), EXPR)))
         return _of_kind(kind, (("ref", self._define(name, "local", site)),))
@@ -224,7 +221,7 @@ class Scope(Generic[_O]):
         and arrays the named reader keeps."""
         site = caller()
         state = self._state
-        _checked_name(state, name, site)
+        checked_name(state, name, site)
         scope = self._scope
         state.check_open(scope, site)
         state.tokens.append(("statement", site))
@@ -313,7 +310,7 @@ class Scope(Generic[_O]):
         the pattern reads with the scalar ``reader``."""
         site = caller()
         state = self._state
-        _checked_name(state, name, site)
+        checked_name(state, name, site)
         scalar = _scalar(reader, "capture")
         tokens = _resolved(state, self._scope, scalar._tokens, site)
         definition = state.define(self._scope, name, "field", site)
@@ -516,7 +513,7 @@ class Arms(Generic[_O]):
     def arm(self, name: str, *labels: str) -> Any:
         """``name: "LABEL" | "ALIAS" ...``: an arm, finished by its reader."""
         site = caller()
-        _checked_name(self._parent._state, name, site)
+        checked_name(self._parent._state, name, site)
         return arm_class(self._parent._depth)(
             self, name, labels, (), site, self._parent._depth, self._parent._maybe
         )
@@ -1031,7 +1028,7 @@ class Choice(Generic[_O]):
 
         def enter(scope: Scope[Any]) -> None:
             state = self._state
-            _checked_name(state, tag, site)
+            checked_name(state, tag, site)
             state.check_open(choice, site)
             state.tokens.append(("statement", site))
             if line is None:
@@ -1209,7 +1206,7 @@ class SpecBuilder(Scope0[Any]):
         return self._setting(caller(), f"separators {quoted(characters)}")
 
     def _param(self, site: CallSite, name: str, reader: Reader, default: object) -> Any:
-        _checked_name(self._state, name, site)
+        checked_name(self._state, name, site)
         scalar = _scalar(reader, "param")
         tokens: list[Token] = [("text", f"param {name}: "), *scalar._tokens]
         if default is not None:

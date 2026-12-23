@@ -214,7 +214,8 @@ fn round_trip_every_spec() {
 const LAYOUT_LENGTHS: &[usize] = &[1, 16, 33, 56, 72, 96];
 
 /// Specs beyond the corpus: every layout form at a few widths, operands that
-/// print alike, and names that Python or the program itself uses.
+/// print alike, names that Python or the program itself uses, escapes in the
+/// blanks of patterns and `!` on boolean literals.
 fn extra_specs() -> Vec<(String, String)> {
     let mut specs = Vec::new();
     for (title, form) in layout_forms::FORMS {
@@ -239,6 +240,11 @@ fn extra_specs() -> Vec<(String, String)> {
         }
     }
     specs.push(("own_names".into(), own_names()));
+    specs.push(("blank_escapes".into(), round_trip::BLANK_ESCAPES.into()));
+    specs.push((
+        "negated_literals".into(),
+        round_trip::NEGATED_LITERALS.into(),
+    ));
     specs
 }
 

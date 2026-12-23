@@ -7,9 +7,7 @@ use crate::{
     schema,
     view::Held,
 };
-use gecode_iris::{
-    Failure, HostError, InstanceKey, Library, Params, Selector, Spec, record::Schema,
-};
+use gecode_iris::{Failure, HostError, InstanceKey, Library, Params, Selector, Spec};
 use pyo3::{
     exceptions::{PyTypeError, PyValueError},
     prelude::*,
@@ -21,18 +19,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// A parsed and checked reader spec.
-///
-/// `gecode_iris::Spec` holds syntax nodes that must stay on one thread, so a
-/// `PySpec` keeps the source bytes instead and parses them again for each
-/// operation, on the calling thread. Parsing takes microseconds, and one
-/// `PySpec` can then be shared between Python threads.
+/// A parsed and checked reader spec, which Python threads share: a
+/// `gecode_iris::Spec` is `Send` and `Sync`, and serves reads on many
+/// threads at once.
 #[pyclass(name = "Spec", module = "gecode_iris", frozen)]
 pub struct PySpec {
-    source: Box<[u8]>,
-    origin: String,
-    /// The host libraries, registered in order before each parse.
-    libraries: Vec<Library>,
+    spec: Spec,
     /// The `Library` objects the spec was parsed with, as a tuple.
     library_objects: Py<PyTuple>,
     /// The `gecode_iris.Schema` of the result record.
@@ -231,8 +223,7 @@ impl PySpec {
 }
 
 impl PySpec {
-    /// Parses once so that errors surface now and the schemas are known;
-    /// operations parse again.
+    /// Parses and checks once, so that errors surface now.
     fn checked(
         py: Python<'_>,
         source: Box<[u8]>,
@@ -244,29 +235,22 @@ impl PySpec {
             .iter()
             .map(|library| Ok(library.cast::<PyLibrary>()?.get().library.clone()))
             .collect::<PyResult<_>>()?;
-        // The parsed spec cannot leave this thread, so it is dropped here
-        // and only its schemas are kept.
-        let (record, key): (Schema, Option<Schema>) = py
-            .detach(|| {
-                Spec::parse_with_libraries(&source, &origin, &libraries)
-                    .map(|spec| (spec.schema().clone(), spec.key_schema().cloned()))
-            })
+        let spec = py
+            .detach(|| Spec::parse_with_libraries(&source, &origin, &libraries))
             .map_err(|failure| error::failure_to_err(py, failure, None, call_sites.as_ref()))?;
         Ok(Self {
-            source,
-            origin,
-            libraries,
-            library_objects: library_objects.unbind(),
-            schema: schema::schema_object(py, &record)?.unbind(),
-            key_schema: key
-                .map(|key| schema::schema_object(py, &key).map(Bound::unbind))
+            schema: schema::schema_object(py, spec.schema())?.unbind(),
+            key_schema: spec
+                .key_schema()
+                .map(|key| schema::schema_object(py, key).map(Bound::unbind))
                 .transpose()?,
+            spec,
+            library_objects: library_objects.unbind(),
             call_sites,
         })
     }
 
-    /// Runs `operation` on a freshly parsed spec and the input, without the
-    /// GIL.
+    /// Runs `operation` on the spec and the input, without the GIL.
     fn run<T: Send>(
         &self,
         py: Python<'_>,
@@ -281,9 +265,8 @@ impl PySpec {
             .transpose()?
             .unwrap_or_default();
         py.detach(|| {
-            let spec = Spec::parse_with_libraries(&self.source, &self.origin, &self.libraries)?;
             let (input, origin) = source.input()?;
-            operation(&spec, &input, &origin, &params)
+            operation(&self.spec, &input, &origin, &params)
         })
         .map_err(|failure| {
             error::failure_to_err(py, failure, source.path(), self.call_sites.as_ref())

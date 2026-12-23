@@ -38,7 +38,7 @@ import {
 } from "./reader.js";
 import { caller } from "./site.js";
 import { CLOSE, expr, OPEN, State, text, type Token } from "./state.js";
-import { isName, quoted } from "./text.js";
+import { nameProblem, quoted } from "./text.js";
 
 /** @internal What a block was opened for. */
 export interface Context {
@@ -47,13 +47,11 @@ export interface Context {
   readonly site: CallSite | null;
 }
 
-function checkedName(state: State, name: string, site: CallSite | null): string {
-  if (!isName(name)) {
-    state.issue(
-      "printable",
-      `${JSON.stringify(name)} is not a name; names are identifiers other than \`_\``,
-      site,
-    );
+/** @internal `name`, with a `printable` issue at `site` unless it is a name. */
+export function checkedName(state: State, name: string, site: CallSite | null): string {
+  const problem = nameProblem(name);
+  if (problem !== null) {
+    state.issue("printable", problem, site);
   }
   return name;
 }

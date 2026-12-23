@@ -73,8 +73,13 @@ and unfinished cases.
   `WebAssembly.Memory`, which the package measures after each call.
 - The off-by-default `fault-injection` feature adds the internal export
   `armTrap()`, which makes the next `parse`, `read`, `dzn` or `catalog` trap with
-  `unreachable`, as a panic does. Only the package's test build enables it,
-  so the published module has no such export.
+  `unreachable`, as a panic does, and `armStackOverflow()`, which makes the
+  next such call recurse until the JavaScript engine's stack runs out. Only
+  the package's test build enables it, so the published module has no such
+  export.
+- [`build.rs`](build.rs) links the wasm32 module with an 8 MiB stack in
+  place of the default 1 MiB, so that specs nested as deeply as the reader
+  allows, 256 blocks, fit.
 
 [`src/transfer.rs`](src/transfer.rs) documents the transfer layout: the
 schema in pre-order, then one column per schema node in pre-order, as

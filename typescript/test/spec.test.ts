@@ -244,6 +244,18 @@ test("readAll returns every instance and its document", () => {
   );
 });
 
+test("instances and catalog entries are at integer indices", () => {
+  const spec = Spec.parse(KEYED);
+  for (const list of [spec.readAll("a 1\n"), spec.catalog(THREE)]) {
+    assert.notEqual(list.at(0), undefined);
+    for (const index of [1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53]) {
+      assert.throws(() => list.at(index), { name: "TypeError", message: "an index is an integer" });
+    }
+    // @ts-expect-error A string is no index.
+    assert.throws(() => list.at("1"), TypeError);
+  }
+});
+
 test("a catalog lists keys and rejections", () => {
   const catalog = Spec.parse(KEYED).catalog(THREE, "in.txt");
   assert.equal(catalog.length, 3);
@@ -362,4 +374,18 @@ test("rejects ill-formed strings and non-string params with TypeError", () => {
 
 test("reports the supported language version", () => {
   assert.equal(languageVersion(), "1.0");
+});
+
+test("specs as deeply nested as the language allows read", () => {
+  // 256 blocks need more than the 1 MiB stack that wasm32 links by default.
+  const depth = 256;
+  const blocks = `${"r: {\n".repeat(depth)}x: int\n${"}\n".repeat(depth)}`;
+  {
+    using spec = Spec.parse(blocks);
+    const path = [...Array.from({ length: depth }, () => "r"), "x"];
+    assert.equal(spec.read("7").get(path), 7);
+  }
+  const parentheses = `x: int\ncheck ${"(".repeat(255)}x${")".repeat(255)} > 0 "positive"\n`;
+  using spec = Spec.parse(parentheses);
+  assert.throws(() => spec.read("0"), IrisError);
 });

@@ -217,6 +217,22 @@ fn line_statements() {
     ]);
 }
 
+/// An escape in a pattern's blanks is a blank of the pattern, never a
+/// backslash.
+#[test]
+fn escapes_in_the_blanks_of_a_pattern_are_decoded() {
+    assert_statements(&[
+        (
+            "line \"a\\tb\\u{20}c {n:int}\"\n",
+            &["b.line((\"a\\tb c \", n))"],
+        ),
+        (
+            "sections until \"\\tEND\" {\n  x: \"x\" int\n}\n",
+            &["with b.sections(ib.until(\"\\tEND\")) as arms:"],
+        ),
+    ]);
+}
+
 #[test]
 fn sections() {
     let source = "n: int\nsections until eof skip other {\n  optional title: \"T\" word\n  \

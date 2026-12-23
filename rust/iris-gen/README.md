@@ -82,7 +82,13 @@ start and ends in `_` and eight hex digits of an FNV-1a hash of the whole. Two p
 identifier, such as a root field `a_b` and the field `b` of a record `a`, are
 a `ViewError::HandleName` that names both, and so is a path whose identifier
 is `spec` or `root`, which `iris!` gives its own members: no suffix depends on
-the order of declaration, and `builder_code` fails the same way. The record
+the order of declaration, and `builder_code` fails the same way. A record
+view's accessor has the identifier of its field's handle, by the same rules
+applied to the field name alone. Types are the path in upper camel case
+(`RootJobsSteps`), ending in eight hex digits of a hash past 60 columns, and a
+choice's variants are its tags so (`Self_` for `self`). Two accessors of one
+record, two variants of one choice or two types of one name are a
+`ViewError::RecordViewName` that names both, never a suffix. The record
 views bind only `data_` and `value_`, which no handle is named. `rust_view` gives
 the same declarations as data, a `RustView` of the imports and one
 `RustHandle` per handle, which `iris!` declares as struct fields.

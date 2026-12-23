@@ -5,7 +5,7 @@ import { CallSites, type CallSite } from "../call-sites.js";
 import type { Issue } from "./error.js";
 import type { BinaryOperator, Op } from "./expr.js";
 import type { Level, State, Token } from "./state.js";
-import { floatMagnitude, quoted, utf8Length } from "./text.js";
+import { floatMagnitude, nameProblem, quoted, utf8Length } from "./text.js";
 
 export interface Rendered {
   readonly text: string;
@@ -203,6 +203,16 @@ function isInt(value: number | bigint): boolean {
     : Number.isSafeInteger(value);
 }
 
+/** Records why each of `names` that is not a name cannot be printed. */
+function checkNames(problems: string[], ...names: readonly string[]): void {
+  for (const name of names) {
+    const problem = nameProblem(name);
+    if (problem !== null) {
+      problems.push(problem);
+    }
+  }
+}
+
 /** Prints postfix `ops` at `level`, without recursion. */
 function expression(ops: readonly Op[], level: Level, names: Names): Printed {
   const stack: Item[] = [];
@@ -249,9 +259,11 @@ function expression(ops: readonly Op[], level: Level, names: Names): Printed {
         item = [names.binder(op.id), ATOM];
         break;
       case "name":
+        checkNames(problems, op.name);
         item = [op.name, ATOM];
         break;
       case "library":
+        checkNames(problems, op.namespace, op.name);
         item = [`${op.namespace}.${op.name}`, ATOM];
         break;
       case "path":
@@ -276,9 +288,12 @@ function expression(ops: readonly Op[], level: Level, names: Names): Printed {
         break;
       }
       case "is":
+        checkNames(problems, op.tag);
         item = [`${wrap(pop(), SUM)} is ${op.tag}`, COMPARISON];
         break;
       case "member":
+        // A path of names, such as the one from a handle's member.
+        checkNames(problems, ...op.path.split("."));
         item = [`${wrap(pop(), ATOM)}.${op.path}`, ATOM];
         break;
       case "memberOf":
@@ -297,6 +312,7 @@ function expression(ops: readonly Op[], level: Level, names: Names): Printed {
         const condition = op.filter ? ` where ${wrap(pop(), OR)}` : "";
         const domain = wrap(pop(), OR);
         const name = names.binder(op.binder);
+        checkNames(problems, name);
         item = [`${op.quantifier}(${name} in ${domain}${condition}: ${body})`, ATOM];
         break;
       }

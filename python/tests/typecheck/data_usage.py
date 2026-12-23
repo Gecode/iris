@@ -61,10 +61,11 @@ def matrices(matrix: iris.Matrix[int]) -> None:
     strides: tuple[int, int] = matrix.strides
     row: list[int] = matrix[0]
     cell: int = matrix[0, 1]
+    sliced: list[list[int]] = matrix[1:]
     rows: list[list[int]] = matrix.to_list()
     for each in matrix:
         assert_type(each, list[int])
-    print(shape, strides, row, cell, rows)
+    print(shape, strides, row, cell, sliced, rows)
 
 
 def columns(data: iris.Data) -> None:

@@ -507,6 +507,18 @@ mod handle_tests {
     }
 
     #[test]
+    fn two_record_views_of_one_name_are_an_error_naming_both() {
+        let source = "v: choice {\n  \"a\" => one_x { q: int }\n  otherwise => oneX { r: int }\n}";
+        let error = expand_invocation(quote!([::gecode_iris] #source)).unwrap_err();
+        let message = error.to_string();
+        assert!(
+            message.contains("the arm 'one_x' of 'v' and the arm 'oneX' of 'v'"),
+            "{message}"
+        );
+        assert!(message.contains("`OneX`"), "{message}");
+    }
+
+    #[test]
     fn a_keyword_field_is_a_raw_identifier() {
         let names: Vec<String> = fields("fn: int\nself: int")
             .into_iter()

@@ -266,6 +266,10 @@ impl Renderer<'_> {
         };
         let inner = if !typed {
             operand.dynamic()
+        } else if operand.bare && sign == "!" {
+            // C++ would fold `!` on a `bool`, so its operand is always an
+            // expression.
+            format!("lit({})", operand.text)
         } else if operand.precedence < UNARY || operand.text.starts_with(['-', '!']) {
             // `- -x` must not become `--x`.
             if operand.bare {

@@ -1,7 +1,8 @@
 //! The builder's own checks: one per `BuildErrorKind`, each reported by
 //! `build()` with the call site that caused it.
 use gecode_iris_build::{
-    BuildErrorKind, ExprExt, Field, Int, Maybe, SpecBuilder, float, int, lit, pattern, range,
+    BuildErrorKind, ExprExt, Field, Int, Maybe, SpecBuilder, float, int, library, lit, name, over,
+    pattern, range,
 };
 
 #[track_caller]
@@ -81,6 +82,53 @@ fn names_and_numbers_without_a_spelling_are_printable_errors() {
     let y = b.capture("y", int());
     b.line(pattern!("{x}{y}"));
     assert_eq!(kind(&b), BuildErrorKind::Printable);
+}
+
+/// Every method that takes a name refuses text that is not one, so no
+/// text can add statements to the spec.
+#[test]
+fn every_name_a_method_takes_must_be_a_name() {
+    let injected = "0 \"m\"\nextra: int\ncheck true";
+    let uses: [fn(&SpecBuilder, &str); 7] = [
+        |b, text| b.check(lit(0).dynamic().ge(name(text)), "x"),
+        |b, text| b.check(lit(0).le(library::<Int>(text, "max_int")), "x"),
+        |b, text| b.check(lit(0).le(library::<Int>("Gecode", text)), "x"),
+        |b, text| {
+            let xs = b.field("xs").each(2).read(int());
+            b.check(over(xs).named(text).all(|x| x.gt(0)), "x");
+        },
+        |b, text| {
+            let (shape, ()) = b.field("shape").choice(|c| {
+                c.token("circle", |s| s.pattern(pattern!("circle")));
+            });
+            b.check(shape.is(text), "x");
+        },
+        |b, text| {
+            let (shape, ()) = b.field("shape").block(|s| {
+                s.field("r").read(int());
+            });
+            b.check(shape.member(text).ge(lit(0).dynamic()), "x");
+        },
+        |b, text| {
+            b.field("rows").keyed(2, text, 1, |row| {
+                row.field("id").read(int());
+            });
+        },
+    ];
+    for (at, use_name) in uses.iter().enumerate() {
+        for text in [injected, "_", "a b", ""] {
+            let b = SpecBuilder::new();
+            use_name(&b, text);
+            let error = b.build().expect_err(&format!("use {at} took {text:?}"));
+            assert_eq!(error.kind(), BuildErrorKind::Printable, "use {at}: {error}");
+        }
+        let b = SpecBuilder::new();
+        use_name(&b, "id");
+        assert!(
+            !matches!(b.build(), Err(error) if error.kind() == BuildErrorKind::Printable),
+            "use {at} refused a name"
+        );
+    }
 }
 
 #[test]

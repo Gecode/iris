@@ -595,8 +595,9 @@ class Read(Generic[_O]):
     def keyed(self, count: object, by: str, base: int) -> Scope[Any]:
         """``keyed n by NAME from b line { ... }``: ``n`` rows, placed by the
         key field ``by`` counting from ``base``."""
-        from gecode_iris.build._scope import Scope
+        from gecode_iris.build._scope import Scope, checked_name
 
+        checked_name(self._state, by, self._site)
         opened = (
             ("text", "keyed "),
             ("expr", operand(count, "int"), ATOM),

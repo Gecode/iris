@@ -1,13 +1,16 @@
 // The test build that npm test generates with scripts/build.ts
 // --fault-injection: a copy of dist/ that loads the module built with
 // iris-js's fault-injection feature. Its code is the package's, so its exports
-// have the package's types; armTrap is the one export the published module
-// lacks. Each test file runs in its own process, so a file that imports this
+// have the package's types; armTrap and armStackOverflow are the exports the
+// published module lacks. Each test file runs in its own process, so a file that imports this
 // uses only the test build's instance.
 import assert from "node:assert/strict";
 
 type Package = typeof import("gecode-iris");
-type Glue = typeof import("../wasm/iris_js.js") & { armTrap(): void };
+type Glue = typeof import("../wasm/iris_js.js") & {
+  armTrap(): void;
+  armStackOverflow(): void;
+};
 type Backend = typeof import("../dist/backend.js");
 
 const testBuild = new URL("../test-build/", import.meta.url);

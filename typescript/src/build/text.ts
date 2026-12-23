@@ -55,6 +55,13 @@ export function isName(name: string): boolean {
   return NAME.test(name) && name !== "_";
 }
 
+/** Why `name` cannot be printed where a name is required, if it cannot: it is not an identifier, or it is `_`. */
+export function nameProblem(name: string): string | null {
+  return typeof name === "string" && isName(name)
+    ? null
+    : `${JSON.stringify(name)} is not a name; names are identifiers other than \`_\``;
+}
+
 /** The length of `text` in UTF-8 bytes. */
 export function utf8Length(text: string): number {
   let length = 0;

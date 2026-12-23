@@ -103,6 +103,69 @@ def test_names_and_numbers_without_a_spelling_are_printable_errors() -> None:
     assert kind(b) == "printable"
 
 
+def _use_name_in_name(b: ib.SpecBuilder, text: str) -> None:
+    b.check(ib.lit(0).dynamic() >= ib.name(text), "x")
+
+
+def _use_name_in_library_namespace(b: ib.SpecBuilder, text: str) -> None:
+    b.check(ib.lit(0) <= ib.library(text, "max_int", ib.IntExpr), "x")
+
+
+def _use_name_in_library_constant(b: ib.SpecBuilder, text: str) -> None:
+    b.check(ib.lit(0) <= ib.library("Gecode", text, ib.IntExpr), "x")
+
+
+def _use_name_in_binder(b: ib.SpecBuilder, text: str) -> None:
+    xs = b.field("xs").each(2).read(ib.int_)
+    b.check(ib.over(xs).named(text).all(lambda x: x > 0), "x")
+
+
+def _use_name_in_tag(b: ib.SpecBuilder, text: str) -> None:
+    with b.field("shape").choice() as shape, shape.token("circle") as s:
+        s.pattern("circle")
+    b.check(shape.record.is_(text), "x")
+
+
+def _use_name_in_member(b: ib.SpecBuilder, text: str) -> None:
+    with b.field("shape").block() as s:
+        s.field("r").read(ib.int_)
+    b.check(ib.name("shape").member(text) >= ib.lit(0).dynamic(), "x")
+
+
+def _use_name_in_key(b: ib.SpecBuilder, text: str) -> None:
+    with b.field("rows").keyed(2, text, 1) as row:
+        row.field("id").read(ib.int_)
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        _use_name_in_name,
+        _use_name_in_library_namespace,
+        _use_name_in_library_constant,
+        _use_name_in_binder,
+        _use_name_in_tag,
+        _use_name_in_member,
+        _use_name_in_key,
+    ],
+)
+def test_every_name_a_method_takes_must_be_a_name(use: Any) -> None:
+    # No text can add statements to the spec.
+    for text in ['0 "m"\nextra: int\ncheck true', "_", "a b", ""]:
+        b = ib.SpecBuilder()
+        use(b, text)
+        assert kind(b) == "printable", text
+    b = ib.SpecBuilder()
+    use(b, "id")
+    try:
+        b.build()
+    except ib.BuildError as error:
+        assert error.kind != "printable", error
+    b = ib.SpecBuilder()
+    with pytest.raises(TypeError, match="a name is a str, not int"):
+        use(b, 5)
+
+
 def test_a_shadowed_name_is_a_reference_error_naming_both_call_sites() -> None:
     b = ib.SpecBuilder()
     x = b.field("x").read(ib.int_)

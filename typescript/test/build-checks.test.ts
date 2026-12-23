@@ -7,13 +7,18 @@ import { test } from "node:test";
 import {
   big,
   BuildError,
+  charsOf,
   eof,
   Field,
   float,
   floatLit,
   int,
   intLit,
+  library,
   lit,
+  name,
+  oneOf,
+  over,
   p,
   range,
   raw,
@@ -128,6 +133,23 @@ test("names and numbers without a spelling are printable errors", () => {
     (b) => b.compute("x", intLit(2n ** 63n)),
     (b) => b.compute("x", intLit(0.5)),
     (b) => b.compute("x", big("12a")),
+    (b) =>
+      b
+        .field("x")
+        .untilNumber(2 ** 60)
+        .read(int()),
+    (b) =>
+      b
+        .field("x")
+        .untilNumber(2n ** 63n)
+        .read(int()),
+    (b) => b.field("x").read(oneOf(["a"]).asIndicesFrom(2 ** 60)),
+    (b) => b.field("x").line().read(charsOf("ab").asIndicesFrom(0.5)),
+    (b) => {
+      b.field("rows").keyed(1, "id", 2 ** 60, (row) => {
+        row.field("id").read(int());
+      });
+    },
     (b) => {
       const x = b.capture("x", int());
       const y = b.capture("y", int());
@@ -138,6 +160,60 @@ test("names and numbers without a spelling are printable errors", () => {
     const b = new SpecBuilder();
     write(b);
     assert.equal(kind(b), "printable", b.source());
+  }
+});
+
+test("every name a method takes must be a name", () => {
+  // No text can add statements to the spec.
+  const uses: ((b: SpecBuilder, text: string) => void)[] = [
+    (b, text) => b.check(lit(0).dynamic().ge(name(text)), "x"),
+    (b, text) => b.check(lit(0).le(library(text, "max_int", "int")), "x"),
+    (b, text) => b.check(lit(0).le(library("Gecode", text, "int")), "x"),
+    (b, text) => {
+      const xs = b.field("xs").each(2).read(int());
+      b.check(
+        over(xs)
+          .named(text)
+          .all((x) => x.gt(0)),
+        "x",
+      );
+    },
+    (b, text) => {
+      const [shape] = b.field("shape").choice((c) => {
+        c.token("circle", (s) => {
+          s.pattern(p`circle`);
+        });
+      });
+      b.check(shape.is(text), "x");
+    },
+    (b, text) => {
+      const [shape] = b.field("shape").block((s) => {
+        s.field("r").read(int());
+      });
+      b.check(shape.member(text).ge(lit(0).dynamic()), "x");
+    },
+    (b, text) => {
+      b.field("rows").keyed(2, text, 1, (row) => {
+        row.field("id").read(int());
+      });
+    },
+  ];
+  for (const [at, use] of uses.entries()) {
+    for (const text of ['0 "m"\nextra: int\ncheck true', "_", "a b", ""]) {
+      const b = new SpecBuilder();
+      use(b, text);
+      assert.equal(kind(b), "printable", `use ${at}: ${b.source()}`);
+    }
+    const b = new SpecBuilder();
+    use(b, "id");
+    try {
+      b.build();
+    } catch (error) {
+      assert.ok(
+        error instanceof BuildError && error.kind !== "printable",
+        `use ${at}: ${String(error)}`,
+      );
+    }
   }
 });
 

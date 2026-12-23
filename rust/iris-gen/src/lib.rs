@@ -116,6 +116,17 @@ pub enum ViewError {
         /// The earlier handle's path, or `None` when the name is reserved.
         other: Option<String>,
     },
+    /// Two fields of one record, two arms of one choice, or two records or
+    /// choices would give the Rust record views one identifier.
+    RecordViewName {
+        /// The identifier both would have.
+        identifier: String,
+        /// The earlier one, a quoted field path joined with `.` or an arm
+        /// of a choice.
+        first: String,
+        /// The later one, described as `first` is.
+        second: String,
+    },
 }
 
 impl fmt::Display for ViewError {
@@ -148,6 +159,15 @@ impl fmt::Display for ViewError {
                 formatter,
                 "the handle of '{path}' would be named `{identifier}`, which the generated \
                  code keeps for its own member; rename the field"
+            ),
+            Self::RecordViewName {
+                identifier,
+                first,
+                second,
+            } => write!(
+                formatter,
+                "the record views of {first} and {second} would both be named `{identifier}`; \
+                 rename one of them"
             ),
         }
     }

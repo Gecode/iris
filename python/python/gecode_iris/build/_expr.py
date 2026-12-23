@@ -173,7 +173,7 @@ class _Members(Expr):
 
     def is_(self, tag: str) -> BoolExpr:
         """``self is tag``: whether a variant has the arm ``tag``."""
-        return BoolExpr((*self._ops, ("is", tag)))
+        return BoolExpr((*self._ops, ("is", _name(tag))))
 
     def get(self, field: Any) -> Any:
         """``self.path``: the path from this record to ``field``'s
@@ -186,7 +186,7 @@ class _Members(Expr):
 
     def member(self, name: str) -> DynExpr:
         """``self.name``, for a field that has no handle here."""
-        return DynExpr((*self._ops, ("member", name)))
+        return DynExpr((*self._ops, ("member", _name(name))))
 
 
 class RecordExpr(_Members):
@@ -211,6 +211,14 @@ _CLASSES: dict[str, type[Expr]] = {
     "record": RecordExpr,
     "dyn": DynExpr,
 }
+
+
+def _name(name: str) -> str:
+    """``name``, which must be a ``str``; ``build()`` reports one that is
+    not a name."""
+    if not isinstance(name, str):
+        raise TypeError(f"a name is a str, not {type(name).__name__}")
+    return name
 
 
 def _of_kind(kind: str, ops: Ops) -> Any:
@@ -293,13 +301,13 @@ def library(namespace: str, name: str, kind: type[Expr] = DynExpr) -> Any:
     ``ib.IntExpr``. ``build()`` checks the constant's type."""
     if not (isinstance(kind, type) and issubclass(kind, Expr)):
         raise TypeError("library takes an expression class, such as ib.IntExpr")
-    return kind((("library", namespace, name),))
+    return kind((("library", _name(namespace), _name(name)),))
 
 
 def name(text: str) -> DynExpr:
     """A name written as given, for a binding that has no handle here, such
     as a section arm that a condition names before its declaration."""
-    return DynExpr((("name", text),))
+    return DynExpr((("name", _name(text)),))
 
 
 def _call(function: str, value: object, kind: str | None) -> Any:
@@ -388,7 +396,7 @@ class Over(Generic[_E]):
 
     def named(self, name: str) -> Over[_E]:
         """Name the binder in the text. By default it gets a fresh name."""
-        return Over(self._domain, self._kind, self._binder, name, self._filter)
+        return Over(self._domain, self._kind, self._binder, _name(name), self._filter)
 
     def filter(self, predicate: Callable[[_E], object]) -> Over[_E]:
         """Keep only the elements for which ``predicate`` holds: ``where p``."""

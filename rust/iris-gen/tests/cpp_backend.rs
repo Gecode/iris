@@ -263,6 +263,14 @@ fn expressions_locals_and_comprehensions() {
             "x: int\ny = x + 1 > 0 && x > 0\n",
             &["auto y = b.compute(\"y\", x + 1 > 0 && x > 0);"],
         ),
+        // `!` on a literal stays in the spec; C++ would fold it.
+        (
+            "x: int\ncheck x > 0 && !(!false) \"not\"\ncheck !true \"t\"\n",
+            &[
+                "b.check(x > 0 && !(!lit(false)), \"not\");",
+                "b.check(!lit(true), \"t\");",
+            ],
+        ),
         (
             "x: int\nlet y = x + 1\nz = y\n",
             &[

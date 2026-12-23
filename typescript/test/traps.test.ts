@@ -31,6 +31,24 @@ test("a trap throws IrisInternalError, and a spec parsed before it still reads",
   spec[Symbol.dispose]();
 });
 
+test("an exhausted engine stack is a trap, which replaces the instance", () => {
+  const spec = Spec.parse(ROW, "row.iris");
+  const before = activeMemory();
+  glue.armStackOverflow();
+  assert.throws(
+    () => spec.read("2 1 2"),
+    (error: unknown) =>
+      error instanceof IrisInternalError &&
+      !(error instanceof IrisError) &&
+      error.cause instanceof RangeError,
+  );
+  assert.notEqual(activeMemory(), before);
+  assert.deepEqual(spec.read("2 1 2").get(["row"]), [1, 2]);
+  glue.armStackOverflow();
+  assert.throws(() => Spec.parse(ROW), IrisInternalError);
+  assert.deepEqual(Spec.parse(ROW).read("1 5").get(["row"]), [5]);
+});
+
 test("a spec parsed from a Buffer parses its own copy again after a trap", () => {
   const text = Buffer.from(ROW);
   const spec = Spec.parse(text);

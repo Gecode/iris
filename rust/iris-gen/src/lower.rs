@@ -996,12 +996,9 @@ impl Lowering {
         for part in node.children() {
             match part.kind() {
                 K::PatternText | K::PatternBlank => {
-                    let raw = part.to_string();
-                    let text = if part.kind() == K::PatternText {
-                        literal_text(&raw)
-                    } else {
-                        raw
-                    };
+                    // Blanks may be escapes, such as `\t`, so both kinds
+                    // are decoded.
+                    let text = literal_text(&part.to_string());
                     if let Some(Piece::Text(previous)) = pieces.last_mut() {
                         previous.push_str(&text);
                     } else {
