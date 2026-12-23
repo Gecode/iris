@@ -917,7 +917,7 @@ struct Resolver<'a> {
     deepest: usize,
     /// The schema nodes that the expansions of named readers have copied.
     expanded: usize,
-    /// The first malformed pattern or unrepresentable float, which ends
+    /// The first malformed pattern or unrepresentable number, which ends
     /// preparation unless an error before it does.
     literal_error: Option<Error>,
 }
@@ -938,29 +938,22 @@ impl<'a> Resolver<'a> {
             literal_error: None,
         }
     }
-    /// The first malformed pattern or float literal beyond the finite
-    /// binary64 range, whichever starts first.
+    /// The first malformed pattern or number that no int or finite binary64
+    /// represents, whichever starts first.
     fn first_literal_error(&self) -> Option<Error> {
         let pattern = self.parsed.diagnostics().first().map(Error::from);
-        let overflow = self
+        let number = self
             .parsed
             .syntax()
             .descendants_with_tokens()
             .filter_map(|element| element.into_token())
-            .find(|token| {
-                token.kind() == K::Float
-                    && !spelling(token).parse::<f64>().is_ok_and(f64::is_finite)
-            });
-        let overflow = overflow.map(|token| {
-            self.error(
-                ErrorCode::Syntax(DiagnosticCode::Number),
-                token.text_range(),
-                "the float is beyond the finite binary64 range",
-            )
+            .find_map(|token| unrepresentable(&token));
+        let number = number.map(|(range, message)| {
+            self.error(ErrorCode::Syntax(DiagnosticCode::Number), range, message)
         });
         pattern
             .into_iter()
-            .chain(overflow)
+            .chain(number)
             .min_by_key(|error| error.range.start())
     }
     fn error(&self, code: ErrorCode, span: TextRange, message: &str) -> Error {
@@ -993,6 +986,31 @@ fn spelling(token: &SyntaxToken) -> String {
         DecodedString::new(&format!("\"{text}\"")).text
     } else {
         text.to_owned()
+    }
+}
+/// The range of the number `token`, with the sign that negates an integer,
+/// and what is wrong if no value represents it.
+fn unrepresentable(token: &SyntaxToken) -> Option<(TextRange, &'static str)> {
+    match token.kind() {
+        K::Integer => {
+            let negated = token
+                .parent()
+                .filter(|literal| literal.kind() == K::Literal)
+                .and_then(|literal| literal.parent())
+                .filter(|unary| unary.kind() == K::Unary && tokens(unary)[0].text() == "-");
+            let (range, text) = match negated {
+                Some(unary) => (span(&unary), format!("-{}", spelling(token))),
+                None => (token.text_range(), spelling(token)),
+            };
+            text.parse::<i64>()
+                .is_err()
+                .then_some((range, "integer is outside the signed 64-bit range"))
+        }
+        K::Float => (!spelling(token).parse::<f64>().is_ok_and(f64::is_finite)).then_some((
+            token.text_range(),
+            "the float is beyond the finite binary64 range",
+        )),
+        _ => None,
     }
 }
 /// The range from the first to the last significant token of `node`.

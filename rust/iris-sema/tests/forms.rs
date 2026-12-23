@@ -386,6 +386,18 @@ fn other_errors_are_reported_in_source_order() {
     for (source, expected) in [
         ("a: int\na: int\nlet b = 9223372036854775808", "DUPLICATE"),
         ("let b = 9223372036854775808\na: int\na: int", "NUMBER"),
+        (
+            "sections until \"{e:9223372036854775808..}\" { x: \"x\" int, x: \"y\" int }",
+            "NUMBER",
+        ),
+        (
+            "a: [until 9223372036854775808] { x: int, x: int }",
+            "NUMBER",
+        ),
+        (
+            "a: [until -9223372036854775808] { x: int, x: int }",
+            "DUPLICATE",
+        ),
         ("x = zz, y: line \"a{\"", "NAME"),
         ("x: line \"a{\", y = zz", "PATTERN"),
         ("x = 1e999, y: line \"a{\"", "NUMBER"),
