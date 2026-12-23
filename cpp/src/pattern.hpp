@@ -12,7 +12,8 @@ namespace iris::detail {
 
 /**
  * Return the parts of the line pattern whose quoted string is at `literal`
- * of `spec` (spec/1.0/reading.md, patterns)
+ * of `spec`, inside readers nested `depth` deep (spec/1.0/reading.md,
+ * patterns)
  *
  * Literal text, runs of spaces and tabs, and captures `{name:reader}`
  * alternate; `{{` and `}}` are literal braces. Leading and trailing blanks
@@ -21,15 +22,17 @@ namespace iris::detail {
  * an escape inside a capture, and the error of a malformed capture reader
  * at its bytes.
  */
-Seq<PatternPart> parse_pattern(const Text &spec, Bytes literal);
+Seq<PatternPart> parse_pattern(const Text &spec, Bytes literal,
+                               std::size_t depth);
 
 /**
  * Match the line at `line` of `input`, without its outer blanks, against
  * the pattern `parts`, and append the bytes of each capture to `captures`
  *
  * A capture that is no `rest` takes one token, up to the first scalar of
- * the literal after it; `rest` takes the rest of the line. Return whether
- * the whole line matches.
+ * the literal after it, or up to its first colon when optional blanks and
+ * a literal colon follow it; `rest` takes the rest of the line. Return
+ * whether the whole line matches.
  */
 bool match_pattern(std::string_view input, Bytes line,
                    std::span<const PlanPatternPart> parts,

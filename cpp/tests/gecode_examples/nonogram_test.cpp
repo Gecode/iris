@@ -39,14 +39,15 @@ Gecode::IntArgs untyped_specification(const iris::Data &data) {
   return s;
 }
 
-/// Check what the port allocates on the global heap for `data`: one access
-/// to the library for each of its four handles, and the specification
+/// Check what the port allocates on the global heap for `data`: nothing for
+/// its accesses to the library through its four handles, and the
+/// specification
 void check_costs(const iris::Data &data) {
   const std::size_t access = allocations::access_cost(data, nonogram::width);
-  check(access <= 1, "a handle access allocates at most once");
+  check(access == 0, "a handle access allocates nothing");
   check(allocations::counted([&] {
           return gecode_examples::specification(data);
-        }).global == (4 * access) + 1,
+        }).global == 1,
         "the allocations of the specification");
 }
 

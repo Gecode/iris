@@ -16,6 +16,13 @@
   handles refuse, until task v1-046.
 - The driver reads 1.0 `parse` and `read` requests, answers `E-CALL-VERSION`
   for any other language version, and refuses later forms with exit status 2.
+  `catalog --format dzn` is misuse for good, since catalog data has no dzn
+  form.
+- A reader spec that nests readers, blocks, expressions or prefix operators
+  more than 256 deep is a resource stop, an `IllegalStateException` without
+  a `StackOverflowError` behind it. A syntax error anywhere comes before a
+  number error. A vertical tab or form feed in a comment is
+  `E-SOURCE-CHARACTER`, as NUL is.
 - `dev.gecode:iris-kotlin` reads Iris 1.0 through `dev.gecode:iris`. Its
   extensions follow paths with `data[name]`, `value[name]` and
   `value[i, j, ...]`, and add `asLong`, `asRecord`, `asArray` and `project`

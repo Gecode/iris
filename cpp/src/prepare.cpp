@@ -196,7 +196,8 @@ Preparer::Preparer(std::span<const Library> libraries, const Text &spec)
 
 Plan Preparer::plan(const SpecSyntax &syntax) {
   input_ = syntax.input;
-  auto root = make_node<PlanReader>(PlanReader{.kind = PlanReaderKind::Block});
+  auto root = make_filled<PlanReader>(
+      [&](PlanReader &made) { made.kind = PlanReaderKind::Block; });
   root->column = add_node(Kind::Record);
   push_scope();
   root->body =
@@ -506,14 +507,18 @@ Node<PlanStmt> Preparer::statement(const Stmt &stmt, const Target &target,
   case StmtKind::Check:
     return check(stmt, target);
   case StmtKind::Expect:
-    return make_node<PlanStmt>(PlanStmt{.kind = PlanStmtKind::Expect,
-                                        .keyword = stmt.keyword,
-                                        .text = stmt.text,
-                                        .literal = stmt.literal});
+    return make_filled<PlanStmt>([&](PlanStmt &made) {
+      made.kind = PlanStmtKind::Expect;
+      made.keyword = stmt.keyword;
+      made.text = stmt.text;
+      made.literal = stmt.literal;
+    });
   case StmtKind::SkipBlankLines:
     line_boundary(stmt.keyword, context);
-    return make_node<PlanStmt>(PlanStmt{.kind = PlanStmtKind::SkipBlankLines,
-                                        .keyword = stmt.keyword});
+    return make_filled<PlanStmt>([&](PlanStmt &made) {
+      made.kind = PlanStmtKind::SkipBlankLines;
+      made.keyword = stmt.keyword;
+    });
   case StmtKind::LineOf: {
     line_boundary(stmt.keyword, context);
     const std::string_view text = stmt.text;
@@ -522,10 +527,12 @@ Node<PlanStmt> Preparer::statement(const Stmt &stmt, const Target &target,
       fail(ErrorCode::SourcePattern,
            "`line of` needs one character other than space or tab",
            stmt.literal);
-    return make_node<PlanStmt>(PlanStmt{.kind = PlanStmtKind::LineOf,
-                                        .keyword = stmt.keyword,
-                                        .text = stmt.text,
-                                        .literal = stmt.literal});
+    return make_filled<PlanStmt>([&](PlanStmt &made) {
+      made.kind = PlanStmtKind::LineOf;
+      made.keyword = stmt.keyword;
+      made.text = stmt.text;
+      made.literal = stmt.literal;
+    });
   }
   case StmtKind::Line:
     return line_statement(stmt, target, context);
@@ -544,9 +551,11 @@ Node<PlanStmt> Preparer::statement(const Stmt &stmt, const Target &target,
 /// constants, which alone come before it.
 Node<PlanStmt> Preparer::param(const Stmt &stmt, const Target &target) {
   declarable(stmt.name, target);
-  auto plan = make_node<PlanStmt>(PlanStmt{.kind = PlanStmtKind::Param,
-                                           .name = stmt.name.text,
-                                           .keyword = stmt.name.range});
+  auto plan = make_filled<PlanStmt>([&](PlanStmt &made) {
+    made.kind = PlanStmtKind::Param;
+    made.name = stmt.name.text;
+    made.keyword = stmt.name.range;
+  });
   const Reader &declared = *stmt.reader;
   plan->reader = reader(declared, LineContext::Unbounded);
   const PlanReader &scalar = *plan->reader;
@@ -594,7 +603,8 @@ Node<PlanStmt> Preparer::read(const Stmt &stmt, const Target &target,
   const bool discarded = stmt.name.text == "_";
   if (!discarded)
     declarable(stmt.name, target);
-  auto plan = make_node<PlanStmt>(PlanStmt{.kind = PlanStmtKind::Read});
+  auto plan = make_filled<PlanStmt>(
+      [&](PlanStmt &made) { made.kind = PlanStmtKind::Read; });
   plan->reader = reader(*stmt.reader, context);
   const std::size_t column = plan->reader->column;
   if (discarded) {
@@ -616,9 +626,10 @@ Node<PlanStmt> Preparer::computed(const Stmt &stmt, const Target &target) {
          stmt.name.range);
   declarable(stmt.name, target);
   const bool field = stmt.kind == StmtKind::Compute;
-  auto plan = make_node<PlanStmt>(
-      PlanStmt{.kind = field ? PlanStmtKind::Compute : PlanStmtKind::Let,
-               .name = stmt.name.text});
+  auto plan = make_filled<PlanStmt>([&](PlanStmt &made) {
+    made.kind = field ? PlanStmtKind::Compute : PlanStmtKind::Let;
+    made.name = stmt.name.text;
+  });
   Typed typed = expression(*stmt.expr);
   const Type &type = typed.type;
   const bool boolean = is_boolean(type);
@@ -650,9 +661,11 @@ Node<PlanStmt> Preparer::computed(const Stmt &stmt, const Target &target) {
 /// tags it guarantees hold in the rest of the scope, since reading ends
 /// where it fails.
 Node<PlanStmt> Preparer::check(const Stmt &stmt, const Target &target) {
-  auto plan = make_node<PlanStmt>(PlanStmt{.kind = PlanStmtKind::Check,
-                                           .keyword = stmt.keyword,
-                                           .message = stmt.message});
+  auto plan = make_filled<PlanStmt>([&](PlanStmt &made) {
+    made.kind = PlanStmtKind::Check;
+    made.keyword = stmt.keyword;
+    made.message = stmt.message;
+  });
   Typed typed = expression(*stmt.expr);
   if (!is_boolean(typed.type))
     fail(ErrorCode::SourceType, "a check needs a boolean condition",
@@ -680,6 +693,9 @@ Node<PlanExpr> Preparer::check_location(const Expr &expr) {
 /// Define the named reader `type Name = reader`, which sees what is visible
 /// here and not itself, and check it where it is defined
 void Preparer::define(const Stmt &stmt, const Target &target) {
+  if (stmt.name.text == "_")
+    fail(ErrorCode::SourceName, "only a read can discard its result",
+         stmt.name.range);
   declarable(stmt.name, target);
   Definition definition{.reader = stmt.reader.get()};
   for (const Scope &scope : scopes_) {
@@ -708,15 +724,17 @@ Node<PlanStmt> Preparer::line_statement(const Stmt &stmt, const Target &target,
   const std::size_t first = node(target.record).names.size();
   const Target inner{.record = target.record, .enclosing = level()};
   push_scope();
-  auto plan = make_node<PlanStmt>(PlanStmt{.keyword = stmt.keyword});
+  auto plan = make_filled<PlanStmt>(
+      [&](PlanStmt &made) { made.keyword = stmt.keyword; });
   if (line.kind == ReaderKind::Pattern) {
     plan->kind = PlanStmtKind::LinePattern;
-    plan->reader = make_node<PlanReader>(
-        PlanReader{.kind = PlanReaderKind::Pattern,
-                   .range = line.range,
-                   .literal = line.literal,
-                   .parts = pattern(line.parts, line.literal, inner),
-                   .column = target.record});
+    plan->reader = make_filled<PlanReader>([&](PlanReader &made) {
+      made.kind = PlanReaderKind::Pattern;
+      made.range = line.range;
+      made.literal = line.literal;
+      made.parts = pattern(line.parts, line.literal, inner);
+      made.column = target.record;
+    });
   } else {
     plan->kind = PlanStmtKind::LineBlock;
     plan->body = statements(line.element->body, inner, LineContext::Bounded);
@@ -748,6 +766,9 @@ void Preparer::line_boundary(Bytes keyword, LineContext context) const {
  */
 
 Node<PlanReader> Preparer::reader(const Reader &reader, LineContext context) {
+  // A named reader is prepared as its definition at each use, so the plan
+  // can nest deeper than the syntax: bound it the same way
+  const Depth depth(depth_);
   size_++;
   switch (reader.kind) {
   case ReaderKind::Int:
@@ -766,8 +787,10 @@ Node<PlanReader> Preparer::reader(const Reader &reader, LineContext context) {
   case ReaderKind::Named:
     return named(reader, context);
   case ReaderKind::Block: {
-    auto plan = make_node<PlanReader>(
-        PlanReader{.kind = PlanReaderKind::Block, .range = reader.range});
+    auto plan = make_filled<PlanReader>([&](PlanReader &made) {
+      made.kind = PlanReaderKind::Block;
+      made.range = reader.range;
+    });
     plan->column = add_node(Kind::Record);
     push_scope();
     plan->body = statements(reader.body, {.record = plan->column}, context);
@@ -780,8 +803,10 @@ Node<PlanReader> Preparer::reader(const Reader &reader, LineContext context) {
     return matrix(reader, context);
   case ReaderKind::Line: {
     line_boundary(reader.range, context);
-    auto plan = make_node<PlanReader>(
-        PlanReader{.kind = PlanReaderKind::Line, .range = reader.range});
+    auto plan = make_filled<PlanReader>([&](PlanReader &made) {
+      made.kind = PlanReaderKind::Line;
+      made.range = reader.range;
+    });
     plan->element = this->reader(*reader.element, LineContext::Bounded);
     plan->column = plan->element->column;
     return plan;
@@ -802,16 +827,17 @@ Node<PlanReader> Preparer::reader(const Reader &reader, LineContext context) {
 /// words, as a string or, after `as indices from INT`, as the base plus its
 /// position
 Node<PlanReader> Preparer::vocabulary(const Reader &reader) {
-  auto plan =
-      make_node<PlanReader>(PlanReader{.kind = PlanReaderKind::Scalar,
-                                       .range = reader.range,
-                                       .scalar = ScalarKind::Vocabulary});
-  for (const Label &word : reader.words) {
-    if (std::ranges::find(plan->words, word.text) != plan->words.end())
-      fail(ErrorCode::SourceDuplicate, "this word is already in the vocabulary",
-           word.range);
+  auto plan = make_filled<PlanReader>([&](PlanReader &made) {
+    made.kind = PlanReaderKind::Scalar;
+    made.range = reader.range;
+    made.scalar = ScalarKind::Vocabulary;
+  });
+  if (const std::optional<std::size_t> repeated = plan->word_index.assign(
+          reader.words, [](const Label &word) { return word.text; }))
+    fail(ErrorCode::SourceDuplicate, "this word is already in the vocabulary",
+         reader.words[*repeated].range);
+  for (const Label &word : reader.words)
     plan->words.push_back(word.text);
-  }
   plan->index_base = index_base(reader, plan->words.size());
   plan->column = add_node(plan->index_base ? Kind::Int : Kind::String);
   return plan;
@@ -824,14 +850,17 @@ Node<PlanReader> Preparer::chars(const Reader &reader, LineContext context) {
   if (context == LineContext::Unbounded)
     fail(ErrorCode::SourceContext, "this reader needs a bounded line",
          chars_keyword(reader.range));
-  auto plan = make_node<PlanReader>(
-      PlanReader{.kind = PlanReaderKind::Chars, .range = reader.range});
-  for (const Label &symbol : reader.words) {
-    if (std::ranges::find(plan->words, symbol.text) != plan->words.end())
-      fail(ErrorCode::SourceDuplicate,
-           "this character is already in the alphabet", symbol.range);
+  auto plan = make_filled<PlanReader>([&](PlanReader &made) {
+    made.kind = PlanReaderKind::Chars;
+    made.range = reader.range;
+  });
+  if (const std::optional<std::size_t> repeated = plan->word_index.assign(
+          reader.words, [](const Label &symbol) { return symbol.text; }))
+    fail(ErrorCode::SourceDuplicate,
+         "this character is already in the alphabet",
+         reader.words[*repeated].range);
+  for (const Label &symbol : reader.words)
     plan->words.push_back(symbol.text);
-  }
   const bool alphabet = reader.literal.end > reader.literal.start;
   if (alphabet && plan->words.empty())
     fail(ErrorCode::SourceType, "an alphabet needs at least one character",
@@ -859,8 +888,10 @@ std::optional<std::int64_t> Preparer::index_base(const Reader &reader,
 /// Prepare a scalar reader, which writes a column if `stored`
 Node<PlanReader> Preparer::scalar(const Reader &reader, LineContext context,
                                   bool stored) {
-  auto plan = make_node<PlanReader>(
-      PlanReader{.kind = PlanReaderKind::Scalar, .range = reader.range});
+  auto plan = make_filled<PlanReader>([&](PlanReader &made) {
+    made.kind = PlanReaderKind::Scalar;
+    made.range = reader.range;
+  });
   Kind kind = Kind::String;
   switch (reader.kind) {
   case ReaderKind::Int:
@@ -982,13 +1013,12 @@ void Preparer::decimal(const Reader &reader, PlanReader &plan) {
 /// Prepare `layouts { "W" => order, ... }`, whose words are distinct
 void Preparer::layouts(const Reader &reader, PlanReader &plan) const {
   plan.scalar = ScalarKind::Layouts;
-  for (const LayoutEntry &entry : reader.layouts) {
-    if (std::ranges::find(plan.layouts, entry.word, &LayoutEntry::word) !=
-        plan.layouts.end())
-      fail(ErrorCode::SourceDuplicate, "this word already names a layout",
-           entry.range);
+  if (const std::optional<std::size_t> repeated =
+          plan.word_index.assign(reader.layouts, &LayoutEntry::word))
+    fail(ErrorCode::SourceDuplicate, "this word already names a layout",
+         reader.layouts[*repeated].range);
+  for (const LayoutEntry &entry : reader.layouts)
     plan.layouts.push_back(entry);
-  }
 }
 
 /// Prepare a use of a named reader
@@ -1021,9 +1051,11 @@ Node<PlanReader> Preparer::expand(std::size_t definition, LineContext context) {
 }
 
 Node<PlanReader> Preparer::repeat(const Reader &reader, LineContext context) {
-  auto plan = make_node<PlanReader>(PlanReader{.kind = PlanReaderKind::Repeat,
-                                               .range = reader.range,
-                                               .form = reader.form});
+  auto plan = make_filled<PlanReader>([&](PlanReader &made) {
+    made.kind = PlanReaderKind::Repeat;
+    made.range = reader.range;
+    made.form = reader.form;
+  });
   if (reader.count) {
     Typed count = expression(*reader.count);
     if (!is_integer(count.type))
@@ -1087,11 +1119,12 @@ Node<PlanReader> Preparer::repeat(const Reader &reader, LineContext context) {
 /// floats, whose `strict` or `wrapped` rows start new lines, and whose
 /// `layout` names the order of its cells
 Node<PlanReader> Preparer::matrix(const Reader &reader, LineContext context) {
-  auto plan = make_node<PlanReader>(
-      PlanReader{.kind = PlanReaderKind::Matrix,
-                 .range = reader.range,
-                 .boundary = reader.boundary,
-                 .boundary_keyword = reader.boundary_keyword});
+  auto plan = make_filled<PlanReader>([&](PlanReader &made) {
+    made.kind = PlanReaderKind::Matrix;
+    made.range = reader.range;
+    made.boundary = reader.boundary;
+    made.boundary_keyword = reader.boundary_keyword;
+  });
   plan->row_count = integer(*reader.row_count, reader.row_count->range);
   plan->column_count =
       integer(*reader.column_count, reader.column_count->range);
@@ -1143,6 +1176,7 @@ void Preparer::layout(const Reader &reader, PlanReader &plan) {
     fail(ErrorCode::SourceType,
          "a layout needs a field read by one layouts reader", selector.range);
   plan.layouts = *table;
+  static_cast<void>(plan.word_index.assign(plan.layouts, &LayoutEntry::word));
   plan.layout = std::move(typed.expr);
   plan.layout_keyword = reader.layout_keyword;
 }
@@ -1153,13 +1187,14 @@ void Preparer::layout(const Reader &reader, PlanReader &plan) {
 Node<PlanReader> Preparer::keyed_rows(const Reader &reader,
                                       LineContext context) {
   line_boundary(reader.line_keyword, context);
-  auto plan =
-      make_node<PlanReader>(PlanReader{.kind = PlanReaderKind::Keyed,
-                                       .range = reader.range,
-                                       .start = StartMode::Line,
-                                       .start_keyword = reader.line_keyword,
-                                       .keyword = reader.keyword,
-                                       .base = reader.base});
+  auto plan = make_filled<PlanReader>([&](PlanReader &made) {
+    made.kind = PlanReaderKind::Keyed;
+    made.range = reader.range;
+    made.start = StartMode::Line;
+    made.start_keyword = reader.line_keyword;
+    made.keyword = reader.keyword;
+    made.base = reader.base;
+  });
   plan->count = integer(*reader.count, reader.count->range);
   plan->column = add_node(Kind::Array);
   plan->element = this->reader(*reader.element, LineContext::Bounded);
@@ -1207,22 +1242,25 @@ void Preparer::until(const Reader &reader, PlanReader &plan,
   if ((element.kind != PlanReaderKind::Scalar) || (element.scalar != scalar))
     fail(ErrorCode::SourceType,
          "the sentinel does not match the element reader", element.range);
-  plan.sentinel = make_node<PlanExpr>(
-      PlanExpr{.kind = (scalar == ScalarKind::Int)      ? PlanExprKind::Int
-                       : (scalar == ScalarKind::BigInt) ? PlanExprKind::BigInt
-                                                        : PlanExprKind::String,
-               .range = sentinel.range,
-               .value = sentinel.value,
-               .text = sentinel.text});
+  plan.sentinel = make_filled<PlanExpr>([&](PlanExpr &made) {
+    made.kind = (scalar == ScalarKind::Int)      ? PlanExprKind::Int
+                : (scalar == ScalarKind::BigInt) ? PlanExprKind::BigInt
+                                                 : PlanExprKind::String;
+    made.range = sentinel.range;
+    made.value = sentinel.value;
+    made.text = sentinel.text;
+  });
 }
 
 /// Prepare the record of the captures of a line pattern
 Node<PlanReader> Preparer::pattern_reader(const Reader &reader,
                                           LineContext context) {
   line_boundary(reader.range, context);
-  auto plan = make_node<PlanReader>(PlanReader{.kind = PlanReaderKind::Pattern,
-                                               .range = reader.range,
-                                               .literal = reader.literal});
+  auto plan = make_filled<PlanReader>([&](PlanReader &made) {
+    made.kind = PlanReaderKind::Pattern;
+    made.range = reader.range;
+    made.literal = reader.literal;
+  });
   plan->column = add_node(Kind::Record);
   push_scope();
   plan->parts = pattern(reader.parts, reader.literal, {.record = plan->column});

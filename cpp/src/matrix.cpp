@@ -1,8 +1,10 @@
 #include "executor.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <type_traits>
 #include <utility>
 
@@ -76,9 +78,10 @@ CellOrder Executor::cell_order(const PlanReader &reader, std::size_t rows,
                                std::size_t columns) {
   const std::string_view word = text_of(value(*reader.layout));
   // A layouts reader reads only the words of its table
-  const auto entry =
-      std::ranges::find(reader.layouts, word, &LayoutEntry::word);
-  const CellOrder order = entry->order;
+  const std::optional<std::size_t> entry = reader.word_index.find(word);
+  if (!entry)
+    std::unreachable();
+  const CellOrder order = reader.layouts[*entry].order;
   if (!order.full && (rows != columns))
     throw evaluation_error(ErrorCode::EvalLayout,
                            "a packed layout needs a square matrix",

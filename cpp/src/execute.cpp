@@ -320,8 +320,7 @@ Evaluated Executor::parameter(const PlanStmt &statement) {
     admitted = limits.admits(value.number);
     break;
   case ScalarKind::Vocabulary:
-    admitted =
-        std::ranges::find(reader.words, text_of(value)) != reader.words.end();
+    admitted = reader.word_index.find(text_of(value)).has_value();
     break;
   default:
     break;
@@ -571,16 +570,18 @@ std::size_t Executor::chars(const PlanReader &reader) {
       store_text(element, symbol);
       continue;
     }
-    const auto found = std::ranges::find(reader.words, input_text(symbol));
-    if (found == reader.words.end()) {
+    const std::optional<std::size_t> found =
+        reader.word_index.find(input_text(symbol));
+    if (!found) {
       path_.emplace_back(at);
       throw input_error(ErrorCode::InputSymbol,
                         "the character is not in the alphabet", reader.range,
                         symbol);
     }
     if (reader.index_base)
-      store_integer(
-          element, *reader.index_base + (found - reader.words.begin()), symbol);
+      store_integer(element,
+                    *reader.index_base + static_cast<std::int64_t>(*found),
+                    symbol);
     else
       store_text(element, symbol);
   }
@@ -668,20 +669,20 @@ std::size_t Executor::store(const PlanReader &reader, const Limits &limits,
     return store_integer(reader.column, value, bytes);
   }
   case ScalarKind::Vocabulary: {
-    const auto found = std::ranges::find(reader.words, input_text(bytes));
-    if (found == reader.words.end())
+    const std::optional<std::size_t> found =
+        reader.word_index.find(input_text(bytes));
+    if (!found)
       throw input_error(ErrorCode::InputSymbol,
                         "the word is not in the vocabulary", reader.range,
                         bytes);
     if (reader.index_base)
-      return store_integer(reader.column,
-                           *reader.index_base + (found - reader.words.begin()),
-                           bytes);
+      return store_integer(
+          reader.column, *reader.index_base + static_cast<std::int64_t>(*found),
+          bytes);
     break;
   }
   case ScalarKind::Layouts:
-    if (std::ranges::find(reader.layouts, input_text(bytes),
-                          &LayoutEntry::word) == reader.layouts.end())
+    if (!reader.word_index.find(input_text(bytes)))
       throw input_error(ErrorCode::InputSymbol, "the word names no layout",
                         reader.range, bytes);
     break;

@@ -2,8 +2,8 @@
 // and read through its handles, the builder's own checks with their kinds
 // and call sites, handles that fit or do not fit the success schema,
 // `required`, locals without handles, handles and data that outlive the
-// builder and the spec, narrowing through handles, and fields of another
-// arm below an array.
+// builder and the spec, narrowing through handles, fields of another
+// arm below an array, and subnormal float literals.
 
 #include <iris/build.hpp>
 #include <iris/iris.hpp>
@@ -15,6 +15,7 @@
 #include <expected>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <optional>
 #include <source_location>
 #include <string>
@@ -376,6 +377,18 @@ void locals_have_no_handle_and_no_entry() {
   check(!data.try_get(local).has_value(), "a local is no field");
 }
 
+void subnormal_floats_build_and_read_back() {
+  SpecBuilder b;
+  const double tiny = std::numeric_limits<double>::denorm_min();
+  auto t = b.compute("t", Expr<double>(tiny));
+  auto u = b.compute("u", Expr<double>(-tiny * 3));
+  check_text(b, "t = 5e-324\n"
+                "u = -1.5e-323\n");
+  const iris::Data data = b.build().read_text("");
+  check(data.get(t) == tiny, "the smallest subnormal reads back");
+  check(data.get(u) == -tiny * 3, "a negative subnormal reads back");
+}
+
 void builder_checks() {
   // A statement in a block that is not the innermost open one.
   {
@@ -478,6 +491,7 @@ int main() {
     a_field_of_another_arm_is_absent_below_an_array();
     required_narrows_presence();
     locals_have_no_handle_and_no_entry();
+    subnormal_floats_build_and_read_back();
     builder_checks();
     read_errors_name_the_statement();
   } catch (const std::exception &error) {

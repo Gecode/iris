@@ -21,18 +21,30 @@ import org.jspecify.annotations.Nullable;
  * word is a name, which resolution later rejects if it is reserved. The first token that no
  * production accepts is a syntax error, or the lexical error that ended the tokens there. Numeric
  * literals are checked for representability as they are parsed, with a minus sign directly before
- * one folded into it.
+ * one folded into it, and the first that is not representable is reported once the whole reader
+ * spec has parsed, since a syntax error anywhere comes first.
+ *
+ * <p>Readers, blocks, expressions and the operands of prefix operators nest at most {@code
+ * MAX_NESTING} deep. Deeper nesting is a resource stop, reported as an {@link
+ * IllegalStateException}, so that preparation and reading never recurse deeper than the parser.
  */
 public final class Parser {
   /** The option words that end an open range, as {@code 0..} before {@code subtract}. */
   private static final Set<String> OPTIONS =
       Set.of("subtract", "layout", "strict", "wrapped", "default");
 
+  /** The deepest nesting of readers, blocks, expressions and prefix operators. */
+  static final int MAX_NESTING = 256;
+
   private final Text spec;
   private final List<Token> tokens;
   private final @Nullable IrisException lexFailure;
   private int position;
   private int previousEnd;
+  private int depth;
+
+  /** The first number error, which a syntax error anywhere in the reader spec comes before. */
+  private @Nullable IrisException numberFailure;
 
   private Parser(Text spec, Lexer.Lexed lexed) {
     this.spec = spec;
@@ -43,10 +55,30 @@ public final class Parser {
   /**
    * Parses {@code spec}, whose bytes are valid UTF-8.
    *
-   * @throws IrisException for the first lexical, syntax or number error in source order
+   * @throws IrisException for the first lexical or syntax error, or else the first number error, in
+   *     source order
+   * @throws IllegalStateException for a resource stop, when the reader spec nests more than {@code
+   *     MAX_NESTING} deep
    */
   public static Ast.Program parse(Text spec) {
-    return new Parser(spec, Lexer.lex(spec)).program();
+    var parser = new Parser(spec, Lexer.lex(spec));
+    Ast.Program program = parser.program();
+    if (parser.numberFailure != null) {
+      throw parser.numberFailure;
+    }
+    return program;
+  }
+
+  /** Enters a nesting level, or stops if the reader spec nests too deeply. */
+  private void enter() {
+    if (++depth > MAX_NESTING) {
+      throw new IllegalStateException(
+          "resource stop: the reader spec nests more than " + MAX_NESTING + " deep");
+    }
+  }
+
+  private void leave() {
+    depth--;
   }
 
   // Tokens.
@@ -154,6 +186,15 @@ public final class Parser {
   }
 
   private Ast.Block block() {
+    enter();
+    try {
+      return blockBody();
+    } finally {
+      leave();
+    }
+  }
+
+  private Ast.Block blockBody() {
     int start = expect(Kind.OPEN_BRACE).start();
     skipNewline();
     List<Statement> statements = new ArrayList<>();
@@ -382,11 +423,20 @@ public final class Parser {
   // Readers.
 
   private Reader reader() {
-    Token first = peek();
-    int start = first.start();
-    if (first.kind() == Kind.OPEN_BRACE) {
+    if (at(Kind.OPEN_BRACE)) {
       return block();
     }
+    enter();
+    try {
+      return nonBlockReader();
+    } finally {
+      leave();
+    }
+  }
+
+  private Reader nonBlockReader() {
+    Token first = peek();
+    int start = first.start();
     if (first.kind() == Kind.OPEN_BRACKET) {
       return array();
     }
@@ -709,7 +759,12 @@ public final class Parser {
   // Expressions.
 
   private Expression expression() {
-    return expressionFrom(sum());
+    enter();
+    try {
+      return expressionFrom(sum());
+    } finally {
+      leave();
+    }
   }
 
   /** Parses the rest of an expression whose first sum is {@code first}. */
@@ -790,15 +845,25 @@ public final class Parser {
       if (at(Kind.INT) || at(Kind.BIG) || at(Kind.FLOAT)) {
         return number(advance(), start, true);
       }
-      unary();
+      operand();
       return pending("arithmetic", Step.ONE, from(start));
     }
     if (at(Kind.BANG)) {
       int start = advance().start();
-      unary();
+      operand();
       return pending("a negation", Step.ONE, from(start));
     }
     return atom();
+  }
+
+  /** Parses the operand of a prefix operator, one level deeper. */
+  private void operand() {
+    enter();
+    try {
+      unary();
+    } finally {
+      leave();
+    }
   }
 
   private Expression atom() {
@@ -883,23 +948,36 @@ public final class Parser {
       case BIG -> pending("a big integer", Step.FIVE, region);
       default -> {
         if (Double.isInfinite(Double.parseDouble(number.value()))) {
-          throw spec.sourceError(
-              ErrorCode.E_SOURCE_NUMBER, "the float literal rounds to infinity", region);
+          deferNumber(
+              spec.sourceError(
+                  ErrorCode.E_SOURCE_NUMBER, "the float literal rounds to infinity", region));
         }
         yield pending("a float value", Step.FOUR, region);
       }
     };
   }
 
-  /** Returns the value of an integer literal, which must be a signed 64-bit integer. */
+  /**
+   * Returns the value of an integer literal, which must be a signed 64-bit integer. Another is a
+   * number error, reported after parsing, and stands for 0 until then.
+   */
   private long checkedInt(Token number, int start, boolean negative) {
     try {
       return Long.parseLong(negative ? "-" + number.value() : number.value());
     } catch (NumberFormatException e) {
-      throw spec.sourceError(
-          ErrorCode.E_SOURCE_NUMBER,
-          "the integer literal is not a signed 64-bit integer",
-          new Region(start, number.end()));
+      deferNumber(
+          spec.sourceError(
+              ErrorCode.E_SOURCE_NUMBER,
+              "the integer literal is not a signed 64-bit integer",
+              new Region(start, number.end())));
+      return 0;
+    }
+  }
+
+  /** Records {@code failure} unless an earlier number error was recorded. */
+  private void deferNumber(IrisException failure) {
+    if (numberFailure == null) {
+      numberFailure = failure;
     }
   }
 }

@@ -131,17 +131,20 @@ Node<PlanStmt> Preparer::sections(const Stmt &stmt, const Target &target,
   require_decided({}, target);
   if (stmt.terminator) {
     const Reader &line = *stmt.terminator;
-    plan->terminator = make_node<PlanReader>(
-        PlanReader{.kind = PlanReaderKind::Pattern,
-                   .range = stmt.until,
-                   .literal = line.literal,
-                   .parts = pattern(line.parts, line.literal, target),
-                   .column = target.record});
+    plan->terminator = make_filled<PlanReader>([&](PlanReader &made) {
+      made.kind = PlanReaderKind::Pattern;
+      made.range = stmt.until;
+      made.literal = line.literal;
+      made.parts = pattern(line.parts, line.literal, target);
+      made.column = target.record;
+    });
     commit(*plan, line.literal);
   }
-  return make_node<PlanStmt>(PlanStmt{.kind = PlanStmtKind::Sections,
-                                      .keyword = stmt.keyword,
-                                      .sections = std::move(plan)});
+  return make_filled<PlanStmt>([&](PlanStmt &made) {
+    made.kind = PlanStmtKind::Sections;
+    made.keyword = stmt.keyword;
+    made.sections = std::move(plan);
+  });
 }
 
 /// Prepare an arm, which declares its field in the record of `target`

@@ -15,10 +15,11 @@ namespace iris::detail {
 /// one schema; the else reader then writes the columns of the then reader.
 Node<PlanReader> Preparer::conditional(const Reader &reader,
                                        LineContext context) {
-  auto plan =
-      make_node<PlanReader>(PlanReader{.kind = PlanReaderKind::Conditional,
-                                       .range = reader.range,
-                                       .keyword = reader.keyword});
+  auto plan = make_filled<PlanReader>([&](PlanReader &made) {
+    made.kind = PlanReaderKind::Conditional;
+    made.range = reader.range;
+    made.keyword = reader.keyword;
+  });
   Typed typed = condition(*reader.condition);
   plan->condition = std::move(typed.expr);
   const std::size_t kept = assumptions();

@@ -447,7 +447,7 @@ class PrintingTest {
     expression(expected, () -> value);
   }
 
-  /** Java prints at least two digits, Rust the fewest; the language rejects subnormals. */
+  /** Java prints at least two digits, Rust the fewest; a subnormal is a value in the language. */
   @Test
   void aSubnormalPrintsItsShortestDigits() {
     text("let v = 5e-324\n", () -> let(float0("v"), lit(Double.MIN_VALUE)));

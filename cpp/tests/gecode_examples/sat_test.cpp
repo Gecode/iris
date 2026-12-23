@@ -58,19 +58,19 @@ void check_beyond_int() {
   check(data["vars"].integer() == 2147483648, "the read stays intact");
 }
 
-/// Check what the port allocates on the global heap for `data`: one access
-/// to the library for each of its two handles, the clauses, and the
-/// variables of each sign of a clause that has some
+/// Check what the port allocates on the global heap for `data`: nothing for
+/// its accesses to the library through its two handles, and the clauses and
+/// the variables of each sign of a clause that has some
 void check_costs(const iris::Data &data) {
   const std::size_t access = allocations::access_cost(data, dimacs_cnf::vars);
-  check(access <= 1, "a handle access allocates at most once");
+  check(access == 0, "a handle access allocates nothing");
   const auto [f, global] =
       allocations::counted([&] { return gecode_examples::formula(data); });
   std::size_t variables = 0;
   for (const Clause &clause : f.clauses)
     variables += static_cast<std::size_t>(clause.positives.size() > 0) +
                  static_cast<std::size_t>(clause.negatives.size() > 0);
-  check(global == (2 * access) + (f.clauses.empty() ? 0 : 1) + variables,
+  check(global == (f.clauses.empty() ? 0 : 1) + variables,
         "the allocations of the formula");
 }
 

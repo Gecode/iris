@@ -9,7 +9,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 namespace iris::detail {
 
@@ -59,36 +58,33 @@ bool accepts(Leaf leaf, const Schema &schema) {
   return false;
 }
 
-/// A schema at the end of a path, with the number of arrays it crosses
-struct Reached {
-  Schema schema;
-  std::size_t arrays;
-};
-
-/// Push the schemas at the end of `path` below `schema`, each with the
-/// number of arrays the path crosses to it: one for each arm of a variant
-/// that has the next field. Below an arm, a field that the arm lacks, as
-/// when a check leaves only other arms, reaches nothing and is absent.
+/**
+ * Visit the schemas at the end of `path` below `schema` with `leaf`, each
+ * with the number of arrays the path crosses to it: one for each arm of a
+ * variant that has the next field, in order. Below an arm, a field that the
+ * arm lacks, as when a check leaves only other arms, reaches nothing and is
+ * absent. Return the first misfit of the path or of `leaf`, which returns
+ * Misfit::None for a schema that fits.
+ */
+template <class Visit>
 Misfit reach(Schema schema, std::string_view path, std::size_t arrays,
-             bool in_arm, std::vector<Reached> &leaves) {
+             bool in_arm, const Visit &leaf) {
   while (schema.kind() == Kind::Array) {
     schema = schema.element();
     arrays++;
   }
-  if (path.empty()) {
-    leaves.push_back({.schema = schema, .arrays = arrays});
-    return Misfit::None;
-  }
+  if (path.empty())
+    return leaf(schema, arrays);
   const auto [name, rest] = split(path);
   if (schema.kind() == Kind::Record) {
     if (const std::optional<Schema> field = field_of(schema, name))
-      return reach(*field, rest, arrays, in_arm, leaves);
+      return reach(*field, rest, arrays, in_arm, leaf);
     return in_arm ? Misfit::None : Misfit::UnknownEntry;
   }
   if (schema.kind() == Kind::Variant) {
     for (std::size_t i = 0; i < schema.arms(); i++)
       if (const std::optional<Schema> field = field_of(schema.arm(i), name))
-        if (const Misfit misfit = reach(*field, rest, arrays, true, leaves);
+        if (const Misfit misfit = reach(*field, rest, arrays, true, leaf);
             misfit != Misfit::None)
           return misfit;
     return Misfit::None;
@@ -159,16 +155,22 @@ std::string message(Misfit misfit, std::string_view path) {
 
 Misfit fit(const Schema &schema, std::string_view path, Leaf leaf,
            std::size_t depth, bool required) {
-  std::vector<Reached> leaves;
-  if (const Misfit misfit = reach(schema, path, 0, false, leaves);
+  // A misfit of the path comes before one of the schemas it reaches, which
+  // a second walk tests in order, so that nothing is collected
+  const auto any = [](const Schema &, std::size_t) { return Misfit::None; };
+  if (const Misfit misfit = reach(schema, path, 0, false, any);
       misfit != Misfit::None)
     return misfit;
-  for (const Reached &reached : leaves) {
-    if (!accepts(leaf, reached.schema))
+  const auto fits = [&](const Schema &reached, std::size_t arrays) {
+    if (!accepts(leaf, reached))
       return Misfit::ValueType;
-    if ((depth != dynamic_depth) && (depth != reached.arrays))
+    if ((depth != dynamic_depth) && (depth != arrays))
       return Misfit::Depth;
-  }
+    return Misfit::None;
+  };
+  if (const Misfit misfit = reach(schema, path, 0, false, fits);
+      misfit != Misfit::None)
+    return misfit;
   if (required && !always_present(schema, path))
     return Misfit::Absent;
   return Misfit::None;

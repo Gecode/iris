@@ -13,10 +13,10 @@ import org.jspecify.annotations.Nullable;
  * Runs recursive work on a stack of known size.
  *
  * <p>The parser, preparation and reading recurse as deep as a reader spec nests its blocks, arrays
- * and expressions, so the stack of the caller cannot be relied on. Iris 1.0 sets no nesting limit:
- * nesting beyond what this stack holds is a resource stop, reported as an {@link
- * IllegalStateException} rather than as an error of the reader spec. A JVM may also ignore the
- * requested size, which makes an overflow a failure of the host.
+ * and expressions, so the stack of the caller cannot be relied on. The parser stops a reader spec
+ * that nests more than {@code Parser.MAX_NESTING} deep, a resource stop reported as an {@link
+ * IllegalStateException}, and this stack holds every reader spec within that. A JVM may ignore the
+ * requested size; an overflow is then reported in the same way.
  *
  * <p>At most {@link #THREAD_LIMIT} threads run the work, one per available processor. The work
  * computes on bytes already in memory and never blocks, so more threads than processors would add

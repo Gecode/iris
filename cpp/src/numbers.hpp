@@ -78,12 +78,12 @@ constexpr std::size_t number_end(std::string_view s, std::size_t p, bool sign,
 std::optional<std::int64_t> parse_int(std::string_view t);
 
 /**
- * Return the decimal float `t`, which may have a sign, or nothing if `t` is
- * not one or is not representable
+ * Return the decimal float `t` of a reader spec or library, which may have
+ * a sign, or nothing if `t` is not one or overflows
  *
  * The value is rounded to nearest, which needs a NearestRounding in scope.
- * A value that overflows, or a nonzero value that rounds to a subnormal or
- * to zero, is not representable (Specification §4.5).
+ * As in the input, a value too small for a normal float keeps its
+ * subnormal value or its signed zero (spec/1.0/values.md, numbers).
  */
 std::optional<double> parse_float(std::string_view t);
 

@@ -83,19 +83,19 @@ void check_beyond_int() {
   check(far["dist"].int_matrix()[1][0] == 2147483648, "the read stays intact");
 }
 
-/// Check what the port allocates on the global heap for `data`: one access
-/// to the library for each handle; and for the model arguments, a copy of
-/// the travel times as ints, which Gecode's IntArgs copies again, the times
-/// from and to the depot, and the ready and due times as ints, which
-/// IntArgs copies again
+/// Check what the port allocates on the global heap for `data`: nothing for
+/// its accesses to the library through its handles, so nothing for the
+/// instance; and for the model arguments, a copy of the travel times as
+/// ints, which Gecode's IntArgs copies again, the times from and to the
+/// depot, and the ready and due times as ints, which IntArgs copies again
 void check_costs(const iris::Data &data) {
   const std::size_t access = allocations::access_cost(data, tsptw::n);
-  check(access <= 1, "a handle access allocates at most once");
+  check(access == 0, "a handle access allocates nothing");
   const auto [p, global] = allocations::counted([&] { return Problem(data); });
-  check(global == 2 * access, "the allocations of the instance");
+  check(global == 0, "the instance allocates nothing");
   check(allocations::counted([&] {
           return gecode_examples::model_args(p);
-        }).global == (2 * access) + 8,
+        }).global == 8,
         "the allocations of the model arguments");
 }
 

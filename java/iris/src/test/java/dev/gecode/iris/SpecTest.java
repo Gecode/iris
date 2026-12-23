@@ -137,20 +137,62 @@ class SpecTest {
 
   @Test
   void legalNestingReads() {
-    int depth = 200;
+    int depth = 255;
     String nested = "a: {\n".repeat(depth) + "x: int\n" + "}\n".repeat(depth);
     Value value = Spec.parse(nested).read("5").root();
     for (int k = 0; k < depth; k++) {
       value = assertInstanceOf(Value.RecordValue.class, value).get("a");
     }
     assertEquals(5, assertInstanceOf(Value.RecordValue.class, value).getLong("x"));
+    String counted = "x: " + "[1] ".repeat(255) + "int\n";
+    String json = Spec.parse(counted).read("7").toJson();
+    assertTrue(json.contains("[".repeat(255) + "7" + "]".repeat(255)), json);
+    String grouped = "x: 0.." + "(".repeat(254) + "9" + ")".repeat(254) + "\n";
+    assertEquals(9, Spec.parse(grouped).read("9").root().getLong("x"));
   }
 
   @Test
-  void nestingBeyondTheStackIsAResourceStop() {
-    int depth = 1_000_000;
-    String nested = "a: {\n".repeat(depth) + "x: int\n" + "}\n".repeat(depth);
-    var failure = assertThrows(IllegalStateException.class, () -> Spec.parse(nested));
-    assertInstanceOf(StackOverflowError.class, failure.getCause());
+  void nestingBeyondTheMaximumIsAResourceStop() {
+    int depth = 20_000;
+    List<String> nested =
+        List.of(
+            "a: {\n".repeat(depth) + "x: int\n" + "}\n".repeat(depth),
+            "x: " + "[1] ".repeat(depth) + "int\n",
+            "x: " + "line ".repeat(depth) + "int\n",
+            "x: 0.." + "(".repeat(depth) + "9" + ")".repeat(depth) + "\n",
+            "x: 0.." + "- ".repeat(depth) + "9\n",
+            "x: 0.." + "!".repeat(depth) + "9\n",
+            "a: {\n".repeat(200)
+                + "x: 0.."
+                + "(".repeat(100)
+                + "9"
+                + ")".repeat(100)
+                + "\n"
+                + "}\n".repeat(200));
+    for (String spec : nested) {
+      var failure = assertThrows(IllegalStateException.class, () -> Spec.parse(spec));
+      assertTrue(String.valueOf(failure.getMessage()).startsWith("resource stop"));
+      assertNull(failure.getCause());
+    }
+  }
+
+  @Test
+  void reportsASyntaxErrorBeforeANumberError() {
+    IrisError number = sourceError("x: 0..99999999999999999999\n");
+    assertEquals(ErrorCode.E_SOURCE_NUMBER, number.code());
+    assertEquals(new Span("spec", 6, 26, 1, 7), number.specSpan());
+    assertEquals(ErrorCode.E_SOURCE_NUMBER, sourceError("x: 0..1e400\n").code());
+    IrisError syntax = sourceError("x: 0..99999999999999999999\ny: 0..1e400\nz: int int\n");
+    assertEquals(ErrorCode.E_SOURCE_SYNTAX, syntax.code());
+    assertEquals(new Span("spec", 46, 49, 3, 8), syntax.specSpan());
+  }
+
+  @Test
+  void rejectsControlsInAComment() {
+    for (String control : List.of("\u0000", "\u000b", "\f", "\r")) {
+      IrisError error = sourceError("n: int # a" + control + "b\n");
+      assertEquals(ErrorCode.E_SOURCE_CHARACTER, error.code(), control);
+      assertEquals(new Span("spec", 10, 11, 1, 11), error.specSpan(), control);
+    }
   }
 }

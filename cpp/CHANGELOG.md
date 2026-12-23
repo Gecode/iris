@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+- Bound nesting without crashing. Every recursive form, including flat
+  chains of `+`, `*`, `&&` or `||` and named readers expanded inside one
+  another, counts against the nesting maximum of 256, and a reader spec
+  beyond it throws `iris::ResourceStop` (driver exit status 3); a sum of
+  200,000 terms used to overflow the stack. Readers, statements and
+  expressions are built in place, so an optimized build prepares and reads
+  the deepest accepted reader specs on a 512 KiB thread stack.
+- A syntax error anywhere in a reader spec or library declaration comes
+  before its name, type, number, placement and constant errors, as
+  spec/1.0/errors.md orders them. `sum(v in xs where p: v, 1)` is a syntax
+  error at the comma, `type _` and `let _` are `E-SOURCE-NAME` errors, and
+  `1e` in a library declaration is a syntax error at the `e`.
+- Subnormal float literals, and literals that underflow to a signed zero,
+  are values in reader specs, library declarations and the typed library
+  and spec builders; only overflow is `E-SOURCE-NUMBER` or
+  `E-LIBRARY-CONSTANT`.
+- A capture followed by blanks and a pattern text that starts with `:`
+  ends at the token's first `:`, so `"{k:word} : {v:int}"` reads `x:5`.
+- Words and layouts are found through a sorted index made at preparation,
+  so a vocabulary of n words reads a word in O(log n) instead of O(n), and
+  a repeated word is found in O(n log n).
+- Comparing strings, and taking their maximum, minimum or distinctness, is
+  charged to the maximum of work by their bytes, as bigints are by their
+  digits, so a read with long strings stops at the caller's limit.
+- `Data::get` and `iris::narrow` through a handle allocate nothing on the
+  global heap; they used to allocate once per access.
+- An error excerpt of a line longer than 100 bytes shows the 100 bytes
+  around the error's column, from 50 bytes before it, with `...` on each
+  side that is cut, so an error late in a long line has its caret in the
+  excerpt.
+- A vertical tab or form feed inside a comment is `E-SOURCE-CHARACTER` at
+  that character, as it is elsewhere in a reader spec; a comment used to
+  skip it.
+
 - The library reads Iris 1.0, and `iris::Spec::language_version()` is
   `"1.0"`. It reads the opening job shop: `format`, `int` and integer
   ranges, blocks, counted repetitions and `line` readers, computed fields,
@@ -191,8 +225,8 @@
   subscripts of the witness are the error's context. The work limit covers
   parameter defaults, discarded instances and rendering dzn; caller budgets
   came with v1-004. The driver implements `dzn` with `--selector` and a
-  repeatable `--library FILE`; `catalog --format dzn` stays misuse, naming
-  v1-065.
+  repeatable `--library FILE`; `catalog --format dzn` is misuse, since
+  catalog data has no dzn form.
 
 - The public API for Iris 1.0 is checked against 1.0 consumers. The new
   spellings below are proposals for review before publication, and may
@@ -328,11 +362,10 @@
   compiles with hidden visibility too, so a shared library that embeds it
   no longer exports its internal functions.
 - Show an error's input excerpt and caret as the Rust implementation does:
-  the excerpt keeps trailing blanks, cuts at a character boundary, expands
+  the excerpt keeps trailing blanks, cuts at character boundaries, expands
   tabs to stops every 8 cells and escapes other control characters, and the
   caret goes under the character at the column, counting an East Asian wide
-  character as two cells, or under the `...` when the column lies past the
-  cut. A wide character is one whose East_Asian_Width is W or F in Unicode
+  character as two cells, or after the excerpt at the end of the line. A wide character is one whose East_Asian_Width is W or F in Unicode
   17.0.0. The caret used to be padded with one space per byte of the column.
 - The new `ErrorDetails::caret` holds the caret's offset in cells. It is the
   last member, so positional and designated aggregate initializers written

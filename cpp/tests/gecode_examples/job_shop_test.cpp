@@ -83,16 +83,16 @@ void check_beyond_int() {
   }
 }
 
-/// Check what the port allocates on the global heap for `data`: one access
-/// to the library for each of its five handles, and a copy of the machines,
-/// of the durations and of the sums of the machines, and nothing in its
-/// accessors
+/// Check what the port allocates on the global heap for `data`: nothing
+/// for its accesses to the library through its five handles, and a copy of
+/// the machines, of the durations and of the sums of the machines, and
+/// nothing in its accessors
 void check_costs(const iris::Data &data) {
   const std::size_t access = allocations::access_cost(data, jobshop::n_jobs);
-  check(access <= 1, "a handle access allocates at most once");
+  check(access == 0, "a handle access allocates nothing");
   const auto [problem, global] =
       allocations::counted([&] { return Problem(data); });
-  check(global == (5 * access) + 3, "the allocations of the instance");
+  check(global == 3, "the allocations of the instance");
   const auto [sums, accessors] = allocations::counted([&] {
     std::pair<int, int> machines_and_durations{0, 0};
     for (int i = 0; i < problem.jobs(); i++)

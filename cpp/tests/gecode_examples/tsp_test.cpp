@@ -49,20 +49,20 @@ void check_distances(const Gecode::IntArgs &dist, const iris::Data &data) {
     }
 }
 
-/// Check what the port allocates on the global heap for `data`: one access
-/// to the library for each handle; for explicit weights a copy as ints,
-/// which Gecode's IntArgs copies again, and otherwise a copy of each
-/// coordinate column and the distances
+/// Check what the port allocates on the global heap for `data`: nothing for
+/// its accesses to the library through its handles; for explicit weights a
+/// copy as ints, which Gecode's IntArgs copies again, and otherwise a copy of
+/// each coordinate column and the distances
 void check_costs(const iris::Data &data) {
   const std::size_t access = allocations::access_cost(data, tsplib::n);
-  check(access <= 1, "a handle access allocates at most once");
+  check(access == 0, "a handle access allocates nothing");
   const std::size_t global = allocations::counted([&] {
                                return gecode_examples::distances(data, "costs");
                              }).global;
   if (data["metric"].text() == "EXPLICIT")
-    check(global == (3 * access) + 2, "the allocations of explicit weights");
+    check(global == 2, "the allocations of explicit weights");
   else
-    check(global == (4 * access) + 3, "the allocations of distances");
+    check(global == 3, "the allocations of distances");
 }
 
 /// Check that a distance that could let the tour cost overflow fails, as

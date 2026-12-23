@@ -55,15 +55,15 @@ void check_givens(const SudokuInstance &puzzle, const Givens &expected) {
             "given by hand");
 }
 
-/// Check what the port allocates on the global heap for `data`: one access
-/// to the library for each of its four handles, and nothing for the givens,
-/// which borrow the data
+/// Check what the port allocates on the global heap for `data`: nothing for
+/// its accesses to the library through its four handles, and nothing for
+/// the givens, which borrow the data
 void check_costs(const iris::Data &data) {
   const std::size_t access = allocations::access_cost(data, sudoku::n);
-  check(access <= 1, "a handle access allocates at most once");
+  check(access == 0, "a handle access allocates nothing");
   const auto [puzzle, global] =
       allocations::counted([&] { return SudokuInstance(data); });
-  check(global == 4 * access, "the allocations of the instance");
+  check(global == 0, "the instance allocates nothing");
   const auto [sum, givens] = allocations::counted([&] {
     int values = 0;
     for (int j = 0; j < puzzle.nn; j++)

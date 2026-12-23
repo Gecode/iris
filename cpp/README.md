@@ -615,7 +615,12 @@ library constants and their portable declaration, a record that shadows a
 library, parameters with their defaults, contexts and caller errors, the
 witnesses of sizes and literal checks with dynamic subscripts as context,
 a matrix indexed by row and cell, copied records, float and decimal
-defaults, and the narrowing of `required when` arms by a check.
+defaults, the narrowing of `required when` arms by a check, the work of
+comparing long strings and bigints, syntax errors before the other source
+errors, subnormal literals, captures before a padded colon, a vocabulary of
+2,000 words, and the resource stop of every form of deep nesting, with the
+deepest accepted reader specs read on a 512 KiB thread stack in an
+optimized build without sanitizers.
 `data-api`
 checks the values, schemas and projections of the opening job shop,
 including the empty job and rows `[[4, 3], []]`, strings and discarded
@@ -641,7 +646,7 @@ copy of `cpp/` without the repository around it leaves it out. `driver-version` 
 driver reads 1.0 whether or not it is requested, answers another version
 with an `E-CALL-VERSION` document, renders `dzn`, binds `--library`
 declarations with their errors, and declines `catalog --format dzn` as
-driver misuse naming its task. `front-end` checks the
+driver misuse, since catalog data has no dzn form. `front-end` checks the
 lexer's tokens and the parser's nesting limit through the internal headers.
 `excerpt` checks the excerpts of diagnostics. `memory` checks the
 allocation hook: it replaces the global `operator new` and checks that
@@ -649,7 +654,8 @@ preparing, loading, reading and projecting with a counting resource
 allocate from it alone, also for strings, sections and the readers of
 TSPLIB, CVRPLIB and WCNF, parameters, narrowing, dzn and canonical JSON, on several
 threads and with the default resource, that a large declared count or matrix allocates
-nothing before its elements, that accessing values allocates nothing, and that all of it is
+nothing before its elements, that accessing values, also through every kind of handle and
+with narrowing, allocates nothing, and that all of it is
 returned. `headers-compile-alone` compiles each public header by itself,
 and `headers-name-no-gecode` checks that none names Gecode. `build-api`
 checks the text of the builder's productions, reads through its handles,
@@ -772,8 +778,9 @@ with `--selector` for `read` and `dzn`, `--format json` for `catalog`,
 declarations it binds in order. It reads Iris 1.0, and answers a request
 for another `--version` with an `E-CALL-VERSION` error document. A
 malformed selector, or an option of another operation, is driver misuse,
-with exit status 2. `catalog --format dzn` is driver misuse too, with a
-message that names its task, v1-065; a library file that cannot be read
+with exit status 2. `catalog --format dzn` is driver misuse too, since
+catalog data has no dzn form in Iris 1.0, and its message says so ("no dzn
+form"); a library file that cannot be read
 and a resource stop exit 3.
 
 `-DIRIS_BUILD_TESTS=OFF` builds the library alone, and

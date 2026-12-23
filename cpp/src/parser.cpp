@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <initializer_list>
 #include <limits>
 #include <optional>
 #include <string>
@@ -56,23 +57,6 @@ constexpr std::array<NamedFunction, 12> functions{{
     {"round", Function::Round},
 }};
 
-/// Counts the nesting of the construct being parsed
-class Depth {
-public:
-  explicit Depth(std::size_t &depth) : depth_(depth) {
-    if (++depth_ > max_nesting)
-      throw ResourceStop("the reader spec nests too deeply");
-  }
-  ~Depth() { depth_--; }
-  Depth(const Depth &) = delete;
-  Depth &operator=(const Depth &) = delete;
-  Depth(Depth &&) = delete;
-  Depth &operator=(Depth &&) = delete;
-
-private:
-  std::size_t &depth_;
-};
-
 /// Where the settings of a reader spec may still come
 /// (spec/1.0/reading.md, source)
 struct Placement {
@@ -87,8 +71,9 @@ struct Placement {
 
 class Parser {
 public:
-  Parser(const Text &spec, Seq<Token> tokens)
-      : spec_(spec), tokens_(std::move(tokens)) {}
+  /// Parse `tokens` of `spec` at the nesting `depth` of what contains them
+  Parser(const Text &spec, Seq<Token> tokens, std::size_t depth = 0)
+      : spec_(spec), tokens_(std::move(tokens)), depth_(depth) {}
 
   SpecSyntax spec() {
     SpecSyntax syntax;
@@ -96,9 +81,9 @@ public:
     while (peek().kind != TokenKind::End) {
       // Only a misplaced format, which says where it belongs, may follow
       if (syntax.instances && !at_name("format"))
-        throw source_error(ErrorCode::SourceContext,
-                           "'instances' must be the last statement of the spec",
-                           spec_, syntax.instances->keyword);
+        defer(ErrorCode::SourceContext,
+              "'instances' must be the last statement of the spec",
+              syntax.instances->keyword);
       if (at_name("instances") && !at_declaration()) {
         syntax.instances = instances();
       } else if (at_setting()) {
@@ -106,10 +91,9 @@ public:
       } else {
         Node<Stmt> stmt = statement(false);
         if ((stmt->kind == StmtKind::Param) && placement.started)
-          throw source_error(
-              ErrorCode::SourceContext,
-              "parameters come before the first executable statement", spec_,
-              stmt->keyword);
+          defer(ErrorCode::SourceContext,
+                "parameters come before the first executable statement",
+                stmt->keyword);
         placement.started =
             placement.started ||
             ((stmt->kind != StmtKind::Type) && (stmt->kind != StmtKind::Param));
@@ -118,6 +102,7 @@ public:
       placement.preceded = true;
       separator(false);
     }
+    throw_deferred();
     return syntax;
   }
 
@@ -145,6 +130,7 @@ public:
       throw source_error(ErrorCode::SourcePattern,
                          "unexpected text after the reader of the capture",
                          spec_, peek().range);
+    throw_deferred();
     return reader;
   }
 
@@ -183,6 +169,41 @@ private:
 
   [[noreturn]] void syntax(std::string_view message) const {
     throw source_error(ErrorCode::SourceSyntax, message, spec_, peek().range);
+  }
+  /// Keep the source error `code` at `range` of a well-formed construct,
+  /// unless an earlier one is kept. Parsing goes on, so that a later syntax
+  /// error comes first, and throws the kept error once the syntax is valid
+  /// (spec/1.0/errors.md).
+  void defer(ErrorCode code, std::string_view message, Bytes range) {
+    if (!deferred_)
+      deferred_ = source_error(code, message, spec_, range);
+  }
+  /// Keep `error` as defer does
+  void defer(const Error &error) {
+    if (!deferred_)
+      deferred_ = error;
+  }
+  /// Throw the error that defer kept, if there is one
+  void throw_deferred() {
+    if (deferred_)
+      throw Error(std::move(*deferred_));
+  }
+  /// Return the parts of the pattern at `literal`; a malformed pattern is
+  /// deferred, as its syntax is the string's
+  Seq<PatternPart> pattern(Bytes literal) {
+    try {
+      return parse_pattern(spec_, literal, depth_);
+    } catch (const Error &error) {
+      defer(error);
+      return {};
+    }
+  }
+  /// Return a statement in place of one that a deferred error rejects
+  [[nodiscard]] static Node<Stmt> rejected(Bytes keyword) {
+    return make_filled<Stmt>([&](Stmt &made) {
+      made.kind = StmtKind::SkipBlankLines;
+      made.keyword = keyword;
+    });
   }
   Token &expect(std::string_view p) {
     if (!at_punct(p))
@@ -227,12 +248,11 @@ private:
         strings.push_back(&take());
     }
     if (std::ranges::find(placement.seen, word) != placement.seen.end())
-      throw source_error(ErrorCode::SourceDuplicate,
-                         "each setting occurs at most once", spec_, keyword);
+      defer(ErrorCode::SourceDuplicate, "each setting occurs at most once",
+            keyword);
     if (placement.started)
-      throw source_error(ErrorCode::SourceContext,
-                         "settings come before the first executable statement",
-                         spec_, keyword);
+      defer(ErrorCode::SourceContext,
+            "settings come before the first executable statement", keyword);
     placement.seen.push_back(word);
     InputSettings &input = syntax.input;
     if (word == "ignore") {
@@ -254,42 +274,40 @@ private:
   void format(SpecSyntax &syntax, Bytes keyword, bool preceded) {
     Token &value = string();
     if (syntax.format)
-      throw source_error(ErrorCode::SourceDuplicate,
-                         "the format is already set", spec_, keyword);
+      defer(ErrorCode::SourceDuplicate, "the format is already set", keyword);
     if (preceded)
-      throw source_error(ErrorCode::SourceContext,
-                         "the format setting must come first", spec_, keyword);
+      defer(ErrorCode::SourceContext, "the format setting must come first",
+            keyword);
     syntax.format = std::move(value.text);
   }
 
   /// Check the comment or stop prefix `prefix` against the prefixes before
   /// it
-  void line_prefix(const InputSettings &input, const Token &prefix) const {
+  void line_prefix(const InputSettings &input, const Token &prefix) {
     const std::string_view text = prefix.text;
-    if (text.empty())
-      throw source_error(ErrorCode::SourcePattern, "a line prefix is empty",
-                         spec_, prefix.range);
+    if (text.empty()) {
+      defer(ErrorCode::SourcePattern, "a line prefix is empty", prefix.range);
+      return;
+    }
     const auto overlaps = [&](std::string_view earlier) {
       return earlier.starts_with(text) || text.starts_with(earlier);
     };
     if (std::ranges::any_of(input.comments, overlaps) ||
         (input.stop && overlaps(*input.stop)))
-      throw source_error(ErrorCode::SourceDuplicate,
-                         "the line prefix overlaps an earlier prefix", spec_,
-                         prefix.range);
+      defer(ErrorCode::SourceDuplicate,
+            "the line prefix overlaps an earlier prefix", prefix.range);
   }
 
   /// Add the scalars of `symbols` to the separators
-  void separators(InputSettings &input, const Token &symbols) const {
+  void separators(InputSettings &input, const Token &symbols) {
     std::string_view text = symbols.text;
     if (text.empty())
-      throw source_error(ErrorCode::SourceContext, "no separators are given",
-                         spec_, symbols.range);
+      defer(ErrorCode::SourceContext, "no separators are given", symbols.range);
     while (!text.empty()) {
       const std::string_view symbol = first_character(text);
       if (std::ranges::find(input.separators, symbol) != input.separators.end())
-        throw source_error(ErrorCode::SourceDuplicate,
-                           "the separator is repeated", spec_, symbols.range);
+        defer(ErrorCode::SourceDuplicate, "the separator is repeated",
+              symbols.range);
       input.separators.emplace_back(symbol);
       text.remove_prefix(symbol.size());
     }
@@ -315,9 +333,10 @@ private:
     if (at_declaration()) {
       Name declared = name();
       const bool read = text(take()) == ":";
-      auto stmt = make_node<Stmt>(
-          Stmt{.kind = read ? StmtKind::Read : StmtKind::Compute,
-               .name = std::move(declared)});
+      auto stmt = make_filled<Stmt>([&](Stmt &made) {
+        made.kind = read ? StmtKind::Read : StmtKind::Compute;
+        made.name = std::move(declared);
+      });
       if (read)
         stmt->reader = reader();
       else
@@ -329,9 +348,8 @@ private:
       return let();
     if (word == "param") {
       if (in_block)
-        throw source_error(ErrorCode::SourceContext,
-                           "parameters belong at the top level", spec_,
-                           first.range);
+        defer(ErrorCode::SourceContext, "parameters belong at the top level",
+              first.range);
       return param();
     }
     if (word == "check")
@@ -346,15 +364,22 @@ private:
       return line_statement();
     if (word == "sections")
       return sections();
-    if (word == "instances")
-      throw source_error(ErrorCode::SourceContext,
-                         "'instances' must be at the top level of the spec",
-                         spec_, first.range);
+    // The grammar admits the items of the top level in a block
+    if (word == "instances") {
+      defer(ErrorCode::SourceContext,
+            "'instances' must be at the top level of the spec", first.range);
+      return rejected(instances().keyword);
+    }
     if (in_block &&
-        (std::ranges::find(setting_words, word) != setting_words.end()))
-      throw source_error(ErrorCode::SourceContext,
-                         "a setting cannot occur inside a reader", spec_,
-                         first.range);
+        (std::ranges::find(setting_words, word) != setting_words.end())) {
+      const Bytes keyword = first.range;
+      defer(ErrorCode::SourceContext, "a setting cannot occur inside a reader",
+            keyword);
+      SpecSyntax ignored;
+      Placement placement;
+      setting(ignored, placement);
+      return rejected(keyword);
+    }
     take();
     syntax("expected `:` or `=` after the name");
   }
@@ -363,8 +388,10 @@ private:
     take();
     Name declared = name();
     expect("=");
-    auto stmt = make_node<Stmt>(
-        Stmt{.kind = StmtKind::Let, .name = std::move(declared)});
+    auto stmt = make_filled<Stmt>([&](Stmt &made) {
+      made.kind = StmtKind::Let;
+      made.name = std::move(declared);
+    });
     stmt->expr = expression();
     return stmt;
   }
@@ -374,9 +401,11 @@ private:
     const Bytes keyword = take().range;
     Name declared = name();
     expect(":");
-    auto stmt = make_node<Stmt>(Stmt{.kind = StmtKind::Param,
-                                     .name = std::move(declared),
-                                     .keyword = keyword});
+    auto stmt = make_filled<Stmt>([&](Stmt &made) {
+      made.kind = StmtKind::Param;
+      made.name = std::move(declared);
+      made.keyword = keyword;
+    });
     stmt->reader = reader();
     if (at_punct("=")) {
       take();
@@ -387,8 +416,10 @@ private:
 
   Node<Stmt> check() {
     const Bytes keyword = take().range;
-    auto stmt =
-        make_node<Stmt>(Stmt{.kind = StmtKind::Check, .keyword = keyword});
+    auto stmt = make_filled<Stmt>([&](Stmt &made) {
+      made.kind = StmtKind::Check;
+      made.keyword = keyword;
+    });
     stmt->expr = expression();
     if (at_name("at")) {
       take();
@@ -405,9 +436,11 @@ private:
     const Bytes keyword = take().range;
     Name declared = name();
     expect("=");
-    auto stmt = make_node<Stmt>(Stmt{.kind = StmtKind::Type,
-                                     .name = std::move(declared),
-                                     .keyword = keyword});
+    auto stmt = make_filled<Stmt>([&](Stmt &made) {
+      made.kind = StmtKind::Type;
+      made.name = std::move(declared);
+      made.keyword = keyword;
+    });
     stmt->reader = reader();
     return stmt;
   }
@@ -416,10 +449,12 @@ private:
   Node<Stmt> expect_literal() {
     const Bytes keyword = take().range;
     Token &literal = string();
-    return make_node<Stmt>(Stmt{.kind = StmtKind::Expect,
-                                .keyword = keyword,
-                                .text = std::move(literal.text),
-                                .literal = literal.range});
+    return make_filled<Stmt>([&](Stmt &made) {
+      made.kind = StmtKind::Expect;
+      made.keyword = keyword;
+      made.text = std::move(literal.text);
+      made.literal = literal.range;
+    });
   }
 
   /// Parse `skip blank lines`
@@ -427,8 +462,10 @@ private:
     const Bytes keyword = take().range;
     expect_word("blank");
     expect_word("lines");
-    return make_node<Stmt>(
-        Stmt{.kind = StmtKind::SkipBlankLines, .keyword = keyword});
+    return make_filled<Stmt>([&](Stmt &made) {
+      made.kind = StmtKind::SkipBlankLines;
+      made.keyword = keyword;
+    });
   }
 
   /// Parse `line of "*"`, `line "pattern"` or `line { ... }` as a statement
@@ -438,25 +475,31 @@ private:
       take();
       take();
       Token &literal = string();
-      return make_node<Stmt>(Stmt{.kind = StmtKind::LineOf,
-                                  .keyword = keyword,
-                                  .text = std::move(literal.text),
-                                  .literal = literal.range});
+      return make_filled<Stmt>([&](Stmt &made) {
+        made.kind = StmtKind::LineOf;
+        made.keyword = keyword;
+        made.text = std::move(literal.text);
+        made.literal = literal.range;
+      });
     }
     if ((peek(1).kind != TokenKind::String) && !at_punct("{", 1)) {
       take();
       syntax("expected a pattern, a block or `of` after `line`");
     }
-    auto stmt =
-        make_node<Stmt>(Stmt{.kind = StmtKind::Line, .keyword = keyword});
+    auto stmt = make_filled<Stmt>([&](Stmt &made) {
+      made.kind = StmtKind::Line;
+      made.keyword = keyword;
+    });
     stmt->reader = line();
     return stmt;
   }
 
   /// Parse `sections until (eof | "pattern") [skip other] { arms }`
   Node<Stmt> sections() {
-    auto stmt = make_node<Stmt>(
-        Stmt{.kind = StmtKind::Sections, .keyword = take().range});
+    auto stmt = make_filled<Stmt>([&](Stmt &made) {
+      made.kind = StmtKind::Sections;
+      made.keyword = take().range;
+    });
     if (!at_name("until"))
       syntax("expected `until`");
     stmt->until = take().range;
@@ -464,11 +507,12 @@ private:
       take();
     } else {
       const Bytes literal = string().range;
-      stmt->terminator =
-          make_node<Reader>(Reader{.kind = ReaderKind::Pattern,
-                                   .range = stmt->until,
-                                   .literal = literal,
-                                   .parts = parse_pattern(spec_, literal)});
+      stmt->terminator = make_filled<Reader>([&](Reader &made) {
+        made.kind = ReaderKind::Pattern;
+        made.range = stmt->until;
+        made.literal = literal;
+        made.parts = pattern(literal);
+      });
     }
     if (at_name("skip")) {
       take();
@@ -558,17 +602,23 @@ private:
     if (first.kind == TokenKind::Name) {
       const std::string_view word = text(first);
       if (word == "int") {
-        auto reader = make_node<Reader>(
-            Reader{.kind = ReaderKind::Int, .range = take().range});
+        auto reader = make_filled<Reader>([&](Reader &made) {
+          made.kind = ReaderKind::Int;
+          made.range = take().range;
+        });
         adjustment(*reader);
         return reader;
       }
       if (word == "float")
-        return make_node<Reader>(
-            Reader{.kind = ReaderKind::Float, .range = take().range});
+        return make_filled<Reader>([&](Reader &made) {
+          made.kind = ReaderKind::Float;
+          made.range = take().range;
+        });
       if (word == "bigint")
-        return make_node<Reader>(
-            Reader{.kind = ReaderKind::BigInt, .range = take().range});
+        return make_filled<Reader>([&](Reader &made) {
+          made.kind = ReaderKind::BigInt;
+          made.range = take().range;
+        });
       if (word == "choice")
         return choice();
       if (word == "decimal")
@@ -580,14 +630,20 @@ private:
       if (word == "keyed")
         return keyed();
       if (word == "word")
-        return make_node<Reader>(
-            Reader{.kind = ReaderKind::Word, .range = take().range});
+        return make_filled<Reader>([&](Reader &made) {
+          made.kind = ReaderKind::Word;
+          made.range = take().range;
+        });
       if (word == "rest")
-        return make_node<Reader>(
-            Reader{.kind = ReaderKind::Rest, .range = take().range});
+        return make_filled<Reader>([&](Reader &made) {
+          made.kind = ReaderKind::Rest;
+          made.range = take().range;
+        });
       if (word == "raw")
-        return make_node<Reader>(
-            Reader{.kind = ReaderKind::Raw, .range = take().range});
+        return make_filled<Reader>([&](Reader &made) {
+          made.kind = ReaderKind::Raw;
+          made.range = take().range;
+        });
       if (word == "line")
         return line();
       if (word == "matrix")
@@ -610,9 +666,11 @@ private:
     if (at_range())
       return range(std::move(lower));
     if ((lower->kind == ExprKind::Path) && lower->steps.empty())
-      return make_node<Reader>(Reader{.kind = ReaderKind::Named,
-                                      .range = lower->range,
-                                      .name = std::move(lower->head)});
+      return make_filled<Reader>([&](Reader &made) {
+        made.kind = ReaderKind::Named;
+        made.range = lower->range;
+        made.name = std::move(lower->head);
+      });
     // Any other expression is the lower bound of a range
     syntax("expected `..` or `..<` after the lower bound");
   }
@@ -621,8 +679,10 @@ private:
   /// separate
   Node<Reader> choice() {
     const Bytes keyword = take().range;
-    auto reader = make_node<Reader>(
-        Reader{.kind = ReaderKind::Choice, .keyword = keyword});
+    auto reader = make_filled<Reader>([&](Reader &made) {
+      made.kind = ReaderKind::Choice;
+      made.keyword = keyword;
+    });
     expect("{");
     while (!at_punct("}")) {
       if (peek().kind == TokenKind::End)
@@ -644,7 +704,7 @@ private:
       if (at_name("line"))
         branch.line = take().range;
       branch.literal = string().range;
-      branch.parts = parse_pattern(spec_, branch.literal);
+      branch.parts = pattern(branch.literal);
     }
     expect("=>");
     branch.tag = name();
@@ -658,8 +718,10 @@ private:
   Node<Reader> vocabulary() {
     const std::size_t start = take().range.start;
     expect_word("of");
-    auto reader = make_node<Reader>(
-        Reader{.kind = ReaderKind::Vocabulary, .words = labels()});
+    auto reader = make_filled<Reader>([&](Reader &made) {
+      made.kind = ReaderKind::Vocabulary;
+      made.words = labels();
+    });
     index_base(*reader);
     reader->range = {start, taken_end()};
     return reader;
@@ -669,7 +731,8 @@ private:
   /// `as indices from INT`
   Node<Reader> chars() {
     const std::size_t start = take().range.start;
-    auto reader = make_node<Reader>(Reader{.kind = ReaderKind::Chars});
+    auto reader = make_filled<Reader>(
+        [&](Reader &made) { made.kind = ReaderKind::Chars; });
     if (peek().kind == TokenKind::String) {
       reader->literal = peek().range;
       reader->words = symbols(take());
@@ -727,8 +790,10 @@ private:
     expect_word("places");
     if (peek().kind != TokenKind::Int)
       syntax("expected the number of places");
-    auto reader = make_node<Reader>(
-        Reader{.kind = ReaderKind::Decimal, .places = take().range});
+    auto reader = make_filled<Reader>([&](Reader &made) {
+      made.kind = ReaderKind::Decimal;
+      made.places = take().range;
+    });
     const std::optional<Comparison> op = comparison_ahead();
     const bool ordered = op && (*op != Comparison::Equal) &&
                          (*op != Comparison::NotEqual) && !peek().after_break;
@@ -759,7 +824,8 @@ private:
   Node<Reader> layouts() {
     const std::size_t start = take().range.start;
     expect("{");
-    auto reader = make_node<Reader>(Reader{.kind = ReaderKind::Layouts});
+    auto reader = make_filled<Reader>(
+        [&](Reader &made) { made.kind = ReaderKind::Layouts; });
     while (!at_punct("}")) {
       if (peek().kind == TokenKind::End)
         syntax("expected `}`");
@@ -802,8 +868,10 @@ private:
   /// Parse `if c then R else R`
   Node<Reader> conditional() {
     const Bytes keyword = take().range;
-    auto reader = make_node<Reader>(
-        Reader{.kind = ReaderKind::Conditional, .keyword = keyword});
+    auto reader = make_filled<Reader>([&](Reader &made) {
+      made.kind = ReaderKind::Conditional;
+      made.keyword = keyword;
+    });
     reader->condition = expression();
     expect_word("then");
     reader->element = this->reader();
@@ -816,8 +884,10 @@ private:
   /// Parse `keyed n by key from base line { ... }`
   Node<Reader> keyed() {
     const Bytes keyword = take().range;
-    auto reader = make_node<Reader>(
-        Reader{.kind = ReaderKind::Keyed, .keyword = keyword});
+    auto reader = make_filled<Reader>([&](Reader &made) {
+      made.kind = ReaderKind::Keyed;
+      made.keyword = keyword;
+    });
     reader->count = atom();
     expect_word("by");
     reader->key = name();
@@ -850,13 +920,17 @@ private:
     const Bytes keyword = take().range;
     if (peek().kind == TokenKind::String) {
       const Bytes literal = take().range;
-      return make_node<Reader>(Reader{.kind = ReaderKind::Pattern,
-                                      .range = keyword,
-                                      .literal = literal,
-                                      .parts = parse_pattern(spec_, literal)});
+      return make_filled<Reader>([&](Reader &made) {
+        made.kind = ReaderKind::Pattern;
+        made.range = keyword;
+        made.literal = literal;
+        made.parts = pattern(literal);
+      });
     }
-    auto line =
-        make_node<Reader>(Reader{.kind = ReaderKind::Line, .range = keyword});
+    auto line = make_filled<Reader>([&](Reader &made) {
+      made.kind = ReaderKind::Line;
+      made.range = keyword;
+    });
     line->element = reader();
     return line;
   }
@@ -865,7 +939,8 @@ private:
   /// or `wrapped` may follow on the same line
   Node<Reader> matrix() {
     const Bytes keyword = take().range;
-    auto matrix = make_node<Reader>(Reader{.kind = ReaderKind::Matrix});
+    auto matrix = make_filled<Reader>(
+        [&](Reader &made) { made.kind = ReaderKind::Matrix; });
     expect("[");
     matrix->row_count = expression();
     expect(",");
@@ -889,7 +964,8 @@ private:
 
   Node<Reader> block() {
     const std::size_t open = take().range.start;
-    auto block = make_node<Reader>(Reader{.kind = ReaderKind::Block});
+    auto block = make_filled<Reader>(
+        [&](Reader &made) { made.kind = ReaderKind::Block; });
     while (!at_punct("}")) {
       if (peek().kind == TokenKind::End)
         syntax("expected `}`");
@@ -902,7 +978,8 @@ private:
 
   Node<Reader> repeat() {
     const Bytes open = take().range;
-    auto repeat = make_node<Reader>(Reader{.kind = ReaderKind::Repeat});
+    auto repeat = make_filled<Reader>(
+        [&](Reader &made) { made.kind = ReaderKind::Repeat; });
     if (at_punct("]")) {
       repeat->form = RepeatForm::Open;
     } else if (at_name("until")) {
@@ -944,9 +1021,11 @@ private:
     repeat.form = RepeatForm::UntilSentinel;
     if (peek().kind == TokenKind::String) {
       Token &literal = take();
-      repeat.sentinel = make_node<Expr>(Expr{.kind = ExprKind::String,
-                                             .range = literal.range,
-                                             .text = std::move(literal.text)});
+      repeat.sentinel = make_filled<Expr>([&](Expr &made) {
+        made.kind = ExprKind::String;
+        made.range = literal.range;
+        made.text = std::move(literal.text);
+      });
       return;
     }
     const std::size_t start = peek().range.start;
@@ -998,8 +1077,11 @@ private:
       syntax("expected the upper bound of the range");
     const Bytes range{lower ? lower->range.start : op_range.start,
                       upper ? upper->range.end : op_range.end};
-    auto reader = make_node<Reader>(Reader{
-        .kind = ReaderKind::Int, .range = range, .exclusive = exclusive});
+    auto reader = make_filled<Reader>([&](Reader &made) {
+      made.kind = ReaderKind::Int;
+      made.range = range;
+      made.exclusive = exclusive;
+    });
     reader->lower = std::move(lower);
     reader->upper = std::move(upper);
     adjustment(*reader);
@@ -1028,14 +1110,32 @@ private:
   }
 
   /// Return the operation `kind` at `op` on `left` and `right`
-  static Node<Expr> binary(ExprKind kind, Bytes op, Node<Expr> left,
-                           Node<Expr> right) {
-    auto e =
-        make_node<Expr>(Expr{.kind = kind,
-                             .range = {left->range.start, right->range.end},
-                             .op = op});
+  [[nodiscard]] Node<Expr> binary(ExprKind kind, Bytes op, Node<Expr> left,
+                                  Node<Expr> right) const {
+    auto e = make_filled<Expr>([&](Expr &made) {
+      made.kind = kind;
+      made.range = {left->range.start, right->range.end};
+      made.op = op;
+    });
     e->left = std::move(left);
     e->right = std::move(right);
+    return nest(std::move(e));
+  }
+
+  /// Return the operation, call or path `e` with its height, which with
+  /// the nesting around it may not exceed max_nesting. A chain of binary
+  /// operators nests one level per operator, as its tree does.
+  [[nodiscard]] Node<Expr> nest(Node<Expr> e) const {
+    std::size_t below = 0;
+    for (const Node<Expr> *operand : {&e->left, &e->right, &e->filter})
+      if (*operand)
+        below = std::max(below, (*operand)->height);
+    for (const PathStep &step : e->steps)
+      if (step.subscript)
+        below = std::max(below, step.subscript->height);
+    e->height = below + 1;
+    if (depth_ + e->height > max_nesting)
+      throw ResourceStop("the reader spec nests too deeply");
     return e;
   }
 
@@ -1080,15 +1180,16 @@ private:
   Node<Expr> tag_test(Node<Expr> operand) {
     const Bytes is = take().range;
     Name tag = name();
-    auto e =
-        make_node<Expr>(Expr{.kind = ExprKind::TagTest,
-                             .range = {operand->range.start, tag.range.end},
-                             .head = std::move(tag),
-                             .op = is});
+    auto e = make_filled<Expr>([&](Expr &made) {
+      made.kind = ExprKind::TagTest;
+      made.range = {operand->range.start, tag.range.end};
+      made.head = std::move(tag);
+      made.op = is;
+    });
     e->left = std::move(operand);
     if (comparison_ahead())
       syntax("comparisons do not chain");
-    return e;
+    return nest(std::move(e));
   }
 
   /// Return the operator at the cursor among those of a product if
@@ -1130,11 +1231,13 @@ private:
     if (at_punct("!")) {
       const Bytes bang = take().range;
       Node<Expr> operand = unary();
-      auto e = make_node<Expr>(Expr{.kind = ExprKind::Not,
-                                    .range = {bang.start, operand->range.end},
-                                    .op = bang});
+      auto e = make_filled<Expr>([&](Expr &made) {
+        made.kind = ExprKind::Not;
+        made.range = {bang.start, operand->range.end};
+        made.op = bang;
+      });
       e->left = std::move(operand);
-      return e;
+      return nest(std::move(e));
     }
     if (!at_punct("-"))
       return atom();
@@ -1151,17 +1254,19 @@ private:
       return literal;
     }
     Node<Expr> operand = unary();
-    auto e = make_node<Expr>(Expr{.kind = ExprKind::Negate,
-                                  .range = {minus.start, operand->range.end},
-                                  .op = minus});
+    auto e = make_filled<Expr>([&](Expr &made) {
+      made.kind = ExprKind::Negate;
+      made.range = {minus.start, operand->range.end};
+      made.op = minus;
+    });
     e->left = std::move(operand);
-    return e;
+    return nest(std::move(e));
   }
 
   /// Return the literal of the digits at `digits`, negated if `negative`,
   /// whose text starts at `start`
   [[nodiscard]] Node<Expr> integer(Bytes digits, std::size_t start,
-                                   bool negative) const {
+                                   bool negative) {
     const std::string_view spelling =
         spec_.bytes.substr(digits.start, digits.end - digits.start);
     std::uint64_t magnitude = 0;
@@ -1170,15 +1275,19 @@ private:
     constexpr auto max =
         static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
     const Bytes range{start, digits.end};
-    if ((ec != std::errc()) || (magnitude > max + (negative ? 1 : 0)))
-      throw source_error(ErrorCode::SourceNumber,
-                         "the integer is outside the signed 64-bit range",
-                         spec_, range);
+    if ((ec != std::errc()) || (magnitude > max + (negative ? 1 : 0))) {
+      defer(ErrorCode::SourceNumber,
+            "the integer is outside the signed 64-bit range", range);
+      magnitude = 0;
+    }
     const std::int64_t value = negative
                                    ? static_cast<std::int64_t>(0 - magnitude)
                                    : static_cast<std::int64_t>(magnitude);
-    return make_node<Expr>(
-        Expr{.kind = ExprKind::Int, .range = range, .value = value});
+    return make_filled<Expr>([&](Expr &made) {
+      made.kind = ExprKind::Int;
+      made.range = range;
+      made.value = value;
+    });
   }
 
   /// Return the bigint literal of the digits and suffix at `digits`, negated
@@ -1194,23 +1303,28 @@ private:
     String text = std::move(*parsed);
     if (negative)
       text = negate_bigint(text);
-    return make_node<Expr>(Expr{.kind = ExprKind::BigInt,
-                                .range = {start, digits.end},
-                                .text = std::move(text)});
+    return make_filled<Expr>([&](Expr &made) {
+      made.kind = ExprKind::BigInt;
+      made.range = {start, digits.end};
+      made.text = std::move(text);
+    });
   }
 
-  /// Return the float literal at `digits`, which must be a finite binary64
-  /// number other than a subnormal, or zero spelled as zero
-  [[nodiscard]] Node<Expr> floating(Bytes digits) const {
+  /// Return the float literal at `digits`, which must not overflow
+  /// binary64; a subnormal value and underflow to zero are kept
+  /// (spec/1.0/values.md, numbers)
+  [[nodiscard]] Node<Expr> floating(Bytes digits) {
     const std::string_view spelling =
         spec_.bytes.substr(digits.start, digits.end - digits.start);
     const std::optional<double> value = parse_float(spelling);
     if (!value)
-      throw source_error(ErrorCode::SourceNumber,
-                         "the float is outside the normal binary64 range",
-                         spec_, digits);
-    return make_node<Expr>(
-        Expr{.kind = ExprKind::Float, .range = digits, .number = *value});
+      defer(ErrorCode::SourceNumber, "the float is outside the binary64 range",
+            digits);
+    return make_filled<Expr>([&](Expr &made) {
+      made.kind = ExprKind::Float;
+      made.range = digits;
+      made.number = value.value_or(0.0);
+    });
   }
 
   Node<Expr> atom() {
@@ -1228,9 +1342,11 @@ private:
       return floating(take().range);
     case TokenKind::String: {
       Token &literal = take();
-      return make_node<Expr>(Expr{.kind = ExprKind::String,
-                                  .range = literal.range,
-                                  .text = std::move(literal.text)});
+      return make_filled<Expr>([&](Expr &made) {
+        made.kind = ExprKind::String;
+        made.range = literal.range;
+        made.text = std::move(literal.text);
+      });
     }
     case TokenKind::Punct:
       if (at_punct("(")) {
@@ -1243,8 +1359,11 @@ private:
     case TokenKind::Name:
       if (at_name("true") || at_name("false")) {
         const bool truth = at_name("true");
-        return make_node<Expr>(Expr{
-            .kind = ExprKind::Bool, .range = take().range, .truth = truth});
+        return make_filled<Expr>([&](Expr &made) {
+          made.kind = ExprKind::Bool;
+          made.range = take().range;
+          made.truth = truth;
+        });
       }
       if (at_punct("(", 1))
         return call();
@@ -1256,36 +1375,46 @@ private:
   }
 
   Node<Expr> call() {
-    const Token &function = take();
-    const std::string_view word = text(function);
-    const Bytes name_range = function.range;
+    const Token &called = take();
+    const std::string_view word = text(called);
+    const Bytes name_range = called.range;
     take();
     const auto *known =
         std::ranges::find(functions, word, &NamedFunction::name);
     if (known == functions.end())
-      throw source_error(ErrorCode::SourceName, "unknown function", spec_,
-                         name_range);
-    auto e = make_node<Expr>(Expr{
-        .kind = ExprKind::Call, .function = known->function, .op = name_range});
-    const bool quantifier = (known->function == Function::All) ||
-                            (known->function == Function::Any);
+      defer(ErrorCode::SourceName, "unknown function", name_range);
+    const Function function =
+        (known == functions.end()) ? Function::Size : known->function;
+    auto e = make_filled<Expr>([&](Expr &made) {
+      made.kind = ExprKind::Call;
+      made.function = function;
+      made.op = name_range;
+    });
+    const bool quantifier =
+        (function == Function::All) || (function == Function::Any);
+    // Any call may have the binder form or arguments, whose number and
+    // form are then checked
     if ((peek().kind == TokenKind::Name) && at_name("in", 1)) {
-      if (!quantifier && (known->function != Function::Sum))
-        throw source_error(ErrorCode::SourceType,
-                           "the function takes no binder", spec_, name_range);
+      if (!quantifier && (function != Function::Sum))
+        defer(ErrorCode::SourceType, "the function takes no binder",
+              name_range);
       binder(*e);
-    } else if (quantifier) {
-      throw source_error(ErrorCode::SourceType,
-                         "the function needs a binder, as in `all(x in a: p)`",
-                         spec_, name_range);
     } else {
+      if (quantifier)
+        defer(ErrorCode::SourceType,
+              "the function needs a binder, as in `all(x in a: p)`",
+              name_range);
       e->left = expression();
+      if (at_punct(","))
+        defer(ErrorCode::SourceType, "the function takes one argument",
+              name_range);
+      while (at_punct(",")) {
+        take();
+        static_cast<void>(expression());
+      }
     }
-    if (at_punct(","))
-      throw source_error(ErrorCode::SourceType,
-                         "the function takes one argument", spec_, name_range);
     e->range = {name_range.start, expect(")").range.end};
-    return e;
+    return nest(std::move(e));
   }
 
   /// Parse `x in a [where p]: q` of a quantifier or sum `e`
@@ -1302,7 +1431,7 @@ private:
   }
 
   Node<Expr> path() {
-    auto e = make_node<Expr>(Expr{.kind = ExprKind::Path});
+    auto e = make_filled<Expr>([&](Expr &made) { made.kind = ExprKind::Path; });
     e->head = name();
     std::size_t end = e->head.range.end;
     while ((at_punct(".") || at_punct("[")) && !peek().after_break) {
@@ -1320,13 +1449,16 @@ private:
       end = e->steps.back().range.end;
     }
     e->range = {e->head.range.start, end};
-    return e;
+    return nest(std::move(e));
   }
 
   const Text &spec_;
   Seq<Token> tokens_;
   std::size_t at_ = 0;
   std::size_t depth_ = 0;
+  /// The first error of a well-formed construct, which the parse throws
+  /// once it has found no syntax error
+  std::optional<Error> deferred_;
 };
 
 } // namespace
@@ -1335,19 +1467,21 @@ SpecSyntax parse_spec(const Text &spec) {
   return Parser(spec, tokenize(spec)).spec();
 }
 
-Node<Reader> parse_capture_reader(const Text &spec, Bytes range) {
-  return Parser(spec, tokenize(spec, range)).capture_reader();
+Node<Reader> parse_capture_reader(const Text &spec, Bytes range,
+                                  std::size_t depth) {
+  return Parser(spec, tokenize(spec, range), depth).capture_reader();
 }
 
 Node<Reader> parse_capture_reader(const Text &spec, std::string_view decoded,
-                                  std::span<const std::size_t> offsets) {
+                                  std::span<const std::size_t> offsets,
+                                  std::size_t depth) {
   // Lex the decoded text, whose strings carry their decoded text, then move
   // every token to the reader-spec bytes it was decoded from
   Seq<Token> tokens = tokenize(Text{.origin = spec.origin, .bytes = decoded});
   for (Token &token : tokens)
     token.range = {.start = offsets[token.range.start],
                    .end = offsets[token.range.end]};
-  return Parser(spec, std::move(tokens)).capture_reader();
+  return Parser(spec, std::move(tokens), depth).capture_reader();
 }
 
 } // namespace iris::detail

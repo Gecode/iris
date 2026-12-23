@@ -165,6 +165,18 @@ template <class T, class... Args> Node<T> make_node(Args &&...args) {
   return Node<T>(p, NodeDelete<T>(allocator.memory()));
 }
 
+/// Return a new default node of type T that `fill` sets in place
+///
+/// Syntax and plan nodes are large, and preparation and the parser recurse
+/// through the functions that make them, so building each from a temporary
+/// would put a copy in every frame of the recursion and multiply the stack
+/// that nesting at max_nesting needs.
+template <class T, class Fill> Node<T> make_filled(const Fill &fill) {
+  Node<T> node = make_node<T>();
+  fill(*node);
+  return node;
+}
+
 /// Return a new shared `T`, constructed from `args`
 template <class T, class... Args>
 std::shared_ptr<T> make_shared(Args &&...args) {

@@ -79,9 +79,9 @@ constexpr bool is_pattern_blank(char c) { return (c == ' ') || (c == '\t'); }
 /// Splits a pattern into its parts
 class Scanner {
 public:
-  Scanner(const Text &spec, Bytes literal)
+  Scanner(const Text &spec, Bytes literal, std::size_t depth)
       : spec_(spec), literal_(literal), decoded_(decode(spec, literal)),
-        text_(decoded_.text) {}
+        text_(decoded_.text), depth_(depth) {}
 
   Seq<PatternPart> parts() {
     Seq<PatternPart> parts;
@@ -159,8 +159,9 @@ private:
           escaped ? parse_capture_reader(
                         spec_, text_.substr(reader_start, close - reader_start),
                         std::span<const std::size_t>(decoded_.offsets)
-                            .subspan(reader_start, close - reader_start + 1))
-                  : parse_capture_reader(spec_, reader);
+                            .subspan(reader_start, close - reader_start + 1),
+                        depth_)
+                  : parse_capture_reader(spec_, reader, depth_);
     } catch (const Error &error) {
       if (error.code() == ErrorCode::SourceNumber)
         throw;
@@ -197,6 +198,8 @@ private:
   Decoded decoded_;
   std::string_view text_;
   std::size_t at_ = 0;
+  /// The nesting of the reader that the pattern belongs to
+  std::size_t depth_;
 };
 
 /// Return whether `text` is one or more ASCII digits
@@ -238,10 +241,8 @@ bool spells(const PlanReader &reader, std::string_view text) {
   case ScalarKind::Float:
     return float_spelling(unsigned_text);
   case ScalarKind::Vocabulary:
-    return std::ranges::find(reader.words, text) != reader.words.end();
   case ScalarKind::Layouts:
-    return std::ranges::find(reader.layouts, text, &LayoutEntry::word) !=
-           reader.layouts.end();
+    return reader.word_index.find(text).has_value();
   default:
     return true;
   }
@@ -249,8 +250,9 @@ bool spells(const PlanReader &reader, std::string_view text) {
 
 } // namespace
 
-Seq<PatternPart> parse_pattern(const Text &spec, Bytes literal) {
-  return Scanner(spec, literal).parts();
+Seq<PatternPart> parse_pattern(const Text &spec, Bytes literal,
+                               std::size_t depth) {
+  return Scanner(spec, literal, depth).parts();
 }
 
 bool match_pattern(std::string_view input, Bytes line,
@@ -305,13 +307,23 @@ bool match_pattern(std::string_view input, Bytes line,
       std::size_t end = at;
       while ((end < line.end) && !is_pattern_blank(input[end]))
         end++;
+      const std::string_view token = input.substr(at, end - at);
       if ((i + 1 < parts.size()) &&
           (parts[i + 1].kind == PatternPartKind::Literal)) {
         const std::string_view delimiter = first_character(parts[i + 1].text);
-        const std::size_t found = input.substr(at, end - at).find(delimiter);
+        const std::size_t found = token.find(delimiter);
         if (found == std::string_view::npos)
           return false;
         end = at + found;
+      } else if ((i + 2 < parts.size()) &&
+                 (parts[i + 1].kind == PatternPartKind::Blank) &&
+                 parts[i + 1].optional &&
+                 (parts[i + 2].kind == PatternPartKind::Literal) &&
+                 parts[i + 2].text.starts_with(':')) {
+        // Before optional blanks and a literal colon, the token ends at its
+        // first colon, so that `{k:word} : {v:int}` reads `x:5`
+        // (spec/1.0/reading.md, patterns)
+        end = at + std::min(token.find(':'), token.size());
       }
       if (end == at)
         return false;

@@ -121,6 +121,9 @@ struct Expr {
   /// one
   std::optional<Name> binder{};
   Node<Expr> filter{};
+  /// The height of the expression's tree: 1 for a literal or a bare name,
+  /// and one more than its highest operand, argument or subscript otherwise
+  std::size_t height = 1;
 };
 
 struct Stmt;
@@ -447,24 +450,60 @@ struct SpecSyntax {
   std::optional<InstanceBlock> instances;
 };
 
-/// The deepest nesting of readers and expressions that a reader spec may
-/// have; a deeper one is a resource stop
+/**
+ * The deepest nesting that a reader spec may have; a deeper one is a
+ * resource stop (spec/1.0/errors.md, resource and I/O stops)
+ *
+ * It bounds the readers, blocks, arms, branches, parentheses, calls,
+ * subscripts and unary operators open at once while parsing, together with
+ * the height of the expression being built, so that a flat chain of binary
+ * operators counts one level per operator, as its tree is deep. Preparation
+ * bounds the readers that named readers expand to the same way. Every pass
+ * over the syntax tree or the plan therefore recurses a bounded depth.
+ */
 inline constexpr std::size_t max_nesting = 256;
 
-/// Parse the reader spec `spec`, which is valid UTF-8 without NUL. Throws
-/// Error for a source error and ResourceStop for too deep nesting.
+/// Counts one more level of the nesting `depth` while it exists, and stops
+/// when that goes beyond max_nesting
+class Depth {
+public:
+  explicit Depth(std::size_t &depth) : depth_(depth) {
+    if (depth_ == max_nesting)
+      throw ResourceStop("the reader spec nests too deeply");
+    depth_++;
+  }
+  ~Depth() { depth_--; }
+  Depth(const Depth &) = delete;
+  Depth &operator=(const Depth &) = delete;
+  Depth(Depth &&) = delete;
+  Depth &operator=(Depth &&) = delete;
+
+private:
+  std::size_t &depth_;
+};
+
+/**
+ * Parse the reader spec `spec`, which is valid UTF-8 without NUL
+ *
+ * Throws ResourceStop for too deep nesting, and else Error for the first
+ * source error: a syntax error wherever it is, before the number, pattern,
+ * name, type and placement errors that parsing also finds, which come in
+ * source order (spec/1.0/errors.md).
+ */
 SpecSyntax parse_spec(const Text &spec);
 
 /// Parse the reader of a capture at `range` of `spec`, the text between the
-/// colon and the closing brace inside a pattern string. Throws Error for a
-/// source error.
-Node<Reader> parse_capture_reader(const Text &spec, Bytes range);
+/// colon and the closing brace inside a pattern string, at the nesting
+/// `depth` of the pattern. Throws Error for a source error.
+Node<Reader> parse_capture_reader(const Text &spec, Bytes range,
+                                  std::size_t depth);
 
 /// Parse the reader of a capture whose source contains an escape: `decoded`
 /// is its decoded text, and `offsets` gives the reader-spec offset of each
 /// decoded byte and of its end, so that every range refers to `spec`.
 /// Throws Error for a source error.
 Node<Reader> parse_capture_reader(const Text &spec, std::string_view decoded,
-                                  std::span<const std::size_t> offsets);
+                                  std::span<const std::size_t> offsets,
+                                  std::size_t depth);
 
 } // namespace iris::detail

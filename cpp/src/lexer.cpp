@@ -26,6 +26,12 @@ std::optional<std::uint32_t> hex_digit(char c) {
   return std::nullopt;
 }
 
+/// Whether `c` ends a comment: a line break, or a form feed or vertical tab,
+/// which cannot occur anywhere in a reader spec
+bool ends_comment(char c) {
+  return (c == '\n') || (c == '\r') || (c == '\f') || (c == '\v');
+}
+
 class Lexer {
 public:
   /// A lexer of the bytes at `range` of `spec`
@@ -68,8 +74,9 @@ private:
         at_ += 2;
         broke = true;
       } else if (c == '#') {
-        while ((at_ < bytes_.size()) && (bytes_[at_] != '\n') &&
-               (bytes_[at_] != '\r'))
+        // A comment ends before a line break or a character that cannot
+        // occur in a reader spec, which the next token reports
+        while ((at_ < bytes_.size()) && !ends_comment(bytes_[at_]))
           at_++;
       } else {
         break;

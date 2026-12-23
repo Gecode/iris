@@ -502,9 +502,7 @@ Evaluated Executor::compare(const PlanExpr &expr) {
     if (!token && from_token(*located))
       token = {*located, side};
   }
-  // A bigint comparison is charged by its left operand
-  if (expr.operand == Operand::BigInt)
-    charge_digits(bigint_of(left).size());
+  charge_compared(expr.operand, left, right);
   Evaluated compared{
       .truth = holds(expr.comparison, order(expr.operand, left, right))};
   if (const auto &selected = token ? token : first) {
@@ -518,6 +516,14 @@ Evaluated Executor::compare(const PlanExpr &expr) {
   }
   subscripts_.resize(bounds[0]);
   return compared;
+}
+
+void Executor::charge_compared(Operand operand, const Evaluated &a,
+                               const Evaluated &b) {
+  if (operand == Operand::String)
+    charge_digits(std::min(text_of(a).size(), text_of(b).size()));
+  else if (operand == Operand::BigInt)
+    charge_digits(std::min(bigint_of(a).size(), bigint_of(b).size()));
 }
 
 std::strong_ordering Executor::order(Operand operand, const Evaluated &a,
@@ -667,8 +673,8 @@ Evaluated Executor::extremum(const PlanExpr &expr, const Evaluated &array) {
   for (std::size_t index = 0; index < size; index++) {
     work_.charge();
     Evaluated element = demand(element_of(array, index), expr.left->range);
-    if (best && (expr.operand == Operand::BigInt))
-      charge_digits(bigint_of(element).size());
+    if (best)
+      charge_compared(expr.operand, element, *best);
     const std::strong_ordering compared =
         best ? order(expr.operand, element, *best)
              : std::strong_ordering::equal;
@@ -699,11 +705,15 @@ Evaluated Executor::distinct(const Evaluated &array, Operand operand,
     }
     // A bigint is its canonical text, so equal values have equal texts.
     // The elements of an array are stored, so the texts stay valid.
-    if (operand == Operand::String)
+    // Each text is charged by its bytes once; sorting compares it a
+    // logarithmic number of times, so the charge is within that factor
+    if (operand == Operand::String) {
       texts_.emplace_back(text_of(element), index);
-    else if (operand == Operand::BigInt)
+      charge_digits(texts_.back().first.size());
+    } else if (operand == Operand::BigInt) {
       texts_.emplace_back(bigint_of(element), index);
-    else
+      charge_digits(texts_.back().first.size());
+    } else
       scratch_.emplace_back(sort_key(operand, element), index);
   }
   // The second of equal values that comes first in the array repeats

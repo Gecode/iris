@@ -2,6 +2,7 @@ package dev.gecode.iris.driver;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -129,7 +130,7 @@ class DriverTest {
     String spec = directory.resolve("missing.iris").toString();
     String data = directory.resolve("missing-input").toString();
     assertRefused("v1-042", "read_all", spec, data);
-    assertRefused("v1-042", "catalog", spec, data, "--format", "dzn");
+    assertRefused("v1-042", "catalog", spec, data, "--format", "json");
     assertRefused("v1-042", "read", spec, data, "--selector", "{\"index\":0}");
     assertRefused("v1-043", "dzn", spec, data);
     assertRefused("v1-043", "read", spec, data, "--library", "a.iris-library");
@@ -201,5 +202,14 @@ class DriverTest {
     assertEquals(new Result(2, ""), run("parse", valid, "--selector", "{}"));
     assertEquals(new Result(2, ""), run("catalog", valid, "in", "--format", "xml"));
     assertEquals(new Result(2, ""), run("catalog", valid, "in", "--format"));
+  }
+
+  @Test
+  void aCatalogInDznIsMisuseForGood() {
+    var errors = new ByteArrayOutputStream();
+    assertEquals(new Result(2, ""), run(errors, "catalog", valid, "in", "--format", "dzn"));
+    String diagnostic = errors.toString(UTF_8);
+    assertTrue(diagnostic.contains("no dzn form"), diagnostic);
+    assertFalse(diagnostic.contains("task"), diagnostic);
   }
 }

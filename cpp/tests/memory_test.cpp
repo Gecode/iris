@@ -484,6 +484,45 @@ void accesses_without_allocating() {
   check(memory.allocations() == before, "no allocation when accessing");
 }
 
+/// Reading through handles of every kind, and narrowing through them into
+/// an allocator of `memory`, allocates nothing on the global heap
+void accesses_handles_without_allocating() {
+  CountingResource memory;
+  const iris::Spec spec =
+      iris::Spec::parse(jobshop_spec, "jobshop.iris", libraries(), memory);
+  const iris::Data data = spec.read_text(jobshop_input, "jobs");
+  constexpr iris::Field<std::int64_t> n{"n"};
+  constexpr iris::Field<std::int64_t, 1> m{"jobs.m"};
+  constexpr iris::Field<std::int64_t, 2> durations{"jobs.steps.duration"};
+  constexpr iris::Field<iris::Record, 1> jobs{"jobs"};
+  constexpr iris::Field<iris::Dynamic, 2> machines{"jobs.steps.machine"};
+  const std::size_t before = memory.allocations();
+  {
+    const ForbidGlobalHeap forbid;
+    check(data.get(n) == 2, "a scalar handle");
+    check(data.get(n.maybe()) == 2, "a possibly absent handle");
+    check(data.get(n.dynamic()).integer() == 2, "a dynamic handle");
+    check(data.get(m).size() == 2 && data.get(m)[0] == 2, "a column handle");
+    check(data.get(durations)[0][1] == 3, "a rows handle");
+    check(data.get(jobs).size() == 2, "a record handle");
+    check(data.get(machines)[0].size() == 2 && data.get(machines)[1].empty(),
+          "a dynamic rows handle");
+    check(data.try_get(durations).has_value(), "try_get");
+    check(memory.allocations() == before, "no allocation when reading");
+    check(iris::narrow<int>(data, n) == 2, "narrowing a scalar");
+    const std::pmr::polymorphic_allocator<int> ints(&memory);
+    check(iris::narrow<int>(data, m, ints).size() == 2, "narrowing a column");
+    check(iris::narrow<int>(data, durations, ints).size() == 2,
+          "narrowing rows");
+  }
+  check(forbidden_allocations == 0,
+        "no global allocation through handles or narrowing");
+  // A handle that does not fit makes an AccessError, whose message the
+  // global heap holds
+  check(!data.try_get(iris::Field<std::string>("n")).has_value(),
+        "a handle that does not fit");
+}
+
 /// Load a spec and read files with `memory` as the only heap, apart from
 /// the C library's FILE objects
 void reads_files_with_resource() {
@@ -772,6 +811,8 @@ int main() {
     run("reads_wcnf_with_resource", reads_wcnf_with_resource);
     run("allocates_no_declared_count", allocates_no_declared_count);
     run("accesses_without_allocating", accesses_without_allocating);
+    run("accesses_handles_without_allocating",
+        accesses_handles_without_allocating);
     run("selects_in_bounded_memory", selects_in_bounded_memory);
     run("reads_instances_with_resource", reads_instances_with_resource);
     run("reads_files_with_resource", reads_files_with_resource);

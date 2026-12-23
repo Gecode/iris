@@ -25,7 +25,7 @@ import java.util.Set;
  * before any file is read. A request form that a later task of the Java reader implements, such as
  * {@code read_all}, {@code catalog}, {@code dzn}, a selector, a library or parameters, is refused
  * as misuse with a diagnostic naming that task, and so is a reader spec that uses a form the reader
- * cannot prepare yet.
+ * cannot prepare yet. A catalog in dzn is misuse for good, since catalog data has no dzn form.
  *
  * <p>A driver that answers with a spec of its own, such as one that a builder builds, passes a
  * {@link SpecLoader} in place of the one that parses the request's spec file.
@@ -193,6 +193,9 @@ public final class Driver {
           case "--format" -> {
             if (operation != Operation.CATALOG || !(value.equals("json") || value.equals("dzn"))) {
               throw new Misuse("--format json|dzn is only valid for catalog");
+            }
+            if (value.equals("dzn")) {
+              throw new Misuse("catalog data has no dzn form in Iris 1.0 (spec/1.0/data.md)");
             }
           }
           case "--selector" -> {

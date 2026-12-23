@@ -111,17 +111,20 @@ not here; the allocation counts stand for the cost of access.
 
 | Example | Lines, Gecode → Iris | Copies of the data before the model, Gecode → Iris | Unchecked casts and indexing, Gecode → Iris | Name lookups, Gecode → Iris | Global heap allocations of the port | Friction |
 |---|---|---|---|---|---|---|
-| job-shop | 16 → 21 | 4 → 2 | 4 → 0 | 0 → one per step, once | 5a + 3 | F1, F6, F11, F14, F16, F18, F19, F20 |
-| tsptw | 18 → 15 | 6 → 0 | 5 → 1 | 0 → one per node, once | 2a, and 2a + 8 for the model arguments | F1, F6, F11, F14, F16, F17, F18 |
-| sudoku | 9 → 8 | 1 → 0 | 4 → 0 | 0 → 0 | 4a | F6, F11, F14, F18, F21 |
-| nonogram | 16 → 20 | rows + 1 → 0 | 2 → 0 | rows → 0 | 4a + 1 | F6, F14, F18, F21 |
-| sat | 12 → 19 | clauses → 0 | 1 → 0 | 2 per clause → 0 | 2a + 1, and one per sign that a clause has | F1, F6, F12, F16, F18, F21 |
-| tsp | 5 → 9, and 15 lines of helpers | 4 → 2 for coordinates, 0 for weights | 1 → 0 | 0 → one per node, once | 3a + 2 for weights, 4a + 3 for coordinates | F1, F6, F9, F10, F14, F16, F17, F18 |
+| job-shop | 16 → 21 | 4 → 2 | 4 → 0 | 0 → one per step, once | 3 | F1, F6, F11, F14, F16, F18, F19, F20 |
+| tsptw | 18 → 15 | 6 → 0 | 5 → 1 | 0 → one per node, once | 0, and 8 for the model arguments | F1, F6, F11, F14, F16, F17, F18 |
+| sudoku | 9 → 8 | 1 → 0 | 4 → 0 | 0 → 0 | 0 | F6, F11, F14, F18, F21 |
+| nonogram | 16 → 20 | rows + 1 → 0 | 2 → 0 | rows → 0 | 1 | F6, F14, F18, F21 |
+| sat | 12 → 19 | clauses → 0 | 1 → 0 | 2 per clause → 0 | 1, and one per sign that a clause has | F1, F6, F12, F16, F18, F21 |
+| tsp | 5 → 9, and 15 lines of helpers | 4 → 2 for coordinates, 0 for weights | 1 → 0 | 0 → one per node, once | 2 for weights, 3 for coordinates | F1, F6, F9, F10, F14, F16, F17, F18 |
 
-Here `a` is the global allocations of one access to the library through a
-handle, `data.get(handle)` or `iris::narrow<int>(data, handle)`: one today
-(F18), which each test measures and requires to be at most one. The rest are
-the port's own buffers, the model's `int` arguments made twice where
+An access to the library through a handle, `data.get(handle)` or
+`iris::narrow<int>(data, handle)`, allocates nothing on the global heap
+(F18, resolved), which each test measures and requires. Before T11 each
+such access allocated once, and with `a` for the allocations of one access
+the counts were 5a + 3, 2a (2a + 8), 4a, 4a + 1, 2a + 1 and 3a + 2
+(4a + 3), in the order of the table. The allocations are the port's own
+buffers, the model's `int` arguments made twice where
 `iris::narrow` copies into a `std::vector<int>` and the stand-in `IntArgs`
 copies that vector, as Gecode 6.5.0's constructor does: TSPTW's
 `model_args` makes three such buffers (the matrix, the ready times and the
@@ -510,6 +513,11 @@ whose arithmetic uses no more of the data.
 
 ### F18: Each handle access allocates on the global heap
 
+- **Status:** resolved. `detail::fit` walks the schema twice without
+  collecting the leaves, so `Data::get` and `narrow` through a handle
+  allocate nothing on the global heap; the `memory` test reads every kind
+  of handle with the global heap forbidden, and the ports' tests require
+  that an access allocates nothing. The trial record follows.
 - **Seen in:** every port. `Data::get` and `iris::narrow<T>(data, handle)`
   check the handle against the result's schema with `detail::fit` in
   `cpp/src/handle.cpp`, which builds a `std::vector` of the leaves it
@@ -524,7 +532,7 @@ whose arithmetic uses no more of the data.
 - **Proposed change:** check a handle without allocating, with a small
   inline buffer or by walking the schema without collecting the leaves, and
   cover `Data::get` and `narrow` through a handle in the `memory` test.
-- **Language change:** no. Follow-up T11.
+- **Language change:** no. Follow-up T11, done.
 
 ### F19: Element access through record fields looks names up
 
@@ -675,7 +683,8 @@ T1 to T7 were tasks of the `gecode7` area on Iris 0.1, kept as a record.
     and `narrow` through a handle allocate nothing on the global heap. Done
     when: the `memory` test reads every kind of handle with the global heap
     forbidden; the ports' tests require `a` to be 0; the result of a misfit
-    is unchanged. Complexity: standard. AFK: yes.
+    is unchanged. Complexity: standard. AFK: yes. Done: the `memory` test's
+    `accesses_handles_without_allocating` and the ports' tests check it.
 12. **T12: Make views of record fields cheap to walk and to name** (F19,
     F20, F21). Outcome: a `Column` or `Rows` of a field below records
     resolves the field once; narrowing a handle of depth 2 can keep its row

@@ -7,17 +7,64 @@
 #include <iris/data.hpp>
 #include <iris/library.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string_view>
+#include <utility>
 
 namespace iris::detail {
 
 /// The index of no node
 inline constexpr std::size_t no_node = std::numeric_limits<std::size_t>::max();
+
+/**
+ * The words of a vocabulary, alphabet or layouts reader, sorted, each with
+ * its position in the reader
+ *
+ * Finding the word of a token costs a logarithmic number of comparisons
+ * however many words the reader lists, and preparation finds a repeated
+ * word in the same time. A sorted table, unlike a hash table, keeps that
+ * bound for any words a reader spec chooses.
+ */
+class WordIndex {
+public:
+  /// Index `words`, in their order, and return the position of the first
+  /// of them that repeats an earlier one, if one does
+  template <class Words>
+  std::optional<std::size_t> assign(const Words &words, auto spelling) {
+    entries_.clear();
+    std::size_t position = 0;
+    for (const auto &word : words)
+      entries_.emplace_back(String(std::invoke(spelling, word)), position++);
+    std::ranges::sort(entries_);
+    std::optional<std::size_t> repeated;
+    for (std::size_t i = 1; i < entries_.size(); i++)
+      if ((entries_[i].first == entries_[i - 1].first) &&
+          (!repeated || (entries_[i].second < *repeated)))
+        repeated = entries_[i].second;
+    return repeated;
+  }
+  /// Return the position of `word`, if it is indexed
+  [[nodiscard]] std::optional<std::size_t> find(std::string_view word) const {
+    const auto found = std::ranges::lower_bound(
+        entries_, word, std::less{},
+        [](const auto &entry) { return std::string_view(entry.first); });
+    if ((found == entries_.end()) || (std::string_view(found->first) != word))
+      return std::nullopt;
+    return found->second;
+  }
+
+private:
+  /// The words in byte order, each with its position, the first of equal
+  /// words first
+  Seq<std::pair<String, std::size_t>> entries_;
+};
 
 /// A node of a schema. Every node is also the column that holds its values
 /// in the data (see Columns).
@@ -263,6 +310,8 @@ struct PlanReader {
   /// The words of a vocabulary, or the symbols of the alphabet of `chars`,
   /// which has none when it reads every scalar
   Seq<String> words{};
+  /// The words, or the words of the layouts, to find a token's among
+  WordIndex word_index{};
   /// The base that the first word or symbol reads as, when they read as
   /// indices
   std::optional<std::int64_t> index_base{};

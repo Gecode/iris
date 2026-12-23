@@ -123,8 +123,10 @@ Seq<Spelling> spelling(const Seq<PlanPatternPart> &parts) {
 /// Prepare `choice { BRANCH ... }`, a variant with one arm for each
 /// branch, whose patterns all match tokens or all match whole lines
 Node<PlanReader> Preparer::choice(const Reader &reader, LineContext context) {
-  auto plan = make_node<PlanReader>(
-      PlanReader{.kind = PlanReaderKind::Choice, .range = reader.range});
+  auto plan = make_filled<PlanReader>([&](PlanReader &made) {
+    made.kind = PlanReaderKind::Choice;
+    made.range = reader.range;
+  });
   plan->keyword = reader.keyword;
   if (reader.branches.empty())
     fail(ErrorCode::SourceSyntax, "a choice needs at least one branch",

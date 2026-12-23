@@ -44,8 +44,8 @@ struct LibraryAccess {
   /**
    * Throw `E-LIBRARY-CONSTANT` at the first constant of the typed builder
    * of `library` that parse() would not read back: a name that is not an
-   * identifier or that an earlier constant has, a float that is not finite
-   * or is subnormal, a string that is not UTF-8, or an integer that is not
+   * identifier or that an earlier constant has, a float that is not
+   * finite, a string that is not UTF-8, or an integer that is not
    * representable. A parsed library passed these checks already.
    */
   static void check_constants(const Library &library);

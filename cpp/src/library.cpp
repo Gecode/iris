@@ -126,8 +126,7 @@ public:
       const std::string_view member_name = spelling(member);
       for (const Library::Constant &constant : library.constants_)
         if (constant.name == member_name)
-          fail(ErrorCode::LibraryConstant,
-               "the library already declares this constant", member);
+          defer("the library already declares this constant", member);
       punctuation("=");
       detail::Bytes at{};
       Library::Value value = literal(at);
@@ -140,6 +139,8 @@ public:
       if (peek().kind != detail::TokenKind::End)
         separator();
     }
+    if (deferred_)
+      throw Error(std::move(*deferred_));
     return library;
   }
 
@@ -155,6 +156,14 @@ private:
   [[noreturn]] void fail(ErrorCode code, std::string_view message,
                          detail::Bytes range) const {
     throw detail::source_error(code, message, text_, range);
+  }
+  /// Keep the E-LIBRARY-CONSTANT `message` at `range`, unless an earlier
+  /// one is kept. Parsing goes on, so that a later syntax error comes
+  /// first, and throws the kept error once the declaration is well formed.
+  void defer(std::string_view message, detail::Bytes range) {
+    if (!deferred_)
+      deferred_ = detail::source_error(ErrorCode::LibraryConstant, message,
+                                       text_, range);
   }
   /// Fail at the current token, or at the zero-width end
   [[noreturn]] void unexpected(std::string_view message) const {
@@ -215,18 +224,10 @@ private:
                          (number.kind == detail::TokenKind::Float);
     if (!numeric || number.after_break)
       unexpected("expected a literal");
-    // A number with an exponent but no exponent digits, such as `1e`
-    const detail::Token &after = tokens_[at_ + 1];
-    if ((after.kind == detail::TokenKind::Name) &&
-        (after.range.start == number.range.end) &&
-        detail::is_exponent(text_.bytes[after.range.start]))
-      fail(ErrorCode::LibrarySyntax, "expected a literal",
-           {number.range.start, after.range.end});
     range.end = number.range.end;
     const std::string_view digits = spelling(number.range);
     const auto unrepresentable = [&] {
-      fail(ErrorCode::LibraryConstant, "the literal is not representable",
-           range);
+      defer("the literal is not representable", range);
     };
     at_++;
     switch (number.kind) {
@@ -236,8 +237,10 @@ private:
           digits.data(), digits.data() + digits.size(), magnitude);
       constexpr auto max =
           static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
-      if ((ec != std::errc()) || (magnitude > max + (negative ? 1 : 0)))
+      if ((ec != std::errc()) || (magnitude > max + (negative ? 1 : 0))) {
         unrepresentable();
+        return std::int64_t{0};
+      }
       return negative ? static_cast<std::int64_t>(0 - magnitude)
                       : static_cast<std::int64_t>(magnitude);
     }
@@ -254,7 +257,7 @@ private:
       if (const std::optional<double> value = detail::parse_float(digits))
         return negative ? -*value : *value;
       unrepresentable();
-      std::unreachable();
+      return 0.0;
     }
     }
   }
@@ -262,6 +265,8 @@ private:
   const detail::Text &text_;
   detail::Seq<detail::Token> tokens_;
   std::size_t at_ = 0;
+  /// The first constant error, which parse throws if no syntax error comes
+  std::optional<Error> deferred_;
 };
 
 } // namespace detail
@@ -366,8 +371,6 @@ void LibraryAccess::check_constants(const Library &library) {
     if (const double *number = std::get_if<double>(&constant.value)) {
       if (!std::isfinite(*number))
         throw value_error(library, i, "a library float must be finite");
-      if (std::fpclassify(*number) == FP_SUBNORMAL)
-        throw value_error(library, i, "the literal is not representable");
     }
     if (const std::string *text = std::get_if<std::string>(&constant.value);
         (text != nullptr) && find_invalid_utf8(*text))

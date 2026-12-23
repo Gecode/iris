@@ -3,7 +3,12 @@
 
 #include <iris/iris.hpp>
 
+#if __has_include(<pthread.h>)
+#include <pthread.h>
+#endif
+
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -19,6 +24,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -1200,15 +1206,54 @@ void reads_library_constants() {
             values["v"].boolean(),
         "typed constants");
 
-  // A malformed declaration fails in it
+  // A malformed declaration fails in it: `1e` is the integer 1 and the
+  // name `e`, which is the unexpected token
   const auto syntax =
       iris::Library::try_parse("library H\nlet a = 1e\n", "h.lib");
   check(!syntax && syntax.error().code() == iris::ErrorCode::LibrarySyntax &&
             syntax.error().spec_span() &&
             syntax.error().spec_span()->origin == "h.lib" &&
-            syntax.error().spec_span()->start == 18 &&
+            syntax.error().spec_span()->start == 19 &&
             syntax.error().spec_span()->end == 20,
-        "a malformed literal, in its declaration");
+        "a malformed literal, at its unexpected token");
+  // A syntax error comes before a constant that is defined twice or that its
+  // type cannot represent
+  const auto later_syntax = iris::Library::try_parse(
+      "library H\nlet a = 1\nlet a = 1e999\nlet b = =\n", "h.lib");
+  check(!later_syntax &&
+            later_syntax.error().code() == iris::ErrorCode::LibrarySyntax &&
+            later_syntax.error().spec_span() &&
+            later_syntax.error().spec_span()->start == 42,
+        "a syntax error before constant errors");
+  const auto twice_defined =
+      iris::Library::try_parse("library H\nlet a = 1e999\nlet a = 1\n");
+  check(!twice_defined &&
+            twice_defined.error().code() == iris::ErrorCode::LibraryConstant &&
+            twice_defined.error().spec_span() &&
+            twice_defined.error().spec_span()->start == 18,
+        "the first constant error");
+  // Subnormal floats and underflow are values; overflow is not
+  const iris::Library tiny = iris::Library::parse(
+      "library T\nlet a = 5e-324\nlet b = -1e-400\nlet c = 2.5e-310\n");
+  const std::array tiny_libraries{tiny};
+  const iris::Data tiny_values =
+      iris::Spec::parse("a = T.a\nb = T.b\nc = T.c\n", "spec.iris",
+                        tiny_libraries)
+          .read_text("");
+  check(tiny_values["a"].number() == std::numeric_limits<double>::denorm_min(),
+        "a subnormal constant");
+  check(tiny_values["b"].number() == 0.0 &&
+            std::signbit(tiny_values["b"].number()),
+        "a constant that underflows to negative zero");
+  check(tiny_values["c"].number() == 2.5e-310, "a subnormal constant");
+  check(
+      iris::Library("T").constant("a", 5e-324).declaration().contains("5e-324"),
+      "a subnormal constant of the typed builder");
+  const std::array built{iris::Library("T").constant("a", 5e-324)};
+  check(iris::Spec::parse("a = T.a\n", "spec.iris", built)
+                .read_text("")["a"]
+                .number() == 5e-324,
+        "a subnormal constant of the typed builder reads");
 
   // A record shadows a library, whose members are then out of reach
   check(
@@ -1336,6 +1381,69 @@ void stops_at_the_work_limit() {
         "the implementation's maximum below the caller's limit");
 }
 
+/// The least caller's maximum of work with which `spec` reads `input`
+std::uint64_t least_work(const iris::Spec &spec, std::string_view input) {
+  const auto reads = [&](std::uint64_t limit) {
+    try {
+      static_cast<void>(spec.read_text(input, "<input>", {},
+                                       iris::ReadOptions{.max_work = limit}));
+    } catch (const iris::ResourceStop &) {
+      return false;
+    }
+    return true;
+  };
+  std::uint64_t low = 0;
+  std::uint64_t high = 1;
+  while (!reads(high)) {
+    low = high;
+    high *= 2;
+  }
+  while (low + 1 < high) {
+    const std::uint64_t middle = low + ((high - low) / 2);
+    (reads(middle) ? high : low) = middle;
+  }
+  return high;
+}
+
+void charges_long_comparisons() {
+  // Each row compares two long strings or bigints that differ at most in
+  // their last byte, which scans their bytes, so its work grows with their
+  // length
+  constexpr std::size_t length = 16000;
+  constexpr std::size_t rows = 200;
+  const std::string sevens(length, '7');
+  const std::string other = std::string(length - 1, '7') + '8';
+  const auto extra_work = [&](std::string_view spec_text,
+                              const std::string &second) {
+    const iris::Spec spec = iris::Spec::parse(spec_text);
+    const std::string pair = sevens + ' ' + second + ' ';
+    const std::uint64_t compared =
+        least_work(spec, pair + std::to_string(rows));
+    const std::uint64_t read = least_work(spec, pair + "0");
+    const std::uint64_t short_rows =
+        least_work(spec, "7 8 " + std::to_string(rows));
+    return compared - read - short_rows;
+  };
+  // A unit stands for at most eight bytes; ask for half of that
+  const std::uint64_t expected = rows * (length / 8) / 2;
+  check(extra_work("s: word\nt: word\nn: 0..\n"
+                   "rows: [n] { check s != t \"ne\" }\n",
+                   other) > expected,
+        "string comparisons are charged by their bytes");
+  check(extra_work("s: bigint\nt: bigint\nn: 0..\n"
+                   "rows: [n] { check s < t \"lt\" }\n",
+                   other) > expected,
+        "bigint comparisons are charged by their digits");
+  check(extra_work("ws: [2] word\nn: 0..\n"
+                   "rows: [n] { check max(ws) == ws[1] \"max\" }\n",
+                   other) > expected,
+        "string maxima are charged by their bytes");
+  check(extra_work("ws: [2] word\nn: 0..\n"
+                   "rows: [n] { check distinct(ws) \"d\" }\n",
+                   other) > expected,
+        "distinct strings are charged by their bytes");
+}
+
 /// Whether `call` throws a ResourceStop whose message names the caller's
 /// limit
 template <class Call> bool stops_at_callers_limit(Call call) {
@@ -1389,6 +1497,273 @@ void stops_at_the_callers_limit() {
   check(tight && stops_at_callers_limit([&] { return tight->dzn(); }) &&
             one.read_text("1 2 3").dzn() == "xs = [1, 2, 3];\n",
         "dzn after a read at its limit");
+}
+
+/// Whether preparing `text` fails with E-SOURCE-SYNTAX at its last token,
+/// a name of one byte before the final newline
+bool syntax_error_at_the_end(std::string_view text) {
+  const std::size_t at = text.size() - 2;
+  return source_error_at(prepare_error(text), iris::ErrorCode::SourceSyntax, at,
+                         at + 1);
+}
+
+void reports_syntax_errors_first() {
+  // Each spec has an error of another kind before a syntax error at its
+  // last token, the second `z` of `z: int z`; the syntax error wins
+  const std::array<std::pair<std::string_view, iris::ErrorCode>, 10> earlier{{
+      {"x = all(1)\n", iris::ErrorCode::SourceType},
+      {"x = 99999999999999999999\n", iris::ErrorCode::SourceNumber},
+      {"x = 1e999\n", iris::ErrorCode::SourceNumber},
+      {"x = foo(1)\n", iris::ErrorCode::SourceName},
+      {"param p: int\nformat \"a\"\n", iris::ErrorCode::SourceContext},
+      {"format \"a\"\nformat \"b\"\n", iris::ErrorCode::SourceDuplicate},
+      {"b: { param p: int }\n", iris::ErrorCode::SourceContext},
+      {"b: { format \"a\" }\n", iris::ErrorCode::SourceContext},
+      {"instances { a: int }\nb: int\n", iris::ErrorCode::SourceContext},
+      {"line \"{a:int\"\n", iris::ErrorCode::SourcePattern},
+  }};
+  for (const auto &[text, code] : earlier) {
+    const std::string spec(text);
+    check(prepare_error(spec).code() == code, spec);
+    check(syntax_error_at_the_end(spec + "z: int z\n"), spec);
+  }
+  // A comma after the term of a sum is a syntax error at the comma
+  constexpr std::string_view sum =
+      "xs: [2] int\nx = sum(v in xs where v > 0: v, 1)\n";
+  const std::size_t comma = sum.find(',');
+  check(source_error_at(prepare_error(sum), iris::ErrorCode::SourceSyntax,
+                        comma, comma + 1),
+        "a second argument of a sum");
+  // Only a read may discard its result
+  check(source_error_at(prepare_error("type _ = int\n"),
+                        iris::ErrorCode::SourceName, 5, 6),
+        "a type named `_`");
+  check(source_error_at(prepare_error("let _ = 1\n"),
+                        iris::ErrorCode::SourceName, 4, 5),
+        "a let named `_`");
+}
+
+void reads_subnormal_literals() {
+  const iris::Data data =
+      iris::Spec::parse("a = 5e-324\nb = -1e-400\nc = 2.5e-310\n")
+          .read_text("");
+  check(data["a"].number() == std::numeric_limits<double>::denorm_min(),
+        "the smallest subnormal");
+  check(data["b"].number() == 0.0 && std::signbit(data["b"].number()),
+        "underflow to negative zero");
+  check(data["c"].number() == 2.5e-310, "a subnormal");
+  check(source_error_at(prepare_error("a = 1e400\n"),
+                        iris::ErrorCode::SourceNumber, 4, 9),
+        "overflow");
+}
+
+void ends_captures_at_a_padded_colon() {
+  // A capture before blanks and a `:` ends at the token's first `:`
+  const iris::Spec spec = iris::Spec::parse("p: line \"{k:word} : {v:int}\"\n");
+  for (const std::string_view input : {"x:5", "x : 5", "x: 5", "x :5"}) {
+    const iris::Data data = spec.read_text(input);
+    check(data["p"]["k"].text() == "x" && data["p"]["v"].integer() == 5, input);
+  }
+}
+
+void finds_labels_among_many() {
+  std::string labels;
+  for (int k = 0; k < 2000; k++)
+    labels +=
+        std::string(k == 0 ? "" : " | ") + "\"w" + std::to_string(k) + '"';
+  const iris::Spec spec =
+      iris::Spec::parse("k: [3] one of " + labels + " as indices from 1\n");
+  const iris::Data data = spec.read_text("w1500 w0 w1999");
+  check(data["k"][0].integer() == 1501 && data["k"][1].integer() == 1 &&
+            data["k"][2].integer() == 2000,
+        "the indices of labels");
+  check(spec.try_read_text("w2000").error().code() ==
+            iris::ErrorCode::InputSymbol,
+        "a word that is no label");
+  // The first label that repeats an earlier one is the error
+  constexpr std::string_view repeated =
+      "k: one of \"a\" | \"b\" | \"b\" | \"a\"\n";
+  const std::size_t second_b =
+      repeated.find("\"b\"", repeated.find("\"b\"") + 1);
+  check(source_error_at(prepare_error(repeated),
+                        iris::ErrorCode::SourceDuplicate, second_b,
+                        second_b + 3),
+        "the first repeated label");
+}
+
+/// `count` copies of `text`
+std::string repeated(std::string_view text, std::size_t count) {
+  std::string out;
+  for (std::size_t k = 0; k < count; k++)
+    out += text;
+  return out;
+}
+
+/// A form of nesting: the spec of a depth, an input it reads, and the depth
+/// that preparation accepts at least
+struct Nesting {
+  std::string_view name;
+  std::string (*spec)(std::size_t depth);
+  std::string_view input;
+  std::size_t accepted;
+};
+
+/// The forms of nesting, each of which recurses in the parser, preparation
+/// and reading
+constexpr std::array<Nesting, 11> nestings{{
+    {"parentheses",
+     [](std::size_t d) {
+       return "x = " + repeated("(", d) + "1" + repeated(")", d) + '\n';
+     },
+     "", 127},
+    {"negations",
+     [](std::size_t d) { return "x = " + repeated("!", d) + "true\n"; }, "",
+     250},
+    {"minus signs",
+     [](std::size_t d) { return "x = " + repeated("- ", d) + "1\n"; }, "", 250},
+    {"a chain of sums",
+     [](std::size_t d) { return "x = 1" + repeated(" + 1", d) + '\n'; }, "",
+     250},
+    {"a chain of disjunctions",
+     [](std::size_t d) { return "x = true" + repeated(" || true", d) + '\n'; },
+     "", 250},
+    {"right-nested sums",
+     [](std::size_t d) {
+       return "x = " + repeated("1 + (", d) + "1" + repeated(")", d) + '\n';
+     },
+     "", 127},
+    {"repetitions",
+     [](std::size_t d) { return "x: " + repeated("[1] ", d) + "int\n"; }, "5",
+     250},
+    {"conditionals",
+     [](std::size_t d) {
+       return "x: " + repeated("if true then ", d) + "int" +
+              repeated(" else int", d) + '\n';
+     },
+     "5", 250},
+    {"blocks",
+     [](std::size_t d) {
+       return "x: " + repeated("{ y: ", d) + "int" + repeated(" }", d) + '\n';
+     },
+     "5", 255},
+    {"named readers",
+     [](std::size_t d) {
+       std::string spec = "type T0 = int\n";
+       for (std::size_t k = 1; k <= d; k++)
+         spec += "type T" + std::to_string(k) + " = [1] T" +
+                 std::to_string(k - 1) + '\n';
+       return spec + "x: T" + std::to_string(d) + '\n';
+     },
+     "5", 127},
+    {"blocks around a check",
+     [](std::size_t d) {
+       return "x: " + repeated("{ y: ", d / 2) + "{ v: int\ncheck " +
+              repeated("(", d / 2) + "v > 0" + repeated(")", d / 2) +
+              " \"p\" }" + repeated(" }", d / 2) + '\n';
+     },
+     "5", 165},
+}};
+
+/// Whether preparing `spec` stops for its nesting rather than succeeding
+bool stops(const std::string &spec) {
+  try {
+    static_cast<void>(iris::Spec::parse(spec));
+  } catch (const iris::ResourceStop &) {
+    return true;
+  }
+  return false;
+}
+
+/// The greatest depth of `nesting` that preparation accepts
+std::size_t deepest_depth(const Nesting &nesting) {
+  std::size_t low = 1;
+  std::size_t high = 2000;
+  while (low + 1 < high) {
+    const std::size_t middle = low + ((high - low) / 2);
+    (stops(nesting.spec(middle)) ? high : low) = middle;
+  }
+  return low;
+}
+
+/// The deepest reader specs that preparation accepts, with their inputs
+struct Deepest {
+  std::vector<std::string> specs;
+  std::vector<std::string_view> inputs;
+  std::vector<std::string_view> names;
+  /// The names of the forms that failed on the thread
+  std::vector<std::string_view> failed;
+};
+
+/// Prepare and read each of `deepest`, and destroy the results
+void read_deepest(Deepest &deepest) {
+  for (std::size_t k = 0; k < deepest.specs.size(); k++) {
+    try {
+      const iris::Spec spec = iris::Spec::parse(deepest.specs[k]);
+      if (spec.read_text(deepest.inputs[k]).canonical_json().empty())
+        deepest.failed.push_back(deepest.names[k]);
+    } catch (...) {
+      deepest.failed.push_back(deepest.names[k]);
+    }
+  }
+}
+
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+#define IRIS_TEST_SANITIZED
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#define IRIS_TEST_SANITIZED
+#endif
+
+#if defined(NDEBUG) && !defined(IRIS_TEST_SANITIZED) && __has_include(<pthread.h>)
+/// Whether `deepest` reads on a thread with the 512 KiB stack of a
+/// secondary thread on macOS
+bool reads_on_a_small_stack(Deepest &deepest) {
+  pthread_attr_t attributes;
+  pthread_attr_init(&attributes);
+  pthread_attr_setstacksize(&attributes, std::size_t{512} * 1024);
+  pthread_t thread;
+  const bool started = pthread_create(
+                           &thread, &attributes,
+                           [](void *argument) -> void * {
+                             read_deepest(*static_cast<Deepest *>(argument));
+                             return nullptr;
+                           },
+                           &deepest) == 0;
+  pthread_attr_destroy(&attributes);
+  return started && (pthread_join(thread, nullptr) == 0);
+}
+#endif
+
+void stops_deep_nesting() {
+  Deepest deepest;
+  for (const Nesting &nesting : nestings) {
+    // Far beyond the limit, the reader spec stops, and does not crash
+    check(stops(nesting.spec(20000)), nesting.name);
+    // Blocks and expressions nest about 256 deep, a level for each block,
+    // operator or prefix and two for a pair of parentheses or a named reader
+    const std::size_t depth = deepest_depth(nesting);
+    check(depth >= nesting.accepted, nesting.name);
+    deepest.specs.push_back(nesting.spec(depth));
+    deepest.inputs.push_back(nesting.input);
+    deepest.names.push_back(nesting.name);
+  }
+  // The deepest specs are prepared and read; an optimized build without
+  // sanitizers, whose frames are smaller, reads them on a small stack
+#if defined(NDEBUG) && !defined(IRIS_TEST_SANITIZED) && __has_include(<pthread.h>)
+  check(reads_on_a_small_stack(deepest), "a thread with a small stack");
+#else
+  read_deepest(deepest);
+#endif
+  for (const std::string_view name : deepest.failed)
+    check(false, name);
+  check(stops("x = 1" + repeated(" + 1", 200000) + '\n'),
+        "a flat sum of 200,000 terms");
+  check(stops("x: " + repeated("{ y: ", 200) + "{ line \"{v:0.." +
+              repeated("(", 100) + "9" + repeated(")", 100) + "}\" }" +
+              repeated(" }", 200) + '\n'),
+        "a capture inside nested blocks");
 }
 
 /// Whether `call` throws std::system_error
@@ -1481,6 +1856,12 @@ int main() {
     rejects_parameters();
     stops_at_the_work_limit();
     stops_at_the_callers_limit();
+    charges_long_comparisons();
+    reports_syntax_errors_first();
+    reads_subnormal_literals();
+    ends_captures_at_a_padded_colon();
+    finds_labels_among_many();
+    stops_deep_nesting();
     loads_and_reads_files();
   } catch (const std::exception &error) {
     std::cerr << "unexpected exception: " << error.what() << '\n';

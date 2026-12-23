@@ -1,5 +1,7 @@
+# The spec test reads deep reader specs on a thread with a small stack.
+find_package(Threads REQUIRED)
 add_executable(iris-spec-test spec_test.cpp)
-target_link_libraries(iris-spec-test PRIVATE iris::iris)
+target_link_libraries(iris-spec-test PRIVATE iris::iris Threads::Threads)
 set_target_properties(iris-spec-test PROPERTIES CXX_EXTENSIONS OFF)
 iris_set_warnings(iris-spec-test)
 add_test(NAME spec-api COMMAND iris-spec-test)
@@ -25,7 +27,6 @@ if(IRIS_MINIZINC)
 endif()
 
 # The data test renders on a thread of its own.
-find_package(Threads REQUIRED)
 add_executable(iris-data-test data_test.cpp)
 target_link_libraries(iris-data-test PRIVATE iris::iris Threads::Threads)
 target_compile_definitions(iris-data-test PRIVATE

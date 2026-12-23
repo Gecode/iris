@@ -95,6 +95,15 @@ void rejects_characters_and_strings() {
   check(character.code() == iris::ErrorCode::SourceCharacter, "lone CR");
   check(character.spec_span() && character.spec_span()->start == 6,
         "lone CR span");
+  // Only a line break ends a comment, and other controls are errors there
+  for (const std::string_view control : {"\v", "\f", "\r"}) {
+    const iris::Error in_comment =
+        lex_error("n: int # a" + std::string(control) + "b\n");
+    check(in_comment.code() == iris::ErrorCode::SourceCharacter,
+          "a control in a comment");
+    check(in_comment.spec_span() && in_comment.spec_span()->start == 10,
+          "the control's span");
+  }
   const iris::Error unclosed = lex_error("check 1 == 1 \"open\nx: int");
   check(unclosed.code() == iris::ErrorCode::SourceString, "unclosed string");
   check(unclosed.spec_span() && unclosed.spec_span()->start == 13,

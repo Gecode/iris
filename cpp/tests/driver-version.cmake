@@ -98,5 +98,5 @@ check_error(E-LIBRARY-SYNTAX parse "${constant}" --library "${spec}")
 check_run(3 "" "missing.lib" parse "${constant}" --library "${WORK}/missing.lib")
 check_run(2 "" "--library" parse "${constant}" --library)
 
-# Catalogs in dzn are driver misuse, which names the task that owns them.
-check_run(2 "" "v1-065" catalog "${spec}" "${input}" --format dzn)
+# Catalog data has no dzn form in Iris 1.0, so asking for it is misuse.
+check_run(2 "" "no dzn form" catalog "${spec}" "${input}" --format dzn)

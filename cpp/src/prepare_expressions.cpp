@@ -240,7 +240,10 @@ void Preparer::require_decided(const Seq<FactPath> &guaranteed,
 
 Typed Preparer::expression(const Expr &expr) {
   size_++;
-  auto plan = make_node<PlanExpr>(PlanExpr{.range = expr.range, .op = expr.op});
+  auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
+    made.range = expr.range;
+    made.op = expr.op;
+  });
   switch (expr.kind) {
   case ExprKind::Int:
     plan->kind = PlanExprKind::Int;
@@ -299,8 +302,11 @@ Typed Preparer::expression(const Expr &expr) {
 
 /// Prepare `-e` on an int, a bigint or a float
 Typed Preparer::negation(const Expr &expr) {
-  auto plan = make_node<PlanExpr>(PlanExpr{
-      .kind = PlanExprKind::Negate, .range = expr.range, .op = expr.op});
+  auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
+    made.kind = PlanExprKind::Negate;
+    made.range = expr.range;
+    made.op = expr.op;
+  });
   Typed operand = expression(*expr.left);
   const std::optional<Operand> type = operand_of(operand.type);
   if ((type != Operand::Int) && (type != Operand::BigInt) &&
@@ -317,10 +323,12 @@ Typed Preparer::negation(const Expr &expr) {
 /// Prepare an arithmetic operation on two ints or two floats, or the sum
 /// or difference of two bigints; the remainder takes ints only
 Typed Preparer::arithmetic(const Expr &expr) {
-  auto plan = make_node<PlanExpr>(PlanExpr{.kind = PlanExprKind::Arithmetic,
-                                           .range = expr.range,
-                                           .arithmetic = expr.arithmetic,
-                                           .op = expr.op});
+  auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
+    made.kind = PlanExprKind::Arithmetic;
+    made.range = expr.range;
+    made.arithmetic = expr.arithmetic;
+    made.op = expr.op;
+  });
   Typed left = expression(*expr.left);
   Typed right = expression(*expr.right);
   const std::optional<Operand> operand = operand_of(left.type);
@@ -348,10 +356,12 @@ Typed Preparer::arithmetic(const Expr &expr) {
 
 /// Prepare a comparison or a logical operation
 Typed Preparer::operation(const Expr &expr) {
-  auto plan = make_node<PlanExpr>(PlanExpr{.range = expr.range,
-                                           .comparison = expr.comparison,
-                                           .logical = expr.logical,
-                                           .op = expr.op});
+  auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
+    made.range = expr.range;
+    made.comparison = expr.comparison;
+    made.logical = expr.logical;
+    made.op = expr.op;
+  });
   Typed left = expression(*expr.left);
   // The right operand of `a && b` is evaluated only where a holds, and of
   // `a || b` only where it fails, so it sees the tags that establishes
@@ -405,8 +415,11 @@ Typed Preparer::call(const Expr &expr) {
   Typed arg = expression(*expr.left);
   switch (expr.function) {
   case Function::Present: {
-    auto plan = make_node<PlanExpr>(PlanExpr{
-        .kind = PlanExprKind::Present, .range = expr.range, .op = expr.op});
+    auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
+      made.kind = PlanExprKind::Present;
+      made.range = expr.range;
+      made.op = expr.op;
+    });
     plan->left = std::move(arg.expr);
     Typed typed{.expr = std::move(plan), .type = {.boolean = true}};
     if (arg.direct) {
@@ -431,10 +444,12 @@ Typed Preparer::call(const Expr &expr) {
 Typed Preparer::rounding(const Expr &expr, Typed arg) {
   if (!is_float(arg.type))
     fail(ErrorCode::SourceType, "rounding needs a float", expr.left->range);
-  auto plan = make_node<PlanExpr>(PlanExpr{.kind = PlanExprKind::Round,
-                                           .range = expr.range,
-                                           .function = expr.function,
-                                           .op = expr.op});
+  auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
+    made.kind = PlanExprKind::Round;
+    made.range = expr.range;
+    made.function = expr.function;
+    made.op = expr.op;
+  });
   plan->left = std::move(arg.expr);
   return {.expr = std::move(plan)};
 }
@@ -442,10 +457,12 @@ Typed Preparer::rounding(const Expr &expr, Typed arg) {
 /// Prepare `size`, `sum`, `min`, `max` or `distinct`. Each but `size` of a
 /// string takes the elements of one array level.
 Typed Preparer::aggregate(const Expr &expr, Typed arg) {
-  auto plan = make_node<PlanExpr>(PlanExpr{.kind = PlanExprKind::Aggregate,
-                                           .range = expr.range,
-                                           .function = expr.function,
-                                           .op = expr.op});
+  auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
+    made.kind = PlanExprKind::Aggregate;
+    made.range = expr.range;
+    made.function = expr.function;
+    made.op = expr.op;
+  });
   if ((expr.function == Function::Size) && is_string(arg.type)) {
     plan->kind = PlanExprKind::Length;
     plan->left = std::move(arg.expr);
@@ -504,8 +521,11 @@ Typed Preparer::flatten(const Expr &expr, Typed arg) {
   const std::optional<Type> element = rows_or_elements(arg.type);
   if (!element)
     fail(ErrorCode::SourceType, flatten_needs, expr.op);
-  auto plan = make_node<PlanExpr>(PlanExpr{
-      .kind = PlanExprKind::Flatten, .range = expr.range, .op = expr.op});
+  auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
+    made.kind = PlanExprKind::Flatten;
+    made.range = expr.range;
+    made.op = expr.op;
+  });
   Type type;
   if (!element->layers.empty() &&
       (element->layers.front() == Layer::Optional)) {
@@ -534,11 +554,13 @@ Typed Preparer::quantifier(const Expr &expr, const Name &binder) {
     fail(ErrorCode::SourceType, "a quantifier needs an array", expr.op);
   bindable(binder);
   push_scope();
-  auto plan = make_node<PlanExpr>(PlanExpr{.kind = PlanExprKind::Quantifier,
-                                           .range = expr.range,
-                                           .level = level(),
-                                           .function = expr.function,
-                                           .op = expr.op});
+  auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
+    made.kind = PlanExprKind::Quantifier;
+    made.range = expr.range;
+    made.level = level();
+    made.function = expr.function;
+    made.op = expr.op;
+  });
   bind_value(binder.text, *element);
   if (expr.filter) {
     Typed filter = condition(*expr.filter);
@@ -582,10 +604,12 @@ Typed Preparer::tag_test(const Expr &expr) {
     fail(ErrorCode::SourceName, "the variant has no arm with this tag",
          expr.head.range);
   const auto arm = static_cast<std::size_t>(it - variant.names.begin());
-  auto plan = make_node<PlanExpr>(PlanExpr{.kind = PlanExprKind::TagTest,
-                                           .range = expr.range,
-                                           .arm = arm,
-                                           .op = expr.op});
+  auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
+    made.kind = PlanExprKind::TagTest;
+    made.range = expr.range;
+    made.arm = arm;
+    made.op = expr.op;
+  });
   plan->left = std::move(operand.expr);
   Typed typed{.expr = std::move(plan), .type = {.boolean = true}};
   if (operand.direct) {
@@ -609,10 +633,12 @@ Typed Preparer::path(const Expr &expr) {
   if (collecting_ > 0)
     uses_.push_back(
         {.level = level, .slot = entry->slot, .range = expr.head.range});
-  auto plan = make_node<PlanExpr>(PlanExpr{.kind = PlanExprKind::Path,
-                                           .range = expr.range,
-                                           .level = level,
-                                           .slot = entry->slot});
+  auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
+    made.kind = PlanExprKind::Path;
+    made.range = expr.range;
+    made.level = level;
+    made.slot = entry->slot;
+  });
   Typed typed{.type = entry->type,
               .direct = entry->alias.value_or(
                   FactPath{.level = level, .slot = entry->slot})};
@@ -754,7 +780,8 @@ Typed Preparer::qualified(const Expr &expr) {
          member.range);
   if (steps.size() > 1)
     fail(ErrorCode::SourceType, "a constant has no fields", steps[1].range);
-  auto plan = make_node<PlanExpr>(PlanExpr{.range = expr.range});
+  auto plan =
+      make_filled<PlanExpr>([&](PlanExpr &made) { made.range = expr.range; });
   Type type;
   std::visit(
       [&]<class T>(const T &value) {

@@ -338,6 +338,8 @@ private:
   /// The columns that layouts readers read, each with its table
   Seq<std::pair<std::size_t, Seq<LayoutEntry>>> layout_columns_;
   std::size_t size_ = 0;
+  /// The readers being prepared, named readers expanded
+  std::size_t depth_ = 0;
   /// The uses of values while `sections` collect them, which they do when
   /// `collecting_` is not 0
   Seq<Use> uses_;

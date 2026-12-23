@@ -120,9 +120,13 @@ final class Lexer {
     return new String(bytes, start, end - start, java.nio.charset.StandardCharsets.UTF_8);
   }
 
+  /**
+   * Skips a comment up to its line break. NUL, a vertical tab or a form feed cannot occur in a
+   * reader spec, comments included.
+   */
   private void skipComment() {
     while (offset < bytes.length && bytes[offset] != '\n' && bytes[offset] != '\r') {
-      if (bytes[offset] == 0) {
+      if (bytes[offset] == 0 || bytes[offset] == 0x0b || bytes[offset] == '\f') {
         throw character(offset, offset + 1);
       }
       offset++;

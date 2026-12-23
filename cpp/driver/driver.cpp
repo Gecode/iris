@@ -156,12 +156,11 @@ Operation parse_operation(std::string_view command) {
   throw Misuse("unknown command: " + std::string(command));
 }
 
-/// Accept the catalog format `format`: json, as dzn has no form in the
-/// Specification until its task lands
+/// Accept the catalog format `format`: json, as catalog data has no dzn
+/// form in Iris 1.0
 void check_format(std::string_view format) {
   if (format == "dzn")
-    throw Misuse("catalogs in dzn have no form in the Specification yet; "
-                 "their command line is task v1-065");
+    throw Misuse("catalog data has no dzn form in Iris 1.0 (spec/1.0/data.md)");
   if (format != "json")
     throw Misuse("expected catalog format json or dzn");
 }

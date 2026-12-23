@@ -51,13 +51,16 @@ concept LibraryScalar =
  * that text.
  *
  * parse() fails with `E-LIBRARY-SYNTAX` at the first unexpected token, and
- * with `E-LIBRARY-CONSTANT` at a repeated constant or at a literal that its
- * type cannot represent. Spec::parse checks the libraries before it
+ * otherwise with `E-LIBRARY-CONSTANT` at the first repeated constant or
+ * literal that its type cannot represent: an integer outside the signed
+ * 64-bit range or a float that overflows. A float literal too small for a
+ * normal binary64 value keeps its subnormal value or its signed zero, as in
+ * the input. Spec::parse checks the libraries before it
  * resolves the reader spec: a namespace that is not an identifier, a
  * repeated namespace and the reserved namespace `iris` fail with
  * `E-SOURCE-LIBRARY` at the namespace. A constant that is not named by an
  * identifier, and one of the typed builder that repeats a name, is a float
- * that is not finite or is subnormal, or is a bigint that is not decimal
+ * that is not finite, or is a bigint that is not decimal
  * digits, fails with `E-LIBRARY-CONSTANT` at that constant. A reference of
  * the reader spec to a missing namespace or an unknown member fails with
  * `E-SOURCE-LIBRARY` there.

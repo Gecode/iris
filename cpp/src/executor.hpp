@@ -497,10 +497,14 @@ private:
   /// Return the sum of the term over the elements of an array that pass
   /// the filter, each bound in a scope of its own
   Evaluated summation(const PlanExpr &expr);
-  /// Charge the work of handling `digits` bigint digits
+  /// Charge the work of handling `digits` bigint digits, or as many bytes
+  /// of a string
   void charge_digits(std::size_t digits) {
     work_.charge(digits / digits_per_unit);
   }
+  /// Charge the work of ordering `a` and `b` as `operand`: of the bytes of
+  /// the shorter string or bigint, which the comparison may scan
+  void charge_compared(Operand operand, const Evaluated &a, const Evaluated &b);
   /// Return whether the effective source of `cell` is an input token
   [[nodiscard]] bool from_token(Cell cell) const;
   /// Return the path of the value at `cell`

@@ -87,26 +87,52 @@ std::size_t append_shown(std::string &text, char32_t c, std::size_t cells) {
   return cell_width(c);
 }
 
+/// Whether `byte` continues a UTF-8 character rather than starting one
+bool continues_character(char byte) {
+  return (static_cast<unsigned char>(byte) & 0xc0U) == 0x80;
+}
+
 } // namespace
 
 Excerpt Excerpt::of(std::string_view line, std::size_t offset) {
-  std::string_view window = line.substr(0, shown_bytes + 1);
-  window = window.substr(0, window.find('\n'));
+  // The line ends at its newline, which is sought no further than the
+  // window can reach past the offset
+  line = line.substr(0, offset + shown_bytes + 1);
+  line = line.substr(0, line.find('\n'));
+  // A longer line shows the window of shown_bytes whose middle is the
+  // offset's byte, moved to lie within the line, without the bytes of the
+  // characters it cuts
+  std::size_t start = 0;
+  std::size_t end = line.size();
+  if (line.size() > shown_bytes) {
+    const std::size_t at = std::min(offset, line.size());
+    start =
+        std::min(at - std::min(at, shown_bytes / 2), line.size() - shown_bytes);
+    end = start + shown_bytes;
+    while ((start < end) && continues_character(line[start]))
+      start++;
+    while ((end > start) && (end < line.size()) &&
+           continues_character(line[end]))
+      end--;
+  }
   Excerpt result;
   std::size_t cells = 0;
-  std::size_t shown = 0;
+  if (start > 0) {
+    result.text = "...";
+    cells = result.text.size();
+  }
+  std::size_t shown = start;
   std::optional<std::size_t> caret;
+  const std::string_view window = line.substr(0, end);
   while (shown < window.size()) {
     const Character c = decode_character(window.substr(shown));
-    if (shown + c.size > shown_bytes)
-      break;
     // The caret goes under the character that holds the offset's byte
     if (!caret && (offset < shown + c.size))
       caret = cells;
     cells += append_shown(result.text, c.code, cells);
     shown += c.size;
   }
-  if (shown < window.size())
+  if (end < line.size())
     result.text += "...";
   result.caret = caret.value_or(cells);
   return result;
@@ -117,7 +143,7 @@ std::size_t shown_length(std::string_view text) {
     return text.size();
   std::size_t end = shown_bytes;
   // Step back from continuation bytes to the start of a character
-  while ((end > 0) && ((static_cast<unsigned char>(text[end]) & 0xc0U) == 0x80))
+  while ((end > 0) && continues_character(text[end]))
     end--;
   return end;
 }
