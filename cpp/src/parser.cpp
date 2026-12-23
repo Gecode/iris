@@ -171,17 +171,13 @@ private:
     throw source_error(ErrorCode::SourceSyntax, message, spec_, peek().range);
   }
   /// Keep the source error `code` at `range` of a well-formed construct,
-  /// unless an earlier one is kept. Parsing goes on, so that a later syntax
-  /// error comes first, and throws the kept error once the syntax is valid
-  /// (spec/1.0/errors.md).
+  /// unless one that starts no later is kept. Parsing goes on, so that a
+  /// later syntax error comes first (spec/1.0/errors.md).
   void defer(ErrorCode code, std::string_view message, Bytes range) {
-    if (!deferred_)
-      deferred_ = source_error(code, message, spec_, range);
-  }
-  /// Keep `error` as defer does
-  void defer(const Error &error) {
-    if (!deferred_)
-      deferred_ = error;
+    if (deferred_ && (range.start >= deferred_start_))
+      return;
+    deferred_ = source_error(code, message, spec_, range);
+    deferred_start_ = range.start;
   }
   /// Throw the error that defer kept, if there is one
   void throw_deferred() {
@@ -189,15 +185,16 @@ private:
       throw Error(std::move(*deferred_));
   }
   /// Return the parts of the pattern at `literal`; a malformed pattern is
-  /// deferred, as its syntax is the string's. After a deferred error, which
-  /// is the one reported, the pattern stays unread.
+  /// deferred, as its syntax is the string's. After a deferred error, the
+  /// pattern stays unread, as an error in it would come later.
   Seq<PatternPart> pattern(Bytes literal) {
     if (deferred_)
       return {};
     try {
       return parse_pattern(spec_, literal, depth_);
     } catch (const Error &error) {
-      defer(error);
+      deferred_ = error;
+      deferred_start_ = literal.start;
       return {};
     }
   }
@@ -1462,9 +1459,11 @@ private:
   Seq<Token> tokens_;
   std::size_t at_ = 0;
   std::size_t depth_ = 0;
-  /// The first error of a well-formed construct, which the parse throws
-  /// once it has found no syntax error
+  /// The first error of a well-formed construct, reported when there is no
+  /// syntax error
   std::optional<Error> deferred_;
+  /// Where the construct of `deferred_` starts
+  std::size_t deferred_start_ = 0;
 };
 
 } // namespace

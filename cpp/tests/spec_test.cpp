@@ -217,6 +217,14 @@ void checks_sections_before_reading() {
       prepare_error("sections until eof { n: \"N\" int default (1) }");
   check(source_error_at(grouped, iris::ErrorCode::SourceType, 40, 43),
         "a parenthesised default, at the parentheses");
+  // An error found at the end of a statement can lie before those in it
+  check(source_error_at(prepare_error("instances { separators \",\", a: int }\n"
+                                      "b: int\n"),
+                        iris::ErrorCode::SourceContext, 0, 9),
+        "instances before the last statement, ahead of a setting in it");
+  check(source_error_at(prepare_error("a: int\nparam n: 1e999..\n"),
+                        iris::ErrorCode::SourceContext, 7, 12),
+        "a late parameter, ahead of a number in it");
 }
 
 void checks_choices_before_reading() {
