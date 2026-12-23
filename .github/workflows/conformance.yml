@@ -7,6 +7,8 @@ on:
       - 'conformance/**'
       - 'formats/**'
       - 'spec/**'
+      # The ledger's decision links name ADR files and headings.
+      - 'docs/adr/**'
       - '**/*.iris'
       - 'docs/1.0-reader-cases.md'
       - 'docs/formatting.md'
@@ -75,3 +77,53 @@ jobs:
       - run: cargo doc --workspace --no-deps --locked
         env:
           RUSTDOCFLAGS: -D warnings
+
+  msrv:
+    name: Minimum supported Rust version
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read minimum supported Rust version
+        id: msrv
+        run: |
+          version=$(sed -n 's/^rust-version = "\([^"]*\)"$/\1/p' Cargo.toml)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # The view tests check the generated code with rustfmt and clippy, and
+      # the type snapshots quote the standard library.
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy, rust-src
+      # The draft grammar fixture uses Lark through uv.
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      # rust-toolchain.toml pins the release toolchain, so name this one explicitly.
+      - name: Cache Cargo artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: conformance-live-msrv-cargo-${{ steps.msrv.outputs.version }}-${{ hashFiles('rust/Cargo.lock') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          restore-keys: |
+            conformance-live-msrv-cargo-${{ steps.msrv.outputs.version }}-${{ hashFiles('rust/Cargo.lock') }}-
+      - name: Build Rust workspace
+        run: cargo "+${{ steps.msrv.outputs.version }}" build --workspace --locked
+      # The ledger test reads the 0.1 format cases of the saved revision.
+      - run: git fetch --depth=1 origin e32d9f308c9593116505843ef1f3cb432250cd56
+      # The compile-fail snapshots record the pinned toolchain's messages. Overwriting them
+      # here still requires each case to fail to compile. The builder round
+      # trip lints with the current clippy, in the live job.
+      - name: Test Rust workspace
+        env:
+          TRYBUILD: overwrite
+        run: cargo "+${{ steps.msrv.outputs.version }}" test --workspace --locked -- --skip accepted_specs_round_trip_through_the_rust_builder
+      - name: Check browser crate on wasm32
+        run: cargo "+${{ steps.msrv.outputs.version }}" check -p iris-wasm --target wasm32-unknown-unknown --locked
+      - name: Check TypeScript binding crate on wasm32
+        run: cargo "+${{ steps.msrv.outputs.version }}" check -p iris-js --target wasm32-unknown-unknown --locked

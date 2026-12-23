@@ -1,9 +1,10 @@
 name: Rust release notices
 
 # Called by rust-v-release.yml, which cargo-dist generates from the
-# global-artifacts-jobs setting in dist-workspace.toml. Checks that every
-# archive the plan names holds THIRD-PARTY-NOTICES.txt and LICENSE before the
-# release is created. See RELEASING.md.
+# global-artifacts-jobs setting in dist-workspace.toml. Checks the tag against
+# the source with scripts/versions.py release-check, and that every archive
+# the plan names holds THIRD-PARTY-NOTICES.txt and LICENSE, before the release
+# is created. See RELEASING.md.
 on:
   workflow_call:
     inputs:
@@ -23,13 +24,16 @@ concurrency:
 
 jobs:
   check:
-    name: Check notices in the archives
+    name: Check the tag and the notices in the archives
     # The script needs Python 3.11 or later.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # A called workflow sees its caller's ref, the rust-v tag.
+      - name: Check the tag against the source
+        run: python3 -I scripts/versions.py release-check "$GITHUB_REF_NAME"
       - name: Fetch the archives
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:

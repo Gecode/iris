@@ -379,16 +379,20 @@ reported upstream. Gecode itself needs no changes.
   `gecode-iris-lsp`, `iris-wasm`, `iris-js`, `gecode-iris-macros` (after 0.1),
   `gecode-iris-build` (§8.15), `gecode-iris-gen`, and `iris-lint` if built (§8.13), published
   under the umbrella crate `gecode-iris`.
-- API sketch:
+- API sketch, for the opening job shop reader of the
+  [Specification](spec/1.0/README.md#read-the-result-straight-from-the-reader-spec):
   ```rust
-  let spec = Spec::parse(text, "dimacs-cnf.iris")?;
-  let data = spec.read_path("f.cnf", &Params::new())?;
-  let n: i64 = data.int("vars")?;
-  let clause: &[i64] = data.ints("clause", &[3])?;   // zero-copy row
+  let spec = Spec::parse(text, "jobshop.iris")?;            // parsed once
+  let data = spec.read_path("la01.txt", &Params::new())?;
+  let first = data.record().unwrap().root().field("jobs")?.index(0)?;
+  let m: i64 = first.field("m")?.as_int()?;                 // borrowed, no copy
+  let durations = data.get(jobshop::jobs_steps_duration);   // handle from `iris gen --lang rust`
+  let rows: Vec<Vec<i32>> = data.narrow(jobshop::jobs_steps_duration)?;
   ```
-  Columnar storage gives zero-copy slices for rows. Errors are one type,
-  `iris::Error`, with a code, a span, a record path, and a `Display`
-  implementation that renders Gecode's caret format.
+  Records, indexing and projections borrow the result's columns. Language
+  errors are one type, `Error`, with a code, the input and spec spans, a
+  record path, and a `Display` implementation that renders a caret
+  excerpt; `Failure` separates them from host resource stops.
 - Optional `serde` feature: deserialize `Data` into user structs (after
   0.1).
 - An `iris!` macro for inline specs (after 0.1), in a proc-macro crate
@@ -448,14 +452,18 @@ reported upstream. Gecode itself needs no changes.
   ```python
   import gecode_iris as iris
   spec = iris.Spec.load("jobshop.iris")
-  data = spec.read("jobshop1.txt", params={"instance": "la01"})
-  data["n_jobs"]            # int
-  data.ints("machine", 3)   # list[int]
-  data.array("weight")      # numpy.ndarray if numpy is installed and rectangular
+  data = spec.read("la01.txt")               # also params=, index= or key=
+  data.n                                     # int
+  data.jobs[0].steps[1].duration             # views of the read; no copies
+  data["jobs", 0, "steps"]                   # the same Array view, by path
+  data.project("jobs", "steps", "duration")  # list[list[int]], one row per job
+  data.column("jobs", "steps", "duration").to_numpy()  # with numpy
+  data[jobshop.jobs_steps_duration]          # typed, from `iris gen --lang python`
   data.to_dict(); data.to_json(); data.to_dzn()
   ```
-  `iris.Error` has the attributes `code`, `line`, `column`, `path`, and
-  `origin`. The package ships complete type stubs (`.pyi`) and `py.typed`.
+  `iris.Error` has the attributes `code`, `line`, `column`, `path`,
+  `origin`, `input_location`, `spec_location`, `context` and
+  `call_site`. The package ships complete type stubs (`.pyi`) and `py.typed`.
 - The wheel also installs the `iris` CLI entry point, so
   `pip install gecode-iris` (or `uvx gecode-iris`) is enough to use the
   skill.
@@ -501,10 +509,13 @@ reported upstream. Gecode itself needs no changes.
   containers with a pluggable allocator rather than Gecode's heap.
 - API sketch:
   ```cpp
-  auto spec = iris::Spec::parse(text, "sat.iris");          // throws iris::Error
-  auto data = spec.read("f.cnf", {{"instance", "la01"}});
-  std::span<const std::int64_t> c = data.ints("clause", {3});
-  auto r = spec.try_read("f.cnf");                          // std::expected<Data, Error>
+  auto spec = iris::Spec::parse(text, "jobshop.iris");        // throws iris::Error
+  auto checked = iris::Spec::try_parse(text, "jobshop.iris"); // std::expected<Spec, Error>
+  iris::Data data = spec.read("la01.txt");                    // or read_text, try_read
+  std::int64_t m = data["jobs"][0]["m"].integer();
+  iris::IntRows durations = data.project("jobs.steps.duration").int_rows();
+  std::span<const std::int64_t> first = durations[0];         // shares the result's storage
+  std::vector<int> same = iris::narrow<int>(data, jobshop::jobs_steps_duration);
   ```
 - CMake 3.28+, a `find_package(iris)` config package, FetchContent support,
   and a vcpkg port and Conan recipe later. An optional C++ module
@@ -924,17 +935,18 @@ every language. In short:
   ```ts
   import { Spec } from "gecode-iris";
   const spec = Spec.parse(text, "jobshop.iris");   // parsed once
-  const data = spec.read(input, "la01.txt", { params: { instance: "la01" } });
-  data.entries;               // [{ name, valueType, depth }, ...]
-  data.entry("n_jobs");       // value type, depth, presence
-  data.int("n_jobs");         // number
-  data.ints("machine", [3]);  // number[]
-  data.toJSON(); data.toDzn();
+  const data = spec.read(input, "la01.txt");       // options: params, selector, maxWork
+  data.get(["jobs", 0, "steps", 1, "duration"]);   // number; { bigint: true } for bigint
+  data.get(view.jobs_steps_duration);              // typed through a generated handle
+  data.project(["jobs", "steps", "duration"]);     // [[4, 3], []]
+  data.toCanonicalJSON(); spec.dzn(input, "la01.txt");
   ```
-  `read` and `catalog` accept a `Uint8Array` or a string. Looking up an
-  entry reports its value type, depth, and presence, so the spec
-  builder's typed layer (§8.15) sits on `Data` without parsing JSON.
-  `toJSON()` returns the canonical text and is never parsed internally.
+  `read`, `readAll`, `catalog` and `dzn` accept a `Uint8Array` or a
+  string; `spec.schema` describes the result. A handle carries its path,
+  value type, depth and presence, so the spec builder's typed layer
+  (§8.15) and the views of `iris gen --lang typescript` read through `get`
+  without parsing JSON. `toCanonicalJSON()` returns the canonical text and
+  is never parsed internally.
 - **64-bit integers:** accessors that return `number` throw `RangeError`
   outside `Number.MAX_SAFE_INTEGER`; the `bigint` and `BigInt64Array`
   variants are always exact.
@@ -944,12 +956,13 @@ every language. In short:
   fallback and never requires `free()`. `gecode-iris-core`'s validated column
   constructors carry data across the boundary in a binary layout, and
   JSON and dzn are rendered by `gecode-iris-core` only on request.
-- **Errors:** `IrisError extends Error` with `code`, `message`,
-  `inputLocation` and `specLocation` (each `{ origin, line, column }` or
-  `null`), `context`, `recordPath`, the diagnostic text, and `toJSON()`.
-  Python keeps one location; TypeScript keeps both because spec builders
-  map the spec location back to the host call site, also for
-  `E-CHECK-FAILED` while reading (`docs/builders.md`, principle 8).
+- **Errors:** `IrisError extends Error` with `code`, `errorClass`,
+  `message`, `inputSpan` and `specSpan` (each a span with its origin, or
+  `null`), `path`, `instance`, `context`, `diagnostic`, `callSite`,
+  `toCanonicalJSON()` and `toJSON()`. Like Python, TypeScript keeps both
+  locations, because spec builders map the spec location back to the host
+  call site, also for `E-CHECK-FAILED` while reading (`docs/builders.md`,
+  principle 8).
 - **Packaging:** export conditions for `node` (synchronous load, so
   `require()` works), `browser` (top-level `await`), and
   `workerd`/`edge-light` (a static `.wasm` import), plus an `inline` entry
@@ -990,7 +1003,9 @@ every language. In short:
   are released together from one commit, so every Python or TypeScript
   release reads exactly as a Rust release does. The native C++ and Java
   libraries version independently. `scripts/versions.py` checks and sets
-  the versions, and each release workflow refuses a tag that disagrees.
+  the versions, and each release workflow refuses a tag that disagrees with
+  them, or whose major version does not match the language the component's
+  source reads.
 - **Releases:** one tag per component (`rust-v0.1.0`, `python-v0.1.0`,
   ...). Releases are automated from tags, and changelogs come from
   conventional commit scopes. History stays linear, with rebase only.

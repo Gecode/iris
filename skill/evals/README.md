@@ -104,7 +104,10 @@ reference, and the mutant must fail that check's invalid files. Every
 `check` statement of the reference must be removed by an entry, and every
 invalid file must belong to one, unless `self_test.inherent` says why no
 reader of the format accepts it (a file that ends inside a problem).
-`check-examples` runs every example of the skill.
+`check-examples` runs every example of the skill. The
+[skill workflow](../../.github/workflows/skill.yml) runs `derive --check`,
+`check-examples` and the Ruff and ty checks of the scripts when the skill,
+`formats/`, the error registry or the CLI changes.
 
 ## Results
 

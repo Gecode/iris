@@ -25,7 +25,8 @@ tests are active, and so are the Python generator, round trip and views,
 the TypeScript generator's tests, its builder round trip and its views test,
 and the C++ generator's tests and the C++ round trip and views of
 `gecode-iris`; the listed families are the other languages' builders and
-views.
+views, and the scalar differential against Gecode 6.5.0, which reads only
+Iris 0.1 and stays historical.
 
 `python-tests.json` does the same for the Python package. It lists no files
 now, since the format builders read Iris 1.0 too, and
@@ -68,7 +69,7 @@ its `paths` input names, such as `rust cpp python typescript formats` for
 the site's C++, Python and TypeScript guides, its format pages and the Python
 API reference. Remove the
 action from each job when the component switches to 1.0. This includes the
-site's playground and the JetBrains format test.
+site's playground.
 
 The [Java 0.1 action](../../.github/actions/java-0.1/action.yml)
 selects the saved `java/` directory in the same way for the site's Java guide

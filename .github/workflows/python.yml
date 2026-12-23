@@ -23,6 +23,8 @@ on:
       # conformance test reads the Rust gap accounting.
       - 'conformance/**'
       - 'formats/**'
+      # The round trip compares specs through the grammar of spec/1.0.
+      - 'spec/1.0/**'
       - '.github/workflows/python.yml'
       # The notices job checks the wheels and sdist with this script.
       - 'scripts/third-party-notices.py'

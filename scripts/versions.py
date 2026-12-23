@@ -8,7 +8,9 @@ Usage, from anywhere in the repository:
     python3 -I scripts/versions.py release-check TAG
 
 Components: rust, python, typescript, java, cpp, and reader, which names rust,
-python and typescript together. See RELEASING.md.
+python and typescript together. release-check also refuses a 0.x tag on a
+source that reads Iris 1.0, and a 1.x tag on one that does not. See
+RELEASING.md.
 """
 
 from __future__ import annotations
@@ -54,6 +56,28 @@ BOUND_RUST = [
     ":(exclude)rust/iris-driver",
     ":(exclude)rust/fuzz",
 ]
+
+
+# Where each component's source states the one language version it reads, as
+# a pattern whose groups are its major and minor number. Python and
+# TypeScript build in the Rust crates and read what Rust reads.
+RUST_LANGUAGE = (
+    "rust/iris-syntax/src/lib.rs",
+    r"pub const SUPPORTED: Self = Self::V(\d+)_(\d+);",
+)
+LANGUAGE = {
+    "rust": RUST_LANGUAGE,
+    "python": RUST_LANGUAGE,
+    "typescript": RUST_LANGUAGE,
+    "java": (
+        "java/iris/src/main/java/dev/gecode/iris/Spec.java",
+        r'String languageVersion\(\) \{\s*return "(\d+)\.(\d+)";',
+    ),
+    "cpp": (
+        "cpp/include/iris/spec.hpp",
+        r'language_version\(\) noexcept \{\s*return "(\d+)\.(\d+)";',
+    ),
+}
 
 
 @dataclass
@@ -171,6 +195,14 @@ def git(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
 
 
+def language(component: str) -> tuple[int, int] | None:
+    """The language version a component's source reads, or None if not found."""
+    path, pattern = LANGUAGE[component]
+    file = ROOT / path
+    found = re.findall(pattern, file.read_text()) if file.is_file() else []
+    return (int(found[0][0]), int(found[0][1])) if len(found) == 1 else None
+
+
 def release_check(tag: str) -> int:
     m = re.fullmatch(r"([a-z]+)-v(.+)", tag)
     if not m or m.group(1) not in COMPONENTS:
@@ -181,6 +213,17 @@ def release_check(tag: str) -> int:
         for problem in problems:
             print(problem)
         print(f"{tag}: the source has {component} {', '.join(sorted(versions))}")
+        return 1
+    # Packages are 0.x while they read Iris 0.1 and 1.x once they read Iris
+    # 1.0 (PLAN.md section 9), so main, which reads Iris 1.0, cannot make a
+    # 0.x release, and the saved 0.1 revision cannot make a 1.x one.
+    reads = language(component)
+    if reads is None:
+        print(f"{tag}: no language version found in {LANGUAGE[component][0]}")
+        return 1
+    if (int(version.split(".")[0]) >= 1) != (reads[0] >= 1):
+        print(f"{tag}: the source reads Iris {reads[0]}.{reads[1]} ({LANGUAGE[component][0]});")
+        print("0.x releases read Iris 0.1 and 1.x releases read Iris 1.0. See RELEASING.md.")
         return 1
     if component in READER and component != "rust" and tag not in CHECKED_BEFORE:
         rust_tag = f"rust-v{version}"

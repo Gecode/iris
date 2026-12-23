@@ -32,8 +32,8 @@
       "replacement": "record_views"
     },
     "rust/iris-driver/tests/scalar_differential.rs": {
-      "task": "v1-057",
-      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
+      "task": "v1-075",
+      "reason": "The saved source compares the Rust 0.1 reader with Gecode 6.5.0, which reads only Iris 0.1, so it stays historical and runs in the pinned historical checkout (assurance.yml). The owning task compares the native 1.0 implementations on generated inputs instead.",
       "replacement": "cli"
     }
   },

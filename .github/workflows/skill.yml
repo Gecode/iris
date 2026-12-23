@@ -1,0 +1,59 @@
+name: Skill
+
+on:
+  push:
+    paths: &paths
+      - 'skill/**'
+      # check-examples compares the skill's format readers with formats/
+      # byte for byte, reads the format cases, checks the error codes against
+      # spec/1.0/errors.md, and runs every example through the iris CLI.
+      - 'formats/**'
+      - 'spec/1.0/errors.md'
+      - 'rust/**'
+      - '!rust/iris-js/**'
+      - '!rust/iris-wasm/**'
+      - '!rust/iris-driver/**'
+      - '!rust/fuzz/**'
+      - 'rust-toolchain.toml'
+      - '.github/actions/rust-toolchain/**'
+      - '.github/workflows/skill.yml'
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+# Superseded runs on branches and pull requests are cancelled; runs on main
+# and on tags always finish.
+concurrency:
+  group: skill-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/rust-toolchain
+      - name: Cache Rust build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-skill-rust-${{ hashFiles('rust/Cargo.lock', 'rust/**/Cargo.toml') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-skill-rust-
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - name: Lint the scorer
+        run: |
+          uvx ruff@0.17.3 format --check --line-length 100 skill/evals/score.py skill/evals/tasks/*/derive.py
+          uvx ruff@0.17.3 check --line-length 100 --select E,F,I,UP,B skill/evals/score.py skill/evals/tasks/*/derive.py
+          uvx ty@0.0.96 check --python-version 3.11 skill/evals/score.py skill/evals/tasks/*/derive.py
+      - name: Check the derived expectations
+        run: python3 -I skill/evals/score.py derive --check
+      - name: Build the iris CLI
+        working-directory: rust
+        run: cargo build --locked -p gecode-iris-cli --bin iris
+      - name: Check the skill's examples
+        run: python3 -I skill/evals/score.py check-examples --iris rust/target/debug/iris

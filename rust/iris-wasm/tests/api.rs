@@ -20,7 +20,7 @@ fn preparation_and_formatting_report_the_actual_language() {
     let read = json!({"language":"1.0","spec":"x: int","specOrigin":"reader","input":"7","inputOrigin":"input","params":[]}).to_string();
     let output: Value = serde_json::from_str(&iris_wasm::read(&read)).unwrap();
     assert_eq!(output["category"], "unsupported");
-    assert!(output["message"].as_str().unwrap().contains("v1-053"));
+    assert!(output["message"].as_str().unwrap().contains("v1-072"));
 }
 
 #[test]

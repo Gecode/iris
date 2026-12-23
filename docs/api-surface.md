@@ -24,9 +24,9 @@ Design-019 follows the narrowed decision by centralizing reporting without
 version arguments or stored per-spec versions. The native drivers use these
 accessors for option validation, usage and JSON. An unsupported request returns
 status 2 with empty stdout before loading files and names the requested and
-supported versions. All five APIs report `"0.1"`. Rust retains its typed parse
-signatures and exhaustive version enum. Replacing `V0_1` at 1.0 is a deliberate
-major API break.
+supported versions. All five APIs report `"1.0"`. Rust retains its typed parse
+signatures and exhaustive version enum, whose one variant is now `V1_0`; the
+0.1 variant `V0_1` was removed, a deliberate major API break.
 The CLI protocol constant `PARSE_SUCCESS` becomes `parse_success()` with the
 same output bytes. These changes add no 1.0 runtime support. The
 [language decisions](1.0-triage.md) apply to the 1.0 target.
@@ -231,9 +231,11 @@ and `lsp_server` types". Checked against the JSON:
   `ErrorCode::Spec` holds sema's `ErrorCode`, and `LanguageVersion`,
   `TextRange` and `TextSize` come from syntax. A stable umbrella therefore
   pins those parts of sema and syntax too, unless they are hidden.
-- `Spec`, `Data` and `Library` are `Send` and `Sync`
-  (`rust/gecode-iris/src/lib.rs:69`). The Python binding holds one parsed
-  `Spec`, which threads share (`python/src/spec.rs:27`).
+- `Spec`, `Data`, `Instances`, `Catalog`, `Library`, `Error` and `Failure`
+  are `Send` and `Sync` (`rust/gecode-iris/src/lib.rs:69`; checked by
+  `rust/iris-core/tests/reader_api.rs:930`). One `Spec` serves reads on many
+  threads at once. The Python binding holds one parsed `Spec`, which
+  threads share (`python/src/spec.rs:27`).
 - Builder plumbing sits in core's public API: `Spec::with_call_sites`,
   `Spec::call_sites` (`rust/iris-core/src/lib.rs:68`, `:75`) and
   `CallSites`, used only by `gecode-iris-build`. So does the CLI's summary
@@ -491,7 +493,7 @@ offers today; "none" means the operation does not exist in that API.
 | dzn | `Data::to_dzn`, `write_dzn`, `dzn.rs:26`, `:35` | `to_dzn()`, `_native.pyi:92` | `toDzn()`, `data.ts:191` | `Data::dzn()`, `data.hpp:576` | `Data.toDzn()`, `Data.java:100` | — |
 | Errors: code, message, input location, reader spec location, context, record path, call site | `Error` with `code` and accessors, `error.rs:124`–`286`; `Failure` separates host and unsupported failures, `lib.rs:297` | `Error` with the same fields; host failures raise built-in exceptions, `_error.py` | `IrisError`, `errors.ts:20`; `IrisInternalError` | `Error` with `ErrorDetails`, `error.hpp:104`, `:148`; files throw `std::system_error` | `IrisException` with a sealed `IrisError`, `IrisException.java:23` | Error codes are an enum in Rust, C++ and Java and a string in Python and TypeScript |
 | Budgets and cancellation | Budgets fixed by Specification §10; `ReadOptions` with a `CancellationToken`, reads only, `cancellation.rs:20` | budgets fixed; no cancellation | budgets fixed; no cancellation | budgets fixed; no cancellation | budgets fixed; interruption cancels, `Spec.java:31` | design-015 decides whether budgets are language semantics |
-| Concurrency | `Spec`, `Data` and `Library` are `Send` and `Sync` | one parsed `Spec` shared between threads, `python/src/spec.rs:27` | single-threaded; a `Spec` is disposable, `spec.ts:58` | threads read with one `Spec` at once, `spec.hpp:25`; tested under TSan | a `Spec` is immutable and shared, `Spec.java:29` | TypeScript is the exception |
+| Concurrency | `Spec`, `Data` and the results are `Send` and `Sync`; one `Spec` serves many threads | one `Spec` shared between threads, `python/src/spec.rs:27` | single-threaded; a `Spec` is disposable, `spec.ts:58` | threads read with one `Spec` at once, `spec.hpp:25`; tested under TSan | a `Spec` is immutable and shared, `Spec.java:29` | TypeScript is the exception |
 
 **Operations to propose for every data API.** The rows of the table
 fall into two groups. An API offers each required operation, in its own
@@ -1005,7 +1007,7 @@ dependency, but it can hide the module.
 **Builder trial.** The format builders and the round trip exercise
 construction, typed use, diagnostics and generated examples. Two points of
 friction remain. Choice arms are named by strings that are checked only when
-the spec is built, and the handle of a `decimal(p)` reader is a `Field<Int>`
+the spec is built, and the handle of a `decimal places p` reader is a `Field<Int>`
 in units of `10^-p`, as the reader's documentation says.
 
 **Proposed opt-in, not decided.** Put `gecode_iris::build` and `pattern!`

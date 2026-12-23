@@ -1,8 +1,11 @@
 # Iris glossary
 
-Project terms follow [PLAN.md](PLAN.md). Language terms describe Iris 0.1,
-the reader language of Gecode 6.5.0; their precise semantics are defined in
-the Specification.
+Project terms follow [PLAN.md](PLAN.md). Language terms describe Iris 1.0,
+the language of Gecode 7 that every package on `main` reads; their precise
+semantics are defined in the Specification in `spec/1.0`. The
+[historical table](#iris-01-language-terms-historical) keeps the meanings
+that Iris 0.1, the language of Gecode 6.5.0, gave its terms, for reading
+`spec/0.1`, the frozen 0.1 suite and the released 0.x packages.
 
 ## Project terms
 
@@ -11,14 +14,52 @@ the Specification.
 | Iris | The declarative language for reading text instance files and the standalone project around it. The name is written Iris in prose and `iris` in code, commands, package names, and the `.iris` file extension. | The name in all capitals. |
 | reader spec; spec | A program in the Iris language, such as `dimacs-cnf.iris`, that describes how to read an instance format. This is the meaning of spec in Gecode's `Spec::parse` API and `-spec FILE` option. | Using spec for the language document. |
 | Iris Language Specification; the Specification | The normative document for one language version, kept in `spec/`. | Shortening it to spec; lowercase specification when naming the document. |
-| instance; input | The text file being read, or its text supplied directly to an implementation. A file described by `instances` can contain several separately selectable instances. | Confusing an input with a reader spec or the resulting data. |
-| data | The result of reading: named, typed scalars and possibly ragged arrays, exposed as entries in definition order. | Using data for the input text. |
+| instance; input | The text file being read, or its text supplied directly to an implementation. A file described by `instances` contains several instances, selected by zero-based index or by key. | Confusing an input with a reader spec or the resulting data. |
+| data | The result of reading one instance: a record whose fields hold scalars, records, arrays, matrices and variants, described by the reader spec's schema. | Using data for the input text. |
 | implementation | A library that parses reader specs and reads inputs. Rust is the reference implementation, Python and TypeScript bind Rust, and C++ and Java are native implementations, with a Kotlin module for Java. | Treating the Python or TypeScript binding as an independent implementation. |
 | host | The program that embeds an implementation, such as Gecode or a Python script. | Using host for the reader spec. |
 | language version | A version of the language defined by the Specification: Iris 0.1 is the Gecode 6.5.0 language, apart from the deliberate differences in the Specification's appendix C, and Iris 1.0 is the language of Gecode 7, with no compatibility requirement with 0.1. | Treating a language version as a package release number. |
-| package version | The release version of a particular library or tool, separate from the language versions it supports. The first planned package releases are 0.1.0 and implement Iris 0.1. | Assuming language and package versions are interchangeable. |
+| package version | The release version of a particular library or tool, separate from the language versions it supports. Packages are 0.x while they implement Iris 0.1 and 1.x once they implement Iris 1.0; the 0.1.0 releases implement Iris 0.1. | Assuming language and package versions are interchangeable. |
 
 ## Language terms
+
+| Term | Meaning | Avoid |
+|---|---|---|
+| reader | A part of a reader spec that consumes input and produces one value, such as `int`, `0..n`, `[n] R`, `line R`, a block, a `choice` or a named reader. A reader can consume nothing, for example when reading an empty array. | Calling an expression a reader; expressions never consume input. |
+| expression | A calculation over bindings, such as `size(xs) > 0`. It cannot consume or probe input or change a value. | Expecting an expression to read input. |
+| statement | An instruction in a block, executed at its position. A statement reads, binds, checks, or configures later reading. | Assuming every statement consumes input. |
+| setting | A declaration before the executable statements that configures the format name or input handling, such as `format`, `comment`, `stop`, `separators` or `ignore blank lines`. Each occurs once. | Calling a setting a caller-supplied parameter. |
+| binding | A name associated with an immutable value in a scope. Named reads, computed fields, `let`, parameters, iteration indices and expression binders all bind names. | Assuming a binding can be reassigned. |
+| field | A binding that also occurs in the resulting record: a named read `x: R` or a computed field `x = e`. `let x = e` binds a local name that is not a field. | Variable or entry for a field. |
+| record | A value with distinct, ordered fields. A block returns one, and the result of reading one instance is a record. | Assuming records are stored as separate columns of the result. |
+| schema | The description of the possible result, known before reading: fields, optionality, scalar types, arrays, matrices and tagged alternatives. | Expecting it to record lengths or bounds. |
+| named reader | A reader given a name by `type T = R`. Its body runs, and its bounds are evaluated, at each use; there are no forward references or recursion. | Treating it as a field or a value type. |
+| value type | One of the scalar types `int`, `bigint`, `float`, `bool` and `string`. A `decimal places p` reader gives an `int` in units of 10^-p. | Confusing a value type with a reader. |
+| array | A value with one element schema and any number of elements, read by `[n] R`, `[0..] R`, `[] R` or the `until` forms. Nested arrays can be ragged. | Assuming every array is rectangular, or that an array of arrays is a matrix. |
+| matrix | A two-dimensional value of one scalar type, read by `matrix[r, c] T`, which keeps both dimensions even with no rows. Indexing it once selects a row. A `layout` field selects TSPLIB's triangular and column orders. | Treating it as an array of arrays. |
+| optional; absent | A field or array element that can have no value. An absent value keeps its position, so projecting across it yields `absent` there; `present(x)` tests it. | Treating absence as zero or as an empty value. |
+| choice; variant | A `choice` tests token or line patterns in source order and commits to the first match. Its value is a variant: a record with the tag of the chosen arm, written `"$tag"` in plain JSON. | Expecting a failed arm to fall back to the next. |
+| arm | A pattern and body in a `choice` or in `sections`. A choice commits to its first matching arm; `sections` dispatches each line to an arm by its label. | Branch when naming an arm. |
+| sections | A statement that reads labelled lines in any order until its terminator or the end of input. A plain arm occurs once, an `optional` one at most once and a `many` one any number of times; unknown lines fail unless `skip other` is present. | Assuming arms run in declaration order. |
+| line pattern | Literal text with typed captures that matches one whole line, used by `line`, `choice` and `sections`. A choice can also match a single token against a pattern. Matching details are defined in the Specification. | Calling it a regular expression. |
+| capture | A part of a pattern that reads a typed value and binds it, such as `{n:1..}`. | Expecting a capture to search for a later split. |
+| path | Field names and zero-based indices that select a value, such as `jobs[1].steps[0].duration`. | Confusing a value path with a file path. |
+| depth | The number of arrays on a field's path: 0 for a field outside any array, 1 for one inside one array, and so on. Typed handles and generated views carry it. | Using depth for an array's length. |
+| projection | Selection of the same field from every record of an array, keeping every array level and absent position. | Expecting it to flatten nested arrays. |
+| `flatten` | An operation on arrays that removes one layer according to the declared element type. It keeps present optional elements or concatenates arrays. | Using it where a projection is meant. |
+| check | A statement `check e "message"` that requires a true boolean. Quantifiers such as `all(x in a: p)` range over arrays explicitly. Inside an instance, a false check rejects that instance and later checks in it are skipped. | Assuming a check sees an implicit record. |
+| witness | A value that took part in a failed check, reported in the error's context with its path and input location. | Confusing it with the error's own path. |
+| param; parameter | A token scalar supplied by the caller and declared by `param`, optionally with a default expression that is evaluated only when the argument is absent. Parameters add no fields. | Confusing a parameter with a setting or a library constant. |
+| library | A namespace of immutable scalar constants that the host registers when it prepares a spec, such as `Gecode.max_int`, or that a portable `library` declaration gives. | Treating library constants as built-ins of the language. |
+| instances | A statement whose body describes one instance per pass through a file with several. A read selects one by zero-based index or by typed key. | Counting instances from 1. |
+| `read_all` | A host operation that returns all instances in file order after validating the whole file. If any instance fails a check, it reports the first rejection. | Expecting it to return the valid instances alone. |
+| catalog | The operation that lists every instance of a file with its index, its key if present and its first failed check, after validating the whole file. | Assuming catalog can recover from input or structure errors. |
+| resource stop | The end of an operation at a configured or implementation work, allocation or nesting maximum, or at cancellation. It gives no result and says nothing about whether the input is valid. The CLI and editors set limits by default; library callers opt in. | Treating a resource stop as a language error. |
+
+## Iris 0.1 language terms (historical)
+
+These are the meanings Iris 0.1 gave its terms. They apply to `spec/0.1`,
+the frozen 0.1 suite and the released 0.x packages, not to Iris 1.0.
 
 | Term | Meaning | Avoid |
 |---|---|---|
@@ -51,25 +92,9 @@ the Specification.
 | host constant | A predefined value associated with the host: in Iris 0.1, `gecode.int_max` and `gecode.int_min` are fixed at 2147483646 and -2147483646. General host-supplied constants are an Iris 1.0 topic. | Treating these as the limits of Iris's 64-bit integers. |
 | work budget | A limit on values visited by expressions, including checks over records, or on repeat iterations and empty rows created without reading input. The accounting and limits are defined in the Specification. | Treating a work budget as a wall-clock timeout. |
 
-## Iris 1.0 design terms
-
-The [design draft](spec/1.0/README.md) proposes the following meanings.
-The language terms above continue to describe Iris 0.1.
-
-| Term | Proposed meaning |
-|---|---|
-| reader | A part of a reader spec that consumes input and produces one value. A reader can consume nothing, for example when reading an empty array. |
-| binding | A name associated with an immutable value in a scope. A named read or computed field adds a field to the record; `let` binds a local calculation. |
-| record and field | A record is a value with ordered, named fields. A field is a binding exposed in that record. The result of reading one instance is a record. |
-| schema | The description of the possible result known before reading, including fields, optionality, scalar types, arrays, matrices and tagged alternatives. |
-| projection | Selection of a field across an array of records, preserving every array level and missing position. |
-| `flatten` | An operation on arrays that removes one layer according to the declared element type. It keeps present optional elements or concatenates arrays. |
-| `read_all` | A host operation that returns all instances in file order after validating the whole file. If any instance fails a check, it reports the first rejection. |
-| path | A sequence of field names and zero-based indices selecting a value. |
-
 ## Tooling terms
 
-The following terms describe the planned tooling and conformance contract in
+The following terms describe the tooling and conformance contract in
 [PLAN.md](PLAN.md#7-conformance-suite).
 
 | Term | Meaning | Avoid |
@@ -77,11 +102,11 @@ The following terms describe the planned tooling and conformance contract in
 | error code | A stable identifier for a kind of error, separate from its message wording, with codes defined in the Specification. The conformance suite compares the code and location, including the record path for check failures. | Confusing it with a CLI exit code or claiming Gecode already reports these codes. |
 | canonical JSON | The common encoding of data and errors, defined in the Specification, that the CLI emits and the conformance suite compares. | Treating an implementation's arbitrary JSON output as canonical. |
 | conformance case | A language-neutral test for a particular language version, with a reader spec, any input and parameters, and expected data or an error. Cases can test parsing alone or catalog results as well as reading. | Using case for a sections arm. |
-| conformance driver | An implementation-specific command that accepts the suite's `parse`, `read`, `catalog`, and `dzn` requests and returns canonical JSON, or dzn text for `dzn`. | Confusing the driver with the runner. |
+| conformance driver | An implementation-specific command that accepts the suite's `parse`, `read`, `read_all`, `catalog` and `dzn` requests and returns canonical JSON, or dzn text for `dzn`. | Confusing the driver with the runner. |
 | conformance runner | The shared tool that runs conformance cases against a driver and compares the results with their expectations. | Giving each implementation a different definition of conformance. |
 | conformance suite | The versioned collection of cases that forms the contract between implementations, including Gecode. | Treating the suite as the normative language document. |
 | spec builder; builder | A host-language API that constructs a reader spec in code (PLAN.md §8.15). It prints Iris text, which the implementation parses and checks as usual, and returns typed handles. | Treating its output as a different kind of spec, or as a syntax-tree API. |
-| typed handle | A host value that names one entry with its value type, depth, and possible absence. Builders and generated views return handles, and data accessed through one has host types. | Calling it a variable; using it with data from another spec. |
+| typed handle | A host value that names one field path with its value type, depth, and possible absence. Builders and generated views return handles, and data accessed through one has host types. | Calling it a variable; using it with data from another spec. |
 | formatter | The tool, `iris fmt`, that gives a reader spec its one formatted form for a line width by changing only whitespace and line breaks. The line width comes from `.editorconfig`. | Expecting it to rewrite constructs; that is a lint fix or migration help. |
 | lint | A named warning about a valid reader spec that is probably wrong, fragile, or hard to read, reported by the language server and by `iris lint` or `iris check`. The linter is built only if useful lints exist (PLAN.md §8.13). Lints are not normative and have names, not error codes. | Calling a lint an error, or giving it an error code. |
 | directive comment | A comment starting with `# iris:` that instructs tooling, such as naming a sample file for live reading or allowing a lint. Implementations ignore it like any comment. | Treating a directive as language syntax. |

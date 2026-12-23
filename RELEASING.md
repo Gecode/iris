@@ -17,7 +17,7 @@ tags; [§11](PLAN.md#11-milestones) defines the release milestones.
 | Rust crates and CLI binaries | `rust-vVERSION` | Released: 0.1.0 on crates.io and GitHub; the crates.io workflow needs the trusted publishing setup below |
 | Python | `python-vVERSION` | Released: 0.1.0 on PyPI |
 | TypeScript | `typescript-vVERSION` | Released: 0.1.0 on npm; trusted publishing is set up after the first release, below |
-| Java and Kotlin | `java-vVERSION` | Ready: the release workflow needs the Maven Central setup below |
+| Java and Kotlin | `java-vVERSION` | Not released. 0.1.0 can only be tagged at the saved revision `e32d9f308c9593116505843ef1f3cb432250cd56`; the live `java/` reads part of Iris 1.0 and is not releasable before v1-082. The release workflow needs the Maven Central setup below |
 | C++ | `cpp-vVERSION` | Released: 0.1.0 as a source archive on GitHub; vcpkg and Conan planned |
 | Conformance suite | `conformance-vVERSION` | Frozen 0.1 archive and checksum; local rehearsal below |
 | JetBrains plugin | `jetbrains-vVERSION` | Plugin built and verified; Marketplace publication planned for M7 |
@@ -32,14 +32,30 @@ three together: when a change touches Rust code the packages build in, tag
 the Rust sources they build in changed since `rust-vVERSION`. Java and C++
 version independently.
 
+Packages are 0.x while they read Iris 0.1 and 1.x once they read Iris 1.0
+([PLAN.md §9](PLAN.md#9-engineering-practices)). Every component on `main`
+reads Iris 1.0, so `main` cannot make a 0.x release, and it makes no 1.x
+release before the rehearsal of every 1.0 component in v1-082. The one 0.x
+release left is Java and Kotlin 0.1.0
+([ADR 0019](docs/adr/0019-reading-0-1-after-1-0.md)), and it can only be
+tagged at the saved revision `e32d9f308c9593116505843ef1f3cb432250cd56`, whose
+`java/` reads Iris 0.1. No 0.x maintenance branch is kept. `release-check` enforces this: it refuses a 0.x tag on a source
+that reads Iris 1.0 and a 1.x tag on one that does not, reading the language
+version from the tagged component's source (Rust's `LanguageVersion::SUPPORTED`,
+which Python and TypeScript build in, C++'s `Spec::language_version()` and
+Java's `Spec.languageVersion()`). Every release workflow runs it before it
+builds or publishes anything; for a `rust-v` tag, the crates.io workflow runs
+it and so does the [notices check](.github/workflows/rust-release-notices.yml)
+that the binary release waits for.
+
 Set versions with [scripts/versions.py](scripts/versions.py), which rewrites
 every manifest, internal requirement, and lockfile entry, then checks them:
 
 ```sh
-python3 -I scripts/versions.py set reader 0.1.1   # rust, python and typescript
-python3 -I scripts/versions.py set java 0.2.0     # or cpp, or one reader component
+python3 -I scripts/versions.py set reader 1.0.0   # rust, python and typescript
+python3 -I scripts/versions.py set java 1.0.0     # or cpp, or one reader component
 python3 -I scripts/versions.py check              # also run by the repository workflow
-python3 -I scripts/versions.py release-check python-v0.1.1
+python3 -I scripts/versions.py release-check python-v1.0.0
 ```
 
 For the affected component, update its changelog and current installation and
@@ -262,8 +278,8 @@ until its first version is published by hand.
 The [crates.io workflow](.github/workflows/rust-publish.yml) runs the same
 check as a gate before it publishes, and fails when the tagged version is too
 low for the changes. The [binary release](.github/workflows/rust-v-release.yml)
-starts from the same tag without that gate, so run the check on the release
-commit before tagging, from `rust/`:
+starts from the same tag without that gate (it runs only the release check), so
+run the check on the release commit before tagging, from `rust/`:
 
 ```sh
 cargo install cargo-semver-checks --locked --version 0.51.0
@@ -416,9 +432,16 @@ The dry run above creates no tag, upload, release or deployment.
 
 ## Java and Kotlin
 
+Java and Kotlin are not released yet. The live `java/` reads only part of
+Iris 1.0, builds no annotation processor, and is not releasable before v1-082.
+Java and Kotlin 0.1.0 can only be tagged at the saved revision
+`e32d9f308c9593116505843ef1f3cb432250cd56`, whose `java/` reads Iris 0.1 and
+whose workflow and release rehearsal are the ones this section describes.
+
 An authorized `java-vVERSION` tag starts the
 [release workflow](.github/workflows/java-release.yml). It checks that the tag
-names the version in `java/gradle.properties`, runs the whole
+names the version in `java/gradle.properties` and, on `main`, that the tag's
+major version matches the language the source reads, runs the whole
 [Java workflow](.github/workflows/java.yml) on Linux, macOS and Windows, and then
 publishes `dev.gecode:iris`, `dev.gecode:iris-kotlin` and
 `dev.gecode:iris-processor` to Maven Central through the Central Portal. The

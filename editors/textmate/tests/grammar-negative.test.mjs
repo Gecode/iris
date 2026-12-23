@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { isDraftCase, isGrammarNegative } from './grammar-negative.mjs';
+import { isGrammarNegative, languageVersion } from './grammar-negative.mjs';
 
 test('only primary grammar rejection codes are skipped, regardless of operation', async t => {
   const root = await mkdtemp(join(tmpdir(), 'iris-textmate-'));
@@ -58,8 +58,32 @@ test('only primary grammar rejection codes are skipped, regardless of operation'
   }
 });
 
-test('the skill and its evaluation readers are Iris 1.0', () => {
-  assert.equal(isDraftCase('skill/evals/tasks/local-export/reference.iris'), true);
-  assert.equal(isDraftCase('skill/evals/tasks/debug-failed-input/given/blocks.iris'), true);
-  assert.equal(isDraftCase('conformance/cases/0.1/example/spec.iris'), false);
+test('reader specs are Iris 1.0 outside the listed 0.1 roots', () => {
+  for (const path of [
+    'skill/evals/tasks/local-export/reference.iris',
+    'skill/evals/tasks/debug-failed-input/given/blocks.iris',
+    'conformance/cases/1.0/example/spec.iris',
+    'formats/jobshop/jobshop.iris',
+    'rust/iris-syntax/tests/fixtures/format/rules.iris',
+    'rust/iris-conformance/tests/fixtures/passing/read/spec.iris',
+    'python/release-check/specs/jobshop.iris',
+    'cpp/tests/release-client/specs/jobshop.iris',
+    'editors/jetbrains/src/test/resources/dimacs-cnf/dimacs-cnf.iris',
+    'editors/textmate/tests/corpus/1.0/structure.iris',
+    'editors/textmate/tests/assertions/scopes-1.0.iris',
+  ]) {
+    assert.equal(languageVersion(path), '1.0', path);
+  }
+  for (const path of [
+    'conformance/cases/0.1/example/spec.iris',
+    'rust/iris-syntax/tests/fixtures/gecode/jobshop.iris',
+    'java/release-check/specs/numbers.iris',
+    'java/iris-views/specs/jobshop.iris',
+    'site/examples/tutorial/dimacs.iris',
+    'editors/textmate/tests/corpus/structure.iris',
+    'editors/textmate/tests/corpus/gecode/jobshop.iris',
+    'editors/textmate/tests/assertions/scopes.iris',
+  ]) {
+    assert.equal(languageVersion(path), '0.1', path);
+  }
 });

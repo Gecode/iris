@@ -22,7 +22,8 @@ pr-run-mode = "skip"
 # share/ holds the shell completions and man pages that `iris completions` and
 # `iris man-pages` print; rust/iris-cli/tests/share.rs keeps them current.
 include = ["rust/THIRD-PARTY-NOTICES.txt", "rust/iris-cli/share"]
-# Checks that every archive holds the notices before the release is created.
+# Checks the tag against the source, and that every archive holds the notices,
+# before the release is created.
 global-artifacts-jobs = ["./rust-release-notices"]
 
 [dist.github-custom-runners]

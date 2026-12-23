@@ -115,10 +115,16 @@ npm test
   The invalid scopes currently identify illegal source characters and
   string escapes; absence of those scopes does not establish syntax validity.
 
-The sweep selects the 1.0 grammar for `conformance/cases/1.0/` and the local
-1.0 fixtures. Its grammar-negative codes match the 1.0 formal grammar check:
-`E-SPEC-UTF8`, `E-SOURCE-CHARACTER`, `E-SOURCE-STRING` and `E-SOURCE-SYNTAX`.
-All other paths keep the 0.1 grammar and its existing negative classification.
+The sweep tokenizes every reader spec with the 1.0 grammar except those under
+the roots that still hold Iris 0.1, which `iris01Roots` in
+[`tests/grammar-negative.mjs`](tests/grammar-negative.mjs) lists:
+`conformance/cases/0.1/`, Gecode's examples in
+`rust/iris-syntax/tests/fixtures/gecode/`, the suspended `java/release-check/`
+and `java/iris-views/`, `site/examples/`, and this grammar's 0.1 corpus and
+assertions (`tests/corpus/1.0/` is Iris 1.0). Its 1.0 grammar-negative codes
+match the 1.0 formal grammar check: `E-SPEC-UTF8`, `E-SOURCE-CHARACTER`,
+`E-SOURCE-STRING` and `E-SOURCE-SYNTAX`. The 0.1 roots keep the 0.1 grammar
+and its negative classification.
 The report includes separate tokenized counts for each language.
 
 The tokenization check uses the same pinned TextMate and Oniguruma versions

@@ -488,9 +488,11 @@ def ledger_problems() -> list[str]:
     if (len(sources), len(names)) == (ARCHIVED_FORMAT_CASES[0], ARCHIVED_FORMATS):
         return []
     return [
-        f"{LEDGER.relative_to(ROOT)}: {len(sources)} format cases in {len(names)} "
-        f"formats, but the archived library has {ARCHIVED_FORMAT_CASES[0]} in "
-        f"{ARCHIVED_FORMATS}"
+        (
+            f"{LEDGER.relative_to(ROOT)}: {len(sources)} format cases in {len(names)} "
+            f"formats, but the archived library has {ARCHIVED_FORMAT_CASES[0]} in "
+            f"{ARCHIVED_FORMATS}"
+        )
     ]
 
 

@@ -78,7 +78,7 @@ pub fn read(request_json: &str) -> String {
             .map_err(|failure| language_failure(failure, &request.spec))?;
         Err(host(
             "unsupported",
-            "Iris 1.0 playground record output is not implemented yet (v1-053)",
+            "Iris 1.0 playground record output is not implemented yet (v1-072)",
         ))
     })
 }

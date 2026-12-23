@@ -174,10 +174,23 @@ network requests.
 runs the check. The lockfile entries it rewrites are the workspace's own
 packages, so `--locked` builds keep working without a `cargo update`.
 
-`release-check TAG` checks a `COMPONENT-vVERSION` tag against the source. For
-a Python or TypeScript tag it also requires the `rust-vVERSION` tag, and fails
-when the Rust sources the package builds in changed since it. The release
+`release-check TAG` checks a `COMPONENT-vVERSION` tag against the source. It
+refuses a 0.x tag on a source that reads Iris 1.0 and a 1.x tag on one that
+does not, reading the language version from the component's source: Rust's
+`LanguageVersion::SUPPORTED` in `rust/iris-syntax/src/lib.rs`, which Python and
+TypeScript build in, `Spec::language_version()` in
+`cpp/include/iris/spec.hpp` and `Spec.languageVersion()` in Java's `Spec.java`.
+For a Python or TypeScript tag it also requires the `rust-vVERSION` tag, and
+fails when the Rust sources the package builds in changed since it. The release
 workflows run it. [RELEASING.md](../RELEASING.md) describes the procedure.
+
+`python3 -I scripts/test-versions.py` tests `release-check` for every
+component in scratch Git repositories, so it creates no tag or commit here,
+and checks that each component's source in this checkout states its language
+version where the check reads it. The repository workflow runs it. Check the
+test with Ruff 0.17.3 (`format --check --line-length 100` and
+`check --line-length 100 --select E,F,I,UP,B`) and ty 0.0.96
+(`check --python-version 3.11`).
 
 ## Write the third-party notices
 

@@ -1,7 +1,7 @@
 # iris-wasm
 
 The live WebAssembly boundary uses Iris 1.0 preparation, diagnostics and
-formatting. Record result transport is unavailable until v1-053.
+formatting. Record result transport is unavailable until v1-072.
 
 See [development checks](../../conformance/gaps/README.md) for active checks,
 unfinished cases and the saved 0.1 test run. The API descriptions and examples
