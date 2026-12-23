@@ -255,11 +255,8 @@ Shared new_state() {
 
 std::string_view checked_name(State &state, std::string_view name,
                               std::source_location site) {
-  if (!is_name(name) || (name == "_"))
-    state.issue(BuildErrorKind::Printable,
-                string_literal(name) +
-                    " is not a name; names are identifiers other than `_`",
-                site);
+  if (std::optional<std::string> problem = name_problem(name))
+    state.issue(BuildErrorKind::Printable, *std::move(problem), site);
   return intern(name);
 }
 

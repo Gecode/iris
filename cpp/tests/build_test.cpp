@@ -8,6 +8,7 @@
 #include <iris/build.hpp>
 #include <iris/iris.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -422,6 +423,58 @@ void builder_checks() {
     static_cast<void>(b.field("a b").read(int_()));
     const auto error = build_error([&] { static_cast<void>(b.build()); });
     check(error && error->kind() == BuildErrorKind::Printable, "printable");
+  }
+  // Every function that takes a name refuses text that is not one, so no
+  // text can add statements to the spec.
+  {
+    using Use = void (*)(SpecBuilder &, std::string_view);
+    const std::array<Use, 7> uses{
+        [](SpecBuilder &b, std::string_view text) {
+          b.check(name(text) >= 0, "x");
+        },
+        [](SpecBuilder &b, std::string_view text) {
+          b.check(library<std::int64_t>(text, "max_int") >= 0, "x");
+        },
+        [](SpecBuilder &b, std::string_view text) {
+          b.check(library<std::int64_t>("Gecode", text) >= 0, "x");
+        },
+        [](SpecBuilder &b, std::string_view text) {
+          auto xs = b.field("xs").each(2).read(int_());
+          b.check(over(xs).named(text).all([](auto x) { return x > 0; }), "x");
+        },
+        [](SpecBuilder &b, std::string_view text) {
+          auto shape = b.field("shape").choice([](auto &c) {
+            c.token("circle", [](auto &s) { s.pattern(pattern("circle")); });
+          });
+          b.check(is(shape, text), "x");
+        },
+        [](SpecBuilder &b, std::string_view text) {
+          auto shape = b.field("shape").block(
+              [](auto &s) { static_cast<void>(s.field("r").read(int_())); });
+          b.check(member(shape, text) >= 0, "x");
+        },
+        [](SpecBuilder &b, std::string_view text) {
+          static_cast<void>(b.field("rows").keyed(2, text, 1, [](auto &row) {
+            static_cast<void>(row.field("id").read(int_()));
+          }));
+        },
+    };
+    for (const Use use : uses) {
+      for (const std::string_view text :
+           {"0 \"m\"\nextra: int\ncheck true", "_", "a b", "a.b", ""}) {
+        SpecBuilder b;
+        use(b, text);
+        const auto error = build_error([&] { static_cast<void>(b.build()); });
+        // A path of members is several names.
+        check((text == "a.b" && (use == uses[5])) ||
+                  (error && error->kind() == BuildErrorKind::Printable),
+              "text that is not a name");
+      }
+      SpecBuilder b;
+      use(b, "id");
+      const auto error = build_error([&] { static_cast<void>(b.build()); });
+      check(!error || error->kind() != BuildErrorKind::Printable, "a name");
+    }
   }
   // A capture that no line binds.
   {

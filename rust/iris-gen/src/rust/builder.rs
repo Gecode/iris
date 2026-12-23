@@ -816,7 +816,9 @@ impl Writer<'_> {
                 return;
             }
         }
-        if arguments.len() == 1 && !literal {
+        // A name of its own would not make a word shorter.
+        let word = |text: &str| text.chars().all(|c| c.is_alphanumeric() || c == '_');
+        if arguments.len() == 1 && !literal && !word(&arguments[0]) {
             // rustfmt would overflow the argument into the call's lines.
             let argument = self.narrow(arguments[0].clone(), 0);
             self.call(head, callee, &[argument], suffix);

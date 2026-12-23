@@ -163,4 +163,8 @@ Rendered render(const State &state);
 /// Whether `name` is an identifier
 bool is_name(std::string_view name);
 
+/// Return why `name` cannot be printed where a name is required, if it
+/// cannot: it is not an identifier, or it is `_`
+std::optional<std::string> name_problem(std::string_view name);
+
 } // namespace iris::build::detail

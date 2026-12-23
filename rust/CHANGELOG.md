@@ -465,6 +465,10 @@
   the Rust and C++ backends print `!` on a boolean literal as `!lit(false)`,
   where they used to fold it into the host literal `lit(!false)`.
 
+- `iris gen builder --lang rust` writes builders for deeply nested choices,
+  where it used to overflow its stack once the indentation left no room for
+  a call.
+
 ### CLI
 
 - A reader spec nested deeper than the implementation follows stops `iris

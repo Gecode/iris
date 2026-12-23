@@ -50,9 +50,9 @@ public:
           taken_.emplace(op.text);
           break;
         case OpKind::Comprehension:
-          if (!op.name.empty()) {
-            taken_.emplace(op.name);
-            binders_.emplace(op.binder, op.name);
+          if (op.name) {
+            taken_.emplace(*op.name);
+            binders_.emplace(op.binder, *op.name);
           }
           break;
         default:
@@ -264,6 +264,27 @@ Printed expression(const Ops &ops, Level level, Names &names) {
     stack.pop_back();
     return item;
   };
+  // Report the first problem of the names that dots separate in `text`,
+  // and other numbers of names than `count` unless it is 0.
+  const auto check_names = [&](std::string_view text, std::size_t count = 0) {
+    if ((count != 0) &&
+        (static_cast<std::size_t>(std::ranges::count(text, '.')) + 1 !=
+         count)) {
+      problems.push_back(*name_problem(text));
+      return;
+    }
+    while (true) {
+      const std::size_t dot = text.find('.');
+      if (std::optional<std::string> problem =
+              name_problem(text.substr(0, dot))) {
+        problems.push_back(*std::move(problem));
+        return;
+      }
+      if (dot == std::string_view::npos)
+        return;
+      text.remove_prefix(dot + 1);
+    }
+  };
   for (const Op &op : ops) {
     Item item;
     switch (op.kind) {
@@ -311,7 +332,13 @@ Printed expression(const Ops &ops, Level level, Names &names) {
       item = {.text = names.binder(op.binder), .precedence = atom};
       break;
     case OpKind::Name:
+      check_names(op.text, 1);
+      item = {.text = op.text, .precedence = atom};
+      break;
     case OpKind::Library:
+      check_names(op.text, 2);
+      item = {.text = op.text, .precedence = atom};
+      break;
     case OpKind::Path:
       item = {.text = op.text, .precedence = atom};
       break;
@@ -338,10 +365,13 @@ Printed expression(const Ops &ops, Level level, Names &names) {
       break;
     }
     case OpKind::Is:
+      check_names(op.text, 1);
       item = {.text = wrap(pop(), sum_level) + " is " + op.text,
               .precedence = comparison};
       break;
     case OpKind::Member:
+      // A path of names, such as the one from a handle's member.
+      check_names(op.text);
       item = {.text = wrap(pop(), atom) + '.' + op.text, .precedence = atom};
       break;
     case OpKind::MemberOf:
@@ -368,9 +398,11 @@ Printed expression(const Ops &ops, Level level, Names &names) {
           (op.quantifier == Quantifier::All)
               ? "all"
               : ((op.quantifier == Quantifier::Any) ? "any" : "sum");
+      const std::string binder = names.binder(op.binder);
+      check_names(binder, 1);
       std::string text(function);
       text += '(';
-      text += names.binder(op.binder);
+      text += binder;
       text += " in ";
       text += domain;
       text += condition;
@@ -451,6 +483,13 @@ bool is_name(std::string_view name) {
   return std::ranges::all_of(name.substr(1), [&](char c) {
     return letter(c) || ((c >= '0') && (c <= '9'));
   });
+}
+
+std::optional<std::string> name_problem(std::string_view name) {
+  if (is_name(name) && (name != "_"))
+    return std::nullopt;
+  return string_literal(name) +
+         " is not a name; names are identifiers other than `_`";
 }
 
 Rendered render(const State &state) {

@@ -239,7 +239,10 @@ private:
     }
     if ((at_ >= bytes_.size()) || (bytes_[at_] != '}') || (count == 0) ||
         (count > 6))
-      bad_string(start, std::min(at_ + 1, bytes_.size()),
+      bad_string(start,
+                 at_ < bytes_.size()
+                     ? at_ + first_character(bytes_.substr(at_)).size()
+                     : at_,
                  "a Unicode escape needs one to six hexadecimal digits");
     at_++;
     if ((value > 0x10ffff) || ((value >= 0xd800) && (value <= 0xdfff)))

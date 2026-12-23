@@ -170,7 +170,7 @@ struct Op {
   /// Whether a binder ranges over one field, or a comprehension filters
   bool flag = false;
   /// The name a comprehension gives its binder, if any
-  std::string_view name{};
+  std::optional<std::string_view> name{};
 };
 
 using Ops = std::vector<Op>;
@@ -844,7 +844,7 @@ private:
 
   detail::Ops domain_;
   Binder<V> binder_;
-  std::string_view name_;
+  std::optional<std::string_view> name_;
   std::optional<detail::Ops> filter_;
 };
 
@@ -1960,10 +1960,12 @@ public:
   template <class F>
   auto keyed(const Expr<std::int64_t> &count, std::string_view by,
              std::int64_t base, F body) {
+    const std::string_view name =
+        detail::checked_name(*core_.state, by, core_.site);
     detail::Tokens open{
         detail::text_token("keyed "),
         detail::expr_token(count.ops(), detail::Level::Atom),
-        detail::text_token(" by " + std::string(by) + " from " +
+        detail::text_token(" by " + std::string(name) + " from " +
                            std::to_string(base) + " line"),
     };
     return raise<detail::next_depth(D)>()

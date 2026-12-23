@@ -28,6 +28,13 @@
   digits, so a read with long strings stops at the caller's limit.
 - `Data::get` and `iris::narrow` through a handle allocate nothing on the
   global heap; they used to allocate once per access.
+- The spec builder checks every name a function takes: `name`, both parts of
+  `library`, `is`, each part of `member`, the binder of `over(...).named`
+  and the key field of `keyed`. Text that is not an Iris name, or is `_`,
+  fails `build()` with `BuildErrorKind::Printable`, where it used to be
+  printed into the reader spec as written.
+- The span of a malformed `\u{...}` escape ends after the whole character
+  that ends the escape, not inside a character of several bytes.
 - An error excerpt of a line longer than 100 bytes shows the 100 bytes
   around the error's column, from 50 bytes before it, with `...` on each
   side that is cut, so an error late in a long line has its caret in the

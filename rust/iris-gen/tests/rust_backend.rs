@@ -41,6 +41,18 @@ fn escapes_in_the_blanks_of_a_pattern_are_decoded() {
     ]);
 }
 
+/// Indentation wider than a line leaves a call as it is; it does not name
+/// its argument again and again.
+#[test]
+fn calls_past_the_line_width_are_written() {
+    let depth = 24;
+    let open: String = (0..depth)
+        .map(|level| format!("c{level}: choice {{\n\"t{level}\" => t{level} {{\n"))
+        .collect();
+    let deep = code(&format!("{open}v: int\n{}", "}\n}\n".repeat(depth)));
+    assert!(deep.contains("\"c23\""), "{deep}");
+}
+
 #[test]
 fn settings() {
     assert_statements(&[
