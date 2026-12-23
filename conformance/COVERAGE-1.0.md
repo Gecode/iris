@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 192 rule rows in 34 sections.
+that test it, not every one. It has 193 rule rows in 34 sections.
 
 The kind of a case says where it comes from:
 
@@ -121,6 +121,7 @@ keeps its own [coverage map](COVERAGE.md).
 | Statements are separated by a newline or comma; comments run to the line end | [reading--header-block](cases/1.0/spec-examples/reading--header-block), [errors-4](cases/1.0/carried/reader-specs/errors-4), [strings-4](cases/1.0/carried/reader-specs/strings-4) | Example, Carried |
 | Settings come before the first statement, `format` first, each at most once | [cases--settings-prefix](cases/1.0/spec-examples/cases--settings-prefix), [cases--late-setting](cases/1.0/spec-examples/cases--late-setting), [cases--repeated-setting](cases/1.0/spec-examples/cases--repeated-setting), [robustness-2](cases/1.0/carried/reader-specs/robustness-2) | Example, Carried |
 | A statement after `instances` is a context error at `instances` | [instances-12](cases/1.0/carried/reader-specs/instances-12) | Carried |
+| The name of `format` is a string | [format-bare-name](cases/1.0/rules/reading/format-bare-name) | New |
 | A setting, parameter or `instances` inside a block is a context error at its keyword | [settings-1](cases/1.0/carried/reader-specs/settings-1), [settings-4](cases/1.0/carried/reader-specs/settings-4), [instances-13](cases/1.0/carried/reader-specs/instances-13), [param-in-block](cases/1.0/rules/reading/param-in-block), [format-in-block](cases/1.0/rules/reading/format-in-block) | Carried, New |
 
 ## [Cursor](../spec/1.0/reading.md#cursor)

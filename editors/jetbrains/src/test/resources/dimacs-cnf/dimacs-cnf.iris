@@ -1,5 +1,5 @@
 # iris: sample sample.cnf
-format dimacs-cnf
+format "dimacs-cnf"
 
 comment "c"
 stop "%"

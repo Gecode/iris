@@ -178,6 +178,8 @@ fn syntax_errors_are_at_the_unexpected_token() {
         ("k = 5.e3\n", 5..6),
         ("x: [2else] int\n", 5..9),
         ("type C = -1e1.5..2\n", 13..14),
+        // A format's name is a string.
+        ("format dimacs\nx: int\n", 7..13),
         // Comparisons do not chain.
         ("x: int\nb = x == 1 == true\n", 18..20),
         // A name that starts no statement.

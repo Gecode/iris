@@ -406,7 +406,7 @@ impl Parser<'_> {
     /// their contents. A failed statement cannot leave the builder unbalanced.
     fn statement(&mut self, top: bool, first_in_repeat: bool) {
         let before = self.position();
-        let declaration = !(top && self.at("format")) && self.declaration_ahead();
+        let declaration = self.declaration_ahead();
         let kind = if declaration {
             K::Declaration
         } else {
@@ -642,29 +642,10 @@ impl Parser<'_> {
     }
     fn format(&mut self) -> PResult {
         self.bump();
-        if !matches!(self.kind(), Some(K::Ident | K::String)) {
-            return self.fail(C::Syntax, "expected a format name");
+        if self.kind() != Some(K::String) {
+            return self.fail(C::Syntax, "expected the format's name as a string");
         }
         self.bump();
-        loop {
-            let pos = self.position();
-            if !(self.at("-") || self.at(".")) {
-                break;
-            }
-            let join = &self.stream.tokens[pos];
-            let previous = &self.stream.tokens[self.stream.pos - 1];
-            let next = self.stream.tokens.get(pos + 1);
-            if previous.range.end != join.range.start
-                || next.is_none_or(|next| {
-                    next.range.start != join.range.end
-                        || !matches!(next.kind, K::Ident | K::Integer)
-                })
-            {
-                break;
-            }
-            self.bump();
-            self.bump();
-        }
         Ok(())
     }
     fn block(&mut self, repeat: bool) -> PResult {

@@ -198,7 +198,8 @@
   underflow to signed zero, as input may. Comparisons do not chain, and
   only a path takes fields and indices, so `(xs)[0]` is a syntax error. Every
   function call admits the binder form, and a built-in that takes no binder
-  is a type error at its name. `gecode` is an ordinary name, so a field
+  is a type error at its name. The name of `format` is a string, so
+  `format dimacs-cnf` is a syntax error. `gecode` is an ordinary name, so a field
   `gecode` and its members resolve. A syntax error anywhere wins over name,
   number, pattern and placement errors before it, those errors are reported
   in source order, and the error after a statement's name is at the

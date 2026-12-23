@@ -56,38 +56,12 @@ fn collect<'a>(source: &'a str, root: &SyntaxNode, result: &mut Vec<Atom<'a>>) {
     }
 }
 
-/// Collects a pattern or a format setting with a name as indivisible atoms,
-/// and returns whether `node` was one.
+/// Collects a pattern as an indivisible atom, and returns whether `node` was
+/// one.
 fn collect_indivisible<'a>(source: &'a str, node: &SyntaxNode, result: &mut Vec<Atom<'a>>) -> bool {
     if node.kind() == K::Pattern {
         push(source, node.text_range(), K::Pattern, result);
         return true;
-    }
-    if node.kind() == K::Format {
-        let tokens: Vec<_> = node
-            .children_with_tokens()
-            .filter_map(SyntaxElement::into_token)
-            .filter(|token| !matches!(token.kind(), K::Whitespace | K::Comment))
-            .collect();
-        if tokens.len() >= 2 {
-            // The parser permits only contiguous punctuation/name components.
-            // Leading comments still pass through the ordinary token walk.
-            let name = TextRange::new(
-                tokens[1].text_range().start(),
-                tokens.last().unwrap().text_range().end(),
-            );
-            for element in node.children_with_tokens() {
-                if let Some(token) = element.into_token() {
-                    let range = token.text_range();
-                    if range.start() == name.start() {
-                        push(source, name, token.kind(), result);
-                    } else if !name.contains_range(range) && token.kind() != K::Whitespace {
-                        push(source, range, token.kind(), result);
-                    }
-                }
-            }
-            return true;
-        }
     }
     false
 }

@@ -273,7 +273,7 @@ impl Layout<'_> {
                     }
                 }
             }
-            // Pattern contents and format-name components are already atoms.
+            // A pattern is one atom, and a format has only its name.
             K::Pattern | K::Capture | K::Format => return false,
             _ => {}
         }

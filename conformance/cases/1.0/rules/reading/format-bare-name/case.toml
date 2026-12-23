@@ -1,0 +1,5 @@
+# Derivation: The setting is format "name", so a name without quotes is a syntax error at the name,
+#   [7,13).
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/grammar.lark"

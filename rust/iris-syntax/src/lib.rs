@@ -110,18 +110,10 @@ impl Parse {
             .children()
             .filter(|n| n.kind() == K::Format)
             .filter_map(|node| {
-                let tokens: Vec<_> = node
-                    .children_with_tokens()
+                node.children_with_tokens()
                     .filter_map(|e| e.into_token())
-                    .filter(|t| !matches!(t.kind(), K::Whitespace | K::Comment))
-                    .skip(1)
-                    .collect();
-                let first = tokens.first()?;
-                if first.kind() == K::String {
-                    Some(DecodedString::new(first.text()).text)
-                } else {
-                    Some(tokens.iter().map(|t| t.text()).collect())
-                }
+                    .find(|token| token.kind() == K::String)
+                    .map(|name| DecodedString::new(name.text()).text)
             })
             .last()
     }

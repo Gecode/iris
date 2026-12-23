@@ -392,6 +392,7 @@ fn other_errors_are_reported_in_source_order() {
         ("check all(_ in a: true) \"m\"", "NAME"),
         ("instances { xs: [n] int }\nn: int", "CONTEXT"),
         ("y = zz\ninstances { x: int }\nn: int", "NAME"),
+        ("format: int", "NAME"),
         ("# \u{c}\nx: int", "CHARACTER"),
         ("# \u{b}\nx: int", "CHARACTER"),
     ] {

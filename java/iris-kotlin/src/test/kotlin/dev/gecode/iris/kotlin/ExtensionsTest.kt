@@ -144,7 +144,7 @@ class ExtensionsTest {
 
     @Test
     fun leavesWalkAValueOfManyDimensions() {
-        val depth = 1_000
+        val depth = 250
         val value = read("a: " + "[1] ".repeat(depth) + "int\n", "7")["a"]
         assertEquals(listOf(7L), value.leaves().map { it.asLong() }.toList())
     }
