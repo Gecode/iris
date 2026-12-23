@@ -295,16 +295,16 @@ Run cases through `iris` with an implementation's executable or wrapper command:
 
 ```sh
 cargo run --locked -p gecode-iris-cli -- conformance '<command>' \
-  --driver-id '<stable-id>' --filter '<path-substring>' --version 0.1 \
+  --driver-id '<stable-id>' --filter '<path-substring>' --version 1.0 \
   --timeout 30 <cases-dir>...
-cargo run --locked -p gecode-iris-cli -- conformance target/debug/iris-driver ../conformance/cases/0.1/smoke
+cargo run --locked -p gecode-iris-cli -- conformance target/debug/iris-driver ../conformance/cases/1.0/carried/smoke
 ```
 
 `iris conformance` calls the `gecode-iris-conformance` library directly. With no roots,
-it uses `conformance/cases/0.1` relative to the invocation directory (run from
-the repository root or supply explicit roots). Version defaults to `0.1`, the
-runtime language version. Suite selection also accepts `1.0` independently
-of runtime support. The timeout defaults to 30 positive seconds per
+it uses `conformance/cases/1.0` relative to the invocation directory (run from
+the repository root or supply explicit roots). Version defaults to `1.0`, the
+language version of the live drivers; `0.1` selects the frozen suite, for a
+driver of the saved revision. The timeout defaults to 30 positive seconds per
 case. The driver string uses shell quoting for its executable and prefix
 arguments, without running a shell. Quote a path containing spaces inside that
 string. Options match `iris-conformance run`; its `--driver` becomes a positional

@@ -166,14 +166,7 @@ impl LoadedSpec {
         };
         let spec = Spec::parse_with_libraries(&source, &origin, &libraries).map_err(|failure| {
             match failure {
-                // Preparation stops only where the spec nests deeper than
-                // this implementation follows; the check locates the stop.
-                gecode_iris_core::Failure::Host(HostError::ResourceLimit) => {
-                    match crate::check_spec_with_libraries(&source, &origin, &libraries) {
-                        Err(crate::CheckFailure::Stop(error)) => Failure::other(error),
-                        _ => Failure::of_operation(failure, texts, &origin),
-                    }
-                }
+                gecode_iris_core::Failure::Host(HostError::Nesting(stop)) => Failure::other(stop),
                 failure => Failure::of_operation(failure, texts, &origin),
             }
         })?;

@@ -78,6 +78,11 @@ fn names_and_numbers_without_a_spelling_are_printable_errors() {
     b.compute("x", gecode_iris_build::big("12a"));
     assert_eq!(kind(&b), BuildErrorKind::Printable);
     let b = SpecBuilder::new();
+    b.field("x")
+        .until_bigint("0n] int\ny: [1")
+        .read(gecode_iris_build::bigint());
+    assert_eq!(kind(&b), BuildErrorKind::Printable);
+    let b = SpecBuilder::new();
     let x = b.capture("x", int());
     let y = b.capture("y", int());
     b.line(pattern!("{x}{y}"));

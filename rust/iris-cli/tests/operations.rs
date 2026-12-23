@@ -326,6 +326,21 @@ fn list_quotes_and_escapes_string_keys() {
 }
 
 #[test]
+fn list_escapes_only_control_characters_in_a_rejection() {
+    let files = Files::new(&[
+        (
+            "checked.iris",
+            "instances { v: int\n  check v > 0 \"it's \\\"é\\\" \\\\ \\t\" }",
+        ),
+        ("checked.txt", "-1"),
+    ]);
+    assert_eq!(
+        stdout(&files.iris(&["list", "checked.iris", "checked.txt"])),
+        "checked.txt: 1 instance\n  0 (rejected: it's \"é\" \\ \\t)\n"
+    );
+}
+
+#[test]
 fn truncated_input_fails_every_operation_at_the_same_place() {
     let spec = "instances { n: int\n  xs: [n] int }";
     let input = "2 1 2\n3 1";

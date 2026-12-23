@@ -155,7 +155,11 @@
   `keyed`, are `number | bigint`. A `number` beyond the safe integers or a
   fraction fails `build()` at the call, and `iris gen builder --lang
   typescript` writes a bigint literal such as `9007199254740993n` for an int
-  beyond the safe integers, whose digits a `number` literal lost.
+  beyond the safe integers, whose digits a `number` literal lost. The places
+  of `decimal` are checked in the same way, and `untilBigint` takes digits
+  only.
+- `Spec.parse` throws `ResourceStop` with the new reason `"nesting"` and the
+  location for a reader spec that nests deeper than the package follows.
 - `Instances.at` and `Catalog.at` throw `TypeError` for an index that is not
   an integer, where they took a fraction's integer part and `NaN` as 0.
 - A `RangeError` from a JavaScript engine whose stack runs out inside the

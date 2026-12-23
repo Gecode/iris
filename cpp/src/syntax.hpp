@@ -448,6 +448,9 @@ struct SpecSyntax {
   Seq<Node<Stmt>> body;
   /// The instances, if the reader spec reads them
   std::optional<InstanceBlock> instances;
+  /// The first number, pattern, name, type or placement error that parsing
+  /// found, which preparation reports unless it finds one before it
+  std::optional<Error> deferred;
 };
 
 /**
@@ -486,9 +489,10 @@ private:
  * Parse the reader spec `spec`, which is valid UTF-8 without NUL
  *
  * Throws ResourceStop for too deep nesting, and else Error for the first
- * source error: a syntax error wherever it is, before the number, pattern,
- * name, type and placement errors that parsing also finds, which come in
- * source order (spec/1.0/errors.md).
+ * syntax error. The first number, pattern, name, type or placement error is
+ * kept in SpecSyntax::deferred, as such errors come after every syntax
+ * error and in source order among those of preparation
+ * (spec/1.0/errors.md).
  */
 SpecSyntax parse_spec(const Text &spec);
 

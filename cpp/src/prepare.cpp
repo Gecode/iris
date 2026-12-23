@@ -27,7 +27,7 @@ constexpr std::array<std::string_view, 31> reserved_names{
 
 /// The most schema nodes a reader spec may expand to; named readers expand
 /// once for each use
-constexpr std::size_t max_nodes = std::size_t{1} << 20;
+constexpr std::size_t max_nodes = std::size_t{1} << 18;
 
 /// Test whether `name` is an identifier
 bool is_identifier(std::string_view name) {
@@ -1314,7 +1314,22 @@ Seq<PlanPatternPart> Preparer::pattern(const Seq<PatternPart> &parts,
 
 Plan prepare(const SpecSyntax &syntax, std::span<const Library> libraries,
              const Text &spec) {
-  return Preparer(libraries, spec).plan(syntax);
+  if (!syntax.deferred)
+    return Preparer(libraries, spec).plan(syntax);
+  // A library's own error has no place among the errors of the reader spec
+  std::optional<Preparer> preparer;
+  try {
+    preparer.emplace(libraries, spec);
+  } catch (const Error &) {
+    throw Error(*syntax.deferred);
+  }
+  try {
+    static_cast<void>(preparer->plan(syntax));
+  } catch (const Error &error) {
+    if (error.spec_span()->start < syntax.deferred->spec_span()->start)
+      throw;
+  }
+  throw Error(*syntax.deferred);
 }
 
 } // namespace iris::detail

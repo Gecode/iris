@@ -123,17 +123,7 @@ impl Resolver<'_> {
         let mut statements = Vec::new();
         let mut instances = None;
         let mut placement = Placement::default();
-        let mut instances_keyword = None;
         for child in node.children() {
-            if let Some(keyword) = instances_keyword
-                && child.kind() != K::Format
-            {
-                return Err(self.error(
-                    ErrorCode::Context,
-                    keyword,
-                    "'instances' must be the last statement of the spec",
-                ));
-            }
             if super::settings::is_setting(&child) {
                 self.setting(&child, &mut placement)?;
                 continue;
@@ -152,7 +142,18 @@ impl Resolver<'_> {
             }
             placement.statement(&child);
             if child.kind() == K::Instances {
-                instances_keyword = Some(tokens(&child)[0].text_range());
+                // Only a misplaced format, which says where it belongs, may
+                // follow. This error is at the keyword, so it comes before
+                // every error in the statement.
+                let mut following =
+                    std::iter::successors(child.next_sibling(), SyntaxNode::next_sibling);
+                if following.any(|statement| statement.kind() != K::Format) {
+                    return Err(self.error(
+                        ErrorCode::Context,
+                        tokens(&child)[0].text_range(),
+                        "'instances' must be the last statement of the spec",
+                    ));
+                }
                 instances = Some(self.instances(&child, &mut fields.target())?);
                 continue;
             }

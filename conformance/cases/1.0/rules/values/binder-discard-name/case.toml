@@ -1,0 +1,5 @@
+# Derivation: _ is not a name that an expression can bind, and it stands before the undeclared a:
+#   a name error at the binder, [10,11).
+operation = "parse"
+section = "spec/1.0/values.md#expressions-and-checks"
+source = "spec:spec/1.0/errors.md#errors-and-stops"

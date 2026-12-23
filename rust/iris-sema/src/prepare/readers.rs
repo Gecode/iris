@@ -45,6 +45,11 @@ struct RepeatHead {
 /// what they contain.
 pub(super) const MAX_DEPTH: usize = 320;
 
+/// The most schema nodes that the uses of named readers may copy: each use
+/// copies the schema of its definition, so definitions that use one another
+/// twice double it.
+const MAX_EXPANDED: usize = 1 << 20;
+
 impl Resolver<'_> {
     /// Resolve the reader of a `Type` node, or a reader node itself. The
     /// readers and expressions being resolved, named readers' expansions
@@ -696,7 +701,16 @@ impl Resolver<'_> {
             Some((inner, height)) => self.reuse(inner, height, use_span),
             None => self.expand_definition(index, context),
         };
-        inner.map(|inner| Reader {
+        let inner = inner?;
+        self.expanded += inner.schema.nodes();
+        if self.expanded > MAX_EXPANDED {
+            return Err(self.error(
+                ErrorCode::Syntax(DiagnosticCode::Nesting),
+                use_span,
+                "named readers expand to too many fields for this implementation",
+            ));
+        }
+        Ok(Reader {
             schema: inner.schema.clone(),
             kind: ReaderKind::Named(inner),
             span: use_span,

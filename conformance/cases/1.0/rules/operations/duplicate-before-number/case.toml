@@ -1,0 +1,5 @@
+# Derivation: Neither error is of the grammar, so the first in the source wins: the second a, at
+#   [7,8), before the integer beyond 64 bits.
+operation = "parse"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/errors.md#errors-and-stops"

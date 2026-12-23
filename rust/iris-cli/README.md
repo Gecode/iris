@@ -47,7 +47,7 @@ cargo run --locked -p gecode-iris-cli -- fmt path/to/spec.iris
 cargo run --locked -p gecode-iris-cli -- fmt --check --diff path/to/directory
 cargo run --locked -p gecode-iris-cli -- gen builder --lang rust path/to/spec.iris
 cargo run --locked -p gecode-iris-cli -- gen --lang rust path/to/spec.iris
-cargo run --locked -p iris-driver -- parse path/to/spec.iris --version 0.1
+cargo run --locked -p iris-driver -- parse path/to/spec.iris --version 1.0
 cargo run --locked -p gecode-iris-cli -- conformance --version 1.0 target/debug/iris-driver ../formats
 cargo run --locked -p gecode-iris-cli -- completions bash
 cargo run --locked -p gecode-iris-cli -- man-pages path/to/man1

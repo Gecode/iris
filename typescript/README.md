@@ -399,8 +399,10 @@ from the canonical error document:
 
 A resource stop throws `ResourceStop`, which is not an `IrisError` and has no
 code. Its `reason` is `"work"` for a spent work budget, `"cancelled"` for an
-aborted signal, or `"size"` for a source, input or result too large for the
-reader or the transfer format's 32-bit counts. A stop leaves no partial
+aborted signal, `"size"` for a source, input or result too large for the
+reader or the transfer format's 32-bit counts, or `"nesting"` for a reader
+spec that nests deeper than the package follows, which `Spec.parse` throws
+with the location. A stop leaves no partial
 result. A conversion that does not fit throws `NarrowingError`; see
 [64-bit integers](#64-bit-integers).
 
@@ -422,9 +424,10 @@ replaces the WebAssembly instance with a fresh one from the same compiled
 module, so later calls work, including calls on specs parsed before the trap.
 
 The module is linked with an 8 MiB stack, so blocks and expressions nest as
-deeply as the parser allows, 256 blocks and about 255 levels of an
-expression, in Node and in a page, through every entry point. Deeper blocks
-and expressions fail with an `IrisError`.
+deeply as the reader allows, 256 blocks, about 255 levels of an expression
+and 320 readers with named readers expanded, in Node and in a page, through
+every entry point. Deeper specs throw a `ResourceStop` with the reason
+`"nesting"`.
 
 If creating the fresh instance fails, the call still throws its own error, or
 returns its result after a call that leaves memory past the threshold. The replacement stays pending and is

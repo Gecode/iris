@@ -226,7 +226,7 @@ export class Decimal extends Scalar<"int"> {
 
 /** `decimal places p`. */
 export function decimal(places: number): Decimal {
-  return new Decimal("int", [text(`decimal places ${places}`)]);
+  return new Decimal("int", [text("decimal places "), intToken(places)]);
 }
 
 function labels(choices: readonly string[]): string {
@@ -564,7 +564,8 @@ export class Read<D extends HandleDepth, P extends Presence, K extends Target> {
 
   /** `[until 0n] scalar`: scalars up to a bigint sentinel, given by its digits. */
   untilBigint(sentinel: string | bigint): Read<Next<D>, P, K> {
-    return this.#prefix([text(`[until ${sentinel}n] `)]);
+    const digits = expr([{ op: "bigint", digits: String(sentinel) }], "expr");
+    return this.#prefix([text("[until "), digits, text("] ")]);
   }
 
   /** `line reader`: the reader reads one whole line. */

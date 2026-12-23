@@ -59,10 +59,13 @@ fn nesting_beyond_the_maxima_is_a_resource_stop() {
             format!("x = {}1\n", "- ".repeat(100_000)),
             named,
         ] {
-            assert!(matches!(
-                Spec::parse(source.as_bytes(), "deep"),
-                Err(Failure::Host(HostError::ResourceLimit))
-            ));
+            let Err(Failure::Host(HostError::Nesting(stop))) =
+                Spec::parse(source.as_bytes(), "deep")
+            else {
+                panic!("a nesting stop");
+            };
+            assert!(stop.spec_location().is_some());
+            assert!(stop.to_string().contains("nested too deeply"), "{stop}");
         }
     });
 }

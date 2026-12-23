@@ -730,7 +730,11 @@ impl<D: Depth, O: Presence, T: Target> Read<D, O, T> {
 
     /// `[until 0n] scalar`, with a bigint sentinel given by its digits.
     pub fn until_bigint(self, sentinel: &str) -> Read<D::Next, O, T> {
-        self.prefix(vec![Token::Text(format!("[until {sentinel}n] "))])
+        self.prefix(vec![
+            Token::Text("[until ".into()),
+            Token::Expr(crate::expr::big(sentinel).ops, Level::Expr),
+            Token::Text("] ".into()),
+        ])
     }
 
     /// `line reader`: the reader reads one whole line.

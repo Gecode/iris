@@ -1918,7 +1918,10 @@ public:
   /// `[until 0n] scalar`, with a bigint sentinel given by its digits
   [[nodiscard]] Read<detail::next_depth(D), P, T>
   until_bigint(std::string_view sentinel) {
-    return prefix("[until " + std::string(sentinel) + "n] ");
+    push({detail::text_token("[until "),
+          detail::expr_token(big(sentinel).ops(), detail::Level::Expr),
+          detail::text_token("] ")});
+    return raise<detail::next_depth(D)>();
   }
 
   /// `line reader`: the reader reads one whole line

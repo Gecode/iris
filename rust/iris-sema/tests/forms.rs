@@ -372,8 +372,31 @@ fn a_syntax_error_anywhere_comes_before_other_errors() {
         "instances { x: int }\ny: int\nz: ]",
         "x = 99999999999999999999\ny: int y",
         "x = foo(1)\nz: ]",
+        "x: line \"a{\"\ny: int int",
+        "x: line \"a{\" }",
+        "x: choice {\n  line \"i {id:0x10..}\" => a {}\n}\nz: ]",
+        "type wrd = int\ny: (wrd)",
     ] {
         assert_eq!(code(source), Some("E-SOURCE-SYNTAX"), "{source}");
+    }
+}
+
+#[test]
+fn other_errors_are_reported_in_source_order() {
+    for (source, expected) in [
+        ("a: int\na: int\nlet b = 9223372036854775808", "DUPLICATE"),
+        ("let b = 9223372036854775808\na: int\na: int", "NUMBER"),
+        ("x = zz, y: line \"a{\"", "NAME"),
+        ("x: line \"a{\", y = zz", "PATTERN"),
+        ("x = 1e999, y: line \"a{\"", "NUMBER"),
+        ("check all(_ in a: true) \"m\"", "NAME"),
+        ("instances { xs: [n] int }\nn: int", "CONTEXT"),
+        ("y = zz\ninstances { x: int }\nn: int", "NAME"),
+        ("# \u{c}\nx: int", "CHARACTER"),
+        ("# \u{b}\nx: int", "CHARACTER"),
+    ] {
+        let expected = format!("E-SOURCE-{expected}");
+        assert_eq!(code(source), Some(expected.as_str()), "{source:?}");
     }
 }
 
@@ -381,7 +404,7 @@ fn a_syntax_error_anywhere_comes_before_other_errors() {
 fn float_literals_may_underflow_but_not_overflow() {
     assert_eq!(code("x = 1e-310\ny: -5e-324..1e-400"), None);
     assert_eq!(code("x = 1e309"), Some("E-SOURCE-NUMBER"));
-    assert_eq!(code("x: -1e999..0"), Some("E-SOURCE-NUMBER"));
+    assert_eq!(code("x: -1e999..0.0"), Some("E-SOURCE-NUMBER"));
 }
 
 #[test]

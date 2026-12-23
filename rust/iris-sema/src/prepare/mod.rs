@@ -56,6 +56,19 @@ impl Schema {
             _ => self,
         }
     }
+    /// How many schemas this one consists of, itself included.
+    fn nodes(&self) -> usize {
+        1 + match self {
+            Self::Array(inner) | Self::Matrix(inner) | Self::Optional(inner) => inner.nodes(),
+            Self::Record(fields) => fields.iter().map(|field| field.schema.nodes()).sum(),
+            Self::Variant(arms) => arms
+                .iter()
+                .flat_map(|arm| &arm.fields)
+                .map(|field| field.schema.nodes())
+                .sum(),
+            _ => 0,
+        }
+    }
     /// This schema made optional, unless it already is.
     pub fn optional(self) -> Schema {
         match self {
@@ -797,8 +810,9 @@ pub enum Function {
     Max,
 }
 
-/// Prepare the reader spec of a parse without diagnostics, after
-/// registering `libraries` in order.
+/// Prepare the reader spec of a parse, after registering `libraries` in
+/// order. A parse with diagnostics fails, but an error that preparation
+/// finds before the first malformed pattern comes first.
 pub fn prepare(parsed: &Parse, libraries: &[Library]) -> Result<Prepared, Error> {
     resolve(&mut Resolver::new(parsed, libraries))
 }
@@ -818,12 +832,20 @@ pub(crate) fn prepare_with_names(
 
 fn resolve(resolver: &mut Resolver<'_>) -> Result<Prepared, Error> {
     let parsed = resolver.parsed;
-    if let Some(diagnostic) = first_diagnostic(parsed.diagnostics()) {
+    if let Some(diagnostic) = first_syntax_error(parsed.diagnostics()) {
         return Err(diagnostic.into());
     }
-    resolver.floats()?;
-    register(resolver.libraries)?;
-    let (settings, body, instances) = resolver.root(&parsed.syntax())?;
+    resolver.literal_error = resolver.first_literal_error();
+    // A library's own error has no place among the errors of the spec.
+    register(resolver.libraries).map_err(|error| resolver.literal_error.take().unwrap_or(error))?;
+    let resolved = resolver.root(&parsed.syntax());
+    let (settings, body, instances) = match (resolved, resolver.literal_error.take()) {
+        (Err(error), Some(literal)) if error.range.start() < literal.range.start() => {
+            return Err(error);
+        }
+        (_, Some(literal)) => return Err(literal),
+        (resolved, None) => resolved?,
+    };
     Ok(Prepared {
         schema: Schema::Record(body.public.clone()),
         storage: Schema::Record(body.fields.clone()),
@@ -833,16 +855,16 @@ fn resolve(resolver: &mut Resolver<'_>) -> Result<Prepared, Error> {
     })
 }
 
-/// The parse diagnostic to report. The outer grammar rejects encoding,
+/// The first diagnostic of the outer grammar, which rejects encoding,
 /// character, string and syntax errors anywhere in the spec before the prose
-/// rules apply, so a pattern error, which the decoded pattern's own rules
-/// find, comes after every such error even when it lies earlier. A nesting
-/// stop ends the parse and keeps its place among the grammar errors.
-fn first_diagnostic(diagnostics: &[Diagnostic]) -> Option<&Diagnostic> {
+/// rules apply. A pattern error, which the decoded pattern's own rules find,
+/// comes after every such error and in source order among the errors of
+/// preparation. A nesting stop ends the parse and keeps its place among the
+/// grammar errors.
+fn first_syntax_error(diagnostics: &[Diagnostic]) -> Option<&Diagnostic> {
     diagnostics
         .iter()
         .find(|diagnostic| diagnostic.code != DiagnosticCode::Pattern)
-        .or_else(|| diagnostics.first())
 }
 
 /// Fail at the namespace of the first library that repeats an earlier
@@ -893,6 +915,11 @@ struct Resolver<'a> {
     /// The greatest `depth` reached, counting the expansions of named
     /// readers that were reused.
     deepest: usize,
+    /// The schema nodes that the expansions of named readers have copied.
+    expanded: usize,
+    /// The first malformed pattern or unrepresentable float, which ends
+    /// preparation unless an error before it does.
+    literal_error: Option<Error>,
 }
 impl<'a> Resolver<'a> {
     fn new(parsed: &'a Parse, libraries: &'a [Library]) -> Self {
@@ -907,12 +934,14 @@ impl<'a> Resolver<'a> {
             names: None,
             depth: 0,
             deepest: 0,
+            expanded: 0,
+            literal_error: None,
         }
     }
-    /// Fail at the first float literal beyond the finite binary64 range.
-    /// Representability, like syntax, is a property of the spelling, so it
-    /// is checked before declarations are resolved.
-    fn floats(&self) -> Result<(), Error> {
+    /// The first malformed pattern or float literal beyond the finite
+    /// binary64 range, whichever starts first.
+    fn first_literal_error(&self) -> Option<Error> {
+        let pattern = self.parsed.diagnostics().first().map(Error::from);
         let overflow = self
             .parsed
             .syntax()
@@ -922,14 +951,17 @@ impl<'a> Resolver<'a> {
                 token.kind() == K::Float
                     && !spelling(token).parse::<f64>().is_ok_and(f64::is_finite)
             });
-        match overflow {
-            Some(token) => Err(self.error(
+        let overflow = overflow.map(|token| {
+            self.error(
                 ErrorCode::Syntax(DiagnosticCode::Number),
                 token.text_range(),
                 "the float is beyond the finite binary64 range",
-            )),
-            None => Ok(()),
-        }
+            )
+        });
+        pattern
+            .into_iter()
+            .chain(overflow)
+            .min_by_key(|error| error.range.start())
     }
     fn error(&self, code: ErrorCode, span: TextRange, message: &str) -> Error {
         let prefix = &self.source[..usize::from(span.start())];

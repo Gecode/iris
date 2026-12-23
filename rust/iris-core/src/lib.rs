@@ -67,7 +67,7 @@ impl Spec {
             if error.code
                 == gecode_iris_sema::ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Nesting)
             {
-                return Err(HostError::ResourceLimit.into());
+                return Err(HostError::Nesting(Box::new(Error::from_spec(error))).into());
             }
             return Err(Error::from_spec(error).into());
         }
@@ -502,7 +502,12 @@ pub enum Failure {
 #[non_exhaustive]
 pub enum HostError {
     Cancelled,
+    /// The work limit of [`ReadOptions::max_work`], or the host's memory,
+    /// is exhausted.
     ResourceLimit,
+    /// The reader spec nests deeper than this implementation follows, at the
+    /// location that the error names.
+    Nesting(Box<Error>),
     Io(std::io::Error),
     /// A file that a path form, such as `Spec::read_path` or
     /// `Spec::catalog_path`, could not read.
@@ -558,6 +563,7 @@ impl fmt::Display for HostError {
         match self {
             Self::Cancelled => f.write_str("reading cancelled by host"),
             Self::ResourceLimit => f.write_str("host resource limit exhausted"),
+            Self::Nesting(error) => error.fmt(f),
             Self::Io(e) => e.fmt(f),
             Self::File { path, error } => write!(f, "{}: {error}", path.display()),
             Self::SourceTooLarge { len } => {
@@ -576,6 +582,7 @@ impl std::error::Error for HostError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io(error) | Self::File { error, .. } => Some(error),
+            Self::Nesting(error) => Some(error),
             _ => None,
         }
     }

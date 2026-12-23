@@ -17,6 +17,9 @@ enum PatternItemKind {
 }
 
 impl Parser<'_> {
+    /// Parse a pattern. To the grammar of the reader spec it is a complete
+    /// string, so a malformed one is recorded and parsing goes on after it;
+    /// only a nesting stop fails.
     pub(super) fn pattern(&mut self) -> PResult {
         if self.kind() != Some(K::String) {
             return self.fail(C::Syntax, "expected a line pattern (a string)");
@@ -32,7 +35,7 @@ impl Parser<'_> {
         self.start(K::Pattern);
         self.raw_token(K::Quote, raw.start..raw.start + 1);
         // Complete structural validation precedes every capture's sub-lexer.
-        let result = match scan_pattern(&decoded) {
+        match scan_pattern(&decoded) {
             Err(message) => {
                 self.diagnostic_at(C::Pattern, message, &token);
                 self.start(K::Error);
@@ -41,27 +44,20 @@ impl Parser<'_> {
                     offsets[0]..*offsets.last().expect("nonempty boundary map"),
                 );
                 self.finish();
-                Err(())
             }
             Ok(items) => {
                 let first = self.diagnostics.len();
-                let mut valid = true;
                 for item in items {
-                    if self
-                        .pattern_item(item, &decoded, &offsets, token.line)
-                        .is_err()
-                    {
-                        valid = false;
-                    }
+                    // A failure has left its diagnostic.
+                    let _ = self.pattern_item(item, &decoded, &offsets, token.line);
                 }
                 self.malformed_captures(first, raw.clone(), token.line);
-                if valid { Ok(()) } else { Err(()) }
             }
-        };
+        }
         self.raw_token(K::Quote, raw.end - 1..raw.end);
         self.finish();
         self.stream.pos += 1;
-        result
+        if self.stopped { Err(()) } else { Ok(()) }
     }
     fn pattern_item(
         &mut self,

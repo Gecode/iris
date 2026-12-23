@@ -42,6 +42,13 @@
 - A vertical tab or form feed inside a comment is `E-SOURCE-CHARACTER` at
   that character, as it is elsewhere in a reader spec; a comment used to
   skip it.
+- Pattern, number, name, type and placement errors are reported in the order
+  of the source, and a syntax error after an invalid pattern wins over it.
+  A binder named `_` is an error at the binder, before the array it ranges
+  over is resolved, and a parenthesized name is not a reader.
+- `until_bigint` of the spec builder takes digits only; other text fails
+  `build()` with `BuildErrorKind::Printable`, where it used to be printed into
+  the reader spec as written.
 
 - The library reads Iris 1.0, and `iris::Spec::language_version()` is
   `"1.0"`. It reads the opening job shop: `format`, `int` and integer

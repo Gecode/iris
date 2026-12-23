@@ -102,7 +102,7 @@ public:
       placement.preceded = true;
       separator(false);
     }
-    throw_deferred();
+    syntax.deferred = std::move(deferred_);
     return syntax;
   }
 
@@ -189,8 +189,11 @@ private:
       throw Error(std::move(*deferred_));
   }
   /// Return the parts of the pattern at `literal`; a malformed pattern is
-  /// deferred, as its syntax is the string's
+  /// deferred, as its syntax is the string's. After a deferred error, which
+  /// is the one reported, the pattern stays unread.
   Seq<PatternPart> pattern(Bytes literal) {
+    if (deferred_)
+      return {};
     try {
       return parse_pattern(spec_, literal, depth_);
     } catch (const Error &error) {
@@ -662,10 +665,13 @@ private:
     if (at_punct(",") || at_punct("}") || at_punct("]") || at_punct(")") ||
         (first.kind == TokenKind::End) || first.after_break)
       syntax("expected a reader");
+    const TokenKind first_kind = first.kind;
     Node<Expr> lower = sum();
     if (at_range())
       return range(std::move(lower));
-    if ((lower->kind == ExprKind::Path) && lower->steps.empty())
+    // A parenthesised name is an expression, not the name of a reader
+    if ((first_kind == TokenKind::Name) && (lower->kind == ExprKind::Path) &&
+        lower->steps.empty())
       return make_filled<Reader>([&](Reader &made) {
         made.kind = ReaderKind::Named;
         made.range = lower->range;

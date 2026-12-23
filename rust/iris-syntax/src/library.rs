@@ -43,9 +43,10 @@ pub enum LiteralValue {
 /// Parse a portable library declaration. A malformed declaration fails with
 /// `E-LIBRARY-SYNTAX` at its first forbidden character or invalid string, a
 /// NUL before others, then at its first unexpected token, or at the
-/// zero-width end for a missing one. A literal that its type cannot represent, or a second
-/// constant of one name, fails with `E-LIBRARY-CONSTANT`. Invalid UTF-8
-/// fails with `E-SPEC-UTF8`, as in a reader spec.
+/// zero-width end for a missing one. In a declaration without such an
+/// error, a literal that its type cannot represent, or a second constant of
+/// one name, fails with `E-LIBRARY-CONSTANT`. Invalid UTF-8 fails with
+/// `E-SPEC-UTF8`, as in a reader spec.
 pub fn parse_library(source: &[u8], origin: &str) -> Result<LibraryDeclaration, Diagnostic> {
     let origin: Arc<str> = origin.into();
     let text = match std::str::from_utf8(source) {
@@ -83,6 +84,7 @@ pub fn parse_library(source: &[u8], origin: &str) -> Result<LibraryDeclaration, 
         origin,
         tokens,
         pos: 0,
+        constant_error: None,
     }
     .declaration()
 }
@@ -93,6 +95,9 @@ struct LibraryParser<'a> {
     /// The significant tokens.
     tokens: Vec<Token>,
     pos: usize,
+    /// The first constant that is repeated or not representable, which a
+    /// syntax error after it precedes.
+    constant_error: Option<Diagnostic>,
 }
 impl LibraryParser<'_> {
     fn declaration(mut self) -> Result<LibraryDeclaration, Diagnostic> {
@@ -104,11 +109,10 @@ impl LibraryParser<'_> {
             self.keyword("let")?;
             let (name, name_range) = self.name()?;
             if constants.iter().any(|constant| constant.name == name) {
-                return Err(self.error(
-                    DiagnosticCode::LibraryConstant,
+                self.constant_error(
                     "the library already declares this constant",
                     range(name_range),
-                ));
+                );
             }
             self.punctuation("=")?;
             let (value, value_range) = self.literal()?;
@@ -122,11 +126,19 @@ impl LibraryParser<'_> {
                 self.separator()?;
             }
         }
-        Ok(LibraryDeclaration {
-            namespace,
-            namespace_range,
-            constants,
-        })
+        match self.constant_error {
+            Some(error) => Err(error),
+            None => Ok(LibraryDeclaration {
+                namespace,
+                namespace_range,
+                constants,
+            }),
+        }
+    }
+    fn constant_error(&mut self, message: &str, range: Range<usize>) {
+        if self.constant_error.is_none() {
+            self.constant_error = Some(self.error(DiagnosticCode::LibraryConstant, message, range));
+        }
     }
     fn keyword(&mut self, word: &str) -> Result<(), Diagnostic> {
         match self.token() {
@@ -215,36 +227,32 @@ impl LibraryParser<'_> {
         let digits = self.spelling(&number);
         let negative = signed && spelling == "-";
         let whole = first.range.start..number.range.end;
-        let unrepresentable = |parser: &Self| {
-            parser.error(
-                DiagnosticCode::LibraryConstant,
-                "the literal is not representable",
-                whole.clone(),
-            )
-        };
+        // A subnormal value, or underflow to zero, is representable.
         let value = match number.kind {
-            K::Integer => {
-                let text = format!("{}{digits}", if negative { "-" } else { "" });
-                LiteralValue::Int(text.parse().map_err(|_| unrepresentable(self))?)
-            }
+            K::Integer => format!("{}{digits}", if negative { "-" } else { "" })
+                .parse()
+                .ok()
+                .map(LiteralValue::Int),
             K::BigInteger => {
                 let digits = digits.trim_end_matches('n').trim_start_matches('0');
-                LiteralValue::BigInt(match digits {
+                Some(LiteralValue::BigInt(match digits {
                     "" => "0".into(),
                     _ if negative => format!("-{digits}"),
                     _ => digits.into(),
-                })
+                }))
             }
-            // A subnormal value, or underflow to zero, is representable.
             K::Float => {
                 let value: f64 = digits.parse().expect("the lexer accepts float spellings");
-                if !value.is_finite() {
-                    return Err(unrepresentable(self));
-                }
-                LiteralValue::Float(if negative { -value } else { value })
+                value
+                    .is_finite()
+                    .then_some(LiteralValue::Float(if negative { -value } else { value }))
             }
             _ => unreachable!("the token is a number"),
         };
+        let value = value.unwrap_or_else(|| {
+            self.constant_error("the literal is not representable", whole.clone());
+            LiteralValue::Int(0)
+        });
         self.pos += 1;
         Ok((value, text_range(whole.start, whole.end)))
     }
@@ -364,6 +372,19 @@ mod tests {
         assert_eq!(
             parse_library(b"library A\n\xff", "lib").unwrap_err().code,
             DiagnosticCode::Utf8
+        );
+        // The first bad constant is reported, but a later syntax error wins.
+        assert_eq!(
+            failure("library A\nlet x = 1e999\nlet x = 1"),
+            (LibraryConstant, 18..23)
+        );
+        assert_eq!(
+            failure("library A\nlet x = 1e999\nlet y = 1 + 1"),
+            (LibrarySyntax, 34..35)
+        );
+        assert_eq!(
+            failure("library A # \u{b}\nlet x = 1"),
+            (LibrarySyntax, 12..13)
         );
         // Subnormal values and underflow to signed zero are representable.
         let tiny = parse_library(b"library A\nlet x = 5e-324\nlet y = -1e-400", "lib").unwrap();

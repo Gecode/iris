@@ -109,8 +109,9 @@ or example that still uses the 0.1 API.
   it, from any thread, and whose `cancelled` property tells whether it was
   called. Operations release the GIL, so another thread can cancel a
   running read. Either stop raises `gecode_iris.ResourceStop`, whose
-  `reason` is `"work"`, `"cancelled"` or `"size"`, the last for an input or
-  spec too large to read. A stop is not a language error: it has no code,
+  `reason` is `"work"`, `"cancelled"`, `"size"` for an input or spec too
+  large to read, or `"nesting"` for a spec that nests deeper than the package
+  follows, which `Spec.parse` raises with the location. A stop is not a language error: it has no code,
   is not a `gecode_iris.Error`, and leaves no partial result. Discarded
   instances count towards the budget of `catalog`. Parsing takes no limits,
   and there is no deadline; a caller can cancel from a timer.

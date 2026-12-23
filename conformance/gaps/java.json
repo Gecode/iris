@@ -1597,6 +1597,11 @@
       "task": "v1-037",
       "kind": "language"
     },
+    "conformance/cases/1.0/rules/operations/duplicate-before-number": {
+      "reason": "The Java reader checks that a number is representable while it parses, so it answers E-SOURCE-NUMBER before an earlier duplicate declaration; step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
     "conformance/cases/1.0/rules/operations/field-named-gecode": {
       "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
       "task": "v1-037",
@@ -1612,8 +1617,8 @@
       "task": "v1-042",
       "kind": "transport"
     },
-    "conformance/cases/1.0/rules/operations/syntax-before-number": {
-      "reason": "The Java reader checks that a number is representable while it parses, so it answers E-SOURCE-NUMBER before a later syntax error; step 1.",
+    "conformance/cases/1.0/rules/operations/pattern-before-statement": {
+      "reason": "Line patterns need step 1.",
       "task": "v1-037",
       "kind": "language"
     },
@@ -1689,6 +1694,11 @@
     },
     "conformance/cases/1.0/rules/reading/string-escape-character": {
       "reason": "The Java lexer ends the span of a malformed Unicode escape inside the multibyte character that ends it; step 1.",
+      "task": "v1-037",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/values/binder-discard-name": {
+      "reason": "Aggregates over a binder need step 1.",
       "task": "v1-037",
       "kind": "language"
     },

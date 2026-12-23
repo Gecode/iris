@@ -130,8 +130,12 @@
   constant, builder literal and reader-spec literal, as the README states:
   `Library("G", {"f": 5e-324})` and `b.check(f != 5e-324, ...)` no longer
   raise `E-SOURCE-NUMBER`. A reader spec nested deeper than the Rust front
-  end follows makes `Spec.parse` raise `ResourceStop` rather than crash the
-  process.
+  end follows makes `Spec.parse` raise `ResourceStop`, with the reason
+  `"nesting"` and the location, rather than crash the process.
+- The ints a reader of the builder takes, `decimal`, `as_indices_from`,
+  `until_number` and the base of `keyed`, raise `TypeError` for a float, a
+  string or a bool, where they took a float's integer part, and
+  `until_bigint` takes digits only.
 - The spec builder checks every name a function or method takes: `name`,
   both parts of `library`, `is_`, each part of `member`, a binder of
   `over(...).named` and the key field of `keyed`. Text that is not an Iris

@@ -1,0 +1,5 @@
+# Derivation: A pattern is decoded after the outer grammar, so the unexpected int at
+#   [20,23) wins over the unclosed capture before it.
+operation = "parse"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/errors.md#errors-and-stops"

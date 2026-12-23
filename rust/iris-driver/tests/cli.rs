@@ -63,12 +63,7 @@ fn nesting_beyond_the_maxima_stops_parse_and_read() {
         assert_eq!(output.status.code(), Some(3), "{operation}: {output:?}");
         assert!(output.stdout.is_empty(), "{operation}");
         let stderr = String::from_utf8_lossy(&output.stderr);
-        // A read reports the stop as the host failure it is in the API.
-        let expected = if operation == "parse" {
-            "nested too deeply for this implementation"
-        } else {
-            "resource limit"
-        };
+        let expected = "nested too deeply for this implementation";
         assert!(stderr.contains(expected), "{operation}: {stderr}");
     }
 }

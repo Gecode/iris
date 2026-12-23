@@ -26,8 +26,9 @@ An operation is a tuple whose first item names it:
 from __future__ import annotations
 
 import itertools
+import operator
 from collections.abc import Callable
-from typing import Any, Generic, NoReturn, TypeVar
+from typing import Any, Generic, NoReturn, SupportsIndex, TypeVar
 
 from gecode_iris._handle import Field as DataField
 
@@ -249,6 +250,14 @@ def operand(value: object, kind: str) -> Ops:
     if isinstance(value, str):
         return (("str", value),)
     raise TypeError(f"{described(value)} is not an Iris expression")
+
+
+def integer(value: object) -> int:
+    """``value`` as an ``int``, where a reader is written with a number: a
+    float, a string or a bool is an error, never a rounded number."""
+    if isinstance(value, bool) or not isinstance(value, SupportsIndex):
+        raise TypeError(f"{described(value)} is not an integer")
+    return operator.index(value)
 
 
 def described(value: object) -> str:

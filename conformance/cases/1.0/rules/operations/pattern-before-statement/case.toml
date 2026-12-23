@@ -1,0 +1,5 @@
+# Derivation: The text after an invalid pattern on its line is still a statement, so the error is
+#   the unclosed capture, at its string [8,12).
+operation = "parse"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/errors.md#errors-and-stops"

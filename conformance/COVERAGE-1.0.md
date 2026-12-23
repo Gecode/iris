@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 190 rule rows in 34 sections.
+that test it, not every one. It has 192 rule rows in 34 sections.
 
 The kind of a case says where it comes from:
 
@@ -94,6 +94,7 @@ keeps its own [coverage map](COVERAGE.md).
 | `size`, `distinct`, `sum`, `min` and `max` on arrays and strings | [arithmetic-1](cases/1.0/carried/expressions/arithmetic-1), [expressions-13](cases/1.0/carried/expressions/expressions-13), [cases--empty-bigint-sum](cases/1.0/spec-examples/cases--empty-bigint-sum), [cases--float-ordered-sum](cases/1.0/spec-examples/cases--float-ordered-sum) | Example, Carried |
 | An extremum of an empty array fails | [errors--error-eval-empty](cases/1.0/spec-examples/errors--error-eval-empty), [cases--unguarded-empty-min](cases/1.0/spec-examples/cases--unguarded-empty-min) | Example |
 | `all`, `any` and `sum` with binders and `where` filters | [expressions-1](cases/1.0/carried/expressions/expressions-1), [check-comprehension](cases/1.0/carried/smoke/check-comprehension), [cases--filtered-presence-stays-optional](cases/1.0/spec-examples/cases--filtered-presence-stays-optional), [failure-locations-7](cases/1.0/carried/expressions/failure-locations-7) | Example, Carried |
+| A binder is a name and never the discard name `_` | [binder-discard-name](cases/1.0/rules/values/binder-discard-name) | New |
 | A built-in function with a wrong argument form is a type error; other names are unbound | [checks-2](cases/1.0/carried/expressions/checks-2), [comprehensions-5](cases/1.0/carried/expressions/comprehensions-5), [comprehensions-8](cases/1.0/carried/expressions/comprehensions-8), [checks-1](cases/1.0/carried/expressions/checks-1), [binder-on-max](cases/1.0/rules/values/binder-on-max) | Carried, New |
 | All expressions are type checked before reading, even skipped ones | [cases--empty-string-sum](cases/1.0/spec-examples/cases--empty-string-sum), [expressions-9](cases/1.0/carried/expressions/expressions-9), [expressions-10](cases/1.0/carried/expressions/expressions-10), [cases--unbound-unselected-arm](cases/1.0/spec-examples/cases--unbound-unselected-arm) | Example, Carried |
 
@@ -221,7 +222,8 @@ keeps its own [coverage map](COVERAGE.md).
 |---|---|---|
 | A request for another language version is a caller error | [errors--error-call-version](cases/1.0/spec-examples/errors--error-call-version) | Example |
 | A reader spec is prepared before input; a broken one never runs | [parse-only](cases/1.0/carried/smoke/parse-only), [parse-line-error](cases/1.0/carried/smoke/parse-line-error) | Carried |
-| Syntax is validated before names and numbers, so a later syntax error wins | [syntax-before-name](cases/1.0/rules/operations/syntax-before-name), [syntax-before-number](cases/1.0/rules/operations/syntax-before-number) | New |
+| Syntax is validated before names, numbers and patterns, so a later syntax error wins | [syntax-before-name](cases/1.0/rules/operations/syntax-before-name), [syntax-before-number](cases/1.0/rules/operations/syntax-before-number), [syntax-before-pattern](cases/1.0/rules/operations/syntax-before-pattern) | New |
+| Other errors of the reader spec are reported in source order | [duplicate-before-number](cases/1.0/rules/operations/duplicate-before-number), [pattern-before-statement](cases/1.0/rules/operations/pattern-before-statement) | New |
 | Libraries supply qualified constants, with an intrinsic `iris` namespace | [cases--portable-library](cases/1.0/spec-examples/cases--portable-library), [cases--library-all-scalars](cases/1.0/spec-examples/cases--library-all-scalars), [types-1](cases/1.0/carried/types/types-1) | Example, Carried |
 | The leading name of a path is looked up in lexical scope, so a field may be named `gecode` | [field-named-gecode](cases/1.0/rules/operations/field-named-gecode) | New |
 | Duplicate, reserved, missing or unknown libraries and members fail before reading | [cases--library-duplicate-namespace](cases/1.0/spec-examples/cases--library-duplicate-namespace), [cases--library-reserved-namespace](cases/1.0/spec-examples/cases--library-reserved-namespace), [cases--library-unknown-member](cases/1.0/spec-examples/cases--library-unknown-member), [cases--library-duplicate-constant](cases/1.0/spec-examples/cases--library-duplicate-constant) | Example |

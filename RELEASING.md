@@ -44,7 +44,7 @@ that reads Iris 1.0 and a 1.x tag on one that does not, reading the language
 version from the tagged component's source (Rust's `LanguageVersion::SUPPORTED`,
 which Python and TypeScript build in, C++'s `Spec::language_version()` and
 Java's `Spec.languageVersion()`). Every release workflow runs it before it
-builds or publishes anything; for a `rust-v` tag, the crates.io workflow runs
+publishes anything; for a `rust-v` tag, the crates.io workflow runs
 it and so does the [notices check](.github/workflows/rust-release-notices.yml)
 that the binary release waits for.
 

@@ -36,6 +36,7 @@ pub fn failure_to_err(
         }
         Failure::Host(error @ HostError::Cancelled) => resource_stop(py, &error, "cancelled"),
         Failure::Host(error @ HostError::ResourceLimit) => resource_stop(py, &error, "work"),
+        Failure::Host(error @ HostError::Nesting(_)) => resource_stop(py, &error, "nesting"),
         Failure::Host(error @ HostError::SourceTooLarge { .. }) => {
             resource_stop(py, &error, "size")
         }

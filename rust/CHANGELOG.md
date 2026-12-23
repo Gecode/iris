@@ -200,25 +200,31 @@
   function call admits the binder form, and a built-in that takes no binder
   is a type error at its name. `gecode` is an ordinary name, so a field
   `gecode` and its members resolve. A syntax error anywhere wins over name,
-  number and placement errors before it, and the error after a statement's
-  name is at the unexpected token. A float or decimal capture no longer
+  number, pattern and placement errors before it, those errors are reported
+  in source order, and the error after a statement's name is at the
+  unexpected token. A float or decimal capture no longer
   conflicts with a word capture in a choice, and the numbers of a capture's
   reader may be spelled with escapes. A malformed `\u{...}` escape
   no longer panics, and preparing a pattern with many captures takes linear
   time.
 
 - Nesting deeper than this implementation follows is a resource stop, never
-  a language error or a stack overflow: `Spec::parse` fails with
-  `HostError::ResourceLimit`. The parser stops at 256 nested blocks, 320
+  a language error or a stack overflow: `Spec::parse` fails with the new
+  `HostError::Nesting`, whose `Error` has the location. The parser stops at 256 nested blocks, 320
   nested readers and 256 nested expressions, where each operator of a flat
   chain counts. Preparation stops at 320 readers and expressions nested
   together, counting named readers' expansions and the record of each
-  choice's branch. In a debug build, the deepest nesting these maxima admit
+  choice's branch, and at 2^20 schema nodes copied for the uses of named
+  readers, which double when each named reader uses another twice. In a debug build, the deepest nesting these maxima admit
   takes at most about 1.45 MiB of stack to prepare, read and export, within
   a spawned thread's 2 MiB. gecode-iris-syntax reports the stop as
   `DiagnosticCode::Nesting`, whose `as_str()` is now `resource-stop` rather
   than `E-SOURCE-CONTEXT`, and gecode-iris-sema as
   `ErrorCode::Syntax(DiagnosticCode::Nesting)`.
+
+- `until_bigint` of gecode-iris-build takes digits only; other text fails
+  `build()` with a printable error, where it used to be printed into the spec
+  as written.
 
 - Reads charge the work of comparing, copying and scanning text: a
   comparison of two strings or bigints charges the bytes of the shorter, a
@@ -476,6 +482,9 @@
   status 1, and `iris-driver` with exit status 3. `iris lsp` shows it as
   one diagnostic with the tooling code `nesting-limit` and no documentation
   link.
+
+- `iris list` escapes only control characters in the message of a rejected
+  instance; it used to put a backslash before quotes and backslashes too.
 
 - `iris read` selects an instance with `--index N` or `--key K`, where K is
   an int when the declared key is an int and K spells one, and reads every

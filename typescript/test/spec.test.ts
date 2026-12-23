@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { IrisError, languageVersion, Library, Spec, type Selector } from "gecode-iris";
+import {
+  IrisError,
+  languageVersion,
+  Library,
+  ResourceStop,
+  Spec,
+  type Selector,
+} from "gecode-iris";
 
 const ROW = "n: int\nrow: [n] int\n";
 const OPENING = new URL(
@@ -388,4 +395,15 @@ test("specs as deeply nested as the language allows read", () => {
   const parentheses = `x: int\ncheck ${"(".repeat(255)}x${")".repeat(255)} > 0 "positive"\n`;
   using spec = Spec.parse(parentheses);
   assert.throws(() => spec.read("0"), IrisError);
+});
+
+test("a spec nested deeper than the reader follows is a located stop", () => {
+  const blocks = `${"r: {\n".repeat(257)}x: int\n${"}\n".repeat(257)}`;
+  assert.throws(
+    () => Spec.parse(blocks, "deep.iris"),
+    (error) =>
+      error instanceof ResourceStop &&
+      error.reason === "nesting" &&
+      error.message.startsWith("deep.iris:258:1:"),
+  );
 });

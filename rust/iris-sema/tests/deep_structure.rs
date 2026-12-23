@@ -140,3 +140,18 @@ fn readers_and_expressions_count_together() {
     assert!(prepared(blocks_around(256, 40)));
     assert!(!prepared(blocks_around(256, 200)));
 }
+
+/// Each named record uses the one before twice, so the schema doubles at
+/// every level.
+#[test]
+fn named_readers_that_double_the_schema_stop() {
+    let doubled = |depth: usize| {
+        let mut source = "type T0 = int\n".to_owned();
+        for level in 1..depth {
+            source += &format!("type T{level} = {{ a: T{0}, b: T{0} }}\n", level - 1);
+        }
+        source + &format!("x: T{}\n", depth - 1)
+    };
+    assert!(prepared(doubled(10)));
+    assert!(!prepared(doubled(60)));
+}

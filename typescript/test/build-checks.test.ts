@@ -6,8 +6,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   big,
+  bigint,
   BuildError,
   charsOf,
+  decimal,
   eof,
   Field,
   float,
@@ -133,6 +135,8 @@ test("names and numbers without a spelling are printable errors", () => {
     (b) => b.compute("x", intLit(2n ** 63n)),
     (b) => b.compute("x", intLit(0.5)),
     (b) => b.compute("x", big("12a")),
+    (b) => b.field("x").untilBigint("0n] int\ny: [1").read(bigint()),
+    (b) => b.field("x").read(decimal(0.5)),
     (b) =>
       b
         .field("x")

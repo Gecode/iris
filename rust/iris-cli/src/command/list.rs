@@ -93,7 +93,15 @@ fn write_catalog(out: &mut impl Write, path: &str, catalog: &Catalog) -> io::Res
             None => {}
         }
         if let Some(rejection) = entry.rejection() {
-            write!(out, " (rejected: {})", rejection.message().escape_debug())?;
+            write!(out, " (rejected: ")?;
+            for character in rejection.message().chars() {
+                if character.is_control() {
+                    write!(out, "{}", character.escape_default())?;
+                } else {
+                    write!(out, "{character}")?;
+                }
+            }
+            write!(out, ")")?;
         }
         writeln!(out)?;
     }

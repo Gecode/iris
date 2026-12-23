@@ -548,11 +548,11 @@ Typed Preparer::flatten(const Expr &expr, Typed arg) {
 /// array of its cells. The condition or term sees the tags that the filter
 /// establishes.
 Typed Preparer::quantifier(const Expr &expr, const Name &binder) {
+  bindable(binder);
   Typed source = expression(*expr.left);
   const std::optional<Type> element = rows_or_elements(source.type);
   if (!element)
     fail(ErrorCode::SourceType, "a quantifier needs an array", expr.op);
-  bindable(binder);
   push_scope();
   auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
     made.kind = PlanExprKind::Quantifier;

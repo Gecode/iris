@@ -3,6 +3,7 @@
 
 import math
 import sys
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -83,6 +84,21 @@ def test_a_declared_field_is_not_a_builder_handle() -> None:
         b.compute("y", declared)
 
 
+@pytest.mark.parametrize("value", [1.5, 1.0, "1", True])
+def test_a_reader_takes_only_integers_where_it_writes_a_number(value: Any) -> None:
+    b = ib.SpecBuilder()
+    writes: list[Callable[[], object]] = [
+        lambda: ib.decimal(value),
+        lambda: ib.one_of("a", "b").as_indices_from(value),
+        lambda: ib.chars_of("ab").as_indices_from(value),
+        lambda: b.field("x").until_number(value),
+        lambda: b.field("x").keyed(1, "id", value),
+    ]
+    for write in writes:
+        with pytest.raises(TypeError, match="is not an integer"):
+            write()
+
+
 def test_names_and_numbers_without_a_spelling_are_printable_errors() -> None:
     b = ib.SpecBuilder()
     b.field("not a name").read(ib.int_)
@@ -95,6 +111,9 @@ def test_names_and_numbers_without_a_spelling_are_printable_errors() -> None:
     assert kind(b) == "printable"
     b = ib.SpecBuilder()
     b.compute("x", ib.big("12a"))
+    assert kind(b) == "printable"
+    b = ib.SpecBuilder()
+    b.field("x").until_bigint("0n] int\ny: [1").read(ib.bigint)
     assert kind(b) == "printable"
     b = ib.SpecBuilder()
     x = b.capture("x", ib.int_)

@@ -3,8 +3,8 @@
 Iris is a declarative language for reading text instance files, such as
 benchmark files for constraint and SAT solvers. A program in Iris, called a
 reader spec, describes the layout of a file. An implementation reads the file
-with it and returns named, typed arrays of data, or an error with its line and
-column.
+with it and returns a record of named, typed fields, or an error with its line
+and column.
 
 The language comes from Gecode 6.5.0, which added it as `gecode/instance`
 ([Gecode/gecode#270](https://github.com/Gecode/gecode/pull/270)). This
@@ -17,7 +17,11 @@ repository makes it a standalone project with its own versions:
 
 ## Status
 
-Iris 0.1 is implemented. Version 0.1.0 is released for Rust (crates on
+The code on `main` reads Iris 1.0 in Rust, Python, TypeScript and C++. Java and
+Kotlin read the language of its first example so far. Nothing that reads
+Iris 1.0 is released.
+
+The released packages have version 0.1.0 and read Iris 0.1: Rust (crates on
 crates.io and CLI binaries on GitHub), Python (PyPI), TypeScript (npm), and
 C++ (a source archive on GitHub). The Java and Kotlin libraries, the JetBrains
 plugin, the VS Code extension, and the skill package are not released yet.
@@ -27,33 +31,28 @@ deliverable, and the milestones.
 
 ## An example
 
-This reader spec reads DIMACS CNF files, the input format of SAT solvers:
+This Iris 1.0 reader spec reads DIMACS CNF files, the input format of SAT
+solvers:
 
 ```
-format dimacs-cnf
-
 comment "c"
 stop "%"
-line "p cnf {vars:0..} {clauses:0..}"
-repeat clauses {
-  list clause: -vars..vars until 0
-}
+line "p cnf {vars:0..} {n:0..}"
+clauses: [n] [until 0] -vars..vars
 ```
 
-A line that starts with `c` is a comment, unless a letter or digit follows the
-`c` (so `c foo` is a comment and `cfoo` is not). A line that starts with `%`
-ends the data, as in the SATLIB files. The problem line gives `vars` and
-`clauses`. Each clause is a list of literals between
-`-vars` and `vars`, ended by a `0` that is not stored. The data holds the
-integers `vars` and `clauses` and the ragged array `clause`, with one row per
-clause.
+A line that starts with `c` is a comment. A line that starts with `%` ends the
+data, as in the SATLIB files. The problem line gives `vars` and `n`, the number
+of clauses. Each clause is an array of literals between `-vars` and `vars`,
+ended by a `0` that is not stored. The data is a record of the integers `vars`
+and `n` and the array `clauses`, whose elements are arrays of their own lengths.
 
 ## Repository layout
 
 | Directory | Contents |
 |---|---|
 | [`spec/`](spec/) | The Iris Language Specification (normative) |
-| [`conformance/`](conformance/) | The conformance suite, its runner, and the Gecode adapter |
+| [`conformance/`](conformance/) | The conformance suite, its runner, and the Gecode adapter for Iris 0.1 |
 | [`formats/`](formats/) | Reader specs for standard benchmark formats |
 | [`rust/`](rust/) | The Rust reference implementation, the `iris` CLI, and the language server |
 | [`python/`](python/) | The Python package, a binding to the Rust crate |

@@ -22,14 +22,14 @@ C++ exposes `static constexpr std::string_view Spec::language_version() noexcept
 and Java and Kotlin use `public static String Spec.languageVersion()`.
 Design-019 follows the narrowed decision by centralizing reporting without
 version arguments or stored per-spec versions. The native drivers use these
-accessors for option validation, usage and JSON. An unsupported request returns
-status 2 with empty stdout before loading files and names the requested and
-supported versions. All five APIs report `"1.0"`. Rust retains its typed parse
+accessors for option validation, usage and JSON. An unsupported request answers
+with the error document of `E-CALL-VERSION` and status 1 before loading files,
+and names the requested and supported versions. All five APIs report `"1.0"`. Rust retains its typed parse
 signatures and exhaustive version enum, whose one variant is now `V1_0`; the
 0.1 variant `V0_1` was removed, a deliberate major API break.
 The CLI protocol constant `PARSE_SUCCESS` becomes `parse_success()` with the
-same output bytes. These changes add no 1.0 runtime support. The
-[language decisions](1.0-triage.md) apply to the 1.0 target.
+same output bytes. The [language decisions](1.0-triage.md) apply to the 1.0
+target.
 
 ## 1. Status, scope and terms
 

@@ -61,7 +61,10 @@ pub(crate) fn lex(source: &str, origin: Arc<str>) -> Lexed {
             }
             b'#' => {
                 offset += 1;
-                while offset < bytes.len() && !matches!(bytes[offset], b'\n' | b'\r') {
+                // Only spaces, tabs and line breaks are blank, so a form feed
+                // or a vertical tab ends the comment as an invalid character.
+                while offset < bytes.len() && !matches!(bytes[offset], b'\n' | b'\r' | 0x0b | 0x0c)
+                {
                     offset += 1;
                 }
                 K::Comment

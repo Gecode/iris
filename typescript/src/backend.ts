@@ -231,7 +231,12 @@ function hostFailure(category: string, message: string): Error {
     : new Error(message);
 }
 
-const STOP_REASONS: ReadonlySet<string> = new Set<StopReason>(["work", "cancelled", "size"]);
+const STOP_REASONS: ReadonlySet<string> = new Set<StopReason>([
+  "work",
+  "cancelled",
+  "size",
+  "nesting",
+]);
 
 function isStopReason(reason: string): reason is StopReason {
   return STOP_REASONS.has(reason);

@@ -13,6 +13,13 @@ impl Resolver<'_> {
     ) -> Result<Pattern, Error> {
         // The span walks the whole pattern, so it is computed once.
         let pattern_span = span(node);
+        // The tree of a malformed pattern is incomplete, and nothing before
+        // it failed.
+        if let Some(error) = &self.literal_error
+            && error.range.start() <= pattern_span.start()
+        {
+            return Err(error.clone());
+        }
         let mut items = Vec::new();
         for child in node.children() {
             match child.kind() {

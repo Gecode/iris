@@ -177,12 +177,13 @@ export class IrisInternalError extends Error {
 }
 
 /** Why a resource stop ended an operation. */
-export type StopReason = "work" | "cancelled" | "size";
+export type StopReason = "work" | "cancelled" | "size" | "nesting";
 
 /**
  * An operation stopped at a resource limit: its work budget was spent
- * (`"work"`), its signal was aborted (`"cancelled"`), or a source, input or
- * result was too large to read or transfer (`"size"`). A stop is not a
+ * (`"work"`), its signal was aborted (`"cancelled"`), a source, input or
+ * result was too large to read or transfer (`"size"`), or a reader spec nests
+ * deeper than the package follows (`"nesting"`). A stop is not a
  * language error: it has no code, is not an `IrisError`, and leaves no
  * partial result.
  */

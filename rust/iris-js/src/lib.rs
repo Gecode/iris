@@ -374,6 +374,7 @@ pub(crate) fn failure_envelope(failure: Failure) -> String {
             Err(error) => error,
         },
         Failure::Host(error @ HostError::ResourceLimit) => stop("work", &error.to_string()),
+        Failure::Host(error @ HostError::Nesting(_)) => stop("nesting", &error.to_string()),
         Failure::Host(error @ HostError::Cancelled) => stop("cancelled", &error.to_string()),
         Failure::Host(error @ HostError::SourceTooLarge { .. }) => stop("size", &error.to_string()),
         Failure::Unsupported(feature) => host("unsupported", &feature.to_string()),

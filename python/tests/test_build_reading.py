@@ -155,3 +155,13 @@ def test_a_discarded_arm_reads_its_section_and_keeps_nothing() -> None:
     data = read(b, "TYPE x\nNOTE a\nNOTE b\nBOX 3\nSIZE 4\n")
     assert data[size] == 4
     assert repr(b.build().schema).endswith('{"record":[["size","int"]]}>')
+
+
+def test_subnormal_and_underflowing_float_literals_build_and_read() -> None:
+    b = ib.SpecBuilder()
+    tiny = b.compute("tiny", ib.lit(5e-324))
+    negative = b.compute("negative", ib.lit(-1e-310))
+    assert b.source() == "tiny = 5e-324\nnegative = -1e-310\n"
+    data = read(b, "")
+    assert data[tiny] == 5e-324
+    assert data[negative] == -1e-310

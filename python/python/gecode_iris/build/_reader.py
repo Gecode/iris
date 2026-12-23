@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
 from gecode_iris._error import CallSite
 from gecode_iris._handle import DEEPEST_STATIC
-from gecode_iris.build._expr import Expr, IntExpr, operand
+from gecode_iris.build._expr import Expr, IntExpr, integer, operand
 from gecode_iris.build._handle import Field, make
 from gecode_iris.build._print import quoted
 from gecode_iris.build._site import caller
@@ -76,7 +76,7 @@ class OneOf(StrReader):
     def as_indices_from(self, base: int) -> IntReader:
         """``... as indices from b``: the position of the label, counting
         from ``base``."""
-        return IntReader((*self._tokens, ("text", f" as indices from {int(base)}")), "int")
+        return IntReader((*self._tokens, ("text", f" as indices from {integer(base)}")), "int")
 
 
 class Decimal(IntReader):
@@ -162,7 +162,7 @@ class Chars(Array1[_R_co]):
     def as_indices_from(self, base: int) -> Array1[IntReader]:
         """``... as indices from b``: each character's position in the
         alphabet, counting from ``base``."""
-        return Array1((*self._tokens, ("text", f" as indices from {int(base)}")), "int", 1)
+        return Array1((*self._tokens, ("text", f" as indices from {integer(base)}")), "int", 1)
 
 
 class DynReader(Reader):
@@ -225,7 +225,7 @@ def bigint_range(low: object = None, high: object = None, *, below: object = Non
 def decimal(places: int) -> Decimal:
     """``decimal places p``: an exact decimal, read as an int in units of
     ``10^-places``."""
-    return Decimal((("text", f"decimal places {int(places)}"),), "int")
+    return Decimal((("text", f"decimal places {integer(places)}"),), "int")
 
 
 def one_of(*labels: str) -> OneOf:
@@ -525,11 +525,13 @@ class Read(Generic[_O]):
 
     def until_number(self, sentinel: int) -> Read[Any]:
         """``[until -1] scalar``: scalars up to a sentinel number."""
-        return self._prefix((("text", f"[until {int(sentinel)}] "),))
+        return self._prefix((("text", f"[until {integer(sentinel)}] "),))
 
     def until_bigint(self, sentinel: int | str) -> Read[Any]:
         """``[until 0n] scalar``, with a bigint sentinel."""
-        return self._prefix((("text", f"[until {sentinel}n] "),))
+        return self._prefix(
+            (("text", "[until "), ("expr", (("bigint", str(sentinel)),), EXPR), ("text", "] "))
+        )
 
     def line(self) -> Read[Any]:
         """``line reader``: the reader reads one whole line."""
@@ -601,7 +603,7 @@ class Read(Generic[_O]):
         opened = (
             ("text", "keyed "),
             ("expr", operand(count, "int"), ATOM),
-            ("text", f" by {by} from {int(base)} line"),
+            ("text", f" by {by} from {integer(base)} line"),
         )
         if self._target is None:
             self._take()

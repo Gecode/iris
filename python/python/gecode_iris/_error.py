@@ -56,18 +56,21 @@ class ResourceStop(Exception):
     """A read, catalog or rendering stopped at a resource limit.
 
     ``reason`` is ``"cancelled"`` when a ``CancellationToken`` was cancelled,
-    ``"work"`` when the ``max_work`` budget ran out and ``"size"`` when an
-    input or reader spec was too large. A stop is a host outcome, not a
+    ``"work"`` when the ``max_work`` budget ran out, ``"size"`` when an
+    input or reader spec was too large and ``"nesting"`` when a reader spec
+    nests deeper than the package follows. A stop is a host outcome, not a
     language error: it has no error code, is not an ``Error``, and leaves no
     partial result.
     """
 
     __module__ = "gecode_iris"
 
-    reason: Literal["cancelled", "work", "size"]
+    reason: Literal["cancelled", "work", "size", "nesting"]
     """Which limit stopped the operation."""
 
-    def __init__(self, message: str, reason: Literal["cancelled", "work", "size"]) -> None:
+    def __init__(
+        self, message: str, reason: Literal["cancelled", "work", "size", "nesting"]
+    ) -> None:
         super().__init__(message)
         self.reason = reason
 

@@ -424,6 +424,14 @@ void builder_checks() {
     const auto error = build_error([&] { static_cast<void>(b.build()); });
     check(error && error->kind() == BuildErrorKind::Printable, "printable");
   }
+  // A bigint sentinel is digits, so its text cannot add a statement.
+  {
+    SpecBuilder b;
+    static_cast<void>(
+        b.field("x").until_bigint("0n] int\ny: [1").read(bigint()));
+    const auto error = build_error([&] { static_cast<void>(b.build()); });
+    check(error && error->kind() == BuildErrorKind::Printable, "a sentinel");
+  }
   // Every function that takes a name refuses text that is not one, so no
   // text can add statements to the spec.
   {
