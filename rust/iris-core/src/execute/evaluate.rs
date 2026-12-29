@@ -344,7 +344,7 @@ impl Execution<'_> {
     }
     fn location_at(&self, column: usize, row: usize) -> Option<ValueLocation> {
         match self.origins[column].get(row)? {
-            Origin::Value(location) => Some(*location),
+            Origin::Value(location) => Some(location),
             Origin::None => None,
             Origin::Token(_) | Origin::Start(_) | Origin::Computed => {
                 Some(ValueLocation::new(column, row))

@@ -333,6 +333,7 @@ dependencies = [
 name = "gecode-iris"
 version = "0.1.0"
 dependencies = [
+ "allocation-counter",
  "gecode-iris-build",
  "gecode-iris-cli",
  "gecode-iris-conformance",

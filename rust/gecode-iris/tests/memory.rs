@@ -1,0 +1,108 @@
+//! What reading holds, as the allocations of this thread:
+//! `allocation-counter` replaces the global allocator of this test binary.
+use allocation_counter::{AllocationInfo, measure};
+use gecode_iris::handle::{D1, D2, Field, Int};
+use gecode_iris::{Data, Params, ReadOptions, Selector, Spec};
+
+fn spec(source: &str) -> Spec {
+    Spec::parse(source.as_bytes(), "reader").expect("a valid spec")
+}
+
+fn read(source: &str, input: &str) -> (Data, AllocationInfo) {
+    let spec = spec(source);
+    let mut data = None;
+    let used = measure(|| {
+        data = Some(
+            spec.read(input.as_bytes(), "input", &Params::new())
+                .unwrap(),
+        );
+    });
+    (data.unwrap(), used)
+}
+
+/// While a column of ints grows, the reader holds at most the old and new
+/// buffers of its values and of their origins, of eight bytes each.
+#[test]
+fn an_int_holds_its_value_and_a_packed_origin() {
+    const COUNT: usize = 1 << 16;
+    let input = "7 ".repeat(COUNT);
+    let (_, used) = read(&format!("xs: [{COUNT}] int\n"), &input);
+    let most = (16 + 8) * COUNT as u64 + 4096;
+    assert!(used.bytes_max <= most, "{used:?}, at most {most}");
+}
+
+/// A count allocates nothing before its values arrive.
+#[test]
+fn claimed_counts_allocate_nothing() {
+    for (source, input) in [
+        ("n: int\nxs: [n] int\n", "10000000000 1 2"),
+        (
+            "n: int\nxs: [n] { a: int, b: [n] int }\n",
+            "10000000000 1 2",
+        ),
+        ("n: int\nm: matrix[n, n] int\n", "3000000000 1 2"),
+        (
+            "n: int\np: layouts { \"L\" => lower by rows }\nm: matrix[n, n] int layout p\n",
+            "3000000000 L 1 2",
+        ),
+        (
+            "n: int\nxs: keyed n by id from 1 line { id: int, x: int }\n",
+            "10000000000\n2 1\n",
+        ),
+        ("n: int\ninstances n { a: int }\n", "10000000000 1 2"),
+    ] {
+        let spec = spec(source);
+        let used = measure(|| {
+            spec.catalog(input.as_bytes(), "input", &Params::new())
+                .map(drop)
+                .or_else(|_| {
+                    spec.read(input.as_bytes(), "input", &Params::new())
+                        .map(drop)
+                })
+                .expect_err("the input ends early");
+        });
+        assert!(used.bytes_max < 16_384, "{source}: {used:?}");
+    }
+}
+
+/// Instances that a selection passes over leave nothing behind.
+#[test]
+fn passed_instances_hold_no_memory() {
+    let spec = spec("instances { name: word, xs: [8] int, check sum(xs) > 0 \"empty\" }");
+    let peak = |count: u64| {
+        let input = "name 1 2 3 4 5 6 7 8\n".repeat(count as usize);
+        let used = measure(|| {
+            spec.read_instance(
+                input.as_bytes(),
+                "input",
+                &Params::new(),
+                &Selector::Index(count - 1),
+                &ReadOptions::default(),
+            )
+            .unwrap();
+        });
+        used.bytes_max
+    };
+    assert_eq!(peak(10_000), peak(10));
+}
+
+/// Columns borrow their values from the data.
+#[test]
+fn columns_borrow_their_values() {
+    const ROWS: usize = 1000;
+    let input = "3 1 2 3\n".repeat(ROWS);
+    let source = "rows: [1000] { n: int, xs: [n] int }\n";
+    let (data, _) = read(source, &input);
+    let count: Field<Int, D1> = Field::declared(&["rows", "n"]);
+    let values: Field<Int, D2> = Field::declared(&["rows", "xs"]);
+    let used = measure(|| {
+        let total: i64 = data.get(count).iter().sum();
+        assert_eq!(total, 3 * ROWS as i64);
+        let total: i64 = data.get(values).iter().flat_map(|row| row.iter()).sum();
+        assert_eq!(total, 6 * ROWS as i64);
+        let projection = data.record().root().project(&["rows", "xs"]).unwrap();
+        let rows = projection.int_rows().unwrap();
+        assert_eq!(rows.map(<[i64]>::len).sum::<usize>(), 3 * ROWS);
+    });
+    assert!(used.bytes_total < 1024, "{used:?}");
+}

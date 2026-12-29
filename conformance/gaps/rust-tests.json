@@ -23,6 +23,7 @@
       "tests/format_builders.rs",
       "tests/macro_errors.rs",
       "tests/macro_handles.rs",
+      "tests/memory.rs",
       "tests/opening_consumer.rs",
       "tests/python_round_trip.rs",
       "tests/python_views.rs",

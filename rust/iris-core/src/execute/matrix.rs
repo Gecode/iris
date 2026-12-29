@@ -2,7 +2,7 @@
 //! bounded by the input lines as the row boundary says, or one triangle of
 //! a square matrix in a packed layout's order. No dimension reserves
 //! storage.
-use super::{Execution, Origin, PathPart, scalar::Scalar};
+use super::{Execution, PathPart, scalar::Scalar};
 use crate::{Failure, HostError, record::Column};
 use gecode_iris_sema::{
     BigInt,
@@ -143,7 +143,8 @@ impl<'a> Execution<'a> {
             Column::BigInt(values) => arrange(values, start, &sources, BigInt::zero()),
             _ => unreachable!("numeric cells"),
         }
-        arrange(&mut self.origins[cells], start, &sources, Origin::None);
+        let (origins, none) = self.origins[cells].packed();
+        arrange(origins, start, &sources, none);
         Ok(())
     }
     /// Evaluate a matrix dimension, which must not be negative.

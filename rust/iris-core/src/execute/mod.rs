@@ -6,6 +6,7 @@ mod evaluate;
 mod instances;
 mod keyed;
 mod matrix;
+mod origins;
 mod parameter;
 mod pattern;
 mod repeat;
@@ -26,6 +27,7 @@ use gecode_iris_sema::{
     },
 };
 use gecode_iris_syntax::TextRange;
+use origins::Origins;
 use std::{collections::HashSet, ops::Range, rc::Rc, sync::Arc};
 
 /// The bigint digits or string bytes that one unit of work pays for.
@@ -61,7 +63,7 @@ impl ValueLocation {
     }
 }
 /// Where a stored value came from. Every column has one origin per row.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 enum Origin {
     /// A scalar read from these input bytes.
     Token(Range<usize>),
@@ -224,7 +226,7 @@ struct Execution<'a> {
     origin: &'a str,
     cursor: Cursor<'a>,
     columns: Vec<Column>,
-    origins: Vec<Vec<Origin>>,
+    origins: Vec<Origins>,
     /// The start of each scope level's values in `bindings`.
     frames: Vec<usize>,
     bindings: Vec<Evaluated>,
@@ -268,7 +270,7 @@ pub(crate) fn run(
 ) -> Result<(Outcome, u64), Failure> {
     let mut columns = Vec::new();
     Column::allocate(&prepared.storage, &mut columns);
-    let origins = vec![Vec::new(); columns.len()];
+    let origins = vec![Origins::default(); columns.len()];
     let mut execution = Execution {
         schema: &prepared.storage,
         source,
@@ -644,7 +646,7 @@ impl<'a> Execution<'a> {
             let start = self.record_start(innermost);
             let computed = &mut self.records.last_mut().expect("an open record").computed;
             for value in std::mem::take(computed) {
-                self.origins[value.column][value.row] = Origin::Start(start);
+                self.origins[value.column].set(value.row, Origin::Start(start));
             }
         }
         self.records.pop();
@@ -691,9 +693,9 @@ impl<'a> Execution<'a> {
     fn start(&self, column: usize, row: usize) -> Option<usize> {
         match self.origins[column].get(row)? {
             Origin::Token(bytes) => Some(bytes.start),
-            Origin::Start(at) => Some(*at),
+            Origin::Start(at) => Some(at),
             Origin::Value(location) if location.part != ValuePart::Whole => {
-                self.input(*location).map(|bytes| bytes.start)
+                self.input(location).map(|bytes| bytes.start)
             }
             // An alias of a computed value has no start of its own. Its input
             // is the start of its record, which may be the one asking.
@@ -731,9 +733,9 @@ impl<'a> Execution<'a> {
             return Some(at..at);
         }
         match self.origins[location.column].get(location.row)? {
-            Origin::Token(bytes) => Some(bytes.clone()),
-            Origin::Start(at) => Some(*at..*at),
-            Origin::Value(source) => self.input(*source),
+            Origin::Token(bytes) => Some(bytes),
+            Origin::Start(at) => Some(at..at),
+            Origin::Value(source) => self.input(source),
             Origin::Computed => {
                 let record = self
                     .records
@@ -859,7 +861,8 @@ impl<'a> Execution<'a> {
     /// Allocate a temporary column tree for `schema` after every column.
     fn temporary(&mut self, schema: &Schema) -> usize {
         let temporary = Column::allocate(schema, &mut self.columns);
-        self.origins.resize_with(self.columns.len(), Vec::new);
+        self.origins
+            .resize_with(self.columns.len(), Origins::default);
         temporary
     }
     /// Drop the temporary column tree at `temporary` and every column after.

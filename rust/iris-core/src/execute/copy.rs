@@ -179,9 +179,10 @@ impl Execution<'_> {
                     .map_or(Origin::None, |bytes| Origin::Start(bytes.start))
             }
             Mode::Move { floor } if location.column >= floor => {
-                match &self.origins[location.column][location.row] {
-                    Origin::Value(source) => self.copied(Some(*source), target, mode),
-                    origin => origin.clone(),
+                let origin = self.origins[location.column].get(location.row);
+                match origin.expect("a stored value has an origin") {
+                    Origin::Value(source) => self.copied(Some(source), target, mode),
+                    origin => origin,
                 }
             }
             _ => Origin::Value(location),
