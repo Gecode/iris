@@ -199,11 +199,9 @@ fn is_expression(kind: K) -> bool {
         kind,
         K::Literal
             | K::Name
-            | K::HostConstant
             | K::Parenthesized
             | K::Unary
             | K::Binary
-            | K::Power
             | K::Call
             | K::Comprehension
             | K::IndexExpression

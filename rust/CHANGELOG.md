@@ -85,7 +85,8 @@
 
 - gecode-iris-syntax no longer has the names of Iris 0.1 forms that its parser
   never gives: `SyntaxKind::{List, Find, Index, Repeat, Each, Offset,
-  Terminators}`, `ParseCheckKind::{ReadForm, Offset}` and
+  Terminators, If, CurrentValue, Ellipsis, HostConstant, Power,
+  AlphabetOption}`, `ParseCheckKind::{ReadForm, Offset}` and
   `DiagnosticCode::Placement`. To migrate, delete the match arms for them.
 
 - Plumbing of the builder and the CLI is hidden from the documentation and

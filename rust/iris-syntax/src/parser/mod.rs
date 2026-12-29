@@ -497,15 +497,11 @@ impl Parser<'_> {
                 "comment" | "stop" | "separators" | "ignore" => K::Setting,
                 "expect" => K::Expect,
                 "param" => K::Param,
-
                 "type" => K::TypeDefinition,
                 "line" => K::Line,
-
                 "skip" => K::Skip,
-
                 "instances" => K::Instances,
                 "sections" => K::Sections,
-
                 "let" => K::Let,
                 "check" => K::Check,
                 _ => K::Error,
@@ -591,7 +587,6 @@ impl Parser<'_> {
                 self.block()
             }
             K::Sections => self.sections(),
-            K::If => self.if_contents(),
             _ => unreachable!("statement kind is dispatched above"),
         }
     }
@@ -713,23 +708,6 @@ impl Parser<'_> {
         })();
         self.finish();
         result
-    }
-    fn if_contents(&mut self) -> PResult {
-        self.expression()?;
-        self.block()?;
-        if self.eat("else") {
-            if self.at("if") {
-                if self.block_depth == MAX_BLOCK_DEPTH {
-                    return self.stop("blocks are nested too deeply");
-                }
-                self.block_depth += 1;
-                self.statement(false);
-                self.block_depth -= 1;
-            } else {
-                self.block()?;
-            }
-        }
-        Ok(())
     }
     fn statement_ahead(&self) -> bool {
         self.declaration_ahead()

@@ -16,7 +16,6 @@ pub(super) fn is_statement(kind: K) -> bool {
             | K::Skip
             | K::Instances
             | K::Sections
-            | K::If
             | K::Let
             | K::Check
     )
@@ -58,13 +57,6 @@ impl Layout<'_> {
             match child.kind() {
                 K::Block => self.prepare_body(&child, indent),
                 K::Type | K::SparseKeyed => self.prepare_reader(&child, indent),
-                K::If | K::Declaration if node.kind() == K::If => {
-                    let first = self.atom_range(&child).start;
-                    self.prepare_statement(&child, indent);
-                    if self.gaps[first].line {
-                        self.gaps[first].indent = indent + 2;
-                    }
-                }
                 _ => {}
             }
         }
@@ -203,7 +195,6 @@ impl Layout<'_> {
                 | K::Comprehension
                 | K::Dimension
                 | K::Unary
-                | K::AlphabetOption
                 | K::Field
                 | K::Range
                 | K::SparseKeyed
@@ -237,14 +228,6 @@ impl Layout<'_> {
                     self.set_tight(operand);
                 }
             }
-            K::AlphabetOption => {
-                if let Some(&minus) = sig.get(1)
-                    && self.atoms[minus].text == "-"
-                    && let Some(&value) = sig.get(2)
-                {
-                    self.set_tight(value);
-                }
-            }
             K::Field => self.set_field_spacing(&sig),
             // A sparse arm's key range comes before its payload, so its `..`
             // is the arm's first.
@@ -262,7 +245,7 @@ impl Layout<'_> {
                 }
             }
             // A pattern is one atom, and a format has only its name.
-            K::Pattern | K::Capture | K::Format => return false,
+            K::Pattern | K::Format => return false,
             _ => {}
         }
         true
@@ -328,9 +311,6 @@ impl Layout<'_> {
                     }
                 }
                 K::Arm if node.kind() == K::Sections => self.format_statement(&child, indent + 2),
-                K::If | K::Declaration if node.kind() == K::If => {
-                    self.format_statement(&child, indent)
-                }
                 _ => {}
             }
         }

@@ -54,7 +54,7 @@ pub fn colors(parsed: &Parse, source: &str) -> Vec<ColorRun> {
                 if token.parent().is_some_and(|node| {
                     !matches!(
                         node.kind(),
-                        K::Name | K::Field | K::CurrentValue | K::Capture | K::Declaration
+                        K::Name | K::Field | K::Capture | K::Declaration
                     )
                 }) =>
             {

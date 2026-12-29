@@ -8,11 +8,9 @@ pub(super) fn is_expression(kind: K) -> bool {
         kind,
         K::Literal
             | K::Name
-            | K::HostConstant
             | K::Parenthesized
             | K::Unary
             | K::Binary
-            | K::Power
             | K::Call
             | K::Comprehension
             | K::IndexExpression
@@ -74,7 +72,7 @@ impl Layout<'_> {
             return;
         }
         match node.kind() {
-            K::Binary | K::Power => {
+            K::Binary => {
                 let mut operands = Vec::new();
                 let mut operators = Vec::new();
                 self.collect_binary_chain(node, precedence(node), &mut operands, &mut operators);
@@ -116,7 +114,7 @@ impl Layout<'_> {
         operands: &mut Vec<SyntaxNode>,
         operators: &mut Vec<usize>,
     ) {
-        if matches!(node.kind(), K::Binary | K::Power) && precedence(node) == level {
+        if node.kind() == K::Binary && precedence(node) == level {
             let mut children = node.children();
             let left = children.next().expect("clean binary has left operand");
             let right = children.next().expect("clean binary has right operand");
@@ -228,7 +226,7 @@ impl Layout<'_> {
             || (node.kind() == K::Dimension
                 && node
                     .children()
-                    .all(|child| matches!(child.kind(), K::Literal | K::Name | K::HostConstant)))
+                    .all(|child| matches!(child.kind(), K::Literal | K::Name)))
         {
             return false;
         }
@@ -271,9 +269,6 @@ impl Layout<'_> {
 }
 
 fn precedence(node: &SyntaxNode) -> u8 {
-    if node.kind() == K::Power {
-        return 7;
-    }
     let operator = binary_operator(node);
     match operator.text() {
         "||" => 1,
@@ -281,13 +276,13 @@ fn precedence(node: &SyntaxNode) -> u8 {
         "==" | "!=" => 3,
         "<" | ">" | "<=" | ">=" => 4,
         "+" | "-" => 5,
-        "*" | "/" | "%" => 6,
-        _ => 7,
+        // `*`, `/` and `%`
+        _ => 6,
     }
 }
 
 fn is_atomic(node: &SyntaxNode) -> bool {
-    matches!(node.kind(), K::Literal | K::Name | K::HostConstant)
+    matches!(node.kind(), K::Literal | K::Name)
         || (node.kind() == K::Unary && node.children().all(|child| is_atomic(&child)))
 }
 
