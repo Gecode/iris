@@ -2,13 +2,15 @@ package dev.gecode.iris.driver;
 
 import dev.gecode.iris.Selector;
 import dev.gecode.iris.Spec;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.SequencedMap;
 import java.util.function.Function;
 
 /**
  * The JSON of the driver protocol: the documents of a parse and a stop, the parameters and the
- * selector.
+ * selector. Also the lines that {@link Serve} reads and writes.
  */
 final class Json {
   /** The document of a successful parse. */
@@ -29,9 +31,24 @@ final class Json {
   static String stop(String kind, String message) {
     var out =
         new StringBuilder("{\"iris\":\"" + Spec.languageVersion() + "\",\"stop\":{\"kind\":\"");
-    out.append(kind).append("\",\"message\":\"");
-    for (int k = 0; k < message.length(); k++) {
-      char next = message.charAt(k);
+    out.append(kind).append("\",\"message\":");
+    quote(out, message);
+    return out.append("}}\n").toString();
+  }
+
+  /** Returns the line with which {@link Serve} answers one request. */
+  static String answer(int status, String stdout, String stderr) {
+    var out = new StringBuilder("{\"status\":").append(status).append(",\"stdout\":");
+    quote(out, stdout);
+    out.append(",\"stderr\":");
+    quote(out, stderr);
+    return out.append("}\n").toString();
+  }
+
+  private static void quote(StringBuilder out, String text) {
+    out.append('"');
+    for (int k = 0; k < text.length(); k++) {
+      char next = text.charAt(k);
       if (next == '"' || next == '\\') {
         out.append('\\').append(next);
       } else if (next < ' ' || Character.isSurrogate(next)) {
@@ -40,7 +57,27 @@ final class Json {
         out.append(next);
       }
     }
-    return out.append("\"}}\n").toString();
+    out.append('"');
+  }
+
+  /**
+   * Decodes {@code text}, a JSON array of strings.
+   *
+   * @throws IllegalArgumentException for anything else
+   */
+  static List<String> strings(String text) {
+    Json json = new Json("request", text);
+    List<String> strings = new ArrayList<>();
+    json.expect('[');
+    if (!json.accept(']')) {
+      do {
+        json.skipSpace();
+        strings.add(json.string());
+      } while (json.accept(','));
+      json.expect(']');
+    }
+    json.end();
+    return strings;
   }
 
   /**
@@ -119,11 +156,15 @@ final class Json {
       } while (accept(','));
       expect('}');
     }
+    end();
+    return entries;
+  }
+
+  private void end() {
     skipSpace();
     if (position != text.length()) {
-      throw invalid("content after the object");
+      throw invalid("content after the end");
     }
-    return entries;
   }
 
   private long integer() {

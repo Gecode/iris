@@ -346,11 +346,24 @@ By hand from the root, after `./gradlew :iris-driver:installDist` in `java/`:
 (cd rust && cargo run --locked -p gecode-iris-conformance -- run --version 1.0 --driver "\"$PWD/../java/iris-driver/build/install/iris-driver/bin/iris-driver\"" ../conformance/cases/1.0)
 ```
 
-This form needs a Unix shell script; see [Windows](#windows). The driver has no
-persistent mode, so a JVM starts for each request. The start script's
-`-XX:TieredStopAtLevel=1`, `-XX:+UseSerialGC` and `-XX:-UsePerfData` bring a
-start to about 0.13 seconds. The start script reads `JAVA_OPTS` and
-`IRIS_DRIVER_OPTS`.
+This form needs a Unix shell script; see [Windows](#windows). A JVM starts for
+each request. The start script's `-XX:TieredStopAtLevel=1`, `-XX:+UseSerialGC`
+and `-XX:-UsePerfData` bring a start to about 0.13 seconds. The start script
+reads `JAVA_OPTS` and `IRIS_DRIVER_OPTS`.
+
+A second start script, `iris-driver-serve`, answers many requests in one JVM. It
+is for differential runs alone and no part of the driver protocol: it reads the
+arguments of each request as a line with a JSON array, and writes a line with the
+JSON members `status`, `stdout` and `stderr`. From `rust/`, after building the
+Rust driver in release mode:
+
+```sh
+cargo run --release --locked -p gecode-iris-conformance -- differential --version 1.0 \
+  --driver "\"$PWD/target/release/iris-driver\"" \
+  --server "\"$PWD/../java/iris-driver/build/install/iris-driver/bin/iris-driver-serve\"" \
+  --duration 60 --jobs 4 --keep /tmp/iris-differential \
+  ../conformance/cases/1.0 ../formats
+```
 
 ## Continuous integration
 
@@ -371,9 +384,10 @@ actionlint .github/workflows/java.yml .github/workflows/java-release.yml
 ```
 
 The scheduled [`assurance.yml`](../.github/workflows/assurance.yml) compares the
-saved 0.1 Java driver with the saved Rust driver for five minutes on Ubuntu,
-through the [Java 0.1 action](../.github/actions/java-0.1/action.yml), and
-reports a difference, with its reduced case, in an issue.
+live Java and Rust drivers on generated and mutated 1.0 cases for half an hour on
+Ubuntu. It also compares the saved 0.1 drivers for five minutes, through the
+[Java 0.1 action](../.github/actions/java-0.1/action.yml). It reports a
+difference, with its reduced case, in an issue.
 
 ### Windows
 

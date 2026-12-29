@@ -13,7 +13,19 @@ application {
 // The POSIX start script picks the locale of the JVM before it starts it.
 val launcherLocale = layout.projectDirectory.file("src/launcher/locale.sh")
 
-tasks.startScripts {
+// A second start script runs one JVM for the many requests of a differential run.
+val serveScripts =
+    tasks.register<CreateStartScripts>("serveScripts") {
+      applicationName = "iris-driver-serve"
+      mainClass = "dev.gecode.iris.driver.Serve"
+      classpath = tasks.startScripts.get().classpath
+      defaultJvmOpts = application.applicationDefaultJvmArgs
+      outputDir = layout.buildDirectory.dir("serve-scripts").get().asFile
+    }
+
+distributions.main { contents { from(serveScripts) { into("bin") } } }
+
+tasks.withType<CreateStartScripts>().configureEach {
   inputs.file(launcherLocale)
   doLast {
     val exec = "\nexec \"\$JAVACMD\" \"\$@\"\n"
