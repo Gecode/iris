@@ -806,6 +806,18 @@ mod tests {
     use super::*;
     use crate::document::{LineIndex, PositionEncoding};
 
+    /// The URI of a reader spec, and a library beside it.
+    const READER: &str = if cfg!(windows) {
+        "file:///C:/tmp/reader.iris"
+    } else {
+        "file:///tmp/reader.iris"
+    };
+    const LIBRARY: &str = if cfg!(windows) {
+        "C:\\tmp\\lib.iris-library"
+    } else {
+        "/tmp/lib.iris-library"
+    };
+
     fn directives(source: &str) -> Directives {
         let parsed = gecode_iris_syntax::parse(
             source.as_bytes(),
@@ -814,7 +826,7 @@ mod tests {
         )
         .unwrap();
         let positions = Positions::new(source, &LineIndex::new(source), PositionEncoding::Utf16);
-        let uri = "file:///tmp/reader.iris".parse().unwrap();
+        let uri = READER.parse().unwrap();
         parse(parsed.syntax(), &uri, &positions)
     }
 
@@ -834,7 +846,7 @@ mod tests {
             .unwrap();
             let positions =
                 Positions::new(&source, &LineIndex::new(&source), PositionEncoding::Utf16);
-            let uri = "file:///tmp/reader.iris".parse().unwrap();
+            let uri = READER.parse().unwrap();
             let mut work = ParseWork::default();
             let directives = parse_counted(parsed.syntax(), &uri, &positions, &mut work);
             assert_eq!(directives.samples.len(), n);
@@ -874,10 +886,7 @@ mod tests {
         );
         assert!(d.path.is_none());
         assert_eq!(found.libraries.len(), 1);
-        assert_eq!(
-            found.libraries[0].path.as_deref(),
-            Some(Path::new("/tmp/lib.iris-library"))
-        );
+        assert_eq!(found.libraries[0].path.as_deref(), Some(Path::new(LIBRARY)));
     }
     #[test]
     fn default_limits_are_finite() {

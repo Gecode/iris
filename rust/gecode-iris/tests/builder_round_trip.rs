@@ -441,6 +441,10 @@ impl Project {
         }
         main.push_str(
             "];\n\nfn main() {\n    \
+             // The deepest specs need more than the main thread has on Windows.\n    \
+             let thread = std::thread::Builder::new().stack_size(8 << 20);\n    \
+             thread.spawn(run).unwrap().join().unwrap();\n\
+             }\n\nfn run() {\n    \
              std::panic::set_hook(Box::new(|_| {}));\n    \
              for (name, builder) in BUILDERS {\n        \
              let (extension, text) = match std::panic::catch_unwind(builder) {\n            \

@@ -9,12 +9,20 @@
 #[allow(dead_code)]
 mod support;
 
+use std::path::Path;
+
 use lsp_types::{Position, Uri};
 use serde_json::{Value, json};
 use support::Client;
 
 /// The main thread's stack on Linux and macOS, where `iris lsp` serves.
 const STACK: usize = 8 * 1024 * 1024;
+
+/// The URI of a file in the root directory.
+fn absolute_uri(name: &str) -> Uri {
+    let root = Path::new(if cfg!(windows) { "C:\\" } else { "/" });
+    support::file_uri(&root.join(name))
+}
 
 /// The deepest forms the parser accepts: 255 chained operators, 255
 /// parentheses and 256 nested blocks.
@@ -56,7 +64,7 @@ fn client() -> Client {
 #[test]
 fn requests_on_the_deepest_accepted_spec_fit_a_main_thread_stack() {
     let mut client = client();
-    let uri: Uri = "file:///deep.iris".parse().unwrap();
+    let uri = absolute_uri("deep.iris");
     let source = deep_spec();
     client.open(&uri, 1, &source);
     assert!(client.diagnostics(&uri, Some(1)).diagnostics.is_empty());
@@ -124,7 +132,7 @@ fn nesting_beyond_the_maxima_is_one_stop_that_every_request_survives() {
     ];
     let options = json!({"tabSize": 4, "insertSpaces": true});
     for (version, source) in (1..).zip(sources) {
-        let uri: Uri = format!("file:///deep{version}.iris").parse().unwrap();
+        let uri = absolute_uri(&format!("deep{version}.iris"));
         client.open(&uri, version, &source);
         let diagnostics = client.diagnostics(&uri, Some(version)).diagnostics;
         let [diagnostic] = &diagnostics[..] else {
