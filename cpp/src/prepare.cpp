@@ -106,12 +106,11 @@ std::optional<Start> start_of(const PlanReader &reader) {
       return Start{.mode = StartMode::Line, .keyword = reader.keyword};
     return Start{.mode = StartMode::Token};
   case PlanReaderKind::Conditional: {
-    // Both readers must start alike
+    // Both readers must start alike. An error at the start of a line is at
+    // the then reader's keyword.
     const std::optional<Start> then = start_of(*reader.element);
     const std::optional<Start> otherwise = start_of(*reader.otherwise);
-    if (!then || !otherwise || (then->mode != otherwise->mode) ||
-        (then->keyword.start != otherwise->keyword.start) ||
-        (then->keyword.end != otherwise->keyword.end))
+    if (!then || !otherwise || (then->mode != otherwise->mode))
       return std::nullopt;
     return then;
   }
@@ -136,28 +135,6 @@ Bytes chars_keyword(Bytes range) {
 }
 
 } // namespace
-
-/// Return the layout table of the values of `reader`, if one layouts
-/// reader reads them: through lines, and through a conditional whose
-/// readers have equal tables
-const Seq<LayoutEntry> *layout_table(const PlanReader &reader) {
-  switch (reader.kind) {
-  case PlanReaderKind::Scalar:
-    return (reader.scalar == ScalarKind::Layouts) ? &reader.layouts : nullptr;
-  case PlanReaderKind::Line:
-    return layout_table(*reader.element);
-  case PlanReaderKind::Conditional: {
-    const Seq<LayoutEntry> *then = layout_table(*reader.element);
-    const Seq<LayoutEntry> *otherwise = layout_table(*reader.otherwise);
-    return ((then != nullptr) && (otherwise != nullptr) &&
-            (*then == *otherwise))
-               ? then
-               : nullptr;
-  }
-  default:
-    return nullptr;
-  }
-}
 
 Preparer::Preparer(std::span<const Library> libraries, const Text &spec)
     : spec_(spec) {
@@ -290,8 +267,12 @@ std::size_t Preparer::copy_node(std::size_t node, bool declared) {
       declared ? this->node(node).may_be_absent : this->node(node).optional;
   schema_.nodes[copy].names = this->node(node).names;
   schema_.nodes[copy].places = this->node(node).places;
-  if (!declared)
+  if (!declared) {
     schema_.nodes[copy].known_arm = this->node(node).known_arm;
+    if (const auto table = layout_columns_.find(node);
+        table != layout_columns_.end())
+      layout_columns_.insert_or_assign(copy, table->second);
+  }
   // The schema grows while the children are copied, so the children are
   // taken by index
   const std::size_t children = this->node(node).children.size();
@@ -379,7 +360,11 @@ const Entry *Preparer::lookup(std::string_view name, std::size_t &level) const {
 }
 
 std::size_t Preparer::bind_value(std::string_view name, Type type) {
-  return scopes_.back().add_value({.name = name, .type = std::move(type)}).slot;
+  owners_.emplace_back(no_node, 0);
+  return scopes_.back()
+      .add_value(
+          {.name = name, .type = std::move(type), .value = owners_.size() - 1})
+      .slot;
 }
 
 Entry &Preparer::declare_field(std::string_view name, std::size_t record,
@@ -389,15 +374,8 @@ Entry &Preparer::declare_field(std::string_view name, std::size_t record,
   Entry &entry = scopes_.back().entries.back();
   entry.record = record;
   entry.field = this->node(record).children.size() - 1;
+  owners_[entry.value] = {entry.record, entry.field};
   return entry;
-}
-
-void Preparer::read_layouts(Entry &entry, const PlanReader &reader) {
-  const Seq<LayoutEntry> *table = layout_table(reader);
-  if (table == nullptr)
-    return;
-  entry.layouts = *table;
-  layout_columns_.insert_or_assign(entry.type.node, *table);
 }
 
 const Entry *Preparer::entry_at(std::size_t level, std::size_t slot) const {
@@ -447,13 +425,11 @@ PlanInstances Preparer::instances(const InstanceBlock &block,
   plan.first_column = schema_.nodes.size();
   const Target target{.record = root, .enclosing = level(), .fresh = true};
   push_scope();
+  in_instance_ = true;
   plan.body = statements(block.body, target, LineContext::Unbounded);
   // The key belongs to the completed record
   reach(block.close);
   if (block.key) {
-    // A rejected instance still has its key, which therefore relies on no
-    // tag that the checks of the body establish
-    forget(0);
     Typed key = expression(*block.key);
     if (!is_integer(key.type) && !is_string(key.type))
       fail(ErrorCode::SourceType, "an instance key is an int or a string",
@@ -604,8 +580,7 @@ Node<PlanStmt> Preparer::read(const Stmt &stmt, const Target &target,
     schema_.nodes[column].parent = target.record;
   } else {
     plan->name = stmt.name.text;
-    read_layouts(declare_field(stmt.name.text, target.record, column),
-                 *plan->reader);
+    declare_field(stmt.name.text, target.record, column);
   }
   return plan;
 }
@@ -635,11 +610,15 @@ Node<PlanStmt> Preparer::computed(const Stmt &stmt, const Target &target) {
     if (type.node != no_node)
       keep_tree(type.node);
     plan->column = type_node(type, 0);
+    // The node stays optional where a rejected instance leaves it absent
+    if (typed.certain)
+      schema_.nodes[plan->column].optional = false;
     entry = &declare_field(stmt.name.text, target.record, plan->column);
   } else {
     bind_value(stmt.name.text, type);
     entry = &scopes_.back().entries.back();
   }
+  entry->certain = typed.certain;
   if (boolean) {
     entry->test = std::move(typed.facts);
     entry->decision = typed.decision;
@@ -659,15 +638,20 @@ Node<PlanStmt> Preparer::check(const Stmt &stmt, const Target &target) {
     made.keyword = stmt.keyword;
     made.message = stmt.message;
   });
+  checking_ = true;
   Typed typed = expression(*stmt.expr);
   if (!is_boolean(typed.type))
     fail(ErrorCode::SourceType, "a check needs a boolean condition",
          stmt.expr->range);
   plan->expr = std::move(typed.expr);
   narrow(typed.facts, target);
-  assume(assumed_facts(typed.facts, true));
+  FactList &established =
+      in_instance_ ? scopes_.back().accepted : scopes_.back().tags;
+  for (FactPath &fact : assumed_facts(typed.facts, true))
+    established.add(std::move(fact));
   if (stmt.at)
     plan->at = check_location(*stmt.at);
+  checking_ = false;
   return plan;
 }
 
@@ -696,6 +680,8 @@ void Preparer::define(const Stmt &stmt, const Target &target) {
         std::min(scope.visible, scope.entries.size()));
     definition.tag_snapshot.push_back(
         std::min(scope.visible_tags, scope.tags.size()));
+    definition.accepted_snapshot.push_back(
+        std::min(scope.visible_accepted, scope.accepted.size()));
   }
   const std::size_t index = definitions_.size();
   definitions_.push_back(std::move(definition));
@@ -917,6 +903,11 @@ Node<PlanReader> Preparer::scalar(const Reader &reader, LineContext context,
     plan->column = add_node(kind);
     if (plan->scalar == ScalarKind::Decimal)
       schema_.nodes[plan->column].places = plan->places;
+    if (plan->scalar == ScalarKind::Layouts) {
+      Seq<LayoutEntry> table = plan->layouts;
+      std::ranges::sort(table, {}, &LayoutEntry::word);
+      layout_columns_.insert_or_assign(plan->column, std::move(table));
+    }
   }
   return plan;
 }
@@ -1026,17 +1017,21 @@ Node<PlanReader> Preparer::named(const Reader &reader, LineContext context) {
 /// Prepare the named reader `definition` for a use in `context`, seeing
 /// only what it saw where it was defined
 Node<PlanReader> Preparer::expand(std::size_t definition, LineContext context) {
-  Seq<std::pair<std::size_t, std::size_t>> saved;
+  Seq<std::array<std::size_t, 3>> saved;
   const Definition &seen = definitions_[definition];
   for (std::size_t i = 0; i < scopes_.size(); i++) {
+    Scope &scope = scopes_[i];
     const bool before = i < seen.snapshot.size();
-    saved.emplace_back(scopes_[i].visible, scopes_[i].visible_tags);
-    scopes_[i].visible = before ? seen.snapshot[i] : 0;
-    scopes_[i].visible_tags = before ? seen.tag_snapshot[i] : 0;
+    saved.push_back(
+        {scope.visible, scope.visible_tags, scope.visible_accepted});
+    scope.visible = before ? seen.snapshot[i] : 0;
+    scope.visible_tags = before ? seen.tag_snapshot[i] : 0;
+    scope.visible_accepted = before ? seen.accepted_snapshot[i] : 0;
   }
   Node<PlanReader> plan = reader(*seen.reader, context);
   for (std::size_t i = 0; i < saved.size(); i++)
-    std::tie(scopes_[i].visible, scopes_[i].visible_tags) = saved[i];
+    std::tie(scopes_[i].visible, scopes_[i].visible_tags,
+             scopes_[i].visible_accepted) = saved[i];
   return plan;
 }
 
@@ -1138,9 +1133,36 @@ Node<PlanReader> Preparer::matrix(const Reader &reader, LineContext context) {
   return plan;
 }
 
-/// Prepare `layout path`, which names a present string that one layouts
-/// reader reads: a field or a binding of one, or a field of a record that
-/// a field holds, through its fields and elements
+/// Return the columns of the values that `steps` select from those of the
+/// column `node`: one in each arm that has a member
+Seq<std::size_t> Preparer::columns_at(std::size_t node,
+                                      const Seq<PlanPathStep> &steps) const {
+  Seq<std::size_t> columns{node};
+  for (const PlanPathStep &step : steps) {
+    Seq<std::size_t> below;
+    for (const std::size_t at : columns) {
+      const Seq<std::size_t> &children = this->node(at).children;
+      switch (step.kind) {
+      case PathStepKind::Subscript:
+        below.push_back(children.front());
+        break;
+      case PathStepKind::Field:
+        below.push_back(children[step.field]);
+        break;
+      case PathStepKind::Member:
+        for (const auto [arm, field] : *step.arms)
+          below.push_back(this->node(children[arm]).children[field]);
+        break;
+      }
+    }
+    columns = std::move(below);
+  }
+  return columns;
+}
+
+/// Prepare `layout path`, which names a present string that layouts readers
+/// of one table read: a field, or a value of one through its fields, its
+/// elements and the members of its variants
 void Preparer::layout(const Reader &reader, PlanReader &plan) {
   const Expr &selector = *reader.layout;
   Typed typed = expression(selector);
@@ -1151,14 +1173,20 @@ void Preparer::layout(const Reader &reader, PlanReader &plan) {
   const Entry *entry = (typed.expr->kind == PlanExprKind::Path)
                            ? entry_at(typed.expr->level, typed.expr->slot)
                            : nullptr;
-  if ((entry != nullptr) && typed.expr->steps.empty()) {
-    if (entry->layouts)
-      table = &*entry->layouts;
-  } else if ((entry != nullptr) && (entry->record != no_node)) {
-    // A copy has columns of its own, which no layouts reader reads
-    const auto read = layout_columns_.find(typed.type.node);
-    if (read != layout_columns_.end())
+  // A copy has columns of its own, which no layouts reader reads
+  if ((entry != nullptr) && (entry->record != no_node)) {
+    bool one = true;
+    for (const std::size_t column :
+         columns_at(entry->type.node, typed.expr->steps)) {
+      const auto read = layout_columns_.find(column);
+      one = one && (read != layout_columns_.end()) &&
+            ((table == nullptr) || (*table == read->second));
+      if (!one)
+        break;
       table = &read->second;
+    }
+    if (!one)
+      table = nullptr;
   }
   if (table == nullptr)
     fail(ErrorCode::SourceType,

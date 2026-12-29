@@ -1,0 +1,3 @@
+sections until eof {
+  x: "X" raw
+}

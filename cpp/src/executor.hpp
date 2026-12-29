@@ -24,12 +24,23 @@
 
 namespace iris::detail {
 
-/// A value in a column, or a row of the matrix at `row` of a matrix
-/// column, which no column holds on its own
+/// A value in a column, or a part of it that no column holds on its own: a
+/// row of the matrix at `row` of a matrix column, or the member that the
+/// selected arm of the variant at `row` of a variant column lacks
 struct Cell {
   std::size_t column{};
   std::size_t row{};
-  std::optional<std::size_t> matrix_row{};
+  std::variant<std::monostate, std::size_t, const PlanPathStep *> part{};
+
+  /// Return the index of the row of a matrix, or a null pointer
+  [[nodiscard]] const std::size_t *matrix_row() const {
+    return std::get_if<std::size_t>(&part);
+  }
+  /// Return the step that selects the missing member, or a null pointer
+  [[nodiscard]] const PlanPathStep *missing() const {
+    const auto *step = std::get_if<const PlanPathStep *>(&part);
+    return (step == nullptr) ? nullptr : *step;
+  }
 
   friend bool operator==(const Cell &, const Cell &) = default;
 };
@@ -65,11 +76,9 @@ struct Select {
 /// array that `flatten` computes holds its elements, which keep their own
 /// cells.
 struct Evaluated {
-  /// The stored value, or the place of an absent one: for a member that
-  /// the selected arm lacks, the variant, with the name of the member
+  /// The stored value, or the place of an absent one
   std::optional<Cell> stored{};
   bool absent = false;
-  std::string_view missing{};
   std::int64_t integer = 0;
   double number = 0.0;
   bool truth = false;

@@ -1,0 +1,2 @@
+n: int
+xs: [] if n > 0 then line { a: int } else line { a: 0.. }

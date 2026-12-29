@@ -1,0 +1,5 @@
+instances {
+  v: choice { "a" => a { w: int }, "b" => b { w: word } }
+  check v is a "need a"
+  y = v.w
+}

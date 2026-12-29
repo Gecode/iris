@@ -63,10 +63,10 @@ struct FactStep {
 
 /// A path from a binding through record fields and variant members and,
 /// for a fact that an unfiltered `all` lifts, through every element of an
-/// array. A tag fact ends in the tag that a variant there has.
+/// array. A tag fact ends in the tag that a variant there has. The binding
+/// is the number of its value, which a field keeps after its line block.
 struct FactPath {
-  std::size_t level = 0;
-  std::size_t slot = 0;
+  std::size_t value = 0;
   Seq<FactStep> steps{};
 
   friend auto operator<=>(const FactPath &, const FactPath &) = default;
@@ -148,7 +148,7 @@ Facts disjunction(const Facts &a, const Facts &b);
 /// Return the facts of `all(x in source: body)` without a filter, with x
 /// bound at scope level `level`: what the body guarantees of x holds for
 /// every element of the source
-Facts lifted(const FactPath &source, const Facts &body, std::size_t level);
+Facts lifted(const FactPath &source, const Facts &body, std::size_t binder);
 
 /// Return the tag and literal facts among the paths of `facts` when the
 /// boolean has the value `holds`

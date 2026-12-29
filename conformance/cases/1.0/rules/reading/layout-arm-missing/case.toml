@@ -1,0 +1,4 @@
+# Derivation: The arm b has no w, so h.w can be absent, and a layout path must be present.
+operation = "parse"
+section = "spec/1.0/reading.md#keyed-rows-and-matrices"
+source = "spec:spec/1.0/reading.md#keyed-rows-and-matrices"

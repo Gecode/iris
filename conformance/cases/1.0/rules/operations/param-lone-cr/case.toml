@@ -1,0 +1,4 @@
+# Derivation: A lone CR is data, in an argument as in input, so both arguments are one token.
+operation = "read"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#prepare-once"

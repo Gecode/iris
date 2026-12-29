@@ -1,0 +1,5 @@
+x: choice {
+  "a" => a { w: int }
+  "b" => b { v: int }
+}
+check present(x.w) "need w"

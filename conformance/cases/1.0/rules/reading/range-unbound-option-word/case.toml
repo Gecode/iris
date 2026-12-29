@@ -1,0 +1,5 @@
+# Derivation: A range without a lower bound needs an upper one, so strict is a name there, and
+#   nothing defines it.
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/reading.md#source"

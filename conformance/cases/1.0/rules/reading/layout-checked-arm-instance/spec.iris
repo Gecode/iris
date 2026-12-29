@@ -1,0 +1,5 @@
+instances {
+  v: choice { "a" => a { w: layouts { "F" => full } }, "b" => b {} }
+  check v is a "need a"
+  m: matrix[1, 1] int layout v.w
+}

@@ -1,0 +1,4 @@
+# Derivation: The option word strict ends the open range 0.., whose reader has no such option.
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/reading.md#source"

@@ -1,0 +1,4 @@
+# Derivation: raw is a built-in reader that is no token reader, so the pattern is invalid.
+operation = "parse"
+section = "spec/1.0/reading.md#patterns"
+source = "spec:spec/1.0/reading.md#patterns"

@@ -1,0 +1,5 @@
+# Derivation: Every element of x comes from the one reader of the repeated arm, so x[1].w has its
+#   table. L packs the lower triangle.
+operation = "read"
+section = "spec/1.0/reading.md#keyed-rows-and-matrices"
+source = "spec:spec/1.0/reading.md#keyed-rows-and-matrices"

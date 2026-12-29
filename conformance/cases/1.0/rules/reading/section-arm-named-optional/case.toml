@@ -1,0 +1,5 @@
+# Derivation: At the start of an arm optional is a modifier, so the name of the arm must follow
+#   and the colon is the unexpected token.
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/reading.md#source"

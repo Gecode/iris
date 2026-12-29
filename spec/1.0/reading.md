@@ -8,9 +8,13 @@ are case-sensitive ASCII identifiers. Reserve the boolean literals,
 `until` and words that start a statement, setting or reader.
 Other words such as `rows`, `upper` and `lower` are contextual only in
 the productions that use them. At the start of a section arm `optional`,
-`many` and `required` introduce modifiers. Immediately after `instances`,
+`many` and `required` always introduce modifiers, so `optional: "k" int` is a
+syntax error at its colon. Immediately after `instances`,
 `key` introduces a key path. Write `instances (key)` to use a count
 called key. The grammar checker leaves reserved-name checks to resolution.
+A word that starts a built-in reader never names one: where only a scalar
+reader fits, as in `param p: line int`, the word of any other reader is an
+unexpected token. Another reserved word there is a name error.
 Use LF or CRLF, space and tab. A `#` outside a string starts a comment to the
 end of the line. A comment holds any character except NUL, a lone CR, a
 vertical tab and a form feed, which source forbids everywhere. In a string
@@ -20,9 +24,12 @@ strings use `\n`, `\r`, `\t`, `\"`, `\\` and `\u{...}` for one Unicode scalar
 in hex. No normalization. Labels use literal text and the whitespace rules below.
 Only patterns allow captures. Parentheses group expressions. Reader
 prefixes apply to the entire reader on their right. A newline outside
-brackets, a comma, a closing delimiter or a following option ends an open
-range. The option words `subtract`, `layout`, `strict`, `wrapped` and
-`default` are reserved here.
+brackets, a comma, a closing delimiter, a following option or `else` ends an
+open range. The option words `subtract`, `layout`, `strict`, `wrapped` and
+`default` are reserved here. Any other word after `..` starts the upper bound,
+as in `1n.. type`, where the reserved `type` is a name error. After `..<`, or
+after `..` without a lower bound, a bound must follow, so there even an option
+word starts it.
 
 A newline or comma separates statements. A line break, with any blank and
 comment lines after it, can also stand where a statement cannot be complete:
@@ -188,6 +195,9 @@ A capture has the form
 `{name:T}` with a built-in token reader, a numeric range, `rest` or a
 named scalar reader. For example, `line "p {n:1..} {i:0..<n}"` reads a
 positive size and an index into it. The closing brace ends the range.
+The word of another built-in reader, as in `{x:raw}`, makes the pattern
+invalid. Any other word is the name of a reader, so a reserved word such as
+that of `{x:check}` is a name error at the word.
 The first closing brace also ends the capture, even inside a string of its
 reader. A named reader holds a vocabulary with a brace.
 Use `{{` and `}}` for literal braces. Check and bind captures from left
@@ -257,8 +267,11 @@ a line boundary, as do `skip blank lines`, blank-delimited readers and
 strict or wrapped matrices.
 A scalar token, ordinary matrix, token choice or sentinel list
 begins with a token. Follow named readers and block bindings
-through nonreading statements. Both conditional arms must agree. Require
+through nonreading statements. Both conditional arms must begin with a token
+or both at a line boundary, whatever keyword begins the line. Require
 an unambiguous start, otherwise use an explicit count or line wrapper.
+An extra token found on the way to that boundary, before the condition is
+evaluated, is an error at the keyword that begins the line of the `then` reader.
 A reader with a count expression inherits its element's start mode.
 A reader with a range in brackets starts with the count token. Inside a bounded
 line `[]` ranges over tokens only. Reject `[] raw` and `[] chars`.
@@ -454,7 +467,10 @@ same rows. Only the matrix retains c when r is zero.
 A `layouts` declaration maps distinct input words to cell orders. A
 field of that type exposes a string and retains its statically known
 table for reading. A layout path must be present and have one identical
-table on every possible branch. A plain word or a conditional mixing
+table on every possible branch. Tables are identical when they give the same
+words the same orders, in whatever order they list them. Every reader that can
+store the value counts, including an arm of a choice and the element of an
+array or of a repeated section arm. A plain word or a conditional mixing
 different tables cannot select a layout.
 `layout field` selects that order before reading cells. Full is ordinary
 row order. All other orders require a square matrix. Visit pairs (i,j)

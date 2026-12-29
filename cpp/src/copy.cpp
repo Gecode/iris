@@ -169,7 +169,7 @@ Origin Executor::copied(std::optional<Cell> location, std::size_t column,
   if ((mode == CopyMode::Move) && detached(location->column)) {
     if (!plan_.kept[location->column])
       return {};
-    if (location->matrix_row) {
+    if (location->matrix_row() != nullptr) {
       // The matrix of the row stays behind, so keep the row's start
       const std::optional<std::size_t> at = start(*location);
       return at ? Origin{.kind = OriginKind::Start,
@@ -201,7 +201,7 @@ void Executor::finish_collection(std::size_t column, std::size_t entry) {
 }
 
 std::optional<std::size_t> Executor::start(Cell cell) const {
-  if (cell.matrix_row) {
+  if (cell.matrix_row() != nullptr) {
     // A row starts at its first cell, and an empty one at its matrix
     const Column &values = columns_.columns[cell.column];
     const std::size_t width = values.shapes[cell.row].columns;
@@ -209,7 +209,7 @@ std::optional<std::size_t> Executor::start(Cell cell) const {
       return start({.column = cell.column, .row = cell.row});
     return start(
         {.column = columns_.node(cell.column).children.front(),
-         .row = values.offsets[cell.row] + (*cell.matrix_row * width)});
+         .row = values.offsets[cell.row] + (*cell.matrix_row() * width)});
   }
   if (!plan_.kept[cell.column] || (cell.row >= origins_[cell.column].size()))
     return std::nullopt;

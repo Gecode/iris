@@ -1,0 +1,5 @@
+# Derivation: Both arms store h.w with one table, so h.w selects the layout whichever arm was
+#   read: L packs the lower triangle.
+operation = "read"
+section = "spec/1.0/reading.md#keyed-rows-and-matrices"
+source = "spec:spec/1.0/reading.md#keyed-rows-and-matrices"

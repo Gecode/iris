@@ -4,10 +4,10 @@
 //! they are selected. A use that needs a value demands it and fails at the
 //! demanding expression when it is absent.
 use super::{
-    Absence, Access, Evaluated, Execution, Origin, Selection, ValueLocation, Witness,
+    Absence, Access, Evaluated, Execution, Origin, Selection, ValueLocation, ValuePart, Witness,
     scalar::{Scalar, ScalarRef},
 };
-use crate::{Failure, error::PathElement, record::Column};
+use crate::{Failure, record::Column};
 use gecode_iris_sema::{
     BigInt,
     prepare::{
@@ -234,26 +234,13 @@ impl Execution<'_> {
     pub(super) fn demand(&self, value: Evaluated, span: TextRange) -> Result<Evaluated, Failure> {
         const ABSENT: &str = "E-EVAL-ABSENT";
         match value {
-            Evaluated::Absent(Absence::Optional(location)) => Err(self.error(
-                ABSENT,
-                "the value is absent",
-                Some(span),
-                None,
-                Some(&location),
-            )),
-            // A missing member has the path it would have, and no input.
-            Evaluated::Absent(Absence::Member { variant, member }) => {
-                let mut error = self.located(
-                    ABSENT,
-                    "the selected arm has no such field",
-                    Some(span),
-                    None,
-                    None,
-                );
-                let mut path = self.value_path(&variant);
-                path.push(PathElement::Field(member.name.clone()));
-                error.details.path = Some(path);
-                Err(error.into())
+            Evaluated::Absent(absence) => {
+                let message = match absence {
+                    Absence::Optional(_) => "the value is absent",
+                    Absence::Member { .. } => "the selected arm has no such field",
+                };
+                let location = absence.location();
+                Err(self.error(ABSENT, message, Some(span), None, Some(&location)))
             }
             value => Ok(value),
         }
@@ -324,7 +311,7 @@ impl Execution<'_> {
             Evaluated::MatrixRow { column, row, index } => {
                 self.location_at(*column, *row)
                     .map(|location| ValueLocation {
-                        matrix_row: Some(*index),
+                        part: ValuePart::MatrixRow(*index),
                         ..location
                     })
             }

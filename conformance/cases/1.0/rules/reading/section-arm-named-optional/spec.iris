@@ -1,0 +1,3 @@
+sections until eof {
+  optional: "K" int
+}

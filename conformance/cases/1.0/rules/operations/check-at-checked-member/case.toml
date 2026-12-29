@@ -1,0 +1,5 @@
+# Derivation: An earlier check leaves the arm a, so the at path v.w names its int. The instance 0
+#   fails there, at the 5.
+operation = "read_all"
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

@@ -1,0 +1,5 @@
+# Derivation: Both readers of the conditional begin at a line boundary, so the open repetition has
+#   one start although each has its own line keyword.
+operation = "read"
+section = "spec/1.0/reading.md#repetition"
+source = "spec:spec/1.0/reading.md#repetition"

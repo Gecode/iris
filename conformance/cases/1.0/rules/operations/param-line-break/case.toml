@@ -1,0 +1,4 @@
+# Derivation: LF cannot be part of a token, so the argument is not one complete token.
+operation = "read"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#prepare-once"

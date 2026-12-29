@@ -1,0 +1,5 @@
+h: choice {
+  "a" => a { w: layouts { "F" => full, "L" => lower diagonal by rows } }
+  "b" => b { w: layouts { "F" => full, "L" => upper diagonal by rows } }
+}
+m: matrix[2, 2] int layout h.w

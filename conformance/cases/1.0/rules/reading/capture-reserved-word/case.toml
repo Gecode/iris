@@ -1,0 +1,5 @@
+# Derivation: check starts no reader, so in a capture it is the name of one, and a reserved name
+#   is a name error at the word.
+operation = "parse"
+section = "spec/1.0/reading.md#patterns"
+source = "spec:spec/1.0/reading.md#patterns"

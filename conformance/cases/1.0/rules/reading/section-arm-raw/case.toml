@@ -1,0 +1,5 @@
+# Derivation: raw takes a whole line and is no scalar reader of an inline arm, so it is the
+#   unexpected token.
+operation = "parse"
+section = "spec/1.0/reading.md#sections"
+source = "spec:spec/1.0/reading.md#sections"

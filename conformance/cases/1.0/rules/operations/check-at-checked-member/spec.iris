@@ -1,0 +1,5 @@
+instances {
+  v: choice { "a" => a { w: int }, "b" => b { w: word } }
+  check v is a "a"
+  check v.w > 10 at v.w "big"
+}

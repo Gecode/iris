@@ -1,0 +1,5 @@
+# Derivation: In an instance a read cannot rely on a check, since the rest of a rejected instance
+#   is still read. So v.w can be absent at the matrix, as without the check.
+operation = "parse"
+section = "spec/1.0/reading.md#keyed-rows-and-matrices"
+source = "spec:spec/1.0/values.md#what-a-successful-check-establishes"

@@ -159,7 +159,7 @@ impl Resolver<'_> {
     #[inline(never)]
     fn field_of(&mut self, node: &SyntaxNode, base: Expression) -> Result<Expression, Error> {
         let name = tokens(node).last().expect("field name").clone();
-        let known = self.known_tag(&base);
+        let known = self.known_tag(&base, self.trust);
         let selection = self
             .shapes
             .select(&base.schema, name.text(), known.as_deref())

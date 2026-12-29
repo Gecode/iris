@@ -21,16 +21,10 @@ namespace iris::detail {
 
 namespace {
 
-/// Words that start a statement or setting, which never start an upper
-/// bound (spec/1.0/reading.md, source)
-constexpr std::array<std::string_view, 15> statement_words{
-    "let",    "type",       "check",  "expect",    "skip",
-    "line",   "sections",   "format", "comment",   "stop",
-    "ignore", "separators", "param",  "instances", "until"};
-
-/// Option words and the words of a conditional, which end an open range
-constexpr std::array<std::string_view, 8> option_words{
-    "as", "layout", "subtract", "strict", "wrapped", "default", "then", "else"};
+/// The option words and `else`, which end a range that can stay open
+/// (spec/1.0/reading.md, source)
+constexpr std::array<std::string_view, 6> option_words{
+    "subtract", "layout", "strict", "wrapped", "default", "else"};
 
 /// The settings, which come before the statements that read
 constexpr std::array<std::string_view, 5> setting_words{
@@ -560,19 +554,20 @@ private:
     return stmt;
   }
 
-  /// Parse an arm of `sections`. Its modifiers are contextual: a field may
-  /// be named `optional` or `many`.
+  /// Parse an arm of `sections`, which the words `optional`, `many` and
+  /// `required` start as modifiers
   Arm arm() {
     const Depth depth(depth_);
     Arm arm;
-    if ((at_name("optional") || at_name("many")) &&
-        (peek(1).kind == TokenKind::Name)) {
+    if (at_name("optional") || at_name("many")) {
       arm.modifier =
           at_name("optional") ? ArmModifier::Optional : ArmModifier::Many;
       arm.modifier_range = take().range;
-    } else if (at_name("required") && at_name("when", 1)) {
+    } else if (at_name("required")) {
       arm.modifier = ArmModifier::RequiredWhen;
       arm.modifier_range = take().range;
+      if (!at_name("when"))
+        syntax("expected `when`");
       take();
       arm.condition = expression();
     }
@@ -1089,8 +1084,10 @@ private:
     repeat.sentinel = integer(take().range, start, negative);
   }
 
-  /// Return whether an upper bound follows an open range
-  [[nodiscard]] bool upper_ahead() const {
+  /// Return whether the upper bound of a range follows. An option word or
+  /// `else` ends a range that can stay open; where a bound is `required`, a
+  /// word is its name.
+  [[nodiscard]] bool upper_ahead(bool required) const {
     const Token &token = peek();
     switch (token.kind) {
     case TokenKind::Int:
@@ -1101,11 +1098,8 @@ private:
     case TokenKind::Punct:
       return at_punct("(") || at_punct("-") || at_punct("!");
     case TokenKind::Name:
-      return !at_declaration() &&
-             (std::ranges::find(statement_words, text(token)) ==
-              statement_words.end()) &&
-             (std::ranges::find(option_words, text(token)) ==
-              option_words.end());
+      return required || (std::ranges::find(option_words, text(token)) ==
+                          option_words.end());
     case TokenKind::Break:
     case TokenKind::End:
       return false;
@@ -1116,11 +1110,12 @@ private:
   Node<Reader> range(Node<Expr> lower) {
     const Token &op = take();
     const bool exclusive = text(op) == "..<";
+    const bool required = exclusive || !lower;
     const Bytes op_range = op.range;
     Node<Expr> upper;
-    if (upper_ahead())
+    if (upper_ahead(required))
       upper = sum();
-    else if (exclusive || !lower)
+    else if (required)
       syntax("expected the upper bound of the range");
     const Bytes range{lower ? lower->range.start : op_range.start,
                       upper ? upper->range.end : op_range.end};

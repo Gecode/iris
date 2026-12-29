@@ -1,4 +1,4 @@
-use super::{C, Check, K, PResult, Parser, STATEMENT_KEYWORDS, expressions::ExpressionForm};
+use super::{C, Check, K, PResult, Parser, expressions::ExpressionForm};
 
 impl Parser<'_> {
     pub(super) fn read_type(&mut self) -> PResult {
@@ -400,11 +400,11 @@ impl Parser<'_> {
     /// brackets leaves out, and which is required unless the range has a
     /// lower bound and is inclusive.
     fn range_tail(&mut self, has_lower: bool) -> PResult {
-        let exclusive = self.at("..<");
+        let required = self.at("..<") || !has_lower;
         self.bump();
-        if self.upper_bound_ahead() {
+        if self.upper_bound_ahead(required) {
             self.sum().map(|_| ())
-        } else if exclusive || !has_lower {
+        } else if required {
             self.fail(C::Syntax, "expected an upper bound")
         } else {
             Ok(())
@@ -422,24 +422,17 @@ impl Parser<'_> {
         self.finish();
         result
     }
-    fn upper_bound_ahead(&self) -> bool {
+    /// Whether an upper bound follows. An option word or `else` ends a range
+    /// that can stay open; where a bound is `required`, a word is its name.
+    fn upper_bound_ahead(&self, required: bool) -> bool {
         match self.kind() {
             Some(K::Integer | K::BigInteger | K::Float | K::String) => true,
             Some(K::Punct) => matches!(self.text(), "(" | "-" | "!"),
             Some(K::Ident) => {
-                // A declaration that lacks its separator, as in `x: 0.. n: int`
-                !(self.next_is(":") || self.next_is("="))
-                    && !STATEMENT_KEYWORDS.contains(&self.text())
-                    && !matches!(
+                required
+                    || !matches!(
                         self.text(),
-                        "as" | "layout"
-                            | "subtract"
-                            | "strict"
-                            | "wrapped"
-                            | "default"
-                            | "until"
-                            | "then"
-                            | "else"
+                        "subtract" | "layout" | "strict" | "wrapped" | "default" | "else"
                     )
             }
             _ => false,

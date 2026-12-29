@@ -1,0 +1,4 @@
+# Derivation: After ..< a bound must follow, so strict is the name of the field and no option.
+operation = "read"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/reading.md#source"

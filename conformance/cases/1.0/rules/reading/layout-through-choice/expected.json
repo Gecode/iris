@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["h",{"variant":[["a",{"record":[["w","string"]]}],["b",{"record":[["w","string"]]}]]}],["m",{"matrix":"int"}]]},"data":{"h":{"$tag":"b","w":"L"},"m":{"rows":[[1,2],[2,3]],"shape":[2,2]}}}

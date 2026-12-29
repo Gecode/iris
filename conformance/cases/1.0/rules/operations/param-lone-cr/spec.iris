@@ -1,0 +1,5 @@
+param a: word
+param b: word
+x = a
+y = b
+n: int

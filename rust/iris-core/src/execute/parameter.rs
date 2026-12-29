@@ -45,7 +45,7 @@ impl<'a> Execution<'a> {
         let token = !text.is_empty()
             && !text
                 .chars()
-                .any(|c| matches!(c, ' ' | '\t' | '\n' | '\r') || separators.contains(&c));
+                .any(|c| matches!(c, ' ' | '\t' | '\n') || separators.contains(&c));
         if !token {
             return None;
         }

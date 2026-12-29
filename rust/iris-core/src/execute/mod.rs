@@ -31,20 +31,32 @@ use std::{collections::HashSet, ops::Range, rc::Rc, sync::Arc};
 /// The bigint digits or string bytes that one unit of work pays for.
 const BYTES_PER_UNIT: usize = 8;
 /// The column and row of a stored value, which give its path and, through
-/// its origin, its input. With `matrix_row`, it locates that row of the
-/// matrix stored there, at the input of the row's first cell.
+/// its origin, its input, or a part of that value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ValueLocation {
     column: usize,
     row: usize,
-    matrix_row: Option<usize>,
+    part: ValuePart,
+}
+/// The part of a stored value that a [`ValueLocation`] locates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ValuePart {
+    Whole,
+    /// A row of a matrix, at the input of its first cell.
+    MatrixRow(usize),
+    /// A field that the selected arm of a variant lacks, which has a path
+    /// and no input: an arm that has it, and its slot there.
+    Missing {
+        arm: u32,
+        slot: u32,
+    },
 }
 impl ValueLocation {
     fn new(column: usize, row: usize) -> Self {
         Self {
             column,
             row,
-            matrix_row: None,
+            part: ValuePart::Whole,
         }
     }
 }
@@ -171,14 +183,21 @@ enum Absence {
     },
 }
 impl Absence {
-    /// The stored value that locates the absence: the optional place, or
-    /// the variant without the member.
+    /// What locates the absence: the optional place, or the member that the
+    /// variant lacks.
     fn location(&self) -> ValueLocation {
         match self {
-            Self::Optional(location)
-            | Self::Member {
-                variant: location, ..
-            } => *location,
+            Self::Optional(location) => *location,
+            Self::Member { variant, member } => {
+                let (arm, slot) = member.slots[0];
+                ValueLocation {
+                    part: ValuePart::Missing {
+                        arm: arm as u32,
+                        slot: slot as u32,
+                    },
+                    ..*variant
+                }
+            }
         }
     }
 }
@@ -424,28 +443,33 @@ impl<'a> Execution<'a> {
         }
         error
     }
+    /// The path of the value at `location`.
     fn value_path(&self, location: &ValueLocation) -> Vec<PathElement> {
+        /// The schema of the column `target` in the tree of `column`, whose
+        /// ancestors are added to `parents`.
         fn ancestors<'a>(
             schema: &'a Schema,
             columns: &[Column],
             column: usize,
             target: usize,
             parents: &mut Vec<(usize, Option<&'a str>)>,
-        ) -> bool {
+        ) -> Option<&'a Schema> {
             if column == target {
-                return true;
+                return Some(schema);
             }
             match (schema, &columns[column]) {
-                (Schema::Record(schema), _) => {
-                    return field_ancestors(schema, columns, column, target, parents);
+                (Schema::Record(fields), _) => {
+                    return field_ancestors(fields, columns, column, target, parents);
                 }
                 (Schema::Variant(arms), Column::Variant { arms: records, .. }) => {
                     for (arm, record) in arms.iter().zip(records) {
                         parents.push((column, None));
-                        if *record == target
-                            || field_ancestors(&arm.fields, columns, *record, target, parents)
-                        {
-                            return true;
+                        if *record == target {
+                            return Some(schema);
+                        }
+                        let found = field_ancestors(&arm.fields, columns, *record, target, parents);
+                        if found.is_some() {
+                            return found;
                         }
                         parents.pop();
                     }
@@ -454,14 +478,15 @@ impl<'a> Execution<'a> {
                 | (Schema::Matrix(schema), Column::Matrix { element, .. })
                 | (Schema::Optional(schema), Column::Optional { element, .. }) => {
                     parents.push((column, None));
-                    if ancestors(schema, columns, *element, target, parents) {
-                        return true;
+                    let found = ancestors(schema, columns, *element, target, parents);
+                    if found.is_some() {
+                        return found;
                     }
                     parents.pop();
                 }
                 _ => {}
             }
-            false
+            None
         }
         /// [`ancestors`] through the fields of the record `column`.
         fn field_ancestors<'a>(
@@ -470,7 +495,7 @@ impl<'a> Execution<'a> {
             column: usize,
             target: usize,
             parents: &mut Vec<(usize, Option<&'a str>)>,
-        ) -> bool {
+        ) -> Option<&'a Schema> {
             let Column::Record {
                 fields: children, ..
             } = &columns[column]
@@ -479,12 +504,13 @@ impl<'a> Execution<'a> {
             };
             for (field, child) in fields.iter().zip(children) {
                 parents.push((column, Some(&field.name)));
-                if ancestors(&field.schema, columns, *child, target, parents) {
-                    return true;
+                let found = ancestors(&field.schema, columns, *child, target, parents);
+                if found.is_some() {
+                    return found;
                 }
                 parents.pop();
             }
-            false
+            None
         }
         let mut parents = Vec::new();
         let (mut schema, mut root, mut prefix) = (self.schema, 0, 0);
@@ -497,7 +523,7 @@ impl<'a> Execution<'a> {
             }
         }
         let found = ancestors(schema, &self.columns, root, location.column, &mut parents);
-        debug_assert!(found);
+        debug_assert!(found.is_some());
         let mut row = location.row;
         let mut below = location.column;
         let mut path = Vec::new();
@@ -545,7 +571,14 @@ impl<'a> Execution<'a> {
                 .filter_map(PathPart::element),
         );
         path.reverse();
-        path.extend(location.matrix_row.map(PathElement::Index));
+        match (location.part, found) {
+            (ValuePart::MatrixRow(index), _) => path.push(PathElement::Index(index)),
+            (ValuePart::Missing { arm, slot }, Some(Schema::Variant(arms))) => {
+                let field = &arms[arm as usize].fields[slot as usize];
+                path.push(PathElement::Field(field.name.clone()));
+            }
+            _ => {}
+        }
         path
     }
     fn record_field(&self, column: usize, slot: usize) -> usize {
@@ -659,7 +692,7 @@ impl<'a> Execution<'a> {
         match self.origins[column].get(row)? {
             Origin::Token(bytes) => Some(bytes.start),
             Origin::Start(at) => Some(*at),
-            Origin::Value(location) if location.matrix_row.is_some() => {
+            Origin::Value(location) if location.part != ValuePart::Whole => {
                 self.input(*location).map(|bytes| bytes.start)
             }
             // An alias of a computed value has no start of its own. Its input
@@ -678,7 +711,10 @@ impl<'a> Execution<'a> {
     /// The input that locates the value at `location`: its token, or a
     /// zero-width start for a collection.
     fn input(&self, location: ValueLocation) -> Option<Range<usize>> {
-        if let Some(index) = location.matrix_row {
+        if matches!(location.part, ValuePart::Missing { .. }) {
+            return None;
+        }
+        if let ValuePart::MatrixRow(index) = location.part {
             let Column::Matrix {
                 shapes,
                 offsets,

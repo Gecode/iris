@@ -1,0 +1,9 @@
+line {
+  v: choice { "a" => a { limit: int }, "b" => b {} }
+  x = v
+}
+r: {
+  u: choice { "a" => a { limit: int }, "b" => b {} }
+  check x is a "need a"
+  y = u.limit
+}

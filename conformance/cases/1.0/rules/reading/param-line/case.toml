@@ -1,0 +1,5 @@
+# Derivation: A parameter takes a scalar reader. line starts another reader and never names one,
+#   so it is the unexpected token.
+operation = "parse"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/reading.md#source"

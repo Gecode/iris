@@ -1,0 +1,5 @@
+# Derivation: The local l is an alias of v.limit, and y of l. The check before them makes the
+#   value present, so y is an int.
+operation = "read_all"
+section = "spec/1.0/values.md#what-a-successful-check-establishes"
+source = "spec:spec/1.0/values.md#what-a-successful-check-establishes"

@@ -1,0 +1,5 @@
+# Derivation: The word after .. starts the upper bound. As a name it is reserved: a name error at
+#   the word, not a syntax error.
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/reading.md#source"

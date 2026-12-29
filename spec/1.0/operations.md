@@ -59,7 +59,8 @@ or a referenced member exists.
 
 A **parameter** is an input to one file operation. Use a
 token scalar reader with a fixed result type. A textual argument must
-convert as one complete token. Typed arguments must have the result
+convert as one complete token. Space, tab and LF cannot be part of one. A lone
+CR can, as in [input](reading.md#cursor). Typed arguments must have the result
 type. To keep these equivalent, exclude adjustments, exact decimal reads and
 index mappings on parameters. Reject unknown or duplicate arguments.
 In declaration order take a supplied value or evaluate the default once
@@ -241,6 +242,9 @@ in the same way, so `xs[1e309]` is a type error at the subscript, whose bracket
 comes before the literal.
 For the same reason a subscript of a value that is no array is an error before
 any error inside the brackets.
+The unexpected token of a syntax error is the first one that no valid source
+continues with after the tokens before it. In `a: 0..b: int` it is the second
+colon, because b can be the upper bound.
 
 | Failure | Source span | Input span and path |
 |---|---|---|

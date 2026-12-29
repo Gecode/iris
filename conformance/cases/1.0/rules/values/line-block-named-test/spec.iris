@@ -1,0 +1,6 @@
+line {
+  v: choice { "a" => a { limit: int }, "b" => b {} }
+  t = v is a
+}
+check t "need a"
+q = v.limit

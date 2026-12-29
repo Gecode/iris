@@ -2,9 +2,9 @@
 //! readers, and the static input start of each.
 use super::{
     Adjustment, Block, CellOrder, ChoiceScope, Constant, Count, Expression, ExpressionKind,
-    InputStart, KeyedRows, Labels, LayoutTable, Limit, LineContext, MatrixLayout, Reader,
-    ReaderKind, Resolver, RowBoundary, Schema, Statement, Traversal, Triangle, VariantArm, keyword,
-    scope::Entry, span, tokens,
+    InputStart, KeyedRows, Labels, LayoutTable, Limit, LineContext, MatrixLayout, Member,
+    Occurrence, Reader, ReaderKind, Resolver, RowBoundary, Schema, Statement, Traversal, Triangle,
+    VariantArm, keyword, scope::Entry, span, tokens,
 };
 use crate::{
     Error, ErrorCode,
@@ -13,7 +13,7 @@ use crate::{
 use gecode_iris_syntax::{
     DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode, TextRange, TextSize,
 };
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 #[inline(never)]
 fn record_reader_of(node: &SyntaxNode, block: Block) -> Reader {
@@ -542,13 +542,14 @@ impl Resolver<'_> {
         })
     }
     /// The layout tables that the values of a path carry: a binding, its
-    /// fields and its elements.
+    /// fields, its elements and the members of its variants.
     fn layout_of(&self, path: &Expression) -> Option<LayoutTree> {
         match &path.kind {
             ExpressionKind::Binding { level, slot } => {
                 self.scopes.known(*level, *slot)?.layouts.clone()
             }
             ExpressionKind::Field { base, slot } => self.layout_of(base)?.field(*slot),
+            ExpressionKind::Member { base, member } => self.layout_of(base)?.member(member),
             ExpressionKind::Index { base, .. } => self.layout_of(base)?.elements(),
             _ => None,
         }
@@ -1109,15 +1110,19 @@ pub(super) fn public(reader: &Reader) -> Schema {
 }
 /// Where the values a reader reads carry the layout table of a `layouts`
 /// reader, which a matrix `layout` path can select.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub(super) enum LayoutTree {
     /// A word read by a `layouts` reader.
     Table(Arc<LayoutTable>),
-    /// The fields of a record that carry tables, by field index.
-    Record(Vec<(usize, LayoutTree)>),
+    /// The fields of a record that carry tables.
+    Record(LayoutFields),
+    /// The fields that carry tables in each arm of a variant.
+    Variant(Vec<LayoutFields>),
     /// Every element of an array.
     Elements(Box<LayoutTree>),
 }
+/// The fields of a record that carry layout tables, by field index.
+type LayoutFields = Vec<(usize, LayoutTree)>;
 impl LayoutTree {
     /// The tree of the record field at `index`.
     pub(super) fn field(self, index: usize) -> Option<LayoutTree> {
@@ -1125,6 +1130,37 @@ impl LayoutTree {
             Self::Record(fields) => fields
                 .into_iter()
                 .find_map(|(field, tree)| (field == index).then_some(tree)),
+            _ => None,
+        }
+    }
+    /// The tree of a member of a variant: what its arms have in common.
+    fn member(self, member: &Member) -> Option<LayoutTree> {
+        let Self::Variant(mut arms) = self else {
+            return None;
+        };
+        member
+            .slots
+            .iter()
+            .map(|(arm, slot)| Self::Record(std::mem::take(&mut arms[*arm])).field(*slot))
+            .reduce(|one, other| one?.common(other?))
+            .flatten()
+    }
+    /// The tables that `self` and `other`, trees of one schema, share.
+    fn common(self, other: Self) -> Option<LayoutTree> {
+        match (self, other) {
+            (Self::Table(one), Self::Table(other)) => (one == other).then_some(Self::Table(one)),
+            (Self::Record(one), Self::Record(other)) => {
+                Some(Self::Record(common_fields(one, other)))
+            }
+            (Self::Variant(one), Self::Variant(other)) => Some(Self::Variant(
+                one.into_iter()
+                    .zip(other)
+                    .map(|(one, other)| common_fields(one, other))
+                    .collect(),
+            )),
+            (Self::Elements(one), Self::Elements(other)) => {
+                Some(Self::Elements(Box::new(one.common(*other)?)))
+            }
             _ => None,
         }
     }
@@ -1136,6 +1172,13 @@ impl LayoutTree {
         }
     }
 }
+/// The fields whose tables the records `one` and `other` share.
+fn common_fields(one: LayoutFields, other: LayoutFields) -> LayoutFields {
+    let mut other: HashMap<_, _> = other.into_iter().collect();
+    one.into_iter()
+        .filter_map(|(field, tree)| Some((field, tree.common(other.remove(&field)?)?)))
+        .collect()
+}
 /// Where the values `reader` reads carry layout tables: one table on every
 /// branch of a conditional.
 pub(super) fn layout_tree(reader: &Reader) -> Option<LayoutTree> {
@@ -1145,10 +1188,24 @@ pub(super) fn layout_tree(reader: &Reader) -> Option<LayoutTree> {
         ReaderKind::Line { element, .. } => layout_tree(element),
         ReaderKind::Conditional {
             then, otherwise, ..
-        } => {
-            let tree = layout_tree(then)?;
-            (layout_tree(otherwise)? == tree).then_some(tree)
+        } => layout_tree(then)?.common(layout_tree(otherwise)?),
+        ReaderKind::Choice(choice) => {
+            let arms: Vec<_> = choice
+                .branches
+                .iter()
+                .map(|branch| {
+                    let mut fields = Vec::new();
+                    if let Some(pattern) = &branch.pattern {
+                        pattern_layouts(pattern, &mut fields);
+                    }
+                    block_layouts(&branch.block.statements, &mut fields);
+                    fields
+                })
+                .collect();
+            let any = arms.iter().any(|fields| !fields.is_empty());
+            any.then_some(LayoutTree::Variant(arms))
         }
+        ReaderKind::Keyed(rows) => Some(LayoutTree::Elements(Box::new(layout_tree(&rows.row)?))),
         ReaderKind::Repeat { element, .. } => {
             Some(LayoutTree::Elements(Box::new(layout_tree(element)?)))
         }
@@ -1165,23 +1222,31 @@ pub(super) fn layout_tree(reader: &Reader) -> Option<LayoutTree> {
         _ => None,
     }
 }
+/// Where the values of a section arm carry layout tables: `reader` reads
+/// each element of an arm that occurs many times.
+pub(super) fn arm_layouts(occurrence: &Occurrence, reader: &Reader) -> Option<LayoutTree> {
+    let tree = layout_tree(reader)?;
+    Some(match occurrence {
+        Occurrence::Many | Occurrence::Keyed { .. } => LayoutTree::Elements(Box::new(tree)),
+        _ => tree,
+    })
+}
 /// The layout trees of the fields that `statements` write.
-fn block_layouts(statements: &[Statement], fields: &mut Vec<(usize, LayoutTree)>) {
-    fn field(
-        fields: &mut Vec<(usize, LayoutTree)>,
-        target: Option<&super::Target>,
-        reader: &Reader,
-    ) {
-        if let (Some(target), Some(tree)) = (target, layout_tree(reader)) {
+fn block_layouts(statements: &[Statement], fields: &mut LayoutFields) {
+    fn field(fields: &mut LayoutFields, target: Option<&super::Target>, tree: Option<LayoutTree>) {
+        if let (Some(target), Some(tree)) = (target, tree) {
             fields.push((target.field, tree));
         }
     }
     for statement in statements {
         match statement {
-            Statement::Read { reader, target } => field(fields, target.as_ref(), reader),
+            Statement::Read { reader, target } => {
+                field(fields, target.as_ref(), layout_tree(reader));
+            }
             Statement::Sections(sections) => {
                 for arm in &sections.arms {
-                    field(fields, arm.target.as_ref(), &arm.reader);
+                    let tree = arm_layouts(&arm.occurrence, &arm.reader);
+                    field(fields, arm.target.as_ref(), tree);
                 }
                 if let super::Terminator::Line { pattern, .. } = &sections.terminator {
                     pattern_layouts(pattern, fields);
@@ -1201,7 +1266,7 @@ fn block_layouts(statements: &[Statement], fields: &mut Vec<(usize, LayoutTree)>
     }
 }
 /// The layout trees of the fields that the captures of `pattern` write.
-fn pattern_layouts(pattern: &super::Pattern, fields: &mut Vec<(usize, LayoutTree)>) {
+fn pattern_layouts(pattern: &super::Pattern, fields: &mut LayoutFields) {
     for item in &pattern.items {
         if let super::PatternItem::Capture {
             reader,
@@ -1248,10 +1313,11 @@ pub(super) fn start(reader: &Reader) -> Option<InputStart> {
         ReaderKind::Conditional {
             then, otherwise, ..
         } => {
-            let then_start = start(then);
-            (then_start == start(otherwise))
-                .then_some(then_start)
-                .flatten()
+            // Both must start alike. An error at the start of a line is at the
+            // first reader's keyword.
+            let then = start(then)?;
+            let otherwise = start(otherwise)?;
+            (std::mem::discriminant(&then) == std::mem::discriminant(&otherwise)).then_some(then)
         }
         ReaderKind::Repeat { count, element, .. } => match count {
             Count::Evaluated(_) | Count::UntilBlank { .. } => start(element),

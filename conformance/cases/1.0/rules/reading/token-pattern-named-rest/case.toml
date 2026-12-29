@@ -1,0 +1,5 @@
+# Derivation: A token pattern cannot contain rest, also under a name. The construct in the wrong
+#   context is the definition's reader.
+operation = "parse"
+section = "spec/1.0/reading.md#alternatives"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

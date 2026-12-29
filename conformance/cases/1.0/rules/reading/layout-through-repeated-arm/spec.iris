@@ -1,0 +1,4 @@
+sections until "END" {
+  many x: "X" { w: layouts { "F" => full, "L" => lower diagonal by rows } }
+}
+m: matrix[2, 2] int layout x[1].w

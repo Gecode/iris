@@ -51,6 +51,10 @@ struct Type {
   /// The schema node, which the layers do not include, or no_node for a
   /// scalar that is no field
   std::size_t node = no_node;
+
+  [[nodiscard]] bool may_be_absent() const {
+    return !layers.empty() && (layers.front() == Layer::Optional);
+  }
 };
 
 /// A prepared expression, its type, the facts it establishes and, for a
@@ -62,6 +66,9 @@ struct Typed {
   const Decision *decision = nullptr;
   /// The path it names directly through record fields, if it is one
   std::optional<FactPath> direct{};
+  /// Whether the value of a path is present in every instance that the
+  /// checks before it accept, by its type and the tags they give
+  bool certain = false;
 };
 
 /// A name bound in a scope: a value in a slot, or a named reader
@@ -72,6 +79,8 @@ struct Entry {
   /// The type and slot of a value
   Type type{};
   std::size_t slot = 0;
+  /// The number of the value, which facts name it by
+  std::size_t value = 0;
   /// The record and field index of a value that is a field, or no_node
   std::size_t record = no_node;
   std::size_t field = 0;
@@ -80,9 +89,9 @@ struct Entry {
   std::optional<FactPath> alias{};
   std::optional<Facts> test{};
   const Decision *decision = nullptr;
-  /// The layout table of a field that one layouts reader reads, which a
-  /// matrix can name its cell order by
-  std::optional<Seq<LayoutEntry>> layouts{};
+  /// Whether an optional value is present in every instance that the checks
+  /// before it accept
+  bool certain = false;
 };
 
 /// A use of the value in `slot` of scope level `level` at `range`
@@ -107,6 +116,11 @@ struct Scope {
   /// ends, and the number of them a named reader sees as `visible` does
   FactList tags{};
   std::size_t visible_tags = std::numeric_limits<std::size_t>::max();
+  /// The facts that the checks of an instance establish, seen likewise. A
+  /// rejected instance is still read and computed, so only later checks and
+  /// the public schema rely on them
+  FactList accepted{};
+  std::size_t visible_accepted = std::numeric_limits<std::size_t>::max();
 
   Entry &add(Entry entry) {
     names.try_emplace(entry.name, entries.size());
@@ -151,6 +165,7 @@ struct Definition {
   const Reader *reader = nullptr;
   Seq<std::size_t> snapshot{};
   Seq<std::size_t> tag_snapshot{};
+  Seq<std::size_t> accepted_snapshot{};
 };
 
 /// Where the statements of a scope write their fields
@@ -171,11 +186,6 @@ struct Namespace {
   std::string_view name;
   std::span<const Library::Constant> constants;
 };
-
-/// Return the layout table of the values of `reader`, if one layouts
-/// reader reads them: through lines, and through a conditional whose
-/// readers have equal tables
-const Seq<LayoutEntry> *layout_table(const PlanReader &reader);
 
 /// Prepares one reader spec
 class Preparer {
@@ -244,9 +254,6 @@ private:
   /// innermost scope and return its entry
   Entry &declare_field(std::string_view name, std::size_t record,
                        std::size_t node);
-  /// Give the field `entry` the layout table of `reader`, which reads it,
-  /// if one layouts reader reads its values
-  void read_layouts(Entry &entry, const PlanReader &reader);
   [[nodiscard]] const Entry *entry_at(std::size_t level,
                                       std::size_t slot) const;
   void bindable(const Name &name) const;
@@ -259,11 +266,13 @@ private:
     return scopes_.back().tags.size();
   }
   void forget(std::size_t kept) { scopes_.back().tags.truncate(kept); }
-  /// Return the facts visible in every scope, outermost first
+  /// Return the facts visible in every scope, outermost first, with those
+  /// of the checks of an instance
   [[nodiscard]] KnownFacts visible_facts() const;
-  /// Return the arm of the variant at `path` that a visible tag fact gives
-  [[nodiscard]] std::optional<std::size_t>
-  known_tag(const FactPath &path) const;
+  /// Return the arm of the variant at `path` that a visible tag fact gives,
+  /// also one that the checks of an instance establish if `accepted`
+  [[nodiscard]] std::optional<std::size_t> known_tag(const FactPath &path,
+                                                     bool accepted) const;
 
   // Statements and readers
   PlanInstances instances(const InstanceBlock &block, std::size_t root);
@@ -291,6 +300,8 @@ private:
   Node<PlanReader> repeat(const Reader &reader, LineContext context);
   Node<PlanReader> matrix(const Reader &reader, LineContext context);
   void layout(const Reader &reader, PlanReader &plan);
+  [[nodiscard]] Seq<std::size_t>
+  columns_at(std::size_t node, const Seq<PlanPathStep> &steps) const;
   Node<PlanReader> keyed_rows(const Reader &reader, LineContext context);
   // Conditional readers (prepare_conditional.cpp)
   Node<PlanReader> conditional(const Reader &reader, LineContext context);
@@ -351,6 +362,8 @@ private:
   Typed tag_test(const Expr &expr);
   /// Replace `type` by the type of its field `step`, a member of the arm
   /// `known` alone of a variant if a tag fact gives it, and return the step
+  bool certain_field(const Type &type, const PathStep &step,
+                     const std::optional<FactPath> &direct);
   PlanPathStep field_step(Type &type, const PathStep &step,
                           std::optional<std::size_t> known);
   PlanPathStep member_step(Seq<Layer> layers, std::size_t variant, Type &type,
@@ -426,8 +439,11 @@ private:
   Map<std::size_t, NameIndex> names_;
   /// The members, by name, of each variant that a path has selected one of
   Map<std::size_t, Map<String, Member>> members_;
-  /// The columns that layouts readers read, each with its table
+  /// The columns that layouts readers read, each with its table in the order
+  /// of the words, so that equal tables compare equal
   Map<std::size_t, Seq<LayoutEntry>> layout_columns_;
+  /// The record and field index of each value by its number, or no_node
+  Seq<std::pair<std::size_t, std::size_t>> owners_;
   std::size_t size_ = 0;
   /// The readers being prepared, named readers expanded
   std::size_t depth_ = 0;
@@ -435,6 +451,10 @@ private:
   /// `collecting_` is not 0
   Seq<Use> uses_;
   std::size_t collecting_ = 0;
+  /// Whether the statements belong to an instance, and whether the
+  /// expression belongs to a check, which relies on the checks before it
+  bool in_instance_ = false;
+  bool checking_ = false;
   /// The names of the parameters
   Seq<String> params_;
 };

@@ -57,11 +57,10 @@ impl Parser<'_> {
         self.finish();
     }
     fn arm_contents(&mut self) -> PResult {
-        if (self.at("optional") || self.at("many")) && self.next_kind_is(K::Ident) {
+        if self.at("optional") || self.at("many") {
             self.bump();
-        } else if self.at("required") && self.next_is("when") {
-            self.bump();
-            self.bump();
+        } else if self.eat("required") {
+            self.require("when")?;
             self.expression()?;
         }
         self.name()?;
@@ -133,9 +132,5 @@ impl Parser<'_> {
     pub(super) fn next_is(&self, text: &str) -> bool {
         self.following()
             .is_some_and(|next| self.token_at(next, text))
-    }
-    fn next_kind_is(&self, kind: K) -> bool {
-        self.following()
-            .is_some_and(|next| self.stream.tokens[next].kind == kind)
     }
 }

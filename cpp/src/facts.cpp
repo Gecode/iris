@@ -46,11 +46,10 @@ Facts disjunction(const Facts &a, const Facts &b) {
           .when_false = union_of(a.when_false, b.when_false)};
 }
 
-Facts lifted(const FactPath &source, const Facts &body, std::size_t level) {
+Facts lifted(const FactPath &source, const Facts &body, std::size_t binder) {
   Facts facts;
   for (const FactPath &path : body.when_true) {
-    // The binder is the only value of its scope level
-    if ((path.level != level) || (path.slot != 0))
+    if (path.value != binder)
       continue;
     FactPath each = source;
     each.steps.push_back({.kind = FactStepKind::Each});

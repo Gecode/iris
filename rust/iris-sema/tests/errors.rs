@@ -566,7 +566,7 @@ fn booleans_are_literals_in_expressions_and_names_in_paths() {
 fn a_bound_or_an_option_before_a_colon_is_no_declaration() {
     for (source, start, end) in [
         ("a: 0..n\n= 1", 8, 9),
-        ("a: 0.. n: int", 7, 8),
+        ("a: 0.. n: int", 8, 9),
         ("x: matrix[2, 2] int layout: int", 26, 27),
         ("x: matrix[2, 2] int strict = 1", 27, 28),
         ("n: int\nx = n is: int", 15, 16),

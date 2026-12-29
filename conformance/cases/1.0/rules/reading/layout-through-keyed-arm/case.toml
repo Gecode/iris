@@ -1,0 +1,5 @@
+# Derivation: The element of the array f is a word of the keyed arm's table or its default, a word
+#   of that table too.
+operation = "read"
+section = "spec/1.0/reading.md#keyed-rows-and-matrices"
+source = "spec:spec/1.0/reading.md#keyed-rows-and-matrices"

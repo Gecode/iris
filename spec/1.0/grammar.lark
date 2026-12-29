@@ -64,6 +64,6 @@ INT: /[0-9]+/
 NAME: /[a-zA-Z_][a-zA-Z0-9_]*/
 // Unicode escapes denote scalars: at most 10ffff, excluding d800..dfff.
 STRING: /"([^"\\\x00-\x1f]|\\(["\\nrt]|u\{(?!0{0,2}[dD][89a-fA-F][a-fA-F0-9]{2}\})([a-fA-F0-9]{1,5}|0[a-fA-F0-9]{5}|10[a-fA-F0-9]{4})\}))*"/
-_NL: /(\r?\n[ \t]*(#[^\r\n\x0b\x0c]*)?)+/
+_NL: /(\r?\n[ \t]*(#[^\x00\r\n\x0b\x0c]*)?)+/
 %ignore /[ \t]+/
-%ignore /#[^\r\n\x0b\x0c]*/
+%ignore /#[^\x00\r\n\x0b\x0c]*/

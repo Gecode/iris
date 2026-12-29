@@ -1,0 +1,5 @@
+# Derivation: The two tables give the same words the same orders and list them differently, so
+#   they are identical.
+operation = "read"
+section = "spec/1.0/reading.md#keyed-rows-and-matrices"
+source = "spec:spec/1.0/reading.md#keyed-rows-and-matrices"

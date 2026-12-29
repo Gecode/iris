@@ -1,0 +1,4 @@
+sections until "END" {
+  f: "K" keyed 1..2 of layouts { "F" => full, "L" => lower diagonal by rows } default "F"
+}
+m: matrix[2, 2] int layout f[1]

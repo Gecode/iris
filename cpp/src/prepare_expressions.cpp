@@ -198,16 +198,24 @@ void Preparer::assume(Seq<FactPath> tags) {
 
 KnownFacts Preparer::visible_facts() const {
   KnownFacts known;
-  for (const Scope &scope : scopes_)
+  for (const Scope &scope : scopes_) {
     known.add(scope.tags, scope.visible_tags);
+    known.add(scope.accepted, scope.visible_accepted);
+  }
   return known;
 }
 
-std::optional<std::size_t> Preparer::known_tag(const FactPath &path) const {
+std::optional<std::size_t> Preparer::known_tag(const FactPath &path,
+                                               bool accepted) const {
   const FactPath key = path.with({.kind = FactStepKind::Tag});
-  for (const Scope &scope : scopes_)
+  for (const Scope &scope : scopes_) {
     if (const auto at = scope.tags.find(key, scope.visible_tags))
       return scope.tags.facts()[*at].steps.back().field;
+    if (!accepted)
+      continue;
+    if (const auto at = scope.accepted.find(key, scope.visible_accepted))
+      return scope.accepted.facts()[*at].steps.back().field;
+  }
   return std::nullopt;
 }
 
@@ -218,13 +226,12 @@ void Preparer::narrow(const Facts &facts, const Target &target) {
     // A literal fact comes with the presence of its value
     if ((last == FactStepKind::Equal) || (last == FactStepKind::Unequal))
       continue;
-    const Entry *entry = entry_at(path.level, path.slot);
-    if ((entry == nullptr) || (entry->record != target.record))
+    const auto [record, field] = owners_[path.value];
+    if (record != target.record)
       continue;
     // Presence narrows the schema once; of two tags the later one stays
-    if (path.is_tag() ||
-        narrowed_.emplace(entry->record, entry->field, path.steps).second)
-      require_present(node(entry->record).children[entry->field], path.steps);
+    if (path.is_tag() || narrowed_.emplace(record, field, path.steps).second)
+      require_present(node(record).children[field], path.steps);
   }
   require_guaranteed(facts.when_true, target);
 }
@@ -645,6 +652,7 @@ Typed Preparer::quantifier(const Expr &expr, const Name &binder) {
     made.op = expr.op;
   });
   bind_value(binder.text, *element);
+  const std::size_t bound = scopes_.back().entries.back().value;
   if (expr.filter) {
     Typed filter = condition(*expr.filter);
     assume(assumed_facts(filter.facts, true));
@@ -668,7 +676,7 @@ Typed Preparer::quantifier(const Expr &expr, const Name &binder) {
   }
   Facts facts;
   if ((expr.function == Function::All) && !expr.filter && source.direct)
-    facts = lifted(*source.direct, body.facts, plan->level);
+    facts = lifted(*source.direct, body.facts, bound);
   plan->left = std::move(source.expr);
   plan->right = std::move(body.expr);
   return {.expr = std::move(plan),
@@ -723,13 +731,13 @@ Typed Preparer::path(const Expr &expr) {
     made.slot = entry->slot;
   });
   Typed typed{.type = entry->type,
-              .direct = entry->alias.value_or(
-                  FactPath{.level = level, .slot = entry->slot})};
+              .direct = entry->alias.value_or(FactPath{.value = entry->value})};
   if (entry->test && expr.steps.empty()) {
     typed.facts = *entry->test;
     typed.decision = entry->decision;
   }
   Type &type = typed.type;
+  typed.certain = entry->certain || !type.may_be_absent();
   // The values a path selects can locate a failure
   if (type.node != no_node)
     keep(type.node);
@@ -745,10 +753,12 @@ Typed Preparer::path(const Expr &expr) {
                              .range = step.range,
                              .base = {.start = expr.range.start, .end = end}});
       type = std::move(*element);
+      typed.certain = !type.may_be_absent();
       typed.direct.reset();
     } else {
       const std::optional<std::size_t> known =
-          typed.direct ? known_tag(*typed.direct) : std::nullopt;
+          typed.direct ? known_tag(*typed.direct, checking_) : std::nullopt;
+      typed.certain = typed.certain && certain_field(type, step, typed.direct);
       PlanPathStep field = field_step(type, step, known);
       // A projection through an array names no fixed field path
       if (std::ranges::find(type.layers, Layer::Array) != type.layers.end())
@@ -765,6 +775,31 @@ Typed Preparer::path(const Expr &expr) {
   }
   typed.expr = std::move(plan);
   return typed;
+}
+
+/// Return whether the field `step` of a present value of `type`, which
+/// `direct` names, is present in every instance that the checks before it
+/// accept
+bool Preparer::certain_field(const Type &type, const PathStep &step,
+                             const std::optional<FactPath> &direct) {
+  if (type.node == no_node)
+    return false;
+  const SchemaNode &at = node(type.node);
+  const auto required = [&](std::size_t record) {
+    const std::optional<std::size_t> field = find_name(record, step.field.text);
+    return field && !node(node(record).children[*field]).may_be_absent;
+  };
+  // A projection is present where its array is
+  if ((at.kind == Kind::Array) ||
+      (std::ranges::find(type.layers, Layer::Array) != type.layers.end()))
+    return true;
+  if (at.kind == Kind::Record)
+    return required(type.node);
+  if (at.kind != Kind::Variant)
+    return false;
+  if (const auto arm = direct ? known_tag(*direct, true) : std::nullopt)
+    return required(at.children[*arm]);
+  return std::ranges::all_of(at.children, required);
 }
 
 /// Replace `type` by the type of its field `step`: through optional values

@@ -1,6 +1,6 @@
 //! Copy evaluated values into columns: computed fields and the payloads of
 //! keyed section arms.
-use super::{Evaluated, Execution, Origin, Selection, ValueLocation};
+use super::{Evaluated, Execution, Origin, Selection, ValueLocation, ValuePart};
 use crate::{Failure, record::Column};
 use gecode_iris_syntax::TextRange;
 
@@ -172,7 +172,9 @@ impl Execution<'_> {
         };
         match mode {
             // The temporary matrix of a row is dropped, so keep its start.
-            Mode::Move { floor } if location.column >= floor && location.matrix_row.is_some() => {
+            Mode::Move { floor }
+                if location.column >= floor && location.part != ValuePart::Whole =>
+            {
                 self.input(location)
                     .map_or(Origin::None, |bytes| Origin::Start(bytes.start))
             }

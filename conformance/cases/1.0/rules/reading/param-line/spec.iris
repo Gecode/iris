@@ -1,0 +1,2 @@
+param p: line int
+x: int

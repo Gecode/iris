@@ -1,0 +1,4 @@
+# Derivation: The arms map L to different orders, so h.w has no single table.
+operation = "parse"
+section = "spec/1.0/reading.md#keyed-rows-and-matrices"
+source = "spec:spec/1.0/reading.md#keyed-rows-and-matrices"

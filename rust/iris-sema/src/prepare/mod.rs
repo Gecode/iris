@@ -506,12 +506,26 @@ pub struct KeyedRows {
     /// 0.
     pub row: Reader,
 }
-/// The words of a `layouts` declaration and their cell orders.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// The words of a `layouts` declaration and their cell orders. Two tables
+/// are equal when they map the same words to the same orders, whatever
+/// their sequence.
+#[derive(Debug, Clone, Default)]
 pub struct LayoutTable {
     words: Labels<String>,
     orders: Vec<CellOrder>,
 }
+impl PartialEq for LayoutTable {
+    fn eq(&self, other: &Self) -> bool {
+        self.orders.len() == other.orders.len()
+            && self
+                .words
+                .as_slice()
+                .iter()
+                .zip(&self.orders)
+                .all(|(word, order)| other.order(word) == Some(*order))
+    }
+}
+impl Eq for LayoutTable {}
 impl LayoutTable {
     /// Add `word` naming `order`, and tell whether `word` was new.
     pub fn insert(&mut self, word: String, order: CellOrder) -> bool {
@@ -928,8 +942,13 @@ struct Resolver<'a> {
     records: usize,
     /// The `required when` arms resolved so far, which facts can guarantee.
     requirements: facts::Requirements,
+    /// The named boolean tests, by number.
+    tests: Vec<facts::NamedTest>,
     /// What the checks so far have narrowed: steps below a record's field.
     narrowed: HashSet<(usize, usize, Vec<facts::Step>)>,
+    /// The facts that type the expression being prepared: a check also
+    /// relies on those of the checks before it.
+    trust: scope::Trust,
     /// The schemas of the paths resolved so far.
     shapes: shapes::Shapes,
     /// Where names are defined and used, when the caller asks.
@@ -961,7 +980,9 @@ impl<'a> Resolver<'a> {
             scopes: scope::Scopes::default(),
             records: 0,
             requirements: facts::Requirements::default(),
+            tests: Vec::new(),
             narrowed: HashSet::new(),
+            trust: scope::Trust::Always,
             shapes: shapes::Shapes::default(),
             names: None,
             depth: 0,

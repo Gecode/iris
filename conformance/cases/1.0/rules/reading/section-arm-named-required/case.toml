@@ -1,0 +1,5 @@
+# Derivation: At the start of an arm required is a modifier, so the word when must follow and the
+#   colon is the unexpected token.
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/reading.md#source"

@@ -10,8 +10,8 @@
 //! declared layer and every use of an optional value still demands it at run
 //! time. A known tag also selects the arm whose fields an expression sees.
 use super::{
-    BinaryOperator, ComparisonOperator, Expression, ExpressionKind as E, LogicalOperator,
-    Quantifier, Resolver, Schema, UnaryOperator, statements::Fields,
+    BinaryOperator, ComparisonOperator, Expression, ExpressionKind as E, Field, LogicalOperator,
+    Quantifier, Resolver, Schema, UnaryOperator, scope::Trust, statements::Fields,
 };
 use crate::BigInt;
 use std::collections::{BTreeSet, HashMap};
@@ -21,9 +21,16 @@ use std::collections::{BTreeSet, HashMap};
 /// array. A tag fact ends in the tag.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) struct Path {
-    level: usize,
-    slot: usize,
+    root: Root,
     steps: Vec<Step>,
+}
+/// What a path starts at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Root {
+    /// The value with this number.
+    Value(usize),
+    /// The binder of a comprehension whose scope, at this level, is closed.
+    Binder(usize),
 }
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) enum Step {
@@ -122,13 +129,28 @@ impl FactList {
         (position < visible).then(|| (position, &self.facts[position]))
     }
 }
-/// A `required when` arm: its condition and the record field it fills.
+/// How facts decide a condition: through presence, tags, literal equality,
+/// negation, conjunction, disjunction and named tests.
 #[derive(Debug, Clone)]
+enum Decision {
+    /// No fact decides it.
+    Open,
+    Constant(bool),
+    Not(Box<Decision>),
+    Logical(LogicalOperator, Box<(Decision, Decision)>),
+    Present(Path),
+    Tag(Path, String),
+    Equal(Path, Literal),
+    /// The test with this number.
+    Named(usize),
+}
+/// A `required when` arm: its condition and the record field it fills.
+#[derive(Debug)]
 pub(super) struct Requirement {
-    pub condition: Expression,
-    /// The named tests that the condition uses, also through others, by
-    /// level and slot: each after those it uses.
-    tests: Vec<(usize, usize)>,
+    condition: Decision,
+    /// The numbers of the named tests that the condition uses, also through
+    /// others: each after those it uses.
+    tests: Vec<usize>,
     /// The record's number and the field's index.
     pub field: (usize, usize),
 }
@@ -145,8 +167,8 @@ impl Requirements {
         self.all.len()
     }
 }
-/// The values of the named tests decided so far, by level and slot.
-type Tests = HashMap<(usize, usize), Option<bool>>;
+/// The values of the named tests decided so far, by number.
+type Tests = HashMap<usize, Option<bool>>;
 /// The paths that a boolean guarantees present when it is true and when it
 /// is false.
 #[derive(Debug, Clone, Default)]
@@ -159,9 +181,15 @@ pub(super) struct Facts {
 pub(super) enum Alias {
     /// A direct path, such as `let copy = x`.
     Path(Path),
-    /// A named boolean test, such as `let complete = present(x)`, and the
-    /// condition it names.
-    Test(Facts, Box<Expression>),
+    /// The number of a named boolean test, such as
+    /// `let complete = present(x)`.
+    Test(usize),
+}
+/// What a named boolean test establishes, and how facts decide it.
+#[derive(Debug)]
+pub(super) struct NamedTest {
+    facts: Facts,
+    decision: Decision,
 }
 impl Facts {
     fn swapped(self) -> Self {
@@ -171,14 +199,37 @@ impl Facts {
         }
     }
 }
+impl Decision {
+    /// Add to `keys` the keys of the facts that decide it itself, and to
+    /// `tests` the named tests it uses.
+    fn keys(&self, keys: &mut Vec<Path>, tests: &mut Vec<usize>) {
+        match self {
+            Self::Open | Self::Constant(_) => {}
+            Self::Named(test) => tests.push(*test),
+            Self::Not(operand) => operand.keys(keys, tests),
+            Self::Logical(_, operands) => {
+                operands.0.keys(keys, tests);
+                operands.1.keys(keys, tests);
+            }
+            Self::Present(path) => keys.push(path.clone()),
+            Self::Tag(path, _) => keys.push(path.with(Step::AnyTag)),
+            Self::Equal(path, literal) => {
+                keys.push(path.with(Step::AnyEqual));
+                keys.push(path.with(Step::Unequal(literal.clone())));
+            }
+        }
+    }
+}
 impl Resolver<'_> {
     /// What a binding of `expression` stands for in later facts.
-    pub(super) fn alias(&self, expression: &Expression) -> Option<Alias> {
+    pub(super) fn alias(&mut self, expression: &Expression) -> Option<Alias> {
         if *expression.schema == Schema::Bool {
-            Some(Alias::Test(
-                self.facts(expression),
-                Box::new(expression.clone()),
-            ))
+            let test = NamedTest {
+                facts: self.facts(expression),
+                decision: self.decision(expression),
+            };
+            self.tests.push(test);
+            Some(Alias::Test(self.tests.len() - 1))
         } else {
             self.path(expression).map(Alias::Path)
         }
@@ -195,11 +246,51 @@ impl Resolver<'_> {
         paths.into_iter().filter(Path::is_assumed).collect()
     }
     /// The tag that a known fact gives the variant `expression` names.
-    pub(super) fn known_tag(&self, expression: &Expression) -> Option<String> {
+    pub(super) fn known_tag(&self, expression: &Expression, trust: Trust) -> Option<String> {
         let key = self.path(expression)?.with(Step::AnyTag);
-        match self.scopes.fact(&key)?.1.steps.last() {
+        match self.scopes.fact(&key, trust)?.1.steps.last() {
             Some(Step::Tag(tag)) => Some(tag.clone()),
             _ => unreachable!("a tag fact"),
+        }
+    }
+    /// Whether the value of `expression`, a path, is present in every
+    /// instance that the checks before it accept, by its type and the tags
+    /// they give.
+    pub(super) fn certain(&self, expression: &Expression) -> bool {
+        if !matches!(*expression.schema, Schema::Optional(_)) {
+            return true;
+        }
+        let required =
+            |fields: &[Field], slot: usize| !matches!(fields[slot].schema, Schema::Optional(_));
+        match &expression.kind {
+            E::Binding { level, slot } => self
+                .scopes
+                .known(*level, *slot)
+                .is_some_and(|known| known.certain),
+            E::Field { base, slot } => {
+                self.certain(base)
+                    && match base.schema.required() {
+                        Schema::Record(fields) => required(fields, *slot),
+                        // A projection is present where its array is.
+                        _ => true,
+                    }
+            }
+            E::Member { base, member } => {
+                self.certain(base)
+                    && match base.schema.required() {
+                        Schema::Variant(arms) => {
+                            let tag = self.known_tag(base, Trust::Accepted);
+                            arms.iter().enumerate().all(|(index, arm)| {
+                                tag.as_ref().is_some_and(|tag| *tag != arm.tag)
+                                    || member
+                                        .slot(index)
+                                        .is_some_and(|slot| required(&arm.fields, slot))
+                            })
+                        }
+                        _ => true,
+                    }
+            }
+            _ => false,
         }
     }
     /// Make the fields of `target`'s record that a passed check guarantees
@@ -214,10 +305,10 @@ impl Resolver<'_> {
             if matches!(path.steps.last(), Some(Step::Equal(_) | Step::Unequal(_))) {
                 continue;
             }
-            let field = self
-                .scopes
-                .known(path.level, path.slot)
-                .and_then(|known| known.field);
+            let field = match path.root {
+                Root::Value(value) => self.scopes.owner(value),
+                Root::Binder(_) => None,
+            };
             if let Some((record, field)) = field
                 && record == target.record
                 && self.narrowed.insert((record, field, path.steps.clone()))
@@ -228,16 +319,15 @@ impl Resolver<'_> {
         self.require_guaranteed(guaranteed, target);
     }
     /// Add the `required when` arm with `condition` that fills `field`.
-    pub(super) fn add_requirement(&mut self, condition: Expression, field: (usize, usize)) {
+    pub(super) fn add_requirement(&mut self, condition: &Expression, field: (usize, usize)) {
+        let condition = self.decision(condition);
         let mut keys = Vec::new();
         let mut pending = Vec::new();
-        self.deciding(&condition, &mut keys, &mut pending);
+        condition.keys(&mut keys, &mut pending);
         let mut tests = BTreeSet::new();
         while let Some(test) = pending.pop() {
-            if tests.insert(test)
-                && let Some(condition) = self.named_test(test)
-            {
-                self.deciding(condition, &mut keys, &mut pending);
+            if tests.insert(test) {
+                self.tests[test].decision.keys(&mut keys, &mut pending);
             }
         }
         let requirement = Requirement {
@@ -283,7 +373,7 @@ impl Resolver<'_> {
         for fact in &facts.facts {
             let key = fact.key();
             // An earlier tag or value of the same path decides already.
-            if self.scopes.fact(&key).is_some() {
+            if self.scopes.fact(&key, Trust::Accepted).is_some() {
                 continue;
             }
             let Some(arms) = self.requirements.decided_by.get(&(target.record, key)) else {
@@ -310,22 +400,12 @@ impl Resolver<'_> {
         }
         for test in &requirement.tests {
             if !tests.contains_key(test) {
-                let condition = self.named_test(*test);
-                let value =
-                    condition.and_then(|condition| self.decided(condition, guaranteed, tests));
+                let value = self.decided(&self.tests[*test].decision, guaranteed, tests);
                 tests.insert(*test, value);
             }
         }
         if self.decided(&requirement.condition, guaranteed, tests) == Some(true) {
             require(public, &[]);
-        }
-    }
-    /// The condition that the binding in `slot` of `level` names, if it is a
-    /// named test.
-    fn named_test(&self, (level, slot): (usize, usize)) -> Option<&Expression> {
-        match &self.scopes.known(level, slot)?.alias {
-            Some(Alias::Test(_, test)) => Some(test),
-            _ => None,
         }
     }
     /// The first fact with `key`, visible or else `guaranteed`, with its
@@ -335,93 +415,44 @@ impl Resolver<'_> {
         key: &Path,
         guaranteed: &'f FactList,
     ) -> Option<((usize, usize), &'f Path)> {
-        self.scopes.fact(key).or_else(|| {
+        self.scopes.fact(key, Trust::Accepted).or_else(|| {
             guaranteed
                 .find(key, usize::MAX)
                 .map(|(position, fact)| ((usize::MAX, position), fact))
         })
     }
-    /// Add to `keys` the keys of the facts that [`decided`](Self::decided)
-    /// looks up for `condition` itself, and to `tests` the bindings it uses.
-    fn deciding(
-        &self,
-        condition: &Expression,
-        keys: &mut Vec<Path>,
-        tests: &mut Vec<(usize, usize)>,
-    ) {
+    /// How facts decide `condition`.
+    fn decision(&self, condition: &Expression) -> Decision {
         match &condition.kind {
-            E::Binding { level, slot } => tests.push((*level, *slot)),
-            E::Unary { operand, .. } => self.deciding(operand, keys, tests),
-            E::Binary {
-                operator: BinaryOperator::Logical(_),
-                left,
-                right,
-                ..
-            } => {
-                self.deciding(left, keys, tests);
-                self.deciding(right, keys, tests);
-            }
-            E::Present { argument, .. } => keys.extend(self.path(argument)),
-            E::TagTest { operand, .. } => {
-                keys.extend(self.path(operand).map(|path| path.with(Step::AnyTag)));
-            }
-            E::Binary { left, right, .. } => {
-                if let Some((path, literal)) = self.literal_comparison(left, right) {
-                    keys.push(path.with(Step::AnyEqual));
-                    keys.push(path.with(Step::Unequal(literal)));
-                }
-            }
-            _ => {}
-        }
-    }
-    /// The value `condition` has wherever the visible facts and
-    /// `guaranteed` hold, when they decide it: through presence, tags,
-    /// literal equality, negation, conjunction, disjunction and the named
-    /// `tests` it uses.
-    fn decided(
-        &self,
-        condition: &Expression,
-        guaranteed: &FactList,
-        tests: &Tests,
-    ) -> Option<bool> {
-        match &condition.kind {
-            E::Bool(value) => Some(*value),
-            E::Binding { level, slot } => tests.get(&(*level, *slot)).copied().flatten(),
+            E::Bool(value) => Decision::Constant(*value),
+            E::Binding { level, slot } => match self.known_alias(*level, *slot) {
+                Some(Alias::Test(test)) => Decision::Named(*test),
+                _ => Decision::Open,
+            },
             E::Unary {
                 operator: UnaryOperator::Not,
                 operand,
                 ..
-            } => self.decided(operand, guaranteed, tests).map(|value| !value),
+            } => Decision::Not(Box::new(self.decision(operand))),
             E::Binary {
                 operator: BinaryOperator::Logical(logical),
                 left,
                 right,
                 ..
             } => {
-                let (left, right) = (
-                    self.decided(left, guaranteed, tests),
-                    self.decided(right, guaranteed, tests),
-                );
-                let decisive = *logical == LogicalOperator::Or;
-                if left == Some(decisive) || right == Some(decisive) {
-                    Some(decisive)
-                } else if left.is_some() && right.is_some() {
-                    Some(!decisive)
-                } else {
-                    None
-                }
+                let operands = (self.decision(left), self.decision(right));
+                Decision::Logical(*logical, Box::new(operands))
             }
-            E::Present { argument, .. } => {
-                let path = self.path(argument)?;
-                self.first_fact(&path, guaranteed).map(|_| true)
-            }
+            E::Present { argument, .. } => self
+                .path(argument)
+                .map_or(Decision::Open, Decision::Present),
             E::TagTest { operand, arm } => {
-                let key = self.path(operand)?.with(Step::AnyTag);
                 let Schema::Variant(arms) = operand.schema.required() else {
                     unreachable!("a tag test of a variant")
                 };
-                let (_, fact) = self.first_fact(&key, guaranteed)?;
-                Some(fact.steps.last() == Some(&Step::Tag(arms[*arm].tag.clone())))
+                self.path(operand).map_or(Decision::Open, |path| {
+                    Decision::Tag(path, arms[*arm].tag.clone())
+                })
             }
             E::Binary {
                 operator:
@@ -432,21 +463,66 @@ impl Resolver<'_> {
                 right,
                 ..
             } => {
-                let (path, literal) = self.literal_comparison(left, right)?;
+                let Some((path, literal)) = self.literal_comparison(left, right) else {
+                    return Decision::Open;
+                };
+                let equal = Decision::Equal(path, literal);
+                if *operator == ComparisonOperator::Equal {
+                    equal
+                } else {
+                    Decision::Not(Box::new(equal))
+                }
+            }
+            _ => Decision::Open,
+        }
+    }
+    /// The value `condition` has wherever the visible facts and
+    /// `guaranteed` hold, when they and the named `tests` decide it.
+    fn decided(&self, condition: &Decision, guaranteed: &FactList, tests: &Tests) -> Option<bool> {
+        match condition {
+            Decision::Open => None,
+            Decision::Constant(value) => Some(*value),
+            Decision::Named(test) => tests.get(test).copied().flatten(),
+            Decision::Not(operand) => self.decided(operand, guaranteed, tests).map(|value| !value),
+            Decision::Logical(logical, operands) => {
+                let (left, right) = (
+                    self.decided(&operands.0, guaranteed, tests),
+                    self.decided(&operands.1, guaranteed, tests),
+                );
+                let decisive = *logical == LogicalOperator::Or;
+                if left == Some(decisive) || right == Some(decisive) {
+                    Some(decisive)
+                } else if left.is_some() && right.is_some() {
+                    Some(!decisive)
+                } else {
+                    None
+                }
+            }
+            Decision::Present(path) => self.first_fact(path, guaranteed).map(|_| true),
+            Decision::Tag(path, tag) => {
+                let (_, fact) = self.first_fact(&path.with(Step::AnyTag), guaranteed)?;
+                Some(matches!(fact.steps.last(), Some(Step::Tag(known)) if known == tag))
+            }
+            Decision::Equal(path, literal) => {
                 let value = self.first_fact(&path.with(Step::AnyEqual), guaranteed);
                 let unequal = path.with(Step::Unequal(literal.clone()));
-                let equal = match (value, self.first_fact(&unequal, guaranteed)) {
-                    (None, None) => return None,
+                match (value, self.first_fact(&unequal, guaranteed)) {
+                    (None, None) => None,
                     // The earlier of the two decides.
                     (Some((at, fact)), other) if other.is_none_or(|(other, _)| at < other) => {
-                        fact.steps.last() == Some(&Step::Equal(literal))
+                        Some(matches!(
+                            fact.steps.last(),
+                            Some(Step::Equal(known)) if known == literal
+                        ))
                     }
-                    _ => false,
-                };
-                Some(equal == (*operator == ComparisonOperator::Equal))
+                    _ => Some(false),
+                }
             }
-            _ => None,
         }
+    }
+    /// What the binding in `slot` of the open scope at `level` stands for.
+    fn known_alias(&self, level: usize, slot: usize) -> Option<&Alias> {
+        self.scopes.known(level, slot)?.alias.as_ref()
     }
     /// The direct path and the literal that `left` and `right` compare, in
     /// either order.
@@ -462,15 +538,12 @@ impl Resolver<'_> {
     fn path(&self, expression: &Expression) -> Option<Path> {
         match &expression.kind {
             E::Binding { level, slot } => {
-                let alias = self
-                    .scopes
-                    .known(*level, *slot)
-                    .and_then(|known| known.alias.as_ref());
-                Some(match alias {
+                let known = self.scopes.known(*level, *slot);
+                let root = known.map_or(Root::Binder(*level), |known| Root::Value(known.value));
+                Some(match self.known_alias(*level, *slot) {
                     Some(Alias::Path(path)) => path.clone(),
                     _ => Path {
-                        level: *level,
-                        slot: *slot,
+                        root,
                         steps: Vec::new(),
                     },
                 })
@@ -494,12 +567,8 @@ impl Resolver<'_> {
                 when_true: self.path(argument).into_iter().collect(),
                 when_false: Vec::new(),
             },
-            E::Binding { level, slot } => match self
-                .scopes
-                .known(*level, *slot)
-                .and_then(|known| known.alias.as_ref())
-            {
-                Some(Alias::Test(facts, _)) => facts.clone(),
+            E::Binding { level, slot } => match self.known_alias(*level, *slot) {
+                Some(Alias::Test(test)) => self.tests[*test].facts.clone(),
                 _ => Facts::default(),
             },
             E::Unary {
@@ -573,7 +642,7 @@ impl Resolver<'_> {
                     .facts(body)
                     .when_true
                     .into_iter()
-                    .filter(|path| path.level == *level && path.slot == 0)
+                    .filter(|path| path.root == Root::Binder(*level))
                     .map(|path| {
                         let mut lifted = source.clone();
                         lifted.steps.push(Step::Each);

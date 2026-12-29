@@ -20,6 +20,9 @@ pub(super) enum Entry {
 /// What preparation knows about a value binding besides its schema.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Known {
+    /// The number of the value, which facts name it by. A field keeps it
+    /// after its line block.
+    pub value: usize,
     /// The record field that stores the value: the record's number and the
     /// field's index.
     pub field: Option<(usize, usize)>,
@@ -28,6 +31,9 @@ pub(super) struct Known {
     /// Where the value carries the layout tables of `layouts` readers, which
     /// a matrix `layout` path can select from.
     pub layouts: Option<LayoutTree>,
+    /// Whether an optional value is present in every instance that the
+    /// checks before it accept.
+    pub certain: bool,
 }
 #[derive(Default)]
 struct Scope {
@@ -42,26 +48,58 @@ struct Scope {
     facts: FactList,
     /// The number of facts a lookup sees.
     visible_facts: usize,
+    /// The facts that the checks of an instance establish. A rejected
+    /// instance is still read and computed, so only later checks and the
+    /// public schema rely on them.
+    accepted: FactList,
+    /// The number of accepted facts a lookup sees.
+    visible_accepted: usize,
 }
-/// A named reader: its definition and the expansions made so far, keyed by
-/// the level and line context of the use, each with its height.
+/// How much of a scope a lookup sees: its entries, facts and accepted
+/// facts.
+type Visible = (usize, usize, usize);
+impl Scope {
+    fn visible(&self) -> Visible {
+        (self.visible, self.visible_facts, self.visible_accepted)
+    }
+    fn see(&mut self, visible: Visible) {
+        (self.visible, self.visible_facts, self.visible_accepted) = visible;
+    }
+}
+/// Which facts a lookup uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Trust {
+    /// Those that hold wherever reading continues.
+    Always,
+    /// Also those of the checks of an instance, unless they reject it.
+    Accepted,
+}
+/// The level and line context of a use of a named reader, and whether it is
+/// in an instance.
+type Use = (usize, LineContext, bool);
+/// A named reader: its definition and the expansions made so far, each with
+/// its height.
 pub(super) struct Definition {
     pub node: SyntaxNode,
-    /// The visible length of the entries and of the facts of every
-    /// scope up to the defining one.
-    snapshot: Vec<(usize, usize)>,
-    expansions: HashMap<(usize, LineContext), (Arc<Reader>, usize)>,
+    /// What is visible of every scope up to the defining one.
+    snapshot: Vec<Visible>,
+    expansions: HashMap<Use, (Arc<Reader>, usize)>,
 }
 #[derive(Default)]
 pub(super) struct Scopes {
     scopes: Vec<Scope>,
     definitions: Vec<Definition>,
+    /// The record field that stores each value, by its number.
+    owners: Vec<Option<(usize, usize)>>,
+    /// Whether the statements belong to an instance.
+    pub in_instance: bool,
 }
 impl Scopes {
     pub fn push(&mut self) {
         self.scopes.push(Scope {
             visible: usize::MAX,
             visible_facts: usize::MAX,
+            visible_accepted: usize::MAX,
             ..Scope::default()
         });
     }
@@ -83,7 +121,11 @@ impl Scopes {
     pub fn bind_value(&mut self, name: &str, schema: impl Into<Arc<Schema>>) -> usize {
         let scope = self.scopes.last_mut().expect("a scope");
         let slot = scope.known.len();
-        scope.known.push(Known::default());
+        scope.known.push(Known {
+            value: self.owners.len(),
+            ..Known::default()
+        });
+        self.owners.push(None);
         scope.names.insert(name.into(), scope.entries.len());
         scope.entries.push(Entry::Value {
             slot,
@@ -95,9 +137,25 @@ impl Scopes {
     pub fn next_slot(&self) -> usize {
         self.scopes.last().expect("a scope").known.len()
     }
-    /// Record what is known about `slot` of the innermost scope.
+    /// Record what is known about `slot` of the innermost scope besides the
+    /// number of its value.
     pub fn know(&mut self, slot: usize, known: Known) {
+        let old = &mut self.scopes.last_mut().expect("a scope").known[slot];
+        self.owners[old.value] = known.field;
+        *old = Known {
+            value: old.value,
+            ..known
+        };
+    }
+    /// Give `slot` of the innermost scope the value of another scope that
+    /// `known` describes.
+    pub fn keep(&mut self, slot: usize, known: Known) {
         self.scopes.last_mut().expect("a scope").known[slot] = known;
+    }
+    /// The record field that stores the value with number `value`, if a
+    /// field does.
+    pub fn owner(&self, value: usize) -> Option<(usize, usize)> {
+        self.owners[value]
     }
     /// What is known about `slot` of the scope at `level`, while that scope
     /// is open.
@@ -108,6 +166,16 @@ impl Scopes {
     /// or until [`forget`](Self::forget) drops them.
     pub fn assume(&mut self, facts: Vec<Path>) {
         self.scopes.last_mut().expect("a scope").facts.extend(facts);
+    }
+    /// Establish the tag and literal facts of a passed check for the rest
+    /// of the innermost scope.
+    pub fn check(&mut self, facts: Vec<Path>) {
+        if self.in_instance {
+            let scope = self.scopes.last_mut().expect("a scope");
+            scope.accepted.extend(facts);
+        } else {
+            self.assume(facts);
+        }
     }
     /// The number of facts of the innermost scope, to
     /// [`forget`](Self::forget) the later ones.
@@ -122,12 +190,18 @@ impl Scopes {
             .facts
             .truncate(kept);
     }
-    /// The first visible tag or literal fact with `key`, with the level of
-    /// its scope and its position there.
-    pub fn fact(&self, key: &Path) -> Option<((usize, usize), &Path)> {
+    /// The first visible tag or literal fact with `key`, with its list and
+    /// its position there.
+    pub fn fact(&self, key: &Path, trust: Trust) -> Option<((usize, usize), &Path)> {
         self.scopes.iter().enumerate().find_map(|(level, scope)| {
-            let (position, fact) = scope.facts.find(key, scope.visible_facts)?;
-            Some(((level, position), fact))
+            if let Some((position, fact)) = scope.facts.find(key, scope.visible_facts) {
+                return Some(((2 * level, position), fact));
+            }
+            if trust == Trust::Always {
+                return None;
+            }
+            let (position, fact) = scope.accepted.find(key, scope.visible_accepted)?;
+            Some(((2 * level + 1, position), fact))
         })
     }
     /// Whether an open scope binds `name` to a field of `record`, whose
@@ -150,6 +224,7 @@ impl Scopes {
                 (
                     scope.visible.min(scope.entries.len()),
                     scope.visible_facts.min(scope.facts.len()),
+                    scope.visible_accepted.min(scope.accepted.len()),
                 )
             })
             .collect();
@@ -182,7 +257,7 @@ impl Scopes {
     pub fn expansion(&self, index: usize, context: LineContext) -> Option<(Arc<Reader>, usize)> {
         self.definitions[index]
             .expansions
-            .get(&(self.level(), context))
+            .get(&(self.level(), context, self.in_instance))
             .cloned()
     }
     pub fn remember(
@@ -192,28 +267,24 @@ impl Scopes {
         reader: Arc<Reader>,
         height: usize,
     ) {
-        let key = (self.level(), context);
+        let key = (self.level(), context, self.in_instance);
         self.definitions[index]
             .expansions
             .insert(key, (reader, height));
     }
     /// Restrict visibility to the definition's view and return what to
     /// restore afterwards.
-    pub fn enter_definition(&mut self, index: usize) -> Vec<(usize, usize)> {
-        let saved = self
-            .scopes
-            .iter()
-            .map(|scope| (scope.visible, scope.visible_facts))
-            .collect();
+    pub fn enter_definition(&mut self, index: usize) -> Vec<Visible> {
+        let saved = self.scopes.iter().map(Scope::visible).collect();
         let snapshot = &self.definitions[index].snapshot;
         for (level, scope) in self.scopes.iter_mut().enumerate() {
-            (scope.visible, scope.visible_facts) = snapshot.get(level).copied().unwrap_or((0, 0));
+            scope.see(snapshot.get(level).copied().unwrap_or_default());
         }
         saved
     }
-    pub fn leave_definition(&mut self, saved: Vec<(usize, usize)>) {
+    pub fn leave_definition(&mut self, saved: Vec<Visible>) {
         for (scope, visible) in self.scopes.iter_mut().zip(saved) {
-            (scope.visible, scope.visible_facts) = visible;
+            scope.see(visible);
         }
     }
 }

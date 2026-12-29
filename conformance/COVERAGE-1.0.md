@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 232 rule rows in 34 sections.
+that test it, not every one. It has 252 rule rows in 34 sections.
 
 The kind of a case says where it comes from:
 
@@ -108,6 +108,9 @@ keeps its own [coverage map](COVERAGE.md).
 | A filtered check or a single index leaves a field optional | [cases--filtered-presence-stays-optional](cases/1.0/spec-examples/cases--filtered-presence-stays-optional), [cases--single-index-keeps-optional](cases/1.0/spec-examples/cases--single-index-keeps-optional) | Example |
 | A failed fact check reports its first failure | [cases--incomplete-header-check](cases/1.0/spec-examples/cases--incomplete-header-check) | Example |
 | Inside an instance, facts hold only for later checks, not for reads after a rejection | [cases--unguarded-local-after-rejection](cases/1.0/spec-examples/cases--unguarded-local-after-rejection), [cases--first-rejection-guard](cases/1.0/spec-examples/cases--first-rejection-guard), [cases--guarded-instance](cases/1.0/spec-examples/cases--guarded-instance) | Example |
+| In an instance, a computed field that names a value present in every accepted instance is required in the result | [instance-checked-member](cases/1.0/rules/values/instance-checked-member), [instance-checked-alias](cases/1.0/rules/values/instance-checked-alias) | New |
+| It has its type without the check while the instance is read: absent after a rejection, and a type error if the arms disagree | [instance-rejected-member](cases/1.0/rules/values/instance-rejected-member), [instance-rejected-count](cases/1.0/rules/values/instance-rejected-count), [instance-member-types](cases/1.0/rules/values/instance-member-types) | New |
+| A field that a bare line block adds keeps the value or test that it names | [line-block-named-test](cases/1.0/rules/values/line-block-named-test), [line-block-alias-other-record](cases/1.0/rules/values/line-block-alias-other-record) | New |
 
 ## [Reading input](../spec/1.0/reading.md)
 
@@ -130,6 +133,9 @@ keeps its own [coverage map](COVERAGE.md).
 | A statement after `instances` is a context error at `instances` | [instances-12](cases/1.0/carried/reader-specs/instances-12) | Carried |
 | The name of `format` is a string | [format-bare-name](cases/1.0/rules/reading/format-bare-name) | New |
 | A setting, parameter or `instances` inside a block is a context error at its keyword | [settings-1](cases/1.0/carried/reader-specs/settings-1), [settings-4](cases/1.0/carried/reader-specs/settings-4), [instances-13](cases/1.0/carried/reader-specs/instances-13), [param-in-block](cases/1.0/rules/reading/param-in-block), [format-in-block](cases/1.0/rules/reading/format-in-block) | Carried, New |
+| `optional`, `many` and `required` at the start of an arm are modifiers, never its name | [section-arm-named-optional](cases/1.0/rules/reading/section-arm-named-optional), [section-arm-named-required](cases/1.0/rules/reading/section-arm-named-required), [section-arm-many-optional](cases/1.0/rules/reading/section-arm-many-optional) | New |
+| An option word or `else` ends a range that can stay open | [range-open-option-word](cases/1.0/rules/reading/range-open-option-word), [range-open-else](cases/1.0/rules/reading/range-open-else) | New |
+| Where a bound must follow, any word starts it; a reserved word in a bound is a name error | [range-exclusive-option-word](cases/1.0/rules/reading/range-exclusive-option-word), [range-unbound-option-word](cases/1.0/rules/reading/range-unbound-option-word), [range-bound-reserved](cases/1.0/rules/reading/range-bound-reserved) | New |
 
 ## [Cursor](../spec/1.0/reading.md#cursor)
 
@@ -171,6 +177,7 @@ keeps its own [coverage map](COVERAGE.md).
 | A token capture before literal text ends at its first scalar | [robustness-6](cases/1.0/carried/structure/robustness-6), [patterns-1](cases/1.0/carried/structure/patterns-1) | Carried |
 | A token capture before padding and a literal colon ends at its first colon | [capture-padded-colon](cases/1.0/rules/reading/capture-padded-colon), [capture-padded-colon-convert](cases/1.0/rules/reading/capture-padded-colon-convert) | New |
 | `line of "*"` requires copies of one scalar | [alphabets-2](cases/1.0/carried/types/alphabets-2), [psplib/four-jobs](../formats/psplib/cases/four-jobs) | Format, Carried |
+| The word of another built-in reader makes a pattern invalid; any other reserved word in a capture is a name error at the word | [capture-raw](cases/1.0/rules/reading/capture-raw), [capture-reserved-word](cases/1.0/rules/reading/capture-reserved-word), [capture-reserved-setting](cases/1.0/rules/reading/capture-reserved-setting) | New |
 
 ## [Repetition](../spec/1.0/reading.md#repetition)
 
@@ -185,6 +192,8 @@ keeps its own [coverage map](COVERAGE.md).
 | `[]` reads to the end of the current input | [cases--rows-empty](cases/1.0/spec-examples/cases--rows-empty), [cases--rows-one-blank](cases/1.0/spec-examples/cases--rows-one-blank), [cases--rows-final-lf](cases/1.0/spec-examples/cases--rows-final-lf), [cases--blank-row](cases/1.0/spec-examples/cases--blank-row) | Example |
 | Open repetition classifies its first input operation; `[] chars` is rejected | [alphabets-9](cases/1.0/carried/types/alphabets-9), [cases--comparison-eof-count](cases/1.0/spec-examples/cases--comparison-eof-count), [progress-2](cases/1.0/carried/structure/progress-2) | Example, Carried |
 | An unbounded iteration must advance | [errors--error-no-progress](cases/1.0/spec-examples/errors--error-no-progress), [progress-1](cases/1.0/carried/structure/progress-1), [progress-3](cases/1.0/carried/structure/progress-3), [cases--progress-row](cases/1.0/spec-examples/cases--progress-row) | Example, Carried |
+| Both readers of a conditional must begin a line or both read a token, whatever keyword begins the line | [open-conditional-lines](cases/1.0/rules/reading/open-conditional-lines), [open-conditional-modes](cases/1.0/rules/reading/open-conditional-modes) | New |
+| An extra token before such a line is an error at the line of the `then` reader | [open-conditional-extra-token](cases/1.0/rules/reading/open-conditional-extra-token) | New |
 
 ## [Alternatives](../spec/1.0/reading.md#alternatives)
 
@@ -198,6 +207,7 @@ keeps its own [coverage map](COVERAGE.md).
 | `otherwise` starts at the untouched item; without it, an unknown variant | [cases--empty-choice-fallback](cases/1.0/spec-examples/cases--empty-choice-fallback), [cases--move-unknown](cases/1.0/spec-examples/cases--move-unknown), [cases--wcnf-soft-fallback](cases/1.0/spec-examples/cases--wcnf-soft-fallback) | Example |
 | A choice reader keeps its line context | [cases--named-choice-line-context](cases/1.0/spec-examples/cases--named-choice-line-context) | Example |
 | `if e then R else S` runs only the chosen arm | [cases--conditional-record](cases/1.0/spec-examples/cases--conditional-record), [cases--conditional-missing](cases/1.0/spec-examples/cases--conditional-missing), [control-2](cases/1.0/carried/structure/control-2) | Example, Carried |
+| A token pattern holds no `rest`, also under a name | [token-pattern-named-rest](cases/1.0/rules/reading/token-pattern-named-rest) | New |
 
 ## [Sections](../spec/1.0/reading.md#sections)
 
@@ -212,7 +222,7 @@ keeps its own [coverage map](COVERAGE.md).
 | Defaults settle at their first dependent header or at close | [cases--settled-late-default](cases/1.0/spec-examples/cases--settled-late-default), [cases--settled-late-comment](cases/1.0/spec-examples/cases--settled-late-comment), [cases--settled-packing](cases/1.0/spec-examples/cases--settled-packing) | Example |
 | `required when` arms are obligations at close | [tsplib/missing-weights](../formats/tsplib/cases/missing-weights), [cases--format-tsplib-missing](cases/1.0/spec-examples/cases--format-tsplib-missing), [cvrplib/explicit-four](../formats/cvrplib/cases/explicit-four) | Example, Format |
 | A repeated arm fails before its payload | [cases--section-duplicate](cases/1.0/spec-examples/cases--section-duplicate), [cases--malformed-known-section](cases/1.0/spec-examples/cases--malformed-known-section) | Example |
-| Without `after` an arm takes a scalar reader or a block | [section-arm-array](cases/1.0/rules/reading/section-arm-array), [section-arm-chars](cases/1.0/rules/reading/section-arm-chars) | New |
+| Without `after` an arm takes a scalar reader or a block | [section-arm-array](cases/1.0/rules/reading/section-arm-array), [section-arm-chars](cases/1.0/rules/reading/section-arm-chars), [section-arm-raw](cases/1.0/rules/reading/section-arm-raw), [section-arm-count](cases/1.0/rules/reading/section-arm-count), [section-arm-conditional](cases/1.0/rules/reading/section-arm-conditional) | New |
 | Labels follow `after` | [section-after-without-label](cases/1.0/rules/reading/section-after-without-label) | New |
 | Inside a choice arm each form of arm keeps its presence, and a default gives a value wherever its block is read | [section-presence-choice](cases/1.0/rules/reading/section-presence-choice) | New |
 
@@ -229,6 +239,10 @@ keeps its own [coverage map](COVERAGE.md).
 | The element of a matrix is a scalar reader | [matrix-element-choice](cases/1.0/rules/reading/matrix-element-choice) | New |
 | A `layouts` table selects a packed cell order of a square matrix | [cases--packed-matrix](cases/1.0/spec-examples/cases--packed-matrix), [layouts-1](cases/1.0/carried/types/layouts-1), [layout-huge-size](cases/1.0/rules/reading/layout-huge-size), [errors--error-eval-layout](cases/1.0/spec-examples/errors--error-eval-layout), [cvrplib/explicit-four](../formats/cvrplib/cases/explicit-four) | Example, Format, Carried, New |
 | `layout` takes a path and no other expression | [layout-expression](cases/1.0/rules/reading/layout-expression) | New |
+| A layout path goes through the arms of a choice if each has the field with one table | [layout-through-choice](cases/1.0/rules/reading/layout-through-choice), [layout-arm-tables-differ](cases/1.0/rules/reading/layout-arm-tables-differ), [layout-arm-missing](cases/1.0/rules/reading/layout-arm-missing) | New |
+| A check that leaves one arm leaves its table, but not in an instance | [layout-checked-arm](cases/1.0/rules/reading/layout-checked-arm), [layout-checked-arm-instance](cases/1.0/rules/reading/layout-checked-arm-instance) | New |
+| A layout path goes through the elements of a repeated or keyed arm | [layout-through-repeated-arm](cases/1.0/rules/reading/layout-through-repeated-arm), [layout-through-keyed-arm](cases/1.0/rules/reading/layout-through-keyed-arm) | New |
+| Tables that list the same words in another order are identical | [layout-table-order](cases/1.0/rules/reading/layout-table-order) | New |
 
 ## [Checking, reading and listing](../spec/1.0/operations.md)
 
@@ -256,6 +270,8 @@ keeps its own [coverage map](COVERAGE.md).
 | Parameters convert one token, take defaults lazily and add no fields | [params](cases/1.0/carried/smoke/params), [cases--lazy-default](cases/1.0/spec-examples/cases--lazy-default), [cases--default-division](cases/1.0/spec-examples/cases--default-division), [operations--library-limit](cases/1.0/spec-examples/operations--library-limit) | Example, Carried |
 | A parameter takes a scalar reader | [param-array](cases/1.0/rules/reading/param-array) | New |
 | Unknown, invalid or missing arguments are caller errors | [unknown-parameter](cases/1.0/carried/smoke/unknown-parameter), [cases--supplied-negative-count](cases/1.0/spec-examples/cases--supplied-negative-count), [errors--error-call-parameter](cases/1.0/spec-examples/errors--error-call-parameter) | Example, Carried |
+| A word of another reader is an unexpected token where a parameter needs a scalar reader, another reserved word a name error, and `rest` a context error | [param-line](cases/1.0/rules/reading/param-line), [param-reserved-word](cases/1.0/rules/reading/param-reserved-word), [param-rest](cases/1.0/rules/reading/param-rest) | New |
+| A lone CR is part of a textual argument; a line break is not | [param-lone-cr](cases/1.0/rules/operations/param-lone-cr), [param-line-break](cases/1.0/rules/operations/param-line-break) | New |
 
 ## [One file, several instances](../spec/1.0/operations.md#one-file-several-instances)
 
@@ -321,6 +337,8 @@ language decides.
 | A literal mismatch selects the trimmed line in line mode | [patterns-2](cases/1.0/carried/structure/patterns-2), [cases--wcnf-prefix-commit](cases/1.0/spec-examples/cases--wcnf-prefix-commit) | Example, Carried |
 | Structural failures select the label, keyword or terminator | [sections-5](cases/1.0/carried/structure/sections-5), [sections-3](cases/1.0/carried/structure/sections-3), [repeat-2](cases/1.0/carried/structure/repeat-2) | Carried |
 | Evaluation failures select the operator or function name | [cases--round-overflow](cases/1.0/spec-examples/cases--round-overflow), [errors--error-eval-division](cases/1.0/spec-examples/errors--error-eval-division), [robustness-4](cases/1.0/carried/types/robustness-4) | Example, Carried |
+| The unexpected token is the first with which the source cannot go on | [range-then-colon](cases/1.0/rules/reading/range-then-colon) | New |
+| An invalid pattern selects its string in the bytes of the source, escapes included | [pattern-escaped-span](cases/1.0/rules/reading/pattern-escaped-span) | New |
 
 ### [Effective input sources and context](../spec/1.0/operations.md#effective-input-sources-and-context)
 
@@ -339,6 +357,8 @@ language decides.
 | A local value contributes the input value that it selects, not how it was computed | [context-local-computed](cases/1.0/rules/operations/context-local-computed), [context-local-selected](cases/1.0/rules/operations/context-local-selected) | New |
 | A local bool keeps its condition's context, except in a comparison | [context-local-condition](cases/1.0/rules/operations/context-local-condition), [context-local-negated](cases/1.0/rules/operations/context-local-negated), [context-local-compared](cases/1.0/rules/operations/context-local-compared) | New |
 | A check with no selected operand selects the current record | [failure-locations-8](cases/1.0/carried/expressions/failure-locations-8), [failure-locations-10](cases/1.0/carried/expressions/failure-locations-10) | Carried |
+| A field that the selected arm lacks has a path and no span | [check-member-of-other-arm](cases/1.0/rules/operations/check-member-of-other-arm) | New |
+| After a check of the tag, `at` can name a field whose type differs between the arms | [check-at-checked-member](cases/1.0/rules/operations/check-at-checked-member) | New |
 
 ## [Data that hosts can use](../spec/1.0/data.md)
 

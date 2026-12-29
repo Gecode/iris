@@ -1,0 +1,5 @@
+# Derivation: line is no reader of a capture, so the pattern is invalid. The span is the entire
+#   quoted string in the bytes of the source, escapes and closing quote included.
+operation = "parse"
+section = "spec/1.0/reading.md#patterns"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

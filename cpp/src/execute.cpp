@@ -335,7 +335,7 @@ bool Executor::argument(const PlanReader &reader, std::string_view text,
                         Evaluated &value) {
   work_.charge(text.size());
   if (text.empty() || find_invalid_utf8(text) ||
-      (text.find_first_of(" \t\n\r") != std::string_view::npos) ||
+      (text.find_first_of(" \t\n") != std::string_view::npos) ||
       std::ranges::any_of(plan_.input.separators, [&](const String &separator) {
         return text.contains(std::string_view(separator));
       }))

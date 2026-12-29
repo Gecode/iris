@@ -1,0 +1,4 @@
+sections until eof {
+  n: "N" int
+  x: "X" [n] int
+}

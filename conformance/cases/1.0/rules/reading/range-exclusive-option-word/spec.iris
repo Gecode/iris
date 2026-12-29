@@ -1,0 +1,2 @@
+strict: int
+x: 0..<strict

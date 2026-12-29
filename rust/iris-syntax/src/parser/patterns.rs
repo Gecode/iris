@@ -32,8 +32,14 @@ impl Parser<'_> {
             .map(|offset| self.stream.raw_offset(token.range.start + offset))
             .collect();
         let raw = self.stream.raw_range(token.range.clone());
+        // Inside a capture the quotes are escaped, so they take two bytes.
+        let last = token.range.end - 1;
+        let open = self
+            .stream
+            .raw_range(token.range.start..token.range.start + 1);
+        let close = self.stream.raw_range(last..token.range.end);
         self.start(K::Pattern);
-        self.raw_token(K::Quote, raw.start..raw.start + 1);
+        self.raw_token(K::Quote, open);
         // Complete structural validation precedes every capture's sub-lexer.
         match scan_pattern(&decoded) {
             Err(message) => {
@@ -54,7 +60,7 @@ impl Parser<'_> {
                 self.malformed_captures(first, raw.clone(), token.line);
             }
         }
-        self.raw_token(K::Quote, raw.end - 1..raw.end);
+        self.raw_token(K::Quote, close);
         self.finish();
         self.stream.pos += 1;
         if self.stopped { Err(()) } else { Ok(()) }

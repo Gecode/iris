@@ -1,0 +1,5 @@
+# Derivation: The check leaves the arm b, whose table maps L to the upper triangle: 1 2 in row 0
+#   and 3 in row 1.
+operation = "read"
+section = "spec/1.0/reading.md#keyed-rows-and-matrices"
+source = "spec:spec/1.0/reading.md#keyed-rows-and-matrices"

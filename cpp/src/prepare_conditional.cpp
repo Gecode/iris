@@ -45,6 +45,12 @@ Node<PlanReader> Preparer::conditional(const Reader &reader,
     pending.pop_back();
     nodes[from - mark] = to;
     kept_[to] = kept_[to] || kept_[from];
+    // A word names a layout only when both readers give it one table
+    const auto table = layout_columns_.find(to);
+    const auto other = layout_columns_.find(from);
+    if ((table != layout_columns_.end()) &&
+        ((other == layout_columns_.end()) || (table->second != other->second)))
+      layout_columns_.erase(table);
     shown_differs = shown_differs ||
                     (node(from).optional != node(to).optional) ||
                     (node(from).known_arm != node(to).known_arm);

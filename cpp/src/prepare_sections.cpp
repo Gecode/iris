@@ -196,8 +196,7 @@ PlanArm Preparer::arm(const Arm &arm, const Target &target,
     }
   }
   plan.name = arm.name.text;
-  read_layouts(declare_field(arm.name.text, target.record, plan.column),
-               *plan.reader);
+  declare_field(arm.name.text, target.record, plan.column);
   return plan;
 }
 

@@ -1,0 +1,5 @@
+# Derivation: One reader of the conditional begins a line and the other reads a token, so the
+#   repetition has no single start.
+operation = "parse"
+section = "spec/1.0/reading.md#repetition"
+source = "spec:spec/1.0/reading.md#repetition"

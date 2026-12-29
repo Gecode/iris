@@ -1,0 +1,4 @@
+# Derivation: The arm b has no w, so x.w is absent: a value with a path and no input span.
+operation = "read"
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

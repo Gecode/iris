@@ -239,7 +239,8 @@ when every earlier check on its path passed.
 Use the following rules to derive the same public types before input.
 
 1. Track a binding and its fixed field paths, including literal indices.
-   Follow direct aliases and named boolean tests. Use the adjusted
+   Follow direct aliases and named boolean tests, also those of a field
+   that a bare `line { ... }` adds to the enclosing record. Use the adjusted
    value of a read. Record presence from `present(x)`, a tag from
    `v is tag`, equality to a literal and integer bounds from comparisons
    with integer literals, including on `size(xs)`. A comparison that
@@ -258,7 +259,11 @@ Use the following rules to derive the same public types before input.
 3. A check adds its true facts to subsequent execution where failure
    ends reading. Inside an instance keep those facts for subsequent
    checks and successful results only. Reads and computed fields
-   must remain safe to execute after rejection. A fact about an
+   must remain safe to execute after rejection. After `check v is cap` in
+   an instance, `x = v.limit` therefore has its type without the check: x is
+   absent in a rejected instance whose arm has no `limit`, `[v.limit] int`
+   aborts the file there, and a `limit` with different types in several arms
+   stays a type error. A fact about an
    iteration is local. Apply guarantees of the element reader to its
    element schema, never to the enclosing scope after a repetition.
    Conversely `check present(rows[0].x)` tells us about that one row.
@@ -268,7 +273,10 @@ Use the following rules to derive the same public types before input.
    any element exists. A filtered check covers only its subset and
    cannot strengthen the column. `flatten` still uses the declared type.
 4. At each successful exit make guaranteed fields required and restrict
-   a known variant to its tag. Retain ordinary scalar types. Bounds
+   a known variant to its tag. A computed field whose expression is a path
+   is required if the checks before it make the value present. The x of rule
+   3 is thus an `int` in the result, although it can be absent while the
+   instance is read. Retain ordinary scalar types. Bounds
    can justify omitting a run-time test. They introduce no host
    subtypes. Additional proofs may optimise execution only. Preserve
    the first failure and its location.

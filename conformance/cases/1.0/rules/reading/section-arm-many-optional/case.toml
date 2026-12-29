@@ -1,0 +1,4 @@
+# Derivation: After the modifier many the word optional is the name of the arm.
+operation = "read"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/reading.md#source"

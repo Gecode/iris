@@ -1,0 +1,5 @@
+# Derivation: The grammar has rest among the scalar readers, but it reads a line and no token, so
+#   it stands in the wrong context.
+operation = "parse"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#prepare-once"

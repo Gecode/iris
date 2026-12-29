@@ -4,7 +4,7 @@ use super::{
     Block, Expression, ExpressionKind, Field, Instances, LineContext, Parameter, Reader,
     ReaderKind, Resolver, Schema, Settings, Statement, Target, keyword,
     readers::{LayoutTree, block_start, layout_tree, public},
-    scope::{Entry, Known},
+    scope::{Entry, Known, Trust},
     settings::Placement,
     span, tokens,
 };
@@ -166,12 +166,9 @@ impl Resolver<'_> {
             .transpose()?;
         let body = body.expect("instances body");
         let first_field = target.fields.len();
-        let kept = self.scopes.assumptions();
+        self.scopes.in_instance = true;
         let ((statements, key), _) = self.splice(target, true, |resolver, inner| {
             let statements = resolver.statements(&body, inner, LineContext::Unbounded)?;
-            // A rejected instance still yields its key, so the key relies on
-            // no tag that the body's checks establish.
-            resolver.scopes.forget(kept);
             // The key belongs to the completed record.
             resolver.reach(span(&body).end());
             let key = key.map(|node| resolver.instance_key(&node)).transpose()?;
@@ -357,14 +354,7 @@ impl Resolver<'_> {
             })
             .transpose()?;
         let slot = self.scopes.bind_value(name.text(), reader.schema.clone());
-        self.scopes.know(
-            slot,
-            Known {
-                field: None,
-                alias: None,
-                layouts: None,
-            },
-        );
+        self.scopes.know(slot, Known::default());
         let id = self.define_name(
             &name,
             DefinitionKind::Parameter,
@@ -483,8 +473,8 @@ impl Resolver<'_> {
             slot,
             Known {
                 field: Some((target.record, field)),
-                alias: None,
                 layouts,
+                ..Known::default()
             },
         );
         self.name_field(name, schema, sources, slot, (target.record, field));
@@ -575,6 +565,7 @@ impl Resolver<'_> {
     ) -> Result<Statement, Error> {
         let expression = self.expression(value)?;
         let alias = self.alias(&expression);
+        let certain = self.certain(&expression);
         let sources = self.expression_sources(&expression);
         let field = if local {
             let slot = self
@@ -592,7 +583,12 @@ impl Resolver<'_> {
         } else {
             // A computed value has no inferred decimal scale.
             let schema = expression.schema.unscaled();
-            Some(self.declare_field(name, &schema, schema.clone(), None, sources, target))
+            let public = if certain {
+                schema.required().clone()
+            } else {
+                schema.clone()
+            };
+            Some(self.declare_field(name, &schema, public, None, sources, target))
         };
         let slot = self.scopes.next_slot() - 1;
         let record = field.map(|field| (target.record, field));
@@ -601,7 +597,8 @@ impl Resolver<'_> {
             Known {
                 field: record,
                 alias,
-                layouts: None,
+                certain,
+                ..Known::default()
             },
         );
         Ok(Statement::Compute {
@@ -611,18 +608,19 @@ impl Resolver<'_> {
         })
     }
     fn check(&mut self, node: &SyntaxNode, target: &mut Fields<'_>) -> Result<Statement, Error> {
+        self.trust = Trust::Accepted;
         let mut children = node.children();
         let condition = children.next().expect("check condition");
         let expression = self.expression(&condition)?;
         self.require(&expression, &Schema::Bool)?;
         self.narrow(&expression, target);
-        // Reading ends where the check fails, so its facts hold afterwards.
         let facts = self.established(&expression, true);
-        self.scopes.assume(facts);
+        self.scopes.check(facts);
         let at = children
             .next()
             .map(|path| self.check_location(&path))
             .transpose()?;
+        self.trust = Trust::Always;
         let message = DecodedString::new(string_token(node).text()).text;
         Ok(Statement::Check {
             expression,
@@ -640,6 +638,7 @@ impl Resolver<'_> {
             path.kind,
             ExpressionKind::Binding { .. }
                 | ExpressionKind::Field { .. }
+                | ExpressionKind::Member { .. }
                 | ExpressionKind::Index { .. }
         ) {
             return Err(self.error(
@@ -771,29 +770,18 @@ impl Resolver<'_> {
             })
             .collect();
         let level = self.scopes.level();
-        let tables: Vec<_> = exports
+        let known: Vec<_> = exports
             .iter()
             .map(|slot| {
-                let layouts = self
-                    .scopes
-                    .known(level, *slot)
-                    .and_then(|known| known.layouts.clone());
-                (layouts, self.named_binding(level, *slot))
+                let known = self.scopes.known(level, *slot);
+                let known = known.expect("a spliced field is known").clone();
+                (known, self.named_binding(level, *slot))
             })
             .collect();
         self.scopes.pop();
-        for ((index, field), (layouts, id)) in
-            target.fields.iter().enumerate().skip(first).zip(tables)
-        {
+        for (field, (known, id)) in target.fields.iter().skip(first).zip(known) {
             let slot = self.scopes.bind_value(&field.name, field.schema.clone());
-            self.scopes.know(
-                slot,
-                Known {
-                    field: Some((target.record, index)),
-                    alias: None,
-                    layouts,
-                },
-            );
+            self.scopes.keep(slot, known);
             // The enclosing scope binds the same definition.
             self.bind_name(slot, id);
         }

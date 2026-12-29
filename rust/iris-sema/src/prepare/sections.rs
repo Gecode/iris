@@ -8,7 +8,7 @@ use super::{
     Arm, Commit, Constant, Count, DefaultValue, Expression, ExpressionKind as E, Label,
     LineContext, Occurrence, Pattern, PatternItem, Prefixes, Reader, ReaderKind, Resolver, Schema,
     Sections, Statement, Target, Terminator, keyword,
-    readers::{layout_tree, public},
+    readers::{arm_layouts, public},
     span,
     statements::Fields,
     tokens,
@@ -203,7 +203,7 @@ impl Resolver<'_> {
             };
             (reader, occurrence, schema, public)
         };
-        let layouts = layout_tree(&reader);
+        let layouts = arm_layouts(&occurrence, &reader);
         let sources = self.reader_sources(&reader);
         let record = target.record;
         let target = (!discarded).then(|| Target {
@@ -211,7 +211,7 @@ impl Resolver<'_> {
             field: self.declare_field(&name, &schema, public, layouts, sources, target),
         });
         if let (Some(arm), Occurrence::RequiredWhen(condition)) = (&target, &occurrence) {
-            self.add_requirement(condition.clone(), (record, arm.field));
+            self.add_requirement(condition, (record, arm.field));
         }
         Ok(Arm {
             target,

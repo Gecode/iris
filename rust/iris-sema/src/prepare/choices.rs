@@ -274,7 +274,7 @@ impl Resolver<'_> {
                 {
                     return Err(self.error(
                         ErrorCode::Context,
-                        reader.span,
+                        reader.base().span,
                         "a token pattern cannot read the rest of the line",
                     ));
                 }

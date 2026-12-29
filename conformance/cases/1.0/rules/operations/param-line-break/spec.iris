@@ -1,0 +1,3 @@
+param a: word
+x = a
+n: int

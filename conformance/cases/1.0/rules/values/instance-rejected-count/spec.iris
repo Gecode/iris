@@ -1,0 +1,5 @@
+instances {
+  v: choice { "cap" => cap { limit: int }, "free" => free {} }
+  check v is cap "need cap"
+  xs: [v.limit] int
+}

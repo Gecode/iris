@@ -242,14 +242,10 @@ void Executor::contribute(const Evaluated &value) {
 Evaluated Executor::demand(Evaluated value, Bytes range) const {
   if (!value.absent)
     return value;
-  // A member that the selected arm lacks is named after its variant
-  Path path = value_path(value.cell());
-  if (!value.missing.empty())
-    path.emplace_back(std::string(value.missing));
   throw make_error(
       ErrorCode::EvalAbsent, "the value is absent",
-      {.spec_span = span_in(spec_, range), .path = std::move(path)}, spec_,
-      &input_);
+      {.spec_span = span_in(spec_, range), .path = value_path(value.cell())},
+      spec_, &input_);
 }
 
 std::string_view Executor::text_of(const Evaluated &value) const {
@@ -327,7 +323,9 @@ Evaluated Executor::member(Evaluated value, const PlanPathStep &step) const {
   const auto it = std::ranges::lower_bound(
       *step.arms, arm, {}, &std::pair<std::size_t, std::size_t>::first);
   if ((it == step.arms->end()) || (it->first != arm))
-    return {.stored = cell, .absent = true, .missing = step.name};
+    return {.stored =
+                Cell{.column = cell.column, .row = cell.row, .part = &step},
+            .absent = true};
   return resolve(
       {.column = columns_.node(node.children[arm]).children[it->second],
        .row = variant.rows[cell.row]});
@@ -384,8 +382,8 @@ std::size_t Executor::size_of(const Evaluated &array) const {
   const Column &values = columns_.columns[cell.column];
   // The elements of a matrix are its rows, and those of a row its cells
   if (columns_.node(cell.column).kind == Kind::Matrix)
-    return cell.matrix_row ? values.shapes[cell.row].columns
-                           : values.shapes[cell.row].rows;
+    return (cell.matrix_row() != nullptr) ? values.shapes[cell.row].columns
+                                          : values.shapes[cell.row].rows;
   return values.offsets[cell.row + 1] - values.offsets[cell.row];
 }
 
@@ -395,14 +393,14 @@ Evaluated Executor::element_of(const Evaluated &array,
     return (*array.gathered)[index];
   const Cell cell = array.cell();
   if (columns_.node(cell.column).kind == Kind::Matrix) {
-    if (!cell.matrix_row)
-      return {.stored = Cell{
-                  .column = cell.column, .row = cell.row, .matrix_row = index}};
+    if (cell.matrix_row() == nullptr)
+      return {.stored =
+                  Cell{.column = cell.column, .row = cell.row, .part = index}};
     const Column &values = columns_.columns[cell.column];
     const std::size_t width = values.shapes[cell.row].columns;
-    return resolve(
-        {.column = columns_.node(cell.column).children.front(),
-         .row = values.offsets[cell.row] + (*cell.matrix_row * width) + index});
+    return resolve({.column = columns_.node(cell.column).children.front(),
+                    .row = values.offsets[cell.row] +
+                           (*cell.matrix_row() * width) + index});
   }
   const std::size_t element = (array.element == no_node)
                                   ? columns_.node(cell.column).children.front()
@@ -423,12 +421,12 @@ std::optional<Cell> Executor::location(const Evaluated &value) const {
 }
 
 std::optional<Cell> Executor::location_at(Cell cell) const {
-  if (cell.matrix_row) {
+  if (cell.matrix_row() != nullptr) {
     // A row is located in its matrix
     std::optional<Cell> matrix =
         location_at({.column = cell.column, .row = cell.row});
     if (matrix)
-      matrix->matrix_row = cell.matrix_row;
+      matrix->part = cell.part;
     return matrix;
   }
   if (!plan_.kept[cell.column] || (cell.row >= origins_[cell.column].size()))
@@ -884,6 +882,15 @@ std::optional<Cell> Executor::named_by(const PlanExpr &at) {
   return located ? located : named.stored;
 }
 
+/// Append the path from the value that `cell` stores to the part of it that
+/// `cell` is
+static void append_part(Path &path, const Cell &cell) {
+  if (const std::size_t *row = cell.matrix_row())
+    path.emplace_back(*row);
+  else if (const PlanPathStep *member = cell.missing())
+    path.emplace_back(std::string(member->name));
+}
+
 Path Executor::value_path(Cell cell) const {
   // The payloads of a keyed arm continue the path before them
   for (std::size_t at = path_.size(); at-- > 0;) {
@@ -906,23 +913,24 @@ Path Executor::value_path(Cell cell) const {
     for (PathElement &element :
          path_of(columns_, cell.column, cell.row, temporary->root))
       path.push_back(std::move(element));
-    if (cell.matrix_row)
-      path.emplace_back(*cell.matrix_row);
+    append_part(path, cell);
     return path;
   }
   Path path = path_of(columns_, cell.column, cell.row);
-  if (cell.matrix_row)
-    path.emplace_back(*cell.matrix_row);
+  append_part(path, cell);
   return path;
 }
 
 Witness Executor::witness_of(Cell cell) const {
   Witness witness{.path = value_path(cell), .input_span = std::nullopt};
-  if (cell.matrix_row) {
+  if (cell.matrix_row() != nullptr) {
     if (const std::optional<std::size_t> at = start(cell))
       witness.input_span = span_in(input_, {.start = *at, .end = *at});
     return witness;
   }
+  // A missing member has a path and no input
+  if (cell.missing() != nullptr)
+    return witness;
   while (plan_.kept[cell.column] && (cell.row < origins_[cell.column].size())) {
     const Origin &origin = origins_[cell.column][cell.row];
     if (origin.kind == OriginKind::Value) {

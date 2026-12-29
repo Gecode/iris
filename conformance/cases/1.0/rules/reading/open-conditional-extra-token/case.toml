@@ -1,0 +1,5 @@
+# Derivation: The repetition starts at a line boundary, so the 6 is an extra token on the line
+#   that n began. The condition has no value yet: the error is at the line of the then reader.
+operation = "read"
+section = "spec/1.0/reading.md#repetition"
+source = "spec:spec/1.0/reading.md#repetition"

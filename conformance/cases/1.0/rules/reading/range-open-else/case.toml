@@ -1,0 +1,4 @@
+# Derivation: else ends the open range of the then reader. n is 1, so that reader reads the 2.
+operation = "read"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/reading.md#source"
