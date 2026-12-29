@@ -228,6 +228,24 @@ Cargo and without network access. Check both files with Ruff 0.17.3
 `check --line-length 100 --select E,F,I,UP,B`) and ty 0.0.96
 (`check --python-version 3.11`).
 
+## Check the types in the signatures of gecode-iris
+
+`python3 -I scripts/rust-public-types.py` fails when a public signature of
+gecode-iris names a type or trait that a caller cannot name through
+gecode-iris: one of `rowan`, or one of an implementation crate that
+gecode-iris does not re-export. It reads the rustdoc JSON of gecode-iris and
+the workspace crates it depends on, with every feature, and follows the
+signatures, generics, public fields, variants and implementations of each
+item that a path through gecode-iris names. The standard library, `serde` and
+`serde_json` are allowed. Items hidden from the documentation and
+`sealed::Sealed` traits are not checked. It prints each reference and exits
+with 100. The [semver workflow](../.github/workflows/semver.yml) runs it and
+fails.
+
+`python3 -I scripts/test-rust-public-types.py` tests it on scratch workspaces
+with Cargo and without network access. Check both files with Ruff and ty as
+for the re-exported names above.
+
 ## Write the third-party notices
 
 From any directory:

@@ -295,6 +295,11 @@ when a comparison cannot finish, for example for a new crate with no release on
 crates.io yet; add `--exclude NAME` to the workflow's runs of both tools until
 its first version is published by hand.
 
+The workflow also runs
+[scripts/rust-public-types.py](scripts/rust-public-types.py), which fails on
+every branch when a public signature of gecode-iris names a type of `rowan` or
+of an implementation crate that gecode-iris does not re-export.
+
 The [crates.io workflow](.github/workflows/rust-publish.yml) runs the same
 check as a gate before it publishes, and fails when the tagged version is too
 low for the changes. The [binary release](.github/workflows/rust-v-release.yml)

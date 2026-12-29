@@ -10,7 +10,9 @@ name: Semver
 # not as a failure: main collects breaking changes for the next release long
 # before the release sets its version. rust-publish.yml calls this workflow
 # with gate set, and then the same change fails the release unless the version
-# in rust/Cargo.toml allows it. See RELEASING.md.
+# in rust/Cargo.toml allows it. A public signature of gecode-iris with a type
+# that gecode-iris cannot name always fails the run
+# (scripts/rust-public-types.py). See RELEASING.md.
 on:
   push:
     # Branches only: rust-publish.yml calls this for a release tag.
@@ -29,6 +31,8 @@ on:
       - 'rust-toolchain.toml'
       - 'scripts/rust-reexports.py'
       - 'scripts/test-rust-reexports.py'
+      - 'scripts/rust-public-types.py'
+      - 'scripts/test-rust-public-types.py'
       - '.github/workflows/semver.yml'
       - '.github/actions/rust-toolchain/**'
   pull_request:
@@ -71,6 +75,10 @@ jobs:
         run: command -v cargo-semver-checks || cargo install cargo-semver-checks --locked --version "$CARGO_SEMVER_CHECKS_VERSION"
       - name: Test the comparison of re-exported names
         run: python3 -I scripts/test-rust-reexports.py
+      - name: Check that gecode-iris names every type in its signatures
+        run: |
+          python3 -I scripts/test-rust-public-types.py
+          python3 -I scripts/rust-public-types.py
       # --workspace selects the library crates that cargo would publish. The
       # first run enables every feature, the second only the default ones, so
       # an item moved behind a feature is reported too. cargo-semver-checks
