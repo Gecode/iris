@@ -141,3 +141,23 @@ fn catalog_json_is_written_without_a_tree() {
     let (small, large) = (used(10), used(10_000));
     assert_eq!(small.count_total, large.count_total, "{small:?} {large:?}");
 }
+
+/// dzn is written from the columns into one text.
+#[test]
+fn dzn_is_written_without_a_list_of_values() {
+    let used = |rows| {
+        let data = records(rows);
+        let mut text = Vec::new();
+        data.write_dzn(&mut text).unwrap();
+        let used = measure(|| data.write_dzn(&mut std::io::sink()).unwrap());
+        (used, text.len() as u64)
+    };
+    let ((small, _), (large, text)) = (used(10), used(10_000));
+    // The text doubles as it grows, and the old and new buffers coexist.
+    assert!(large.bytes_max < 3 * text + 16_384, "{large:?}, {text}");
+    // Each doubling is one allocation.
+    assert!(
+        large.count_total <= small.count_total + 16,
+        "{small:?} {large:?}"
+    );
+}

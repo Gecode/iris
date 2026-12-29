@@ -1,4 +1,5 @@
 use crate::{Data, Error, Failure, HostError, ReadOptions, cancellation::Work};
+use std::fmt::{Display, Write as _};
 use std::io::Write;
 
 mod float;
@@ -42,10 +43,9 @@ impl Data {
     }
 }
 
-/// `text` as a quoted MiniZinc string, with backslash, quote and control
-/// escapes.
-fn quoted(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 2);
+/// Append `text` as a quoted MiniZinc string, with backslash, quote and
+/// control escapes.
+fn push_quoted(out: &mut String, text: &str) {
     out.push('"');
     for symbol in text.chars() {
         match symbol {
@@ -53,12 +53,16 @@ fn quoted(text: &str) -> String {
             '\\' => out.push_str("\\\\"),
             '\n' => out.push_str("\\n"),
             '\t' => out.push_str("\\t"),
-            '\0'..='\u{1f}' => out.push_str(&format!("\\x{:02x}", u32::from(symbol))),
+            '\0'..='\u{1f}' => push(out, format_args!("\\x{:02x}", u32::from(symbol))),
             _ => out.push(symbol),
         }
     }
     out.push('"');
-    out
+}
+
+/// Append `value` as it displays, without a string of its own.
+fn push(out: &mut String, value: impl Display) {
+    write!(out, "{value}").expect("a string takes any text");
 }
 
 // Frozen by appendix B.2, independently of installed MiniZinc versions.
