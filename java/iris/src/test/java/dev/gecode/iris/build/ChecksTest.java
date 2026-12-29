@@ -4,22 +4,22 @@ import static dev.gecode.iris.build.Iris.*;
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.gecode.iris.ErrorCode;
 import dev.gecode.iris.build.BuildException.Kind;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
 /**
- * The builder checks of "Testing builders" item 4 in {@code docs/builders.md}: scope discipline,
- * provenance, redefinition, unprintable text, capture binding, and the mapping of errors to the
- * caller's line. Each failure names the line of this file that made the statement.
- *
- * <p>Builders still print Iris 0.1, which the reader no longer accepts, so a body that passes the
- * checks is only built until it refuses. Task v1-046 restores the reads and the language's errors.
+ * The builder's own checks, one group per {@link Kind}, and the errors of the language in the text
+ * that a builder writes. Each failure names the line of this file that made the statement.
  */
 class ChecksTest {
   /** {@return the line after the caller's} */
@@ -30,21 +30,21 @@ class ChecksTest {
         + 1;
   }
 
-  /** Runs {@code body}, which sets {@code at[0]}, and checks the failure names that line. */
+  /** Runs {@code body}, which sets {@code at[0]}, and checks that the failure names that line. */
   static BuildException fails(Kind kind, int[] at, Executable body) {
     BuildException failure = assertThrows(BuildException.class, body);
     assertEquals(kind, failure.kind(), failure.getMessage());
     StackTraceElement site = requireNonNull(failure.callSite(), failure.getMessage());
     assertEquals("ChecksTest.java", site.getFileName(), failure.getMessage());
     assertEquals(at[0], site.getLineNumber(), failure.getMessage());
-    assertTrue(failure.getMessage().endsWith("call site: " + site), failure.getMessage());
+    assertTrue(failure.getMessage().contains("call site: " + site), failure.getMessage());
     return failure;
   }
 
-  /** Checks that {@code body} passes the builder's checks, after which building refuses. */
-  static void passes(Runnable body) {
-    var refusal = assertThrows(UnsupportedOperationException.class, () -> spec(body));
-    assertTrue(String.valueOf(refusal.getMessage()).contains("v1-046"), refusal.getMessage());
+  private static BuildException fails(Kind kind, Runnable body) {
+    BuildException failure = assertThrows(BuildException.class, () -> spec(body));
+    assertEquals(kind, failure.kind(), failure.getMessage());
+    return failure;
   }
 
   // Scope
@@ -52,20 +52,19 @@ class ChecksTest {
   @Test
   void aStatementOutsideABuilderThrows() {
     var x = int0("x");
-    var failure = assertThrows(IllegalStateException.class, () -> read(x, intType()));
-    assertTrue(String.valueOf(failure.getMessage()).contains("`read`"), failure.getMessage());
-    assertThrows(IllegalStateException.class, () -> forward("y", Int.class));
+    assertThrows(IllegalStateException.class, () -> read(x, intType()));
+    assertThrows(IllegalStateException.class, () -> path("x"));
   }
 
   @Test
   void aBodyKeptAndRunLaterThrows() throws InterruptedException {
     AtomicReference<@Nullable Runnable> kept = new AtomicReference<>();
-    builder(() -> kept.set(() -> check(lit(1))));
+    builder(() -> kept.set(() -> check(lit(true), "kept")));
     Runnable body = requireNonNull(kept.get());
     assertThrows(IllegalStateException.class, body::run);
     AtomicReference<@Nullable Throwable> thrown = new AtomicReference<>();
     builder(() -> {
-      Thread other = new Thread(() -> check(lit(1)));
+      Thread other = new Thread(() -> check(lit(true), "elsewhere"));
       other.setUncaughtExceptionHandler((thread, error) -> thrown.set(error));
       other.start();
       try {
@@ -78,7 +77,7 @@ class ChecksTest {
   }
 
   @Test
-  void anArmOutsideSectionsIsRejected() {
+  void anArmStandsOnlyInSections() {
     int[] at = new int[1];
     fails(
         Kind.SCOPE,
@@ -86,657 +85,380 @@ class ChecksTest {
         () ->
             spec(() -> {
               at[0] = next();
-              arm("x");
-            }));
-    fails(
-        Kind.SCOPE,
-        at,
-        () ->
-            spec(() ->
-                sections(() ->
-                    arm(
-                        "x",
-                        () -> {
-                          at[0] = next();
-                          arm("y");
-                        }))));
-  }
-
-  @Test
-  void aSectionsBodyTakesOnlyArms() {
-    int[] at = new int[1];
-    var failure =
-        fails(
-            Kind.SCOPE,
-            at,
-            () ->
-                spec(() ->
-                    sections(() -> {
-                      arm("a");
-                      at[0] = next();
-                      check(lit(1));
-                    })));
-    assertTrue(failure.reason().contains("`check`"), failure.reason());
-  }
-
-  @Test
-  void aSettingBelongsAtTheTopLevel() {
-    int[] at = new int[1];
-    fails(
-        Kind.SCOPE,
-        at,
-        () ->
-            spec(() ->
-                repeat(
-                    1,
-                    () -> {
-                      at[0] = next();
-                      comment("#");
-                    })));
-    fails(
-        Kind.SCOPE,
-        at,
-        () ->
-            spec(() ->
-                instances(() -> {
-                  at[0] = next();
-                  instances(() -> skipLine());
-                })));
-  }
-
-  @Test
-  void anElseMustDirectlyFollowAnIfInTheSameBlock() {
-    int[] at = new int[1];
-    var n = int0("n");
-    fails(
-        Kind.SCOPE,
-        at,
-        () ->
-            spec(() -> {
-              read(n, intType());
-              ifThen(n.gt(0), () -> skipLine());
-              skipLine();
-              at[0] = next();
-              elseIf(n.lt(0), () -> skipLine());
+              arm(int0("x"), "X", intType());
             }));
     fails(
         Kind.SCOPE,
         at,
         () ->
             spec(() -> {
-              read(n, intType());
-              at[0] = next();
-              otherwise(() -> skipLine());
-            }));
-    fails(
-        Kind.SCOPE,
-        at,
-        () ->
-            spec(() -> {
-              read(n, intType());
-              ifThen(
-                  n.gt(0),
+              Runnable arms =
                   () -> {
                     at[0] = next();
-                    otherwise(() -> skipLine());
-                  });
-            }));
-    fails(
-        Kind.SCOPE,
-        at,
-        () ->
-            spec(() -> {
-              read(n, intType());
-              repeat(1, () -> skipLine());
-              at[0] = next();
-              otherwise(() -> skipLine());
+                    read(int0("x"), intType());
+                  };
+              sections(untilEof(), arms);
             }));
   }
 
   @Test
-  void aNamedTypeIsVisibleOnlyInItsBlock() {
+  void aBranchStandsOnlyInAChoice() {
     int[] at = new int[1];
-    AtomicReference<@Nullable IntType> small = new AtomicReference<>();
-    var x = int0("x");
     fails(
         Kind.SCOPE,
         at,
         () ->
             spec(() -> {
-              repeat(1, () -> small.set(defineType("small", range(0).to(9))));
               at[0] = next();
-              read(x, requireNonNull(small.get()));
+              when("a", "a", () -> {});
             }));
-  }
-
-  @Test
-  void aNamedTypeHidesAnEarlierOneOfTheSameName() {
-    int[] at = new int[1];
-    var x = int0("x");
-    var y = int0("y");
     fails(
         Kind.SCOPE,
         at,
         () ->
             spec(() -> {
-              IntType first = defineType("t", atLeast(0));
-              read(x, first);
-              repeat(
-                  1,
+              Runnable branches =
                   () -> {
-                    defineType("t", atMost(0));
                     at[0] = next();
-                    read(y, first);
-                  });
+                    check(lit(true), "between the branches");
+                  };
+              read(variant0("t"), choice(branches));
             }));
+  }
+
+  @Test
+  void aSettingStandsAtTheTopLevel() {
+    int[] at = new int[1];
+    List<Runnable> settings =
+        List.of(
+            () -> format("x"),
+            () -> comment("#"),
+            () -> stop("EOF"),
+            () -> ignoreBlankLines(),
+            () -> separators(","),
+            () -> param(intParam("k"), intType()),
+            () -> instances(() -> {}));
+    for (Runnable setting : settings) {
+      BuildException failure =
+          fails(Kind.SCOPE, () -> read(record0("r"), block(() -> setting.run())));
+      assertTrue(failure.reason().contains("top level"), failure.getMessage());
+    }
+    fails(
+        Kind.SCOPE,
+        at,
+        () ->
+            spec(() -> {
+              Runnable inside =
+                  () -> {
+                    at[0] = next();
+                    stop("EOF");
+                  };
+              read(record0("r"), block(inside));
+            }));
+  }
+
+  /** The builder that a failure left unfinished cannot be printed or built. */
+  @Test
+  void aFailureThatTheBodyCatchesStillFailsTheBuild() {
+    Builder builder =
+        builder(() -> assertThrows(BuildException.class, () -> when("a", "a", () -> {})));
+    BuildException source = assertThrows(BuildException.class, builder::source);
+    assertEquals(Kind.SCOPE, source.kind());
+    assertSame(source, assertThrows(BuildException.class, builder::build));
   }
 
   // Provenance
 
   @Test
-  void aForwardHandleOfAnotherBuilderIsRejected() {
+  void aLocalOfAnotherBuilderIsAProvenanceError() {
     int[] at = new int[1];
-    AtomicReference<@Nullable IntField<Long>> stolen = new AtomicReference<>();
-    builder(() -> {
-      IntField<Long> x = forward("x", Int.class);
-      read(x, intType());
-      stolen.set(x);
-    });
-    IntField<Long> x = requireNonNull(stolen.get());
-    var failure =
+    AtomicReference<IntExpr> kept = new AtomicReference<>(lit(0));
+    int defined = next();
+    builder(() -> kept.set(let("half", lit(1))));
+    BuildException failure =
         fails(
             Kind.PROVENANCE,
             at,
             () ->
                 spec(() -> {
-                  read(int0("y"), intType());
                   at[0] = next();
-                  check(x.gt(0));
+                  compute(int0("y"), kept.get().plus(1));
                 }));
-    assertTrue(failure.reason().contains("`x`"), failure.reason());
-    fails(
-        Kind.PROVENANCE,
-        at,
-        () ->
-            spec(() -> {
-              at[0] = next();
-              read(x, intType());
-            }));
+    assertEquals(defined, requireNonNull(failure.otherCallSite()).getLineNumber());
+    assertTrue(failure.getMessage().contains("other call site: "), failure.getMessage());
   }
 
   @Test
-  void aReturnedHandleBelongsToItsBuilder() {
+  void aTypeOfAnotherBuilderIsAProvenanceError() {
+    AtomicReference<Reader<ValueKind.Int>> kept = new AtomicReference<>(intType());
+    builder(() -> kept.set(defineType("Row", array(3, intType()))));
+    fails(Kind.PROVENANCE, () -> read(int1("r"), kept.get()));
+  }
+
+  // Printable
+
+  @Test
+  void namesAndNumbersWithoutASpellingAreRejectedWhereTheyAreWritten() {
     int[] at = new int[1];
-    AtomicReference<@Nullable DynField> stolen = new AtomicReference<>();
-    builder(() -> stolen.set(read(int0("x"), intType())));
-    DynField x = requireNonNull(stolen.get());
     fails(
-        Kind.PROVENANCE,
+        Kind.PRINTABLE,
         at,
-        () ->
-            spec(() -> {
-              at[0] = next();
-              let(dynamic("y"), x);
-            }));
+        () -> {
+          at[0] = next();
+          int0("not a name");
+        });
+    for (String path : List.of("", "_", "a b", "a..b", ".a", "a.", "9a", "a-b")) {
+      assertPrintable(() -> int0(path));
+    }
+    assertPrintable(() -> lit(Double.NaN));
+    assertPrintable(() -> lit(Double.POSITIVE_INFINITY));
+    assertPrintable(() -> float0("x").plus(Double.NEGATIVE_INFINITY));
+    assertPrintable(() -> lit("\ud800"));
+    assertPrintable(() -> oneOf("a", "\udc00"));
   }
 
+  private static void assertPrintable(Executable body) {
+    BuildException failure = assertThrows(BuildException.class, body);
+    assertEquals(Kind.PRINTABLE, failure.kind(), failure.getMessage());
+  }
+
+  /** No text that a method takes for a name can add statements to the reader spec. */
   @Test
-  void aNamedTypeOfAnotherBuilderIsRejected() {
+  void everyNameThatAMethodTakesMustBeAName() {
+    List<Consumer<String>> uses =
+        List.of(
+            text -> check(lit(0).le(name(text)), "x"),
+            text -> check(lit(0).le(library(text, "max_int")), "x"),
+            text -> check(lit(0).le(library("Gecode", text)), "x"),
+            text -> let(text, lit(1)),
+            text -> param(intParam(text), intType()),
+            text -> defineType(text, intType()),
+            text -> read(int1("r"), array(lit(2), text, i -> range(0, i))),
+            text -> compute(bool0("b"), over(int1("xs")).named(text).all(x -> x.gt(0))),
+            text -> check(record0("shape").is(text), "x"),
+            text -> check(record0("shape").member(text).ge(0), "x"),
+            text -> read(variant0("v"), choice(() -> when("a", text, () -> {}))),
+            text -> read(int0(path(text)), intType()));
+    for (Consumer<String> use : uses) {
+      for (String text : List.of("0 \"m\"\nextra: int\ncheck true", "_", "a b", "")) {
+        fails(Kind.PRINTABLE, () -> use.accept(text));
+      }
+    }
+  }
+
+  // References
+
+  @Test
+  void aShadowedNameIsAReferenceErrorNamingBothCallSites() {
     int[] at = new int[1];
-    AtomicReference<@Nullable IntType> stolen = new AtomicReference<>();
-    builder(() -> stolen.set(defineType("t", atLeast(0))));
-    IntType t = requireNonNull(stolen.get());
-    fails(
-        Kind.PROVENANCE,
-        at,
-        () ->
-            spec(() -> {
-              at[0] = next();
-              read(int0("x"), t);
-            }));
-  }
-
-  @Test
-  void aDeclaredHandleBelongsToNoBuilder() {
+    int[] inner = new int[1];
     var x = int0("x");
-    passes(() -> read(x, intType()));
-    passes(() -> read(x, atLeast(0)));
+    BuildException failure =
+        fails(
+            Kind.REFERENCE,
+            at,
+            () ->
+                spec(() -> {
+                  read(x, intType());
+                  Runnable body =
+                      () -> {
+                        inner[0] = next();
+                        read(float0("r.x"), floatType());
+                        at[0] = next();
+                        compute(int0("r.y"), x.plus(1));
+                      };
+                  read(record0("r"), block(body));
+                }));
+    assertEquals(inner[0], requireNonNull(failure.otherCallSite()).getLineNumber());
   }
 
-  // Redefinition
+  @Test
+  void anIndexOutsideItsArrayIsAReferenceError() {
+    AtomicReference<IntExpr> kept = new AtomicReference<>(lit(0));
+    fails(
+        Kind.REFERENCE,
+        () -> {
+          read(
+              int1("a"),
+              array(
+                  2,
+                  i -> {
+                    kept.set(i);
+                    return intType();
+                  }));
+          compute(int0("y"), kept.get().plus(1));
+        });
+  }
 
   @Test
-  void twoHandlesCannotNameOneEntry() {
+  void aFieldIsReadOnlyIntoTheRecordThatItsPathNames() {
     int[] at = new int[1];
-    var failure =
+    BuildException failure =
         fails(
-            Kind.REDEFINITION,
+            Kind.REFERENCE,
+            at,
+            () ->
+                spec(() -> {
+                  Runnable job =
+                      () -> {
+                        at[0] = next();
+                        read(int0("m"), intType());
+                      };
+                  read(record1("jobs"), array(2, block(job)));
+                }));
+    assertTrue(failure.reason().contains("'m' is 'jobs.m'"), failure.reason());
+    fails(Kind.REFERENCE, () -> read(int0("a.b"), intType()));
+  }
+
+  @Test
+  void aSelectionStaysBelowItsRecord() {
+    var jobs = record1("jobs");
+    fails(Kind.REFERENCE, () -> check(jobs.at(0).get(int0("n")).gt(0), "elsewhere"));
+    fails(Kind.REFERENCE, () -> check(jobs.at(0).get(jobs).at(0).is("a"), "itself"));
+  }
+
+  // Handles
+
+  @Test
+  void aHandleThatIsAbsentForSomeReadsIsAPresenceError() {
+    int[] at = new int[1];
+    BuildException failure =
+        fails(
+            Kind.PRESENCE,
+            at,
+            () ->
+                spec(() -> {
+                  Runnable shapes =
+                      () -> {
+                        at[0] = next();
+                        whenLine("circle", "circle", () -> read(int0("shape.r"), intType()));
+                        otherwise("other", () -> read(string0("shape.t"), line(raw())));
+                      };
+                  read(variant0("shape"), choice(shapes));
+                }));
+    assertTrue(failure.reason().contains("shape.r"), failure.reason());
+    fails(
+        Kind.PRESENCE,
+        () -> sections(untilEof(), () -> arm(int0("o"), "O", optional(), intType())));
+  }
+
+  @Test
+  void aComputedCopyOfAnOptionalFieldIsOptionalToo() {
+    var o = optionalInt0("o");
+    fails(
+        Kind.PRESENCE,
+        () -> {
+          sections(untilEof(), () -> arm(o, "O", optional(), intType()));
+          compute(int0("later"), o);
+        });
+  }
+
+  @Test
+  void aHandleOfAnotherDepthIsAHandleError() {
+    int[] at = new int[1];
+    fails(
+        Kind.HANDLE,
+        at,
+        () ->
+            spec(() -> {
+              at[0] = next();
+              read(int0("xs"), array(2, intType()));
+            }));
+    fails(
+        Kind.HANDLE,
+        () -> {
+          read(record1("xs"), array(2, block(() -> read(int1("xs.x"), intType()))));
+          compute(int0("copy"), int1("xs.x"));
+        });
+  }
+
+  @Test
+  void aRecordHandleDoesNotNameAVariant() {
+    fails(Kind.HANDLE, () -> read(record0("t"), choice(() -> when("a", "a", () -> {}))));
+    fails(Kind.HANDLE, () -> read(variant0("t"), block(() -> {})));
+  }
+
+  /** The other arm has the depth that the handle claims. */
+  @Test
+  void aHandleMustFitTheArmThatItWasReadIn() {
+    int[] at = new int[1];
+    fails(
+        Kind.HANDLE,
+        at,
+        () ->
+            spec(() -> {
+              Runnable second =
+                  () -> {
+                    at[0] = next();
+                    read(int0("t.y"), array(2, intType()));
+                  };
+              Runnable arms =
+                  () -> {
+                    when("a", "a", () -> read(int0("t.y"), intType()));
+                    when("b", "b", second);
+                  };
+              read(variant0("t"), choice(arms));
+            }));
+  }
+
+  @Test
+  void aCheckThatRulesAnArmOutMakesItsFieldsRequired() {
+    var shape = variant0("shape");
+    var r = int0("shape.r");
+    var built =
+        spec(() -> {
+          Runnable shapes =
+              () -> {
+                whenLine("circle", "circle", () -> read(r, intType()));
+                otherwise("other", () -> read(optionalString0("shape.t"), line(raw())));
+              };
+          read(shape, choice(shapes));
+          check(shape.is("circle"), "a circle");
+        });
+    assertEquals(2, built.read("circle\n2\n").get(r));
+  }
+
+  // Language
+
+  @Test
+  void aTextThatTheLanguageRejectsIsALanguageErrorWithItsLine() {
+    int[] at = new int[1];
+    BuildException failure =
+        fails(
+            Kind.LANGUAGE,
             at,
             () ->
                 spec(() -> {
                   read(int0("x"), intType());
                   at[0] = next();
-                  read(float0("x"), floatType());
+                  read(int0("x"), atLeast(0));
                 }));
-    assertTrue(failure.reason().contains("float at depth 0"), failure.reason());
-    fails(
-        Kind.REDEFINITION,
-        at,
-        () ->
-            spec(() -> {
-              read(string0("x"), word());
-              at[0] = next();
-              read(string0("x").optional(), word());
-            }));
-    fails(
-        Kind.REDEFINITION,
-        at,
-        () ->
-            spec(() -> {
-              read(int0("x"), intType());
-              at[0] = next();
-              forward("x", Int.class);
-            }));
-    fails(
-        Kind.REDEFINITION,
-        at,
-        () ->
-            spec(() -> {
-              forward("x", Int.class);
-              at[0] = next();
-              undefined("x");
-            }));
+    var error = requireNonNull(failure.failure());
+    assertSame(error, failure.getCause());
+    assertEquals(2, requireNonNull(error.error().specSpan()).line());
+    assertEquals("x: 0..", failure.emittedLine());
+    assertEquals("x: int\nx: 0..\n", failure.text());
+    assertTrue(
+        failure
+            .getMessage()
+            .startsWith(error.code().text() + ": " + error.error().message() + "\n     2 | x: 0.."),
+        failure.getMessage());
   }
 
   @Test
-  void equalDeclarationsAreOneHandle() {
-    passes(() -> {
-      read(int0("x"), intType());
-      check(int0("x").ge(0));
-    });
-  }
-
-  @Test
-  void anExplicitDeclarationTakesOnlyANewName() {
-    int[] at = new int[1];
-    fails(
-        Kind.REDEFINITION,
-        at,
-        () ->
-            spec(() -> {
-              read(declare(int0("x")), intType());
-              at[0] = next();
-              declare(int0("x"));
-            }));
-    fails(
-        Kind.REDEFINITION,
-        at,
-        () ->
-            spec(() -> {
-              check(int0("x").ge(0));
-              at[0] = next();
-              declare(int0("x"));
-            }));
-    passes(() -> {
-      var x = declare(int0("x"));
-      read(x, intType());
-      read(x, floatType());
-    });
-    assertThrows(
-        IllegalArgumentException.class, () -> spec(() -> declare(forward("y", Int.class))));
-  }
-
-  @Test
-  void aRedefinitionNeedsABindingThatAlwaysPrecedesIt() {
-    int[] at = new int[1];
-    var n = int0("n");
-    var x = int0("x");
-    var y = int0("y");
-    fails(
-        Kind.BINDING,
-        at,
-        () ->
-            spec(() -> {
-              read(n, intType());
-              ifThen(n.gt(0), () -> read(x, intType()));
-              at[0] = next();
-              read(x, floatType());
-            }));
-    passes(() -> {
-      read(y, intType());
-      read(y, floatType());
-    });
-  }
-
-  @Test
-  void anUndefinedNameCannotBeDefined() {
-    int[] at = new int[1];
-    var failure =
-        fails(
-            Kind.BINDING,
-            at,
-            () ->
-                spec(() -> {
-                  DynField zz = undefined("zz");
-                  check(defined(zz).not());
-                  at[0] = next();
-                  read(zz, intType());
-                }));
-    assertTrue(failure.reason().contains("`undefined`"), failure.reason());
-  }
-
-  // Unprintable text
-
-  @Test
-  void aFactoryRejectsANameWithNoSpelling() {
-    int[] at = new int[1];
-    var failure =
-        fails(
-            Kind.UNPRINTABLE,
-            at,
-            () -> {
-              at[0] = next();
-              int0("_");
-            });
-    assertTrue(failure.reason().contains("discard()"), failure.reason());
-    fails(
-        Kind.UNPRINTABLE,
-        at,
-        () -> {
-          at[0] = next();
-          string1("gecode.x");
-        });
-    fails(
-        Kind.UNPRINTABLE,
-        at,
-        () -> {
-          at[0] = next();
-          dynamic("1x");
-        });
-    fails(
-        Kind.UNPRINTABLE,
-        at,
-        () -> {
-          at[0] = next();
-          recordName("job", "two words");
-        });
-    assertThrows(IllegalArgumentException.class, () -> intN("x", -1));
-  }
-
-  @Test
-  void aValueWithNoSpellingNamesItsStatement() {
-    int[] at = new int[1];
-    fails(
-        Kind.UNPRINTABLE,
-        at,
-        () ->
-            spec(() -> {
-              skipLine();
-              at[0] = next();
-              check(lit(Double.NaN).gt(0));
-            }));
-    fails(
-        Kind.UNPRINTABLE,
-        at,
-        () ->
-            spec(() -> {
-              at[0] = next();
-              line("a{b");
-            }));
-    fails(
-        Kind.UNPRINTABLE,
-        at,
-        () ->
-            spec(() -> {
-              at[0] = next();
-              read(int0("x"), alphabet("ab").base(Long.MIN_VALUE));
-            }));
-    var n = int0("n");
-    fails(
-        Kind.UNPRINTABLE,
-        at,
-        () ->
-            spec(() -> {
-              read(n, intType());
-              ifThen(n.gt(0), () -> skipLine());
-              at[0] = next();
-              elseReadIf(int0("other"), intType());
-            }));
-  }
-
-  @Test
-  void anOpenRangeCannotComeBeforeFormat() {
-    int[] at = new int[1];
-    fails(
-        Kind.UNPRINTABLE,
-        at,
-        () ->
-            spec(() -> {
-              read(int0("x"), atLeast(0));
-              at[0] = next();
-              format("later");
-            }));
-  }
-
-  // Capture binding
-
-  @Test
-  void aCaptureHasItsHandlesType() {
-    int[] at = new int[1];
-    var x = int0("x");
-    var failure =
-        fails(
-            Kind.BINDING,
-            at,
-            () ->
-                spec(() -> {
-                  at[0] = next();
-                  line(capture(x, word()));
-                }));
-    assertTrue(failure.reason().contains("is int at depth 0"), failure.reason());
-    assertTrue(failure.reason().contains("is string at depth 0"), failure.reason());
-    fails(
-        Kind.BINDING,
-        at,
-        () ->
-            spec(() -> {
-              at[0] = next();
-              line("x=", x);
-            }));
-  }
-
-  @Test
-  void aCaptureHasItsHandlesDepth() {
-    int[] at = new int[1];
-    var x = int1("x");
-    fails(
-        Kind.BINDING,
-        at,
-        () ->
-            spec(() -> {
-              at[0] = next();
-              line(capture(x, intType()));
-            }));
-    passes(() -> repeat(2, () -> line(capture(x, intType()))));
-  }
-
-  @Test
-  void aRequiredHandleNeedsADefinitionThatAlwaysRuns() {
-    int[] at = new int[1];
-    var name = string0("name");
-    var failure =
-        fails(
-            Kind.BINDING,
-            at,
-            () ->
-                spec(() ->
-                    sections(() -> {
-                      at[0] = next();
-                      arm(pattern("name ", name), optional());
-                      arm("end", last());
-                    })));
-    assertTrue(failure.reason().contains(".optional()"), failure.reason());
-    var maybe = string0("name").optional();
-    passes(() ->
-        sections(() -> {
-          arm(pattern("name ", maybe), optional());
-          arm("end", last());
-        }));
-  }
-
-  @Test
-  void aForwardHandleMustBeDefined() {
-    int[] at = new int[1];
-    var failure =
-        fails(
-            Kind.BINDING,
-            at,
-            () ->
-                spec(() -> {
-                  at[0] = next();
-                  IntField<Long> x = forward("x", Int.class);
-                  check(defined(x));
-                }));
-    assertTrue(failure.reason().contains("never defined"), failure.reason());
-    fails(
-        Kind.BINDING,
-        at,
-        () ->
-            spec(() -> {
-              StringField<String> x = forward("x", Str.class);
-              at[0] = next();
-              read(x, intType());
-            }));
-  }
-
-  @Test
-  void aDeclaredHandleUsedButNeverDefinedNamesItsFirstUse() {
-    int[] at = new int[1];
-    var x = int0("x");
-    fails(
-        Kind.BINDING,
-        at,
-        () ->
-            spec(() -> {
-              skipLine();
-              at[0] = next();
-              check(x.gt(0));
-            }));
-  }
-
-  @Test
-  void onlyAStoreDefinesTheEntryNamedUnderscore() {
-    int[] at = new int[1];
-    fails(
-        Kind.BINDING,
-        at,
-        () ->
-            spec(() -> {
-              StringField<String> end = forward("_", Str.class);
-              at[0] = next();
-              read(end, word());
-            }));
-    passes(() -> {
-      StringField<String> end = forward("_", Str.class);
-      repeatUntil(until("end", "stop").store(end), () -> read(int1("x"), intType()));
-    });
-  }
-
-  @Test
-  void aRecordNameBindsOneRepeat() {
-    int[] at = new int[1];
-    var job = recordName();
-    var failure =
-        fails(
-            Kind.BINDING,
-            at,
-            () ->
-                spec(() -> {
-                  repeat(1, job, () -> skipLine());
-                  at[0] = next();
-                  repeat(1, job, () -> skipLine());
-                }));
-    assertTrue(failure.reason().contains("already bound"), failure.reason());
-    var x = int1("x");
-    fails(
-        Kind.BINDING,
-        at,
-        () ->
-            spec(() -> {
-              read(x, intType().dim(1));
-              at[0] = next();
-              check(count(job).eq(1));
-            }));
-  }
-
-  @Test
-  void setKeepsItsHandlesDepth() {
-    int[] at = new int[1];
-    var x = int0("x");
-    var row = int1("row");
-    fails(
-        Kind.BINDING,
-        at,
-        () ->
-            spec(() -> {
-              read(row, intType().dim(2));
-              read(x, intType());
-              at[0] = next();
-              set(x, row);
-            }));
-    passes(() -> {
-      read(x, intType());
-      set(x, x.plus(1));
-    });
-  }
-
-  /** A helper's statements name the helper's own lines, as for any other method. */
-  @Test
-  void aHelpersStatementNamesTheHelpersLine() {
-    int[] at = new int[1];
-    var failure = fails(Kind.SCOPE, at, () -> spec(() -> helper(at)));
-    assertEquals("helper", requireNonNull(failure.callSite()).getMethodName());
-  }
-
-  private static void helper(int[] at) {
-    at[0] = next();
-    arm("x");
-  }
-
-  /** A layer marked {@link TrackCaller}, and the classes it encloses, are skipped. */
-  @Test
-  void aTrackedLayerNamesItsCallersLine() {
-    int[] at = new int[1];
-    var failure =
-        fails(
-            Kind.SCOPE,
-            at,
-            () ->
-                spec(() -> {
-                  at[0] = next();
-                  Layer.arm();
-                }));
-    assertTrue(requireNonNull(failure.callSite()).getMethodName().startsWith("lambda$"));
-    fails(
-        Kind.SCOPE,
-        at,
-        () ->
-            spec(() -> {
-              at[0] = next();
-              Layer.Inner.arm();
-            }));
-  }
-
-  @TrackCaller
-  private static final class Layer {
-    static void arm() {
-      Iris.arm("x");
+  void theLanguageDecidesWhatTheBuilderLeavesOpen() {
+    BuildException unknown = fails(Kind.LANGUAGE, () -> compute(int0("y"), int0("nowhere")));
+    assertEquals(ErrorCode.E_SOURCE_NAME, requireNonNull(unknown.failure()).code());
+    BuildException reserved = fails(Kind.LANGUAGE, () -> compute(int0("if"), lit(1)));
+    assertEquals("if = 1", reserved.emittedLine());
+    for (String word : List.of("optional", "many", "required")) {
+      BuildException arm =
+          fails(Kind.LANGUAGE, () -> sections(untilEof(), () -> arm(int0(word), "X", intType())));
+      assertEquals(ErrorCode.E_SOURCE_SYNTAX, requireNonNull(arm.failure()).code());
+      assertEquals(word + ": \"X\" int", requireNonNull(arm.emittedLine()).strip());
     }
-
-    private static final class Inner {
-      static void arm() {
-        Layer.arm();
-      }
-    }
+    BuildException mixed =
+        fails(Kind.LANGUAGE, () -> check(lit(1).dynamic().eq(lit("a")), "an int is no string"));
+    assertEquals(ErrorCode.E_SOURCE_TYPE, requireNonNull(mixed.failure()).code());
   }
 }

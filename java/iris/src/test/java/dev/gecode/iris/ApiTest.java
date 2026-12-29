@@ -260,9 +260,9 @@ class ApiTest {
   }
 
   @Test
-  void typedHandlesRefuseUntilTheyReadIrisOneZero() {
+  void typedHandlesReadData() {
     Data data = Spec.parse("x: int\n").read("1");
-    var refusal = assertThrows(UnsupportedOperationException.class, () -> data.get(Iris.int0("x")));
-    assertTrue(String.valueOf(refusal.getMessage()).contains("v1-046"), refusal.getMessage());
+    long x = data.get(Iris.int0("x"));
+    assertEquals(1, x);
   }
 }

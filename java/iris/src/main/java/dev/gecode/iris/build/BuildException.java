@@ -1,8 +1,10 @@
 package dev.gecode.iris.build;
 
 import dev.gecode.iris.IrisException;
+import dev.gecode.iris.Span;
 import dev.gecode.iris.internal.access.CallSites;
 import java.io.Serial;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -10,70 +12,87 @@ import org.jspecify.annotations.Nullable;
  * emitted text.
  *
  * <p>{@link #kind} names the check. A check that one statement can fail throws at that statement's
- * call; the checks of the whole spec throw from {@link Builder#source} and {@link Builder#build}.
- * Either way {@link #callSite} names the line of the caller's code that made the statement, and
- * {@link #getMessage} ends with it.
+ * call; the checks of the whole reader spec throw from {@link Builder#build}. Either way {@link
+ * #callSite} names the line of the caller's code that made the statement, and {@link #getMessage}
+ * ends with it.
  */
 public final class BuildException extends RuntimeException {
   @Serial private static final long serialVersionUID = 1L;
 
   /** The check that failed. */
   public enum Kind {
-    /** A statement went to a block that does not take it, such as an arm outside sections. */
+    /** A statement in a block that does not take it, such as an arm outside sections. */
     SCOPE,
-    /** A handle or type from another builder. */
+    /** A local, an index or a type of another builder. */
     PROVENANCE,
-    /** Two handles declare one name. */
-    REDEFINITION,
-    /** Something that has no spelling in Iris text, such as a name that is not an Iris name. */
-    UNPRINTABLE,
-    /** A definition that does not have its handle's type, depth or presence, or a missing one. */
-    BINDING,
+    /** Something that Iris text cannot spell, such as a name with a blank. */
+    PRINTABLE,
+    /** A name out of reach or shadowed here, or a handle that is no field of the open block. */
+    REFERENCE,
+    /** A handle that is not optional, of a field that a read can leave absent. */
+    PRESENCE,
+    /** A handle with another value type or number of arrays than its field. */
+    HANDLE,
     /** The language rejected the emitted text; {@link #failure} gives its error. */
-    SPEC
+    LANGUAGE
   }
 
   /** The check that failed. */
   private final Kind kind;
 
-  /** What went wrong, without the call site. */
+  /** What went wrong, without the call sites. */
   private final String reason;
 
   /** The line of the caller's code that made the statement, if one was found. */
   private final @Nullable StackTraceElement callSite;
 
-  /** The emitted text, for a {@link Kind#SPEC} failure. */
+  /** A second line that the reason speaks of. */
+  private final @Nullable StackTraceElement otherCallSite;
+
+  /** The emitted text, once there is one. */
   private final @Nullable String text;
 
   private BuildException(
       Kind kind,
       String reason,
       @Nullable StackTraceElement callSite,
+      @Nullable StackTraceElement otherCallSite,
       @Nullable String text,
       @Nullable IrisException failure) {
-    super(message(kind, reason, callSite, text, failure), failure);
+    super(message(kind, reason, callSite, otherCallSite, text, failure), failure);
     this.kind = kind;
     this.reason = reason;
     this.callSite = callSite;
+    this.otherCallSite = otherCallSite;
     this.text = text;
   }
 
-  static BuildException check(Kind kind, String reason, StackTraceElement callSite) {
-    return new BuildException(kind, reason, callSite, null, null);
+  static BuildException check(
+      Kind kind,
+      String reason,
+      StackTraceElement callSite,
+      @Nullable StackTraceElement otherCallSite) {
+    return new BuildException(kind, reason, callSite, otherCallSite, null, null);
   }
 
-  static BuildException spec(
+  /** The failure of a check of the whole reader spec, whose text is {@code text}. */
+  static BuildException result(Kind kind, String reason, StackTraceElement callSite, String text) {
+    return new BuildException(kind, reason, callSite, null, text, null);
+  }
+
+  static BuildException language(
       IrisException failure, String text, @Nullable StackTraceElement callSite) {
-    return new BuildException(Kind.SPEC, failure.error().message(), callSite, text, failure);
+    return new BuildException(
+        Kind.LANGUAGE, failure.error().message(), callSite, null, text, failure);
   }
 
   /**
-   * {@return the message: the error code for a {@link Kind#SPEC} failure, the reason, the emitted
-   * line if there is one, and the call site}
+   * {@return the message: the error code of a {@link Kind#LANGUAGE} failure, the reason, the
+   * emitted line if there is one, and the call sites}
    */
   @Override
   public String getMessage() {
-    return java.util.Objects.requireNonNull(super.getMessage());
+    return Objects.requireNonNull(super.getMessage());
   }
 
   /** {@return the check that failed} */
@@ -82,7 +101,7 @@ public final class BuildException extends RuntimeException {
   }
 
   /**
-   * {@return the reason, without the error code, the emitted line and the call site that {@link
+   * {@return the reason, without the error code, the emitted line and the call sites that {@link
    * #getMessage} adds}
    */
   public String reason() {
@@ -97,7 +116,15 @@ public final class BuildException extends RuntimeException {
     return callSite;
   }
 
-  /** {@return the emitted text, when the language rejected it, and otherwise null} */
+  /**
+   * {@return a second line of the caller's code that the reason speaks of, such as the definition
+   * that hides a name, or null}
+   */
+  public @Nullable StackTraceElement otherCallSite() {
+    return otherCallSite;
+  }
+
+  /** {@return the emitted text, or null if a statement failed before there was one} */
   public @Nullable String text() {
     return text;
   }
@@ -109,43 +136,42 @@ public final class BuildException extends RuntimeException {
 
   /** {@return the line of emitted text that the language error points at, or null} */
   public @Nullable String emittedLine() {
-    return emittedLine(text, failure());
+    return emittedLine(text, line(failure()));
   }
 
-  private static @Nullable String emittedLine(
-      @Nullable String text, @Nullable IrisException failure) {
-    Long line = failure == null ? null : failure.line();
-    if (text == null || line == null) {
-      return null;
-    }
-    String[] lines = text.split("\n", -1);
-    int count = text.endsWith("\n") ? lines.length - 1 : lines.length;
-    if (line < 1 || line > count) {
-      return null;
-    }
-    String found = lines[(int) (line - 1)];
-    return found.endsWith("\r") ? found.substring(0, found.length() - 1) : found;
+  /** The line of the emitted text that {@code failure} points at, or 0. */
+  static long line(@Nullable IrisException failure) {
+    Span span = failure == null ? null : failure.error().specSpan();
+    return span == null || !Builder.ORIGIN.equals(span.origin()) ? 0 : span.line();
+  }
+
+  private static @Nullable String emittedLine(@Nullable String text, long line) {
+    return text == null || line < 1 ? null : text.lines().skip(line - 1).findFirst().orElse(null);
   }
 
   private static String message(
       Kind kind,
       String reason,
       @Nullable StackTraceElement callSite,
+      @Nullable StackTraceElement otherCallSite,
       @Nullable String text,
       @Nullable IrisException failure) {
     StringBuilder out = new StringBuilder();
-    if (kind == Kind.SPEC && failure != null) {
+    if (failure != null) {
       out.append(failure.code().text()).append(": ");
     }
-    out.append(kind == Kind.SPEC ? reason : CallSites.escapeControls(reason));
-    String line = emittedLine(text, failure);
-    Long number = failure == null ? null : failure.line();
-    if (line != null && number != null) {
-      out.append('\n').append(String.format("%6d", number)).append(" | ");
+    out.append(kind == Kind.LANGUAGE ? reason : CallSites.escapeControls(reason));
+    String line = emittedLine(text, line(failure));
+    if (line != null) {
+      out.append(String.format("\n%6d | ", line(failure)));
       out.append(CallSites.escapeControls(line));
     }
     if (callSite != null) {
       out.append("\ncall site: ").append(CallSites.escapeControls(callSite.toString()));
+    }
+    if (otherCallSite != null) {
+      out.append("\nother call site: ");
+      out.append(CallSites.escapeControls(otherCallSite.toString()));
     }
     return out.toString();
   }

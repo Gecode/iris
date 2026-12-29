@@ -38,12 +38,16 @@ public final class Data {
   }
 
   /**
-   * Reads the value of a typed handle from a spec builder.
+   * Returns the values of a typed handle, from a spec builder or a generated view.
    *
-   * @param <V> the Java type of the value
+   * <p>An array comes as an unmodifiable list, or as a new array of longs or doubles. Each call
+   * makes them anew, so a program that reads them often keeps them.
+   *
+   * @param <V> the type of the values
    * @param field the handle
-   * @return the value
-   * @throws UnsupportedOperationException until typed handles read Iris 1.0 data
+   * @return the values, or null if the field is absent
+   * @throws IllegalArgumentException if the data has no such field, or one of another type, number
+   *     of arrays or presence than the handle
    */
   public <V extends @Nullable Object> V get(Field<V> field) {
     return field.readFrom(this);

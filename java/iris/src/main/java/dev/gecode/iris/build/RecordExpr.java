@@ -1,85 +1,36 @@
 package dev.gecode.iris.build;
 
-/**
- * One record: selected by index, or a comprehension's variable. {@code record.get(field)} looks up
- * one of its fields.
- */
-public final class RecordExpr {
-  final Node node;
-
-  RecordExpr(Node node) {
-    this.node = node;
+/** An expression of records or of variants. */
+public sealed interface RecordExpr extends Expr<RecordExpr> permits RecordField, Terms.RecordTerm {
+  /**
+   * {@return {@code this is tag}: whether a variant has this tag}
+   *
+   * @param tag the tag of an arm
+   */
+  default BoolExpr is(String tag) {
+    return Terms.is(this, tag);
   }
 
   /**
-   * {@return {@code record.name}}
+   * Selects the field of a handle from this record. The text has the path from this record to the
+   * field, so {@code job.get(machine)} is {@code job.steps.machine} if {@code job} is an element of
+   * {@code jobs} and {@code machine} is {@code jobs.steps.machine}.
    *
-   * @param field the handle of the field
+   * @param <S> the type of the field's expressions
+   * @param field the handle of a field below this record
+   * @return the field, or an array of it if there are arrays on the way
    */
-  public IntExpr get(IntField<?> field) {
-    return new Exprs.IntImpl(Exprs.member(node, field), true);
+  default <S> S get(FieldExpr<S> field) {
+    return Terms.select(this, field);
   }
 
   /**
-   * {@return {@code record.name}}
+   * Selects a field that has no handle here.
    *
-   * @param field the handle of the field
+   * @param name the name of the field, or a path of names with points between them
+   * @return the field
    */
-  public FloatExpr get(FloatField<?> field) {
-    return new Exprs.FloatImpl(Exprs.member(node, field), true);
-  }
-
-  /**
-   * {@return {@code record.name}}
-   *
-   * @param field the handle of the field
-   */
-  public NumExpr get(NumField<?> field) {
-    return new Exprs.NumImpl(Exprs.member(node, field), true);
-  }
-
-  /**
-   * {@return {@code record.name}}
-   *
-   * @param field the handle of the field
-   */
-  public StringExpr get(StringField<?> field) {
-    return new Exprs.StringImpl(Exprs.member(node, field), true);
-  }
-
-  /**
-   * {@return {@code record.name}}
-   *
-   * @param field the handle of the field
-   */
-  public DynExpr get(DynField field) {
-    return new Exprs.DynImpl(Exprs.member(node, field));
-  }
-
-  /**
-   * {@return {@code record[index]}, for a record that is itself a list}
-   *
-   * @param index the index, counted from 0
-   */
-  public RecordExpr at(IntegralExpr index) {
-    return new RecordExpr(Exprs.index(node, Exprs.node(index)));
-  }
-
-  /**
-   * {@return {@code record[index]}, for a record that is itself a list}
-   *
-   * @param index the index, counted from 0
-   */
-  public RecordExpr at(long index) {
-    return new RecordExpr(Exprs.index(node, Exprs.literal(index)));
-  }
-
-  /**
-   * {@return the records of the nested repeat {@code inner} in this record}
-   *
-   * @param inner the record name of a repeat inside this record's repeat
-   */
-  public RecordList records(RecordName inner) {
-    return new RecordList(new Node(new Op.ListMemberOp(inner), node));
+  default DynExpr member(String name) {
+    return Terms.member(this, name);
   }
 }

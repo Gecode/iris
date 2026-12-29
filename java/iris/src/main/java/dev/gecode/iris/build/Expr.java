@@ -1,62 +1,38 @@
 package dev.gecode.iris.build;
 
 /**
- * An Iris expression. Methods build larger expressions: {@code x.plus(1).le(y)} is {@code x + 1 <=
- * y}. The Java type of an expression is its Iris value type, so that a method takes only the
- * operands Iris accepts; {@link #dynamic} gives an expression that every method takes, for a value
- * whose type is open.
+ * An expression in a reader spec. Handles, parameters, locals, indices and binders are expressions.
  *
- * <p>A handle is an expression of its own type. In a pattern, a statement or a comprehension body
- * it stands for the current value of its name.
+ * <p>Its Java type gives the value type, so that an integer never meets a float, and no more: an
+ * array of integers is an {@link IntExpr} too. The language checks the rest when {@link
+ * Builder#build} parses the text.
+ *
+ * @param <S> the type of the expression, such as {@link IntExpr}
  */
-public sealed interface Expr permits NumericExpr, TextualExpr {
-  /** {@return this expression with no static type, which every method accepts} */
+public sealed interface Expr<S> extends Operand
+    permits OrderedExpr, BoolExpr, RecordExpr, FieldExpr, Terms.Term {
+  /**
+   * {@return {@code this[index]}: an element of an array, a row of a matrix or an instance of a
+   * repeated record}
+   *
+   * @param index the index, counted from 0
+   */
+  default S at(IntOperand index) {
+    return Terms.at(this, Terms.ops(index));
+  }
+
+  /**
+   * {@return {@code this[index]}: an element of an array, a row of a matrix or an instance of a
+   * repeated record}
+   *
+   * @param index the index, counted from 0
+   */
+  default S at(long index) {
+    return Terms.at(this, Terms.ops(Terms.literal(index)));
+  }
+
+  /** {@return the same expression with its value type left open} */
   default DynExpr dynamic() {
-    return new Exprs.DynImpl(Exprs.node(this));
-  }
-
-  /**
-   * {@return {@code this.name}, the field of the record this selects}
-   *
-   * @param field the handle of the field
-   */
-  default IntExpr get(IntField<?> field) {
-    return new Exprs.IntImpl(Exprs.member(Exprs.node(this), field), true);
-  }
-
-  /**
-   * {@return {@code this.name}, the field of the record this selects}
-   *
-   * @param field the handle of the field
-   */
-  default FloatExpr get(FloatField<?> field) {
-    return new Exprs.FloatImpl(Exprs.member(Exprs.node(this), field), true);
-  }
-
-  /**
-   * {@return {@code this.name}, the field of the record this selects}
-   *
-   * @param field the handle of the field
-   */
-  default NumExpr get(NumField<?> field) {
-    return new Exprs.NumImpl(Exprs.member(Exprs.node(this), field), true);
-  }
-
-  /**
-   * {@return {@code this.name}, the field of the record this selects}
-   *
-   * @param field the handle of the field
-   */
-  default StringExpr get(StringField<?> field) {
-    return new Exprs.StringImpl(Exprs.member(Exprs.node(this), field), true);
-  }
-
-  /**
-   * {@return {@code this.name}, the field of the record this selects}
-   *
-   * @param field the handle of the field
-   */
-  default DynExpr get(DynField field) {
-    return new Exprs.DynImpl(Exprs.member(Exprs.node(this), field));
+    return Terms.dynamic(this);
   }
 }

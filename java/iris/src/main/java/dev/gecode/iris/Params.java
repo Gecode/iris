@@ -75,6 +75,19 @@ public final class Params {
     return new Params(copy);
   }
 
+  /**
+   * Sets the parameter of a handle from a spec builder or a generated view.
+   *
+   * @param <T> the type of the value
+   * @param parameter the handle
+   * @param value the value
+   * @return these parameters with the change, which leaves this object as it is
+   * @throws IllegalArgumentException if a string has an unpaired surrogate, which is not text
+   */
+  public <T> Params with(Param<T> parameter, T value) {
+    return with(parameter.name(), parameter.format(value));
+  }
+
   /** {@return the parameters as an unmodifiable map, in the order they were given} */
   public SequencedMap<String, String> values() {
     return values;

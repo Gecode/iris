@@ -1,5 +1,7 @@
 package dev.gecode.iris;
 
+import dev.gecode.iris.internal.access.Access;
+import dev.gecode.iris.internal.access.CallSites;
 import dev.gecode.iris.internal.prepare.Plan;
 import dev.gecode.iris.internal.prepare.Prepared;
 import dev.gecode.iris.internal.prepare.Preparer;
@@ -17,6 +19,7 @@ import dev.gecode.iris.internal.syntax.Text;
 import dev.gecode.iris.internal.syntax.Utf8;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.invoke.MethodHandles;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -45,6 +48,9 @@ import org.jspecify.annotations.Nullable;
  * of its parameters come with {@link ReadOptions}, which also sets the most work an operation may
  * do. Parameters and the selector are checked before the input is looked at.
  *
+ * <p>The errors of a reader spec from a spec builder of {@code dev.gecode.iris.build} also name the
+ * call that made their statement, {@link IrisException#callSite}.
+ *
  * <p>Parsing and reading run on a shared pool of threads with large stacks, at most one per
  * available processor; further calls wait for a thread. A caller that is interrupted before or
  * while it waits throws {@link java.util.concurrent.CancellationException} with its interrupt
@@ -52,10 +58,19 @@ import org.jspecify.annotations.Nullable;
  * 256 deep is a resource stop, which parsing reports as a {@link ResourceStopException}.
  */
 public final class Spec {
+  static {
+    Access.grant((text, origin, libraries, sites) ->
+        prepare(Unicode.encodeSource(text, origin), origin, libraries, sites));
+  }
+
   private final Prepared prepared;
 
-  private Spec(Prepared prepared) {
+  /** The calls that made the statements, for a reader spec from a spec builder. */
+  private final CallSites sites;
+
+  private Spec(Prepared prepared, CallSites sites) {
     this.prepared = prepared;
+    this.sites = sites;
   }
 
   /**
@@ -76,7 +91,7 @@ public final class Spec {
    * @throws ResourceStopException if the reader spec nests too deep or expands to too many readers
    */
   public static Spec parse(byte[] source) {
-    return prepare(source.clone(), null, List.of());
+    return prepare(source.clone(), null, List.of(), CallSites.NONE);
   }
 
   /**
@@ -89,7 +104,7 @@ public final class Spec {
    * @throws ResourceStopException if the reader spec nests too deep or expands to too many readers
    */
   public static Spec parse(byte[] source, String origin) {
-    return prepare(source.clone(), origin, List.of());
+    return prepare(source.clone(), origin, List.of(), CallSites.NONE);
   }
 
   /**
@@ -102,7 +117,7 @@ public final class Spec {
    * @throws ResourceStopException if the reader spec nests too deep or expands to too many readers
    */
   public static Spec parse(String source) {
-    return prepare(Unicode.encodeSource(source, null), null, List.of());
+    return prepare(Unicode.encodeSource(source, null), null, List.of(), CallSites.NONE);
   }
 
   /**
@@ -116,7 +131,7 @@ public final class Spec {
    * @throws ResourceStopException if the reader spec nests too deep or expands to too many readers
    */
   public static Spec parse(String source, String origin) {
-    return prepare(Unicode.encodeSource(source, origin), origin, List.of());
+    return prepare(Unicode.encodeSource(source, origin), origin, List.of(), CallSites.NONE);
   }
 
   /**
@@ -131,7 +146,7 @@ public final class Spec {
    * @throws ResourceStopException if the reader spec nests too deep or expands to too many readers
    */
   public static Spec parse(byte[] source, String origin, List<Library> libraries) {
-    return prepare(source.clone(), origin, libraries);
+    return prepare(source.clone(), origin, libraries, CallSites.NONE);
   }
 
   /**
@@ -146,10 +161,11 @@ public final class Spec {
    * @throws ResourceStopException if the reader spec nests too deep or expands to too many readers
    */
   public static Spec parse(String source, String origin, List<Library> libraries) {
-    return prepare(Unicode.encodeSource(source, origin), origin, libraries);
+    return prepare(Unicode.encodeSource(source, origin), origin, libraries, CallSites.NONE);
   }
 
-  private static Spec prepare(byte[] source, @Nullable String origin, List<Library> libraries) {
+  private static Spec prepare(
+      byte[] source, @Nullable String origin, List<Library> libraries, CallSites sites) {
     Text spec = new Text(source, origin);
     int invalid = Utf8.firstInvalid(source);
     if (invalid >= 0) {
@@ -158,7 +174,7 @@ public final class Spec {
     }
     List<Declaration> declarations = libraries.stream().map(Library::declared).toList();
     return LargeStack.call(
-        () -> new Spec(Preparer.prepare(spec, Parser.parse(spec), declarations)));
+        () -> new Spec(Preparer.prepare(spec, Parser.parse(spec), declarations), sites));
   }
 
   /** {@return the schema of the data that every read returns, and of each instance} */
@@ -571,6 +587,39 @@ public final class Spec {
     return list(() -> bytes(input), input.toString(), options);
   }
 
+  /**
+   * Makes a reader into records of {@code type}, which checks its components once, here.
+   *
+   * <p>A component reads the field of its own name, or the one at the path that {@link FieldPath}
+   * gives. Its type is what the field reads as:
+   *
+   * <ul>
+   *   <li>{@code long}, {@link java.math.BigInteger}, {@code double}, {@code boolean} or {@link
+   *       String} for a scalar, where the boxed types fit as well as the primitive ones;
+   *   <li>another record class for a record, whose components read its fields in the same way;
+   *   <li>{@code List<T>} for an array whose elements read as {@code T}, except {@code long[]} and
+   *       {@code double[]} for one of numbers. A path through an array gives an array too, so the
+   *       component of {@code jobs.steps.machine} can be a {@code List<long[]>};
+   *   <li>{@link Value.MatrixValue} for a matrix and {@link Value.VariantValue} for a choice; and
+   *   <li>for any field at the end of a path {@link Value}, or its form such as {@link
+   *       Value.RecordValue}.
+   * </ul>
+   *
+   * <p>A field or an element that may be absent needs a reference type annotated {@code Nullable},
+   * and reads as null when it is absent.
+   *
+   * @param <R> the record type
+   * @param type the record class
+   * @param lookup a lookup that can access the canonical constructor of the record and of those in
+   *     its components, such as {@code MethodHandles.lookup()} of a class that can call them
+   * @return the reader
+   * @throws IllegalArgumentException if a component names no field or has a type that its field
+   *     does not read as, or if the lookup cannot access a constructor
+   */
+  public <R extends Record> RecordReader<R> reader(Class<R> type, MethodHandles.Lookup lookup) {
+    return RecordReader.create(this, type, lookup);
+  }
+
   /** Reads the instance that {@code selector} selects, or the only one if it is null. */
   private Data readOne(
       Supplier<byte[]> input,
@@ -579,7 +628,11 @@ public final class Spec {
       ReadOptions options) {
     Selection selection = new Selection(selector);
     Work left = run(input, origin, selector, options, selection);
-    return new Data(selection.result(), prepared.shape(), left);
+    try {
+      return new Data(selection.result(), prepared.shape(), left);
+    } catch (IrisException failure) {
+      throw failure.located(sites);
+    }
   }
 
   private Instances readEvery(
@@ -603,7 +656,7 @@ public final class Spec {
             });
     IrisError first = rejected.get();
     if (first != null) {
-      throw new IrisException(first);
+      throw new IrisException(first).located(sites);
     }
     Shape.RecordShape shape = prepared.shape();
     return new Instances(
@@ -628,6 +681,19 @@ public final class Spec {
    * @return the work left
    */
   private Work run(
+      Supplier<byte[]> input,
+      @Nullable String origin,
+      @Nullable Selector selector,
+      ReadOptions options,
+      InstanceSink sink) {
+    try {
+      return execute(input, origin, selector, options, sink);
+    } catch (IrisException failure) {
+      throw failure.located(sites);
+    }
+  }
+
+  private Work execute(
       Supplier<byte[]> input,
       @Nullable String origin,
       @Nullable Selector selector,

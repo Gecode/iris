@@ -1,58 +1,32 @@
 package dev.gecode.iris.build;
 
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
  * What a handle names and promises.
  *
- * @param name the entry name
- * @param tag the value type
- * @param levels the total depth, or null when it is open
- * @param required whether the entry is always present
- * @param origin how the handle was made
- * @param owner the builder that owns it, or 0 for a declared handle, which any builder may use
- * @param valueView whether {@code Data.get} returns a {@code Value} rather than a typed view
+ * @param path the names from the root of the result to the field
+ * @param type the value type
+ * @param depth the number of arrays on the way, those of the field itself included, or null if open
+ * @param optional whether a successful read can leave a position absent
+ * @param open whether the handle reads {@link Values} rather than plain Java values
  */
 record Handle(
-    String name,
-    Tag tag,
-    @Nullable Integer levels,
-    boolean required,
-    Origin origin,
-    long owner,
-    boolean valueView) {
+    List<String> path, HandleType type, @Nullable Integer depth, boolean optional, boolean open) {
 
-  /** How a handle was made. */
-  enum Origin {
-    /** A factory such as {@code int0}: any builder may use it, and its first use declares it. */
-    DECLARED,
-    /** {@code forward}, which declares the name in its builder. */
-    FORWARD,
-    /** {@code undefined}, a name that nothing may define. */
-    UNDEFINED,
-    /** What a definition returns: the name as it stands after that definition. */
-    REFERENCE
+  /** The path as the text writes it. */
+  String text() {
+    return String.join(".", path);
   }
 
-  static Handle declared(String name, Tag tag, @Nullable Integer levels, boolean valueView) {
-    return new Handle(name, tag, levels, true, Origin.DECLARED, 0, valueView);
-  }
-
-  Handle optional() {
-    return new Handle(name, tag, levels, false, origin, owner, valueView);
-  }
-
-  /** The handle a definition of this name returns in the builder {@code owner}. */
-  static Handle reference(String name, long owner) {
-    return new Handle(name, Tag.DYN, null, false, Origin.REFERENCE, owner, true);
-  }
-
-  Shape shape() {
-    return new Shape(tag, levels, required);
-  }
-
-  /** The value type and depth, as messages describe them. */
+  /** The value type and the depth, as messages describe them. */
   String describe() {
-    return Shape.describe(tag, levels, "any");
+    return depth == null ? type.text() + " at any depth" : describe(type, depth);
+  }
+
+  static String describe(HandleType type, int depth) {
+    return type.text()
+        + (depth == 0 ? "" : depth == 1 ? " below 1 array" : " below " + depth + " arrays");
   }
 }

@@ -1,1858 +1,2777 @@
 package dev.gecode.iris.build;
 
-import dev.gecode.iris.Field;
+import dev.gecode.iris.Library;
 import dev.gecode.iris.Spec;
 import dev.gecode.iris.Value;
+import dev.gecode.iris.build.Block.Place;
+import dev.gecode.iris.build.Block.Takes;
 import dev.gecode.iris.build.BuildException.Kind;
-import dev.gecode.iris.build.State.Block;
-import dev.gecode.iris.build.State.BlockKind;
-import java.util.ArrayList;
+import dev.gecode.iris.build.State.Definition;
+import dev.gecode.iris.build.State.Meaning;
+import dev.gecode.iris.build.Token.Level;
+import java.math.BigInteger;
 import java.util.List;
 import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Builds reader specs from Java code. Import its members with {@code import static
- * dev.gecode.iris.build.Iris.*;}.
+ * The vocabulary of spec builders, for a static import: handles, statements, readers and
+ * expressions.
  *
- * <p>Handles are typed constants that name entries: {@code int2("machine")} is an {@code
- * IntField<List<long[]>>}, and {@code data.get(machine)} returns a {@code List<long[]>}. Each
- * statement is a static method, which adds the statement to the innermost open block; a block
- * statement takes its body as a lambda, which runs with that block open. A scoped value holds the
- * open block, so a statement called outside a builder body throws {@link IllegalStateException}.
+ * <p>{@link #spec} runs a body whose statements make up a reader spec. A statement belongs to the
+ * block that is open in the running thread. A reader is a value: {@code array(n, line(block(() ->
+ * {...})))} is {@code [n] line { ... }}, and the body of a block runs when a statement uses the
+ * reader. A handle names a field by its path in the result, such as {@code jobs.steps.machine}, and
+ * fixes the type of its values. The factories end in the number of arrays on the path, those of the
+ * field itself included: {@link #int2 int2("jobs.steps.machine")} gives a {@code List<long[]>}.
  *
- * <pre>{@code
- * static final IntField<Long> n = int0("n");
- * static final IntField<long[]> x = int1("x");
- * static final Spec spec =
- *     spec(
- *         "numbers",
- *         () -> {
- *           read(n, atLeast(0));
- *           repeat(n, () -> read(x, intType()));
- *         });
- * }</pre>
+ * {@snippet lang=java :
+ * static final IntField<Long> JOBS = int0("job_count");
+ * static final IntField<Long> MACHINES = int0("machine_count");
+ * static final RecordField<List<List<Value.RecordValue>>> STEPS = record2("jobs");
+ * static final IntField<List<long[]>> MACHINE = int2("jobs.machine");
+ * static final IntField<List<long[]>> DURATION = int2("jobs.duration");
  *
- * <p>A mistake that one statement shows throws {@link BuildException} at that call; the checks of
- * the whole spec throw it from {@link Builder#build}. Either way its call site is the line of the
- * caller's code that made the statement.
+ * static final Spec JOB_SHOP =
+ *     spec(() -> {
+ *       comment("#");
+ *       readLine("{} {}", capture(JOBS, atLeast(1)), capture(MACHINES, atLeast(1)));
+ *       read(
+ *           STEPS,
+ *           array(
+ *               JOBS,
+ *               line(array(MACHINES, block(() -> {
+ *                 read(MACHINE, atLeast(0).below(MACHINES));
+ *                 read(DURATION, atLeast(0));
+ *               })))));
+ *     });
+ * }
+ *
+ * <p>After {@code Data data = JOB_SHOP.read(input)}, {@code data.get(MACHINE)} gives the machines.
+ * The same handles work with the data of every reader spec that gives their fields these types.
+ *
+ * <p>A statement that cannot stand where it is, or that names something out of reach, throws a
+ * {@link BuildException} at once. The language checks the rest when the reader spec is built. Every
+ * error names the line of the statement in the program, also an error of a read.
  */
 public final class Iris {
-  private Iris() {}
-
+  /** The block that is open in the running thread. */
   private static final ScopedValue<Block> OPEN = ScopedValue.newInstance();
 
-  // Builders
+  private Iris() {}
 
-  /**
-   * Builds a reader spec: {@code body} adds its statements.
-   *
-   * @param body the statements
-   * @return the builder, whose {@link Builder#build} gives the spec
-   * @throws BuildException if a statement fails a check
-   */
-  public static Builder builder(Runnable body) {
-    return run(null, body, Site.caller());
+  // ---------------------------------------------------------------------------------------------
+  // Handles
+  // ---------------------------------------------------------------------------------------------
+
+  private static Handle handle(String path, HandleType type, int depth, boolean optional) {
+    return new Handle(Names.path(path), type, depth, optional, false);
+  }
+
+  private static Handle open(String path, HandleType type, int depth) {
+    if (depth < 0) {
+      throw new IllegalArgumentException("a depth of " + depth);
+    }
+    return new Handle(Names.path(path), type, depth, true, true);
   }
 
   /**
-   * Builds a reader spec that starts with {@code format name}.
+   * {@return the handle of an integer}
    *
-   * @param format the format name
-   * @param body the statements
-   * @return the builder, whose {@link Builder#build} gives the spec
-   * @throws BuildException if a statement fails a check
+   * @param path the path of the field in the result
    */
-  public static Builder builder(String format, Runnable body) {
-    return run(format, body, Site.caller());
+  public static IntField<Long> int0(String path) {
+    return new IntField<>(handle(path, HandleType.INT, 0, false));
   }
 
   /**
-   * Builds and parses a reader spec.
+   * {@return the handle of integers below one array}
    *
-   * @param body the statements
-   * @return the spec
-   * @throws BuildException if a check fails
-   * @throws UnsupportedOperationException after the checks pass, until spec builders write Iris 1.0
-   *     (task v1-046)
+   * @param path the path of the field in the result
+   */
+  public static IntField<long[]> int1(String path) {
+    return new IntField<>(handle(path, HandleType.INT, 1, false));
+  }
+
+  /**
+   * {@return the handle of integers below two arrays}
+   *
+   * @param path the path of the field in the result
+   */
+  public static IntField<List<long[]>> int2(String path) {
+    return new IntField<>(handle(path, HandleType.INT, 2, false));
+  }
+
+  /**
+   * {@return the handle of integers below three arrays}
+   *
+   * @param path the path of the field in the result
+   */
+  public static IntField<List<List<long[]>>> int3(String path) {
+    return new IntField<>(handle(path, HandleType.INT, 3, false));
+  }
+
+  /**
+   * {@return the handle of an integer that can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static IntField<@Nullable Long> optionalInt0(String path) {
+    return new IntField<>(handle(path, HandleType.INT, 0, true));
+  }
+
+  /**
+   * {@return the handle of integers below one array, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static IntField<@Nullable List<@Nullable Long>> optionalInt1(String path) {
+    return new IntField<>(handle(path, HandleType.INT, 1, true));
+  }
+
+  /**
+   * {@return the handle of integers below two arrays, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static IntField<@Nullable List<@Nullable List<@Nullable Long>>> optionalInt2(String path) {
+    return new IntField<>(handle(path, HandleType.INT, 2, true));
+  }
+
+  /**
+   * {@return the handle of integers below three arrays, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static IntField<@Nullable List<@Nullable List<@Nullable List<@Nullable Long>>>>
+      optionalInt3(String path) {
+    return new IntField<>(handle(path, HandleType.INT, 3, true));
+  }
+
+  /**
+   * {@return the handle of integers below any number of arrays, read one array at a time}
+   *
+   * @param path the path of the field in the result
+   * @param depth the number of arrays
+   */
+  public static IntField<Values> intN(String path, int depth) {
+    return new IntField<>(open(path, HandleType.INT, depth));
+  }
+
+  /**
+   * {@return the handle of an integer of any size}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BigIntField<BigInteger> bigint0(String path) {
+    return new BigIntField<>(handle(path, HandleType.BIGINT, 0, false));
+  }
+
+  /**
+   * {@return the handle of integers of any size below one array}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BigIntField<List<BigInteger>> bigint1(String path) {
+    return new BigIntField<>(handle(path, HandleType.BIGINT, 1, false));
+  }
+
+  /**
+   * {@return the handle of integers of any size below two arrays}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BigIntField<List<List<BigInteger>>> bigint2(String path) {
+    return new BigIntField<>(handle(path, HandleType.BIGINT, 2, false));
+  }
+
+  /**
+   * {@return the handle of integers of any size below three arrays}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BigIntField<List<List<List<BigInteger>>>> bigint3(String path) {
+    return new BigIntField<>(handle(path, HandleType.BIGINT, 3, false));
+  }
+
+  /**
+   * {@return the handle of an integer of any size that can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BigIntField<@Nullable BigInteger> optionalBigint0(String path) {
+    return new BigIntField<>(handle(path, HandleType.BIGINT, 0, true));
+  }
+
+  /**
+   * {@return the handle of integers of any size below one array, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BigIntField<@Nullable List<@Nullable BigInteger>> optionalBigint1(String path) {
+    return new BigIntField<>(handle(path, HandleType.BIGINT, 1, true));
+  }
+
+  /**
+   * {@return the handle of integers of any size below two arrays, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BigIntField<@Nullable List<@Nullable List<@Nullable BigInteger>>> optionalBigint2(
+      String path) {
+    return new BigIntField<>(handle(path, HandleType.BIGINT, 2, true));
+  }
+
+  /**
+   * {@return the handle of integers of any size below three arrays, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BigIntField<@Nullable List<@Nullable List<@Nullable List<@Nullable BigInteger>>>>
+      optionalBigint3(String path) {
+    return new BigIntField<>(handle(path, HandleType.BIGINT, 3, true));
+  }
+
+  /**
+   * {@return the handle of integers of any size below any number of arrays, read one array at a
+   * time}
+   *
+   * @param path the path of the field in the result
+   * @param depth the number of arrays
+   */
+  public static BigIntField<Values> bigintN(String path, int depth) {
+    return new BigIntField<>(open(path, HandleType.BIGINT, depth));
+  }
+
+  /**
+   * {@return the handle of a float}
+   *
+   * @param path the path of the field in the result
+   */
+  public static FloatField<Double> float0(String path) {
+    return new FloatField<>(handle(path, HandleType.FLOAT, 0, false));
+  }
+
+  /**
+   * {@return the handle of floats below one array}
+   *
+   * @param path the path of the field in the result
+   */
+  public static FloatField<double[]> float1(String path) {
+    return new FloatField<>(handle(path, HandleType.FLOAT, 1, false));
+  }
+
+  /**
+   * {@return the handle of floats below two arrays}
+   *
+   * @param path the path of the field in the result
+   */
+  public static FloatField<List<double[]>> float2(String path) {
+    return new FloatField<>(handle(path, HandleType.FLOAT, 2, false));
+  }
+
+  /**
+   * {@return the handle of floats below three arrays}
+   *
+   * @param path the path of the field in the result
+   */
+  public static FloatField<List<List<double[]>>> float3(String path) {
+    return new FloatField<>(handle(path, HandleType.FLOAT, 3, false));
+  }
+
+  /**
+   * {@return the handle of a float that can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static FloatField<@Nullable Double> optionalFloat0(String path) {
+    return new FloatField<>(handle(path, HandleType.FLOAT, 0, true));
+  }
+
+  /**
+   * {@return the handle of floats below one array, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static FloatField<@Nullable List<@Nullable Double>> optionalFloat1(String path) {
+    return new FloatField<>(handle(path, HandleType.FLOAT, 1, true));
+  }
+
+  /**
+   * {@return the handle of floats below two arrays, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static FloatField<@Nullable List<@Nullable List<@Nullable Double>>> optionalFloat2(
+      String path) {
+    return new FloatField<>(handle(path, HandleType.FLOAT, 2, true));
+  }
+
+  /**
+   * {@return the handle of floats below three arrays, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static FloatField<@Nullable List<@Nullable List<@Nullable List<@Nullable Double>>>>
+      optionalFloat3(String path) {
+    return new FloatField<>(handle(path, HandleType.FLOAT, 3, true));
+  }
+
+  /**
+   * {@return the handle of floats below any number of arrays, read one array at a time}
+   *
+   * @param path the path of the field in the result
+   * @param depth the number of arrays
+   */
+  public static FloatField<Values> floatN(String path, int depth) {
+    return new FloatField<>(open(path, HandleType.FLOAT, depth));
+  }
+
+  /**
+   * {@return the handle of a boolean}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BoolField<Boolean> bool0(String path) {
+    return new BoolField<>(handle(path, HandleType.BOOL, 0, false));
+  }
+
+  /**
+   * {@return the handle of booleans below one array}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BoolField<List<Boolean>> bool1(String path) {
+    return new BoolField<>(handle(path, HandleType.BOOL, 1, false));
+  }
+
+  /**
+   * {@return the handle of booleans below two arrays}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BoolField<List<List<Boolean>>> bool2(String path) {
+    return new BoolField<>(handle(path, HandleType.BOOL, 2, false));
+  }
+
+  /**
+   * {@return the handle of booleans below three arrays}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BoolField<List<List<List<Boolean>>>> bool3(String path) {
+    return new BoolField<>(handle(path, HandleType.BOOL, 3, false));
+  }
+
+  /**
+   * {@return the handle of a boolean that can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BoolField<@Nullable Boolean> optionalBool0(String path) {
+    return new BoolField<>(handle(path, HandleType.BOOL, 0, true));
+  }
+
+  /**
+   * {@return the handle of booleans below one array, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BoolField<@Nullable List<@Nullable Boolean>> optionalBool1(String path) {
+    return new BoolField<>(handle(path, HandleType.BOOL, 1, true));
+  }
+
+  /**
+   * {@return the handle of booleans below two arrays, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BoolField<@Nullable List<@Nullable List<@Nullable Boolean>>> optionalBool2(
+      String path) {
+    return new BoolField<>(handle(path, HandleType.BOOL, 2, true));
+  }
+
+  /**
+   * {@return the handle of booleans below three arrays, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BoolField<@Nullable List<@Nullable List<@Nullable List<@Nullable Boolean>>>>
+      optionalBool3(String path) {
+    return new BoolField<>(handle(path, HandleType.BOOL, 3, true));
+  }
+
+  /**
+   * {@return the handle of booleans below any number of arrays, read one array at a time}
+   *
+   * @param path the path of the field in the result
+   * @param depth the number of arrays
+   */
+  public static BoolField<Values> boolN(String path, int depth) {
+    return new BoolField<>(open(path, HandleType.BOOL, depth));
+  }
+
+  /**
+   * {@return the handle of a string}
+   *
+   * @param path the path of the field in the result
+   */
+  public static StringField<String> string0(String path) {
+    return new StringField<>(handle(path, HandleType.STRING, 0, false));
+  }
+
+  /**
+   * {@return the handle of strings below one array}
+   *
+   * @param path the path of the field in the result
+   */
+  public static StringField<List<String>> string1(String path) {
+    return new StringField<>(handle(path, HandleType.STRING, 1, false));
+  }
+
+  /**
+   * {@return the handle of strings below two arrays}
+   *
+   * @param path the path of the field in the result
+   */
+  public static StringField<List<List<String>>> string2(String path) {
+    return new StringField<>(handle(path, HandleType.STRING, 2, false));
+  }
+
+  /**
+   * {@return the handle of strings below three arrays}
+   *
+   * @param path the path of the field in the result
+   */
+  public static StringField<List<List<List<String>>>> string3(String path) {
+    return new StringField<>(handle(path, HandleType.STRING, 3, false));
+  }
+
+  /**
+   * {@return the handle of a string that can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static StringField<@Nullable String> optionalString0(String path) {
+    return new StringField<>(handle(path, HandleType.STRING, 0, true));
+  }
+
+  /**
+   * {@return the handle of strings below one array, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static StringField<@Nullable List<@Nullable String>> optionalString1(String path) {
+    return new StringField<>(handle(path, HandleType.STRING, 1, true));
+  }
+
+  /**
+   * {@return the handle of strings below two arrays, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static StringField<@Nullable List<@Nullable List<@Nullable String>>> optionalString2(
+      String path) {
+    return new StringField<>(handle(path, HandleType.STRING, 2, true));
+  }
+
+  /**
+   * {@return the handle of strings below three arrays, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static StringField<@Nullable List<@Nullable List<@Nullable List<@Nullable String>>>>
+      optionalString3(String path) {
+    return new StringField<>(handle(path, HandleType.STRING, 3, true));
+  }
+
+  /**
+   * {@return the handle of strings below any number of arrays, read one array at a time}
+   *
+   * @param path the path of the field in the result
+   * @param depth the number of arrays
+   */
+  public static StringField<Values> stringN(String path, int depth) {
+    return new StringField<>(open(path, HandleType.STRING, depth));
+  }
+
+  /**
+   * {@return the handle of a record}
+   *
+   * @param path the path of the field in the result
+   */
+  public static RecordField<Value.RecordValue> record0(String path) {
+    return new RecordField<>(handle(path, HandleType.RECORD, 0, false));
+  }
+
+  /**
+   * {@return the handle of records below one array}
+   *
+   * @param path the path of the field in the result
+   */
+  public static RecordField<List<Value.RecordValue>> record1(String path) {
+    return new RecordField<>(handle(path, HandleType.RECORD, 1, false));
+  }
+
+  /**
+   * {@return the handle of records below two arrays}
+   *
+   * @param path the path of the field in the result
+   */
+  public static RecordField<List<List<Value.RecordValue>>> record2(String path) {
+    return new RecordField<>(handle(path, HandleType.RECORD, 2, false));
+  }
+
+  /**
+   * {@return the handle of records below three arrays}
+   *
+   * @param path the path of the field in the result
+   */
+  public static RecordField<List<List<List<Value.RecordValue>>>> record3(String path) {
+    return new RecordField<>(handle(path, HandleType.RECORD, 3, false));
+  }
+
+  /**
+   * {@return the handle of a record that can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static RecordField<Value.@Nullable RecordValue> optionalRecord0(String path) {
+    return new RecordField<>(handle(path, HandleType.RECORD, 0, true));
+  }
+
+  /**
+   * {@return the handle of records below one array, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static RecordField<@Nullable List<Value.@Nullable RecordValue>> optionalRecord1(
+      String path) {
+    return new RecordField<>(handle(path, HandleType.RECORD, 1, true));
+  }
+
+  /**
+   * {@return the handle of records below two arrays, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static RecordField<@Nullable List<@Nullable List<Value.@Nullable RecordValue>>>
+      optionalRecord2(String path) {
+    return new RecordField<>(handle(path, HandleType.RECORD, 2, true));
+  }
+
+  /**
+   * {@return the handle of records below three arrays, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static RecordField<
+          @Nullable List<@Nullable List<@Nullable List<Value.@Nullable RecordValue>>>>
+      optionalRecord3(String path) {
+    return new RecordField<>(handle(path, HandleType.RECORD, 3, true));
+  }
+
+  /**
+   * {@return the handle of records below any number of arrays, read one array at a time}
+   *
+   * @param path the path of the field in the result
+   * @param depth the number of arrays
+   */
+  public static RecordField<Values> recordN(String path, int depth) {
+    return new RecordField<>(open(path, HandleType.RECORD, depth));
+  }
+
+  /**
+   * {@return the handle of the variant of a choice}
+   *
+   * @param path the path of the field in the result
+   */
+  public static RecordField<Value.VariantValue> variant0(String path) {
+    return new RecordField<>(handle(path, HandleType.VARIANT, 0, false));
+  }
+
+  /**
+   * {@return the handle of the variants of a choice below one array}
+   *
+   * @param path the path of the field in the result
+   */
+  public static RecordField<List<Value.VariantValue>> variant1(String path) {
+    return new RecordField<>(handle(path, HandleType.VARIANT, 1, false));
+  }
+
+  /**
+   * {@return the handle of the variants of a choice below two arrays}
+   *
+   * @param path the path of the field in the result
+   */
+  public static RecordField<List<List<Value.VariantValue>>> variant2(String path) {
+    return new RecordField<>(handle(path, HandleType.VARIANT, 2, false));
+  }
+
+  /**
+   * {@return the handle of the variants of a choice below three arrays}
+   *
+   * @param path the path of the field in the result
+   */
+  public static RecordField<List<List<List<Value.VariantValue>>>> variant3(String path) {
+    return new RecordField<>(handle(path, HandleType.VARIANT, 3, false));
+  }
+
+  /**
+   * {@return the handle of the variant of a choice that can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static RecordField<Value.@Nullable VariantValue> optionalVariant0(String path) {
+    return new RecordField<>(handle(path, HandleType.VARIANT, 0, true));
+  }
+
+  /**
+   * {@return the handle of the variants of a choice below one array, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static RecordField<@Nullable List<Value.@Nullable VariantValue>> optionalVariant1(
+      String path) {
+    return new RecordField<>(handle(path, HandleType.VARIANT, 1, true));
+  }
+
+  /**
+   * {@return the handle of the variants of a choice below two arrays, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static RecordField<@Nullable List<@Nullable List<Value.@Nullable VariantValue>>>
+      optionalVariant2(String path) {
+    return new RecordField<>(handle(path, HandleType.VARIANT, 2, true));
+  }
+
+  /**
+   * {@return the handle of the variants of a choice below three arrays, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static RecordField<
+          @Nullable List<@Nullable List<@Nullable List<Value.@Nullable VariantValue>>>>
+      optionalVariant3(String path) {
+    return new RecordField<>(handle(path, HandleType.VARIANT, 3, true));
+  }
+
+  /**
+   * {@return the handle of the variants of a choice below any number of arrays, read one array at a
+   * time}
+   *
+   * @param path the path of the field in the result
+   * @param depth the number of arrays
+   */
+  public static RecordField<Values> variantN(String path, int depth) {
+    return new RecordField<>(open(path, HandleType.VARIANT, depth));
+  }
+
+  /**
+   * {@return the handle of a matrix of integers}
+   *
+   * @param path the path of the field in the result
+   */
+  public static IntMatrixField<Value.MatrixValue> intMatrix0(String path) {
+    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 0, false));
+  }
+
+  /**
+   * {@return the handle of matrices of integers below one array}
+   *
+   * @param path the path of the field in the result
+   */
+  public static IntMatrixField<List<Value.MatrixValue>> intMatrix1(String path) {
+    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 1, false));
+  }
+
+  /**
+   * {@return the handle of matrices of integers below two arrays}
+   *
+   * @param path the path of the field in the result
+   */
+  public static IntMatrixField<List<List<Value.MatrixValue>>> intMatrix2(String path) {
+    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 2, false));
+  }
+
+  /**
+   * {@return the handle of matrices of integers below three arrays}
+   *
+   * @param path the path of the field in the result
+   */
+  public static IntMatrixField<List<List<List<Value.MatrixValue>>>> intMatrix3(String path) {
+    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 3, false));
+  }
+
+  /**
+   * {@return the handle of a matrix of integers that can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static IntMatrixField<Value.@Nullable MatrixValue> optionalIntMatrix0(String path) {
+    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 0, true));
+  }
+
+  /**
+   * {@return the handle of matrices of integers below one array, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static IntMatrixField<@Nullable List<Value.@Nullable MatrixValue>> optionalIntMatrix1(
+      String path) {
+    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 1, true));
+  }
+
+  /**
+   * {@return the handle of matrices of integers below two arrays, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static IntMatrixField<@Nullable List<@Nullable List<Value.@Nullable MatrixValue>>>
+      optionalIntMatrix2(String path) {
+    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 2, true));
+  }
+
+  /**
+   * {@return the handle of matrices of integers below three arrays, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static IntMatrixField<
+          @Nullable List<@Nullable List<@Nullable List<Value.@Nullable MatrixValue>>>>
+      optionalIntMatrix3(String path) {
+    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 3, true));
+  }
+
+  /**
+   * {@return the handle of matrices of integers below any number of arrays, read one array at a
+   * time}
+   *
+   * @param path the path of the field in the result
+   * @param depth the number of arrays
+   */
+  public static IntMatrixField<Values> intMatrixN(String path, int depth) {
+    return new IntMatrixField<>(open(path, HandleType.INT_MATRIX, depth));
+  }
+
+  /**
+   * {@return the handle of a matrix of integers of any size}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BigIntMatrixField<Value.MatrixValue> bigintMatrix0(String path) {
+    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 0, false));
+  }
+
+  /**
+   * {@return the handle of matrices of integers of any size below one array}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BigIntMatrixField<List<Value.MatrixValue>> bigintMatrix1(String path) {
+    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 1, false));
+  }
+
+  /**
+   * {@return the handle of matrices of integers of any size below two arrays}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BigIntMatrixField<List<List<Value.MatrixValue>>> bigintMatrix2(String path) {
+    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 2, false));
+  }
+
+  /**
+   * {@return the handle of matrices of integers of any size below three arrays}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BigIntMatrixField<List<List<List<Value.MatrixValue>>>> bigintMatrix3(String path) {
+    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 3, false));
+  }
+
+  /**
+   * {@return the handle of a matrix of integers of any size that can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BigIntMatrixField<Value.@Nullable MatrixValue> optionalBigintMatrix0(String path) {
+    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 0, true));
+  }
+
+  /**
+   * {@return the handle of matrices of integers of any size below one array, any of which can be
+   * absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BigIntMatrixField<@Nullable List<Value.@Nullable MatrixValue>>
+      optionalBigintMatrix1(String path) {
+    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 1, true));
+  }
+
+  /**
+   * {@return the handle of matrices of integers of any size below two arrays, any of which can be
+   * absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BigIntMatrixField<@Nullable List<@Nullable List<Value.@Nullable MatrixValue>>>
+      optionalBigintMatrix2(String path) {
+    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 2, true));
+  }
+
+  /**
+   * {@return the handle of matrices of integers of any size below three arrays, any of which can be
+   * absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static BigIntMatrixField<
+          @Nullable List<@Nullable List<@Nullable List<Value.@Nullable MatrixValue>>>>
+      optionalBigintMatrix3(String path) {
+    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 3, true));
+  }
+
+  /**
+   * {@return the handle of matrices of integers of any size below any number of arrays, read one
+   * array at a time}
+   *
+   * @param path the path of the field in the result
+   * @param depth the number of arrays
+   */
+  public static BigIntMatrixField<Values> bigintMatrixN(String path, int depth) {
+    return new BigIntMatrixField<>(open(path, HandleType.BIGINT_MATRIX, depth));
+  }
+
+  /**
+   * {@return the handle of a matrix of floats}
+   *
+   * @param path the path of the field in the result
+   */
+  public static FloatMatrixField<Value.MatrixValue> floatMatrix0(String path) {
+    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 0, false));
+  }
+
+  /**
+   * {@return the handle of matrices of floats below one array}
+   *
+   * @param path the path of the field in the result
+   */
+  public static FloatMatrixField<List<Value.MatrixValue>> floatMatrix1(String path) {
+    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 1, false));
+  }
+
+  /**
+   * {@return the handle of matrices of floats below two arrays}
+   *
+   * @param path the path of the field in the result
+   */
+  public static FloatMatrixField<List<List<Value.MatrixValue>>> floatMatrix2(String path) {
+    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 2, false));
+  }
+
+  /**
+   * {@return the handle of matrices of floats below three arrays}
+   *
+   * @param path the path of the field in the result
+   */
+  public static FloatMatrixField<List<List<List<Value.MatrixValue>>>> floatMatrix3(String path) {
+    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 3, false));
+  }
+
+  /**
+   * {@return the handle of a matrix of floats that can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static FloatMatrixField<Value.@Nullable MatrixValue> optionalFloatMatrix0(String path) {
+    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 0, true));
+  }
+
+  /**
+   * {@return the handle of matrices of floats below one array, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static FloatMatrixField<@Nullable List<Value.@Nullable MatrixValue>> optionalFloatMatrix1(
+      String path) {
+    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 1, true));
+  }
+
+  /**
+   * {@return the handle of matrices of floats below two arrays, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static FloatMatrixField<@Nullable List<@Nullable List<Value.@Nullable MatrixValue>>>
+      optionalFloatMatrix2(String path) {
+    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 2, true));
+  }
+
+  /**
+   * {@return the handle of matrices of floats below three arrays, any of which can be absent}
+   *
+   * @param path the path of the field in the result
+   */
+  public static FloatMatrixField<
+          @Nullable List<@Nullable List<@Nullable List<Value.@Nullable MatrixValue>>>>
+      optionalFloatMatrix3(String path) {
+    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 3, true));
+  }
+
+  /**
+   * {@return the handle of matrices of floats below any number of arrays, read one array at a time}
+   *
+   * @param path the path of the field in the result
+   * @param depth the number of arrays
+   */
+  public static FloatMatrixField<Values> floatMatrixN(String path, int depth) {
+    return new FloatMatrixField<>(open(path, HandleType.FLOAT_MATRIX, depth));
+  }
+
+  /**
+   * {@return the handle of values whose type and arrays are open, read one array at a time}
+   *
+   * <p>It is for a program that learns the type from data, and for a field that the branches of a
+   * choice give different types.
+   *
+   * @param path the path of the field in the result
+   */
+  public static DynField dynamic(String path) {
+    return new DynField(new Handle(Names.path(path), HandleType.DYNAMIC, null, true, true));
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Parameters
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * Makes the handle of an integer parameter, which {@link #param} declares and {@link
+   * dev.gecode.iris.Params#with(dev.gecode.iris.Param, Object) Params} gives a value.
+   *
+   * @param name the name
+   * @return the handle
+   */
+  public static IntParam intParam(String name) {
+    return new IntParam(Names.check(name));
+  }
+
+  /**
+   * Makes the handle of a parameter that is an integer of any size.
+   *
+   * @param name the name
+   * @return the handle
+   */
+  public static BigIntParam bigintParam(String name) {
+    return new BigIntParam(Names.check(name));
+  }
+
+  /**
+   * Makes the handle of a float parameter.
+   *
+   * @param name the name
+   * @return the handle
+   */
+  public static FloatParam floatParam(String name) {
+    return new FloatParam(Names.check(name));
+  }
+
+  /**
+   * Makes the handle of a string parameter.
+   *
+   * @param name the name
+   * @return the handle
+   */
+  public static StringParam stringParam(String name) {
+    return new StringParam(Names.check(name));
+  }
+
+  /**
+   * Returns the path of a field of the open block, for a helper that several blocks use: {@code
+   * int1(path("size"))} is a handle of the field {@code size} of whichever record is open.
+   *
+   * @param name the name of the field
+   * @return its path
+   */
+  public static String path(String name) {
+    List<String> place = open().place().path();
+    Names.check(name);
+    return place.isEmpty() ? name : String.join(".", place) + "." + name;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Reader specs
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * Builds a reader spec from the statements that {@code body} makes.
+   *
+   * @param body makes the statements
+   * @return the prepared reader spec, whose errors name the call of their statement
+   * @throws BuildException if a check fails or the language rejects the reader spec
    */
   public static Spec spec(Runnable body) {
-    return run(null, body, Site.caller()).build();
+    return builder(body).build();
   }
 
   /**
-   * Builds and parses a reader spec that starts with {@code format name}.
+   * Builds a reader spec that uses the constants of libraries.
    *
-   * @param format the format name
-   * @param body the statements
-   * @return the spec
-   * @throws BuildException if a check fails
-   * @throws UnsupportedOperationException after the checks pass, until spec builders write Iris 1.0
-   *     (task v1-046)
+   * @param libraries the libraries
+   * @param body makes the statements
+   * @return the prepared reader spec, whose errors name the call of their statement
+   * @throws BuildException if a check fails or the language rejects the reader spec
    */
-  public static Spec spec(String format, Runnable body) {
-    return run(format, body, Site.caller()).build();
+  public static Spec spec(List<Library> libraries, Runnable body) {
+    return builder(body).build(libraries);
   }
 
-  private static Builder run(@Nullable String format, Runnable body, StackTraceElement site) {
+  /**
+   * Records the statements that {@code body} makes, to print them or to build them later.
+   *
+   * @param body makes the statements
+   * @return the statements
+   * @throws BuildException if a check of one statement fails
+   */
+  public static Builder builder(Runnable body) {
     State state = new State();
-    Block root = state.root();
-    if (format != null) {
-      state.push(root, new Stmt.Format(format), site);
-    }
-    ScopedValue.where(OPEN, root).run(body);
+    within(Block.root(state), body);
     return new Builder(state);
   }
 
-  // Blocks and checks
+  private static void within(Block block, Runnable body) {
+    ScopedValue.where(OPEN, block).run(body);
+  }
 
-  private static Block open(String statement) {
+  private static Block open() {
     if (!OPEN.isBound()) {
       throw new IllegalStateException(
-          "`"
-              + statement
-              + "` belongs in the body of builder() or spec(), or of a block inside it");
+          "a statement of a reader spec outside spec(...) or builder(...)");
     }
     return OPEN.get();
   }
 
-  /** The block for a statement other than an arm, which a {@code sections} body does not take. */
-  private static Block statementBlock(String statement, StackTraceElement site) {
-    Block block = open(statement);
-    if (block.kind() == BlockKind.SECTIONS) {
-      block
+  /** The open block, which must take {@code what}. */
+  private static Block open(Takes takes, String what, StackTraceElement site) {
+    Block block = open();
+    Takes taken = block.takes();
+    if (taken != takes && !(takes == Takes.STATEMENTS && taken == Takes.SPEC)) {
+      String wanted =
+          switch (taken) {
+            case SPEC, STATEMENTS -> "statements";
+            case ARMS -> "the arms of `sections`";
+            case BRANCHES -> "the branches of `choice`";
+          };
+      throw block
           .state()
-          .fail(
-              Kind.SCOPE,
-              "a `sections` body takes only arms, not `" + statement + "`; use `arm`",
-              site);
+          .fail(Kind.SCOPE, what + " cannot stand here; this block takes " + wanted, site);
     }
     return block;
   }
 
-  private static Block rootBlock(String statement, StackTraceElement site) {
-    Block block = open(statement);
-    if (block.kind() != BlockKind.ROOT) {
-      block
-          .state()
-          .fail(Kind.SCOPE, "`" + statement + "` belongs at the top level of a spec", site);
-    }
+  /** Begins a statement of the open block. */
+  private static Block statement(String text, StackTraceElement site) {
+    Block block = open(Takes.STATEMENTS, "a statement", site);
+    block.statement(site);
+    block.text(text);
     return block;
   }
 
-  private static void push(Block block, Stmt stmt, StackTraceElement site) {
-    block.state().push(block, stmt, site);
-  }
-
-  /** Push a block statement and run {@code body} with its block open. */
-  private static void block(
-      Block parent,
-      Stmt opener,
-      BlockKind kind,
-      int depth,
-      boolean required,
-      Runnable body,
-      StackTraceElement site) {
-    State state = parent.state();
-    int index = state.push(parent, opener, site);
-    Block inner = state.openBlock(kind, depth, required);
-    try {
-      ScopedValue.where(OPEN, inner).run(body);
-    } finally {
-      state.closeBlock(parent, index, site);
-    }
-  }
-
-  private static void continueIf(Block block, String form, StackTraceElement site) {
-    State state = block.state();
-    State.ClosedBlock closed = state.closed;
-    if (closed == null
-        || closed.close() != state.stmts.size() - 1
-        || closed.parent() != block.id()
-        || !(state.stmts.get(closed.opener()) instanceof Stmt.If
-            || state.stmts.get(closed.opener()) instanceof Stmt.ElseIf)) {
-      state.fail(
-          Kind.SCOPE,
-          "`"
-              + form
-              + "` must directly follow the block of an `ifThen` or `elseIf` in the same"
-              + " block",
-          site);
-    }
-  }
-
-  /** Check a name that a factory gives a handle. */
-  private static String definitionName(String name, StackTraceElement site) {
-    if (name.equals("_")) {
-      throw BuildException.check(
-          Kind.UNPRINTABLE,
-          "`_` names nothing here: use `discard()` to read without storing, or `forward(\"_\","
-              + " Str.class)` with `store` for the entry named `_`",
-          site);
-    }
-    return spelledName(name, site);
-  }
-
-  /** Check a name that may be {@code _}. */
-  private static String spelledName(String name, StackTraceElement site) {
-    if (name.startsWith("gecode.")) {
-      throw BuildException.check(
-          Kind.UNPRINTABLE,
-          "a definition cannot be named `" + name + "`: the prefix `gecode.` is reserved",
-          site);
-    }
-    if (!Printer.isIdentifier(name)) {
-      throw BuildException.check(Kind.UNPRINTABLE, "`" + name + "` is not an Iris name", site);
-    }
-    return name;
-  }
-
-  /** Resolve a definition's target, declaring a declared handle. */
-  private static String target(State state, Field<?> target, StackTraceElement site) {
-    Handle handle = Exprs.handle(target);
-    state.use(handle, site);
-    return handle.name();
-  }
-
-  private static Stmt.@Nullable Definition store(
-      State state, @Nullable Field<?> target, StackTraceElement site) {
-    return target == null ? null : new Stmt.Definition(target(state, target, site), Tag.STR, 0);
-  }
-
-  private static List<Op> ops(Expr expr) {
-    return Exprs.node(expr).postfix();
-  }
-
-  private static List<String> strings(String first, String... more) {
-    List<String> all = new ArrayList<>(more.length + 1);
-    all.add(first);
-    all.addAll(List.of(more));
-    return List.copyOf(all);
-  }
-
-  // Handles
-
-  private static <V> IntField<V> intField(String name, int levels, boolean valueView) {
-    return new IntField<>(
-        Handle.declared(definitionName(name, Site.caller()), Tag.INT, levels, valueView));
-  }
-
-  private static <V> FloatField<V> floatField(String name, int levels, boolean valueView) {
-    return new FloatField<>(
-        Handle.declared(definitionName(name, Site.caller()), Tag.FLOAT, levels, valueView));
-  }
-
-  private static <V> NumField<V> numField(String name, int levels, boolean valueView) {
-    return new NumField<>(
-        Handle.declared(definitionName(name, Site.caller()), Tag.NUM, levels, valueView));
-  }
-
-  private static <V> StringField<V> stringField(String name, int levels, boolean valueView) {
-    return new StringField<>(
-        Handle.declared(definitionName(name, Site.caller()), Tag.STR, levels, valueView));
-  }
-
-  private static int depth(int depth) {
-    if (depth < 0) {
-      throw new IllegalArgumentException("a depth is at least 0, not " + depth);
-    }
-    return depth;
-  }
-
-  /**
-   * {@return the handle of a single integer}
-   *
-   * @param name the entry name
-   * @throws BuildException if {@code name} is not an Iris name
-   */
-  public static IntField<Long> int0(String name) {
-    return intField(name, 0, false);
-  }
-
-  /**
-   * {@return the handle of an array of integers}
-   *
-   * @param name the entry name
-   * @throws BuildException if {@code name} is not an Iris name
-   */
-  public static IntField<long[]> int1(String name) {
-    return intField(name, 1, false);
-  }
-
-  /**
-   * {@return the handle of a two-dimensional array of integers}
-   *
-   * @param name the entry name
-   * @throws BuildException if {@code name} is not an Iris name
-   */
-  public static IntField<List<long[]>> int2(String name) {
-    return intField(name, 2, false);
-  }
-
-  /**
-   * {@return the handle of a three-dimensional array of integers}
-   *
-   * @param name the entry name
-   * @throws BuildException if {@code name} is not an Iris name
-   */
-  public static IntField<List<List<long[]>>> int3(String name) {
-    return intField(name, 3, false);
-  }
-
-  /**
-   * {@return the handle of integers at any depth, read as a {@link Value}}
-   *
-   * @param name the entry name
-   * @param depth the depth
-   * @throws BuildException if {@code name} is not an Iris name
-   */
-  public static IntField<Value> intN(String name, int depth) {
-    return intField(name, depth(depth), true);
-  }
-
-  /**
-   * {@return the handle of a single float}
-   *
-   * @param name the entry name
-   * @throws BuildException if {@code name} is not an Iris name
-   */
-  public static FloatField<Double> float0(String name) {
-    return floatField(name, 0, false);
-  }
-
-  /**
-   * {@return the handle of an array of floats}
-   *
-   * @param name the entry name
-   * @throws BuildException if {@code name} is not an Iris name
-   */
-  public static FloatField<double[]> float1(String name) {
-    return floatField(name, 1, false);
-  }
-
-  /**
-   * {@return the handle of a two-dimensional array of floats}
-   *
-   * @param name the entry name
-   * @throws BuildException if {@code name} is not an Iris name
-   */
-  public static FloatField<List<double[]>> float2(String name) {
-    return floatField(name, 2, false);
-  }
-
-  /**
-   * {@return the handle of a three-dimensional array of floats}
-   *
-   * @param name the entry name
-   * @throws BuildException if {@code name} is not an Iris name
-   */
-  public static FloatField<List<List<double[]>>> float3(String name) {
-    return floatField(name, 3, false);
-  }
-
-  /**
-   * {@return the handle of floats at any depth, read as a {@link Value}}
-   *
-   * @param name the entry name
-   * @param depth the depth
-   * @throws BuildException if {@code name} is not an Iris name
-   */
-  public static FloatField<Value> floatN(String name, int depth) {
-    return floatField(name, depth(depth), true);
-  }
-
-  /**
-   * {@return the handle of a single {@code num}, a {@code Long} or a {@code Double} as the data
-   * decides}
-   *
-   * @param name the entry name
-   * @throws BuildException if {@code name} is not an Iris name
-   */
-  public static NumField<Number> num0(String name) {
-    return numField(name, 0, false);
-  }
-
-  /**
-   * {@return the handle of an array of {@code num}s}
-   *
-   * @param name the entry name
-   * @throws BuildException if {@code name} is not an Iris name
-   */
-  public static NumField<List<Number>> num1(String name) {
-    return numField(name, 1, false);
-  }
-
-  /**
-   * {@return the handle of a two-dimensional array of {@code num}s}
-   *
-   * @param name the entry name
-   * @throws BuildException if {@code name} is not an Iris name
-   */
-  public static NumField<List<List<Number>>> num2(String name) {
-    return numField(name, 2, false);
-  }
-
-  /**
-   * {@return the handle of a three-dimensional array of {@code num}s}
-   *
-   * @param name the entry name
-   * @throws BuildException if {@code name} is not an Iris name
-   */
-  public static NumField<List<List<List<Number>>>> num3(String name) {
-    return numField(name, 3, false);
-  }
-
-  /**
-   * {@return the handle of {@code num}s at any depth, read as a {@link Value}}
-   *
-   * @param name the entry name
-   * @param depth the depth
-   * @throws BuildException if {@code name} is not an Iris name
-   */
-  public static NumField<Value> numN(String name, int depth) {
-    return numField(name, depth(depth), true);
-  }
-
-  /**
-   * {@return the handle of a single string}
-   *
-   * @param name the entry name
-   * @throws BuildException if {@code name} is not an Iris name
-   */
-  public static StringField<String> string0(String name) {
-    return stringField(name, 0, false);
-  }
-
-  /**
-   * {@return the handle of an array of strings}
-   *
-   * @param name the entry name
-   * @throws BuildException if {@code name} is not an Iris name
-   */
-  public static StringField<List<String>> string1(String name) {
-    return stringField(name, 1, false);
-  }
-
-  /**
-   * {@return the handle of a two-dimensional array of strings}
-   *
-   * @param name the entry name
-   * @throws BuildException if {@code name} is not an Iris name
-   */
-  public static StringField<List<List<String>>> string2(String name) {
-    return stringField(name, 2, false);
-  }
-
-  /**
-   * {@return the handle of a three-dimensional array of strings}
-   *
-   * @param name the entry name
-   * @throws BuildException if {@code name} is not an Iris name
-   */
-  public static StringField<List<List<List<String>>>> string3(String name) {
-    return stringField(name, 3, false);
-  }
-
-  /**
-   * {@return the handle of strings at any depth, read as a {@link Value}}
-   *
-   * @param name the entry name
-   * @param depth the depth
-   * @throws BuildException if {@code name} is not an Iris name
-   */
-  public static StringField<Value> stringN(String name, int depth) {
-    return stringField(name, depth(depth), true);
-  }
-
-  /**
-   * {@return the handle of an entry whose value type and depth are open, read as a {@link Value}
-   * that is null when the entry is absent}
-   *
-   * @param name the entry name
-   * @throws BuildException if {@code name} is not an Iris name
-   */
-  public static DynField dynamic(String name) {
-    String checked = definitionName(name, Site.caller());
-    return new DynField(new Handle(checked, Tag.DYN, null, false, Handle.Origin.DECLARED, 0, true));
-  }
-
-  /**
-   * Declares a name in the open builder and returns its handle, of the kind {@code kind} names:
-   * {@code Int.class}, {@code Real.class}, {@code Num.class}, {@code Str.class} or {@code
-   * Dyn.class}. The handle is a required value at depth 0, or open for {@code Dyn.class}, and
-   * belongs to this builder.
-   *
-   * <p>{@code forward("_", Str.class)} is the handle of the entry that {@code store _} keeps.
-   * {@link Builder#build} reports a handle that nothing defines, and a definition that does not
-   * have its type, unless an earlier one always precedes it.
-   *
-   * @param <H> the handle class
-   * @param name the entry name, which may be {@code _}
-   * @param kind the kind of handle
-   * @return the handle
-   * @throws BuildException if {@code name} is not an Iris name or is already declared
-   */
-  @SuppressWarnings("unchecked")
-  public static <H extends Field<?>> H forward(String name, Class<? extends HandleKind<H>> kind) {
+  /** Writes a statement that only the top level takes. */
+  private static void setting(String text) {
     StackTraceElement site = Site.caller();
-    State state = open("forward").state();
-    String checked = spelledName(name, site);
-    Class<?> token = kind;
-    Tag tag;
-    if (token == Int.class) {
-      tag = Tag.INT;
-    } else if (token == Real.class) {
-      tag = Tag.FLOAT;
-    } else if (token == Num.class) {
-      tag = Tag.NUM;
-    } else if (token == Str.class) {
-      tag = Tag.STR;
-    } else {
-      tag = Tag.DYN;
+    Block block = open();
+    if (block.takes() != Takes.SPEC) {
+      throw block.state().fail(Kind.SCOPE, "`" + text + "` can only stand at the top level", site);
     }
-    boolean open = tag == Tag.DYN;
-    Handle handle =
-        new Handle(checked, tag, open ? null : 0, !open, Handle.Origin.FORWARD, state.id, open);
-    state.declare(checked, new State.Forward(handle.shape(), null), site);
-    return (H) Exprs.field(handle);
+    block.statement(site);
+    block.text(text);
   }
 
-  /**
-   * Declares a name that is deliberately left undefined, as in {@code check !defined(name)}, and
-   * returns its handle. Defining it fails {@link Builder#build}.
-   *
-   * @param name the entry name
-   * @return the handle
-   * @throws BuildException if {@code name} is not an Iris name or is already declared
-   */
-  public static DynField undefined(String name) {
-    StackTraceElement site = Site.caller();
-    State state = open("undefined").state();
-    String checked = spelledName(name, site);
-    state.declare(checked, new State.Undefined(), site);
-    return new DynField(
-        new Handle(checked, Tag.DYN, null, false, Handle.Origin.UNDEFINED, state.id, true));
-  }
-
-  /**
-   * Declares the name of {@code handle}, a handle from a factory such as {@link #int0}, in the open
-   * builder, and returns the handle. Its first use would declare the name too, but a use accepts a
-   * name that an equal handle declared before; this fails when anything has declared the name.
-   *
-   * <p>A builder whose definitions take a name rather than a handle, such as the Kotlin builder,
-   * declares each name with it, so that a helper called twice with one name is an error rather than
-   * a redefinition. Redefinition goes through the handle.
-   *
-   * @param <H> the handle class
-   * @param handle the handle to declare
-   * @return {@code handle}
-   * @throws BuildException if the name is already declared in this builder
-   * @throws IllegalArgumentException if {@code handle} does not come from a factory
-   */
-  public static <H extends Field<?>> H declare(H handle) {
-    StackTraceElement site = Site.caller();
-    State state = open("declare").state();
-    Handle declared = Exprs.handle(handle);
-    if (declared.origin() != Handle.Origin.DECLARED) {
-      throw new IllegalArgumentException(
-          "the handle `"
-              + declared.name()
-              + "` comes from a builder, not a factory such as `int0`, so it is already declared");
-    }
-    state.declare(declared.name(), new State.Forward(declared.shape(), declared), site);
-    return handle;
-  }
-
-  /** {@return a record name, printed with names the builder chooses} */
-  public static RecordName recordName() {
-    return new RecordName(null, null);
-  }
-
-  /**
-   * {@return a record name, printed as {@code each} for the current record and {@code list} for all
-   * of them}
-   *
-   * @param each the {@code each} name, which may be {@code _}
-   * @param list the {@code as} name, which may be {@code _}
-   * @throws BuildException if a name is not an Iris name
-   */
-  public static RecordName recordName(String each, String list) {
-    StackTraceElement site = Site.caller();
-    return new RecordName(spelledName(each, site), spelledName(list, site));
-  }
-
+  // ---------------------------------------------------------------------------------------------
   // Settings
+  // ---------------------------------------------------------------------------------------------
 
   /**
-   * {@code format name}, a name of this format.
+   * States {@code format "name"}, the name of the format.
    *
-   * @param name the format name
+   * @param name the name
    */
   public static void format(String name) {
-    StackTraceElement site = Site.caller();
-    push(rootBlock("format", site), new Stmt.Format(name), site);
+    setting("format " + Names.quoted(name));
   }
 
   /**
-   * {@code comment "text"...}.
+   * States {@code comment "prefix" ...}: the rest of a line after any of the prefixes is left out.
    *
-   * @param marker a comment marker
-   * @param more more comment markers
+   * @param prefixes the prefixes
    */
-  public static void comment(String marker, String... more) {
-    StackTraceElement site = Site.caller();
-    push(rootBlock("comment", site), new Stmt.Strings("comment", strings(marker, more)), site);
+  public static void comment(String... prefixes) {
+    setting("comment " + Stream.of(prefixes).map(Names::quoted).collect(Collectors.joining(" ")));
   }
 
   /**
-   * {@code stop "text"...}.
+   * States {@code stop "line"}: the input ends before a line of this text.
    *
-   * @param marker a stop marker
-   * @param more more stop markers
+   * @param line the text
    */
-  public static void stop(String marker, String... more) {
-    StackTraceElement site = Site.caller();
-    push(rootBlock("stop", site), new Stmt.Strings("stop", strings(marker, more)), site);
+  public static void stop(String line) {
+    setting("stop " + Names.quoted(line));
+  }
+
+  /** States {@code ignore blank lines}. */
+  public static void ignoreBlankLines() {
+    setting("ignore blank lines");
   }
 
   /**
-   * {@code tokens "characters"}.
+   * States {@code separators "characters"}: these characters separate tokens as blanks do.
    *
-   * @param characters the characters that are tokens of their own
-   */
-  public static void tokens(String characters) {
-    StackTraceElement site = Site.caller();
-    push(rootBlock("tokens", site), new Stmt.Strings("tokens", List.of(characters)), site);
-  }
-
-  /**
-   * {@code separators "characters"}.
-   *
-   * @param characters the characters that separate tokens
+   * @param characters the characters
    */
   public static void separators(String characters) {
+    setting("separators " + Names.quoted(characters));
+  }
+
+  /**
+   * Declares an integer parameter, {@code param name: reader}, or {@code param name: reader =
+   * value} for a reader {@linkplain Scalar#withDefault(long) with a default}.
+   *
+   * @param parameter the handle
+   * @param reader reads its value
+   */
+  public static void param(IntParam parameter, ScalarPayload<ValueKind.Int> reader) {
+    parameter(parameter.name(), reader);
+  }
+
+  /**
+   * Declares a parameter that is an integer of any size.
+   *
+   * @param parameter the handle
+   * @param reader reads its value
+   */
+  public static void param(BigIntParam parameter, ScalarPayload<ValueKind.BigInt> reader) {
+    parameter(parameter.name(), reader);
+  }
+
+  /**
+   * Declares a float parameter.
+   *
+   * @param parameter the handle
+   * @param reader reads its value
+   */
+  public static void param(FloatParam parameter, ScalarPayload<ValueKind.Float> reader) {
+    parameter(parameter.name(), reader);
+  }
+
+  /**
+   * Declares a string parameter.
+   *
+   * @param parameter the handle
+   * @param reader reads its value
+   */
+  public static void param(StringParam parameter, ScalarPayload<ValueKind.Text> reader) {
+    parameter(parameter.name(), reader);
+  }
+
+  private static void parameter(String name, ScalarPayload<?> reader) {
     StackTraceElement site = Site.caller();
-    push(rootBlock("separators", site), new Stmt.Strings("separators", List.of(characters)), site);
+    setting("param " + name + ": ");
+    payload(open(), Place.DETACHED, reader, " = ", Level.ANY, site);
+    open().define(name, Meaning.PARAMETER, site, null);
   }
 
-  /** {@code ignore trailing}. */
-  public static void ignoreTrailing() {
-    StackTraceElement site = Site.caller();
-    push(rootBlock("ignoreTrailing", site), new Stmt.IgnoreTrailing(), site);
-  }
-
-  /**
-   * {@code instances { ... }}.
-   *
-   * @param body the statements of one instance
-   */
-  public static void instances(Runnable body) {
-    StackTraceElement site = Site.caller();
-    block(
-        rootBlock("instances", site),
-        new Stmt.Instances(),
-        BlockKind.INSTANCES,
-        0,
-        true,
-        body,
-        site);
-  }
-
-  // Definitions
-
-  /**
-   * {@code x: type}, reading a value into the entry of {@code target}.
-   *
-   * @param target the handle of the entry
-   * @param type the type, with any dimensions and options
-   * @return the handle of the name as this definition leaves it
-   */
-  public static DynField read(Field<?> target, Type<?> type) {
-    StackTraceElement site = Site.caller();
-    Block block = statementBlock("read", site);
-    State state = block.state();
-    String name = target(state, target, site);
-    Declared declared = type.declared;
-    push(
-        block,
-        new Stmt.Declaration(
-            new Stmt.Definition(name, type.tag(), declared.dimensions().size()), declared),
-        site);
-    return state.reference(name);
-  }
-
-  /**
-   * {@code _: type}, reading a value without storing it.
-   *
-   * @param target {@link #discard()}
-   * @param type the type, with any dimensions and options
-   */
-  public static void read(Discard target, Type<?> type) {
-    StackTraceElement site = Site.caller();
-    Declared declared = type.declared;
-    push(
-        statementBlock("read", site),
-        new Stmt.Declaration(
-            new Stmt.Definition(null, type.tag(), declared.dimensions().size()), declared),
-        site);
-  }
-
-  /**
-   * {@code list x: type until end}.
-   *
-   * @param target the handle of the entry
-   * @param reading the type and end, from {@code type.until(end)}
-   * @return the handle of the name as this definition leaves it
-   */
-  public static DynField list(Field<?> target, ListReading reading) {
-    StackTraceElement site = Site.caller();
-    Block block = statementBlock("list", site);
-    State state = block.state();
-    String name = target(state, target, site);
-    push(
-        block,
-        new Stmt.ListStmt(new Stmt.Definition(name, reading.tag, 1), reading.declared, reading.end),
-        site);
-    return state.reference(name);
-  }
-
-  /**
-   * {@code list _: type until end}.
-   *
-   * @param target {@link #discard()}
-   * @param reading the type and end, from {@code type.until(end)}
-   */
-  public static void list(Discard target, ListReading reading) {
-    StackTraceElement site = Site.caller();
-    push(
-        statementBlock("list", site),
-        new Stmt.ListStmt(new Stmt.Definition(null, reading.tag, 1), reading.declared, reading.end),
-        site);
-  }
-
-  /**
-   * {@code let x = value}.
-   *
-   * @param target the handle of the entry
-   * @param value the value
-   * @return the handle of the name as this definition leaves it
-   */
-  public static DynField let(Field<?> target, Expr value) {
-    StackTraceElement site = Site.caller();
-    Block block = statementBlock("let", site);
-    State state = block.state();
-    String name = target(state, target, site);
-    Integer levels = Exprs.letLevels(value, block.depth());
-    push(
-        block, new Stmt.Let(new Stmt.Definition(name, Exprs.tag(value), levels), ops(value)), site);
-    return state.reference(name);
-  }
-
-  /**
-   * {@code let _ = value}, which evaluates {@code value} without storing it.
-   *
-   * @param target {@link #discard()}
-   * @param value the value
-   */
-  public static void let(Discard target, Expr value) {
-    StackTraceElement site = Site.caller();
-    Block block = statementBlock("let", site);
-    Integer levels = Exprs.letLevels(value, block.depth());
-    push(
-        block, new Stmt.Let(new Stmt.Definition(null, Exprs.tag(value), levels), ops(value)), site);
-  }
-
-  /**
-   * {@code param p}, whose value and type the caller decides.
-   *
-   * @param target the handle of the parameter
-   * @return the handle of the name as this definition leaves it
-   */
-  public static DynField param(Field<?> target) {
-    StackTraceElement site = Site.caller();
-    Block block = statementBlock("param", site);
-    State state = block.state();
-    String name = target(state, target, site);
-    push(block, new Stmt.Param(new Stmt.Definition(name, Tag.DYN, null), null), site);
-    return state.reference(name);
-  }
-
-  /**
-   * {@code param p = default}. A caller's value is a scalar, so the parameter is a scalar in its
-   * block when the default is one there: a scalar expression, or a handle of depth 0 at the top
-   * level. Any other default gives an open depth, which only {@code dynamic(name)} accepts.
-   *
-   * @param target the handle of the parameter
-   * @param defaultValue the value when the caller gives none
-   * @return the handle of the name as this definition leaves it
-   */
-  public static DynField param(Field<?> target, Expr defaultValue) {
-    StackTraceElement site = Site.caller();
-    Block block = statementBlock("param", site);
-    State state = block.state();
-    String name = target(state, target, site);
-    Tag tag = Exprs.tag(defaultValue);
-    boolean scalar = tag != Tag.DYN && Exprs.paramKeepsDepth(defaultValue, block.depth());
-    push(
-        block,
-        new Stmt.Param(new Stmt.Definition(name, tag, scalar ? 0 : null), ops(defaultValue)),
-        site);
-    return state.reference(name);
-  }
-
-  /**
-   * {@code let x = value} through a handle, keeping its type and depth.
-   *
-   * @param handle the handle
-   * @param value the value
-   * @throws BuildException if {@code value} has another depth than the handle
-   */
-  public static void set(IntField<?> handle, IntExpr value) {
-    setValue(handle, value, Site.caller());
-  }
-
-  /**
-   * {@code let x = value} through a handle, keeping its type and depth.
-   *
-   * @param handle the handle
-   * @param value the value
-   * @throws BuildException if the handle is not a single value
-   */
-  public static void set(IntField<?> handle, long value) {
-    setValue(handle, lit(value), Site.caller());
-  }
-
-  /**
-   * {@code let x = value} through a handle, keeping its type and depth.
-   *
-   * @param handle the handle
-   * @param value the value
-   * @throws BuildException if {@code value} has another depth than the handle
-   */
-  public static void set(FloatField<?> handle, FloatExpr value) {
-    setValue(handle, value, Site.caller());
-  }
-
-  /**
-   * {@code let x = value} through a handle, keeping its type and depth.
-   *
-   * @param handle the handle
-   * @param value the value
-   * @throws BuildException if the handle is not a single value
-   */
-  public static void set(FloatField<?> handle, double value) {
-    setValue(handle, lit(value), Site.caller());
-  }
-
-  /**
-   * {@code let x = value} through a handle, keeping its type and depth.
-   *
-   * @param handle the handle
-   * @param value the value
-   * @throws BuildException if {@code value} has another depth than the handle
-   */
-  public static void set(NumField<?> handle, NumExpr value) {
-    setValue(handle, value, Site.caller());
-  }
-
-  /**
-   * {@code let x = value} through a handle, keeping its type and depth.
-   *
-   * @param handle the handle
-   * @param value the value
-   * @throws BuildException if {@code value} has another depth than the handle
-   */
-  public static void set(StringField<?> handle, StringExpr value) {
-    setValue(handle, value, Site.caller());
-  }
-
-  /**
-   * {@code let x = value} through a handle, keeping its type and depth.
-   *
-   * @param handle the handle
-   * @param value the value
-   * @throws BuildException if the handle is not a single value
-   */
-  public static void set(StringField<?> handle, String value) {
-    setValue(handle, lit(value), Site.caller());
-  }
-
-  /**
-   * {@code let x = value} through a handle whose type is open.
-   *
-   * @param handle the handle
-   * @param value the value
-   */
-  public static void set(DynField handle, Expr value) {
-    setValue(handle, value, Site.caller());
-  }
-
-  private static void setValue(Field<?> field, Expr value, StackTraceElement site) {
-    Block block = statementBlock("set", site);
-    State state = block.state();
-    Handle handle = Exprs.handle(field);
-    String name = target(state, field, site);
-    Integer own = Exprs.letLevels(value, block.depth());
-    Integer total = own == null ? null : block.depth() + own;
-    if (handle.levels() != null && total != null && !handle.levels().equals(total)) {
-      state.fail(
-          Kind.BINDING,
-          "`set` keeps the depth "
-              + handle.levels()
-              + " of `"
-              + name
-              + "`, but this value has depth "
-              + total
-              + "; to change the shape, redefine the name with `let(handle, value)`",
-          site);
-    }
-    push(block, new Stmt.Let(new Stmt.Definition(name, handle.tag(), own), ops(value)), site);
-  }
-
-  /**
-   * {@code type name = type}, usable wherever a type is. The type it returns belongs to this
-   * declaration: {@link Builder#build} reports a use where another declaration of the name is
-   * visible.
-   *
-   * @param name the type name
-   * @param type the type, without dimensions
-   * @return the named type
-   */
-  public static IntType defineType(String name, IntType type) {
-    return new IntType(defineType(name, type, Site.caller()));
-  }
-
-  /**
-   * {@code type name = type}.
-   *
-   * @param name the type name
-   * @param type the type, without dimensions
-   * @return the named type
-   */
-  public static FloatType defineType(String name, FloatType type) {
-    return new FloatType(defineType(name, type, Site.caller()));
-  }
-
-  /**
-   * {@code type name = type}.
-   *
-   * @param name the type name
-   * @param type the type, without dimensions
-   * @return the named type
-   */
-  public static NumType defineType(String name, NumType type) {
-    return new NumType(defineType(name, type, Site.caller()));
-  }
-
-  /**
-   * {@code type name = type}.
-   *
-   * @param name the type name
-   * @param type the type, without dimensions
-   * @return the named type
-   */
-  public static StringType defineType(String name, StringType type) {
-    return new StringType(defineType(name, type, Site.caller()));
-  }
-
-  private static Declared defineType(String name, Type<?> type, StackTraceElement site) {
-    Block block = statementBlock("defineType", site);
-    State state = block.state();
-    Declared declared = type.scalar("a named type");
-    String checked = definitionName(name, site);
-    state.types.add(checked);
-    int index = state.push(block, new Stmt.TypeDefinition(checked, declared), site);
-    return new Declared(new Declared.NamedSpec(checked, state.id, index));
-  }
-
+  // ---------------------------------------------------------------------------------------------
   // Statements
+  // ---------------------------------------------------------------------------------------------
 
   /**
-   * {@code check condition}.
+   * Reads a field: {@code name: reader}.
    *
-   * @param condition the condition
+   * @param <K> the kind of its values
+   * @param field the handle of the field, a field of the open block
+   * @param reader reads it
    */
-  public static void check(Expr condition) {
+  public static <K extends ValueKind> void read(Entry<K, ?, ?> field, Reader<? extends K> reader) {
     StackTraceElement site = Site.caller();
-    push(statementBlock("check", site), new Stmt.Check(ops(condition), null), site);
+    Block block = open(Takes.STATEMENTS, "a statement", site);
+    String name = block.fieldName(field.handle, site);
+    block.statement(site);
+    block.text(name + ": ");
+    reader.body.write(block, block.place().field(field.handle), site);
+    block.field(field.handle, site);
   }
 
   /**
-   * {@code check condition "message"}.
+   * Reads something that the result does not keep: {@code _: reader}. The handles of the fields in
+   * it have paths that start at the record that it reads.
    *
-   * @param condition the condition
-   * @param message the message when it fails
+   * @param reader reads it
    */
-  public static void check(Expr condition, String message) {
+  public static void discard(Reader<?> reader) {
     StackTraceElement site = Site.caller();
-    push(statementBlock("check", site), new Stmt.Check(ops(condition), message), site);
+    Block block = statement("_: ", site);
+    reader.body.write(block, Place.DETACHED, site);
   }
 
   /**
-   * {@code expect "text"...}.
+   * Computes a field: {@code name = value}.
    *
-   * @param word an expected word
-   * @param more more expected words
+   * @param <S> the type of its expressions
+   * @param field the handle of the field, a field of the open block
+   * @param value its value
    */
-  public static void expect(String word, String... more) {
+  public static <S> void compute(Entry<?, ?, S> field, Expr<S> value) {
     StackTraceElement site = Site.caller();
-    push(statementBlock("expect", site), new Stmt.Strings("expect", strings(word, more)), site);
+    Block block = open(Takes.STATEMENTS, "a statement", site);
+    String name = block.fieldName(field.handle, site);
+    block.statement(site);
+    block.text(name + " = ");
+    block.expression(Terms.ops(value), Level.ANY, site);
+    block.field(field.handle, site);
   }
 
   /**
-   * {@code line "pattern"}.
+   * Names a value that the result does not keep: {@code let name = value}.
    *
-   * @param parts the pattern: text, handles, parts and patterns, as {@link #pattern} takes
+   * @param <S> the type of the value
+   * @param name the name
+   * @param value the value
+   * @return the value by its name, for later expressions of this block
    */
-  public static void line(Object... parts) {
+  public static <S> S let(String name, Expr<S> value) {
     StackTraceElement site = Site.caller();
-    push(statementBlock("line", site), new Stmt.Line("line", Pattern.of(parts).pieces), site);
+    Names.check(name);
+    Block block = statement("let " + name + " = ", site);
+    List<Op> ops = Terms.ops(value);
+    block.expression(ops, Level.ANY, site);
+    Definition definition = block.define(name, Meaning.LOCAL, site, Terms.field(ops));
+    return Terms.typed(value, List.of(new Op.Local(definition)));
   }
 
   /**
-   * {@code find "pattern"}.
+   * Names a reader: {@code type name = reader}. The handles of the fields in it have paths that
+   * start at the record that it reads.
    *
-   * @param parts the pattern: text, handles, parts and patterns, as {@link #pattern} takes
+   * @param <K> the kind of value it reads
+   * @param name the name
+   * @param reader the reader
+   * @return the reader by its name
    */
-  public static void find(Object... parts) {
+  public static <K extends ValueKind> Reader<K> defineType(String name, Reader<K> reader) {
+    return new Reader<>(type(name, reader));
+  }
+
+  /**
+   * Names a scalar reader: {@code type name = reader}.
+   *
+   * @param <K> the kind of value it reads
+   * @param name the name
+   * @param reader the reader
+   * @return the reader by its name
+   */
+  public static <K extends ValueKind> Scalar<K> defineType(String name, Scalar<K> reader) {
+    return new Scalar<>(reader.kind(), type(name, reader));
+  }
+
+  private static Reader.Body type(String name, Reader<?> reader) {
     StackTraceElement site = Site.caller();
-    push(statementBlock("find", site), new Stmt.Line("find", Pattern.of(parts).pieces), site);
+    Names.check(name);
+    Block block = statement("type " + name + " = ", site);
+    reader.body.write(block, Place.DETACHED, site);
+    Definition definition = block.define(name, Meaning.TYPE, site, null);
+    return (user, place, use) -> {
+      user.named(definition, use);
+      user.text(name);
+    };
   }
 
-  /** {@code skip line}. */
-  public static void skipLine() {
+  /**
+   * Checks the input: {@code check condition "message"}.
+   *
+   * @param condition what must hold
+   * @param message the error if it does not
+   */
+  public static void check(BoolOperand condition, String message) {
     StackTraceElement site = Site.caller();
-    push(statementBlock("skipLine", site), new Stmt.SkipLine(), site);
+    String quoted = Names.quoted(message);
+    Block block = statement("check ", site);
+    block.expression(Terms.ops(condition), Level.ANY, site);
+    block.text(" " + quoted);
   }
 
   /**
-   * {@code skip count lines}.
+   * Checks the input and reports the error at a field: {@code check condition at field "message"}.
    *
-   * @param count the number of lines
+   * @param condition what must hold
+   * @param at the field
+   * @param message the error if it does not
    */
-  public static void skipLines(Expr count) {
+  public static void checkAt(BoolOperand condition, Expr<?> at, String message) {
     StackTraceElement site = Site.caller();
-    push(statementBlock("skipLines", site), new Stmt.SkipLines(ops(count)), site);
+    String quoted = Names.quoted(message);
+    Block block = statement("check ", site);
+    block.expression(Terms.ops(condition), Level.ANY, site);
+    block.text(" at ");
+    block.expression(Terms.ops(at), Level.ATOM, site);
+    block.text(" " + quoted);
   }
 
   /**
-   * {@code skip count lines}.
+   * Reads one token that must be {@code token}: {@code expect "token"}.
    *
-   * @param count the number of lines
+   * @param token the token
    */
-  public static void skipLines(long count) {
+  public static void expect(String token) {
+    statement("expect " + Names.quoted(token), Site.caller());
+  }
+
+  /** Reads lines as long as they are blank: {@code skip blank lines}. */
+  public static void skipBlankLines() {
+    statement("skip blank lines", Site.caller());
+  }
+
+  /**
+   * Reads one line that matches a pattern: {@code line "pattern"}. Its captures are fields of the
+   * open block.
+   *
+   * @param template the text of the pattern, with {@code {}} for each capture
+   * @param captures the captures
+   */
+  public static void readLine(String template, Capture... captures) {
+    readLine(Pattern.of(template, captures));
+  }
+
+  /**
+   * Reads one line that matches a pattern: {@code line "pattern"}. Its captures are fields of the
+   * open block.
+   *
+   * @param pattern the pattern
+   */
+  public static void readLine(Pattern pattern) {
     StackTraceElement site = Site.caller();
-    push(statementBlock("skipLines", site), new Stmt.SkipLines(ops(lit(count))), site);
+    pattern.write(statement("line ", site), site);
   }
 
   /**
-   * {@code index position}.
+   * Reads one line with statements: {@code line { ... }}. Its fields are fields of the open block.
    *
-   * @param position the position
+   * @param body makes the statements
    */
-  public static void index(Expr position) {
+  public static void readLine(Runnable body) {
     StackTraceElement site = Site.caller();
-    push(statementBlock("index", site), new Stmt.Index(ops(position)), site);
+    Block block = statement("line ", site);
+    nested(block, block.more(Takes.STATEMENTS), body);
   }
 
   /**
-   * {@code index position}.
+   * Reads one line of copies of a text, such as a rule of dashes: {@code line of "text"}.
    *
-   * @param position the position
+   * @param text the text
    */
-  public static void index(long position) {
-    StackTraceElement site = Site.caller();
-    push(statementBlock("index", site), new Stmt.Index(ops(lit(position))), site);
+  public static void lineOf(String text) {
+    statement("line of " + Names.quoted(text), Site.caller());
   }
 
-  // Repeats
-
-  /**
-   * {@code repeat count { ... }}.
-   *
-   * @param count the number of times
-   * @param body the statements of one time
-   */
-  public static void repeat(Expr count, Runnable body) {
-    repeat(new Stmt.Times(ops(count)), null, body, Site.caller());
+  /** Writes the block {@code opened} of {@code block}. */
+  private static void nested(Block block, Block opened, Runnable body) {
+    block.open();
+    within(opened, body);
+    block.close();
   }
 
-  /**
-   * {@code repeat count { ... }}.
-   *
-   * @param count the number of times
-   * @param body the statements of one time
-   */
-  public static void repeat(long count, Runnable body) {
-    repeat(new Stmt.Times(ops(lit(count))), null, body, Site.caller());
-  }
+  // ---------------------------------------------------------------------------------------------
+  // Sections
+  // ---------------------------------------------------------------------------------------------
 
   /**
-   * {@code repeat count { ... }}, whose records {@code record} names.
+   * Reads sections that come in any order, each of which begins with a label: {@code sections until
+   * end { ... }}. Their fields are fields of the open block.
    *
-   * @param count the number of times
-   * @param record the record name, which no other repeat of this builder binds
-   * @param body the statements of one time
-   * @throws BuildException if another repeat bound {@code record}
+   * @param end where they end
+   * @param arms makes the arms, with {@link #arm(Entry, String, Payload) arm}
    */
-  public static void repeat(Expr count, RecordName record, Runnable body) {
-    repeat(new Stmt.Times(ops(count)), record, body, Site.caller());
+  public static void sections(Until end, Runnable arms) {
+    sections(end, "", arms, Site.caller());
   }
 
   /**
-   * {@code repeat count { ... }}, whose records {@code record} names.
+   * Reads sections, and skips those with an unknown label: {@code sections until end skip other {
+   * ... }}.
    *
-   * @param count the number of times
-   * @param record the record name, which no other repeat of this builder binds
-   * @param body the statements of one time
-   * @throws BuildException if another repeat bound {@code record}
+   * @param end where they end
+   * @param other {@link #skipOther}
+   * @param arms makes the arms, with {@link #arm(Entry, String, Payload) arm}
    */
-  public static void repeat(long count, RecordName record, Runnable body) {
-    repeat(new Stmt.Times(ops(lit(count))), record, body, Site.caller());
+  public static void sections(Until end, SkipOther other, Runnable arms) {
+    sections(end, " skip other", arms, Site.caller());
+  }
+
+  private static void sections(Until end, String option, Runnable arms, StackTraceElement site) {
+    Block block = statement("sections until ", site);
+    if (end.pattern == null) {
+      block.text("eof");
+    } else {
+      end.pattern.write(block, site);
+    }
+    block.text(option);
+    nested(block, block.more(Takes.ARMS), arms);
   }
 
   /**
-   * {@code repeat until eof { ... }}.
+   * {@return the end of sections at a line that matches a pattern}
    *
-   * @param body the statements of one time
+   * @param template the text of the pattern, with {@code {}} for each capture
+   * @param captures the captures, which are fields of the block of the sections
    */
-  public static void repeatUntilEof(Runnable body) {
-    repeat(new Stmt.UntilEof(), null, body, Site.caller());
+  public static Until until(String template, Capture... captures) {
+    return new Until(Pattern.of(template, captures));
   }
 
   /**
-   * {@code repeat until eof { ... }}, whose records {@code record} names.
+   * {@return the end of sections at a line that matches a pattern}
    *
-   * @param record the record name, which no other repeat of this builder binds
-   * @param body the statements of one time
-   * @throws BuildException if another repeat bound {@code record}
+   * @param pattern the pattern
    */
-  public static void repeatUntilEof(RecordName record, Runnable body) {
-    repeat(new Stmt.UntilEof(), record, body, Site.caller());
+  public static Until until(Pattern pattern) {
+    return new Until(pattern);
   }
 
-  /**
-   * {@code repeat until "text"... { ... }}.
-   *
-   * @param until the terminators, from {@link #until}, with any {@code store}
-   * @param body the statements of one time
-   */
-  public static void repeatUntil(Until until, Runnable body) {
-    StackTraceElement site = Site.caller();
-    repeat(terminated(until, site), null, body, site);
+  /** {@return the end of sections at the end of the input} */
+  public static Until untilEof() {
+    return new Until(null);
   }
 
-  /**
-   * {@code repeat until "text"... { ... }}, whose records {@code record} names.
-   *
-   * @param until the terminators, from {@link #until}, with any {@code store}
-   * @param record the record name, which no other repeat of this builder binds
-   * @param body the statements of one time
-   * @throws BuildException if another repeat bound {@code record}
-   */
-  public static void repeatUntil(Until until, RecordName record, Runnable body) {
-    StackTraceElement site = Site.caller();
-    repeat(terminated(until, site), record, body, site);
-  }
-
-  private static Stmt.Terminated terminated(Until until, StackTraceElement site) {
-    State state = statementBlock("repeatUntil", site).state();
-    return new Stmt.Terminated(until.terminators, store(state, until.store, site));
-  }
-
-  private static void repeat(
-      Stmt.RepeatCount count, @Nullable RecordName record, Runnable body, StackTraceElement site) {
-    Block block = statementBlock("repeat", site);
-    State state = block.state();
-    int index = record == null ? state.anonymousRecord(site) : state.bind(record, site);
-    block(
-        block,
-        new Stmt.Repeat(count, index),
-        BlockKind.REPEAT,
-        block.depth() + 1,
-        block.required(),
-        body,
-        site);
-  }
-
-  /**
-   * {@return the terminators {@code until "text"...} of a repeat or sections}
-   *
-   * @param terminator a terminator
-   * @param more more terminators
-   */
-  public static Until until(String terminator, String... more) {
-    return new Until(strings(terminator, more), null);
-  }
-
-  /** {@return the {@code skip other} clause of sections} */
-  public static SectionClause skipOther() {
+  /** {@return {@code skip other}, for sections whose label no arm has} */
+  public static SkipOther skipOther() {
     return SkipOther.INSTANCE;
   }
 
-  // Sections
-
   /**
-   * {@code sections { ... }}, whose body holds only arms.
+   * Reads a section that occurs once into a field: {@code name: "label" payload}.
    *
-   * @param body the arms
+   * @param <K> the kind of its values
+   * @param field the handle of the field
+   * @param label the label
+   * @param payload reads what follows the label
    */
-  public static void sections(Runnable body) {
-    sections(List.of(), body, Site.caller());
+  public static <K extends ValueKind> void arm(
+      Entry<K, ?, ?> field, String label, Payload<? extends K> payload) {
+    section(field.handle, labels(label), null, payload);
   }
 
   /**
-   * {@code sections clause { ... }}.
+   * Reads a section that occurs once into a field: {@code name: "label" | "alias" payload}.
    *
-   * @param clause the clause
-   * @param body the arms
+   * @param <K> the kind of its values
+   * @param field the handle of the field
+   * @param labels the labels
+   * @param payload reads what follows the label
    */
-  public static void sections(SectionClause clause, Runnable body) {
-    sections(List.of(clause), body, Site.caller());
+  public static <K extends ValueKind> void arm(
+      Entry<K, ?, ?> field, Labels labels, Payload<? extends K> payload) {
+    section(field.handle, labels, null, payload);
   }
 
   /**
-   * {@code sections clause clause { ... }}.
+   * Reads a section into a field: {@code optional name: "label" payload}.
    *
-   * @param first the first clause
-   * @param second the second clause
-   * @param body the arms
+   * @param <K> the kind of its values
+   * @param field the handle of the field
+   * @param label the label
+   * @param occurs how often the section occurs
+   * @param payload reads what follows the label
    */
-  public static void sections(SectionClause first, SectionClause second, Runnable body) {
-    sections(List.of(first, second), body, Site.caller());
+  public static <K extends ValueKind> void arm(
+      Entry<K, ?, ?> field, String label, Occurs occurs, Payload<? extends K> payload) {
+    section(field.handle, labels(label), occurs, payload);
   }
 
   /**
-   * {@code sections clause clause clause { ... }}.
+   * Reads a section into a field: {@code optional name: "label" | "alias" payload}.
    *
-   * @param first the first clause
-   * @param second the second clause
-   * @param third the third clause
-   * @param body the arms
+   * @param <K> the kind of its values
+   * @param field the handle of the field
+   * @param labels the labels
+   * @param occurs how often the section occurs
+   * @param payload reads what follows the label
    */
-  public static void sections(
-      SectionClause first, SectionClause second, SectionClause third, Runnable body) {
-    sections(List.of(first, second, third), body, Site.caller());
+  public static <K extends ValueKind> void arm(
+      Entry<K, ?, ?> field, Labels labels, Occurs occurs, Payload<? extends K> payload) {
+    section(field.handle, labels, occurs, payload);
   }
 
   /**
-   * {@code sections clause... { ... }}, with any number of clauses.
+   * Reads a section that occurs once and that the result does not keep: {@code _: "label" payload}.
    *
-   * @param clauses the clauses, in order
-   * @param body the arms
+   * @param label the label
+   * @param payload reads what follows the label
    */
-  public static void sections(List<? extends SectionClause> clauses, Runnable body) {
-    sections(clauses, body, Site.caller());
+  public static void discardArm(String label, Payload<?> payload) {
+    section(null, labels(label), null, payload);
   }
 
-  private static void sections(
-      List<? extends SectionClause> clauses, Runnable body, StackTraceElement site) {
-    Block block = statementBlock("sections", site);
-    State state = block.state();
-    List<Stmt.Clause> resolved = new ArrayList<>(clauses.size());
-    for (SectionClause clause : clauses) {
-      resolved.add(
-          switch (clause) {
-            case Until until ->
-                new Stmt.Terminated(until.terminators, store(state, until.store, site));
-            case SkipOther skip -> new Stmt.SkipOtherClause();
-          });
+  /**
+   * Reads a section that occurs once and that the result does not keep.
+   *
+   * @param labels the labels
+   * @param payload reads what follows the label
+   */
+  public static void discardArm(Labels labels, Payload<?> payload) {
+    section(null, labels, null, payload);
+  }
+
+  /**
+   * Reads a section that the result does not keep: {@code optional _: "label" payload}.
+   *
+   * @param label the label
+   * @param occurs how often the section occurs
+   * @param payload reads what follows the label
+   */
+  public static void discardArm(String label, Occurs occurs, Payload<?> payload) {
+    section(null, labels(label), occurs, payload);
+  }
+
+  /**
+   * Reads a section that the result does not keep.
+   *
+   * @param labels the labels
+   * @param occurs how often the section occurs
+   * @param payload reads what follows the label
+   */
+  public static void discardArm(Labels labels, Occurs occurs, Payload<?> payload) {
+    section(null, labels, occurs, payload);
+  }
+
+  private static void section(
+      @Nullable Handle field, Labels labels, @Nullable Occurs occurs, Payload<?> payload) {
+    StackTraceElement site = Site.caller();
+    Block block = open(Takes.ARMS, "an arm", site);
+    String name = field == null ? "_" : block.fieldName(field, site);
+    Place place = field == null ? Place.DETACHED : block.place().field(field);
+    block.statement(site);
+    if (occurs != null) {
+      occurs.write(block, site);
     }
-    block(
-        block,
-        new Stmt.Sections(List.copyOf(resolved)),
-        BlockKind.SECTIONS,
-        block.depth(),
-        block.required(),
-        body,
-        site);
-  }
-
-  /** {@return the {@code optional} option of an arm} */
-  public static ArmOption optional() {
-    return ArmOption.OPTIONAL;
-  }
-
-  /** {@return the {@code last} option of an arm} */
-  public static ArmOption last() {
-    return ArmOption.LAST;
-  }
-
-  /**
-   * An arm of the enclosing sections, with no body.
-   *
-   * @param text the pattern, as text
-   * @param options {@code optional()} and {@code last()}
-   */
-  public static void arm(String text, ArmOption... options) {
-    arm(Pattern.of(text), List.of(options), null, Site.caller());
-  }
-
-  /**
-   * An arm of the enclosing sections, with no body.
-   *
-   * @param pattern the pattern
-   * @param options {@code optional()} and {@code last()}
-   */
-  public static void arm(Pattern pattern, ArmOption... options) {
-    arm(pattern, List.of(options), null, Site.caller());
-  }
-
-  /**
-   * An arm of the enclosing sections.
-   *
-   * @param text the pattern, as text
-   * @param body the statements after the arm's line
-   */
-  public static void arm(String text, Runnable body) {
-    arm(Pattern.of(text), List.of(), body, Site.caller());
-  }
-
-  /**
-   * An arm of the enclosing sections.
-   *
-   * @param pattern the pattern
-   * @param body the statements after the arm's line
-   */
-  public static void arm(Pattern pattern, Runnable body) {
-    arm(pattern, List.of(), body, Site.caller());
-  }
-
-  /**
-   * An arm of the enclosing sections.
-   *
-   * @param text the pattern, as text
-   * @param option {@code optional()} or {@code last()}
-   * @param body the statements after the arm's line
-   */
-  public static void arm(String text, ArmOption option, Runnable body) {
-    arm(Pattern.of(text), List.of(option), body, Site.caller());
-  }
-
-  /**
-   * An arm of the enclosing sections.
-   *
-   * @param pattern the pattern
-   * @param option {@code optional()} or {@code last()}
-   * @param body the statements after the arm's line
-   */
-  public static void arm(Pattern pattern, ArmOption option, Runnable body) {
-    arm(pattern, List.of(option), body, Site.caller());
-  }
-
-  /**
-   * An arm of the enclosing sections.
-   *
-   * @param text the pattern, as text
-   * @param first {@code optional()} or {@code last()}
-   * @param second {@code optional()} or {@code last()}
-   * @param body the statements after the arm's line
-   */
-  public static void arm(String text, ArmOption first, ArmOption second, Runnable body) {
-    arm(Pattern.of(text), List.of(first, second), body, Site.caller());
-  }
-
-  /**
-   * An arm of the enclosing sections.
-   *
-   * @param pattern the pattern
-   * @param first {@code optional()} or {@code last()}
-   * @param second {@code optional()} or {@code last()}
-   * @param body the statements after the arm's line
-   */
-  public static void arm(Pattern pattern, ArmOption first, ArmOption second, Runnable body) {
-    arm(pattern, List.of(first, second), body, Site.caller());
-  }
-
-  private static void arm(
-      Pattern pattern, List<ArmOption> options, @Nullable Runnable body, StackTraceElement site) {
-    Block block = open("arm");
-    if (block.kind() != BlockKind.SECTIONS) {
-      block.state().fail(Kind.SCOPE, "an arm belongs directly in the body of `sections`", site);
-    }
-    boolean optional = options.contains(ArmOption.OPTIONAL);
-    boolean last = options.contains(ArmOption.LAST);
-    Stmt.Arm arm = new Stmt.Arm(pattern.pieces, optional, last, body != null);
-    if (body == null) {
-      push(block, arm, site);
+    block.text(name + ": ");
+    if (payload instanceof Payload.After<?>(Reader<?> reader)) {
+      block.text("after " + labels.text() + " ");
+      reader.body.write(block, place, site);
     } else {
-      block(block, arm, BlockKind.ARM, block.depth(), block.required() && !optional, body, site);
+      block.text(labels.text() + " ");
+      payload(block, place, payload, " default ", Level.ATOM, site);
+    }
+    if (field != null) {
+      block.field(field, site);
     }
   }
 
-  // Branches
-
-  /**
-   * {@code if condition { ... }}. What its block defines may be absent.
-   *
-   * @param condition the condition
-   * @param body the statements when it holds
-   */
-  public static void ifThen(Expr condition, Runnable body) {
-    StackTraceElement site = Site.caller();
-    Block block = statementBlock("ifThen", site);
-    block(block, new Stmt.If(ops(condition)), BlockKind.BRANCH, block.depth(), false, body, site);
-  }
-
-  /**
-   * {@code else if condition { ... }}, directly after an {@code ifThen} or {@code elseIf} block.
-   *
-   * @param condition the condition
-   * @param body the statements when it holds
-   * @throws BuildException if no {@code ifThen} or {@code elseIf} block comes just before
-   */
-  public static void elseIf(Expr condition, Runnable body) {
-    StackTraceElement site = Site.caller();
-    Block block = statementBlock("elseIf", site);
-    continueIf(block, "elseIf", site);
-    block(
-        block, new Stmt.ElseIf(ops(condition)), BlockKind.BRANCH, block.depth(), false, body, site);
-  }
-
-  /**
-   * {@code else { ... }}, directly after an {@code ifThen} or {@code elseIf} block.
-   *
-   * @param body the statements when no condition holds
-   * @throws BuildException if no {@code ifThen} or {@code elseIf} block comes just before
-   */
-  public static void otherwise(Runnable body) {
-    StackTraceElement site = Site.caller();
-    Block block = statementBlock("otherwise", site);
-    continueIf(block, "otherwise", site);
-    block(block, new Stmt.Else(), BlockKind.BRANCH, block.depth(), false, body, site);
-  }
-
-  /**
-   * {@code else if:type}: the else branch is a declaration of the name {@code if}, which the target
-   * must have.
-   *
-   * @param target the handle of the entry named {@code if}
-   * @param type the type
-   * @return the handle of the name as this definition leaves it
-   * @throws BuildException if no {@code ifThen} or {@code elseIf} block comes just before, or the
-   *     target has another name
-   */
-  public static DynField elseReadIf(Field<?> target, Type<?> type) {
-    StackTraceElement site = Site.caller();
-    Block block = statementBlock("elseReadIf", site);
-    State state = block.state();
-    continueIf(block, "elseReadIf", site);
-    if (!target.name().equals("if")) {
-      state.fail(
-          Kind.UNPRINTABLE,
-          "`elseReadIf` declares the name `if`, which its target must have",
-          site);
+  /** Writes {@code payload}, whose default, if it has one, follows {@code marker}. */
+  private static void payload(
+      Block block,
+      Place place,
+      Payload<?> payload,
+      String marker,
+      Level level,
+      StackTraceElement site) {
+    switch (payload) {
+      case Reader<?> reader -> reader.body.write(block, place, site);
+      case Defaulted<?> defaulted -> {
+        defaulted.scalar.body.write(block, place, site);
+        block.text(marker);
+        block.expression(defaulted.value, level, site);
+      }
+      case Payload.Keyed<?>(IntRange keys, Payload<?> element) -> {
+        block.text("keyed ");
+        keys.body.write(block, place, site);
+        block.text(" of ");
+        payload(block, place, element, marker, level, site);
+      }
+      case Payload.After<?> after -> throw new IllegalStateException("not reachable: " + after);
     }
-    String name = target(state, target, site);
-    Declared declared = type.declared;
-    push(
-        block,
-        new Stmt.ElseDeclaration(
-            new Stmt.Definition(name, type.tag(), declared.dimensions().size()), declared),
-        site);
-    return state.reference(name);
-  }
-
-  // Types
-
-  /** {@return {@code int}} */
-  public static IntType intType() {
-    return new IntType(new Declared(new Declared.BaseSpec("int")));
-  }
-
-  /** {@return {@code float}} */
-  public static FloatType floatType() {
-    return new FloatType(new Declared(new Declared.BaseSpec("float")));
-  }
-
-  /** {@return {@code num}, an integer or a float as the data decides} */
-  public static NumType numType() {
-    return new NumType(new Declared(new Declared.BaseSpec("num")));
-  }
-
-  /** {@return {@code word}} */
-  public static StringType word() {
-    return new StringType(new Declared(new Declared.BaseSpec("word")));
-  }
-
-  /** {@return {@code rest}, the rest of the line} */
-  public static StringType rest() {
-    return new StringType(new Declared(new Declared.BaseSpec("rest")));
   }
 
   /**
-   * {@return {@code alphabet "symbols"}}
+   * {@return the labels of an arm or of {@code one of}, of which a file has any}
    *
-   * @param symbols the symbols, whose indices are the values
+   * @param labels the labels
    */
-  public static Alphabet alphabet(String symbols) {
-    return new Alphabet(new Declared(new Declared.AlphabetSpec(symbols, List.of())));
+  public static Labels labels(String... labels) {
+    return new Labels(List.of(labels));
+  }
+
+  /** {@return {@code optional}: a section that can be missing} */
+  public static Occurs optional() {
+    return Occurs.OPTIONAL;
+  }
+
+  /** {@return {@code many}: any number of sections, which make an array} */
+  public static Occurs many() {
+    return Occurs.MANY;
   }
 
   /**
-   * {@return {@code lo..}, which {@link Range#to} and {@link Range#below} bound}
+   * {@return {@code required when condition}: a section that can only be missing if the condition
+   * does not hold}
    *
-   * @param lo the lower bound
-   * @throws IllegalArgumentException if the bound is a float
+   * @param condition the condition
    */
-  public static Range range(NumericExpr lo) {
-    return new Range(Exprs.bound(lo));
+  public static Occurs requiredWhen(BoolOperand condition) {
+    return Occurs.when(condition);
   }
 
   /**
-   * {@return {@code lo..}, which {@link Range#to} and {@link Range#below} bound}
+   * {@return what an arm reads from the line after its label on: {@code after "label" reader}}
    *
-   * @param lo the lower bound
+   * @param <K> the kind of value it reads
+   * @param reader reads the lines
    */
-  public static Range range(long lo) {
-    return new Range(Exprs.literal(lo));
+  public static <K extends ValueKind> Payload<K> after(Reader<K> reader) {
+    return new Payload.After<>(reader);
   }
 
   /**
-   * {@return {@code lo..}, the integers from {@code lo} up}
+   * {@return an array of what the sections of one label give, by the number after the label: {@code
+   * keyed low..high of payload}}
    *
-   * @param lo the lower bound
-   * @throws IllegalArgumentException if the bound is a float
+   * @param <K> the kind of value it reads
+   * @param keys the numbers, with both bounds
+   * @param payload reads what follows the number
    */
-  public static IntType atLeast(NumericExpr lo) {
-    return range(lo);
+  public static <K extends ValueKind> Payload<K> keyed(IntRange keys, ScalarPayload<K> payload) {
+    return new Payload.Keyed<>(keys, payload);
   }
 
   /**
-   * {@return {@code lo..}, the integers from {@code lo} up}
+   * {@return an array of the records that the sections of one label give, by the number after the
+   * label: {@code keyed low..high of { ... }}}
    *
-   * @param lo the lower bound
+   * @param keys the numbers, with both bounds
+   * @param body makes the statements of the block
    */
-  public static IntType atLeast(long lo) {
-    return range(lo);
+  public static Payload<ValueKind.Record> keyed(IntRange keys, Runnable body) {
+    return new Payload.Keyed<>(keys, block(body));
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Choices
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * Reads one of several blocks, which the next token or line selects: {@code choice { ... }}. The
+   * handles of the fields of every branch start at the field that the choice reads.
+   *
+   * @param branches makes the branches, with {@link #when(String, String, Runnable) when}, {@link
+   *     #whenLine(String, String, Runnable) whenLine} and {@link #otherwise}
+   * @return the reader
+   */
+  public static Reader<ValueKind.Record> choice(Runnable branches) {
+    return new Reader<>((block, place, site) -> {
+      block.text("choice ");
+      nested(block, block.branches(place), branches);
+    });
   }
 
   /**
-   * {@return {@code ..hi}, the integers up to {@code hi}}
+   * Makes the branch for a token: {@code "token" => tag { ... }}.
    *
-   * @param hi the upper bound
-   * @throws IllegalArgumentException if the bound is a float
+   * @param token the token, which can have no captures here
+   * @param tag the tag of the branch
+   * @param body makes the statements of the block
    */
-  public static IntType atMost(NumericExpr hi) {
-    return upTo(Exprs.bound(hi), true);
+  public static void when(String token, String tag, Runnable body) {
+    branch("", Pattern.of(token), tag, body);
   }
 
   /**
-   * {@return {@code ..hi}, the integers up to {@code hi}}
+   * Makes the branch for a token that matches a pattern: {@code "pattern" => tag { ... }}.
    *
-   * @param hi the upper bound
+   * @param token the pattern, whose captures are fields of the branch
+   * @param tag the tag of the branch
+   * @param body makes the statements of the block
    */
-  public static IntType atMost(long hi) {
-    return upTo(Exprs.literal(hi), true);
+  public static void when(Pattern token, String tag, Runnable body) {
+    branch("", token, tag, body);
   }
 
   /**
-   * {@return {@code ..<hi}, the integers below {@code hi}}
+   * Makes the branch for a line: {@code line "text" => tag { ... }}.
    *
-   * @param hi the upper bound
-   * @throws IllegalArgumentException if the bound is a float
+   * @param line the text of the line, which can have no captures here
+   * @param tag the tag of the branch
+   * @param body makes the statements of the block
    */
-  public static IntType below(NumericExpr hi) {
-    return upTo(Exprs.bound(hi), false);
+  public static void whenLine(String line, String tag, Runnable body) {
+    branch("line ", Pattern.of(line), tag, body);
   }
 
   /**
-   * {@return {@code ..<hi}, the integers below {@code hi}}
+   * Makes the branch for a line that matches a pattern: {@code line "pattern" => tag { ... }}.
    *
-   * @param hi the upper bound
+   * @param line the pattern, whose captures are fields of the branch
+   * @param tag the tag of the branch
+   * @param body makes the statements of the block
    */
-  public static IntType below(long hi) {
-    return upTo(Exprs.literal(hi), false);
-  }
-
-  private static IntType upTo(Node upper, boolean inclusive) {
-    return new IntType(new Declared(new Declared.RangeSpec(null, upper.postfix(), inclusive)));
-  }
-
-  // Patterns
-
-  /**
-   * {@return a line pattern of text and parts}
-   *
-   * @param parts the parts: {@code String} text; a handle, which is {@code {x}} and reads a word; a
-   *     {@link Part} such as {@link #capture}; {@link #discard()}, which is {@code {_}}; or another
-   *     pattern
-   * @throws IllegalArgumentException for a part of another class
-   */
-  public static Pattern pattern(Object... parts) {
-    return Pattern.of(parts);
+  public static void whenLine(Pattern line, String tag, Runnable body) {
+    branch("line ", line, tag, body);
   }
 
   /**
-   * {@return {@code {x:type}}, which reads {@code type} into the entry of {@code handle}}
+   * Makes the branch for anything else: {@code otherwise => tag { ... }}.
    *
-   * @param handle the handle of the entry
-   * @param type the type, without dimensions
+   * @param tag the tag of the branch
+   * @param body makes the statements of the block
    */
-  public static Part capture(Field<?> handle, Type<?> type) {
-    return new Part(
-        new Piece.Bind(Exprs.handle(handle), type.tag(), type.scalar("a capture's type")));
+  public static void otherwise(String tag, Runnable body) {
+    branch("otherwise", null, tag, body);
+  }
+
+  private static void branch(String prefix, @Nullable Pattern pattern, String tag, Runnable body) {
+    StackTraceElement site = Site.caller();
+    Names.check(tag);
+    Block block = open(Takes.BRANCHES, "a branch", site);
+    Block arm = block.arm(tag);
+    block.statement(site);
+    block.text(prefix);
+    if (pattern != null) {
+      pattern.write(arm, site);
+    }
+    block.text(" => " + tag + " ");
+    nested(block, arm, body);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Instances
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * Reads instances up to the end of the input: {@code instances { ... }}. The fields of an
+   * instance and those before are the result of a read.
+   *
+   * @param body makes the statements of an instance
+   */
+  public static void instances(Runnable body) {
+    instances(null, null, body);
   }
 
   /**
-   * {@return {@code {$x}}, which matches the current value of {@code handle}'s entry}
+   * Reads a number of instances: {@code instances count { ... }}.
    *
-   * @param handle the handle of the entry
+   * @param count the number
+   * @param body makes the statements of an instance
    */
-  public static Part ref(Field<?> handle) {
-    return new Part(new Piece.Reference(Exprs.handle(handle)));
+  public static void instances(IntOperand count, Runnable body) {
+    instances(count, null, body);
   }
 
   /**
-   * {@return {@code {:type}}, which checks the text without storing it}
+   * Reads instances with a key up to the end of the input: {@code instances key field { ... }}.
    *
-   * @param type the type, without dimensions
+   * @param key the field that names an instance
+   * @param body makes the statements of an instance
    */
-  public static Part validate(Type<?> type) {
-    return new Part(new Piece.Validate(type.scalar("a capture's type")));
-  }
-
-  /** {@return {@code {}}, which matches a word without storing it} */
-  public static Part blank() {
-    return new Part(new Piece.Blank());
-  }
-
-  /** {@return {@code _}: a target that reads without storing, and {@code {_}} in a pattern} */
-  public static Discard discard() {
-    return Discard.INSTANCE;
+  public static void instances(Key key, Runnable body) {
+    instances(null, key, body);
   }
 
   /**
-   * {@return {@code {_:type}}, a discarded capture with a type}
+   * Reads a number of instances with a key: {@code instances count key field { ... }}.
    *
-   * @param type the type, without dimensions
+   * @param count the number, or null to read up to the end of the input
+   * @param key the field that names an instance, or null for none
+   * @param body makes the statements of an instance
    */
-  public static Part discard(Type<?> type) {
-    return new Part(new Piece.DiscardAs(type.scalar("a capture's type")));
+  public static void instances(@Nullable IntOperand count, @Nullable Key key, Runnable body) {
+    StackTraceElement site = Site.caller();
+    setting("instances ");
+    Block block = open();
+    if (count != null) {
+      block.expression(Terms.ops(count), Level.COUNT, site);
+      block.text(" ");
+    }
+    Block instance = block.inner();
+    int before = block.mark();
+    nested(block, instance, body);
+    if (key != null) {
+      // The path starts at the instance, whose fields hide the names outside.
+      instance.insert(before, "key ", key.path, Level.ATOM, site);
+    }
   }
 
-  /** {@return the trailing {@code ...} of a pattern} */
-  public static Part restOfLine() {
-    return new Part(new Piece.RestOfLine());
+  /**
+   * {@return the field that names an instance, for {@code instances}}
+   *
+   * @param field a field of an instance
+   */
+  public static Key key(Expr<?> field) {
+    return new Key(field);
   }
 
+  // ---------------------------------------------------------------------------------------------
+  // Scalar readers
+  // ---------------------------------------------------------------------------------------------
+
+  /** {@return {@code int}, a reader of an integer} */
+  public static IntScalar intType() {
+    return new IntScalar((block, place, site) -> block.text("int"));
+  }
+
+  /** {@return {@code bigint}, a reader of an integer of any size} */
+  public static Scalar<ValueKind.BigInt> bigintType() {
+    return Scalar.of(HandleType.BIGINT, "bigint");
+  }
+
+  /** {@return {@code float}, a reader of a floating point number} */
+  public static Scalar<ValueKind.Float> floatType() {
+    return Scalar.of(HandleType.FLOAT, "float");
+  }
+
+  /** {@return {@code word}, a reader of one token} */
+  public static Scalar<ValueKind.Text> word() {
+    return Scalar.of(HandleType.STRING, "word");
+  }
+
+  /** {@return {@code rest}, a reader of the rest of a line} */
+  public static Scalar<ValueKind.Text> rest() {
+    return Scalar.of(HandleType.STRING, "rest");
+  }
+
+  /**
+   * {@return {@code decimal places n}, a reader of a decimal as an integer of its last place}
+   *
+   * @param places the number of digits after the point
+   */
+  public static Decimal decimal(int places) {
+    return new Decimal(places);
+  }
+
+  /**
+   * {@return {@code one of "label" | ...}, a reader of one of some words}
+   *
+   * @param labels the words
+   */
+  public static OneOf oneOf(String... labels) {
+    return new OneOf(labels(labels));
+  }
+
+  /**
+   * {@return {@code layouts { "word" => packing ... }}, a reader of a word that names the packing
+   * of a matrix, for {@link MatrixReader#layout}}
+   *
+   * @param layouts the words with their packings
+   */
+  public static Scalar<ValueKind.Text> layouts(Layout... layouts) {
+    List<Layout> table = List.of(layouts);
+    return new Scalar<>(
+        HandleType.STRING,
+        (block, place, site) -> {
+          block.text("layouts ");
+          block.open();
+          for (Layout layout : table) {
+            block.statement(site);
+            block.text(Text.quoted(layout.word()) + " => " + layout.packing().text);
+          }
+          block.close();
+        });
+  }
+
+  /**
+   * {@return a row of a {@code layouts} table}
+   *
+   * @param word the word in the file
+   * @param packing the packing that it names
+   */
+  public static Layout layout(String word, Layout.Packing packing) {
+    Names.text(word);
+    return new Layout(word, packing);
+  }
+
+  /**
+   * {@return a reader of the integers {@code low..}}
+   *
+   * @param low the least of them
+   */
+  public static IntRange atLeast(IntOperand low) {
+    return new IntRange(Bounds.from(low));
+  }
+
+  /**
+   * {@return a reader of the integers {@code low..}}
+   *
+   * @param low the least of them
+   */
+  public static IntRange atLeast(long low) {
+    return new IntRange(Bounds.from(Terms.literal(low)));
+  }
+
+  /**
+   * {@return a reader of the integers {@code ..high}}
+   *
+   * @param high the greatest of them
+   */
+  public static IntRange atMost(IntOperand high) {
+    return new IntRange(Bounds.from(null).to(high));
+  }
+
+  /**
+   * {@return a reader of the integers {@code ..high}}
+   *
+   * @param high the greatest of them
+   */
+  public static IntRange atMost(long high) {
+    return new IntRange(Bounds.from(null).to(Terms.literal(high)));
+  }
+
+  /**
+   * {@return a reader of the integers {@code ..<high}}
+   *
+   * @param high the least that is too great
+   */
+  public static IntRange below(IntOperand high) {
+    return new IntRange(Bounds.from(null).below(high));
+  }
+
+  /**
+   * {@return a reader of the integers {@code ..<high}}
+   *
+   * @param high the least that is too great
+   */
+  public static IntRange below(long high) {
+    return new IntRange(Bounds.from(null).below(Terms.literal(high)));
+  }
+
+  /**
+   * {@return a reader of the integers {@code low..high}}
+   *
+   * @param low the least of them
+   * @param high the greatest of them
+   */
+  public static IntRange range(IntOperand low, IntOperand high) {
+    return atLeast(low).atMost(high);
+  }
+
+  /**
+   * {@return a reader of the integers {@code low..high}}
+   *
+   * @param low the least of them
+   * @param high the greatest of them
+   */
+  public static IntRange range(IntOperand low, long high) {
+    return atLeast(low).atMost(high);
+  }
+
+  /**
+   * {@return a reader of the integers {@code low..high}}
+   *
+   * @param low the least of them
+   * @param high the greatest of them
+   */
+  public static IntRange range(long low, IntOperand high) {
+    return atLeast(low).atMost(high);
+  }
+
+  /**
+   * {@return a reader of the integers {@code low..high}}
+   *
+   * @param low the least of them
+   * @param high the greatest of them
+   */
+  public static IntRange range(long low, long high) {
+    return atLeast(low).atMost(high);
+  }
+
+  /**
+   * {@return a reader of the integers of any size {@code low..}}
+   *
+   * @param low the least of them
+   */
+  public static BigIntRange bigintAtLeast(BigIntOperand low) {
+    return new BigIntRange(Bounds.from(low));
+  }
+
+  /**
+   * {@return a reader of the integers of any size {@code low..}}
+   *
+   * @param low the least of them
+   */
+  public static BigIntRange bigintAtLeast(BigInteger low) {
+    return new BigIntRange(Bounds.from(Terms.literal(low)));
+  }
+
+  /**
+   * {@return a reader of the integers of any size {@code low..}}
+   *
+   * @param low the least of them
+   */
+  public static BigIntRange bigintAtLeast(long low) {
+    return new BigIntRange(Bounds.from(Terms.literal(BigInteger.valueOf(low))));
+  }
+
+  /**
+   * {@return a reader of the integers of any size {@code ..high}}
+   *
+   * @param high the greatest of them
+   */
+  public static BigIntRange bigintAtMost(BigIntOperand high) {
+    return new BigIntRange(Bounds.from(null).to(high));
+  }
+
+  /**
+   * {@return a reader of the integers of any size {@code ..high}}
+   *
+   * @param high the greatest of them
+   */
+  public static BigIntRange bigintAtMost(BigInteger high) {
+    return new BigIntRange(Bounds.from(null).to(Terms.literal(high)));
+  }
+
+  /**
+   * {@return a reader of the integers of any size {@code ..high}}
+   *
+   * @param high the greatest of them
+   */
+  public static BigIntRange bigintAtMost(long high) {
+    return new BigIntRange(Bounds.from(null).to(Terms.literal(BigInteger.valueOf(high))));
+  }
+
+  /**
+   * {@return a reader of the integers of any size {@code ..<high}}
+   *
+   * @param high the least that is too great
+   */
+  public static BigIntRange bigintBelow(BigIntOperand high) {
+    return new BigIntRange(Bounds.from(null).below(high));
+  }
+
+  /**
+   * {@return a reader of the integers of any size {@code ..<high}}
+   *
+   * @param high the least that is too great
+   */
+  public static BigIntRange bigintBelow(BigInteger high) {
+    return new BigIntRange(Bounds.from(null).below(Terms.literal(high)));
+  }
+
+  /**
+   * {@return a reader of the integers of any size {@code ..<high}}
+   *
+   * @param high the least that is too great
+   */
+  public static BigIntRange bigintBelow(long high) {
+    return new BigIntRange(Bounds.from(null).below(Terms.literal(BigInteger.valueOf(high))));
+  }
+
+  /**
+   * {@return a reader of the integers of any size {@code low..high}}
+   *
+   * @param low the least of them
+   * @param high the greatest of them
+   */
+  public static BigIntRange bigintRange(BigIntOperand low, BigIntOperand high) {
+    return bigintAtLeast(low).atMost(high);
+  }
+
+  /**
+   * {@return a reader of the integers of any size {@code low..high}}
+   *
+   * @param low the least of them
+   * @param high the greatest of them
+   */
+  public static BigIntRange bigintRange(BigIntOperand low, BigInteger high) {
+    return bigintAtLeast(low).atMost(high);
+  }
+
+  /**
+   * {@return a reader of the integers of any size {@code low..high}}
+   *
+   * @param low the least of them
+   * @param high the greatest of them
+   */
+  public static BigIntRange bigintRange(BigIntOperand low, long high) {
+    return bigintAtLeast(low).atMost(high);
+  }
+
+  /**
+   * {@return a reader of the integers of any size {@code low..high}}
+   *
+   * @param low the least of them
+   * @param high the greatest of them
+   */
+  public static BigIntRange bigintRange(BigInteger low, BigIntOperand high) {
+    return bigintAtLeast(low).atMost(high);
+  }
+
+  /**
+   * {@return a reader of the integers of any size {@code low..high}}
+   *
+   * @param low the least of them
+   * @param high the greatest of them
+   */
+  public static BigIntRange bigintRange(BigInteger low, BigInteger high) {
+    return bigintAtLeast(low).atMost(high);
+  }
+
+  /**
+   * {@return a reader of the integers of any size {@code low..high}}
+   *
+   * @param low the least of them
+   * @param high the greatest of them
+   */
+  public static BigIntRange bigintRange(long low, BigIntOperand high) {
+    return bigintAtLeast(low).atMost(high);
+  }
+
+  /**
+   * {@return a reader of the integers of any size {@code low..high}}
+   *
+   * @param low the least of them
+   * @param high the greatest of them
+   */
+  public static BigIntRange bigintRange(long low, long high) {
+    return bigintAtLeast(low).atMost(high);
+  }
+
+  /**
+   * {@return a reader of the floats {@code low..}}
+   *
+   * @param low the least of them
+   */
+  public static FloatRange floatAtLeast(FloatOperand low) {
+    return new FloatRange(Bounds.from(low));
+  }
+
+  /**
+   * {@return a reader of the floats {@code low..}}
+   *
+   * @param low the least of them
+   */
+  public static FloatRange floatAtLeast(double low) {
+    return new FloatRange(Bounds.from(Terms.literal(low)));
+  }
+
+  /**
+   * {@return a reader of the floats {@code ..high}}
+   *
+   * @param high the greatest of them
+   */
+  public static FloatRange floatAtMost(FloatOperand high) {
+    return new FloatRange(Bounds.from(null).to(high));
+  }
+
+  /**
+   * {@return a reader of the floats {@code ..high}}
+   *
+   * @param high the greatest of them
+   */
+  public static FloatRange floatAtMost(double high) {
+    return new FloatRange(Bounds.from(null).to(Terms.literal(high)));
+  }
+
+  /**
+   * {@return a reader of the floats {@code ..<high}}
+   *
+   * @param high the least that is too great
+   */
+  public static FloatRange floatBelow(FloatOperand high) {
+    return new FloatRange(Bounds.from(null).below(high));
+  }
+
+  /**
+   * {@return a reader of the floats {@code ..<high}}
+   *
+   * @param high the least that is too great
+   */
+  public static FloatRange floatBelow(double high) {
+    return new FloatRange(Bounds.from(null).below(Terms.literal(high)));
+  }
+
+  /**
+   * {@return a reader of the floats {@code low..high}}
+   *
+   * @param low the least of them
+   * @param high the greatest of them
+   */
+  public static FloatRange floatRange(FloatOperand low, FloatOperand high) {
+    return floatAtLeast(low).atMost(high);
+  }
+
+  /**
+   * {@return a reader of the floats {@code low..high}}
+   *
+   * @param low the least of them
+   * @param high the greatest of them
+   */
+  public static FloatRange floatRange(FloatOperand low, double high) {
+    return floatAtLeast(low).atMost(high);
+  }
+
+  /**
+   * {@return a reader of the floats {@code low..high}}
+   *
+   * @param low the least of them
+   * @param high the greatest of them
+   */
+  public static FloatRange floatRange(double low, FloatOperand high) {
+    return floatAtLeast(low).atMost(high);
+  }
+
+  /**
+   * {@return a reader of the floats {@code low..high}}
+   *
+   * @param low the least of them
+   * @param high the greatest of them
+   */
+  public static FloatRange floatRange(double low, double high) {
+    return floatAtLeast(low).atMost(high);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Readers of text, lines and blocks
+  // ---------------------------------------------------------------------------------------------
+
+  /** {@return {@code raw}, a reader of a whole line with its blanks} */
+  public static Reader<ValueKind.Text> raw() {
+    return new Reader<>((block, place, site) -> block.text("raw"));
+  }
+
+  /** {@return {@code chars}, a reader of the characters of a line, an array of strings} */
+  public static Reader<ValueKind.Text> chars() {
+    return new Chars("chars");
+  }
+
+  /**
+   * {@return {@code chars "alphabet"}, a reader of the characters of a line that are all from an
+   * alphabet}
+   *
+   * @param alphabet the characters
+   */
+  public static Chars chars(String alphabet) {
+    return new Chars("chars " + Names.quoted(alphabet));
+  }
+
+  /**
+   * {@return {@code { ... }}, a reader of a record}
+   *
+   * @param body makes the statements of the block, which run when a statement uses the reader
+   */
+  public static Reader<ValueKind.Record> block(Runnable body) {
+    return new Reader<>((block, place, site) -> nested(block, block.record(place), body));
+  }
+
+  /**
+   * {@return {@code line reader}, a reader of one line}
+   *
+   * @param <K> the kind of value it reads
+   * @param reader reads the line
+   */
+  public static <K extends ValueKind> Reader<K> line(Reader<K> reader) {
+    return new Reader<>((block, place, site) -> {
+      block.text("line ");
+      reader.body.write(block, place, site);
+    });
+  }
+
+  /**
+   * {@return {@code line "pattern"}, a reader of a line that matches a pattern, as a record of its
+   * captures}
+   *
+   * @param template the text of the pattern, with {@code {}} for each capture
+   * @param captures the captures
+   */
+  public static Reader<ValueKind.Record> line(String template, Capture... captures) {
+    return line(Pattern.of(template, captures));
+  }
+
+  /**
+   * {@return {@code line "pattern"}, a reader of a line that matches a pattern, as a record of its
+   * captures}
+   *
+   * @param pattern the pattern
+   */
+  public static Reader<ValueKind.Record> line(Pattern pattern) {
+    return new Reader<>((block, place, site) -> {
+      block.text("line ");
+      pattern.write(block.record(place), site);
+    });
+  }
+
+  /**
+   * {@return a pattern, for a line, a branch or the end of sections}
+   *
+   * @param template its text, with {@code {}} for each capture and a brace of the text doubled
+   * @param captures the captures
+   */
+  public static Pattern pattern(String template, Capture... captures) {
+    return Pattern.of(template, captures);
+  }
+
+  /**
+   * {@return a capture, <code>{name:reader}</code>, which reads a field where a pattern has {@code
+   * {}}}
+   *
+   * @param <K> the kind of its value
+   * @param field the handle of the field
+   * @param reader reads it
+   */
+  public static <K extends ValueKind> Capture capture(
+      Entry<K, ?, ?> field, Scalar<? extends K> reader) {
+    return new Capture(field.handle, reader);
+  }
+
+  /**
+   * {@return a capture that the result does not keep, <code>{_:reader}</code>}
+   *
+   * @param reader reads it
+   */
+  public static Capture ignored(Scalar<?> reader) {
+    return new Capture(null, reader);
+  }
+
+  /**
+   * {@return {@code if condition then reader else other}, a reader that depends on what was read}
+   *
+   * @param <K> the kind of value both read
+   * @param condition the condition
+   * @param then the reader if it holds
+   * @param otherwise the reader if it does not
+   */
+  public static <K extends ValueKind> Reader<K> ifThenElse(
+      BoolOperand condition, Reader<? extends K> then, Reader<? extends K> otherwise) {
+    List<Op> ops = Terms.ops(condition);
+    return new Reader<>((block, place, site) -> {
+      block.text("if ");
+      block.expression(ops, Level.ANY, site);
+      block.text(" then ");
+      then.body.write(block, place, site);
+      block.text(" else ");
+      otherwise.body.write(block, place, site);
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Arrays and matrices
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * {@return {@code [count] reader}, a reader of an array}
+   *
+   * @param <K> the kind of its elements
+   * @param count the number of elements
+   * @param element reads one element
+   */
+  public static <K extends ValueKind> Reader<K> array(IntOperand count, Reader<K> element) {
+    List<Op> ops = Terms.ops(count);
+    return new Reader<>((block, place, site) -> {
+      block.text("[");
+      block.expression(ops, Level.ANY, site);
+      block.text("] ");
+      element.body.write(block, place, site);
+    });
+  }
+
+  /**
+   * {@return {@code [count] reader}, a reader of an array}
+   *
+   * @param <K> the kind of its elements
+   * @param count the number of elements
+   * @param element reads one element
+   */
+  public static <K extends ValueKind> Reader<K> array(long count, Reader<K> element) {
+    return array(Terms.literal(count), element);
+  }
+
+  /**
+   * {@return {@code [count as i] reader}, a reader of an array whose elements use their index}
+   *
+   * @param <K> the kind of its elements
+   * @param count the number of elements
+   * @param element makes the reader of an element from its index, which counts from 0
+   */
+  public static <K extends ValueKind> Reader<K> array(
+      IntOperand count, Function<IntExpr, Reader<K>> element) {
+    return counted(count, null, element);
+  }
+
+  /**
+   * {@return {@code [count as i] reader}, a reader of an array whose elements use their index}
+   *
+   * @param <K> the kind of its elements
+   * @param count the number of elements
+   * @param element makes the reader of an element from its index, which counts from 0
+   */
+  public static <K extends ValueKind> Reader<K> array(
+      long count, Function<IntExpr, Reader<K>> element) {
+    return counted(Terms.literal(count), null, element);
+  }
+
+  /**
+   * {@return {@code [count as index] reader}, a reader of an array whose elements use their index
+   * by a chosen name}
+   *
+   * @param <K> the kind of its elements
+   * @param count the number of elements
+   * @param index the name of the index
+   * @param element makes the reader of an element from its index, which counts from 0
+   */
+  public static <K extends ValueKind> Reader<K> array(
+      IntOperand count, String index, Function<IntExpr, Reader<K>> element) {
+    Names.check(index);
+    return counted(count, index, element);
+  }
+
+  /** The reader of a counted array, whose index gets a name of its own if it has none. */
+  private static <K extends ValueKind> Reader<K> counted(
+      IntOperand count, @Nullable String name, Function<IntExpr, Reader<K>> element) {
+    List<Op> ops = Terms.ops(count);
+    return new Reader<>((block, place, site) -> {
+      Block inner = block.inner();
+      Definition definition = inner.define(name, Meaning.INDEX, site, null);
+      List<Op> index = List.of(new Op.Local(definition));
+      block.text("[");
+      block.expression(ops, Level.ANY, site);
+      block.text(" as ");
+      inner.expression(index, Level.ANY, site);
+      block.text("] ");
+      element.apply(new Terms.IntTerm(index)).body.write(inner, place, site);
+    });
+  }
+
+  /**
+   * {@return {@code [range] reader}, a reader of an array up to the end of the line, whose length
+   * is in a range}
+   *
+   * @param <K> the kind of its elements
+   * @param length the range of its length
+   * @param element reads one element
+   */
+  public static <K extends ValueKind> Reader<K> array(IntRange length, Reader<K> element) {
+    return new Reader<>((block, place, site) -> {
+      block.text("[");
+      length.body.write(block, place, site);
+      block.text("] ");
+      element.body.write(block, place, site);
+    });
+  }
+
+  /**
+   * {@return {@code [] reader}, a reader of an array up to the end of the line or of the input}
+   *
+   * @param <K> the kind of its elements
+   * @param element reads one element
+   */
+  public static <K extends ValueKind> Reader<K> openArray(Reader<K> element) {
+    return prefixed("[] ", element);
+  }
+
+  /**
+   * {@return {@code [until blank] reader}, a reader of an array up to a blank line}
+   *
+   * @param <K> the kind of its elements
+   * @param element reads one element
+   */
+  public static <K extends ValueKind> Reader<K> arrayUntilBlank(Reader<K> element) {
+    return prefixed("[until blank] ", element);
+  }
+
+  /**
+   * {@return {@code [until blank or eof] reader}, a reader of an array up to a blank line or the
+   * end of the input}
+   *
+   * @param <K> the kind of its elements
+   * @param element reads one element
+   */
+  public static <K extends ValueKind> Reader<K> arrayUntilBlankOrEof(Reader<K> element) {
+    return prefixed("[until blank or eof] ", element);
+  }
+
+  /**
+   * {@return {@code [until end] reader}, a reader of an array up to a token, which it reads too}
+   *
+   * @param <K> the kind of its elements
+   * @param end the token
+   * @param element reads one element
+   */
+  public static <K extends ValueKind> Reader<K> arrayUntil(String end, Reader<K> element) {
+    return prefixed("[until " + Names.quoted(end) + "] ", element);
+  }
+
+  /**
+   * {@return {@code [until end] reader}, a reader of an array up to a number, which it reads too}
+   *
+   * @param <K> the kind of its elements
+   * @param end the number
+   * @param element reads one element
+   */
+  public static <K extends ValueKind> Reader<K> arrayUntil(long end, Reader<K> element) {
+    return prefixed("[until " + end + "] ", element);
+  }
+
+  /**
+   * {@return {@code [until end] reader}, a reader of an array up to a number, which it reads too}
+   *
+   * @param <K> the kind of its elements
+   * @param end the number
+   * @param element reads one element
+   */
+  public static <K extends ValueKind> Reader<K> arrayUntil(BigInteger end, Reader<K> element) {
+    return prefixed("[until " + end + "n] ", element);
+  }
+
+  private static <K extends ValueKind> Reader<K> prefixed(String prefix, Reader<K> element) {
+    return new Reader<>((block, place, site) -> {
+      block.text(prefix);
+      element.body.write(block, place, site);
+    });
+  }
+
+  /**
+   * {@return {@code keyed count by id from base line { ... }}, a reader of an array of records,
+   * each on a line that gives its position}
+   *
+   * @param count the number of records
+   * @param id the field of the record that gives its position
+   * @param base the position of the first record
+   * @param body makes the statements of the block
+   */
+  public static Reader<ValueKind.Record> keyed(
+      IntOperand count, IntField<?> id, long base, Runnable body) {
+    List<Op> ops = Terms.ops(count);
+    return new Reader<>((block, place, site) -> {
+      Block opened = block.record(place);
+      block.text("keyed ");
+      block.expression(ops, Level.ATOM, site);
+      block.text(" by " + opened.fieldName(id.handle, site) + " from " + base + " line ");
+      nested(block, opened, body);
+    });
+  }
+
+  /**
+   * {@return {@code keyed count by id from base line { ... }}, a reader of a fixed number of
+   * records, each on a line that gives its position}
+   *
+   * @param count the number of records
+   * @param id the field of the record that gives its position
+   * @param base the position of the first record
+   * @param body makes the statements of the block
+   */
+  public static Reader<ValueKind.Record> keyed(
+      long count, IntField<?> id, long base, Runnable body) {
+    return keyed(Terms.literal(count), id, base, body);
+  }
+
+  /**
+   * {@return {@code matrix[rows, columns] cell}, a reader of a matrix}
+   *
+   * @param <M> the kind of the matrix
+   * @param <C> the kind of its cells
+   * @param rows the number of rows
+   * @param columns the number of columns
+   * @param cell reads one cell
+   */
+  public static <M extends ValueKind, C extends ValueKind.Cell<M>> MatrixReader<M> matrix(
+      IntOperand rows, IntOperand columns, Scalar<C> cell) {
+    List<Op> height = Terms.ops(rows);
+    List<Op> width = Terms.ops(columns);
+    return new MatrixReader<>((block, place, site) -> {
+      block.text("matrix[");
+      block.expression(height, Level.ANY, site);
+      block.text(", ");
+      block.expression(width, Level.ANY, site);
+      block.text("] ");
+      cell.body.write(block, place, site);
+    });
+  }
+
+  /**
+   * {@return {@code matrix[rows, columns] cell}, a reader of a matrix of a fixed size}
+   *
+   * @param <M> the kind of the matrix
+   * @param <C> the kind of its cells
+   * @param rows the number of rows
+   * @param columns the number of columns
+   * @param cell reads one cell
+   */
+  public static <M extends ValueKind, C extends ValueKind.Cell<M>> MatrixReader<M> matrix(
+      long rows, long columns, Scalar<C> cell) {
+    return matrix(Terms.literal(rows), Terms.literal(columns), cell);
+  }
+
+  // ---------------------------------------------------------------------------------------------
   // Expressions
+  // ---------------------------------------------------------------------------------------------
 
   /**
-   * {@return an integer literal}
+   * {@return a literal}
    *
-   * @param value the integer
+   * @param value the value
    */
   public static IntExpr lit(long value) {
-    return new Exprs.IntImpl(Exprs.literal(value), false);
+    return Terms.literal(value);
   }
 
   /**
-   * {@return a float literal}
+   * {@return a literal of any size, such as {@code 5n}}
+   *
+   * @param value the value
+   */
+  public static BigIntExpr lit(BigInteger value) {
+    return Terms.literal(value);
+  }
+
+  /**
+   * {@return a literal}
+   *
+   * @param value the value, which must be finite
+   */
+  public static FloatExpr lit(double value) {
+    return Terms.literal(value);
+  }
+
+  /**
+   * {@return a literal}
+   *
+   * @param value the value
+   */
+  public static StringExpr lit(String value) {
+    return Terms.literal(value);
+  }
+
+  /**
+   * {@return a literal}
+   *
+   * @param value the value
+   */
+  public static BoolExpr lit(boolean value) {
+    return Terms.literal(value);
+  }
+
+  /**
+   * {@return a constant of a library, such as {@code Gecode.max_int}}
+   *
+   * @param library the name of the library
+   * @param constant the name of the constant
+   */
+  public static DynExpr library(String library, String constant) {
+    Names.check(library);
+    Names.check(constant);
+    return new Terms.DynTerm(List.of(new Op.Name(library + "." + constant)));
+  }
+
+  /**
+   * {@return whatever a path names where it is used, which only the language checks}
+   *
+   * @param path a name, or several with points between them
+   */
+  public static DynExpr name(String path) {
+    return new Terms.DynTerm(List.of(new Op.Name(String.join(".", Names.path(path)))));
+  }
+
+  /**
+   * {@return {@code size(xs)}, the number of elements of an array}
+   *
+   * @param array the array
+   */
+  public static IntExpr size(Expr<?> array) {
+    return new Terms.IntTerm(Terms.called("size", array));
+  }
+
+  /**
+   * {@return {@code distinct(xs)}, whether no two elements of an array are equal}
+   *
+   * @param array the array
+   */
+  public static BoolExpr distinct(Expr<?> array) {
+    return new Terms.BoolTerm(Terms.called("distinct", array));
+  }
+
+  /**
+   * {@return {@code present(x)}, whether an optional value was read}
+   *
+   * @param value the value
+   */
+  public static BoolExpr present(Expr<?> value) {
+    return new Terms.BoolTerm(Terms.called("present", value));
+  }
+
+  /**
+   * {@return {@code sum(xs)}, the sum of an array}
+   *
+   * @param <S> the type of its elements
+   * @param array the array
+   */
+  public static <S> S sum(NumericExpr<S> array) {
+    return Terms.call("sum", array);
+  }
+
+  /**
+   * {@return {@code min(xs)}, the least element of an array}
+   *
+   * @param <S> the type of its elements
+   * @param array the array
+   */
+  public static <S> S min(NumericExpr<S> array) {
+    return Terms.call("min", array);
+  }
+
+  /**
+   * {@return {@code max(xs)}, the greatest element of an array}
+   *
+   * @param <S> the type of its elements
+   * @param array the array
+   */
+  public static <S> S max(NumericExpr<S> array) {
+    return Terms.call("max", array);
+  }
+
+  /**
+   * {@return {@code flatten(xs)}, the elements of all arrays of an array}
+   *
+   * @param <S> the type of its elements
+   * @param arrays the array of arrays, or a matrix
+   */
+  public static <S> S flatten(Expr<S> arrays) {
+    return Terms.call("flatten", arrays);
+  }
+
+  /**
+   * {@return {@code floor(x)}, the greatest integer that is at most a float}
    *
    * @param value the float
    */
-  public static FloatExpr lit(double value) {
-    return new Exprs.FloatImpl(Exprs.literal(value), false);
+  public static IntExpr floor(FloatOperand value) {
+    return new Terms.IntTerm(Terms.called("floor", value));
   }
 
   /**
-   * {@return a string literal}
+   * {@return {@code ceil(x)}, the least integer that is at least a float}
    *
-   * @param value the string
+   * @param value the float
    */
-  public static StringExpr lit(String value) {
-    return new Exprs.StringImpl(Exprs.literal(value), false);
-  }
-
-  private static List<Expr> arguments(Expr first, Expr... more) {
-    List<Expr> all = new ArrayList<>(more.length + 1);
-    all.add(first);
-    all.addAll(List.of(more));
-    return all;
+  public static IntExpr ceil(FloatOperand value) {
+    return new Terms.IntTerm(Terms.called("ceil", value));
   }
 
   /**
-   * {@return {@code sum(a, b, ...)}; of one array, the sum of its elements}
+   * {@return {@code round(x)}, the integer nearest to a float}
    *
-   * @param first the first argument
-   * @param more more arguments
+   * @param value the float
    */
-  public static IntExpr sum(Expr first, Expr... more) {
-    return Exprs.intExpr(Exprs.call("sum", arguments(first, more)));
+  public static IntExpr round(FloatOperand value) {
+    return new Terms.IntTerm(Terms.called("round", value));
   }
 
   /**
-   * {@return {@code sum(a, b, ...)}}
+   * Begins a comprehension: {@code over(xs).all(x -> x.gt(0))} is {@code all(x in xs: x > 0)}.
    *
-   * @param arguments the arguments, at least one
+   * @param <S> the type of the elements
+   * @param array the array
+   * @return the comprehension, which {@code all}, {@code any} or {@code sum} finishes
    */
-  public static IntExpr sum(List<? extends Expr> arguments) {
-    return Exprs.intExpr(Exprs.call("sum", arguments));
-  }
-
-  /**
-   * {@return {@code min(a, b, ...)}; of one array, its least element}
-   *
-   * @param first the first argument
-   * @param more more arguments
-   */
-  public static IntExpr min(Expr first, Expr... more) {
-    return Exprs.intExpr(Exprs.call("min", arguments(first, more)));
-  }
-
-  /**
-   * {@return {@code min(a, b, ...)}}
-   *
-   * @param arguments the arguments, at least one
-   */
-  public static IntExpr min(List<? extends Expr> arguments) {
-    return Exprs.intExpr(Exprs.call("min", arguments));
-  }
-
-  /**
-   * {@return {@code max(a, b, ...)}; of one array, its greatest element}
-   *
-   * @param first the first argument
-   * @param more more arguments
-   */
-  public static IntExpr max(Expr first, Expr... more) {
-    return Exprs.intExpr(Exprs.call("max", arguments(first, more)));
-  }
-
-  /**
-   * {@return {@code max(a, b, ...)}}
-   *
-   * @param arguments the arguments, at least one
-   */
-  public static IntExpr max(List<? extends Expr> arguments) {
-    return Exprs.intExpr(Exprs.call("max", arguments));
-  }
-
-  /**
-   * {@return {@code distinct(a, b, ...)}; of one array, whether its elements differ}
-   *
-   * @param first the first argument
-   * @param more more arguments
-   */
-  public static IntExpr distinct(Expr first, Expr... more) {
-    return Exprs.intExpr(Exprs.call("distinct", arguments(first, more)));
-  }
-
-  /**
-   * {@return {@code distinct(a, b, ...)}}
-   *
-   * @param arguments the arguments, at least one
-   */
-  public static IntExpr distinct(List<? extends Expr> arguments) {
-    return Exprs.intExpr(Exprs.call("distinct", arguments));
-  }
-
-  /**
-   * {@return {@code sum(x in domain: body)}}
-   *
-   * @param <E> what the domain gives the body
-   * @param domain the domain
-   * @param body a function of the comprehension variable
-   */
-  public static <E> IntExpr sum(Domain<E> domain, Function<? super E, ? extends Expr> body) {
-    return Exprs.comprehension("sum", domain, body);
-  }
-
-  /**
-   * {@return {@code all(x in domain: body)}}
-   *
-   * @param <E> what the domain gives the body
-   * @param domain the domain
-   * @param body a function of the comprehension variable
-   */
-  public static <E> IntExpr all(Domain<E> domain, Function<? super E, ? extends Expr> body) {
-    return Exprs.comprehension("all", domain, body);
-  }
-
-  /**
-   * {@return {@code any(x in domain: body)}}
-   *
-   * @param <E> what the domain gives the body
-   * @param domain the domain
-   * @param body a function of the comprehension variable
-   */
-  public static <E> IntExpr any(Domain<E> domain, Function<? super E, ? extends Expr> body) {
-    return Exprs.comprehension("any", domain, body);
-  }
-
-  /**
-   * {@return {@code count(x in domain: body)}}
-   *
-   * @param <E> what the domain gives the body
-   * @param domain the domain
-   * @param body a function of the comprehension variable
-   */
-  public static <E> IntExpr count(Domain<E> domain, Function<? super E, ? extends Expr> body) {
-    return Exprs.comprehension("count", domain, body);
-  }
-
-  /**
-   * {@return {@code count(domain)}}
-   *
-   * @param domain the domain
-   */
-  public static IntExpr count(Domain<?> domain) {
-    return Exprs.intExpr(new Node(new Op.CallOp("count", 1), Exprs.domain(domain)));
-  }
-
-  /**
-   * {@return {@code size(domain)}}
-   *
-   * @param domain the domain
-   */
-  public static IntExpr size(Domain<?> domain) {
-    return Exprs.intExpr(new Node(new Op.CallOp("size", 1), Exprs.domain(domain)));
-  }
-
-  /**
-   * {@return {@code defined(name)}}
-   *
-   * @param name a handle, a lookup or a comprehension variable
-   */
-  public static IntExpr defined(Expr name) {
-    return Exprs.intExpr(new Node(new Op.CallOp("defined", 1), Exprs.node(name)));
-  }
-
-  /**
-   * {@return {@code defined(records)}, of the record list of {@code record}}
-   *
-   * @param record the record name
-   */
-  public static IntExpr defined(RecordName record) {
-    return defined(record.list());
-  }
-
-  /**
-   * {@return {@code defined(records)}}
-   *
-   * @param records the record list
-   */
-  public static IntExpr defined(RecordList records) {
-    return Exprs.intExpr(new Node(new Op.CallOp("defined", 1), records.node));
-  }
-
-  /**
-   * {@return {@code defined(record)}}
-   *
-   * @param record the record
-   */
-  public static IntExpr defined(RecordExpr record) {
-    return Exprs.intExpr(new Node(new Op.CallOp("defined", 1), record.node));
-  }
-
-  /**
-   * {@return {@code domain}, whose comprehension variable {@link Over#named} can name}
-   *
-   * @param <E> what the domain gives the body
-   * @param domain the domain
-   */
-  public static <E> Over<E> over(Domain<E> domain) {
-    return new Over<>(domain, null);
+  public static <S> Over<S> over(Expr<S> array) {
+    return new Over<>(array, null, null);
   }
 }

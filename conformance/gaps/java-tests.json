@@ -16,45 +16,20 @@
       "reason": "The saved module tests the 0.1 API. Its build is left out of java/settings.gradle.kts and the historical job runs it at the saved revision. The owning task ports it to 1.0.",
       "replacement": "java/iris-consumer"
     },
-    "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/BuilderTest.kt#aFailedCheckNamesTheCallersLine": {
+    "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/BuilderTest.kt": {
       "task": "v1-049",
-      "reason": "The saved test method builds or reads a spec through the Kotlin builder, which refuses to build until spec builders write Iris 1.0. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/BuilderTest.kt#aCheckOfTheWholeSpecNamesTheCallersLine"
+      "reason": "The saved source tests the Kotlin builder over the 0.1 Java builder, whose 1.0 API is another. The historical job runs it at the saved revision. The owning task writes the Kotlin builder and its tests for 1.0.",
+      "replacement": "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/JavaBuilderTest.kt"
     },
-    "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/BuilderTest.kt#aHelperCalledTwiceWithTwoNamesMakesTwoEntries": {
+    "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/CompileTest.kt": {
       "task": "v1-049",
-      "reason": "The saved test method builds or reads a spec through the Kotlin builder, which refuses to build until spec builders write Iris 1.0. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/BuilderTest.kt#aHelperCalledTwiceWithOneNameFailsAtTheHelpersLine"
+      "reason": "The saved source tests the Kotlin builder over the 0.1 Java builder, whose 1.0 API is another. The historical job runs it at the saved revision. The owning task writes the Kotlin builder and its tests for 1.0.",
+      "replacement": "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/JavaBuilderTest.kt"
     },
-    "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/BuilderTest.kt#aRedefinitionGoesThroughTheHandle": {
+    "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/JobshopTest.kt": {
       "task": "v1-049",
-      "reason": "The saved test method builds or reads a spec through the Kotlin builder, which refuses to build until spec builders write Iris 1.0. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/BuilderTest.kt#everyDefinitionByNameTakesOnlyANewName"
-    },
-    "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/BuilderTest.kt#blocksNestAndTypeTheirDefinitions": {
-      "task": "v1-049",
-      "reason": "The saved test method builds or reads a spec through the Kotlin builder, which refuses to build until spec builders write Iris 1.0. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/BuilderTest.kt#everyBlockPrintsItsStatement"
-    },
-    "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/BuilderTest.kt#parametersWithHandleDefaultsAreScalars": {
-      "task": "v1-049",
-      "reason": "The saved test method builds or reads a spec through the Kotlin builder, which refuses to build until spec builders write Iris 1.0. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/BuilderTest.kt#everyBlockPrintsItsStatement"
-    },
-    "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/BuilderTest.kt#theDynamicFormsPrintAndRead": {
-      "task": "v1-049",
-      "reason": "The saved test method builds or reads a spec through the Kotlin builder, which refuses to build until spec builders write Iris 1.0. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/BuilderTest.kt#everyBlockPrintsItsStatement"
-    },
-    "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/BuilderTest.kt#theReadmeExampleReads": {
-      "task": "v1-049",
-      "reason": "The saved test method builds or reads a spec through the Kotlin builder, which refuses to build until spec builders write Iris 1.0. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/BuilderTest.kt#everyBlockPrintsItsStatement"
-    },
-    "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/JobshopTest.kt#theBuiltSpecReadsWhatTheTextSpecReads": {
-      "task": "v1-049",
-      "reason": "The saved test method builds or reads a spec through the Kotlin builder, which refuses to build until spec builders write Iris 1.0. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/JobshopTest.kt#theBuilderPrintsTheRunningExample"
+      "reason": "The saved source tests the Kotlin builder over the 0.1 Java builder, whose 1.0 API is another. The historical job runs it at the saved revision. The owning task writes the Kotlin builder and its tests for 1.0.",
+      "replacement": "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/JavaBuilderTest.kt"
     },
     "java/iris-processor": {
       "task": "v1-046",
@@ -70,61 +45,6 @@
       "task": "v1-046",
       "reason": "The saved module tests the 0.1 API. Its build is left out of java/settings.gradle.kts and the historical job runs it at the saved revision. The owning task ports it to 1.0.",
       "replacement": "java/iris-consumer"
-    },
-    "java/iris/src/test/java/dev/gecode/iris/RecordReaderTest.java": {
-      "task": "v1-046",
-      "reason": "The saved source tests the 0.1 API or corpus. The historical job runs it at the saved revision. The owning task ports what it covers to 1.0.",
-      "replacement": "java/iris/src/test/java/dev/gecode/iris/OpeningJobShopTest.java"
-    },
-    "java/iris/src/test/java/dev/gecode/iris/build/CallSitesTest.java": {
-      "task": "v1-046",
-      "reason": "The saved source tests the 0.1 API or corpus. The historical job runs it at the saved revision. The owning task ports what it covers to 1.0.",
-      "replacement": "java/iris/src/test/java/dev/gecode/iris/build/ChecksTest.java"
-    },
-    "java/iris/src/test/java/dev/gecode/iris/build/ChecksTest.java#aLanguageErrorNamesTheStatementThatEmittedTheLine": {
-      "task": "v1-046",
-      "reason": "The saved test method reads 0.1 data or reaches 0.1 behavior that the live package refuses. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris/src/test/java/dev/gecode/iris/build/ChecksTest.java#passes"
-    },
-    "java/iris/src/test/java/dev/gecode/iris/build/ChecksTest.java#theLanguageDecidesTheRest": {
-      "task": "v1-046",
-      "reason": "The saved test method reads 0.1 data or reaches 0.1 behavior that the live package refuses. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris/src/test/java/dev/gecode/iris/build/ChecksTest.java#passes"
-    },
-    "java/iris/src/test/java/dev/gecode/iris/build/JobshopTest.java": {
-      "task": "v1-046",
-      "reason": "The saved source tests the 0.1 API or corpus. The historical job runs it at the saved revision. The owning task ports what it covers to 1.0.",
-      "replacement": "java/iris/src/test/java/dev/gecode/iris/build/PrintingTest.java"
-    },
-    "java/iris/src/test/java/dev/gecode/iris/build/PrintingTest.java#aBuiltSpecReads": {
-      "task": "v1-046",
-      "reason": "The saved test method reads 0.1 data or reaches 0.1 behavior that the live package refuses. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris/src/test/java/dev/gecode/iris/build/PrintingTest.java#passesChecks"
-    },
-    "java/iris/src/test/java/dev/gecode/iris/build/PrintingTest.java#numEntriesReadAsNumbers": {
-      "task": "v1-046",
-      "reason": "The saved test method reads 0.1 data or reaches 0.1 behavior that the live package refuses. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris/src/test/java/dev/gecode/iris/build/PrintingTest.java#passesChecks"
-    },
-    "java/iris/src/test/java/dev/gecode/iris/build/ReadingTest.java": {
-      "task": "v1-046",
-      "reason": "The saved source tests the 0.1 API or corpus. The historical job runs it at the saved revision. The owning task ports what it covers to 1.0.",
-      "replacement": "java/iris/src/test/java/dev/gecode/iris/build/PrintingTest.java"
-    },
-    "java/iris/src/test/java/dev/gecode/iris/internal/syntax/LargeStackTest.java#theAnalysisOfOutputEntriesStopsOnAnInterrupt": {
-      "task": "v1-046",
-      "reason": "The saved test method reads 0.1 data or reaches 0.1 behavior that the live package refuses. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris/src/test/java/dev/gecode/iris/internal/syntax/LargeStackTest.java#preparationStopsOnAnInterrupt"
-    },
-    "java/iris/src/test/java/dev/gecode/iris/internal/syntax/OutputEntriesDifferentialTest.java": {
-      "task": "v1-046",
-      "reason": "The saved source tests the 0.1 API or corpus. The historical job runs it at the saved revision. The owning task ports what it covers to 1.0.",
-      "replacement": "java/iris/src/test/java/dev/gecode/iris/SpecTest.java"
-    },
-    "java/iris/src/test/java/dev/gecode/iris/internal/syntax/OutputEntriesTest.java": {
-      "task": "v1-046",
-      "reason": "The saved source tests the 0.1 API or corpus. The historical job runs it at the saved revision. The owning task ports what it covers to 1.0.",
-      "replacement": "java/iris/src/test/java/dev/gecode/iris/SpecTest.java"
     }
   }
 }

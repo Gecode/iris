@@ -156,61 +156,27 @@ runtime class path.
 
 ## Spec builder
 
-`dev.gecode.iris.kotlin.build` is a type-safe builder over the Java builder
-`dev.gecode.iris.build`, with lambdas with receivers marked `@DslMarker`.
-The Java builder still prints Iris 0.1: its checks run, and `build()` and
-`irisSpec` then throw `UnsupportedOperationException` until builders write
-Iris 1.0 (task v1-046). The tests that build or read through it return with
-task v1-049, and `java/iris-views` and `java/iris-examples` with the tasks
-that `conformance/gaps/java-tests.json` names.
-This section describes the builder as it was for Iris 0.1:
+The Kotlin builder `dev.gecode.iris.kotlin.build` was a layer over the Java
+builder of Iris 0.1. The Java builder now writes Iris 1.0 with another API, so
+that layer is gone until task v1-049 writes the Kotlin builder on the new one.
+Its tests are listed in `conformance/gaps/java-tests.json`, and the saved
+revision named there holds its sources.
+
+Until then Kotlin code can use the Java builder and its typed handles directly,
+as `JavaBuilderTest` does:
 
 ```kotlin
-import dev.gecode.iris.kotlin.build.*
-
-val (spec, handles) =
-    irisSpec("pairs") {
-        val n = read("n", atLeast(0))
-        val (a, b) = repeat(n) { read("a", int()) to read("b", int()) }
-        check(sum(a) le 100, "the a column is too large")
-        Triple(n, a, b)
-    }
-val (n, a, b) = handles
-val data = spec.read("2 1 2 3 4")
-val first: LongArray = data[a]
+val n = int0("n")
+val values = int1("values")
+val spec = spec {
+    read(n, atLeast(0))
+    read(values, array(n, intType()))
+}
+val numbers: LongArray = spec.read("2 5 6")[values]
 ```
 
-Each block's receiver has a class for its depth and optionality, `Scope0` to
-`Scope3`, `OptionalScope0` to `OptionalScope3` and `DeepScope` beyond, so a read
-returns a handle of the exact view type, such as `IntField<LongArray>` in a
-`repeat`. The operators are Kotlin's where they mean the same as in Iris: `+`,
-`-`, `*`, `/`, `%`, unary `-` and `!`, and the ranges `lo..hi` and `lo..<hi`.
-Comparisons and logic are the infix functions `lt`, `le`, `gt`, `ge`, `eq`,
-`ne`, `and` and `or`. `x[field]` is a record's field and `x.at(i)` an index.
-Captures are delegated properties, `val n by capture(int())`. A definition
-that takes a name, such as `read("n", int())`, `let`, `param` or a capture,
-declares it, so a name that the builder has already declared is an error, as
-for a helper called twice with one name; redefinition goes through the handle,
-as in `read(n, float())`. A helper takes the scope as a context parameter. `irisBuilder` returns the text and the
-handles without parsing, and `build()` parses. Every statement calls the Java
-builder, so the checks and their errors are Java's, and an error names the
-caller's line in Kotlin. `forwardInt`, `forwardDynamic`, `undefined`, `dynamic`
-and `.dynamic()` are the dynamic forms.
-[docs/builders.md](../../docs/builders.md#kotlin) has the full example.
-
-`iris gen builder --lang kotlin SPEC` prints a program that builds a text spec
-with this builder, and `iris gen --lang kotlin SPEC` prints an object with a
-typed handle for each entry of a text spec, such as
-`public val machine: IntField<List<LongArray>> = int2("machine")`, read as
-`data[Jobshop.machine]`. The factories it calls, `int0` to `int3`, `intN`,
-`dynamic` and their kin, are in this package. `java/iris-views` compiles the
-objects of every format and reads each case through them.
-
-`java/iris-examples` has a builder for each format in `formats/`, in
-`src/main/kotlin/examples`, beside the Java ones; `FormatBuildersTest` reads
-every case of each format through them.
-
-The kotlinx.serialization decoder of §8.3 comes later.
+An optional handle such as `optionalString0("name")` is a
+`StringField<String?>`, so `data[name]` is a `String?`.
 
 ## Building and testing
 
