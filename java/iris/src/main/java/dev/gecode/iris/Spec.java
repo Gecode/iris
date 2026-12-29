@@ -26,9 +26,10 @@ import org.jspecify.annotations.Nullable;
  * threads can share it and each read starts afresh.
  *
  * <p>This package reads the subset of the language that the opening job shop, DIMACS CNF, PSPLIB,
- * QAPLIB and tours with time windows need: int, adjusted int and string scalars, blocks, bounded
- * lines and line patterns, counted, open and terminated arrays, matrices, the input settings, named
- * readers, discarded reads, local and computed values, checked integer arithmetic and the
+ * QAPLIB, tours with time windows, Nonogram and DIMACS colouring need: int, adjusted int and string
+ * scalars, blocks, bounded lines and line patterns, counted, open and terminated arrays, matrices,
+ * sections with labels, optional, repeated and keyed arms and defaults, the input settings, named
+ * readers, discarded reads, local, computed and absent values, checked integer arithmetic and the
  * aggregates. Parsing refuses any other form, which a later task implements, with an {@link
  * UnsupportedOperationException} naming that task.
  *

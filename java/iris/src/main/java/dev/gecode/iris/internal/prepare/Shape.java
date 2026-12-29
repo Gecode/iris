@@ -13,7 +13,9 @@ import org.jspecify.annotations.Nullable;
  * are at the record's own row. The elements of an array at row {@code r} are the rows from entry
  * {@code r} up to entry {@code r + 1} of its offsets column, which starts with 0. Projecting a
  * field through an array keeps the array's offsets and replaces its element by the field's shape,
- * so a projection reads the same columns without copying.
+ * so a projection reads the same columns without copying. The values of an optional or keyed
+ * section are stored in the order they are read, and a column of rows finds them; its entry is -1
+ * where the value is absent.
  *
  * <p>The start columns, which exist only for a reader spec with checks, hold where each record or
  * array starts in the input, for the witnesses of failed checks; -1 names no start column.
@@ -31,11 +33,21 @@ public sealed interface Shape extends Type {
 
   /** {@return whether the values are records, or arrays of records at some level} */
   default boolean hasFields() {
-    Shape at = this;
+    Shape at = content();
     while (at instanceof Rows rows) {
-      at = rows.element();
+      at = rows.element().content();
     }
     return at instanceof RecordShape;
+  }
+
+  /** {@return whether a value can be absent} */
+  default boolean optional() {
+    return false;
+  }
+
+  /** {@return the shape of a present value: a scalar, record, array or matrix} */
+  default Shape content() {
+    return this;
   }
 
   /**
@@ -43,10 +55,8 @@ public sealed interface Shape extends Type {
    *
    * @param column the column of its values
    * @param type the type of its values
-   * @param starts for a computed field, the start column of the record that defines it, whose start
-   *     is the value's input location; otherwise -1
    */
-  record ScalarShape(int column, Type.Scalar type, int starts) implements Shape {
+  record ScalarShape(int column, Type.Scalar type) implements Shape {
     @Override
     public Schema schema() {
       return type.schema();
@@ -63,8 +73,47 @@ public sealed interface Shape extends Type {
     }
   }
 
+  /**
+   * A value stored at another row, which can be absent.
+   *
+   * @param index the value column that holds, at each row, the row of the value, or -1 if it is
+   *     absent
+   * @param element the shape of the value at that row
+   * @param absent whether an entry can be -1, which a check can rule out for a value of the result
+   */
+  record IndexedShape(int index, Shape element, boolean absent) implements Shape {
+    @Override
+    public Schema schema() {
+      Schema schema = element.schema();
+      return absent && !(schema instanceof Schema.OptionalSchema)
+          ? new Schema.OptionalSchema(schema)
+          : schema;
+    }
+
+    @Override
+    public Type.@Nullable Scalar scalar() {
+      return element.scalar();
+    }
+
+    @Override
+    public @Nullable Shape select(String name) {
+      Shape selected = element.select(name);
+      return selected == null ? null : new IndexedShape(index, selected, absent);
+    }
+
+    @Override
+    public boolean optional() {
+      return absent || element.optional();
+    }
+
+    @Override
+    public Shape content() {
+      return element.content();
+    }
+  }
+
   /** The shape of a value with elements that an index selects: an array, or a matrix's rows. */
-  sealed interface Rows extends Shape permits ArrayShape, MatrixShape {
+  sealed interface Rows extends Shape permits ArrayShape, MatrixShape, FlatShape {
     /** {@return the column of the offsets of the elements} */
     int offsets();
 
@@ -86,8 +135,14 @@ public sealed interface Shape extends Type {
    * @param offsets the column of its offsets
    * @param element the shape of its elements
    * @param starts the start column of the array, or -1
+   * @param projected whether the elements are fields of the array's elements
    */
-  record ArrayShape(int offsets, Shape element, int starts) implements Rows {
+  record ArrayShape(int offsets, Shape element, int starts, boolean projected) implements Rows {
+    /** An array with its own elements. */
+    public ArrayShape(int offsets, Shape element, int starts) {
+      this(offsets, element, starts, false);
+    }
+
     @Override
     public Schema schema() {
       return new Schema.ArraySchema(element.schema());
@@ -96,7 +151,32 @@ public sealed interface Shape extends Type {
     @Override
     public @Nullable Shape select(String name) {
       Shape selected = element.select(name);
-      return selected == null ? null : new ArrayShape(offsets, selected, starts);
+      return selected == null ? null : new ArrayShape(offsets, selected, starts, true);
+    }
+  }
+
+  /**
+   * The array that {@code flatten} gathers while an expression is evaluated. Its elements keep
+   * their places, and the array itself has none.
+   *
+   * @param offsets the column of its offsets
+   * @param element the shape of its elements
+   */
+  record FlatShape(int offsets, Shape element) implements Rows {
+    @Override
+    public int starts() {
+      return -1;
+    }
+
+    @Override
+    public Schema schema() {
+      return new Schema.ArraySchema(element.schema());
+    }
+
+    @Override
+    public @Nullable Shape select(String name) {
+      Shape selected = element.select(name);
+      return selected == null ? null : new FlatShape(offsets, selected);
     }
   }
 

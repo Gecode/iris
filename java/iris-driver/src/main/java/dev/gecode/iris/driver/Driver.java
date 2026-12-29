@@ -57,7 +57,7 @@ public final class Driver {
    * Runs the request {@code args} with the spec that {@code loader} gives for the request's spec
    * path, writing a document to {@code out} and diagnostics to {@code err}. An {@link
    * IrisException} from the loader answers as a language error, an {@link
-   * UnsupportedOperationException} as misuse, and an {@link IOException} as a host failure.
+   * UnsupportedOperationException} as misuse, and an {@link IOException} as a stop.
    *
    * @param args the driver command and its arguments
    * @param out where the document goes
@@ -66,21 +66,37 @@ public final class Driver {
    * @return the exit status of the protocol
    */
   public static int run(String[] args, OutputStream out, PrintStream err, SpecLoader loader) {
+    Response response;
     try {
-      Response response = respond(Request.of(args), loader);
-      out.write(response.document().getBytes(UTF_8));
-      out.flush();
-      return response.status();
+      response = respond(Request.of(args), loader);
     } catch (Misuse e) {
       err.println("iris-driver: " + e.getMessage());
       return MISUSE;
     } catch (UnsupportedOperationException e) {
       err.println("iris-driver: unsupported: " + e.getMessage());
       return MISUSE;
-    } catch (IOException | RuntimeException | OutOfMemoryError e) {
+    } catch (IOException e) {
+      response = stop("io", e, err);
+    } catch (IllegalStateException | OutOfMemoryError e) {
+      response = stop("resource", e, err);
+    } catch (RuntimeException e) {
       err.println("iris-driver: " + e);
       return HOST_FAILURE;
     }
+    try {
+      out.write(response.document().getBytes(UTF_8));
+      out.flush();
+      return response.status();
+    } catch (IOException e) {
+      err.println("iris-driver: " + e);
+      return HOST_FAILURE;
+    }
+  }
+
+  /** Returns the stop document of a resource stop or of a file that cannot be read. */
+  private static Response stop(String kind, Throwable cause, PrintStream err) {
+    err.println("iris-driver: " + cause);
+    return new Response(Json.stop(kind, cause.toString()), HOST_FAILURE);
   }
 
   /** A document for standard output, with the exit status of the request. */

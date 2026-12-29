@@ -40,9 +40,9 @@ final class Evaluator {
     slotValues[slot] = value;
   }
 
-  /** Evaluates {@code value} into {@code slot}. */
+  /** Evaluates {@code value} into {@code slot}, without requiring that it is present. */
   void assign(int slot, Plan.Expr value) {
-    if (Plan.scalar(value) != null) {
+    if (Plan.type(value).direct()) {
       slotValues[slot] = scalar(value);
     } else {
       slotPlaces[slot] = place(value);
@@ -89,31 +89,85 @@ final class Evaluator {
           String text = executor.string(scalar(size.target()));
           yield text.codePointCount(0, text.length());
         }
-        Place array = place(size.target());
+        Place array = value(size.target());
         yield end(array) - start(array);
       }
-      case Plan.Distinct distinct -> firstRepeat(place(distinct.target())) < 0 ? 1 : 0;
+      case Plan.Present present -> isPresent(present.target()) ? 1 : 0;
+      case Plan.Distinct distinct -> firstRepeat(distinct) < 0 ? 1 : 0;
       case Plan.Sum sum -> {
-        Place array = place(sum.target());
+        Place array = value(sum.target());
+        Region region = Plan.region(sum.target());
         long total = 0;
         for (int row = start(array); row < end(array); row++) {
-          total = add(total, element(array, row), sum.region());
+          total = add(total, element(array, row, region), sum.region());
         }
         yield total;
       }
       case Plan.Extremum extremum -> {
-        Place array = place(extremum.target());
-        yield element(array, extremum(array, extremum));
+        int row = extremum(extremum);
+        yield element(value(extremum.target()), row, Plan.region(extremum.target()));
       }
       case Plan.Fold fold -> fold(fold);
+      case Plan.Flatten flatten -> throw new IllegalStateException("not a scalar: " + flatten);
     };
   }
 
-  /** Evaluates a record or array expression. */
-  Place place(Plan.Expr expression) {
-    if (!(expression instanceof Plan.Load load)) {
-      throw new IllegalStateException("not a record or array: " + expression);
+  private boolean isPresent(Plan.Expr target) {
+    if (Plan.type(target).direct()) {
+      scalar(target);
+      return true;
     }
+    return !isAbsent(resolve(place(target)));
+  }
+
+  /** Evaluates an expression that has a place and requires that its value is present. */
+  Place value(Plan.Expr expression) {
+    return demand(place(expression), Plan.region(expression));
+  }
+
+  /**
+   * Evaluates an expression that has a place: a path, except to a value that a slot holds itself,
+   * or a flattened array. The value may be absent.
+   */
+  Place place(Plan.Expr expression) {
+    return switch (expression) {
+      case Plan.Load load -> follow(load);
+      case Plan.Flatten flatten -> flatten(flatten);
+      default -> throw new IllegalStateException("no place: " + expression);
+    };
+  }
+
+  /**
+   * Returns the place of the value itself at {@code place}, behind the rows that find it, or the
+   * place of the first of them that says it is absent.
+   */
+  Place resolve(Place place) {
+    Place at = place;
+    while (at.shape() instanceof Shape.IndexedShape indexed) {
+      long row = executor.value(indexed.index(), at.row());
+      if (row < 0) {
+        return at;
+      }
+      at = new Place(indexed.element(), (int) row);
+    }
+    return at;
+  }
+
+  /** Returns whether the resolved {@code place} has no value. */
+  static boolean isAbsent(Place place) {
+    return place.shape() instanceof Shape.IndexedShape;
+  }
+
+  /** Returns the place of the value itself at {@code place}, which {@code region} needs. */
+  private Place demand(Place place, Region region) {
+    Place value = resolve(place);
+    if (isAbsent(value)) {
+      throw executor.absent(value, region);
+    }
+    return value;
+  }
+
+  private Place follow(Plan.Load load) {
     Shape shape;
     int row;
     switch (load.root()) {
@@ -133,8 +187,8 @@ final class Evaluator {
     for (Plan.Selector selector : load.selectors()) {
       switch (selector) {
         case Plan.Member(String name, Shape selected) -> shape = selected;
-        case Plan.Subscript(Plan.Expr index, Region region) -> {
-          Place array = new Place(shape, row);
+        case Plan.Subscript(Plan.Expr index, Region base, Region region) -> {
+          Place array = demand(new Place(shape, row), base);
           long value = scalar(index);
           int start = start(array);
           int size = end(array) - start;
@@ -145,18 +199,39 @@ final class Evaluator {
                 region);
           }
           row = start + (int) value;
-          shape = ((Shape.Rows) shape).element();
+          shape = ((Shape.Rows) array.shape()).element();
         }
       }
     }
     return new Place(shape, row);
   }
 
+  /** Gathers the elements of an array without one layer. */
+  private Place flatten(Plan.Flatten flatten) {
+    Place array = value(flatten.target());
+    Shape element = ((Shape.Rows) array.shape()).element();
+    Column rows = executor.column(flatten.index());
+    rows.clear();
+    for (int row = start(array); row < end(array); row++) {
+      LargeStack.stopIfInterrupted();
+      Place inner = resolve(new Place(element, row));
+      if (!element.optional()) {
+        for (int k = start(inner); k < end(inner); k++) {
+          rows.add(k);
+        }
+      } else if (!isAbsent(inner)) {
+        rows.add(inner.row());
+      }
+    }
+    executor.offsets(flatten.shape().offsets()).put(1, rows.size());
+    return new Place(flatten.shape(), 0);
+  }
+
   private long load(Plan.Load load) {
-    if (load.root() instanceof Plan.SlotRoot slot && slot.type().scalar() != null) {
+    if (load.root() instanceof Plan.SlotRoot slot && slot.type().direct()) {
       return slotValues[slot.slot()];
     }
-    Place value = place(load);
+    Place value = demand(follow(load), load.region());
     return executor.value(((Shape.ScalarShape) value.shape()).column(), value.row());
   }
 
@@ -241,20 +316,25 @@ final class Evaluator {
     return executor.offset(((Shape.Rows) array.shape()).offsets(), array.row() + 1);
   }
 
-  /** Returns the scalar element of {@code array} at {@code row}. */
-  long element(Place array, int row) {
-    Shape.ScalarShape element = (Shape.ScalarShape) ((Shape.ArrayShape) array.shape()).element();
-    return executor.value(element.column(), row);
+  /** Returns the scalar element of {@code array} at {@code row}, which {@code region} needs. */
+  private long element(Place array, int row, Region region) {
+    Shape element = ((Shape.Rows) array.shape()).element();
+    if (element instanceof Shape.ScalarShape scalar) {
+      return executor.value(scalar.column(), row);
+    }
+    Place value = demand(new Place(element, row), region);
+    return executor.value(((Shape.ScalarShape) value.shape()).column(), value.row());
   }
 
-  /** Returns the row of the first repeated scalar of {@code array}, or -1. */
-  int firstRepeat(Place array) {
-    Shape.ScalarShape element = (Shape.ScalarShape) ((Shape.ArrayShape) array.shape()).element();
-    boolean strings = element.type() == Type.Scalar.STRING;
+  /** Returns the row of the first repeated scalar of the array of {@code distinct}, or -1. */
+  int firstRepeat(Plan.Distinct distinct) {
+    Place array = value(distinct.target());
+    Region region = Plan.region(distinct.target());
+    boolean strings = ((Shape.Rows) array.shape()).element().scalar() == Type.Scalar.STRING;
     Set<Object> seen = new HashSet<>();
     for (int row = start(array); row < end(array); row++) {
       LargeStack.stopIfInterrupted();
-      long value = element(array, row);
+      long value = element(array, row, region);
       if (!seen.add(strings ? executor.string(value) : (Object) value)) {
         return row;
       }
@@ -262,18 +342,23 @@ final class Evaluator {
     return -1;
   }
 
-  /** Returns the row of the first least or greatest element. */
-  int extremum(Place array, Plan.Extremum extremum) {
+  /** Returns the row of the first least or greatest element of the array of {@code extremum}. */
+  int extremum(Plan.Extremum extremum) {
+    Place array = value(extremum.target());
+    Region region = Plan.region(extremum.target());
     int start = start(array);
     int end = end(array);
     if (start == end) {
       throw error(ErrorCode.E_EVAL_EMPTY, "the array is empty", extremum.region());
     }
     int best = start;
+    long bestValue = element(array, start, region);
     for (int row = start + 1; row < end; row++) {
-      int order = compare(extremum.type(), element(array, row), element(array, best));
+      long value = element(array, row, region);
+      int order = compare(extremum.type(), value, bestValue);
       if (extremum.max() ? order > 0 : order < 0) {
         best = row;
+        bestValue = value;
       }
     }
     return best;
@@ -298,7 +383,7 @@ final class Evaluator {
   }
 
   private long fold(Plan.Fold fold) {
-    Place array = place(fold.collection());
+    Place array = value(fold.collection());
     return switch (fold.kind()) {
       case SUM -> {
         long total = 0;

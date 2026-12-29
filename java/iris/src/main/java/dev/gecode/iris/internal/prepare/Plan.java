@@ -3,6 +3,7 @@ package dev.gecode.iris.internal.prepare;
 import dev.gecode.iris.internal.syntax.Ast;
 import dev.gecode.iris.internal.syntax.Region;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -14,7 +15,7 @@ import org.jspecify.annotations.Nullable;
  * level deeper. While a block runs, the reader keeps the row of its record and the length of its
  * result path at that depth, which is all a reference to one of its fields needs. Local values,
  * iteration indices and expression binders live in slots, which hold an int, bool or string scalar,
- * or the shape and row of a record or array.
+ * or the shape and row of any other value.
  */
 @SuppressWarnings("ArrayRecordComponent") // The plan is immutable once prepared; no one copies it.
 public final class Plan {
@@ -31,10 +32,21 @@ public final class Plan {
       case Logic logic -> Type.Scalar.BOOL;
       case Not not -> Type.Scalar.BOOL;
       case Size size -> Type.Scalar.INT;
+      case Present present -> Type.Scalar.BOOL;
+      case Flatten flatten -> flatten.shape();
       case Distinct distinct -> Type.Scalar.BOOL;
       case Sum sum -> Type.Scalar.INT;
       case Extremum extremum -> extremum.type();
       case Fold fold -> fold.kind() == FoldKind.SUM ? Type.Scalar.INT : Type.Scalar.BOOL;
+    };
+  }
+
+  /** Returns the region that reports that the value of {@code expression} is absent. */
+  public static Region region(Expr expression) {
+    return switch (expression) {
+      case Load load -> load.region();
+      case Flatten flatten -> flatten.region();
+      default -> throw new IllegalStateException("never absent: " + expression);
     };
   }
 
@@ -45,7 +57,7 @@ public final class Plan {
 
   /** A statement of a block. */
   public sealed interface Action
-      permits ReadField, Compute, Local, Check, Expect, LineOf, SkipBlankLines, Run {}
+      permits ReadField, Compute, Local, Check, Expect, LineOf, SkipBlankLines, Run, Sections {}
 
   /**
    * Reads a field into the current record, or a value to discard.
@@ -56,13 +68,14 @@ public final class Plan {
   public record ReadField(@Nullable String name, Reader reader) implements Action {}
 
   /**
-   * Computes a scalar field of the current record.
+   * Computes a field of the current record, which copies a value that is stored already.
    *
    * @param name the field name
    * @param value its expression
-   * @param column the column of its values
+   * @param shape where its value is stored, in columns of its own
+   * @param starts the start column of the record, whose start locates a value that selects no input
    */
-  public record Compute(String name, Expr value, int column) implements Action {}
+  public record Compute(String name, Expr value, Shape shape, int starts) implements Action {}
 
   /**
    * Computes a local value.
@@ -116,6 +129,115 @@ public final class Plan {
    */
   public record Run(Reader reader) implements Action {}
 
+  /**
+   * Reads sections, whose arms and terminator store fields of the current record.
+   *
+   * @param keyword the keyword {@code sections}
+   * @param until the keyword {@code until}
+   * @param arms the arms in order
+   * @param skipOther whether a line that no label matches is skipped
+   * @param terminator the terminator line, or null if the sections end with the input
+   * @param depth the depth of the current record
+   */
+  public record Sections(
+      Region keyword,
+      Region until,
+      List<Arm> arms,
+      boolean skipOther,
+      @Nullable Terminator terminator,
+      int depth)
+      implements Action {}
+
+  /**
+   * The line that ends sections.
+   *
+   * @param line the pattern that reads it
+   * @param word the UTF-8 bytes of the word that a line starting with them commits to, or null if
+   *     an int commits to the terminator
+   */
+  public record Terminator(PatternLine line, byte @Nullable [] word) {}
+
+  /**
+   * An arm of sections.
+   *
+   * @param name the field name, or null for {@code _}
+   * @param labels the labels, at least one
+   * @param after whether the section is read after its header line
+   * @param occurrence how often it occurs, and where its value is stored
+   * @param prerequisites the earlier arms that its reader uses, in order
+   * @param reader the reader of a section, or of the payload of a keyed one
+   * @param payload the number of the counter of its rows, if it stores a value at the next row of
+   *     its own columns; -1 if it stores one at the row of the record
+   */
+  public record Arm(
+      @Nullable String name,
+      List<Label> labels,
+      boolean after,
+      Occurrence occurrence,
+      int[] prerequisites,
+      Reader reader,
+      int payload) {}
+
+  /**
+   * A label of an arm.
+   *
+   * @param text its UTF-8 bytes, with a single space for each run of blanks and none beside a colon
+   * @param region the quoted string
+   */
+  public record Label(byte[] text, Region region) {}
+
+  /** How often an arm occurs, and where its value is stored. */
+  public sealed interface Occurrence permits Required, Default, Optional, Many, Keyed {}
+
+  /** Exactly once. */
+  public record Required() implements Occurrence {}
+
+  /**
+   * At most once, with a value for a section that does not occur.
+   *
+   * @param value the scalar
+   * @param region its literal
+   */
+  public record Default(long value, Region region) implements Occurrence {}
+
+  /**
+   * At most once.
+   *
+   * @param condition the condition under which the section must occur, or null
+   * @param index the column that holds the row of the value, or -1 if the section does not occur
+   */
+  public record Optional(@Nullable Expr condition, int index) implements Occurrence {}
+
+  /**
+   * Any number of times, giving an array.
+   *
+   * @param offsets the column of the array's offsets
+   * @param starts the start column of the array
+   */
+  public record Many(int offsets, int starts) implements Occurrence {}
+
+  /**
+   * At most once for each key of a range, giving an array with a slot for each key.
+   *
+   * @param keyword the keyword {@code keyed}
+   * @param low the first key, an int
+   * @param high the last key, an int
+   * @param offsets the column of the array's offsets
+   * @param starts the start column of the array
+   * @param index without a default, the column that holds the row of each slot's value, or -1 for a
+   *     key that does not occur
+   * @param fallback the value of a slot whose key does not occur, or null
+   */
+  public record Keyed(
+      Region keyword,
+      Expr low,
+      Expr high,
+      int offsets,
+      int starts,
+      int index,
+      @Nullable Default fallback)
+      implements Occurrence {}
+
   /** A reader. */
   public sealed interface Reader permits Scalar, Block, Line, PatternLine, Repeat, Matrix {}
 
@@ -128,7 +250,11 @@ public final class Plan {
     /** The rest of the bounded line, without its outer spaces and tabs. */
     REST,
     /** The whole bounded line. */
-    RAW
+    RAW,
+    /** A token that is a word of a closed vocabulary, as a string. */
+    CHOICE,
+    /** A token that is a word of a closed vocabulary, as the index of the word. */
+    INDEX
   }
 
   /**
@@ -140,6 +266,7 @@ public final class Plan {
    * @param high the upper bound, or null if unbounded above
    * @param highExclusive whether {@code high} is excluded
    * @param adjustment what to subtract from the value, or null
+   * @param words the value of each word of a vocabulary, or null for another reader
    * @param region the region of the scalar reader, which input errors report
    */
   public record Scalar(
@@ -149,8 +276,16 @@ public final class Plan {
       @Nullable Expr high,
       boolean highExclusive,
       @Nullable Adjustment adjustment,
+      @Nullable Map<String, Long> words,
       Region region)
       implements Reader {
+    /** {@return the type of the values} */
+    public Type.Scalar type() {
+      return kind == ScalarKind.INT || kind == ScalarKind.INDEX
+          ? Type.Scalar.INT
+          : Type.Scalar.STRING;
+    }
+
     /** {@return whether it reads the whole bounded line, or the rest of it} */
     public boolean readsLine() {
       return kind == ScalarKind.REST || kind == ScalarKind.RAW;
@@ -309,6 +444,8 @@ public final class Plan {
           Logic,
           Not,
           Size,
+          Present,
+          Flatten,
           Distinct,
           Sum,
           Extremum,
@@ -328,8 +465,10 @@ public final class Plan {
    * @param root where the path starts
    * @param selectors the fields and subscripts after it
    * @param type the type of the value: a shape, or a scalar type for some scalar slots
+   * @param region the path, which reports an absent value
    */
-  public record Load(Root root, List<Selector> selectors, Type type) implements Expr {}
+  public record Load(Root root, List<Selector> selectors, Type type, Region region)
+      implements Expr {}
 
   /** Where a path starts. */
   public sealed interface Root permits FieldRoot, SlotRoot {}
@@ -347,9 +486,7 @@ public final class Plan {
    * A local value, iteration index or binder.
    *
    * @param slot its slot
-   * @param type its type: a scalar type or a scalar shape for a slot that holds a scalar value,
-   *     whichever {@link Type#scalar()} names; a record or array shape for a slot that holds a
-   *     record or array
+   * @param type its type, which says whether the slot holds the value or its place
    */
   public record SlotRoot(int slot, Type type) implements Root {}
 
@@ -368,9 +505,10 @@ public final class Plan {
    * An element of an array.
    *
    * @param index the zero-based index, an int
+   * @param base the path before the brackets, which reports an absent array
    * @param region the brackets
    */
-  public record Subscript(Expr index, Region region) implements Selector {}
+  public record Subscript(Expr index, Region base, Region region) implements Selector {}
 
   /**
    * A comparison of two scalars of one type.
@@ -424,6 +562,25 @@ public final class Plan {
    * @param target the array or string
    */
   public record Size(Expr target) implements Expr {}
+
+  /**
+   * Whether a value is present.
+   *
+   * @param target the value
+   */
+  public record Present(Expr target) implements Expr {}
+
+  /**
+   * The elements of an array or matrix without one layer: the present elements of an array of
+   * optional values, or the elements of the inner arrays or rows, one after the other.
+   *
+   * @param target the array or matrix
+   * @param shape where the elements are gathered
+   * @param index the column of their rows
+   * @param region the whole call
+   */
+  public record Flatten(Expr target, Shape.FlatShape shape, int index, Region region)
+      implements Expr {}
 
   /**
    * Whether the scalars of an array are distinct.

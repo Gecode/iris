@@ -1,0 +1,346 @@
+package dev.gecode.iris.internal.prepare;
+
+import dev.gecode.iris.internal.syntax.Ast;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * What a passed check guarantees: that values are present, and that scalars equal or differ from a
+ * literal.
+ *
+ * <p>A guaranteed value of the record that the check stands in is required in the result, and so is
+ * the field of a {@code required when} section whose condition the facts decide true. Expressions
+ * keep the declared types, so {@code flatten} still removes the declared layer and each use of an
+ * optional value still demands it.
+ */
+final class Facts {
+  /** A step of a path, or what is known about the scalar at its end. */
+  sealed interface Step {
+    /** A field of a record. */
+    record Member(String name) implements Step {}
+
+    /** Every element of an array. */
+    record Each() implements Step {}
+
+    /** The scalar equals a literal. */
+    record Equal(Plan.Const literal) implements Step {}
+
+    /** The scalar differs from a literal. */
+    record Unequal(Plan.Const literal) implements Step {}
+  }
+
+  /**
+   * A path from a field or slot through fields and whole arrays. As a fact, its value is present;
+   * if it ends in {@link Step.Equal} or {@link Step.Unequal}, that is known about its scalar as
+   * well.
+   *
+   * @param place the depth of the record of the field, or the slot
+   * @param field the field name, or null for a slot
+   * @param steps the steps after it
+   */
+  record Path(int place, @Nullable String field, List<Step> steps) {
+    private Path then(Step step) {
+      return then(List.of(step));
+    }
+
+    private Path then(List<Step> more) {
+      List<Step> all = new ArrayList<>(steps);
+      all.addAll(more);
+      return new Path(place, field, List.copyOf(all));
+    }
+
+    /** Returns whether the path tells what a scalar is, rather than only that it is present. */
+    private boolean tellsValue() {
+      return !steps.isEmpty()
+          && (steps.getLast() instanceof Step.Equal || steps.getLast() instanceof Step.Unequal);
+    }
+  }
+
+  /** The facts that a bool guarantees when it is true and when it is false. */
+  private record Outcomes(List<Path> whenTrue, List<Path> whenFalse) {
+    static final Outcomes NONE = new Outcomes(List.of(), List.of());
+  }
+
+  /** What a computed field or local value stands for in later facts. */
+  private sealed interface Alias {
+    record Same(Path path) implements Alias {}
+
+    record Test(Outcomes outcomes, Plan.Expr condition) implements Alias {}
+  }
+
+  private final Map<Path, Alias> aliases = new HashMap<>();
+
+  /**
+   * Notes that the field {@code name} of the record at {@code depth} is {@code value}, if given.
+   */
+  void field(int depth, String name, Plan.@Nullable Expr value) {
+    bind(new Path(depth, name, List.of()), value);
+  }
+
+  /** Notes that {@code slot} is {@code value}, if given. */
+  void slot(int slot, Plan.@Nullable Expr value) {
+    bind(new Path(slot, null, List.of()), value);
+  }
+
+  private void bind(Path name, Plan.@Nullable Expr value) {
+    aliases.remove(name);
+    if (value == null) {
+      return;
+    }
+    if (Plan.type(value).scalar() == Type.Scalar.BOOL && !optional(value)) {
+      aliases.put(name, new Alias.Test(outcomes(value), value));
+      return;
+    }
+    Path path = path(value);
+    if (path != null) {
+      aliases.put(name, new Alias.Same(path));
+    }
+  }
+
+  private static boolean optional(Plan.Expr value) {
+    return Plan.type(value) instanceof Shape shape && shape.optional();
+  }
+
+  /** Applies a passed check of {@code condition} to the record and scope that it stands in. */
+  void check(Plan.Expr condition, Scope scope) {
+    List<Path> guaranteed = outcomes(condition).whenTrue();
+    for (Path path : guaranteed) {
+      if (path.field() != null && path.place() == scope.depth()) {
+        scope.record().require(path.field(), path.steps());
+      }
+    }
+    decide(guaranteed, scope);
+    scope.assume(guaranteed.stream().filter(Path::tellsValue).toList());
+  }
+
+  /**
+   * Requires each {@code required when} field of the record of {@code scope} whose condition holds
+   * wherever the facts of {@code scope} and {@code guaranteed} do.
+   */
+  void decide(List<Path> guaranteed, Scope scope) {
+    Map<String, Plan.Expr> conditions = scope.record().conditions;
+    if (conditions.isEmpty()) {
+      return;
+    }
+    List<Path> known = scope.facts();
+    known.addAll(guaranteed);
+    conditions.forEach((field, condition) -> {
+      if (Boolean.TRUE.equals(decided(condition, known))) {
+        scope.record().require(field, List.of());
+      }
+    });
+  }
+
+  /** Returns the value that {@code condition} has wherever {@code known} holds, or null. */
+  private @Nullable Boolean decided(Plan.Expr condition, List<Path> known) {
+    return switch (condition) {
+      case Plan.Const constant -> constant.value() != 0;
+      case Plan.Load load ->
+          (load.selectors().isEmpty()
+                  && aliases.get(name(load.root())) instanceof Alias.Test(var outcomes, var test))
+              ? decided(test, known)
+              : null;
+      case Plan.Not not -> {
+        Boolean operand = decided(not.operand(), known);
+        yield operand == null ? null : !operand;
+      }
+      case Plan.Logic logic -> {
+        Boolean left = decided(logic.left(), known);
+        Boolean right = decided(logic.right(), known);
+        Boolean decisive = !logic.and();
+        if (decisive.equals(left) || decisive.equals(right)) {
+          yield decisive;
+        }
+        yield (left == null || right == null) ? null : !decisive;
+      }
+      case Plan.Present present -> {
+        Path path = path(present.target());
+        yield (path != null && known.contains(path)) ? true : null;
+      }
+      case Plan.Compare compare when !compare.operator().ordered() -> {
+        Equality equality = equality(compare);
+        Boolean equal = equality == null ? null : equal(equality, known);
+        yield equal == null ? null : equal == (compare.operator() == Ast.Operator.EQUAL);
+      }
+      default -> null;
+    };
+  }
+
+  /** A scalar at a path compared with a literal for equality. */
+  private record Equality(Path path, Plan.Const literal) {}
+
+  private @Nullable Equality equality(Plan.Compare compare) {
+    Plan.Expr left = compare.left();
+    Plan.Expr right = compare.right();
+    if (left instanceof Plan.Const == right instanceof Plan.Const) {
+      return null;
+    }
+    Path path = path(left instanceof Plan.Const ? right : left);
+    Plan.Expr literal = left instanceof Plan.Const ? left : right;
+    return path == null ? null : new Equality(path, (Plan.Const) literal);
+  }
+
+  /** Returns whether the first fact in {@code known} that tells says that the two are equal. */
+  private static @Nullable Boolean equal(Equality equality, List<Path> known) {
+    for (Path fact : known) {
+      if (!fact.tellsValue()) {
+        continue;
+      }
+      List<Step> steps = fact.steps();
+      Path scalar = new Path(fact.place(), fact.field(), steps.subList(0, steps.size() - 1));
+      if (scalar.equals(equality.path())) {
+        if (steps.getLast() instanceof Step.Equal(Plan.Const literal)) {
+          return literal.equals(equality.literal());
+        }
+        if (steps.getLast() instanceof Step.Unequal(Plan.Const literal)
+            && literal.equals(equality.literal())) {
+          return false;
+        }
+      }
+    }
+    return null;
+  }
+
+  private static Path name(Plan.Root root) {
+    return switch (root) {
+      case Plan.FieldRoot field -> new Path(field.depth(), field.name(), List.of());
+      case Plan.SlotRoot slot -> new Path(slot.slot(), null, List.of());
+    };
+  }
+
+  /**
+   * Returns the path that {@code expression} names, following local values and computed fields, or
+   * null if it names none: an element or a field projected through an array has no such path.
+   */
+  private @Nullable Path path(Plan.Expr expression) {
+    if (!(expression instanceof Plan.Load load)) {
+      return null;
+    }
+    Path path = name(load.root());
+    if (aliases.get(path) instanceof Alias.Same(Path same)) {
+      path = same;
+    }
+    Type type =
+        switch (load.root()) {
+          case Plan.FieldRoot field -> field.shape();
+          case Plan.SlotRoot slot -> slot.type();
+        };
+    for (Plan.Selector selector : load.selectors()) {
+      if (!(selector instanceof Plan.Member(String name, Shape selected))
+          || !(type instanceof Shape shape)
+          || !(shape.content() instanceof Shape.RecordShape)) {
+        return null;
+      }
+      path = path.then(new Step.Member(name));
+      type = selected;
+    }
+    return path;
+  }
+
+  private Outcomes outcomes(Plan.Expr expression) {
+    return switch (expression) {
+      case Plan.Present present -> {
+        Path path = path(present.target());
+        yield path == null ? Outcomes.NONE : new Outcomes(List.of(path), List.of());
+      }
+      case Plan.Load load ->
+          (load.selectors().isEmpty()
+                  && aliases.get(name(load.root())) instanceof Alias.Test(var outcomes, var test))
+              ? outcomes
+              : Outcomes.NONE;
+      case Plan.Not not -> {
+        Outcomes operand = outcomes(not.operand());
+        yield new Outcomes(
+            /* whenTrue= */ operand.whenFalse(), /* whenFalse= */ operand.whenTrue());
+      }
+      case Plan.Logic logic -> {
+        Outcomes left = outcomes(logic.left());
+        Outcomes right = outcomes(logic.right());
+        // The right operand is evaluated only if the left one does not decide the result.
+        yield logic.and()
+            ? new Outcomes(
+                union(left.whenTrue(), right.whenTrue()),
+                common(left.whenFalse(), union(left.whenTrue(), right.whenFalse())))
+            : new Outcomes(
+                common(left.whenTrue(), union(left.whenFalse(), right.whenTrue())),
+                union(left.whenFalse(), right.whenFalse()));
+      }
+      case Plan.Compare compare -> comparison(compare);
+      case Plan.Fold fold when fold.kind() == Plan.FoldKind.ALL && fold.filter() == null -> {
+        Path source = path(fold.collection());
+        if (source == null) {
+          yield Outcomes.NONE;
+        }
+        List<Path> lifted = new ArrayList<>();
+        for (Path path : outcomes(fold.body()).whenTrue()) {
+          if (path.field() == null && path.place() == fold.slot()) {
+            lifted.add(source.then(new Step.Each()).then(path.steps()));
+          }
+        }
+        yield new Outcomes(List.copyOf(lifted), List.of());
+      }
+      default -> Outcomes.NONE;
+    };
+  }
+
+  /** A comparison that has a value demanded both operands, whatever the value. */
+  private Outcomes comparison(Plan.Compare compare) {
+    List<Path> whenTrue = new ArrayList<>();
+    for (Plan.Expr operand : List.of(compare.left(), compare.right())) {
+      Path path = path(operand);
+      if (path != null) {
+        whenTrue.add(path);
+      }
+    }
+    List<Path> whenFalse = new ArrayList<>(whenTrue);
+    Equality equality = compare.operator().ordered() ? null : equality(compare);
+    if (equality != null) {
+      boolean equal = compare.operator() == Ast.Operator.EQUAL;
+      Path same = equality.path().then(new Step.Equal(equality.literal()));
+      Path other = equality.path().then(new Step.Unequal(equality.literal()));
+      whenTrue.add(equal ? same : other);
+      whenFalse.add(equal ? other : same);
+    }
+    return new Outcomes(List.copyOf(whenTrue), List.copyOf(whenFalse));
+  }
+
+  private static List<Path> union(List<Path> left, List<Path> right) {
+    List<Path> all = new ArrayList<>(left);
+    for (Path path : right) {
+      if (!left.contains(path)) {
+        all.add(path);
+      }
+    }
+    return List.copyOf(all);
+  }
+
+  private static List<Path> common(List<Path> left, List<Path> right) {
+    return left.stream().filter(right::contains).toList();
+  }
+
+  /** Returns {@code shape} with the value at {@code steps} below it, and those above, required. */
+  static Shape required(Shape shape, List<Step> steps) {
+    if (shape instanceof Shape.IndexedShape indexed) {
+      return new Shape.IndexedShape(indexed.index(), required(indexed.element(), steps), false);
+    }
+    if (steps.isEmpty()) {
+      return shape;
+    }
+    List<Step> rest = steps.subList(1, steps.size());
+    return switch (steps.getFirst()) {
+      case Step.Member(String name) when shape instanceof Shape.RecordShape record -> {
+        List<Shape> fields = new ArrayList<>(record.fields());
+        int field = record.names().indexOf(name);
+        fields.set(field, required(fields.get(field), rest));
+        yield new Shape.RecordShape(record.names(), fields, record.starts());
+      }
+      case Step.Each each when shape instanceof Shape.ArrayShape array ->
+          new Shape.ArrayShape(
+              array.offsets(), required(array.element(), rest), array.starts(), array.projected());
+      default -> shape;
+    };
+  }
+}

@@ -60,13 +60,17 @@ public final class Data {
         out.append('{');
         boolean first = true;
         for (String name : record.names()) {
+          Value field = record.get(name);
+          if (field instanceof Value.AbsentValue) {
+            continue;
+          }
           if (!first) {
             out.append(',');
           }
           first = false;
           Json.string(out, name);
           out.append(':');
-          writeJson(out, record.get(name));
+          writeJson(out, field);
         }
         out.append('}');
       }
@@ -77,6 +81,7 @@ public final class Data {
         writeElements(out, matrix);
         out.append('}');
       }
+      case Value.AbsentValue absent -> out.append("null");
     }
   }
 

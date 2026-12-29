@@ -4,7 +4,7 @@ import dev.gecode.iris.Spec;
 import java.util.LinkedHashMap;
 import java.util.SequencedMap;
 
-/** The JSON of the driver protocol: the document of a parse and the decoder of parameters. */
+/** The JSON of the driver protocol: the documents of a parse and a stop, and the parameters. */
 final class Json {
   /** The document of a successful parse. */
   static final String PARSED = "{\"iris\":\"" + Spec.languageVersion() + "\",\"parsed\":true}\n";
@@ -14,6 +14,24 @@ final class Json {
 
   private Json(String text) {
     this.text = text;
+  }
+
+  /** Returns the document of a stop of {@code kind}, {@code resource} or {@code io}. */
+  static String stop(String kind, String message) {
+    var out =
+        new StringBuilder("{\"iris\":\"" + Spec.languageVersion() + "\",\"stop\":{\"kind\":\"");
+    out.append(kind).append("\",\"message\":\"");
+    for (int k = 0; k < message.length(); k++) {
+      char next = message.charAt(k);
+      if (next == '"' || next == '\\') {
+        out.append('\\').append(next);
+      } else if (next < ' ' || Character.isSurrogate(next)) {
+        out.append(String.format("\\u%04x", (int) next));
+      } else {
+        out.append(next);
+      }
+    }
+    return out.append("\"}}\n").toString();
   }
 
   /**

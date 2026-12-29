@@ -16,6 +16,14 @@ final class Longs {
     return values;
   }
 
+  static List<List<Long>> lists(Value.ArrayValue arrays) {
+    List<List<Long>> lists = new ArrayList<>();
+    for (int k = 0; k < arrays.size(); k++) {
+      lists.add(of(arrays.getArray(k)));
+    }
+    return lists;
+  }
+
   static List<List<Long>> rows(Value.MatrixValue matrix) {
     List<List<Long>> rows = new ArrayList<>();
     for (Value.ArrayValue row : matrix) {

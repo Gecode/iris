@@ -3,6 +3,7 @@ package dev.gecode.iris.internal.prepare;
 import dev.gecode.iris.internal.syntax.Ast;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -49,16 +50,35 @@ final class Scope {
 
   /** The fields of a record, in order. */
   static final class Fields {
-    final List<String> names = new ArrayList<>();
-    final List<Shape> shapes = new ArrayList<>();
+    private final List<String> names = new ArrayList<>();
+    private final List<Shape> shapes = new ArrayList<>();
+
+    /** The shapes that a result has, where checks can make an optional value required. */
+    private final List<Shape> delivered = new ArrayList<>();
+
+    /** The fields of {@code required when} sections, each with its condition. */
+    final Map<String, Plan.Expr> conditions = new LinkedHashMap<>();
+
     final int starts;
 
     Fields(int starts) {
       this.starts = starts;
     }
 
+    /** Returns the shape of the record in expressions, which keeps every value as declared. */
     Shape.RecordShape shape() {
       return new Shape.RecordShape(names, shapes, starts);
+    }
+
+    /** Returns the shape of the record in a result. */
+    Shape.RecordShape delivered() {
+      return new Shape.RecordShape(names, delivered, starts);
+    }
+
+    /** Makes the value at {@code steps} below field {@code name} required in a result. */
+    void require(String name, List<Facts.Step> steps) {
+      int field = names.indexOf(name);
+      delivered.set(field, Facts.required(delivered.get(field), steps));
     }
   }
 
@@ -73,6 +93,9 @@ final class Scope {
 
   /** The number of this scope's bindings that a view sees, or -1 for all of them. */
   private final int limit;
+
+  /** What the checks of this scope have established so far about scalars and literals. */
+  private final List<Facts.Path> facts = new ArrayList<>();
 
   private Scope(
       @Nullable Scope parent,
@@ -104,12 +127,16 @@ final class Scope {
 
   /** Returns a view of the names bound in this scope so far: a named reader's definition's. */
   Scope view() {
-    return new Scope(parent, depth, record, owner, names, names.size());
+    Scope view = new Scope(parent, depth, record, owner, names, names.size());
+    view.facts.addAll(facts);
+    return view;
   }
 
   /** Returns this view with its blocks nested in {@code use}'s depth and record. */
   Scope at(Scope use) {
-    return new Scope(parent, use.depth, use.record, use.owner, names, limit);
+    Scope scope = new Scope(parent, use.depth, use.record, use.owner, names, limit);
+    scope.facts.addAll(facts);
+    return scope;
   }
 
   int depth() {
@@ -136,11 +163,31 @@ final class Scope {
     return names.containsKey(name) || owner.names.containsKey(name);
   }
 
-  /** Binds field {@code name} in the record's scope and adds it to the record. */
-  void addField(String name, Shape shape) {
+  /**
+   * Binds field {@code name} in the record's scope and adds it to the record.
+   *
+   * @param shape its shape in expressions
+   * @param delivered its shape in a result
+   */
+  void addField(String name, Shape shape, Shape delivered) {
     owner.names.put(name, new Entry(new Field(depth, shape), owner.names.size()));
     record.names.add(name);
     record.shapes.add(shape);
+    record.delivered.add(delivered);
+  }
+
+  /** Keeps facts that a check established for the rest of this scope. */
+  void assume(List<Facts.Path> established) {
+    facts.addAll(established);
+  }
+
+  /** {@return the facts that hold here} */
+  List<Facts.Path> facts() {
+    List<Facts.Path> visible = new ArrayList<>();
+    for (Scope scope = this; scope != null; scope = scope.parent) {
+      visible.addAll(scope.facts);
+    }
+    return visible;
   }
 
   /** Binds {@code name} in this scope only. */

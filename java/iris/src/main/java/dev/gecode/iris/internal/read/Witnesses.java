@@ -46,13 +46,16 @@ final class Witnesses {
   private final Executor executor;
   private final Evaluator evaluator;
 
-  /** The place of the scalar in each slot: a local value's, or a binder's while it is descended. */
-  private final @Nullable Place[] places;
+  /**
+   * What locates the scalar in each slot: a local value's place, with its context for a condition,
+   * or the element of a binder while it is descended.
+   */
+  private final @Nullable Found[] locals;
 
   Witnesses(Executor executor, Evaluator evaluator, int slots) {
     this.executor = executor;
     this.evaluator = evaluator;
-    this.places = new Place[slots];
+    this.locals = new Found[slots];
   }
 
   /**
@@ -61,7 +64,7 @@ final class Witnesses {
    * @param context receives the context entries of the witness
    */
   Located witness(Plan.Expr condition, List<IrisError.Witness> context) {
-    Found found = find(condition, -1);
+    Found found = located(find(condition, -1));
     if (found == null) {
       return executor.currentRecord();
     }
@@ -70,6 +73,9 @@ final class Witnesses {
     seen.add(witness.path());
     for (List<Place> entries : List.of(found.binders(), found.subscripts())) {
       for (Place entry : entries) {
+        if (Evaluator.isAbsent(entry)) {
+          continue;
+        }
         Located located = executor.located(entry);
         if (seen.add(located.path())) {
           context.add(new IrisError.Witness(located.path(), located.span()));
@@ -89,17 +95,34 @@ final class Witnesses {
     return found == null ? null : found.place();
   }
 
-  /** Keeps the place of the local {@code value} in {@code slot}. */
+  /** Keeps what locates the local {@code value} in {@code slot}. */
   void bind(int slot, Plan.Expr value) {
-    if (Plan.scalar(value) != null) {
-      places[slot] = select(value);
+    Type type = Plan.type(value);
+    if (!type.direct()) {
+      return;
     }
+    Found found = value instanceof Plan.Load ? path(value) : located(find(value, -1));
+    boolean condition =
+        type == Type.Scalar.BOOL && (!(value instanceof Plan.Load) || isLocal(value));
+    locals[slot] = found == null || condition ? found : new Found(found.place(), List.of());
+  }
+
+  /** Returns whether {@code value} names a local scalar or a binder over scalars. */
+  private static boolean isLocal(Plan.Expr value) {
+    return value instanceof Plan.Load load
+        && load.root() instanceof Plan.SlotRoot slot
+        && slot.type().direct();
   }
 
   /** Returns the place that the scalar {@code value} selects, or null if it is derived. */
   @Nullable Place select(Plan.Expr value) {
-    Found found = find(value, -1);
+    Found found = located(find(value, -1));
     return found == null ? null : found.place();
+  }
+
+  /** Returns {@code found}, or null for a default, which has no location in the input. */
+  private @Nullable Found located(@Nullable Found found) {
+    return found == null || executor.isDefault(found.place()) ? null : found;
   }
 
   /**
@@ -119,14 +142,12 @@ final class Witnesses {
         Found counted = find(size.target(), binder);
         yield counted == null ? null : new Found(counted.place(), List.of());
       }
-      case Plan.Extremum extremum -> {
-        Found array = path(extremum.target());
-        yield array == null ? null : element(array, evaluator.extremum(array.place(), extremum));
-      }
+      case Plan.Present present -> find(present.target(), binder);
+      case Plan.Extremum extremum -> element(extremum.target(), evaluator.extremum(extremum));
       case Plan.Distinct distinct -> {
-        Found array = find(distinct.target(), binder);
-        int row = array == null ? -1 : evaluator.firstRepeat(array.place());
-        yield array == null || row < 0 ? null : element(array, row);
+        int row =
+            binder < 0 || depends(distinct.target(), binder) ? evaluator.firstRepeat(distinct) : -1;
+        yield row < 0 ? null : element(distinct.target(), row);
       }
       case Plan.Fold fold ->
           switch (fold.kind()) {
@@ -138,28 +159,27 @@ final class Witnesses {
       case Plan.Arith arith -> null;
       case Plan.Negate negate -> null;
       case Plan.Sum sum -> null;
+      case Plan.Flatten flatten -> null;
     };
   }
 
   /** Finds the first element of the collection of an {@code all} on which its body fails. */
   private @Nullable Found failing(Plan.Fold fold) {
-    Found collection = path(fold.collection());
-    if (collection == null) {
-      return null;
-    }
-    Place array = collection.place();
+    Place array = evaluator.value(fold.collection());
     for (int row = evaluator.start(array); row < evaluator.end(array); row++) {
       if (evaluator.selects(fold, array, row) && !evaluator.test(fold.body())) {
-        Found element = element(collection, row);
-        places[fold.slot()] = element.place();
-        Found inner = find(fold.body(), fold.slot());
-        places[fold.slot()] = null;
+        Found element = element(fold.collection(), row);
+        locals[fold.slot()] = new Found(element.place(), List.of());
+        Found inner = located(find(fold.body(), fold.slot()));
+        locals[fold.slot()] = null;
         if (inner == null) {
-          return element;
+          return located(element);
         }
         List<Place> binders = new ArrayList<>(inner.binders());
-        binders.addFirst(element.place());
-        List<Place> subscripts = new ArrayList<>(collection.subscripts());
+        if (located(element) != null) {
+          binders.addFirst(element.place());
+        }
+        List<Place> subscripts = new ArrayList<>(element.subscripts());
         subscripts.addAll(inner.subscripts());
         return new Found(inner.place(), binders, subscripts);
       }
@@ -175,16 +195,17 @@ final class Witnesses {
   private @Nullable Found operand(Plan.Compare compare, int binder) {
     List<Plan.Expr> operands = List.of(compare.left(), compare.right());
     for (Plan.Expr operand : operands) {
-      Found found = operand instanceof Plan.Load ? find(operand, binder) : null;
+      Found found = operand instanceof Plan.Load ? located(find(operand, binder)) : null;
       if (found != null) {
-        return found;
+        // A comparison keeps the subscripts of its own operands, not those of a local condition.
+        return isLocal(operand) ? new Found(found.place(), List.of()) : found;
       }
     }
     if (binder >= 0 || compare.type() == Type.Scalar.BOOL) {
       return null;
     }
     for (Plan.Expr operand : operands) {
-      Found found = find(operand, -1);
+      Found found = located(find(operand, -1));
       if (found != null) {
         return found;
       }
@@ -192,24 +213,36 @@ final class Witnesses {
     return null;
   }
 
-  /** Returns the element of {@code array} at {@code row}. */
-  private Found element(Found array, int row) {
-    Shape element = ((Shape.Rows) array.place().shape()).element();
-    return new Found(executor.origin(new Place(element, row)), array.subscripts());
+  /** Returns the element at {@code row} of the array {@code target}. */
+  private Found element(Plan.Expr target, int row) {
+    Shape element = ((Shape.Rows) evaluator.value(target).shape()).element();
+    List<Place> subscripts = new ArrayList<>();
+    subscripts(target, subscripts);
+    return new Found(origin(new Place(element, row)), subscripts);
   }
 
-  /** Follows a path, or returns null if it starts at a derived local value or an index. */
+  private Place origin(Place place) {
+    return executor.origin(evaluator.resolve(place));
+  }
+
+  /**
+   * Follows a path, or returns null if it names a derived local value, an index or a flattened
+   * array.
+   */
   private @Nullable Found path(Plan.Expr expression) {
     if (!(expression instanceof Plan.Load load)) {
       return null;
     }
-    if (load.root() instanceof Plan.SlotRoot slot && slot.type().scalar() != null) {
-      Place place = places[slot.slot()];
-      return place == null ? null : new Found(place, List.of());
+    if (load.root() instanceof Plan.SlotRoot slot && slot.type().direct()) {
+      return locals[slot.slot()];
+    }
+    Place place = origin(evaluator.place(load));
+    if (place.shape() instanceof Shape.FlatShape) {
+      return null;
     }
     List<Place> subscripts = new ArrayList<>();
     subscripts(load, subscripts);
-    return new Found(executor.origin(evaluator.place(load)), subscripts);
+    return new Found(place, subscripts);
   }
 
   /** Adds the input values that compute the subscripts within {@code expression}, in order. */
@@ -233,6 +266,7 @@ final class Witnesses {
       case Plan.Negate negate -> subscripts(negate.operand(), subscripts);
       case Plan.Extremum extremum -> subscripts(extremum.target(), subscripts);
       case Plan.Sum sum -> subscripts(sum.target(), subscripts);
+      case Plan.Flatten flatten -> subscripts(flatten.target(), subscripts);
       case Plan.Fold fold -> subscripts(fold.collection(), subscripts);
       default -> {
         // The other expressions select no subscript for a value in them.
@@ -256,6 +290,8 @@ final class Witnesses {
       case Plan.Negate negate -> depends(negate.operand(), slot);
       case Plan.Not not -> depends(not.operand(), slot);
       case Plan.Size size -> depends(size.target(), slot);
+      case Plan.Present present -> depends(present.target(), slot);
+      case Plan.Flatten flatten -> depends(flatten.target(), slot);
       case Plan.Distinct distinct -> depends(distinct.target(), slot);
       case Plan.Sum sum -> depends(sum.target(), slot);
       case Plan.Extremum extremum -> depends(extremum.target(), slot);

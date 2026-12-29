@@ -132,8 +132,8 @@ class ApiTest {
     assertTrue(Value.class.isSealed());
     assertTrue(Schema.class.isSealed());
     assertTrue(PathElement.class.isSealed());
-    assertEquals(6, Value.class.getPermittedSubclasses().length);
-    assertEquals(6, Schema.class.getPermittedSubclasses().length);
+    assertEquals(7, Value.class.getPermittedSubclasses().length);
+    assertEquals(7, Schema.class.getPermittedSubclasses().length);
   }
 
   @Test

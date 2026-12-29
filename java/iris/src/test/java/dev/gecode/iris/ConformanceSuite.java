@@ -28,9 +28,9 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>This is development accounting, not a conformance pass: {@code conformance/gaps/java.json}
  * names every unfinished case with the task that owns it. The cases of the opening job shop, DIMACS
- * CNF and PSPLIB, and QAPLIB and time windows must pass. Any other failure needs an entry, a listed
- * case must fail, and a refusal of the driver must name its entry's task. Crashes, timeouts, host
- * failures and malformed output always fail.
+ * CNF and PSPLIB, QAPLIB and time windows, and Nonogram and DIMACS colouring must pass. Any other
+ * failure needs an entry, a listed case must fail, and a refusal of the driver must name its
+ * entry's task. Crashes, timeouts, host failures and malformed output always fail.
  */
 final class ConformanceSuite {
   /** The 1.0 suite and the format library, which runs with it. */
@@ -40,12 +40,12 @@ final class ConformanceSuite {
   static final String READER_CASES = "docs/1.0-reader-cases.md";
 
   /**
-   * The cases of the opening job shop, DIMACS CNF and PSPLIB, and QAPLIB and time windows: those of
-   * the reader-case table and two in {@code read/}.
+   * The cases of the opening job shop, DIMACS CNF and PSPLIB, QAPLIB and time windows, and Nonogram
+   * and DIMACS colouring: those of the reader-case table and two in {@code read/}.
    */
-  static final int REQUIRED_CASES = 113;
+  static final int REQUIRED_CASES = 143;
 
-  static final Set<String> TASKS = Set.of("v1-039", "v1-040", "v1-041", "v1-042", "v1-043");
+  static final Set<String> TASKS = Set.of("v1-040", "v1-041", "v1-042", "v1-043");
 
   /** The cases of one run of the runner, whose paths must fit a Windows command line. */
   private static final int BATCH_SIZE = 100;
@@ -278,12 +278,12 @@ final class ConformanceSuite {
 
   /**
    * Returns the example IDs of the finished steps of the reader-case table, from the opening job
-   * shop to QAPLIB and time windows: those in backquotes in the table rows from the opening heading
-   * to the heading of step 3.
+   * shop to Nonogram and DIMACS colouring: those in backquotes in the table rows from the opening
+   * heading to the heading of step 4.
    */
   static Set<String> required(String table) {
     int from = table.indexOf("## 0. Opening job shop");
-    int to = table.indexOf("\n## 3.", from);
+    int to = table.indexOf("\n## 4.", from);
     if (from < 0 || to < 0) {
       throw new IllegalArgumentException("the reader-case table has no opening steps");
     }

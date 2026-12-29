@@ -99,7 +99,6 @@ class SpecTest {
   void refusesALaterFormWithItsTask() {
     assertRefused("v1-040", () -> Spec.parse("x: float\n"));
     assertRefused("v1-040", () -> Spec.parse("w: word\nm: matrix[2, 2] int layout w\n"));
-    assertRefused("v1-039", () -> Spec.parse("xs: [2] int\ncheck present(xs) \"x\"\n"));
     Spec spec = Spec.parse("n: int\n");
     assertRefused("v1-043", () -> spec.read("1".getBytes(UTF_8), "in", Params.of("k", "1")));
     assertEquals(1, spec.read("1".getBytes(UTF_8), "in", Params.of()).root().getLong("n"));
@@ -244,6 +243,8 @@ class SpecTest {
   @Test
   void anInvalidTokenAnywhereComesBeforeASyntaxError() {
     assertSourceError(ErrorCode.E_SOURCE_CHARACTER, 13, 15, "format dimacsé\n");
+    // NUL is rejected with the encoding, before any other error.
+    assertSourceError(ErrorCode.E_SOURCE_CHARACTER, 6, 7, "x: \"a\n\0");
     assertSourceError(ErrorCode.E_SOURCE_STRING, 14, 19, "x: [2] { {} }\n\"open");
     assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 9, 10, "x: [2] { {int} }\n");
   }

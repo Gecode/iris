@@ -44,6 +44,7 @@ public final class Ast {
           InlinePattern,
           InlineLine,
           LineOf,
+          Sections,
           Misplaced,
           Pending {}
 
@@ -60,6 +61,7 @@ public final class Ast {
           RangeReader,
           Adjusted,
           TextReader,
+          Vocabulary,
           Block,
           Line,
           PatternLine,
@@ -227,6 +229,64 @@ public final class Ast {
   public record LineOf(Region keyword, Literal symbol) implements Statement {}
 
   /**
+   * The statement {@code sections until "T" { ... }}.
+   *
+   * @param keyword the keyword {@code sections}
+   * @param until the keyword {@code until}
+   * @param terminator the pattern of the terminator line, or null for {@code eof}
+   * @param skipOther whether {@code skip other} skips unknown lines
+   * @param arms the arms in order
+   */
+  public record Sections(
+      Region keyword, Region until, @Nullable Pattern terminator, boolean skipOther, List<Arm> arms)
+      implements Statement {}
+
+  /** How often a section can occur, as the word before its arm says. */
+  public enum Occurs {
+    /** Once, or at most once with a default. */
+    ONCE,
+    /** {@code optional}: at most once. */
+    OPTIONAL,
+    /** {@code many}: any number of times. */
+    MANY,
+    /** {@code required when c}: at most once, and once if the condition holds. */
+    REQUIRED_WHEN
+  }
+
+  /**
+   * An arm of {@code sections}.
+   *
+   * @param occurs how often the section can occur
+   * @param modifier the word that says so, or null for {@link Occurs#ONCE}
+   * @param condition the condition of {@code required when}, or null
+   * @param name the field name
+   * @param labels the labels, at least one
+   * @param after whether the arm reads after its header line, as {@code after} says
+   * @param keys the key range of a keyed arm, or null
+   * @param reader the reader of the section, or of one payload of a keyed arm
+   * @param fallback the literal after {@code default}, or null
+   */
+  public record Arm(
+      Occurs occurs,
+      @Nullable Region modifier,
+      @Nullable Expression condition,
+      Name name,
+      List<Literal> labels,
+      boolean after,
+      @Nullable KeyRange keys,
+      Reader reader,
+      @Nullable Expression fallback) {}
+
+  /**
+   * The key range {@code keyed lo..hi} of a keyed arm.
+   *
+   * @param keyword the keyword {@code keyed}
+   * @param low the first key
+   * @param high the last key
+   */
+  public record KeyRange(Region keyword, Expression low, Expression high) {}
+
+  /**
    * The reader {@code int}.
    *
    * @param region the keyword
@@ -281,6 +341,16 @@ public final class Ast {
    * @param region the keyword
    */
   public record TextReader(TextForm form, Region region) implements Reader {}
+
+  /**
+   * A closed vocabulary {@code one of "a" | "b"}.
+   *
+   * @param words the words, at least one
+   * @param base the index of the first word if {@code as indices from} reads indices, or null
+   * @param region the keyword {@code one} through the last part
+   */
+  public record Vocabulary(List<Literal> words, @Nullable IntLiteral base, Region region)
+      implements Reader {}
 
   /**
    * A block of statements, which reads a record.

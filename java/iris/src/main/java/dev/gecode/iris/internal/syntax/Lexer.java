@@ -34,13 +34,19 @@ final class Lexer {
    * Returns the tokens of {@code spec}, whose bytes are valid UTF-8, ending with an {@link
    * Kind#END} token.
    *
-   * @throws IrisException for the first invalid character or string
+   * @throws IrisException for the first NUL, as for an invalid encoding, or else for the first
+   *     invalid character or string
    */
   static List<Token> lex(Text spec) {
     return new Lexer(spec).run();
   }
 
   private List<Token> run() {
+    for (int k = 0; k < bytes.length; k++) {
+      if (bytes[k] == 0) {
+        throw character(k, k + 1);
+      }
+    }
     while (offset < bytes.length) {
       LargeStack.stopIfInterrupted();
       next();
@@ -93,12 +99,12 @@ final class Lexer {
   }
 
   /**
-   * Skips a comment up to its line break. NUL, a vertical tab or a form feed cannot occur in a
-   * reader spec, comments included.
+   * Skips a comment up to its line break. A vertical tab or a form feed cannot occur in a reader
+   * spec, comments included.
    */
   private void skipComment() {
     while (offset < bytes.length && bytes[offset] != '\n' && bytes[offset] != '\r') {
-      if (bytes[offset] == 0 || bytes[offset] == 0x0b || bytes[offset] == '\f') {
+      if (bytes[offset] == 0x0b || bytes[offset] == '\f') {
         throw character(offset, offset + 1);
       }
       offset++;

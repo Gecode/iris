@@ -34,6 +34,11 @@ final class Column {
     }
   }
 
+  /** Removes every entry. */
+  void clear() {
+    size = 0;
+  }
+
   long get(int index) {
     return values[index];
   }

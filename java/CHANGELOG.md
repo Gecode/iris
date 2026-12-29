@@ -33,16 +33,27 @@
   expressions, and checks with an explicit `at` location. `Schema` gains
   `MatrixSchema` and `Value` gains `MatrixValue`, which keeps the width of a
   matrix without rows, and `RecordValue` and `ArrayValue` gain `getMatrix`.
+- `dev.gecode:iris` reads Nonogram and DIMACS colouring: `sections` with
+  labels and their aliases, sections after a heading line, `optional`,
+  `required when` and `many` sections, defaults, sparse arrays with `keyed`,
+  and `present` and `flatten` in expressions. `Schema` gains `OptionalSchema`
+  and `Value` gains `AbsentValue`, and `RecordValue` and `ArrayValue` gain
+  `isPresent`. The canonical document leaves out an absent field and writes
+  an absent element as `null`.
+- A check of a local condition, such as `let b = m[i][j] > 0`, reports the
+  values that select its witness, here `i` and `j`, as context.
 - The driver reads 1.0 `parse` and `read` requests, answers `E-CALL-VERSION`
   for any other language version, and refuses later forms with exit status 2.
   `catalog --format dzn` is misuse for good, since catalog data has no dzn
-  form.
+  form. It writes the stop document for a resource stop and for a file that it
+  cannot read, with exit status 3.
 - A reader spec that nests readers, blocks, expressions or operators more
   than 256 deep, with its named readers expanded, is a resource stop, an
   `IllegalStateException` without a `StackOverflowError` behind it. So is one
   whose named readers expand to more than 262144 readers.
-- An invalid character or string anywhere in a reader spec comes before a
-  syntax error, and a syntax error before every other error. The others are
+- NUL in a reader spec comes before every other error, as an invalid encoding
+  does. An invalid character or string anywhere in it comes before a syntax
+  error, and a syntax error before every other error. The others are
   reported in source order, numbers and patterns included.
 - A line break may stand where a statement cannot be complete: inside
   parentheses and brackets, after an operator, after the `:` or `=` of a

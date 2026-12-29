@@ -310,7 +310,7 @@ public final class Parser {
       skipNewline();
       return new Ast.Computed(name, expression());
     }
-    Statement statement = keywordStatement(first.value(), first.start());
+    Statement statement = keywordStatement(first.value());
     if (statement == null) {
       statement = setting(first.value(), first.start());
     }
@@ -321,7 +321,7 @@ public final class Parser {
     return statement;
   }
 
-  private @Nullable Statement keywordStatement(String keyword, int start) {
+  private @Nullable Statement keywordStatement(String keyword) {
     return switch (keyword) {
       case "let" -> {
         advance();
@@ -359,10 +359,7 @@ public final class Parser {
         }
         yield new Ast.InlineLine(line, block());
       }
-      case "sections" -> {
-        sections();
-        yield pending("sections", Step.THREE, from(start));
-      }
+      case "sections" -> sections();
       default -> null;
     };
   }
@@ -431,76 +428,89 @@ public final class Parser {
     return new Ast.Check(keyword.region(), condition, at, message);
   }
 
-  private void sections() {
-    advance();
+  private Statement sections() {
+    Region keyword = advance().region();
+    Region until = peek().region();
     expectWord("until");
+    Ast.Pattern terminator = null;
     if (at(Kind.STRING)) {
-      advance();
+      terminator = pattern();
     } else {
       expectWord("eof");
     }
-    if (atWord("skip")) {
+    boolean skipOther = atWord("skip");
+    if (skipOther) {
       advance();
       expectWord("other");
     }
     expect(Kind.OPEN_BRACE);
     skipNewline();
+    List<Ast.Arm> arms = new ArrayList<>();
     while (!at(Kind.CLOSE_BRACE)) {
-      arm();
+      arms.add(arm());
       if (at(Kind.CLOSE_BRACE)) {
         break;
       }
       separator();
     }
     advance();
+    return new Ast.Sections(keyword, until, terminator, skipOther, List.copyOf(arms));
   }
 
-  private void arm() {
-    boolean modified = true;
+  private Ast.Arm arm() {
+    Ast.Occurs occurs = Ast.Occurs.ONCE;
+    Region modifier = null;
+    Expression condition = null;
     if (atWord("optional") || atWord("many")) {
-      advance();
+      occurs = atWord("many") ? Ast.Occurs.MANY : Ast.Occurs.OPTIONAL;
+      modifier = advance().region();
     } else if (atWord("required")) {
-      advance();
+      occurs = Ast.Occurs.REQUIRED_WHEN;
+      modifier = advance().region();
       expectWord("when");
-      expression();
-    } else {
-      modified = false;
+      condition = expression();
     }
-    name();
+    Name name = name();
     expect(Kind.COLON);
     if (atWord("after")) {
       advance();
-      labels();
+      List<Literal> labels = strings();
       skipNewline();
-      reader();
-      return;
+      return new Ast.Arm(occurs, modifier, condition, name, labels, true, null, reader(), null);
     }
-    labels();
-    if (!modified && atWord("keyed")) {
-      advance();
-      sum();
+    List<Literal> labels = strings();
+    Ast.KeyRange keys = null;
+    if (atWord("keyed")) {
+      Region keyed = advance().region();
+      Expression low = sum();
       expect(Kind.RANGE);
-      sum();
+      keys = new Ast.KeyRange(keyed, low, sum());
       expectWord("of");
     }
+    Reader reader;
+    Expression fallback = null;
     if (at(Kind.OPEN_BRACE)) {
-      block();
+      reader = block();
     } else {
-      scalar();
+      reader = scalar();
       if (atWord("default")) {
         advance();
-        atom();
+        fallback = atom();
       }
     }
+    return new Ast.Arm(occurs, modifier, condition, name, labels, false, keys, reader, fallback);
   }
 
-  private void labels() {
-    expect(Kind.STRING);
+  /** Parses strings separated by bars: labels, or the words of a vocabulary. */
+  private List<Literal> strings() {
+    List<Literal> strings = new ArrayList<>();
+    strings.add(literal());
     while (at(Kind.BAR)) {
       advance();
       skipNewline();
-      expect(Kind.STRING);
+      strings.add(literal());
     }
+    return List.copyOf(strings);
   }
 
   // Readers.
@@ -591,12 +601,13 @@ public final class Parser {
     }
   }
 
-  private void indices() {
+  /** Parses {@code as indices from b} and returns b. */
+  private Ast.IntLiteral indices() {
     expectWord("as");
     expectWord("indices");
     expectWord("from");
     Token number = expect(Kind.INT);
-    checkedInt(number, number.start(), false);
+    return new Ast.IntLiteral(checkedInt(number, number.start(), false), number.region());
   }
 
   private Reader matrix() {
@@ -747,11 +758,9 @@ public final class Parser {
         case "one" -> {
           advance();
           expectWord("of");
-          labels();
-          if (atWord("as")) {
-            indices();
-          }
-          return pending("a closed vocabulary", Step.THREE, from(start));
+          List<Literal> words = strings();
+          Ast.IntLiteral base = atWord("as") ? indices() : null;
+          return new Ast.Vocabulary(words, base, from(start));
         }
         case "layouts" -> {
           layouts();

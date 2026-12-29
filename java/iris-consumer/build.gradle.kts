@@ -14,6 +14,10 @@ val cases =
         "cases--format-qaplib-short",
         "formats--format-tsptw",
         "cases--format-tsptw-window",
+        "formats--format-nonogram",
+        "cases--format-nonogram-wide",
+        "formats--format-col",
+        "cases--format-col-outside",
     )
 
 tasks.test {

@@ -9,10 +9,10 @@ import dev.gecode.iris.internal.syntax.LargeStack;
 import dev.gecode.iris.internal.syntax.Parser;
 import dev.gecode.iris.internal.syntax.Refusal;
 import dev.gecode.iris.internal.syntax.Region;
-import dev.gecode.iris.internal.syntax.Step;
 import dev.gecode.iris.internal.syntax.Text;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -100,8 +100,13 @@ public final class Preparer {
   private int offsetColumns;
   private int startColumns;
   private int slots;
+  private int payloads;
   private int depths = 1;
   private boolean checks;
+  private final Facts facts = new Facts();
+
+  /** The uses of fields so far, from which each section arm takes the arms it needs before it. */
+  private final List<Use> uses = new ArrayList<>();
 
   /** The nesting of the reader being prepared, with the definitions of named readers. */
   private int nesting;
@@ -154,10 +159,10 @@ public final class Preparer {
     Statements root = statements(program.statements(), scope, Context.TOKENS);
     return new Prepared(
         spec,
-        record.shape(),
+        record.delivered(),
         new Plan.Block(root.actions(), 0, record.starts),
         settings.build(),
-        new Prepared.Counts(valueColumns, offsetColumns, startColumns, slots, depths),
+        new Prepared.Counts(valueColumns, offsetColumns, startColumns, slots, depths, payloads),
         checks ? spannedColumns : Set.of(),
         checks,
         literals);
@@ -180,7 +185,28 @@ public final class Preparer {
 
   /** Allocates a slot. */
   int slot() {
+    facts.slot(slots, null);
     return slots++;
+  }
+
+  /** Allocates an offsets column. */
+  int offsets() {
+    return offsetColumns++;
+  }
+
+  /** A use of the field {@code name} of the record at {@code depth}. */
+  private record Use(int depth, String name, Region region) {}
+
+  /** Notes that an expression uses the field {@code name} of the record at {@code depth}. */
+  void use(int depth, Ast.Name name) {
+    uses.add(new Use(depth, name.text(), name.region()));
+  }
+
+  /** Adds field {@code name} to the record of {@code scope}, with its value if it is computed. */
+  private void addField(
+      String name, Shape shape, Shape delivered, Plan.@Nullable Expr value, Scope scope) {
+    scope.addField(name, shape, delivered);
+    facts.field(scope.depth(), name, value);
   }
 
   /** Keeps the input span of every scalar of {@code shape}, which a check can select. */
@@ -188,6 +214,7 @@ public final class Preparer {
     switch (shape) {
       case Shape.ScalarShape scalar -> spannedColumns.add(scalar.column());
       case Shape.Rows rows -> span(rows.element());
+      case Shape.IndexedShape indexed -> span(indexed.element());
       case Shape.RecordShape record -> record.fields().forEach(this::span);
     }
   }
@@ -195,8 +222,10 @@ public final class Preparer {
   /** The actions of a block and how its first input operation starts. */
   private record Statements(List<Plan.Action> actions, Start start) {}
 
-  /** The plan of a reader, the shape of its result and how it starts. */
-  private record Readied(Plan.Reader plan, Shape shape, Start start) {}
+  /**
+   * The plan of a reader, the shape of its value in expressions and in a result, and how it starts.
+   */
+  private record Readied(Plan.Reader plan, Shape shape, Shape delivered, Start start) {}
 
   private static Start first(Start current, Start next) {
     return current == Start.NONE ? next : current;
@@ -225,7 +254,7 @@ public final class Preparer {
           }
           Readied readied = reader(reader, scope, context);
           if (!discarded) {
-            scope.addField(name.text(), readied.shape());
+            addField(name.text(), readied.shape(), readied.delivered(), null, scope);
           }
           actions.add(new Plan.ReadField(discarded ? null : name.text(), readied.plan()));
           start = first(start, readied.start());
@@ -234,19 +263,16 @@ public final class Preparer {
           checkLocalName(name);
           declare(name, scope);
           Plan.Expr prepared = expressions.expression(value, scope);
-          Type.Scalar type = Expressions.scalar(prepared);
-          if (type == null) {
-            throw Step.SEVEN.refuse("a computed record or array field", name.region());
-          }
-          int column = valueColumns++;
-          scope.addField(name.text(), new Shape.ScalarShape(column, type, scope.record().starts));
-          actions.add(new Plan.Compute(name.text(), prepared, column));
+          Shape shape = copy(Expressions.type(prepared));
+          addField(name.text(), shape, shape, prepared, scope);
+          actions.add(new Plan.Compute(name.text(), prepared, shape, scope.record().starts));
         }
         case Ast.Local(Ast.Name name, Expression value) -> {
           declareLocal(name, scope);
           Plan.Expr prepared = expressions.expression(value, scope);
           int slot = slot();
           scope.bind(name.text(), new Scope.Slot(slot, Expressions.type(prepared)));
+          facts.slot(slot, prepared);
           actions.add(new Plan.Local(name.text(), prepared, slot));
         }
         case Ast.TypeDefinition(Ast.Name name, Ast.Reader reader) -> {
@@ -258,6 +284,7 @@ public final class Preparer {
         case Ast.Check(Region keyword, Expression condition, Ast.Path at, String message) -> {
           checks = true;
           Plan.Expr prepared = expressions.condition(condition, scope);
+          facts.check(prepared, scope);
           Plan.Load location = at == null ? null : expressions.location(at, scope);
           actions.add(new Plan.Check(keyword, prepared, location, message));
         }
@@ -305,9 +332,32 @@ public final class Preparer {
                   keyword, symbol.region(), symbol.value().getBytes(StandardCharsets.UTF_8)));
           start = first(start, Start.LINE);
         }
+        case Ast.Sections sections -> {
+          actions.add(sections(sections, scope, context));
+          start = first(start, Start.LINE);
+        }
       }
     }
     return new Statements(List.copyOf(actions), start);
+  }
+
+  /** Returns a shape with columns of its own for copies of the values of {@code type}. */
+  private Shape copy(Type type) {
+    return switch (type) {
+      case Type.Scalar scalar -> new Shape.ScalarShape(column(), scalar);
+      case Shape.ScalarShape scalar -> copy(scalar.type());
+      case Shape.IndexedShape indexed -> {
+        Shape value = copy(indexed.content());
+        yield indexed.optional() ? new Shape.IndexedShape(column(), value, true) : value;
+      }
+      case Shape.MatrixShape matrix ->
+          new Shape.MatrixShape(
+              offsets(), (Shape.ArrayShape) copy(matrix.element()), column(), startColumns++);
+      case Shape.Rows rows -> new Shape.ArrayShape(offsets(), copy(rows.element()), startColumns++);
+      case Shape.RecordShape fields ->
+          new Shape.RecordShape(
+              fields.names(), fields.fields().stream().map(this::copy).toList(), startColumns++);
+    };
   }
 
   /**
@@ -319,12 +369,16 @@ public final class Preparer {
     int offsets = offsetColumns;
     int starts = startColumns;
     int savedSlots = slots;
+    int savedPayloads = payloads;
+    int savedUses = uses.size();
     Set<Integer> spanned = new HashSet<>(spannedColumns);
     reader(reader, view, Context.EITHER);
     valueColumns = values;
     offsetColumns = offsets;
     startColumns = starts;
     slots = savedSlots;
+    payloads = savedPayloads;
+    uses.subList(savedUses, uses.size()).clear();
     spannedColumns = spanned;
   }
 
@@ -387,7 +441,9 @@ public final class Preparer {
     return switch (reader) {
       case Ast.Pending pending -> throw pending.refusal();
       case Ast.IntReader(Region region) ->
-          scalar(new Plan.Scalar(Plan.ScalarKind.INT, column(), null, null, false, null, region));
+          scalar(
+              new Plan.Scalar(
+                  Plan.ScalarKind.INT, column(), null, null, false, null, null, region));
       case Ast.RangeReader range -> scalar(range(range, scope, column()));
       case Ast.Adjusted(Ast.Reader inner, Region subtract, Expression amount, Region region) -> {
         Plan.Scalar scalar = (Plan.Scalar) readied(inner, scope, context).plan();
@@ -402,9 +458,11 @@ public final class Preparer {
                 scalar.high(),
                 scalar.highExclusive(),
                 new Plan.Adjustment(prepared, subtract),
+                null,
                 scalar.region()));
       }
       case Ast.TextReader(Ast.TextForm form, Region region) -> text(form, region, context);
+      case Ast.Vocabulary vocabulary -> vocabulary(vocabulary);
       case Ast.Block(List<Ast.Statement> statements, Region region) -> {
         int depth = scope.depth() + 1;
         depths = Math.max(depths, depth + 1);
@@ -413,12 +471,17 @@ public final class Preparer {
         yield new Readied(
             new Plan.Block(prepared.actions(), depth, record.starts),
             record.shape(),
+            record.delivered(),
             prepared.start());
       }
       case Ast.Line(Region keyword, Ast.Reader body, Region region) -> {
         startsLine(keyword, context);
         Readied readied = reader(body, scope, Context.LINE);
-        yield new Readied(new Plan.Line(keyword, readied.plan()), readied.shape(), Start.LINE);
+        yield new Readied(
+            new Plan.Line(keyword, readied.plan()),
+            readied.shape(),
+            readied.delivered(),
+            Start.LINE);
       }
       case Ast.PatternLine(Region keyword, Ast.Pattern pattern, Region region) -> {
         startsLine(keyword, context);
@@ -429,6 +492,7 @@ public final class Preparer {
         yield new Readied(
             new Plan.PatternLine(keyword, pattern.source().region(), parts, depth, record.starts),
             record.shape(),
+            record.delivered(),
             Start.LINE);
       }
       case Ast.Repeat repeat -> repeat(repeat, scope, context);
@@ -450,14 +514,38 @@ public final class Preparer {
     };
   }
 
-  private int column() {
+  /** Allocates a value column. */
+  int column() {
     return valueColumns++;
   }
 
   private static Readied scalar(Plan.Scalar scalar) {
-    Type.Scalar type = scalar.kind() == Plan.ScalarKind.INT ? Type.Scalar.INT : Type.Scalar.STRING;
     Start start = scalar.kind() == Plan.ScalarKind.RAW ? Start.RAW : Start.TOKEN;
-    return new Readied(scalar, new Shape.ScalarShape(scalar.column(), type, -1), start);
+    var shape = new Shape.ScalarShape(scalar.column(), scalar.type());
+    return new Readied(scalar, shape, shape, start);
+  }
+
+  private Readied vocabulary(Ast.Vocabulary vocabulary) {
+    Ast.IntLiteral base = vocabulary.base();
+    Map<String, Long> words = new HashMap<>();
+    for (Ast.Literal word : vocabulary.words()) {
+      String text = word.value();
+      long value = base == null ? literal(text) : base.value() + words.size();
+      if (words.putIfAbsent(text, value) != null) {
+        throw error(
+            ErrorCode.E_SOURCE_DUPLICATE, "'" + text + "' is already listed", word.region());
+      }
+    }
+    if (base != null && base.value() > Long.MAX_VALUE - (words.size() - 1)) {
+      throw error(
+          ErrorCode.E_SOURCE_NUMBER,
+          "the last index is not a signed 64-bit integer",
+          base.region());
+    }
+    Plan.ScalarKind kind = base == null ? Plan.ScalarKind.CHOICE : Plan.ScalarKind.INDEX;
+    return scalar(
+        new Plan.Scalar(
+            kind, column(), null, null, false, null, Map.copyOf(words), vocabulary.region()));
   }
 
   private Plan.Scalar range(Ast.RangeReader range, Scope scope, int column) {
@@ -472,6 +560,7 @@ public final class Preparer {
         high == null ? null : expressions.typed(high, scope, Type.Scalar.INT, message, region),
         range.highExclusive(),
         null,
+        null,
         region);
   }
 
@@ -485,7 +574,7 @@ public final class Preparer {
     if (kind != Plan.ScalarKind.WORD && context == Context.TOKENS) {
       throw error(ErrorCode.E_SOURCE_CONTEXT, "this reader needs a bounded line", region);
     }
-    return scalar(new Plan.Scalar(kind, column(), null, null, false, null, region));
+    return scalar(new Plan.Scalar(kind, column(), null, null, false, null, null, region));
   }
 
   private Readied repeat(Ast.Repeat repeat, Scope scope, Context context) {
@@ -561,6 +650,7 @@ public final class Preparer {
     return new Readied(
         new Plan.Repeat(count, offsets, element.plan(), index, starts),
         new Shape.ArrayShape(offsets, element.shape(), starts),
+        new Shape.ArrayShape(offsets, element.delivered(), starts),
         start);
   }
 
@@ -582,6 +672,7 @@ public final class Preparer {
     var shape = new Shape.MatrixShape(offsetColumns++, row, column(), startColumns++);
     return new Readied(
         new Plan.Matrix(rows, columns, matrix.boundary(), keyword, scalar, shape),
+        shape,
         shape,
         keyword == null ? Start.TOKEN : Start.LINE);
   }
@@ -614,6 +705,7 @@ public final class Preparer {
                 case Plan.Run run -> lineKeyword(run.reader());
                 case Plan.SkipBlankLines skip -> skip.keyword();
                 case Plan.LineOf line -> line.keyword();
+                case Plan.Sections sections -> sections.keyword();
                 default -> null;
               };
           if (keyword != null) {
@@ -660,6 +752,217 @@ public final class Preparer {
         ErrorCode.E_SOURCE_TYPE, "the sentinel does not match the element reader", elementRegion);
   }
 
+  /** An arm without its prerequisites, and the uses of fields among which they are. */
+  private record PreparedArm(Plan.Arm plan, List<Use> uses) {}
+
+  private Plan.Sections sections(Ast.Sections sections, Scope scope, Context context) {
+    startsLine(sections.keyword(), context);
+    List<PreparedArm> prepared = new ArrayList<>();
+    for (Ast.Arm arm : sections.arms()) {
+      LargeStack.stopIfInterrupted();
+      prepared.add(arm(arm, scope, context));
+    }
+    List<Labels.Label> labels = Labels.of(sections.arms());
+    checkLabel(Labels.overlapping(labels), "this label overlaps an earlier one");
+    List<Plan.Arm> arms = new ArrayList<>();
+    for (PreparedArm arm : prepared) {
+      Plan.Arm plan = arm.plan();
+      arms.add(
+          new Plan.Arm(
+              plan.name(),
+              plan.labels(),
+              plan.after(),
+              plan.occurrence(),
+              prerequisites(arm.uses(), scope.depth(), prepared),
+              plan.reader(),
+              plan.payload()));
+    }
+    Plan.Terminator terminator = null;
+    Ast.Pattern pattern = sections.terminator();
+    if (pattern != null) {
+      Region literal = pattern.source().region();
+      var line =
+          new Plan.PatternLine(
+              sections.until(), literal, pattern(pattern, scope), scope.depth(), -1);
+      String word = commitment(line);
+      checkLabel(Labels.closed(labels, word), "the terminator ends the sections at this label");
+      terminator =
+          new Plan.Terminator(line, word == null ? null : word.getBytes(StandardCharsets.UTF_8));
+    }
+    facts.decide(List.of(), scope);
+    return new Plan.Sections(
+        sections.keyword(),
+        sections.until(),
+        List.copyOf(arms),
+        sections.skipOther(),
+        terminator,
+        scope.depth());
+  }
+
+  private void checkLabel(@Nullable Region ambiguous, String message) {
+    if (ambiguous != null) {
+      throw error(ErrorCode.E_SOURCE_DUPLICATE, message, ambiguous);
+    }
+  }
+
+  /** Returns the word that commits a line to a terminator, or null if an int does. */
+  private @Nullable String commitment(Plan.PatternLine line) {
+    Plan.Part first = line.parts().isEmpty() ? null : line.parts().getFirst();
+    if (first instanceof Plan.Capture capture && capture.reader().kind() == Plan.ScalarKind.INT) {
+      return null;
+    }
+    String word =
+        first instanceof Plan.Fixed(byte[] text)
+            ? Labels.firstWord(new String(text, StandardCharsets.UTF_8))
+            : "";
+    if (word.isEmpty()) {
+      throw error(
+          ErrorCode.E_SOURCE_PATTERN,
+          "a section terminator starts with a literal word or an int capture",
+          line.literal());
+    }
+    return word;
+  }
+
+  /** Returns the arms among {@code uses}, each of which must have a value once it is read. */
+  private int[] prerequisites(List<Use> uses, int depth, List<PreparedArm> arms) {
+    BitSet needed = new BitSet();
+    for (Use use : uses) {
+      for (int k = 0; k < arms.size(); k++) {
+        Plan.Arm arm = arms.get(k).plan();
+        if (use.depth() != depth || !use.name().equals(arm.name())) {
+          continue;
+        }
+        if (!(arm.occurrence() instanceof Plan.Required
+            || arm.occurrence() instanceof Plan.Default)) {
+          throw error(
+              ErrorCode.E_SOURCE_CONTEXT,
+              "a section can only use an earlier one that occurs exactly once or has a default",
+              use.region());
+        }
+        needed.set(k);
+      }
+    }
+    return needed.stream().toArray();
+  }
+
+  private PreparedArm arm(Ast.Arm arm, Scope scope, Context context) {
+    Expression when = arm.condition();
+    Plan.Expr condition = when == null ? null : expressions.condition(when, scope);
+    Ast.Name name = arm.name();
+    boolean discarded = name.text().equals("_");
+    if (!discarded) {
+      declare(name, scope);
+    }
+    int firstUse = uses.size();
+    Ast.KeyRange keys = arm.keys();
+    Region modifier = arm.modifier();
+    Plan.Expr low = null;
+    Plan.Expr high = null;
+    if (keys != null) {
+      if (modifier != null) {
+        throw error(ErrorCode.E_SOURCE_CONTEXT, "a keyed section takes no modifier", modifier);
+      }
+      low = key(keys.low(), scope);
+      high = key(keys.high(), scope);
+    }
+    int payloadUse = uses.size();
+    Readied readied = reader(arm.reader(), scope, arm.after() ? context : Context.LINE);
+    Expression literal = arm.fallback();
+    Plan.Default fallback = literal == null ? null : fallback(literal, readied.plan());
+    if (fallback != null && modifier != null) {
+      throw error(
+          ErrorCode.E_SOURCE_CONTEXT,
+          "a section with a default takes no modifier",
+          fallback.region());
+    }
+    Plan.Occurrence occurrence;
+    Shape shape = readied.shape();
+    Shape delivered = readied.delivered();
+    if (keys != null && low != null && high != null) {
+      int offsets = offsets();
+      int starts = startColumns++;
+      int index = -1;
+      if (fallback == null) {
+        index = column();
+        shape = new Shape.IndexedShape(index, shape, true);
+        delivered = new Shape.IndexedShape(index, delivered, true);
+      }
+      shape = new Shape.ArrayShape(offsets, shape, starts);
+      delivered = new Shape.ArrayShape(offsets, delivered, starts);
+      occurrence = new Plan.Keyed(keys.keyword(), low, high, offsets, starts, index, fallback);
+    } else if (arm.occurs() == Ast.Occurs.MANY) {
+      var many = new Plan.Many(offsets(), startColumns++);
+      shape = new Shape.ArrayShape(many.offsets(), shape, many.starts());
+      delivered = new Shape.ArrayShape(many.offsets(), delivered, many.starts());
+      occurrence = many;
+    } else if (arm.occurs() != Ast.Occurs.ONCE) {
+      var optional = new Plan.Optional(condition, column());
+      shape = new Shape.IndexedShape(optional.index(), shape, true);
+      delivered = new Shape.IndexedShape(optional.index(), delivered, true);
+      occurrence = optional;
+    } else {
+      occurrence = fallback == null ? new Plan.Required() : fallback;
+    }
+    if (!discarded) {
+      addField(name.text(), shape, delivered, null, scope);
+      if (condition != null) {
+        scope.record().conditions.put(name.text(), condition);
+      }
+    }
+    boolean atRecord =
+        !discarded && (occurrence instanceof Plan.Required || occurrence instanceof Plan.Default);
+    // The payload's uses come first, as in the other implementations.
+    List<Use> used = new ArrayList<>(uses.subList(payloadUse, uses.size()));
+    used.addAll(uses.subList(firstUse, payloadUse));
+    List<Plan.Label> labels =
+        arm.labels().stream()
+            .map(label ->
+                new Plan.Label(
+                    Labels.normalized(label.value()).getBytes(StandardCharsets.UTF_8),
+                    label.region()))
+            .toList();
+    return new PreparedArm(
+        new Plan.Arm(
+            discarded ? null : name.text(),
+            labels,
+            arm.after(),
+            occurrence,
+            new int[0],
+            readied.plan(),
+            atRecord ? -1 : payloads++),
+        used);
+  }
+
+  private Plan.Expr key(Expression bound, Scope scope) {
+    return expressions.typed(
+        bound, scope, Type.Scalar.INT, "a key bound must be an int", bound.region());
+  }
+
+  /**
+   * Prepares the literal after {@code default}, which must be a value of the scalar {@code reader}.
+   */
+  private Plan.Default fallback(Expression literal, Plan.Reader reader) {
+    if (literal instanceof Ast.Pending pending) {
+      throw pending.refusal();
+    }
+    Region region = literal.region();
+    if (reader instanceof Plan.Scalar scalar) {
+      Map<String, Long> words = scalar.words();
+      if (literal instanceof Ast.IntLiteral(long value, Region at)
+          && scalar.type() == Type.Scalar.INT
+          && (words == null || words.containsValue(value))) {
+        return new Plan.Default(value, region);
+      }
+      if (literal instanceof Ast.StringLiteral(String value, Region at)
+          && scalar.type() == Type.Scalar.STRING
+          && (words == null || words.containsKey(value))) {
+        return new Plan.Default(literal(value), region);
+      }
+    }
+    throw error(ErrorCode.E_SOURCE_TYPE, "the default is no value of the section's reader", region);
+  }
+
   /** Prepares the parts of a pattern, declaring its captures as fields of {@code target}. */
   private List<Plan.Part> pattern(Ast.Pattern pattern, Scope target) {
     List<Ast.Part> parts = pattern.parts();
@@ -691,7 +994,7 @@ public final class Preparer {
                 ErrorCode.E_SOURCE_TYPE, "a capture needs a scalar reader", reader.region());
           }
           if (!discarded) {
-            target.addField(name.text(), readied.shape());
+            addField(name.text(), readied.shape(), readied.delivered(), null, target);
           }
           prepared.add(
               new Plan.Capture(discarded ? null : name.text(), scalar, delimiter(parts, k)));

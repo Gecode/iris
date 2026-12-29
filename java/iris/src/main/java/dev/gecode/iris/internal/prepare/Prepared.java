@@ -8,7 +8,8 @@ import java.util.Set;
  * A reader spec ready to read inputs: its result shape, its plan and what a read needs.
  *
  * @param spec the reader spec, for the spans of input errors
- * @param shape the shape of the result record
+ * @param shape the shape of the result record, whose fields are optional only where no check
+ *     guarantees them
  * @param plan the plan of the root block
  * @param settings how the input is read
  * @param counts the numbers of columns, slots and depths of a read
@@ -34,13 +35,14 @@ public record Prepared(
   }
 
   /**
-   * The numbers of columns, slots and depths that a read allocates.
+   * The numbers of columns, slots, depths and counters that a read allocates.
    *
    * @param values the number of value columns
    * @param offsets the number of offset columns
    * @param starts the number of start columns
    * @param slots the number of slots
    * @param depths the number of block depths
+   * @param payloads the number of section arms that count their own rows
    */
-  public record Counts(int values, int offsets, int starts, int slots, int depths) {}
+  public record Counts(int values, int offsets, int starts, int slots, int depths, int payloads) {}
 }

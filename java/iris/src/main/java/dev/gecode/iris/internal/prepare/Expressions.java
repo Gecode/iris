@@ -123,9 +123,17 @@ final class Expressions {
     return new Plan.Compare(left, comparison.operator(), right, type);
   }
 
+  /** Returns the shape of an array or matrix argument, which may be absent, or null. */
+  private static Shape.@Nullable Rows rows(Plan.Expr argument) {
+    return type(argument) instanceof Shape shape && shape.content() instanceof Shape.Rows rows
+        ? rows
+        : null;
+  }
+
   /** Returns the scalar type of the elements of an array argument, or null. */
   private static Type.@Nullable Scalar elements(Plan.Expr argument) {
-    return type(argument) instanceof Shape.ArrayShape array ? array.element().scalar() : null;
+    Shape.Rows rows = rows(argument);
+    return rows == null || rows instanceof Shape.MatrixShape ? null : rows.element().scalar();
   }
 
   private Plan.Expr call(Ast.Call call, Scope scope) {
@@ -143,10 +151,16 @@ final class Expressions {
     Type.Scalar elements = elements(argument);
     return switch (name) {
       case "size" -> {
-        if (!(type(argument) instanceof Shape.Rows) && scalar(argument) != Type.Scalar.STRING) {
+        if (rows(argument) == null && scalar(argument) != Type.Scalar.STRING) {
           throw typeError("size takes an array, a matrix or a string", region);
         }
         yield new Plan.Size(argument);
+      }
+      case "present" -> new Plan.Present(argument);
+      case "flatten" -> {
+        var shape = new Shape.FlatShape(preparer.offsets(), flattened(argument, region));
+        yield new Plan.Flatten(
+            argument, shape, ((Shape.IndexedShape) shape.element()).index(), call.region());
       }
       case "distinct" -> {
         if (elements == null) {
@@ -169,13 +183,31 @@ final class Expressions {
     };
   }
 
+  /** Returns the shape of the elements of {@code argument} without one layer. */
+  private Shape.IndexedShape flattened(Plan.Expr argument, Region region) {
+    Shape.Rows rows = rows(argument);
+    if (rows == null) {
+      throw typeError("flatten takes an array or a matrix", region);
+    }
+    Shape element = rows.element();
+    if (!element.optional()) {
+      if (!(element.content() instanceof Shape.Rows inner) || inner instanceof Shape.MatrixShape) {
+        throw typeError(
+            "flatten takes a matrix, or an array of optional values or of arrays", region);
+      }
+      element = inner.element();
+    } else {
+      element = element.content();
+    }
+    return new Shape.IndexedShape(preparer.column(), element, false);
+  }
+
   /** Checks that {@code name} is a function this reader evaluates. */
   private void checkFunction(String name, Region region) {
     switch (name) {
-      case "size", "distinct", "sum", "min", "max", "all", "any" -> {
+      case "size", "distinct", "sum", "min", "max", "all", "any", "present", "flatten" -> {
         // Known.
       }
-      case "flatten", "present" -> throw Step.THREE.refuse("presence and flattening", region);
       case "floor", "ceil", "round" -> throw Step.FOUR.refuse("float conversions", region);
       default -> throw error(ErrorCode.E_SOURCE_NAME, "unknown function '" + name + "'", region);
     }
@@ -196,7 +228,8 @@ final class Expressions {
     Ast.Name binder = aggregate.binder();
     preparer.checkLocalName(binder);
     Plan.Expr collection = expression(aggregate.collection(), scope);
-    if (!(type(collection) instanceof Shape.Rows array)) {
+    Shape.Rows array = rows(collection);
+    if (array == null) {
       throw typeError(name + " ranges over an array or the rows of a matrix", region);
     }
     Scope inner = scope.inner();
@@ -231,6 +264,7 @@ final class Expressions {
     Type type;
     switch (binding) {
       case Scope.Field(int depth, Shape shape) -> {
+        preparer.use(depth, head);
         root = new Plan.FieldRoot(depth, head.text(), shape);
         type = shape;
       }
@@ -242,6 +276,7 @@ final class Expressions {
           throw typeError("'" + head.text() + "' is a reader, not a value", head.region());
     }
     List<Plan.Selector> selectors = new ArrayList<>();
+    Region before = head.region();
     for (Ast.Selector selector : path.selectors()) {
       switch (selector) {
         case Ast.Member(Ast.Name name) -> {
@@ -255,24 +290,26 @@ final class Expressions {
           }
           selectors.add(new Plan.Member(name.text(), selected));
           type = selected;
+          before = Region.across(before, name.region());
         }
         case Ast.Subscript(Expression index, Region region) -> {
-          if (!(type instanceof Shape.Rows array)) {
+          if (!(type instanceof Shape shape && shape.content() instanceof Shape.Rows array)) {
             throw typeError("only an array or a matrix has elements", region);
           }
           Plan.Expr prepared = expression(index, scope);
           if (scalar(prepared) != Type.Scalar.INT) {
             throw typeError("an index must be an int", region);
           }
-          selectors.add(new Plan.Subscript(prepared, region));
+          selectors.add(new Plan.Subscript(prepared, before, region));
           type = array.element();
+          before = Region.across(before, region);
         }
       }
     }
     if (type instanceof Shape shape) {
       preparer.span(shape);
     }
-    return new Plan.Load(root, List.copyOf(selectors), type);
+    return new Plan.Load(root, List.copyOf(selectors), type, path.region());
   }
 
   /**

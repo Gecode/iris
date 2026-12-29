@@ -18,6 +18,7 @@ public sealed interface Schema
         Schema.StringSchema,
         Schema.ArraySchema,
         Schema.MatrixSchema,
+        Schema.OptionalSchema,
         Schema.RecordSchema {
   /** {@return the schema in canonical JSON, such as {@code {"array":"int"}}} */
   default String toJson() {
@@ -65,6 +66,21 @@ public sealed interface Schema
     /** Checks the cell. */
     public MatrixSchema {
       Objects.requireNonNull(cell);
+    }
+  }
+
+  /**
+   * The schema of a value that can be absent, such as a section that need not occur.
+   *
+   * @param element the schema of a present value, which is not optional itself
+   */
+  record OptionalSchema(Schema element) implements Schema {
+    /** Checks the element. */
+    public OptionalSchema {
+      if (element instanceof OptionalSchema) {
+        throw new IllegalArgumentException("an optional schema of an optional schema");
+      }
+      Objects.requireNonNull(element);
     }
   }
 

@@ -8,8 +8,16 @@ import org.jspecify.annotations.Nullable;
  * where the value is stored.
  */
 public sealed interface Type permits Type.Scalar, Shape {
-  /** {@return the scalar type of the values, or null for a record or array} */
+  /** {@return the scalar type of the present values, or null for a record or array} */
   Type.@Nullable Scalar scalar();
+
+  /**
+   * Returns whether a slot holds a value of this type itself. A slot holds the place of any other
+   * value: a record, an array, or a scalar that is absent or stored elsewhere.
+   */
+  default boolean direct() {
+    return this instanceof Scalar || this instanceof Shape.ScalarShape;
+  }
 
   /** A scalar type. Strings are indices into a read's string pool; booleans are 0 or 1. */
   enum Scalar implements Type {

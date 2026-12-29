@@ -9,7 +9,7 @@ import java.util.Objects;
 import java.util.function.IntFunction;
 
 /**
- * A value of read data: an int, a bool, a string, a record, an array or a matrix.
+ * A value of read data: an int, a bool, a string, a record, an array, a matrix, or an absent value.
  *
  * <p>Records, arrays and matrices are views of the columns of the {@link Data} they come from. They
  * copy nothing and keep only that data alive, and like it they are immutable, so threads can share
@@ -23,7 +23,8 @@ public sealed interface Value
         Value.StringValue,
         Value.RecordValue,
         Value.ArrayValue,
-        Value.MatrixValue {
+        Value.MatrixValue,
+        Value.AbsentValue {
   /** {@return the schema of the value} */
   Schema schema();
 
@@ -83,10 +84,27 @@ public sealed interface Value
     }
   }
 
+  /**
+   * The absence of an optional value, such as a section that does not occur.
+   *
+   * @param schema the optional schema
+   */
+  record AbsentValue(Schema.OptionalSchema schema) implements Value {
+    /** Checks the schema. */
+    public AbsentValue {
+      Objects.requireNonNull(schema);
+    }
+
+    @Override
+    public String toString() {
+      return "null";
+    }
+  }
+
   /** Returns the view of the value of {@code shape} at {@code row}. */
   private static Value view(Storage storage, Shape shape, int row) {
     return switch (shape) {
-      case Shape.ScalarShape(int column, var type, int starts) ->
+      case Shape.ScalarShape(int column, var type) ->
           switch (type) {
             case INT -> new IntValue(storage.value(column, row));
             case BOOL -> new BoolValue(storage.value(column, row) != 0);
@@ -95,6 +113,13 @@ public sealed interface Value
       case Shape.RecordShape record -> new RecordValue(storage, record, row);
       case Shape.ArrayShape array -> new ArrayValue(storage, array, row);
       case Shape.MatrixShape matrix -> new MatrixValue(storage, matrix, row);
+      case Shape.IndexedShape indexed -> {
+        long at = storage.value(indexed.index(), row);
+        yield at < 0
+            ? new AbsentValue((Schema.OptionalSchema) indexed.schema())
+            : view(storage, indexed.element(), (int) at);
+      }
+      case Shape.FlatShape flat -> throw new IllegalStateException("not stored: " + flat);
     };
   }
 
@@ -138,11 +163,22 @@ public sealed interface Value
      * Returns the value of field {@code name}.
      *
      * @param name the field name
-     * @return the value
+     * @return the value, an {@link AbsentValue} if it is absent
      * @throws IllegalArgumentException if the record has no such field
      */
     public Value get(String name) {
       return view(storage, select(shape, name), row);
+    }
+
+    /**
+     * Returns whether field {@code name} has a value.
+     *
+     * @param name the field name
+     * @return whether the value is present
+     * @throws IllegalArgumentException if the record has no such field
+     */
+    public boolean isPresent(String name) {
+      return !(get(name) instanceof AbsentValue);
     }
 
     /**
@@ -151,7 +187,7 @@ public sealed interface Value
      * @param name the field name
      * @return the int
      * @throws IllegalArgumentException if the record has no such field
-     * @throws IllegalStateException if the field is not an int
+     * @throws IllegalStateException if the field is not an int, or is absent
      */
     public long getLong(String name) {
       return asInt(get(name), name).value();
@@ -163,7 +199,7 @@ public sealed interface Value
      * @param name the field name
      * @return the bool
      * @throws IllegalArgumentException if the record has no such field
-     * @throws IllegalStateException if the field is not a bool
+     * @throws IllegalStateException if the field is not a bool, or is absent
      */
     public boolean getBoolean(String name) {
       return asBool(get(name), name).value();
@@ -175,7 +211,7 @@ public sealed interface Value
      * @param name the field name
      * @return the string
      * @throws IllegalArgumentException if the record has no such field
-     * @throws IllegalStateException if the field is not a string
+     * @throws IllegalStateException if the field is not a string, or is absent
      */
     public String getString(String name) {
       return asString(get(name), name).value();
@@ -187,7 +223,7 @@ public sealed interface Value
      * @param name the field name
      * @return the record
      * @throws IllegalArgumentException if the record has no such field
-     * @throws IllegalStateException if the field is not a record
+     * @throws IllegalStateException if the field is not a record, or is absent
      */
     public RecordValue getRecord(String name) {
       return asRecord(get(name), name);
@@ -199,7 +235,7 @@ public sealed interface Value
      * @param name the field name
      * @return the array
      * @throws IllegalArgumentException if the record has no such field
-     * @throws IllegalStateException if the field is not an array
+     * @throws IllegalStateException if the field is not an array, or is absent
      */
     public ArrayValue getArray(String name) {
       return asArray(get(name), name);
@@ -211,7 +247,7 @@ public sealed interface Value
      * @param name the field name
      * @return the matrix
      * @throws IllegalArgumentException if the record has no such field
-     * @throws IllegalStateException if the field is not a matrix
+     * @throws IllegalStateException if the field is not a matrix, or is absent
      */
     public MatrixValue getMatrix(String name) {
       return asMatrix(get(name), name);
@@ -274,11 +310,22 @@ public sealed interface Value
      * Returns element {@code index}.
      *
      * @param index the zero-based index
-     * @return the element
+     * @return the element, an {@link AbsentValue} if it is absent
      * @throws IndexOutOfBoundsException if there is no such element
      */
     public Value get(int index) {
       return view(storage, shape.element(), elementRow(index));
+    }
+
+    /**
+     * Returns whether element {@code index} has a value.
+     *
+     * @param index the zero-based index
+     * @return whether the element is present
+     * @throws IndexOutOfBoundsException if there is no such element
+     */
+    public boolean isPresent(int index) {
+      return !(get(index) instanceof AbsentValue);
     }
 
     /**
@@ -287,7 +334,7 @@ public sealed interface Value
      * @param index the zero-based index
      * @return the int
      * @throws IndexOutOfBoundsException if there is no such element
-     * @throws IllegalStateException if the elements are not ints
+     * @throws IllegalStateException if the elements are not ints, or one is absent
      */
     public long getLong(int index) {
       return asInt(get(index), "[" + index + "]").value();
@@ -299,7 +346,7 @@ public sealed interface Value
      * @param index the zero-based index
      * @return the bool
      * @throws IndexOutOfBoundsException if the index is outside the array
-     * @throws IllegalStateException if the elements are not bools
+     * @throws IllegalStateException if the elements are not bools, or one is absent
      */
     public boolean getBoolean(int index) {
       return asBool(get(index), "[" + index + "]").value();
@@ -311,7 +358,7 @@ public sealed interface Value
      * @param index the zero-based index
      * @return the string
      * @throws IndexOutOfBoundsException if the index is outside the array
-     * @throws IllegalStateException if the elements are not strings
+     * @throws IllegalStateException if the elements are not strings, or one is absent
      */
     public String getString(int index) {
       return asString(get(index), "[" + index + "]").value();
@@ -323,7 +370,7 @@ public sealed interface Value
      * @param index the zero-based index
      * @return the record
      * @throws IndexOutOfBoundsException if there is no such element
-     * @throws IllegalStateException if the elements are not records
+     * @throws IllegalStateException if the elements are not records, or one is absent
      */
     public RecordValue getRecord(int index) {
       return asRecord(get(index), "[" + index + "]");
@@ -335,7 +382,7 @@ public sealed interface Value
      * @param index the zero-based index
      * @return the array
      * @throws IndexOutOfBoundsException if there is no such element
-     * @throws IllegalStateException if the elements are not arrays
+     * @throws IllegalStateException if the elements are not arrays, or one is absent
      */
     public ArrayValue getArray(int index) {
       return asArray(get(index), "[" + index + "]");
@@ -347,7 +394,7 @@ public sealed interface Value
      * @param index the zero-based index
      * @return the matrix
      * @throws IndexOutOfBoundsException if there is no such element
-     * @throws IllegalStateException if the elements are not matrices
+     * @throws IllegalStateException if the elements are not matrices, or one is absent
      */
     public MatrixValue getMatrix(int index) {
       return asMatrix(get(index), "[" + index + "]");
@@ -357,7 +404,7 @@ public sealed interface Value
      * Copies the elements of an array of ints.
      *
      * @return the ints in order
-     * @throws IllegalStateException if the elements are not ints
+     * @throws IllegalStateException if the elements are not ints, or one is absent
      */
     public long[] toLongArray() {
       return ints(storage, shape.element(), start(), size());
@@ -479,13 +526,18 @@ public sealed interface Value
 
   /** Copies {@code size} ints of {@code shape} from row {@code start}. */
   private static long[] ints(Storage storage, Shape shape, int start, int size) {
-    if (!(shape instanceof Shape.ScalarShape(int column, var type, int starts))
+    if (shape.optional()
+        || !(shape.content() instanceof Shape.ScalarShape(int column, var type))
         || type != dev.gecode.iris.internal.prepare.Type.Scalar.INT) {
       throw new IllegalStateException("the elements are " + shape.schema().toJson());
     }
     long[] ints = new long[size];
     for (int k = 0; k < size; k++) {
-      ints[k] = storage.value(column, start + k);
+      int row = start + k;
+      for (Shape at = shape; at instanceof Shape.IndexedShape indexed; at = indexed.element()) {
+        row = (int) storage.value(indexed.index(), row);
+      }
+      ints[k] = storage.value(column, row);
     }
     return ints;
   }
@@ -509,45 +561,52 @@ public sealed interface Value
     };
   }
 
+  private static IllegalStateException mismatch(Value value, String what, String expected) {
+    return new IllegalStateException(
+        value instanceof AbsentValue
+            ? what + " is absent"
+            : what + " is " + value.schema().toJson() + ", not " + expected);
+  }
+
   private static BoolValue asBool(Value value, String what) {
     if (value instanceof BoolValue bool) {
       return bool;
     }
-    throw new IllegalStateException(what + " is " + value.schema().toJson() + ", not a bool");
+    throw mismatch(value, what, "a bool");
   }
 
   private static StringValue asString(Value value, String what) {
     if (value instanceof StringValue string) {
       return string;
     }
-    throw new IllegalStateException(what + " is " + value.schema().toJson() + ", not a string");
+    throw mismatch(value, what, "a string");
   }
 
   private static IntValue asInt(Value value, String what) {
     if (value instanceof IntValue ints) {
       return ints;
     }
-    throw new IllegalStateException(what + " is " + value.schema().toJson() + ", not an int");
+    throw mismatch(value, what, "an int");
   }
 
   private static RecordValue asRecord(Value value, String what) {
     if (value instanceof RecordValue record) {
       return record;
     }
-    throw new IllegalStateException(what + " is " + value.schema().toJson() + ", not a record");
+    throw mismatch(value, what, "a record");
   }
 
   private static ArrayValue asArray(Value value, String what) {
     if (value instanceof ArrayValue array) {
       return array;
     }
-    throw new IllegalStateException(what + " is " + value.schema().toJson() + ", not an array");
+    throw mismatch(value, what, "an array");
   }
 
   private static MatrixValue asMatrix(Value value, String what) {
     if (value instanceof MatrixValue matrix) {
       return matrix;
     }
-    throw new IllegalStateException(what + " is " + value.schema().toJson() + ", not a matrix");
+    throw mismatch(value, what, "a matrix");
   }
 }

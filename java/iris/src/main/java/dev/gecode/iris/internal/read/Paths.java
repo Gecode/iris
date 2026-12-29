@@ -12,15 +12,40 @@ import org.jspecify.annotations.Nullable;
 /**
  * Derives the result path of a place, which only a failed check needs: it finds the reader that
  * fills the place's column in the plan, and then the element index at each array level from the
- * offsets.
+ * offsets, and the slot or record of a section's value from the column of rows that finds it.
  */
 final class Paths {
-  /** A step from the root to a column: a field, or the elements of an array. */
+  /** A step from the root to a column, which turns a row below it into the row above. */
   private sealed interface Step {
     record Field(String name) implements Step {}
 
+    /** A computed field of a record with a start column. */
+    record Computed(String name, int starts) implements Step {}
+
     record Elements(int offsets) implements Step {}
+
+    /** The value of an optional arm, whose row the entry of the record in a column holds. */
+    record Indexed(int index) implements Step {}
+
+    /**
+     * A value of a keyed arm, whose row the entry of its slot in a column holds unless the arm is
+     * still reading it.
+     */
+    record Keyed(int index, int offsets, int payload, int depth) implements Step {}
+
+    /** A value of the arm of a discarded section, which the record at a depth is reading. */
+    record Discarded(int depth) implements Step {}
   }
+
+  /**
+   * Where a place is in the result.
+   *
+   * @param path its path
+   * @param starts for a value of a computed field, the start column of the record that defines the
+   *     field; otherwise -1
+   * @param row the row of that record
+   */
+  record Found(List<PathElement> path, int starts, int row) {}
 
   private final Shape target;
   private final Deque<Step> steps = new ArrayDeque<>();
@@ -29,25 +54,44 @@ final class Paths {
     this.target = target;
   }
 
-  /** Returns the path of {@code place} in the result of {@code root}. */
-  static List<PathElement> of(Executor executor, Plan.Block root, Place place) {
+  /** Finds {@code place} in the result of {@code root}. */
+  static Found find(Executor executor, Plan.Block root, Place place) {
     Paths paths = new Paths(place.shape());
     if (!paths.find(root)) {
       throw new IllegalStateException("no reader fills " + place);
     }
     List<PathElement> path = new ArrayList<>();
     int row = place.row();
+    int starts = -1;
+    int definingRow = -1;
     while (!paths.steps.isEmpty()) {
       switch (paths.steps.removeLast()) {
         case Step.Field(String name) -> path.addFirst(new PathElement.Name(name));
+        case Step.Computed(String name, int recordStarts) -> {
+          path.addFirst(new PathElement.Name(name));
+          starts = recordStarts;
+          definingRow = row;
+        }
         case Step.Elements(int offsets) -> {
           int array = executor.arrayOf(offsets, row);
           path.addFirst(new PathElement.Index(row - executor.offset(offsets, array)));
           row = array;
         }
+        case Step.Indexed(int index) -> row = executor.indexOf(index, row);
+        case Step.Keyed(int index, int offsets, int payload, int depth) -> {
+          int slot = index < 0 ? -1 : executor.indexOf(index, row);
+          if (slot < 0) {
+            path.addFirst(new PathElement.Index(executor.openSlot(payload)));
+            row = executor.row(depth);
+          } else {
+            row = executor.arrayOf(offsets, slot);
+            path.addFirst(new PathElement.Index(slot - executor.offset(offsets, row)));
+          }
+        }
+        case Step.Discarded(int depth) -> row = executor.row(depth);
       }
     }
-    return path;
+    return new Found(path, starts, definingRow);
   }
 
   /** Extends the steps to the target within what {@code reader} reads, or leaves them alone. */
@@ -65,14 +109,10 @@ final class Paths {
           boolean found =
               switch (action) {
                 case Plan.ReadField(String name, Plan.Reader field) -> within(name, field);
-                case Plan.Compute(String name, Plan.Expr value, int column) -> {
-                  if (fills(column)) {
-                    steps.addLast(new Step.Field(name));
-                    yield true;
-                  }
-                  yield false;
-                }
+                case Plan.Compute compute ->
+                    copied(new Step.Computed(compute.name(), compute.starts()), compute.shape());
                 case Plan.Run(Plan.Reader inline) -> find(inline);
+                case Plan.Sections sections -> sections(sections);
                 default -> false;
               };
           if (found) {
@@ -111,30 +151,119 @@ final class Paths {
         steps.removeLast();
         yield false;
       }
-      case Plan.Repeat repeat -> {
-        if (target instanceof Shape.ArrayShape array && array.offsets() == repeat.offsets()) {
+      case Plan.Repeat repeat ->
+          isArray(repeat.offsets()) || below(new Step.Elements(repeat.offsets()), repeat.element());
+    };
+  }
+
+  /** Extends the steps to the target within the copy {@code shape}, or leaves them alone. */
+  private boolean copied(Shape shape) {
+    return switch (shape) {
+      case Shape.ScalarShape scalar -> fills(scalar.column());
+      // A copy that can be absent is stored at the row of its entry.
+      case Shape.IndexedShape indexed -> indexes(indexed.index()) || copied(indexed.element());
+      case Shape.RecordShape record -> {
+        if (target.equals(record)) {
           yield true;
         }
-        steps.addLast(new Step.Elements(repeat.offsets()));
-        if (find(repeat.element())) {
-          yield true;
+        for (int k = 0; k < record.names().size(); k++) {
+          if (copied(new Step.Field(record.names().get(k)), record.fields().get(k))) {
+            yield true;
+          }
         }
-        steps.removeLast();
         yield false;
       }
+      case Shape.Rows rows ->
+          isArray(rows.offsets())
+              || target.equals(rows)
+              || copied(new Step.Elements(rows.offsets()), rows.element());
     };
+  }
+
+  private boolean copied(Step step, Shape shape) {
+    steps.addLast(step);
+    if (copied(shape)) {
+      return true;
+    }
+    steps.removeLast();
+    return false;
+  }
+
+  private boolean sections(Plan.Sections sections) {
+    for (Plan.Arm arm : sections.arms()) {
+      if (arm.name() != null) {
+        steps.addLast(new Step.Field(arm.name()));
+      }
+      if (arm(arm, sections.depth())) {
+        return true;
+      }
+      if (arm.name() != null) {
+        steps.removeLast();
+      }
+    }
+    Plan.Terminator terminator = sections.terminator();
+    return terminator != null && find(terminator.line());
+  }
+
+  private boolean arm(Plan.Arm arm, int depth) {
+    boolean discarded = arm.name() == null;
+    return switch (arm.occurrence()) {
+      case Plan.Required required ->
+          discarded ? below(new Step.Discarded(depth), arm.reader()) : find(arm.reader());
+      case Plan.Default fallback -> !discarded && find(arm.reader());
+      case Plan.Optional(var condition, int index) ->
+          indexes(index)
+              || below(
+                  discarded ? new Step.Discarded(depth) : new Step.Indexed(index), arm.reader());
+      case Plan.Many many ->
+          isArray(many.offsets())
+              || below(
+                  discarded ? new Step.Discarded(depth) : new Step.Elements(many.offsets()),
+                  arm.reader());
+      case Plan.Keyed keyed -> {
+        if (isArray(keyed.offsets())) {
+          yield true;
+        }
+        if (indexes(keyed.index()) || keyed.fallback() != null) {
+          steps.addLast(new Step.Elements(keyed.offsets()));
+          if (indexes(keyed.index()) || find(arm.reader())) {
+            yield true;
+          }
+          steps.removeLast();
+          yield false;
+        }
+        yield below(
+            new Step.Keyed(discarded ? -1 : keyed.index(), keyed.offsets(), arm.payload(), depth),
+            arm.reader());
+      }
+    };
+  }
+
+  /** Extends the steps with {@code step} and those to the target, or leaves them alone. */
+  private boolean below(Step step, Plan.Reader reader) {
+    steps.addLast(step);
+    if (find(reader)) {
+      return true;
+    }
+    steps.removeLast();
+    return false;
+  }
+
+  /** Returns whether the target is the array with {@code offsets}. */
+  private boolean isArray(int offsets) {
+    return target instanceof Shape.ArrayShape array && array.offsets() == offsets;
+  }
+
+  /** Returns whether the target is a value whose row the column {@code index} holds. */
+  private boolean indexes(int index) {
+    return target instanceof Shape.IndexedShape indexed && indexed.index() == index;
   }
 
   private boolean within(@Nullable String name, Plan.Reader reader) {
     if (name == null) {
       return find(reader);
     }
-    steps.addLast(new Step.Field(name));
-    if (find(reader)) {
-      return true;
-    }
-    steps.removeLast();
-    return false;
+    return below(new Step.Field(name), reader);
   }
 
   private boolean fills(int column) {

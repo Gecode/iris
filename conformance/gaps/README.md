@@ -42,9 +42,10 @@ exactly the cases in `rust.json`, with the same rule for refused requests.
 
 `java.json` names the unfinished cases of the Java driver in the same way.
 `./gradlew conformance` in `java/` executes every draft and format case
-through the Rust runner. The 111 cases of the opening job shop, the DIMACS CNF
-and PSPLIB step, and the QAPLIB and time windows step of `docs/1.0-reader-cases.md` and the 2 in `read/` must
-pass without an entry. The driver refuses a later form with exit
+through the Rust runner. The 141 cases of the opening job shop, the DIMACS CNF
+and PSPLIB step, the QAPLIB and time windows step, and the Nonogram and DIMACS
+colouring step of `docs/1.0-reader-cases.md` and the 2 in `read/` must pass
+without an entry. The driver refuses a later form with exit
 status 2 and names the task in its standard error. Each entry's task is that
 named task, so it follows the first feature the case needs rather than its
 row in the reader-case table. A case whose request the driver does not accept

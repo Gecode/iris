@@ -107,10 +107,13 @@ class ConformanceSuiteTest {
         ## 2. More
         | c | `v` |
 
-        ## 3. Later
-        | d | `w` |
+        ## 3. Even more
+        | d | `u` |
+
+        ## 4. Later
+        | e | `w` |
         """;
-    assertEquals(Set.of("x", "y-1", "z", "v"), ConformanceSuite.required(table));
+    assertEquals(Set.of("x", "y-1", "z", "v", "u"), ConformanceSuite.required(table));
     assertThrows(IllegalArgumentException.class, () -> ConformanceSuite.required("## 1. Next\n"));
     assertThrows(
         IllegalArgumentException.class,

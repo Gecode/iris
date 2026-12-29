@@ -185,9 +185,28 @@ class DriverTest {
     assertThrows(IllegalArgumentException.class, () -> Json.params(params));
   }
 
+  /** Runs {@code args}, which must exit with status 3 and a stop document of {@code kind}. */
+  private static void assertStops(String kind, String... args) {
+    Result result = run(args);
+    assertEquals(3, result.status());
+    assertTrue(
+        result
+            .document()
+            .startsWith("{\"iris\":\"1.0\",\"stop\":{\"kind\":\"" + kind + "\",\"message\":\""),
+        result.document());
+    assertTrue(result.document().endsWith("\"}}\n"), result.document());
+  }
+
   @Test
-  void reportsAnUnreadableInputAsAHostFailure() {
-    assertEquals(new Result(3, ""), run("read", valid, directory.resolve("missing").toString()));
+  void stopsOnAnUnreadableInput() {
+    assertStops("io", "read", valid, directory.resolve("missing").toString());
+  }
+
+  @Test
+  void stopsOnAReaderSpecThatNestsTooDeep() throws IOException {
+    Path deep = directory.resolve("deep.iris");
+    Files.writeString(deep, "x: " + "[1] ".repeat(300) + "int\n");
+    assertStops("resource", "parse", deep.toString());
   }
 
   @Test
@@ -196,8 +215,8 @@ class DriverTest {
   }
 
   @Test
-  void reportsAnUnreadableSpecAsAHostFailure() {
-    assertEquals(new Result(3, ""), run("parse", directory.resolve("missing.iris").toString()));
+  void stopsOnAnUnreadableSpec() {
+    assertStops("io", "parse", directory.resolve("missing.iris").toString());
   }
 
   @Test
