@@ -141,11 +141,6 @@
       "reason": "The saved source tests the 0.1 API or corpus. The historical job runs it at the saved revision. The owning task ports what it covers to 1.0.",
       "replacement": "java/iris/src/test/java/dev/gecode/iris/OpeningJobShopTest.java"
     },
-    "java/iris/src/test/java/dev/gecode/iris/FloatDifferentialTest.java": {
-      "task": "v1-040",
-      "reason": "The saved source tests the 0.1 API or corpus. The historical job runs it at the saved revision. The owning task ports what it covers to 1.0.",
-      "replacement": "java/iris/src/test/java/dev/gecode/iris/OpeningJobShopTest.java"
-    },
     "java/iris/src/test/java/dev/gecode/iris/ReadTest.java": {
       "task": "v1-043",
       "reason": "The saved source tests the 0.1 API or corpus. The historical job runs it at the saved revision. The owning task ports what it covers to 1.0.",

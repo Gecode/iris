@@ -181,6 +181,16 @@ final class Scope {
     facts.addAll(established);
   }
 
+  /** {@return the number of facts that {@link #assume} has added to this scope} */
+  int assumed() {
+    return facts.size();
+  }
+
+  /** Forgets every fact of this scope but the first {@code kept}. */
+  void forget(int kept) {
+    facts.subList(kept, facts.size()).clear();
+  }
+
   /** {@return the facts that hold here} */
   List<Facts.Path> facts() {
     List<Facts.Path> visible = new ArrayList<>();

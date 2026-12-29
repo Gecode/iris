@@ -18,6 +18,10 @@ val cases =
         "cases--format-nonogram-wide",
         "formats--format-col",
         "cases--format-col-outside",
+        "formats--format-tsplib",
+        "cases--format-tsplib-missing",
+        "formats--format-cvrplib",
+        "cases--format-cvrplib-depot",
     )
 
 tasks.test {

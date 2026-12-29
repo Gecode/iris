@@ -97,8 +97,8 @@ class SpecTest {
 
   @Test
   void refusesALaterFormWithItsTask() {
-    assertRefused("v1-040", () -> Spec.parse("x: float\n"));
-    assertRefused("v1-040", () -> Spec.parse("w: word\nm: matrix[2, 2] int layout w\n"));
+    assertRefused("v1-041", () -> Spec.parse("x: bigint\n"));
+    assertRefused("v1-042", () -> Spec.parse("x: chars\n"));
     Spec spec = Spec.parse("n: int\n");
     assertRefused("v1-043", () -> spec.read("1".getBytes(UTF_8), "in", Params.of("k", "1")));
     assertEquals(1, spec.read("1".getBytes(UTF_8), "in", Params.of()).root().getLong("n"));
@@ -186,7 +186,7 @@ class SpecTest {
     IrisError number = sourceError("x: 0..99999999999999999999\n");
     assertEquals(ErrorCode.E_SOURCE_NUMBER, number.code());
     assertEquals(new Span("spec", 6, 26, 1, 7), number.specSpan());
-    assertEquals(ErrorCode.E_SOURCE_NUMBER, sourceError("x: 0..1e400\n").code());
+    assertEquals(ErrorCode.E_SOURCE_NUMBER, sourceError("x: 0.0..1e400\n").code());
     IrisError syntax = sourceError("x: 0..99999999999999999999\ny: 0..1e400\nz: int int\n");
     assertEquals(ErrorCode.E_SOURCE_SYNTAX, syntax.code());
     assertEquals(new Span("spec", 46, 49, 3, 8), syntax.specSpan());

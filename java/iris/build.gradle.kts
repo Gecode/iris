@@ -55,18 +55,25 @@ tasks.withType<Test>().configureEach {
   }
 }
 
-val conformanceTests = "dev.gecode.iris.ConformanceTest"
+// The tests that run programs of the Rust workspace.
+val conformanceTests = listOf("dev.gecode.iris.ConformanceTest", "dev.gecode.iris.FloatDifferentialTest")
 
-tasks.test { filter { excludeTestsMatching(conformanceTests) } }
+tasks.test { filter { conformanceTests.forEach { excludeTestsMatching(it) } } }
 
 val conformance =
     tasks.register<Test>("conformance") {
       description =
-          "Runs every Iris 1.0 and format case through the Java driver and checks the development accounting."
+          "Runs every Iris 1.0 and format case through the Java driver and checks the development accounting, and compares floats with Rust."
       group = LifecycleBasePlugin.VERIFICATION_GROUP
       testClassesDirs = sourceSets.test.get().output.classesDirs
       classpath = sourceSets.test.get().runtimeClasspath
-      filter { includeTestsMatching(conformanceTests) }
+      filter { conformanceTests.forEach { includeTestsMatching(it) } }
+      for (crate in listOf("iris-core", "iris-driver")) {
+        inputs.dir(repository.resolve("rust/$crate/src")).withPathSensitivity(PathSensitivity.RELATIVE)
+      }
+      providers.gradleProperty("irisFloatValues").orNull?.let {
+        systemProperty("iris.floatValues", it)
+      }
     }
 
 tasks.check { dependsOn(conformance) }

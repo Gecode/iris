@@ -4,6 +4,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 
 /**
  * The type of a value that a reader spec reads, as the Specification's data documents write it.
@@ -14,6 +15,7 @@ import java.util.Optional;
  */
 public sealed interface Schema
     permits Schema.IntSchema,
+        Schema.FloatSchema,
         Schema.BoolSchema,
         Schema.StringSchema,
         Schema.ArraySchema,
@@ -27,10 +29,28 @@ public sealed interface Schema
     return out.toString();
   }
 
-  /** The schema of a signed 64-bit integer. */
-  record IntSchema() implements Schema {
+  /**
+   * The schema of a signed 64-bit integer.
+   *
+   * @param places the number of decimal places of the text that an exact decimal reader reads as a
+   *     number of units of its last place, or empty for another integer
+   */
+  record IntSchema(OptionalInt places) implements Schema {
+    /** The schema of an integer that no decimal reader reads. */
+    public static final IntSchema INSTANCE = new IntSchema(OptionalInt.empty());
+
+    /** Checks the number of places. */
+    public IntSchema {
+      if (places.isPresent() && (places.getAsInt() < 0 || places.getAsInt() > 18)) {
+        throw new IllegalArgumentException("a decimal has 0 to 18 places, not " + places);
+      }
+    }
+  }
+
+  /** The schema of a finite binary64 number. */
+  record FloatSchema() implements Schema {
     /** The one schema of this form. */
-    public static final IntSchema INSTANCE = new IntSchema();
+    public static final FloatSchema INSTANCE = new FloatSchema();
   }
 
   /** The schema of a boolean. */

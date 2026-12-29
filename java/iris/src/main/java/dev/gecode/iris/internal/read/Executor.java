@@ -4,6 +4,7 @@ import dev.gecode.iris.ErrorCode;
 import dev.gecode.iris.IrisError;
 import dev.gecode.iris.IrisException;
 import dev.gecode.iris.Span;
+import dev.gecode.iris.internal.prepare.Numbers;
 import dev.gecode.iris.internal.prepare.Plan;
 import dev.gecode.iris.internal.prepare.Prepared;
 import dev.gecode.iris.internal.prepare.Shape;
@@ -14,8 +15,11 @@ import dev.gecode.iris.internal.syntax.Text;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -54,15 +58,18 @@ public final class Executor {
   /** The row of the record each block depth is reading. */
   private final int[] rows;
 
-  /** The number of values that each section arm with columns of its own has stored. */
+  /** The number of values that each section arm or other reader with rows of its own has stored. */
   private final int[] payloads;
 
   private final PathStack path = new PathStack();
   private final Evaluator evaluator;
   private final Witnesses witnesses;
 
-  /** The slot of the payload that each keyed section arm is reading. */
+  /** The slot of the payload that each keyed section arm or keyed rows reader is reading. */
   private final long[] openSlots;
+
+  /** The row of the array that holds that slot. */
+  private final int[] openRows;
 
   /** The row of the record that is being read with each start column, or -1. */
   private final int[] openRecords;
@@ -103,6 +110,7 @@ public final class Executor {
     this.rows = new int[counts.depths()];
     this.payloads = new int[counts.payloads()];
     this.openSlots = new long[counts.payloads()];
+    this.openRows = new int[counts.payloads()];
     this.evaluator = new Evaluator(this, counts.slots());
     this.witnesses = new Witnesses(this, evaluator, counts.slots());
   }
@@ -115,7 +123,7 @@ public final class Executor {
    */
   public static Storage run(Prepared prepared, Text input) {
     Executor executor = new Executor(prepared, input);
-    executor.block(prepared.plan(), 0);
+    executor.block(prepared.plan(), 0, Input.NONE);
     executor.finish();
     return new Storage(executor.values, executor.offsets, executor.strings);
   }
@@ -161,19 +169,24 @@ public final class Executor {
     return low;
   }
 
-  /** Returns the entry of value column {@code column} that is {@code row}, or -1. */
-  int indexOf(int column, int row) {
+  /** Returns the row of value column {@code column} that holds {@code entry}, or -1. */
+  int indexOf(int column, long entry) {
     Column index = values[column];
     int at = index.size() - 1;
-    while (at >= 0 && index.get(at) != row) {
+    while (at >= 0 && index.get(at) != entry) {
       at--;
     }
     return at;
   }
 
-  /** Returns the slot of the payload that the keyed section arm of {@code payload} is reading. */
+  /** Returns the slot of the payload that the keyed reader of {@code payload} is reading. */
   long openSlot(int payload) {
     return openSlots[payload];
+  }
+
+  /** Returns the row of the array that holds that slot. */
+  int openRow(int payload) {
+    return openRows[payload];
   }
 
   /** Returns the failure of {@code region}, which needs the absent value at {@code place}. */
@@ -201,6 +214,7 @@ public final class Executor {
         switch (place.shape()) {
           case Shape.ScalarShape scalar -> origins[scalar.column()];
           case Shape.IndexedShape indexed -> null;
+          case Shape.ChosenShape chosen -> null;
           case Shape shape -> startsOf(shape) < 0 ? null : rowOrigins[startsOf(shape)];
         };
     Place selected = places == null ? null : places.get(place.row());
@@ -272,6 +286,7 @@ public final class Executor {
       case Shape.Rows rows -> rows.starts();
       case Shape.RecordShape record -> record.starts();
       case Shape.IndexedShape indexed -> -1;
+      case Shape.ChosenShape chosen -> -1;
     };
   }
 
@@ -342,8 +357,12 @@ public final class Executor {
 
   // Statements.
 
-  /** Reads a record, or the fields that a bare line block adds to the current one. */
-  private void block(Plan.Block block, int row) {
+  /**
+   * Reads a record, or the fields that a bare line block adds to the current one.
+   *
+   * @param start where a field of the record that is read already starts, or {@link Input#NONE}
+   */
+  private void block(Plan.Block block, int row, int start) {
     rows[block.depth()] = row;
     if (block.starts() < 0) {
       actions(block, row);
@@ -353,6 +372,7 @@ public final class Executor {
     int outerRow = recordRow;
     boolean outerStarted = recordStarted;
     beginRecord(block.starts(), row);
+    startRecord(start);
     openRecords[block.starts()] = row;
     actions(block, row);
     openRecords[block.starts()] = -1;
@@ -463,6 +483,7 @@ public final class Executor {
         }
         return;
       }
+      case Shape.ChosenShape chosen -> throw notCopied(chosen);
       case Shape.ScalarShape scalar ->
           values[scalar.column()].put(
               row, value(((Shape.ScalarShape) source.shape()).column(), source.row()));
@@ -504,6 +525,10 @@ public final class Executor {
     }
   }
 
+  private static IllegalStateException notCopied(Shape.ChosenShape chosen) {
+    return new IllegalStateException("a copy has one shape: " + chosen);
+  }
+
   /** Returns whether the array or matrix of {@code shape} was read or copied as a whole. */
   private static boolean isStored(Shape shape) {
     return shape instanceof Shape.MatrixShape
@@ -517,6 +542,7 @@ public final class Executor {
         values[indexed.index()].put(row, -1);
         fill(indexed.element(), row);
       }
+      case Shape.ChosenShape chosen -> throw notCopied(chosen);
       case Shape.ScalarShape scalar -> values[scalar.column()].put(row, 0);
       case Shape.RecordShape record -> record.fields().forEach(field -> fill(field, row));
       case Shape.Rows rows -> {
@@ -597,7 +623,7 @@ public final class Executor {
         yield lastStart;
       }
       case Plan.Block block -> {
-        block(block, row);
+        block(block, row, Input.NONE);
         yield start(block.starts(), row);
       }
       case Plan.Line line -> line(line, row);
@@ -606,8 +632,18 @@ public final class Executor {
         yield start(pattern.starts(), row);
       }
       case Plan.Repeat repeat -> repeat(repeat, row);
+      case Plan.KeyedRows keyed -> keyed(keyed, row);
       case Plan.Matrix matrix -> matrix(matrix, row);
+      case Plan.Conditional conditional -> conditional(conditional, row);
     };
+  }
+
+  private int conditional(Plan.Conditional conditional, int row) {
+    boolean holds = evaluator.test(conditional.condition());
+    int payload = nextPayload(holds ? conditional.thenPayload() : conditional.otherwisePayload());
+    // The entry comes first, so that a check inside the reader finds the path of its value.
+    values[conditional.index()].put(row, Shape.ChosenShape.entry(holds ? 0 : 1, payload));
+    return read(holds ? conditional.then() : conditional.otherwise(), payload);
   }
 
   /** Stores the value of a scalar read whose token ended where the cursor is. */
@@ -641,7 +677,7 @@ public final class Executor {
     return ((long) lastStart << 32) | lastEnd;
   }
 
-  /** Returns the next row of the columns of the section arm that counts {@code payload}. */
+  /** Returns the next row of the columns of the reader that counts {@code payload}. */
   int nextPayload(int payload) {
     return payloads[payload]++;
   }
@@ -651,34 +687,35 @@ public final class Executor {
     return payloads[payload];
   }
 
-  /** Opens {@code slot} of the array of the keyed section arm that counts {@code payload}. */
-  void open(int payload, long slot) {
+  /** Opens {@code slot} of the array at {@code row} of the keyed reader of {@code payload}. */
+  void open(int payload, long slot, int row) {
     openSlots[payload] = slot;
+    openRows[payload] = row;
   }
 
-  /** The bounds of an int reader and what it subtracts, evaluated on entry. */
-  private record Bounds(long low, long high, boolean bounded, long subtract) {
-    static final Bounds NONE = new Bounds(Long.MIN_VALUE, Long.MAX_VALUE, false, 0);
+  /** The bounds of a number, if it has them, and what is subtracted from it, all evaluated. */
+  private record Bounds(long low, long high, long subtract) {
+    static final Bounds NONE = new Bounds(0, 0, 0);
   }
 
   private Bounds bounds(Plan.Scalar scalar) {
-    Plan.Expr low = scalar.low();
-    Plan.Expr high = scalar.high();
+    Plan.Range range = scalar.range();
     Plan.Adjustment adjustment = scalar.adjustment();
-    if (low == null && high == null && adjustment == null) {
+    if (range == null && adjustment == null) {
       return Bounds.NONE;
     }
+    Plan.Expr low = range == null ? null : range.low();
+    Plan.Expr high = range == null ? null : range.high();
     return new Bounds(
-        low == null ? Long.MIN_VALUE : evaluator.scalar(low),
-        high == null ? Long.MAX_VALUE : evaluator.scalar(high),
-        high != null,
+        low == null ? 0 : evaluator.scalar(low),
+        high == null ? 0 : evaluator.scalar(high),
         adjustment == null ? 0 : evaluator.scalar(adjustment.amount()));
   }
 
   /** Reads a scalar from the input at the cursor and returns its value. */
   long scalar(Plan.Scalar scalar) {
     return switch (scalar.kind()) {
-      case INT, WORD, CHOICE, INDEX -> {
+      case INT, FLOAT, DECIMAL, WORD, CHOICE, INDEX -> {
         Bounds bounds = bounds(scalar);
         int start = locate(scalar);
         int end = input.tokenEnd(start);
@@ -707,7 +744,9 @@ public final class Executor {
   /** Returns the value of the input from {@code start} up to {@code end}: a token or a capture. */
   private long convert(Plan.Scalar scalar, Bounds bounds, int start, int end) {
     return switch (scalar.kind()) {
-      case INT -> finishInt(scalar, bounds, parseInt(scalar.region(), start, end), start, end);
+      case INT -> finish(scalar, bounds, parseInt(scalar.region(), start, end), start, end);
+      case FLOAT -> finish(scalar, bounds, parseFloat(scalar.region(), start, end), start, end);
+      case DECIMAL -> finish(scalar, bounds, parseDecimal(scalar, start, end), start, end);
       case WORD, REST, RAW -> intern(start, end);
       case CHOICE, INDEX -> {
         Map<String, Long> words = scalar.words();
@@ -745,7 +784,12 @@ public final class Executor {
   }
 
   private static String spelling(Plan.Scalar scalar) {
-    return scalar.kind() == Plan.ScalarKind.INT ? "an int" : "a word";
+    return switch (scalar.kind()) {
+      case INT -> "an int";
+      case FLOAT -> "a float";
+      case DECIMAL -> "a decimal";
+      case WORD, REST, RAW, CHOICE, INDEX -> "a word";
+    };
   }
 
   private String text(int start, int end) {
@@ -761,7 +805,7 @@ public final class Executor {
   long parseInt(Region region, int start, int end) {
     int digits = bytes[start] == '+' || bytes[start] == '-' ? start + 1 : start;
     if (digits == end) {
-      throw badToken(region, start, end);
+      throw badToken("an int", region, start, end);
     }
     long value = 0;
     boolean negative = bytes[start] == '-';
@@ -769,7 +813,7 @@ public final class Executor {
     for (int k = digits; k < end; k++) {
       int digit = bytes[k] - '0';
       if (digit < 0 || digit > 9) {
-        throw badToken(region, start, end);
+        throw badToken("an int", region, start, end);
       }
       if (!overflow) {
         long next = value * 10 - digit;
@@ -784,12 +828,41 @@ public final class Executor {
     return negative ? value : -value;
   }
 
-  /** Checks a converted int against its bounds and applies its adjustment. */
-  private long finishInt(Plan.Scalar scalar, Bounds bounds, long value, int start, int end) {
+  /** Parses the float token from {@code start} up to {@code end} into the bits of the number. */
+  private long parseFloat(Region region, int start, int end) {
+    if (!Numbers.isNumber(bytes, start, end, /* exponent= */ true)) {
+      throw badToken("a float", region, start, end);
+    }
+    double value = Double.parseDouble(text(start, end));
+    if (Double.isInfinite(value)) {
+      throw inputError(ErrorCode.E_INPUT_OVERFLOW, "the float is too large", region, start, end);
+    }
+    return Double.doubleToRawLongBits(value);
+  }
+
+  /** Parses the decimal token from {@code start} up to {@code end} into units of its last place. */
+  private long parseDecimal(Plan.Scalar scalar, int start, int end) {
+    if (!Numbers.isNumber(bytes, start, end, /* exponent= */ false)) {
+      throw badToken("a decimal without an exponent", scalar.region(), start, end);
+    }
+    OptionalLong units = Numbers.units(bytes, start, end, scalar.places());
+    if (units.isEmpty()) {
+      throw inputError(
+          ErrorCode.E_INPUT_OVERFLOW,
+          "the decimal is no signed 64-bit integer with " + scalar.places() + " decimal places",
+          scalar.region(),
+          start,
+          end);
+    }
+    return units.getAsLong();
+  }
+
+  /** Checks a converted number against its bounds and applies its adjustment. */
+  private long finish(Plan.Scalar scalar, Bounds bounds, long value, int start, int end) {
     if (!admits(scalar, bounds, value)) {
       throw inputError(
           ErrorCode.E_INPUT_BOUNDS,
-          "the int " + value + " is out of range",
+          text(start, end) + " is out of range",
           scalar.region(),
           start,
           end);
@@ -799,9 +872,6 @@ public final class Executor {
 
   /** Returns the value of a section that does not occur, for which {@code scalar} is the reader. */
   long defaultValue(Plan.Scalar scalar, Plan.Default fallback) {
-    if (scalar.kind() != Plan.ScalarKind.INT) {
-      return fallback.value();
-    }
     Bounds bounds = bounds(scalar);
     if (!admits(scalar, bounds, fallback.value())) {
       throw evaluationError(
@@ -810,11 +880,22 @@ public final class Executor {
     return adjust(scalar, bounds, fallback.value());
   }
 
-  private static boolean admits(Plan.Scalar scalar, Bounds bounds, long value) {
-    boolean above =
-        bounds.bounded()
-            && (scalar.highExclusive() ? value >= bounds.high() : value > bounds.high());
-    return value >= bounds.low() && !above;
+  private boolean admits(Plan.Scalar scalar, Bounds bounds, long value) {
+    Plan.Range range = scalar.range();
+    if (range == null) {
+      return true;
+    }
+    if (range.low() != null) {
+      int order = evaluator.compare(scalar.type(), value, bounds.low());
+      if (range.lowExclusive() ? order <= 0 : order < 0) {
+        return false;
+      }
+    }
+    if (range.high() != null) {
+      int order = evaluator.compare(scalar.type(), value, bounds.high());
+      return range.highExclusive() ? order < 0 : order <= 0;
+    }
+    return true;
   }
 
   private long adjust(Plan.Scalar scalar, Bounds bounds, long value) {
@@ -830,8 +911,8 @@ public final class Executor {
     return result;
   }
 
-  private IrisException badToken(Region region, int start, int end) {
-    return inputError(ErrorCode.E_INPUT_TOKEN, "expected an int", region, start, end);
+  private IrisException badToken(String expected, Region region, int start, int end) {
+    return inputError(ErrorCode.E_INPUT_TOKEN, "expected " + expected, region, start, end);
   }
 
   private void startLine(Region keyword) {
@@ -952,11 +1033,68 @@ public final class Executor {
     return count;
   }
 
+  /** Reads records in the order of the input into the slots that their keys name. */
+  private int keyed(Plan.KeyedRows keyed, int row) {
+    int entry = input.position();
+    long count = count(keyed.count(), "the count");
+    Plan.Scalar key = (Plan.Scalar) keyed.key().reader();
+    int first = payloads(keyed.payload());
+    // The slot of each record. Nothing is sized from the count before the records are read.
+    Column slots = new Column();
+    long next = 0;
+    Set<Long> later = new HashSet<>();
+    for (long k = 0; k < count; k++) {
+      LargeStack.stopIfInterrupted();
+      startLine(keyed.line());
+      int record = nextPayload(keyed.payload());
+      long value = scalar(key);
+      int start = lastStart;
+      store(key, record, value, lastSpan());
+      long slot = value - keyed.base();
+      boolean known = value >= keyed.base() && slot < count;
+      if (!known || slot < next || !later.add(slot)) {
+        throw inputError(
+            ErrorCode.E_STRUCTURE_KEY,
+            known ? "the key occurs again" : "the key is outside the keyed rows",
+            keyed.keyword(),
+            start,
+            lastEnd);
+      }
+      if (slot == next) {
+        later.remove(slot);
+        next++;
+      }
+      slots.add(slot);
+      open(keyed.payload(), slot, row);
+      path.push(slot);
+      block(keyed.rest(), record, start);
+      path.pop();
+      endLine(keyed.line());
+    }
+    Column index = values[keyed.index()];
+    Column ends = offsets[keyed.offsets()];
+    int base = (int) ends.get(row);
+    for (int k = 0; k < count; k++) {
+      index.add(-1);
+    }
+    for (int k = 0; k < count; k++) {
+      index.put(base + (int) slots.get(k), first + k);
+    }
+    ends.add(base + count);
+    int start = count == 0 ? Input.NONE : start(keyed.rest().starts(), (int) index.get(base));
+    putStart(keyed.starts(), row, start < 0 ? entry : start);
+    return start(keyed.starts(), row);
+  }
+
   private int matrix(Plan.Matrix matrix, int row) {
     Shape.MatrixShape shape = matrix.shape();
     int start = input.position();
     long rowCount = count(matrix.rows(), "the number of rows");
     long columns = count(matrix.columns(), "the number of columns");
+    Plan.Packed packed = matrix.packed();
+    Ast.CellOrder order =
+        packed == null ? Ast.CellOrder.FULL : cellOrder(packed, rowCount, columns);
+    Cells cells = order.full() ? null : cells(matrix, order, columns);
     values[shape.columns()].put(row, columns);
     Column rowEnds = offsets[shape.offsets()];
     Column cellEnds = offsets[shape.element().offsets()];
@@ -965,16 +1103,106 @@ public final class Executor {
     for (long k = 0; k < rowCount; k++) {
       int matrixRow = rowOf(firstRow, k);
       path.push(k);
-      matrixRow(matrix, columns, matrixRow, start);
+      if (cells == null) {
+        matrixRow(matrix, columns, matrixRow, start);
+      } else {
+        packedRow(matrix, cells, (int) k, matrixRow, start);
+      }
       path.pop();
     }
     rowEnds.add(firstRow + rowCount);
-    int cells = (int) cellEnds.get(firstRow + (int) rowCount);
-    if (cells > firstCell) {
+    if ((int) cellEnds.get(firstRow + (int) rowCount) > firstCell) {
       start = start(shape.element().starts(), firstRow);
     }
     putStart(shape.starts(), row, start);
     return start;
+  }
+
+  /** Returns the cell order that the word of {@code packed} names for a matrix of that size. */
+  private Ast.CellOrder cellOrder(Plan.Packed packed, long rows, long columns) {
+    String word = string(evaluator.scalar(packed.word()));
+    Ast.CellOrder order = packed.orders().get(word);
+    if (order == null) {
+      throw new IllegalStateException("no layout named " + word);
+    }
+    if (!order.full() && rows != columns) {
+      throw evaluationError(
+          ErrorCode.E_EVAL_LAYOUT,
+          "a packed layout needs a square matrix, not " + rows + " by " + columns,
+          packed.keyword());
+    }
+    return order;
+  }
+
+  /**
+   * The cells of one triangle of a square matrix, in the order of the input.
+   *
+   * @param order the order, which is not full
+   * @param size the number of rows and columns
+   * @param values the values of the cells
+   * @param spans their input spans
+   */
+  private record Cells(Ast.CellOrder order, long size, Column values, Column spans) {
+    /** Returns whether each run of cells, a row or a column, starts at the border. */
+    static boolean growing(Ast.CellOrder order) {
+      return order.lower() == order.byRows();
+    }
+
+    /** Returns the index of the cell at row {@code i} and column {@code j} or its mirror image. */
+    int indexOf(long i, long j) {
+      long low = Math.min(i, j);
+      long high = Math.max(i, j);
+      long offDiagonal = order.diagonal() ? 0 : 1;
+      long before =
+          growing(order)
+              ? high * (high + 1) / 2 - offDiagonal * high + low
+              : low * size - low * (low - 1) / 2 - offDiagonal * low + high - low - offDiagonal;
+      return (int) before;
+    }
+  }
+
+  /** Reads the cells of a packed matrix with {@code size} rows and columns. */
+  private Cells cells(Plan.Matrix matrix, Ast.CellOrder order, long size) {
+    Cells cells = new Cells(order, size, new Column(), new Column());
+    boolean growing = Cells.growing(order);
+    int offDiagonal = order.diagonal() ? 0 : 1;
+    for (long outer = 0; outer < size; outer++) {
+      LargeStack.stopIfInterrupted();
+      long end = growing ? outer + 1 - offDiagonal : size;
+      for (long inner = growing ? 0 : outer + offDiagonal; inner < end; inner++) {
+        path.push(order.byRows() ? outer : inner);
+        path.push(order.byRows() ? inner : outer);
+        cells.values().add(scalar(matrix.cell()));
+        cells.spans().add(lastSpan());
+        path.pop();
+        path.pop();
+      }
+    }
+    return cells;
+  }
+
+  /** Stores row {@code index} of a packed matrix entered at {@code entry} at {@code row}. */
+  private void packedRow(Plan.Matrix matrix, Cells cells, int index, int row, int entry) {
+    LargeStack.stopIfInterrupted();
+    Shape.ArrayShape shape = matrix.shape().element();
+    int base = offset(shape.offsets(), row);
+    int start = entry;
+    for (int k = 0; k < cells.size(); k++) {
+      int at = rowOf(base, k);
+      if (k == index && !cells.order().diagonal()) {
+        // Zero, whose bits are the same for an int and a float.
+        store(matrix.cell(), at, 0, NO_SPAN);
+        continue;
+      }
+      int cell = cells.indexOf(index, k);
+      long span = cells.spans().get(cell);
+      store(matrix.cell(), at, cells.values().get(cell), span);
+      if (k == 0) {
+        start = (int) (span >>> 32);
+      }
+    }
+    putStart(shape.starts(), row, start);
+    offsets[shape.offsets()].add(base + cells.size());
   }
 
   /** Reads row {@code row} of a matrix entered at {@code entry}. */
@@ -1135,7 +1363,7 @@ public final class Executor {
       } else {
         long parsed = parseInt(scalar.region(), start, end);
         sentinel = parsed == until.value();
-        value = sentinel || bounds == null ? parsed : finishInt(scalar, bounds, parsed, start, end);
+        value = sentinel || bounds == null ? parsed : finish(scalar, bounds, parsed, start, end);
       }
       input.consume(end);
       if (sentinel) {

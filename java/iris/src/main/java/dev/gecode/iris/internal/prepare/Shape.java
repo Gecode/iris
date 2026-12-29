@@ -1,8 +1,10 @@
 package dev.gecode.iris.internal.prepare;
 
 import dev.gecode.iris.Schema;
+import dev.gecode.iris.internal.syntax.Ast;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalInt;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -15,7 +17,8 @@ import org.jspecify.annotations.Nullable;
  * field through an array keeps the array's offsets and replaces its element by the field's shape,
  * so a projection reads the same columns without copying. The values of an optional or keyed
  * section are stored in the order they are read, and a column of rows finds them; its entry is -1
- * where the value is absent.
+ * where the value is absent. The two readers of a conditional store their values in columns of
+ * their own, and a column of entries tells which of them holds the value, and where.
  *
  * <p>The start columns, which exist only for a reader spec with checks, hold where each record or
  * array starts in the input, for the witnesses of failed checks; -1 names no start column.
@@ -51,15 +54,54 @@ public sealed interface Shape extends Type {
   }
 
   /**
+   * Returns the table of the {@code layouts} reader that reads the value, whichever reader of a
+   * conditional that is, or null if there is none.
+   */
+  default @Nullable List<CellLayout> layouts() {
+    return null;
+  }
+
+  /** {@return the shapes that a present value can have: one, unless a conditional reads it} */
+  default List<Shape> alternatives() {
+    return List.of(this);
+  }
+
+  /**
+   * Returns the shape of an element of {@code array}, an array or a matrix's rows, before it is
+   * known which reader of a conditional read the array.
+   */
+  static Shape element(Shape array) {
+    List<Shape> elements =
+        array.alternatives().stream().map(alternative -> ((Rows) alternative).element()).toList();
+    return elements.size() == 1 ? elements.getFirst() : new ChosenShape(-1, elements);
+  }
+
+  /**
+   * A word of a {@code layouts} reader.
+   *
+   * @param word the word
+   * @param order the cell order it names
+   */
+  record CellLayout(String word, Ast.CellOrder order) {}
+
+  /**
    * A scalar.
    *
    * @param column the column of its values
    * @param type the type of its values
+   * @param places the decimal places of an int that an exact decimal reader reads, or -1
+   * @param layouts the table of a word that a {@code layouts} reader reads, or null
    */
-  record ScalarShape(int column, Type.Scalar type) implements Shape {
+  record ScalarShape(int column, Type.Scalar type, int places, @Nullable List<CellLayout> layouts)
+      implements Shape {
+    /** A scalar with neither decimal places nor a table of layouts. */
+    public ScalarShape(int column, Type.Scalar type) {
+      this(column, type, -1, null);
+    }
+
     @Override
     public Schema schema() {
-      return type.schema();
+      return places < 0 ? type.schema() : new Schema.IntSchema(OptionalInt.of(places));
     }
 
     @Override
@@ -109,6 +151,87 @@ public sealed interface Shape extends Type {
     @Override
     public Shape content() {
       return element.content();
+    }
+
+    @Override
+    public @Nullable List<CellLayout> layouts() {
+      return element.layouts();
+    }
+
+    @Override
+    public List<Shape> alternatives() {
+      return element.alternatives();
+    }
+  }
+
+  /**
+   * A value that one of several readers stored, in columns of its own.
+   *
+   * @param index the value column that holds, at each row, which arm holds the value and at which
+   *     row, as {@link #entry} packs them; or -1 if the shape only describes values of an
+   *     expression, whose places name their arm
+   * @param arms the shapes of the arms, whose schemas agree
+   */
+  record ChosenShape(int index, List<Shape> arms) implements Shape {
+    /** Copies the list. */
+    public ChosenShape {
+      arms = List.copyOf(arms);
+    }
+
+    /** Packs the number of an arm and the row of its value. */
+    public static long entry(int arm, int row) {
+      return ((long) arm << 32) | row;
+    }
+
+    /** Returns the shape of the arm that {@code entry} names. */
+    public Shape arm(long entry) {
+      return arms.get((int) (entry >>> 32));
+    }
+
+    @Override
+    public Schema schema() {
+      return arms.getFirst().schema();
+    }
+
+    @Override
+    public Type.@Nullable Scalar scalar() {
+      return arms.getFirst().scalar();
+    }
+
+    @Override
+    public @Nullable Shape select(String name) {
+      List<Shape> selected = new ArrayList<>(arms.size());
+      for (Shape arm : arms) {
+        Shape field = arm.select(name);
+        if (field == null) {
+          return null;
+        }
+        selected.add(field);
+      }
+      return new ChosenShape(index, selected);
+    }
+
+    @Override
+    public boolean optional() {
+      return arms.getFirst().optional();
+    }
+
+    @Override
+    public Shape content() {
+      return arms.getFirst().content();
+    }
+
+    @Override
+    public @Nullable List<CellLayout> layouts() {
+      List<CellLayout> first = arms.getFirst().layouts();
+      return first != null && arms.stream().allMatch(arm -> first.equals(arm.layouts()))
+          ? first
+          : null;
+    }
+
+    @Override
+    public List<Shape> alternatives() {
+      return arms.stream().flatMap(arm -> arm.alternatives().stream()).toList();
     }
   }
 

@@ -17,6 +17,8 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.OptionalLong;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -68,6 +70,9 @@ public final class Preparer {
           "one",
           "layouts");
 
+  /** The most decimal places of an exact decimal reader. */
+  private static final int MAX_PLACES = 18;
+
   /** The most readers that the uses of named readers may expand to. */
   private static final int MAX_READERS = 1 << 18;
 
@@ -80,14 +85,12 @@ public final class Preparer {
 
   /** How a reader's first input operation starts, for open repetition. */
   private enum Start {
-    /** It reads nothing. */
+    /** It reads nothing, or the two readers of a conditional start differently. */
     NONE,
-    /** It reads a token first. */
+    /** It reads a token, or the rest of a bounded line, first. */
     TOKEN,
     /** It starts at a line boundary. */
-    LINE,
-    /** It reads a whole bounded line. */
-    RAW
+    LINE
   }
 
   private final Text spec;
@@ -215,6 +218,7 @@ public final class Preparer {
       case Shape.ScalarShape scalar -> spannedColumns.add(scalar.column());
       case Shape.Rows rows -> span(rows.element());
       case Shape.IndexedShape indexed -> span(indexed.element());
+      case Shape.ChosenShape chosen -> chosen.arms().forEach(this::span);
       case Shape.RecordShape record -> record.fields().forEach(this::span);
     }
   }
@@ -341,15 +345,16 @@ public final class Preparer {
     return new Statements(List.copyOf(actions), start);
   }
 
-  /** Returns a shape with columns of its own for copies of the values of {@code type}. */
+  /**
+   * Returns a shape with columns of its own for copies of the values of {@code type}, which keep
+   * neither their decimal places nor their tables of layouts.
+   */
   private Shape copy(Type type) {
     return switch (type) {
       case Type.Scalar scalar -> new Shape.ScalarShape(column(), scalar);
       case Shape.ScalarShape scalar -> copy(scalar.type());
-      case Shape.IndexedShape indexed -> {
-        Shape value = copy(indexed.content());
-        yield indexed.optional() ? new Shape.IndexedShape(column(), value, true) : value;
-      }
+      case Shape.IndexedShape indexed -> copyStored(indexed);
+      case Shape.ChosenShape chosen -> copyStored(chosen);
       case Shape.MatrixShape matrix ->
           new Shape.MatrixShape(
               offsets(), (Shape.ArrayShape) copy(matrix.element()), column(), startColumns++);
@@ -358,6 +363,11 @@ public final class Preparer {
           new Shape.RecordShape(
               fields.names(), fields.fields().stream().map(this::copy).toList(), startColumns++);
     };
+  }
+
+  private Shape copyStored(Shape stored) {
+    Shape value = copy(stored.content());
+    return stored.optional() ? new Shape.IndexedShape(column(), value, true) : value;
   }
 
   /**
@@ -441,12 +451,17 @@ public final class Preparer {
     return switch (reader) {
       case Ast.Pending pending -> throw pending.refusal();
       case Ast.IntReader(Region region) ->
-          scalar(
-              new Plan.Scalar(
-                  Plan.ScalarKind.INT, column(), null, null, false, null, null, region));
+          scalar(new Plan.Scalar(Plan.ScalarKind.INT, column(), region));
+      case Ast.FloatReader(Region region) ->
+          scalar(new Plan.Scalar(Plan.ScalarKind.FLOAT, column(), region));
+      case Ast.DecimalReader decimal -> decimal(decimal, scope);
+      case Ast.LayoutsReader layouts -> layouts(layouts);
       case Ast.RangeReader range -> scalar(range(range, scope, column()));
       case Ast.Adjusted(Ast.Reader inner, Region subtract, Expression amount, Region region) -> {
         Plan.Scalar scalar = (Plan.Scalar) readied(inner, scope, context).plan();
+        if (scalar.type() != Type.Scalar.INT) {
+          throw error(ErrorCode.E_SOURCE_TYPE, "only an int reader can subtract", subtract);
+        }
         Plan.Expr prepared =
             expressions.typed(
                 amount, scope, Type.Scalar.INT, "an adjustment must be an int", subtract);
@@ -454,9 +469,8 @@ public final class Preparer {
             new Plan.Scalar(
                 scalar.kind(),
                 scalar.column(),
-                scalar.low(),
-                scalar.high(),
-                scalar.highExclusive(),
+                scalar.places(),
+                scalar.range(),
                 new Plan.Adjustment(prepared, subtract),
                 null,
                 scalar.region()));
@@ -497,6 +511,8 @@ public final class Preparer {
       }
       case Ast.Repeat repeat -> repeat(repeat, scope, context);
       case Ast.Matrix matrix -> matrix(matrix, scope, context);
+      case Ast.KeyedRows keyed -> keyed(keyed, scope, context);
+      case Ast.Conditional conditional -> conditional(conditional, scope, context);
       case Ast.NamedReader(Ast.Name name) -> {
         Scope.Binding binding = scope.lookup(name.text());
         if (binding == null) {
@@ -520,9 +536,12 @@ public final class Preparer {
   }
 
   private static Readied scalar(Plan.Scalar scalar) {
-    Start start = scalar.kind() == Plan.ScalarKind.RAW ? Start.RAW : Start.TOKEN;
-    var shape = new Shape.ScalarShape(scalar.column(), scalar.type());
-    return new Readied(scalar, shape, shape, start);
+    return scalar(scalar, null);
+  }
+
+  private static Readied scalar(Plan.Scalar scalar, @Nullable List<Shape.CellLayout> layouts) {
+    var shape = new Shape.ScalarShape(scalar.column(), scalar.type(), scalar.places(), layouts);
+    return new Readied(scalar, shape, shape, Start.TOKEN);
   }
 
   private Readied vocabulary(Ast.Vocabulary vocabulary) {
@@ -544,24 +563,78 @@ public final class Preparer {
     }
     Plan.ScalarKind kind = base == null ? Plan.ScalarKind.CHOICE : Plan.ScalarKind.INDEX;
     return scalar(
+        new Plan.Scalar(kind, column(), -1, null, null, Map.copyOf(words), vocabulary.region()));
+  }
+
+  private Readied layouts(Ast.LayoutsReader reader) {
+    Map<String, Long> words = new HashMap<>();
+    List<Shape.CellLayout> layouts = new ArrayList<>();
+    for (Ast.Packing packing : reader.packings()) {
+      String word = packing.word().value();
+      if (words.putIfAbsent(word, (long) literal(word)) != null) {
+        throw error(
+            ErrorCode.E_SOURCE_DUPLICATE,
+            "'" + word + "' already names a layout",
+            packing.word().region());
+      }
+      layouts.add(new Shape.CellLayout(word, packing.order()));
+    }
+    return scalar(
         new Plan.Scalar(
-            kind, column(), null, null, false, null, Map.copyOf(words), vocabulary.region()));
+            Plan.ScalarKind.CHOICE, column(), -1, null, null, Map.copyOf(words), reader.region()),
+        List.copyOf(layouts));
+  }
+
+  private Readied decimal(Ast.DecimalReader decimal, Scope scope) {
+    Ast.IntLiteral places = decimal.places();
+    if (places.value() > MAX_PLACES) {
+      throw error(
+          ErrorCode.E_SOURCE_NUMBER,
+          "a decimal has at most " + MAX_PLACES + " places",
+          places.region());
+    }
+    Plan.Expr low = decimalBound(decimal.low(), scope);
+    Plan.Expr high = decimalBound(decimal.high(), scope);
+    return scalar(
+        new Plan.Scalar(
+            Plan.ScalarKind.DECIMAL,
+            column(),
+            (int) places.value(),
+            low == null && high == null
+                ? null
+                : new Plan.Range(low, decimal.lowExclusive(), high, decimal.highExclusive()),
+            null,
+            null,
+            decimal.region()));
+  }
+
+  private Plan.@Nullable Expr decimalBound(@Nullable Expression bound, Scope scope) {
+    return bound == null
+        ? null
+        : expressions.typed(
+            bound,
+            scope,
+            Type.Scalar.INT,
+            "a bound of a decimal must be an int in units of its last place");
   }
 
   private Plan.Scalar range(Ast.RangeReader range, Scope scope, int column) {
-    Expression low = range.low();
-    Expression high = range.high();
-    Region region = range.region();
-    String message = "a range bound must be an int";
+    Plan.Expr low = range.low() == null ? null : expressions.expression(range.low(), scope);
+    Plan.Expr high = range.high() == null ? null : expressions.expression(range.high(), scope);
+    Type.Scalar lowType = low == null ? null : Expressions.number(low);
+    Type.Scalar highType = high == null ? null : Expressions.number(high);
+    Type.Scalar type = low == null ? highType : lowType;
+    if (type == null || (high != null && highType != type)) {
+      throw error(
+          ErrorCode.E_SOURCE_TYPE,
+          "the bounds of a range must be numbers of one type",
+          range.region());
+    }
     return new Plan.Scalar(
-        Plan.ScalarKind.INT,
+        type == Type.Scalar.INT ? Plan.ScalarKind.INT : Plan.ScalarKind.FLOAT,
         column,
-        low == null ? null : expressions.typed(low, scope, Type.Scalar.INT, message, region),
-        high == null ? null : expressions.typed(high, scope, Type.Scalar.INT, message, region),
-        range.highExclusive(),
-        null,
-        null,
-        region);
+        new Plan.Range(low, false, high, range.highExclusive()),
+        range.region());
   }
 
   private Readied text(Ast.TextForm form, Region region, Context context) {
@@ -574,7 +647,7 @@ public final class Preparer {
     if (kind != Plan.ScalarKind.WORD && context == Context.TOKENS) {
       throw error(ErrorCode.E_SOURCE_CONTEXT, "this reader needs a bounded line", region);
     }
-    return scalar(new Plan.Scalar(kind, column(), null, null, false, null, null, region));
+    return scalar(new Plan.Scalar(kind, column(), region));
   }
 
   private Readied repeat(Ast.Repeat repeat, Scope scope, Context context) {
@@ -587,8 +660,7 @@ public final class Preparer {
     switch (repeat.count()) {
       case Ast.Times(Expression times, Ast.Name name) -> {
         Plan.Expr prepared =
-            expressions.typed(
-                times, scope, Type.Scalar.INT, "a count must be an int", times.region());
+            expressions.typed(times, scope, Type.Scalar.INT, "a count must be an int");
         Scope elementScope = scope;
         if (name != null) {
           checkLocalName(name);
@@ -596,12 +668,16 @@ public final class Preparer {
           index = slot();
           elementScope.bind(name.text(), new Scope.Slot(index, Type.Scalar.INT));
         }
-        count = new Plan.Times(prepared, times.region());
+        count = new Plan.Times(prepared, Expressions.region(times));
         element = reader(repeat.element(), elementScope, context);
         start = element.start();
       }
       case Ast.ReadCount(Ast.RangeReader range) -> {
-        count = new Plan.ReadCount(range(range, scope, -1));
+        Plan.Scalar read = range(range, scope, -1);
+        if (read.type() != Type.Scalar.INT) {
+          throw error(ErrorCode.E_SOURCE_TYPE, "a count must be an int", range.region());
+        }
+        count = new Plan.ReadCount(read);
         element = reader(repeat.element(), scope, context);
         start = Start.TOKEN;
       }
@@ -657,12 +733,14 @@ public final class Preparer {
   private Readied matrix(Ast.Matrix matrix, Scope scope, Context context) {
     Plan.Times rows = dimension(matrix.rows(), scope);
     Plan.Times columns = dimension(matrix.columns(), scope);
+    Ast.Layout layout = matrix.layout();
+    Plan.Packed packed = layout == null ? null : packed(layout, scope);
     Region keyword = matrix.keyword();
     if (keyword != null) {
       startsLine(keyword, context);
     }
     Readied cell = reader(matrix.cell(), scope, context);
-    if (!(cell.plan() instanceof Plan.Scalar scalar) || scalar.kind() != Plan.ScalarKind.INT) {
+    if (!(cell.plan() instanceof Plan.Scalar scalar) || !isNumber(scalar.kind())) {
       throw error(
           ErrorCode.E_SOURCE_TYPE,
           "a matrix reads numeric cells",
@@ -671,17 +749,132 @@ public final class Preparer {
     var row = new Shape.ArrayShape(offsetColumns++, cell.shape(), startColumns++);
     var shape = new Shape.MatrixShape(offsetColumns++, row, column(), startColumns++);
     return new Readied(
-        new Plan.Matrix(rows, columns, matrix.boundary(), keyword, scalar, shape),
+        new Plan.Matrix(rows, columns, packed, matrix.boundary(), keyword, scalar, shape),
         shape,
         shape,
         keyword == null ? Start.TOKEN : Start.LINE);
   }
 
+  /** Returns whether {@code kind} reads a number, rather than the index of a word. */
+  private static boolean isNumber(Plan.ScalarKind kind) {
+    return switch (kind) {
+      case INT, FLOAT, DECIMAL -> true;
+      case WORD, REST, RAW, CHOICE, INDEX -> false;
+    };
+  }
+
+  /** Prepares the layout of a matrix: a present word with one table of cell orders. */
+  private Plan.Packed packed(Ast.Layout layout, Scope scope) {
+    Plan.Expr word = expressions.expression(layout.path(), scope);
+    if (word instanceof Plan.Load load
+        && load.root() instanceof Plan.FieldRoot
+        && load.type() instanceof Shape shape
+        && !shape.optional()) {
+      List<Shape.CellLayout> layouts = shape.layouts();
+      if (layouts != null) {
+        Map<String, Ast.CellOrder> orders = new HashMap<>();
+        layouts.forEach(entry -> orders.put(entry.word(), entry.order()));
+        return new Plan.Packed(word, Map.copyOf(orders), layout.keyword());
+      }
+    }
+    throw error(
+        ErrorCode.E_SOURCE_TYPE,
+        "a layout needs a present value that one layouts reader read",
+        layout.path().region());
+  }
+
+  private Readied keyed(Ast.KeyedRows keyed, Scope scope, Context context) {
+    startsLine(keyed.line(), context);
+    Expression size = keyed.count();
+    Plan.Expr count = expressions.typed(size, scope, Type.Scalar.INT, "a count must be an int");
+    int offsets = offsets();
+    int starts = startColumns++;
+    Readied row = reader(keyed.block(), scope, Context.LINE);
+    Plan.Block block = (Plan.Block) row.plan();
+    List<Plan.Action> actions = block.actions();
+    Ast.Name name = keyed.key();
+    if (actions.isEmpty()
+        || !(actions.getFirst() instanceof Plan.ReadField key)
+        || !name.text().equals(key.name())
+        || !(key.reader() instanceof Plan.Scalar scalar)
+        || scalar.kind() != Plan.ScalarKind.INT) {
+      throw error(
+          ErrorCode.E_SOURCE_TYPE,
+          "the first statement of a keyed row must read this key as an int",
+          name.region());
+    }
+    int index = column();
+    return new Readied(
+        new Plan.KeyedRows(
+            keyed.keyword(),
+            new Plan.Times(count, Expressions.region(size)),
+            keyed.base(),
+            keyed.line(),
+            key,
+            new Plan.Block(actions.subList(1, actions.size()), block.depth(), block.starts()),
+            offsets,
+            index,
+            payloads++,
+            starts),
+        new Shape.ArrayShape(offsets, new Shape.IndexedShape(index, row.shape(), false), starts),
+        new Shape.ArrayShape(
+            offsets, new Shape.IndexedShape(index, row.delivered(), false), starts),
+        Start.LINE);
+  }
+
+  private Readied conditional(Ast.Conditional conditional, Scope scope, Context context) {
+    Plan.Expr condition = expressions.condition(conditional.condition(), scope);
+    Readied then = branch(conditional.then(), condition, true, scope, context);
+    Readied otherwise = branch(conditional.otherwise(), condition, false, scope, context);
+    if (!then.shape().schema().equals(otherwise.shape().schema())) {
+      throw error(
+          ErrorCode.E_SOURCE_TYPE,
+          "the readers of a conditional must read values of one type",
+          conditional.keyword());
+    }
+    // A check inside one reader establishes nothing about a value that the other one reads.
+    boolean narrowed = then.delivered().schema().equals(otherwise.delivered().schema());
+    int index = column();
+    var plan =
+        new Plan.Conditional(
+            condition, index, then.plan(), payloads++, otherwise.plan(), payloads++);
+    return new Readied(
+        plan,
+        new Shape.ChosenShape(index, List.of(then.shape(), otherwise.shape())),
+        new Shape.ChosenShape(
+            index,
+            narrowed
+                ? List.of(then.delivered(), otherwise.delivered())
+                : List.of(then.shape(), otherwise.shape())),
+        start(then, otherwise));
+  }
+
+  /** Prepares a reader of a conditional, which knows what the condition tells. */
+  private Readied branch(
+      Ast.Reader reader, Plan.Expr condition, boolean value, Scope scope, Context context) {
+    int assumed = scope.assumed();
+    facts.suppose(condition, value, scope);
+    Readied readied = reader(reader, scope, context);
+    scope.forget(assumed);
+    return readied;
+  }
+
+  /**
+   * Returns how both readers of a conditional start, or {@link Start#NONE} if they differ, also in
+   * the keyword that reports a missing line.
+   */
+  private static Start start(Readied then, Readied otherwise) {
+    boolean agree =
+        then.start() == otherwise.start()
+            && (then.start() != Start.LINE
+                || Objects.equals(lineKeyword(then.plan()), lineKeyword(otherwise.plan())));
+    return agree ? then.start() : Start.NONE;
+  }
+
   private Plan.Times dimension(Expression size, Scope scope) {
     Plan.Expr prepared =
-        expressions.typed(
-            size, scope, Type.Scalar.INT, "a matrix dimension must be an int", size.region());
-    return new Plan.Times(prepared, size.region());
+        expressions.typed(size, scope, Type.Scalar.INT, "a matrix dimension must be an int");
+    return new Plan.Times(prepared, Expressions.region(size));
   }
 
   /** Returns the keyword that starts the line of {@code reader}, or null if it starts none. */
@@ -691,6 +884,11 @@ public final class Preparer {
       case Plan.Line line -> line.keyword();
       case Plan.PatternLine line -> line.keyword();
       case Plan.Matrix matrix -> matrix.keyword();
+      case Plan.KeyedRows keyed -> keyed.line();
+      case Plan.Conditional conditional -> {
+        Region then = lineKeyword(conditional.then());
+        yield then != null && then.equals(lineKeyword(conditional.otherwise())) ? then : null;
+      }
       case Plan.Repeat repeat ->
           switch (repeat.count()) {
             case Plan.Open open -> open.line();
@@ -936,8 +1134,7 @@ public final class Preparer {
   }
 
   private Plan.Expr key(Expression bound, Scope scope) {
-    return expressions.typed(
-        bound, scope, Type.Scalar.INT, "a key bound must be an int", bound.region());
+    return expressions.typed(bound, scope, Type.Scalar.INT, "a key bound must be an int");
   }
 
   /**
@@ -948,11 +1145,17 @@ public final class Preparer {
       throw pending.refusal();
     }
     Region region = literal.region();
-    if (reader instanceof Plan.Scalar scalar) {
+    if (reader instanceof Plan.Scalar scalar && isNumber(scalar.kind())) {
+      Long value = number(literal, scalar);
+      if (value != null) {
+        return new Plan.Default(value, region);
+      }
+    } else if (reader instanceof Plan.Scalar scalar) {
       Map<String, Long> words = scalar.words();
       if (literal instanceof Ast.IntLiteral(long value, Region at)
           && scalar.type() == Type.Scalar.INT
-          && (words == null || words.containsValue(value))) {
+          && words != null
+          && words.containsValue(value)) {
         return new Plan.Default(value, region);
       }
       if (literal instanceof Ast.StringLiteral(String value, Region at)
@@ -962,6 +1165,39 @@ public final class Preparer {
       }
     }
     throw error(ErrorCode.E_SOURCE_TYPE, "the default is no value of the section's reader", region);
+  }
+
+  /** Returns {@code literal} as {@code scalar} stores it, or null if it reads no such number. */
+  private @Nullable Long number(Expression literal, Plan.Scalar scalar) {
+    String text;
+    double value;
+    switch (literal) {
+      case Ast.IntLiteral(long number, Region region) -> {
+        if (scalar.kind() == Plan.ScalarKind.INT) {
+          return number;
+        }
+        text = Long.toString(number);
+        // The sign of zero survives only in the source.
+        value = number == 0 && spec.bytes()[region.start()] == '-' ? -0.0 : (double) number;
+      }
+      case Ast.FloatLiteral(String spelling, double number, Region region) -> {
+        text = spelling;
+        value = number;
+      }
+      default -> {
+        return null;
+      }
+    }
+    if (scalar.kind() == Plan.ScalarKind.FLOAT) {
+      return Double.doubleToRawLongBits(value);
+    }
+    byte[] bytes = text.getBytes(StandardCharsets.US_ASCII);
+    if (scalar.kind() != Plan.ScalarKind.DECIMAL
+        || !Numbers.isNumber(bytes, 0, bytes.length, /* exponent= */ false)) {
+      return null;
+    }
+    OptionalLong units = Numbers.units(bytes, 0, bytes.length, scalar.places());
+    return units.isPresent() ? (Long) units.getAsLong() : null;
   }
 
   /** Prepares the parts of a pattern, declaring its captures as fields of {@code target}. */

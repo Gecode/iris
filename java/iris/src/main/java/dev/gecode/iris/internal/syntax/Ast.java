@@ -67,6 +67,11 @@ public final class Ast {
           PatternLine,
           Repeat,
           Matrix,
+          FloatReader,
+          DecimalReader,
+          LayoutsReader,
+          Conditional,
+          KeyedRows,
           NamedReader,
           Pending {
     /** {@return the region of the reader} */
@@ -76,6 +81,7 @@ public final class Ast {
   /** An expression. */
   public sealed interface Expression
       permits IntLiteral,
+          FloatLiteral,
           StringLiteral,
           BoolLiteral,
           Path,
@@ -294,7 +300,7 @@ public final class Ast {
   public record IntReader(Region region) implements Reader {}
 
   /**
-   * An integer range reader, such as {@code 0..<m}.
+   * A range reader, such as {@code 0..<m}, which reads the numeric type of its bounds.
    *
    * @param low the least value, or null if unbounded below
    * @param high the upper bound, or null if unbounded above
@@ -306,14 +312,105 @@ public final class Ast {
       implements Reader {}
 
   /**
-   * An integer reader with the adjustment {@code subtract amount}.
+   * An {@code int} or range reader with the adjustment {@code subtract amount}.
    *
-   * @param scalar the integer reader, whose region excludes the adjustment
+   * @param scalar the reader, whose region excludes the adjustment
    * @param subtract the keyword {@code subtract}
    * @param amount the amount to subtract
    * @param region the scalar through the amount
    */
   public record Adjusted(Reader scalar, Region subtract, Expression amount, Region region)
+      implements Reader {}
+
+  /**
+   * The reader {@code float}.
+   *
+   * @param region the keyword
+   */
+  public record FloatReader(Region region) implements Reader {}
+
+  /**
+   * An exact decimal reader, such as {@code decimal places 2 >= 0}.
+   *
+   * @param places the number of decimal places
+   * @param low the lower bound in units of the last place, or null if unbounded below
+   * @param lowExclusive whether {@code low} is excluded
+   * @param high the upper bound in units of the last place, or null if unbounded above
+   * @param highExclusive whether {@code high} is excluded
+   * @param region the keyword through the last bound
+   */
+  public record DecimalReader(
+      IntLiteral places,
+      @Nullable Expression low,
+      boolean lowExclusive,
+      @Nullable Expression high,
+      boolean highExclusive,
+      Region region)
+      implements Reader {}
+
+  /**
+   * The order of the cells of a matrix in the input: every cell row by row, or the cells of one
+   * triangle, each of which stands for its mirror image as well.
+   *
+   * @param full whether it is {@code full}, for which the other components are unused
+   * @param lower whether the triangle is below the diagonal
+   * @param diagonal whether it includes the diagonal
+   * @param byRows whether the cells follow each other by rows rather than by columns
+   */
+  public record CellOrder(boolean full, boolean lower, boolean diagonal, boolean byRows) {
+    /** The order {@code full}. */
+    public static final CellOrder FULL = new CellOrder(true, false, false, false);
+  }
+
+  /**
+   * A word of a {@code layouts} reader and the cell order it names.
+   *
+   * @param word the word
+   * @param order the order
+   */
+  public record Packing(Literal word, CellOrder order) {}
+
+  /**
+   * The reader {@code layouts { "W" => order, ... }}: a word that names a cell order.
+   *
+   * @param packings the words with their orders
+   * @param region the keyword through the closing brace
+   */
+  public record LayoutsReader(List<Packing> packings, Region region) implements Reader {}
+
+  /**
+   * The reader {@code if condition then reader else reader}.
+   *
+   * @param keyword the keyword {@code if}
+   * @param condition the condition
+   * @param then the reader that runs if the condition holds
+   * @param otherwise the reader that runs if it does not
+   * @param region the keyword through the second reader
+   */
+  public record Conditional(
+      Region keyword, Expression condition, Reader then, Reader otherwise, Region region)
+      implements Reader {}
+
+  /**
+   * The reader {@code keyed count by key from base line { ... }}: one line per record, each placed
+   * at its key minus the base.
+   *
+   * @param keyword the keyword {@code keyed}
+   * @param count the number of records
+   * @param key the field that holds the key, the first of the block
+   * @param base the key of the first record
+   * @param line the keyword {@code line}
+   * @param block the statements that read a record from its line
+   * @param region the keyword {@code keyed} through the block
+   */
+  public record KeyedRows(
+      Region keyword,
+      Expression count,
+      Name key,
+      long base,
+      Region line,
+      Block block,
+      Region region)
       implements Reader {}
 
   /**
@@ -405,6 +502,7 @@ public final class Ast {
    * @param rows the number of rows
    * @param columns the number of columns
    * @param cell the reader of each cell
+   * @param layout the path of the cell order, or null for full rows
    * @param boundary how rows relate to lines
    * @param keyword the keyword {@code strict} or {@code wrapped}, or null for free rows
    * @param prefix the keyword {@code matrix} through the closing bracket
@@ -414,11 +512,20 @@ public final class Ast {
       Expression rows,
       Expression columns,
       Reader cell,
+      @Nullable Layout layout,
       Rows boundary,
       @Nullable Region keyword,
       Region prefix,
       Region region)
       implements Reader {}
+
+  /**
+   * The option {@code layout path} of a matrix.
+   *
+   * @param keyword the keyword {@code layout}
+   * @param path the path of a value that a {@code layouts} reader read
+   */
+  public record Layout(Region keyword, Path path) {}
 
   /**
    * A use of a named reader.
@@ -509,6 +616,15 @@ public final class Ast {
    * @param region the literal, with its sign
    */
   public record IntLiteral(long value, Region region) implements Expression {}
+
+  /**
+   * A float literal, with a sign folded in where a minus sign precedes it directly.
+   *
+   * @param text the literal with its sign, as an exact decimal reader takes it
+   * @param value the nearest binary64 number
+   * @param region the literal, with its sign
+   */
+  public record FloatLiteral(String text, double value, Region region) implements Expression {}
 
   /**
    * A string literal.

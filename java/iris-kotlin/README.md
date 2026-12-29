@@ -32,10 +32,12 @@ try {
 | `value[name]` | The field of a record. |
 | `value[i, j, ...]` | The element that the indices select through nested arrays. |
 | `value.asLong()` | The int. |
+| `value.asDouble()` | The float. |
 | `value.asRecord()`, `value.asArray()` | The value as the Java `RecordValue` or `ArrayValue`, whose `names()`, `size()` and typed getters then apply. |
 | `value.project(names...)` | The Java projection of a record or an array: the field path selected through arrays, empty rows included, sharing the read's columns. |
 | `value.toIntArray()` | A new `IntArray` of an array of ints, or `ArithmeticException` for an int that does not fit an `Int`. |
 | `value.toLongArray()` | A new `LongArray` of an array of ints. |
+| `value.toDoubleArray()` | A new `DoubleArray` of an array of floats. |
 | `value.asSequence()` | The elements of an array, made as the sequence reaches them. |
 | `value.leaves()` | The ints and records at any depth, in row order. It keeps its place in a list rather than recursing. |
 | `map.toParams()` | `Params` in the map's iteration order. A read refuses parameters until task v1-043. |
@@ -44,8 +46,8 @@ Misuse throws what the Java API throws, never `IrisException`:
 `IllegalStateException` for a value of another kind, `IllegalArgumentException`
 for a missing field and `IndexOutOfBoundsException` for a missing element.
 Each read makes its own data, so a later read of the same spec leaves retained
-values and views unchanged. `toDoubleArray`, `Data.asSequence`, floats, strings
-and absent values return with the complete data bindings of task v1-048.
+values and views unchanged. `Data.asSequence`, strings and absent
+values return with the complete data bindings of task v1-048.
 
 `JobShopTest` reads the opening job shop of `java/iris-consumer` through these
 extensions: nested records, the empty job, the projection, both opening

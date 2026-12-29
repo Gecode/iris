@@ -158,6 +158,7 @@ final class Witnesses {
       case Plan.Const constant -> null;
       case Plan.Arith arith -> null;
       case Plan.Negate negate -> null;
+      case Plan.Round round -> null;
       case Plan.Sum sum -> null;
       case Plan.Flatten flatten -> null;
     };
@@ -264,6 +265,7 @@ final class Witnesses {
         subscripts(arith.right(), subscripts);
       }
       case Plan.Negate negate -> subscripts(negate.operand(), subscripts);
+      case Plan.Round round -> subscripts(round.operand(), subscripts);
       case Plan.Extremum extremum -> subscripts(extremum.target(), subscripts);
       case Plan.Sum sum -> subscripts(sum.target(), subscripts);
       case Plan.Flatten flatten -> subscripts(flatten.target(), subscripts);
@@ -288,6 +290,7 @@ final class Witnesses {
       case Plan.Arith arith -> depends(arith.left(), slot) || depends(arith.right(), slot);
       case Plan.Logic logic -> depends(logic.left(), slot) || depends(logic.right(), slot);
       case Plan.Negate negate -> depends(negate.operand(), slot);
+      case Plan.Round round -> depends(round.operand(), slot);
       case Plan.Not not -> depends(not.operand(), slot);
       case Plan.Size size -> depends(size.target(), slot);
       case Plan.Present present -> depends(present.target(), slot);

@@ -40,6 +40,15 @@
   and `Value` gains `AbsentValue`, and `RecordValue` and `ArrayValue` gain
   `isPresent`. The canonical document leaves out an absent field and writes
   an absent element as `null`.
+- `dev.gecode:iris` reads TSPLIB and CVRPLIB: `float`, exact `decimal`
+  numbers, ranges of floats, float arithmetic that must stay finite, `floor`,
+  `ceil` and `round`, conditional readers with `if`, dense arrays of `keyed`
+  rows in any order, and packed matrices with `layouts` and `layout`. `Schema`
+  gains `FloatSchema` and `Value` gains `FloatValue`; `RecordValue`,
+  `ArrayValue` and `MatrixValue` gain `getDouble`, and the last two
+  `toDoubleArray`. `IntSchema` has the component `places`, the number of
+  decimal places of a decimal, and `IntSchema.INSTANCE` is the schema of an
+  int.
 - A check of a local condition, such as `let b = m[i][j] > 0`, reports the
   values that select its witness, here `i` and `j`, as context.
 - The driver reads 1.0 `parse` and `read` requests, answers `E-CALL-VERSION`
@@ -64,8 +73,9 @@
   extensions follow paths with `data[name]`, `value[name]` and
   `value[i, j, ...]`, and add `asLong`, `asRecord`, `asArray` and `project`
   for every `Value`; `toIntArray`, `toLongArray`, `asSequence` and `leaves`
-  take arrays of the 1.0 values. `toDoubleArray` and `Data.asSequence` are
-  removed until the complete data bindings. The spec builder still prints
+  take arrays of the 1.0 values, `asDouble` reads a float and `toDoubleArray`
+  takes an array of floats. `Data.asSequence` is removed until the complete
+  data bindings. The spec builder still prints
   Iris 0.1 and refuses to build until builders write Iris 1.0.
 - `dev.gecode:iris-processor` is left out of the build until its 1.0 port.
 

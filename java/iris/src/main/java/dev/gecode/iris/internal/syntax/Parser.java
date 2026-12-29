@@ -539,12 +539,12 @@ public final class Parser {
     return switch (first.value()) {
       case "if" -> {
         advance();
-        expression();
+        Expression condition = expression();
         expectWord("then");
-        reader();
+        Reader then = reader();
         expectWord("else");
-        reader();
-        yield pending("a conditional reader", Step.FOUR, from(start));
+        Reader otherwise = reader();
+        yield new Ast.Conditional(first.region(), condition, then, otherwise, from(start));
       }
       case "line" -> {
         advance();
@@ -571,15 +571,16 @@ public final class Parser {
       }
       case "keyed" -> {
         advance();
-        atom();
+        Expression count = atom();
         expectWord("by");
-        name();
+        Name key = name();
         expectWord("from");
-        Token offset = expect(Kind.INT);
-        checkedInt(offset, offset.start(), false);
+        Token number = expect(Kind.INT);
+        long base = checkedInt(number, number.start(), false);
+        Region line = peek().region();
         expectWord("line");
-        block();
-        yield pending("dense keyed rows", Step.FOUR, from(start));
+        Ast.Block block = block();
+        yield new Ast.KeyedRows(first.region(), count, key, base, line, block, from(start));
       }
       case "matrix" -> matrix();
       case "choice" -> {
@@ -622,18 +623,16 @@ public final class Parser {
       throw unexpected();
     }
     Reader cell = reader();
-    if (atWord("layout")) {
-      advance();
-      path();
-      return pending("a packed matrix layout", Step.FOUR, from(start));
-    }
+    Ast.Layout layout = null;
     Ast.Rows boundary = Ast.Rows.FREE;
     Region keyword = null;
-    if (atWord("strict") || atWord("wrapped")) {
+    if (atWord("layout")) {
+      layout = new Ast.Layout(advance().region(), path());
+    } else if (atWord("strict") || atWord("wrapped")) {
       boundary = atWord("strict") ? Ast.Rows.STRICT : Ast.Rows.WRAPPED;
       keyword = advance().region();
     }
-    return new Ast.Matrix(rows, columns, cell, boundary, keyword, prefix, from(start));
+    return new Ast.Matrix(rows, columns, cell, layout, boundary, keyword, prefix, from(start));
   }
 
   private void choice() {
@@ -738,15 +737,14 @@ public final class Parser {
         }
         case "float" -> {
           advance();
-          return pending("a float reader", Step.FOUR, from(start));
+          return new Ast.FloatReader(first.region());
         }
         case "bigint" -> {
           advance();
           return pending("a big integer reader", Step.FIVE, from(start));
         }
         case "decimal" -> {
-          decimal();
-          return pending("an exact decimal reader", Step.FOUR, from(start));
+          return decimal();
         }
         case "word" -> {
           advance();
@@ -764,8 +762,7 @@ public final class Parser {
           return new Ast.Vocabulary(words, base, from(start));
         }
         case "layouts" -> {
-          layouts();
-          return pending("matrix layouts", Step.FOUR, from(start));
+          return layouts();
         }
         default -> {
           // A range bound or the name of a reader.
@@ -808,54 +805,71 @@ public final class Parser {
     return new Ast.Adjusted(reader, subtract, amount, from(start));
   }
 
-  private void decimal() {
-    advance();
+  private Reader decimal() {
+    int start = advance().start();
     expectWord("places");
-    Token places = expect(Kind.INT);
-    checkedInt(places, places.start(), false);
-    if (at(Kind.LESS) || at(Kind.GREATER) || at(Kind.LESS_EQUAL) || at(Kind.GREATER_EQUAL)) {
+    Token number = expect(Kind.INT);
+    var places = new Ast.IntLiteral(checkedInt(number, number.start(), false), number.region());
+    Expression low = null;
+    Expression high = null;
+    boolean lowExclusive = at(Kind.GREATER);
+    boolean highExclusive = at(Kind.LESS);
+    if (at(Kind.GREATER) || at(Kind.GREATER_EQUAL)) {
       advance();
-      sum();
+      low = sum();
+    } else if (at(Kind.LESS) || at(Kind.LESS_EQUAL)) {
+      advance();
+      high = sum();
     } else if (atWord("in")) {
       advance();
-      sum();
+      low = sum();
       if (!at(Kind.RANGE) && !at(Kind.RANGE_BELOW)) {
         throw unexpected();
       }
-      advance();
-      sum();
+      highExclusive = advance().kind() == Kind.RANGE_BELOW;
+      high = sum();
     }
+    return new Ast.DecimalReader(places, low, lowExclusive, high, highExclusive, from(start));
   }
 
-  private void layouts() {
-    advance();
+  private Reader layouts() {
+    int start = advance().start();
     expect(Kind.OPEN_BRACE);
     skipNewline();
+    List<Ast.Packing> packings = new ArrayList<>();
     while (!at(Kind.CLOSE_BRACE)) {
-      expect(Kind.STRING);
+      Literal word = literal();
       expect(Kind.ARROW);
-      if (atWord("full")) {
-        advance();
-      } else {
-        if (!atWord("lower") && !atWord("upper")) {
-          throw unexpected();
-        }
-        advance();
-        if (atWord("diagonal")) {
-          advance();
-        }
-        expectWord("by");
-        if (!atWord("rows") && !atWord("columns")) {
-          throw unexpected();
-        }
-        advance();
-      }
+      packings.add(new Ast.Packing(word, cellOrder()));
       if (at(Kind.CLOSE_BRACE)) {
         break;
       }
       separator();
     }
     advance();
+    return new Ast.LayoutsReader(List.copyOf(packings), from(start));
+  }
+
+  private Ast.CellOrder cellOrder() {
+    if (atWord("full")) {
+      advance();
+      return Ast.CellOrder.FULL;
+    }
+    boolean lower = wordOf("lower", "upper");
+    boolean diagonal = atWord("diagonal");
+    if (diagonal) {
+      advance();
+    }
+    expectWord("by");
+    return new Ast.CellOrder(false, lower, diagonal, wordOf("rows", "columns"));
+  }
+
+  /** Consumes one of two words and returns whether it is {@code first}. */
+  private boolean wordOf(String first, String second) {
+    if (!atWord(first) && !atWord(second)) {
+      throw unexpected();
+    }
+    return advance().isWord(first);
   }
 
   private static boolean startsSum(Token token) {
@@ -1096,10 +1110,12 @@ public final class Parser {
       case INT -> new Ast.IntLiteral(checkedInt(number, start, negative), region);
       case BIG -> pending("a big integer", Step.FIVE, region);
       default -> {
-        if (Double.isInfinite(Double.parseDouble(number.value()))) {
+        String text = negative ? "-" + number.value() : number.value();
+        double value = Double.parseDouble(text);
+        if (Double.isInfinite(value)) {
           deferNumber("the float literal rounds to infinity", region);
         }
-        yield pending("a float value", Step.FOUR, region);
+        yield new Ast.FloatLiteral(text, value, region);
       }
     };
   }

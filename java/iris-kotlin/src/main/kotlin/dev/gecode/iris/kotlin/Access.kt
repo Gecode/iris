@@ -35,6 +35,13 @@ public operator fun Value.get(vararg indices: Int): Value =
 public fun Value.asLong(): Long = (this as? Value.IntValue ?: mismatch("an int")).value
 
 /**
+ * Returns this float.
+ *
+ * @throws IllegalStateException if this is not a float
+ */
+public fun Value.asDouble(): Double = (this as? Value.FloatValue ?: mismatch("a float")).value
+
+/**
  * Returns this value as a record, whose [Value.RecordValue.names] lists its fields.
  *
  * @throws IllegalStateException if this is not a record
@@ -61,6 +68,7 @@ public fun Value.project(vararg names: String): Value =
         is Value.RecordValue -> project(*names)
         is Value.ArrayValue -> project(*names)
         is Value.IntValue,
+        is Value.FloatValue,
         is Value.BoolValue,
         is Value.StringValue,
         is Value.MatrixValue,

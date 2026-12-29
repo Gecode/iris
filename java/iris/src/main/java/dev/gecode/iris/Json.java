@@ -1,5 +1,8 @@
 package dev.gecode.iris;
 
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.math.RoundingMode;
 import org.jspecify.annotations.Nullable;
 
 /** Writes the JSON spellings shared by data and error documents. */
@@ -33,10 +36,47 @@ final class Json {
     out.append('"');
   }
 
+  /**
+   * Appends the shortest decimal number that rounds to the finite {@code value}: with a fraction
+   * from 1e-4 up to 1e16, such as {@code 100.0}, and otherwise with an exponent, such as {@code
+   * 1.5e-7}.
+   */
+  static void number(StringBuilder out, double value) {
+    String text = Double.toString(value);
+    if (text.indexOf('E') < 0) {
+      out.append(text);
+      return;
+    }
+    BigDecimal shortest = new BigDecimal(text);
+    // Java writes two digits even if one tells the number from every other.
+    BigDecimal digit = shortest.round(new MathContext(1, RoundingMode.HALF_EVEN));
+    if (digit.doubleValue() == value) {
+      shortest = digit;
+    }
+    shortest = shortest.stripTrailingZeros();
+    double magnitude = Math.abs(value);
+    if (magnitude >= 1e-4 && magnitude < 1e16) {
+      out.append(shortest.toPlainString());
+      if (shortest.scale() <= 0) {
+        out.append(".0");
+      }
+      return;
+    }
+    String digits = shortest.unscaledValue().abs().toString();
+    out.append(value < 0 ? "-" : "").append(digits.charAt(0));
+    if (digits.length() > 1) {
+      out.append('.').append(digits, 1, digits.length());
+    }
+    out.append('e').append(digits.length() - 1 - shortest.scale());
+  }
+
   /** Appends the canonical JSON of {@code schema}. */
   static void schema(StringBuilder out, Schema schema) {
     switch (schema) {
-      case Schema.IntSchema() -> out.append("\"int\"");
+      case Schema.IntSchema(var places) when places.isPresent() ->
+          out.append("{\"type\":\"int\",\"places\":").append(places.getAsInt()).append('}');
+      case Schema.IntSchema ints -> out.append("\"int\"");
+      case Schema.FloatSchema() -> out.append("\"float\"");
       case Schema.BoolSchema() -> out.append("\"bool\"");
       case Schema.StringSchema() -> out.append("\"string\"");
       case Schema.ArraySchema(Schema element) -> {

@@ -14,9 +14,10 @@ import org.jspecify.annotations.Nullable;
 /**
  * Evaluates typed expressions over the columns of a read in progress.
  *
- * <p>Int arithmetic is checked at each operator; {@code &&} and {@code ||} short-circuit. Strings
- * are indices into the read's string pool and compare by Unicode scalar values. An evaluation error
- * reports the failing operator, function name or subscript, with the current result path.
+ * <p>Arithmetic is checked at each operator, and a float stays finite; {@code &&} and {@code ||}
+ * short-circuit. Floats are their bits. Strings are indices into the read's string pool and compare
+ * by Unicode scalar values. An evaluation error reports the failing operator, function name or
+ * subscript, with the current result path.
  */
 final class Evaluator {
   private final Executor executor;
@@ -56,7 +57,10 @@ final class Evaluator {
     return scalar(condition) != 0;
   }
 
-  /** Evaluates a scalar expression: an int, a bool as 0 or 1, or a string's pool index. */
+  /**
+   * Evaluates a scalar expression: an int, the bits of a float, a bool as 0 or 1, or a string's
+   * pool index.
+   */
   long scalar(Plan.Expr expression) {
     LargeStack.stopIfInterrupted();
     return switch (expression) {
@@ -65,15 +69,15 @@ final class Evaluator {
       case Plan.Compare compare -> {
         long left = scalar(compare.left());
         long right = scalar(compare.right());
-        int order =
-            compare.type() == Type.Scalar.STRING
-                ? compareStrings(left, right)
-                : Long.compare(left, right);
-        yield compare.operator().holds(order) ? 1 : 0;
+        yield compare.operator().holds(compare(compare.type(), left, right)) ? 1 : 0;
       }
-      case Plan.Arith arith -> arithmetic(arith);
+      case Plan.Arith arith ->
+          arith.type() == Type.Scalar.FLOAT ? floatArithmetic(arith) : arithmetic(arith);
       case Plan.Negate negate -> {
         long operand = scalar(negate.operand());
+        if (negate.type() == Type.Scalar.FLOAT) {
+          yield Double.doubleToRawLongBits(-Double.longBitsToDouble(operand));
+        }
         if (operand == Long.MIN_VALUE) {
           throw overflow(negate.region());
         }
@@ -99,7 +103,7 @@ final class Evaluator {
         Region region = Plan.region(sum.target());
         long total = 0;
         for (int row = start(array); row < end(array); row++) {
-          total = add(total, element(array, row, region), sum.region());
+          total = add(sum.type(), total, element(array, row, region), sum.region());
         }
         yield total;
       }
@@ -108,6 +112,7 @@ final class Evaluator {
         yield element(value(extremum.target()), row, Plan.region(extremum.target()));
       }
       case Plan.Fold fold -> fold(fold);
+      case Plan.Round round -> round(round);
       case Plan.Flatten flatten -> throw new IllegalStateException("not a scalar: " + flatten);
     };
   }
@@ -143,14 +148,24 @@ final class Evaluator {
    */
   Place resolve(Place place) {
     Place at = place;
-    while (at.shape() instanceof Shape.IndexedShape indexed) {
-      long row = executor.value(indexed.index(), at.row());
-      if (row < 0) {
-        return at;
+    while (true) {
+      switch (at.shape()) {
+        case Shape.IndexedShape indexed -> {
+          long row = executor.value(indexed.index(), at.row());
+          if (row < 0) {
+            return at;
+          }
+          at = new Place(indexed.element(), (int) row);
+        }
+        case Shape.ChosenShape chosen -> {
+          long entry = executor.value(chosen.index(), at.row());
+          at = new Place(chosen.arm(entry), (int) entry);
+        }
+        default -> {
+          return at;
+        }
       }
-      at = new Place(indexed.element(), (int) row);
     }
-    return at;
   }
 
   /** Returns whether the resolved {@code place} has no value. */
@@ -186,7 +201,7 @@ final class Evaluator {
     }
     for (Plan.Selector selector : load.selectors()) {
       switch (selector) {
-        case Plan.Member(String name, Shape selected) -> shape = selected;
+        case Plan.Member member -> shape = select(member, shape);
         case Plan.Subscript(Plan.Expr index, Region base, Region region) -> {
           Place array = demand(new Place(shape, row), base);
           long value = scalar(index);
@@ -206,25 +221,48 @@ final class Evaluator {
     return new Place(shape, row);
   }
 
+  /**
+   * Selects a field of a value of {@code shape}, which differs from the shape that preparation knew
+   * if one reader of a conditional read the value.
+   */
+  @SuppressWarnings("ReferenceEquality") // Equal shapes that differ select equal fields.
+  private static Shape select(Plan.Member member, Shape shape) {
+    if (shape == member.base()) {
+      return member.shape();
+    }
+    Shape selected = shape.select(member.name());
+    if (selected == null) {
+      throw new IllegalStateException("no field " + member.name() + " in " + shape);
+    }
+    return selected;
+  }
+
   /** Gathers the elements of an array without one layer. */
   private Place flatten(Plan.Flatten flatten) {
     Place array = value(flatten.target());
     Shape element = ((Shape.Rows) array.shape()).element();
-    Column rows = executor.column(flatten.index());
+    Shape.ChosenShape gathered = flatten.gathered();
+    Column rows = executor.column(gathered.index());
     rows.clear();
     for (int row = start(array); row < end(array); row++) {
       LargeStack.stopIfInterrupted();
       Place inner = resolve(new Place(element, row));
       if (!element.optional()) {
+        int arm = arm(gathered, ((Shape.Rows) inner.shape()).element());
         for (int k = start(inner); k < end(inner); k++) {
-          rows.add(k);
+          rows.add(Shape.ChosenShape.entry(arm, k));
         }
       } else if (!isAbsent(inner)) {
-        rows.add(inner.row());
+        rows.add(Shape.ChosenShape.entry(arm(gathered, inner.shape()), inner.row()));
       }
     }
     executor.offsets(flatten.shape().offsets()).put(1, rows.size());
     return new Place(flatten.shape(), 0);
+  }
+
+  /** Returns the number of the arm of {@code gathered} that has {@code shape}. */
+  private static int arm(Shape.ChosenShape gathered, Shape shape) {
+    return gathered.arms().size() == 1 ? 0 : gathered.arms().indexOf(shape);
   }
 
   private long load(Plan.Load load) {
@@ -274,6 +312,58 @@ final class Evaluator {
     };
   }
 
+  private long floatArithmetic(Plan.Arith arith) {
+    double left = Double.longBitsToDouble(scalar(arith.left()));
+    double right = Double.longBitsToDouble(scalar(arith.right()));
+    Region region = arith.region();
+    double result =
+        switch (arith.operator()) {
+          case ADD -> left + right;
+          case SUBTRACT -> left - right;
+          case MULTIPLY -> left * right;
+          case DIVIDE -> {
+            if (right == 0) {
+              throw error(ErrorCode.E_EVAL_DIVISION, "division by zero", region);
+            }
+            yield left / right;
+          }
+          case REMAINDER -> throw new IllegalStateException("floats have no remainder");
+        };
+    return finite(result, region);
+  }
+
+  /** Returns the bits of {@code result}, which must be finite. */
+  private long finite(double result, Region region) {
+    if (!Double.isFinite(result)) {
+      throw error(ErrorCode.E_EVAL_NONFINITE, "the result is too large for a float", region);
+    }
+    return Double.doubleToRawLongBits(result);
+  }
+
+  private long round(Plan.Round round) {
+    double value = Double.longBitsToDouble(scalar(round.operand()));
+    double result =
+        switch (round.rounding()) {
+          case FLOOR -> Math.floor(value);
+          case CEIL -> Math.ceil(value);
+          case ROUND -> {
+            // The fraction is exact, unlike the sum of the value and a half.
+            double whole = value < 0 ? Math.ceil(value) : Math.floor(value);
+            yield Math.abs(value - whole) < 0.5 ? whole : whole + Math.copySign(1, value);
+          }
+        };
+    if (result < -0x1p63 || result >= 0x1p63) {
+      throw overflow(round.region());
+    }
+    return (long) result;
+  }
+
+  private long add(Type.Scalar type, long left, long right, Region region) {
+    return type == Type.Scalar.FLOAT
+        ? finite(Double.longBitsToDouble(left) + Double.longBitsToDouble(right), region)
+        : add(left, right, region);
+  }
+
   private long add(long left, long right, Region region) {
     long result = left + right;
     if (((left ^ result) & (right ^ result)) < 0) {
@@ -303,9 +393,18 @@ final class Evaluator {
     return Boolean.compare(at < a.length(), bt < b.length());
   }
 
-  /** Returns how two elements of one scalar type compare. */
-  private int compare(Type.Scalar type, long left, long right) {
-    return type == Type.Scalar.STRING ? compareStrings(left, right) : Long.compare(left, right);
+  /** Returns how two values of one scalar type compare. */
+  int compare(Type.Scalar type, long left, long right) {
+    return switch (type) {
+      case INT, BOOL -> Long.compare(left, right);
+      case STRING -> compareStrings(left, right);
+      case FLOAT -> {
+        // Both zeros are equal, unlike in Double.compare.
+        double a = Double.longBitsToDouble(left);
+        double b = Double.longBitsToDouble(right);
+        yield a < b ? -1 : a > b ? 1 : 0;
+      }
+    };
   }
 
   int start(Place array) {
@@ -330,12 +429,19 @@ final class Evaluator {
   int firstRepeat(Plan.Distinct distinct) {
     Place array = value(distinct.target());
     Region region = Plan.region(distinct.target());
-    boolean strings = ((Shape.Rows) array.shape()).element().scalar() == Type.Scalar.STRING;
+    Type.Scalar type = ((Shape.Rows) array.shape()).element().scalar();
     Set<Object> seen = new HashSet<>();
     for (int row = start(array); row < end(array); row++) {
       LargeStack.stopIfInterrupted();
       long value = element(array, row, region);
-      if (!seen.add(strings ? executor.string(value) : (Object) value)) {
+      Object key =
+          switch (type) {
+            case STRING -> executor.string(value);
+            // Adding zero makes both zeros equal.
+            case FLOAT -> Double.longBitsToDouble(value) + 0.0;
+            case null, default -> value;
+          };
+      if (!seen.add(key)) {
         return row;
       }
     }
@@ -367,7 +473,7 @@ final class Evaluator {
   /** Binds the binder of {@code fold} to the element of {@code array} at {@code row}. */
   private void bind(Plan.Fold fold, Place array, int row) {
     Shape element = ((Shape.Rows) array.shape()).element();
-    if (element instanceof Shape.ScalarShape scalar) {
+    if (fold.element().direct() && element instanceof Shape.ScalarShape scalar) {
       slotValues[fold.slot()] = executor.value(scalar.column(), row);
     } else {
       slotPlaces[fold.slot()] = new Place(element, row);
@@ -389,7 +495,7 @@ final class Evaluator {
         long total = 0;
         for (int row = start(array); row < end(array); row++) {
           if (selects(fold, array, row)) {
-            total = add(total, scalar(fold.body()), fold.region());
+            total = add(fold.type(), total, scalar(fold.body()), fold.region());
           }
         }
         yield total;

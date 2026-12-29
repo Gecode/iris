@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -132,8 +133,8 @@ class ApiTest {
     assertTrue(Value.class.isSealed());
     assertTrue(Schema.class.isSealed());
     assertTrue(PathElement.class.isSealed());
-    assertEquals(7, Value.class.getPermittedSubclasses().length);
-    assertEquals(7, Schema.class.getPermittedSubclasses().length);
+    assertEquals(8, Value.class.getPermittedSubclasses().length);
+    assertEquals(8, Schema.class.getPermittedSubclasses().length);
   }
 
   @Test
@@ -251,6 +252,9 @@ class ApiTest {
     assertEquals(Optional.of(Schema.IntSchema.INSTANCE), schema.field("n"));
     assertEquals(Optional.empty(), schema.field("m"));
     assertEquals(schema, Spec.parse("n: int\nxs: [n] int\n").schema());
+    assertEquals("\"float\"", Schema.FloatSchema.INSTANCE.toJson());
+    assertEquals(
+        "{\"type\":\"int\",\"places\":0}", new Schema.IntSchema(OptionalInt.of(0)).toJson());
   }
 
   @Test

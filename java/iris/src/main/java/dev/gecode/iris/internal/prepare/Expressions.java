@@ -6,7 +6,6 @@ import dev.gecode.iris.internal.syntax.Ast;
 import dev.gecode.iris.internal.syntax.Ast.Expression;
 import dev.gecode.iris.internal.syntax.LargeStack;
 import dev.gecode.iris.internal.syntax.Region;
-import dev.gecode.iris.internal.syntax.Step;
 import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -54,10 +53,23 @@ final class Expressions {
     return prepared;
   }
 
+  /** Prepares {@code expression} as a value of {@code required}, failing at the expression. */
+  Plan.Expr typed(Expression expression, Scope scope, Type.Scalar required, String message) {
+    return typed(expression, scope, required, message, region(expression));
+  }
+
+  /** Returns the region of {@code expression} without the parentheses around it. */
+  static Region region(Expression expression) {
+    Expression inner = expression;
+    while (inner instanceof Ast.Grouped grouped) {
+      inner = grouped.inner();
+    }
+    return inner.region();
+  }
+
   /** Prepares {@code expression} as a condition, which is a bool. */
   Plan.Expr condition(Expression expression, Scope scope) {
-    return typed(
-        expression, scope, Type.Scalar.BOOL, "a condition must be a bool", expression.region());
+    return typed(expression, scope, Type.Scalar.BOOL, "a condition must be a bool");
   }
 
   /** Prepares {@code expression}. */
@@ -67,6 +79,7 @@ final class Expressions {
       case Ast.Pending pending -> throw pending.refusal();
       case Ast.Grouped(Expression inner, Region region) -> expression(inner, scope);
       case Ast.IntLiteral(long value, Region region) -> new Plan.Const(value, Type.Scalar.INT);
+      case Ast.FloatLiteral(String text, double value, Region region) -> constant(value);
       case Ast.BoolLiteral(boolean value, Region region) ->
           new Plan.Const(value ? 1 : 0, Type.Scalar.BOOL);
       case Ast.StringLiteral(String value, Region region) ->
@@ -76,10 +89,16 @@ final class Expressions {
       case Ast.Arithmetic arithmetic -> {
         Plan.Expr left = expression(arithmetic.left(), scope);
         Plan.Expr right = expression(arithmetic.right(), scope);
-        if (scalar(left) != Type.Scalar.INT || scalar(right) != Type.Scalar.INT) {
-          throw typeError("arithmetic needs two ints", arithmetic.operatorRegion());
+        Type.Scalar type = number(left);
+        Region region = arithmetic.operatorRegion();
+        if (type == null || type != scalar(right)) {
+          throw typeError("arithmetic needs two numbers of one type", region);
         }
-        yield new Plan.Arith(arithmetic.operator(), left, right, arithmetic.operatorRegion());
+        if (type == Type.Scalar.FLOAT
+            && arithmetic.operator() == Ast.ArithmeticOperator.REMAINDER) {
+          throw typeError("floats have no remainder", region);
+        }
+        yield new Plan.Arith(arithmetic.operator(), left, right, type, region);
       }
       case Ast.Logical logical -> {
         Plan.Expr left = expression(logical.left(), scope);
@@ -92,21 +111,35 @@ final class Expressions {
       }
       case Ast.Negation negation -> {
         Plan.Expr operand = expression(negation.operand(), scope);
-        if (scalar(operand) != Type.Scalar.INT) {
-          throw typeError("a minus sign needs an int", negation.operand().region());
+        Type.Scalar type = number(operand);
+        if (type == null) {
+          throw typeError("a minus sign needs a number", region(negation.operand()));
         }
-        yield new Plan.Negate(operand, negation.operatorRegion());
+        yield new Plan.Negate(operand, type, negation.operatorRegion());
       }
       case Ast.Not not -> {
         Plan.Expr operand = expression(not.operand(), scope);
         if (scalar(operand) != Type.Scalar.BOOL) {
-          throw typeError("! needs a bool", not.operand().region());
+          throw typeError("! needs a bool", region(not.operand()));
         }
         yield new Plan.Not(operand);
       }
       case Ast.Call call -> call(call, scope);
       case Ast.Aggregate aggregate -> aggregate(aggregate, scope);
     };
+  }
+
+  private static Plan.Const constant(double value) {
+    return new Plan.Const(Double.doubleToRawLongBits(value), Type.Scalar.FLOAT);
+  }
+
+  /** Returns the type of a number, or null for another value. */
+  static Type.@Nullable Scalar number(Plan.Expr expression) {
+    return number(scalar(expression));
+  }
+
+  private static Type.@Nullable Scalar number(Type.@Nullable Scalar type) {
+    return type == Type.Scalar.INT || type == Type.Scalar.FLOAT ? type : null;
   }
 
   private Plan.Expr comparison(Ast.Comparison comparison, Scope scope) {
@@ -123,17 +156,17 @@ final class Expressions {
     return new Plan.Compare(left, comparison.operator(), right, type);
   }
 
-  /** Returns the shape of an array or matrix argument, which may be absent, or null. */
-  private static Shape.@Nullable Rows rows(Plan.Expr argument) {
-    return type(argument) instanceof Shape shape && shape.content() instanceof Shape.Rows rows
-        ? rows
+  /** Returns the shape of an element of an array or of a matrix's rows, or null for a scalar. */
+  private static @Nullable Shape element(Plan.Expr argument) {
+    return type(argument) instanceof Shape shape && shape.content() instanceof Shape.Rows
+        ? Shape.element(shape)
         : null;
   }
 
   /** Returns the scalar type of the elements of an array argument, or null. */
   private static Type.@Nullable Scalar elements(Plan.Expr argument) {
-    Shape.Rows rows = rows(argument);
-    return rows == null || rows instanceof Shape.MatrixShape ? null : rows.element().scalar();
+    Shape element = element(argument);
+    return element == null ? null : element.scalar();
   }
 
   private Plan.Expr call(Ast.Call call, Scope scope) {
@@ -151,16 +184,16 @@ final class Expressions {
     Type.Scalar elements = elements(argument);
     return switch (name) {
       case "size" -> {
-        if (rows(argument) == null && scalar(argument) != Type.Scalar.STRING) {
+        if (element(argument) == null && scalar(argument) != Type.Scalar.STRING) {
           throw typeError("size takes an array, a matrix or a string", region);
         }
         yield new Plan.Size(argument);
       }
       case "present" -> new Plan.Present(argument);
       case "flatten" -> {
-        var shape = new Shape.FlatShape(preparer.offsets(), flattened(argument, region));
-        yield new Plan.Flatten(
-            argument, shape, ((Shape.IndexedShape) shape.element()).index(), call.region());
+        var gathered = new Shape.ChosenShape(preparer.column(), flattened(argument, region));
+        var shape = new Shape.FlatShape(preparer.offsets(), gathered);
+        yield new Plan.Flatten(argument, shape, gathered, call.region());
       }
       case "distinct" -> {
         if (elements == null) {
@@ -169,46 +202,68 @@ final class Expressions {
         yield new Plan.Distinct(argument);
       }
       case "sum" -> {
-        if (elements != Type.Scalar.INT) {
-          throw typeError("sum takes an array of ints", region);
+        Type.Scalar type = number(elements);
+        if (type == null) {
+          throw typeError("sum takes an array of numbers", region);
         }
-        yield new Plan.Sum(argument, region);
+        yield new Plan.Sum(argument, type, region);
+      }
+      case "floor", "ceil", "round" -> {
+        if (scalar(argument) != Type.Scalar.FLOAT) {
+          throw typeError(name + " takes a float", region(call.arguments().getFirst()));
+        }
+        Plan.Rounding rounding =
+            switch (name) {
+              case "floor" -> Plan.Rounding.FLOOR;
+              case "ceil" -> Plan.Rounding.CEIL;
+              default -> Plan.Rounding.ROUND;
+            };
+        yield new Plan.Round(rounding, argument, region);
       }
       default -> {
-        if (elements != Type.Scalar.INT && elements != Type.Scalar.STRING) {
-          throw typeError(name + " takes an array of ints or strings", region);
+        if (elements == null || elements == Type.Scalar.BOOL) {
+          throw typeError(name + " takes an array of numbers or strings", region);
         }
         yield new Plan.Extremum(name.equals("max"), argument, elements, region);
       }
     };
   }
 
-  /** Returns the shape of the elements of {@code argument} without one layer. */
-  private Shape.IndexedShape flattened(Plan.Expr argument, Region region) {
-    Shape.Rows rows = rows(argument);
-    if (rows == null) {
+  /** Returns the shapes that the elements of {@code argument} without one layer can have. */
+  private List<Shape> flattened(Plan.Expr argument, Region region) {
+    Shape element = element(argument);
+    if (element == null) {
       throw typeError("flatten takes an array or a matrix", region);
     }
-    Shape element = rows.element();
-    if (!element.optional()) {
-      if (!(element.content() instanceof Shape.Rows inner) || inner instanceof Shape.MatrixShape) {
-        throw typeError(
-            "flatten takes a matrix, or an array of optional values or of arrays", region);
-      }
-      element = inner.element();
-    } else {
-      element = element.content();
+    if (element.optional()) {
+      return element.alternatives();
     }
-    return new Shape.IndexedShape(preparer.column(), element, false);
+    if (!(element.content() instanceof Shape.Rows inner) || inner instanceof Shape.MatrixShape) {
+      throw typeError(
+          "flatten takes a matrix, or an array of optional values or of arrays", region);
+    }
+    return element.alternatives().stream()
+        .map(alternative -> ((Shape.Rows) alternative).element())
+        .toList();
   }
 
-  /** Checks that {@code name} is a function this reader evaluates. */
+  /** Checks that {@code name} is a function. */
   private void checkFunction(String name, Region region) {
     switch (name) {
-      case "size", "distinct", "sum", "min", "max", "all", "any", "present", "flatten" -> {
+      case "size",
+          "distinct",
+          "sum",
+          "min",
+          "max",
+          "all",
+          "any",
+          "present",
+          "flatten",
+          "floor",
+          "ceil",
+          "round" -> {
         // Known.
       }
-      case "floor", "ceil", "round" -> throw Step.FOUR.refuse("float conversions", region);
       default -> throw error(ErrorCode.E_SOURCE_NAME, "unknown function '" + name + "'", region);
     }
   }
@@ -228,21 +283,24 @@ final class Expressions {
     Ast.Name binder = aggregate.binder();
     preparer.checkLocalName(binder);
     Plan.Expr collection = expression(aggregate.collection(), scope);
-    Shape.Rows array = rows(collection);
-    if (array == null) {
+    Shape element = element(collection);
+    if (element == null) {
       throw typeError(name + " ranges over an array or the rows of a matrix", region);
     }
     Scope inner = scope.inner();
     int slot = preparer.slot();
-    inner.bind(binder.text(), new Scope.Slot(slot, array.element()));
+    inner.bind(binder.text(), new Scope.Slot(slot, element));
     Plan.Expr filter = null;
     if (aggregate.filter() != null) {
       filter = condition(aggregate.filter(), inner);
     }
-    Type.Scalar required = kind == Plan.FoldKind.SUM ? Type.Scalar.INT : Type.Scalar.BOOL;
-    Plan.Expr body =
-        typed(aggregate.body(), inner, required, name + " cannot aggregate this value", region);
-    return new Plan.Fold(kind, slot, collection, filter, body, region);
+    Plan.Expr body = expression(aggregate.body(), inner);
+    Type.Scalar type = scalar(body);
+    if (type == null
+        || (kind == Plan.FoldKind.SUM ? number(type) == null : type != Type.Scalar.BOOL)) {
+      throw typeError(name + " cannot aggregate this value", region);
+    }
+    return new Plan.Fold(kind, slot, collection, element, filter, body, type, region);
   }
 
   /** Prepares the path that locates a failed check, which must name a value. */
@@ -288,12 +346,12 @@ final class Expressions {
             throw error(
                 ErrorCode.E_SOURCE_NAME, "no field '" + name.text() + "' here", name.region());
           }
-          selectors.add(new Plan.Member(name.text(), selected));
+          selectors.add(new Plan.Member(name.text(), shape, selected));
           type = selected;
           before = Region.across(before, name.region());
         }
         case Ast.Subscript(Expression index, Region region) -> {
-          if (!(type instanceof Shape shape && shape.content() instanceof Shape.Rows array)) {
+          if (!(type instanceof Shape shape && shape.content() instanceof Shape.Rows)) {
             throw typeError("only an array or a matrix has elements", region);
           }
           Plan.Expr prepared = expression(index, scope);
@@ -301,7 +359,7 @@ final class Expressions {
             throw typeError("an index must be an int", region);
           }
           selectors.add(new Plan.Subscript(prepared, before, region));
-          type = array.element();
+          type = Shape.element(shape);
           before = Region.across(before, region);
         }
       }
@@ -336,8 +394,8 @@ final class Expressions {
         switch (member.text()) {
           case "max_int" -> new Plan.Const(Long.MAX_VALUE, Type.Scalar.INT);
           case "min_int" -> new Plan.Const(Long.MIN_VALUE, Type.Scalar.INT);
-          case "max_float", "min_float" ->
-              throw Step.FOUR.refuse("a float constant", path.region());
+          case "max_float" -> constant(Double.MAX_VALUE);
+          case "min_float" -> constant(-Double.MAX_VALUE);
           default ->
               throw error(
                   ErrorCode.E_SOURCE_LIBRARY,

@@ -71,6 +71,15 @@ class ExtensionsTest {
     }
 
     @Test
+    fun readsFloatsAsDoubles() {
+        val data = read("x: float\nxs: [2] float\n", "0.5 1 -2e3")
+        assertEquals(0.5, data["x"].asDouble())
+        assertArrayEquals(doubleArrayOf(1.0, -2000.0), data["xs"].toDoubleArray())
+        assertThrows<IllegalStateException> { data["x"].asLong() }
+        assertThrows<IllegalStateException> { rows[0]["xs"].toDoubleArray() }
+    }
+
+    @Test
     fun convertsARowOfARaggedArray() {
         val xs = rows.project("xs")
         assertArrayEquals(intArrayOf(1, 2), xs[0].toIntArray())

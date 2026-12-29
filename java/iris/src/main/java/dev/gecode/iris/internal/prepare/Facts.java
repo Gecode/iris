@@ -116,6 +116,13 @@ final class Facts {
     scope.assume(guaranteed.stream().filter(Path::tellsValue).toList());
   }
 
+  /** Assumes in {@code scope} what {@code condition} tells about scalars if it is {@code value}. */
+  void suppose(Plan.Expr condition, boolean value, Scope scope) {
+    Outcomes outcomes = outcomes(condition);
+    List<Path> known = value ? outcomes.whenTrue() : outcomes.whenFalse();
+    scope.assume(known.stream().filter(Path::tellsValue).toList());
+  }
+
   /**
    * Requires each {@code required when} field of the record of {@code scope} whose condition holds
    * wherever the facts of {@code scope} and {@code guaranteed} do.
@@ -172,10 +179,12 @@ final class Facts {
   /** A scalar at a path compared with a literal for equality. */
   private record Equality(Path path, Plan.Const literal) {}
 
+  /** Returns the equality that {@code compare} tests, or null. A float keeps no known value. */
   private @Nullable Equality equality(Plan.Compare compare) {
     Plan.Expr left = compare.left();
     Plan.Expr right = compare.right();
-    if (left instanceof Plan.Const == right instanceof Plan.Const) {
+    if (compare.type() == Type.Scalar.FLOAT
+        || left instanceof Plan.Const == right instanceof Plan.Const) {
       return null;
     }
     Path path = path(left instanceof Plan.Const ? right : left);
@@ -229,7 +238,7 @@ final class Facts {
           case Plan.SlotRoot slot -> slot.type();
         };
     for (Plan.Selector selector : load.selectors()) {
-      if (!(selector instanceof Plan.Member(String name, Shape selected))
+      if (!(selector instanceof Plan.Member(String name, Shape base, Shape selected))
           || !(type instanceof Shape shape)
           || !(shape.content() instanceof Shape.RecordShape)) {
         return null;
@@ -337,10 +346,19 @@ final class Facts {
         fields.set(field, required(fields.get(field), rest));
         yield new Shape.RecordShape(record.names(), fields, record.starts());
       }
+      case Step.Member member when shape instanceof Shape.ChosenShape chosen ->
+          requiredArms(chosen, steps);
+      case Step.Each each when shape instanceof Shape.ChosenShape chosen ->
+          requiredArms(chosen, steps);
       case Step.Each each when shape instanceof Shape.ArrayShape array ->
           new Shape.ArrayShape(
               array.offsets(), required(array.element(), rest), array.starts(), array.projected());
       default -> shape;
     };
+  }
+
+  private static Shape requiredArms(Shape.ChosenShape chosen, List<Step> steps) {
+    return new Shape.ChosenShape(
+        chosen.index(), chosen.arms().stream().map(arm -> required(arm, steps)).toList());
   }
 }

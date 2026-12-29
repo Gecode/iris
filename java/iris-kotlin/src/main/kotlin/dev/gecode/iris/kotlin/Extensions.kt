@@ -22,6 +22,13 @@ public fun Value.toIntArray(): IntArray {
 }
 
 /**
+ * Returns a new array of the floats of this array.
+ *
+ * @throws IllegalStateException if this is not an array of floats
+ */
+public fun Value.toDoubleArray(): DoubleArray = asArray().toDoubleArray()
+
+/**
  * Returns the elements of this array, which are made as the sequence reaches them.
  *
  * @throws IllegalStateException if this is not an array

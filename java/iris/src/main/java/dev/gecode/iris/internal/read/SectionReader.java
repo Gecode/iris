@@ -308,7 +308,7 @@ final class SectionReader {
     int payloadStart;
     if (keyed.fallback() == null) {
       payload = executor.nextPayload(arm.payload());
-      executor.open(arm.payload(), slot);
+      executor.open(arm.payload(), slot, row);
       payloadStart = executor.read(arm.reader(), payload);
     } else {
       payload = keys.scalars.size();

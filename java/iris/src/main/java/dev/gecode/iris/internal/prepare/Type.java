@@ -19,10 +19,15 @@ public sealed interface Type permits Type.Scalar, Shape {
     return this instanceof Scalar || this instanceof Shape.ScalarShape;
   }
 
-  /** A scalar type. Strings are indices into a read's string pool; booleans are 0 or 1. */
+  /**
+   * A scalar type, whose values are stored as longs: a boolean as 0 or 1, a string as its index in
+   * a read's string pool, and a float as its bits.
+   */
   enum Scalar implements Type {
     /** A signed 64-bit integer. */
     INT,
+    /** A finite binary64 number. */
+    FLOAT,
     /** A boolean. */
     BOOL,
     /** A string of Unicode scalar values. */
@@ -37,6 +42,7 @@ public sealed interface Type permits Type.Scalar, Shape {
     public Schema schema() {
       return switch (this) {
         case INT -> Schema.IntSchema.INSTANCE;
+        case FLOAT -> Schema.FloatSchema.INSTANCE;
         case BOOL -> Schema.BoolSchema.INSTANCE;
         case STRING -> Schema.StringSchema.INSTANCE;
       };
@@ -46,6 +52,7 @@ public sealed interface Type permits Type.Scalar, Shape {
     public String spelling() {
       return switch (this) {
         case INT -> "an int";
+        case FLOAT -> "a float";
         case BOOL -> "a bool";
         case STRING -> "a string";
       };

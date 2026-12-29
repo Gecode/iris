@@ -14,8 +14,8 @@ import org.jspecify.annotations.Nullable;
  * <p>Each block reads a record at a depth: the root at depth 0, and a block nested in another one
  * level deeper. While a block runs, the reader keeps the row of its record and the length of its
  * result path at that depth, which is all a reference to one of its fields needs. Local values,
- * iteration indices and expression binders live in slots, which hold an int, bool or string scalar,
- * or the shape and row of any other value.
+ * iteration indices and expression binders live in slots, which hold a scalar, or the shape and row
+ * of any other value.
  */
 @SuppressWarnings("ArrayRecordComponent") // The plan is immutable once prepared; no one copies it.
 public final class Plan {
@@ -27,17 +27,18 @@ public final class Plan {
       case Const constant -> constant.type();
       case Load load -> load.type();
       case Compare compare -> Type.Scalar.BOOL;
-      case Arith arith -> Type.Scalar.INT;
-      case Negate negate -> Type.Scalar.INT;
+      case Arith arith -> arith.type();
+      case Negate negate -> negate.type();
       case Logic logic -> Type.Scalar.BOOL;
       case Not not -> Type.Scalar.BOOL;
       case Size size -> Type.Scalar.INT;
       case Present present -> Type.Scalar.BOOL;
       case Flatten flatten -> flatten.shape();
       case Distinct distinct -> Type.Scalar.BOOL;
-      case Sum sum -> Type.Scalar.INT;
+      case Sum sum -> sum.type();
       case Extremum extremum -> extremum.type();
-      case Fold fold -> fold.kind() == FoldKind.SUM ? Type.Scalar.INT : Type.Scalar.BOOL;
+      case Fold fold -> fold.type();
+      case Round round -> Type.Scalar.INT;
     };
   }
 
@@ -239,12 +240,17 @@ public final class Plan {
       implements Occurrence {}
 
   /** A reader. */
-  public sealed interface Reader permits Scalar, Block, Line, PatternLine, Repeat, Matrix {}
+  public sealed interface Reader
+      permits Scalar, Block, Line, PatternLine, Repeat, KeyedRows, Matrix, Conditional {}
 
   /** What a scalar reader converts. */
   public enum ScalarKind {
     /** An int token. */
     INT,
+    /** A float token. */
+    FLOAT,
+    /** A decimal token, as an int in units of its last decimal place. */
+    DECIMAL,
     /** Any token, as a string. */
     WORD,
     /** The rest of the bounded line, without its outer spaces and tabs. */
@@ -262,9 +268,8 @@ public final class Plan {
    *
    * @param kind what it converts
    * @param column the column of its values, or -1 for a count, which is not stored
-   * @param low the least int, or null if unbounded below
-   * @param high the upper bound, or null if unbounded above
-   * @param highExclusive whether {@code high} is excluded
+   * @param places the decimal places of an exact decimal, or -1
+   * @param range the bounds of a number, or null
    * @param adjustment what to subtract from the value, or null
    * @param words the value of each word of a vocabulary, or null for another reader
    * @param region the region of the scalar reader, which input errors report
@@ -272,18 +277,29 @@ public final class Plan {
   public record Scalar(
       ScalarKind kind,
       int column,
-      @Nullable Expr low,
-      @Nullable Expr high,
-      boolean highExclusive,
+      int places,
+      @Nullable Range range,
       @Nullable Adjustment adjustment,
       @Nullable Map<String, Long> words,
       Region region)
       implements Reader {
+    /** A reader of any value of {@code kind}. */
+    public Scalar(ScalarKind kind, int column, Region region) {
+      this(kind, column, null, region);
+    }
+
+    /** A reader of the values of {@code kind} in {@code range}, if there is one. */
+    public Scalar(ScalarKind kind, int column, @Nullable Range range, Region region) {
+      this(kind, column, -1, range, null, null, region);
+    }
+
     /** {@return the type of the values} */
     public Type.Scalar type() {
-      return kind == ScalarKind.INT || kind == ScalarKind.INDEX
-          ? Type.Scalar.INT
-          : Type.Scalar.STRING;
+      return switch (kind) {
+        case INT, DECIMAL, INDEX -> Type.Scalar.INT;
+        case FLOAT -> Type.Scalar.FLOAT;
+        case WORD, REST, RAW, CHOICE -> Type.Scalar.STRING;
+      };
     }
 
     /** {@return whether it reads the whole bounded line, or the rest of it} */
@@ -291,6 +307,17 @@ public final class Plan {
       return kind == ScalarKind.REST || kind == ScalarKind.RAW;
     }
   }
+
+  /**
+   * The bounds of a number, of its type.
+   *
+   * @param low the lower bound, or null if unbounded below
+   * @param lowExclusive whether {@code low} is excluded
+   * @param high the upper bound, or null if unbounded above
+   * @param highExclusive whether {@code high} is excluded
+   */
+  public record Range(
+      @Nullable Expr low, boolean lowExclusive, @Nullable Expr high, boolean highExclusive) {}
 
   /**
    * An int to subtract from each value of an int reader.
@@ -372,10 +399,58 @@ public final class Plan {
       implements Reader {}
 
   /**
+   * Reads one of two values, each into columns of its own.
+   *
+   * @param condition the condition, a bool, evaluated once before any input is read
+   * @param index the value column that tells which value was read, and its row
+   * @param then the reader if the condition holds
+   * @param thenPayload the number of the counter of the rows of its values
+   * @param otherwise the reader if the condition does not hold
+   * @param otherwisePayload the number of the counter of the rows of its values
+   */
+  public record Conditional(
+      Expr condition,
+      int index,
+      Reader then,
+      int thenPayload,
+      Reader otherwise,
+      int otherwisePayload)
+      implements Reader {}
+
+  /**
+   * Reads one record from each of a number of lines into the slot of an array that the record's key
+   * names.
+   *
+   * @param keyword the keyword {@code keyed}, which reports a bad key
+   * @param count the number of records, an int
+   * @param base the key of the first slot
+   * @param line the keyword {@code line}
+   * @param key the first statement of a record, which reads its key, an int
+   * @param rest the reader of the rest of a record
+   * @param offsets the column of the array's offsets
+   * @param index the column that holds the row of the record of each slot
+   * @param payload the number of the counter of the rows of the records
+   * @param starts the start column of the array
+   */
+  public record KeyedRows(
+      Region keyword,
+      Times count,
+      long base,
+      Region line,
+      ReadField key,
+      Block rest,
+      int offsets,
+      int index,
+      int payload,
+      int starts)
+      implements Reader {}
+
+  /**
    * Reads a matrix.
    *
    * @param rows the number of rows, an int
    * @param columns the number of columns, an int
+   * @param packed the layout of a matrix whose cell order a value names, or null for full rows
    * @param boundary how rows relate to physical lines
    * @param keyword the keyword {@code strict} or {@code wrapped}, or null for free rows
    * @param cell the reader of each cell
@@ -384,11 +459,21 @@ public final class Plan {
   public record Matrix(
       Times rows,
       Times columns,
+      @Nullable Packed packed,
       Ast.Rows boundary,
       @Nullable Region keyword,
       Scalar cell,
       Shape.MatrixShape shape)
       implements Reader {}
+
+  /**
+   * The layout of a matrix.
+   *
+   * @param word the word that names the cell order, a string
+   * @param orders the cell order of each word
+   * @param keyword the keyword {@code layout}
+   */
+  public record Packed(Expr word, Map<String, Ast.CellOrder> orders, Region keyword) {}
 
   /** How many elements an array reads. */
   public sealed interface Count permits Times, ReadCount, Open, UntilBlank, UntilSentinel {}
@@ -449,12 +534,14 @@ public final class Plan {
           Distinct,
           Sum,
           Extremum,
-          Fold {}
+          Fold,
+          Round {}
 
   /**
    * A constant scalar.
    *
-   * @param value the int, the bool as 0 or 1, or the index of the string among the literals
+   * @param value the int, the bits of the float, the bool as 0 or 1, or the index of the string
+   *     among the literals
    * @param type its type
    */
   public record Const(long value, Type.Scalar type) implements Expr {}
@@ -497,9 +584,10 @@ public final class Plan {
    * A field, projected through arrays.
    *
    * @param name the field name
+   * @param base the shape before selecting it
    * @param shape the shape after selecting it
    */
-  public record Member(String name, Shape shape) implements Selector {}
+  public record Member(String name, Shape base, Shape shape) implements Selector {}
 
   /**
    * An element of an array.
@@ -522,23 +610,45 @@ public final class Plan {
       implements Expr {}
 
   /**
-   * Checked int arithmetic.
+   * Checked arithmetic on two numbers of one type.
    *
    * @param operator the operator
    * @param left the left operand
    * @param right the right operand
+   * @param type the type of the operands and the result
    * @param region the operator, which evaluation errors report
    */
-  public record Arith(Ast.ArithmeticOperator operator, Expr left, Expr right, Region region)
+  public record Arith(
+      Ast.ArithmeticOperator operator, Expr left, Expr right, Type.Scalar type, Region region)
       implements Expr {}
 
   /**
-   * Checked int negation.
+   * Checked negation.
    *
    * @param operand the operand
+   * @param type the type of the operand and the result
    * @param region the minus sign
    */
-  public record Negate(Expr operand, Region region) implements Expr {}
+  public record Negate(Expr operand, Type.Scalar type, Region region) implements Expr {}
+
+  /** How a float becomes an int. */
+  public enum Rounding {
+    /** {@code floor}: down. */
+    FLOOR,
+    /** {@code ceil}: up. */
+    CEIL,
+    /** {@code round}: to the nearest int, and away from zero from halfway between two. */
+    ROUND
+  }
+
+  /**
+   * The checked conversion of a float to an int.
+   *
+   * @param rounding how it rounds
+   * @param operand the float
+   * @param region the function name
+   */
+  public record Round(Rounding rounding, Expr operand, Region region) implements Expr {}
 
   /**
    * {@code &&} or {@code ||}, short-circuiting.
@@ -576,10 +686,11 @@ public final class Plan {
    *
    * @param target the array or matrix
    * @param shape where the elements are gathered
-   * @param index the column of their rows
+   * @param gathered the shape of a gathered element, whose column names its stored element
    * @param region the whole call
    */
-  public record Flatten(Expr target, Shape.FlatShape shape, int index, Region region)
+  public record Flatten(
+      Expr target, Shape.FlatShape shape, Shape.ChosenShape gathered, Region region)
       implements Expr {}
 
   /**
@@ -590,15 +701,16 @@ public final class Plan {
   public record Distinct(Expr target) implements Expr {}
 
   /**
-   * The checked sum of an array of ints.
+   * The checked sum of an array of numbers.
    *
    * @param target the array
+   * @param type the elements' type
    * @param region the function name
    */
-  public record Sum(Expr target, Region region) implements Expr {}
+  public record Sum(Expr target, Type.Scalar type, Region region) implements Expr {}
 
   /**
-   * The first least or greatest element of an array of ints or strings.
+   * The first least or greatest element of an array of numbers or strings.
    *
    * @param max whether the greatest is selected
    * @param target the array
@@ -624,11 +736,21 @@ public final class Plan {
    * @param kind the function
    * @param slot the binder's slot
    * @param collection the array the binder ranges over
+   * @param element the shape of the elements, which says whether the slot holds an element or its
+   *     place
    * @param filter the filter, a bool, or null
    * @param body the expression for each element
+   * @param type the type of the body and the result
    * @param region the function name
    */
   public record Fold(
-      FoldKind kind, int slot, Expr collection, @Nullable Expr filter, Expr body, Region region)
+      FoldKind kind,
+      int slot,
+      Expr collection,
+      Shape element,
+      @Nullable Expr filter,
+      Expr body,
+      Type.Scalar type,
+      Region region)
       implements Expr {}
 }

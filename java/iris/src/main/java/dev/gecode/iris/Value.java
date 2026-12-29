@@ -1,6 +1,7 @@
 package dev.gecode.iris;
 
 import dev.gecode.iris.internal.prepare.Shape;
+import dev.gecode.iris.internal.prepare.Type;
 import dev.gecode.iris.internal.read.Storage;
 import java.util.Iterator;
 import java.util.List;
@@ -9,7 +10,8 @@ import java.util.Objects;
 import java.util.function.IntFunction;
 
 /**
- * A value of read data: an int, a bool, a string, a record, an array, a matrix, or an absent value.
+ * A value of read data: an int, a float, a bool, a string, a record, an array, a matrix, or an
+ * absent value.
  *
  * <p>Records, arrays and matrices are views of the columns of the {@link Data} they come from. They
  * copy nothing and keep only that data alive, and like it they are immutable, so threads can share
@@ -19,6 +21,7 @@ import java.util.function.IntFunction;
  */
 public sealed interface Value
     permits Value.IntValue,
+        Value.FloatValue,
         Value.BoolValue,
         Value.StringValue,
         Value.RecordValue,
@@ -31,6 +34,10 @@ public sealed interface Value
   /**
    * A signed 64-bit integer.
    *
+   * <p>An exact decimal reader gives the number of units of the last decimal place: {@code decimal
+   * places 1} reads 36.6 as 366. The schema of the field or element tells the number of places,
+   * which the integer itself does not keep.
+   *
    * @param value the integer
    */
   record IntValue(long value) implements Value {
@@ -42,6 +49,32 @@ public sealed interface Value
     @Override
     public String toString() {
       return Long.toString(value);
+    }
+  }
+
+  /**
+   * A finite binary64 number.
+   *
+   * @param value the number
+   */
+  record FloatValue(double value) implements Value {
+    /** Checks that the number is finite. */
+    public FloatValue {
+      if (!Double.isFinite(value)) {
+        throw new IllegalArgumentException("not finite: " + value);
+      }
+    }
+
+    @Override
+    public Schema schema() {
+      return Schema.FloatSchema.INSTANCE;
+    }
+
+    @Override
+    public String toString() {
+      StringBuilder out = new StringBuilder();
+      Json.number(out, value);
+      return out.toString();
     }
   }
 
@@ -104,12 +137,15 @@ public sealed interface Value
   /** Returns the view of the value of {@code shape} at {@code row}. */
   private static Value view(Storage storage, Shape shape, int row) {
     return switch (shape) {
-      case Shape.ScalarShape(int column, var type) ->
-          switch (type) {
-            case INT -> new IntValue(storage.value(column, row));
-            case BOOL -> new BoolValue(storage.value(column, row) != 0);
-            case STRING -> new StringValue(storage.string(storage.value(column, row)));
-          };
+      case Shape.ScalarShape scalar -> {
+        long value = storage.value(scalar.column(), row);
+        yield switch (scalar.type()) {
+          case INT -> new IntValue(value);
+          case FLOAT -> new FloatValue(Double.longBitsToDouble(value));
+          case BOOL -> new BoolValue(value != 0);
+          case STRING -> new StringValue(storage.string(value));
+        };
+      }
       case Shape.RecordShape record -> new RecordValue(storage, record, row);
       case Shape.ArrayShape array -> new ArrayValue(storage, array, row);
       case Shape.MatrixShape matrix -> new MatrixValue(storage, matrix, row);
@@ -118,6 +154,10 @@ public sealed interface Value
         yield at < 0
             ? new AbsentValue((Schema.OptionalSchema) indexed.schema())
             : view(storage, indexed.element(), (int) at);
+      }
+      case Shape.ChosenShape chosen -> {
+        long entry = storage.value(chosen.index(), row);
+        yield view(storage, chosen.arm(entry), (int) entry);
       }
       case Shape.FlatShape flat -> throw new IllegalStateException("not stored: " + flat);
     };
@@ -191,6 +231,18 @@ public sealed interface Value
      */
     public long getLong(String name) {
       return asInt(get(name), name).value();
+    }
+
+    /**
+     * Returns the float of field {@code name}.
+     *
+     * @param name the field name
+     * @return the float
+     * @throws IllegalArgumentException if the record has no such field
+     * @throws IllegalStateException if the field is not a float, or is absent
+     */
+    public double getDouble(String name) {
+      return asFloat(get(name), name).value();
     }
 
     /**
@@ -341,6 +393,18 @@ public sealed interface Value
     }
 
     /**
+     * Returns float element {@code index}.
+     *
+     * @param index the zero-based index
+     * @return the float
+     * @throws IndexOutOfBoundsException if there is no such element
+     * @throws IllegalStateException if the elements are not floats, or one is absent
+     */
+    public double getDouble(int index) {
+      return asFloat(get(index), "[" + index + "]").value();
+    }
+
+    /**
      * Returns the bool element at {@code index}.
      *
      * @param index the zero-based index
@@ -411,6 +475,16 @@ public sealed interface Value
     }
 
     /**
+     * Copies the elements of an array of floats.
+     *
+     * @return the floats in order
+     * @throws IllegalStateException if the elements are not floats, or one is absent
+     */
+    public double[] toDoubleArray() {
+      return floats(storage, shape.element(), start(), size());
+    }
+
+    /**
      * Selects a path of fields from each element, projecting through nested arrays, as {@code
      * jobs.project("steps", "duration")} gives the durations of each job's steps. The result keeps
      * this array's elements and their order, empty ones included.
@@ -460,6 +534,14 @@ public sealed interface Value
       return storage.offset(shape.offsets(), row);
     }
 
+    private int firstCell() {
+      return storage.offset(shape.element().offsets(), firstRow());
+    }
+
+    private int cells() {
+      return storage.offset(shape.element().offsets(), firstRow() + rows()) - firstCell();
+    }
+
     /** {@return the number of rows} */
     public int rows() {
       return storage.offset(shape.offsets(), row + 1) - firstRow();
@@ -500,15 +582,36 @@ public sealed interface Value
     }
 
     /**
+     * Returns the float cell in row {@code row} and column {@code column}.
+     *
+     * @param row the zero-based row
+     * @param column the zero-based column
+     * @return the float
+     * @throws IndexOutOfBoundsException if there is no such cell
+     * @throws IllegalStateException if the cells are not floats
+     */
+    public double getDouble(int row, int column) {
+      return row(row).getDouble(column);
+    }
+
+    /**
      * Copies the cells of a matrix of ints, row by row.
      *
      * @return the ints, {@code rows() * columns()} of them
      * @throws IllegalStateException if the cells are not ints
      */
     public long[] toLongArray() {
-      int first = storage.offset(shape.element().offsets(), firstRow());
-      int end = storage.offset(shape.element().offsets(), firstRow() + rows());
-      return ints(storage, shape.element().element(), first, end - first);
+      return ints(storage, shape.element().element(), firstCell(), cells());
+    }
+
+    /**
+     * Copies the cells of a matrix of floats, row by row.
+     *
+     * @return the floats, {@code rows() * columns()} of them
+     * @throws IllegalStateException if the cells are not floats
+     */
+    public double[] toDoubleArray() {
+      return floats(storage, shape.element().element(), firstCell(), cells());
     }
 
     @Override
@@ -526,20 +629,42 @@ public sealed interface Value
 
   /** Copies {@code size} ints of {@code shape} from row {@code start}. */
   private static long[] ints(Storage storage, Shape shape, int start, int size) {
-    if (shape.optional()
-        || !(shape.content() instanceof Shape.ScalarShape(int column, var type))
-        || type != dev.gecode.iris.internal.prepare.Type.Scalar.INT) {
-      throw new IllegalStateException("the elements are " + shape.schema().toJson());
-    }
+    requireElements(shape, Type.Scalar.INT);
     long[] ints = new long[size];
     for (int k = 0; k < size; k++) {
-      int row = start + k;
-      for (Shape at = shape; at instanceof Shape.IndexedShape indexed; at = indexed.element()) {
-        row = (int) storage.value(indexed.index(), row);
-      }
-      ints[k] = storage.value(column, row);
+      ints[k] = scalar(storage, shape, start + k);
     }
     return ints;
+  }
+
+  /** Copies {@code size} floats of {@code shape} from row {@code start}. */
+  private static double[] floats(Storage storage, Shape shape, int start, int size) {
+    requireElements(shape, Type.Scalar.FLOAT);
+    double[] floats = new double[size];
+    for (int k = 0; k < size; k++) {
+      floats[k] = Double.longBitsToDouble(scalar(storage, shape, start + k));
+    }
+    return floats;
+  }
+
+  private static void requireElements(Shape shape, Type.Scalar type) {
+    if (shape.optional() || shape.scalar() != type) {
+      throw new IllegalStateException("the elements are " + shape.schema().toJson());
+    }
+  }
+
+  /** Returns the stored form of the present scalar of {@code shape} at {@code row}. */
+  private static long scalar(Storage storage, Shape shape, int row) {
+    return switch (shape) {
+      case Shape.ScalarShape scalar -> storage.value(scalar.column(), row);
+      case Shape.IndexedShape indexed ->
+          scalar(storage, indexed.element(), (int) storage.value(indexed.index(), row));
+      case Shape.ChosenShape chosen -> {
+        long entry = storage.value(chosen.index(), row);
+        yield scalar(storage, chosen.arm(entry), (int) entry);
+      }
+      default -> throw new IllegalStateException("no scalar: " + shape);
+    };
   }
 
   private static <V> Iterator<V> elements(int size, IntFunction<V> get) {
@@ -587,6 +712,13 @@ public sealed interface Value
       return ints;
     }
     throw mismatch(value, what, "an int");
+  }
+
+  private static FloatValue asFloat(Value value, String what) {
+    if (value instanceof FloatValue floats) {
+      return floats;
+    }
+    throw mismatch(value, what, "a float");
   }
 
   private static RecordValue asRecord(Value value, String what) {

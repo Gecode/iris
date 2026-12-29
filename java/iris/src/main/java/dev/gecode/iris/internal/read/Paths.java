@@ -27,11 +27,14 @@ final class Paths {
     /** The value of an optional arm, whose row the entry of the record in a column holds. */
     record Indexed(int index) implements Step {}
 
+    /** The value that the reader {@code arm} of a conditional stored, as an entry tells. */
+    record Chosen(int index, int arm) implements Step {}
+
     /**
-     * A value of a keyed arm, whose row the entry of its slot in a column holds unless the arm is
-     * still reading it.
+     * An element of a keyed reader, whose row the entry of its slot in a column holds unless the
+     * reader of the array is still reading it.
      */
-    record Keyed(int index, int offsets, int payload, int depth) implements Step {}
+    record Keyed(int index, int offsets, int payload) implements Step {}
 
     /** A value of the arm of a discarded section, which the record at a depth is reading. */
     record Discarded(int depth) implements Step {}
@@ -78,11 +81,13 @@ final class Paths {
           row = array;
         }
         case Step.Indexed(int index) -> row = executor.indexOf(index, row);
-        case Step.Keyed(int index, int offsets, int payload, int depth) -> {
+        case Step.Chosen(int index, int arm) ->
+            row = executor.indexOf(index, Shape.ChosenShape.entry(arm, row));
+        case Step.Keyed(int index, int offsets, int payload) -> {
           int slot = index < 0 ? -1 : executor.indexOf(index, row);
           if (slot < 0) {
             path.addFirst(new PathElement.Index(executor.openSlot(payload)));
-            row = executor.row(depth);
+            row = executor.openRow(payload);
           } else {
             row = executor.arrayOf(offsets, slot);
             path.addFirst(new PathElement.Index(slot - executor.offset(offsets, row)));
@@ -100,9 +105,7 @@ final class Paths {
       case Plan.Scalar scalar -> fills(scalar.column());
       case Plan.Line line -> find(line.body());
       case Plan.Block block -> {
-        if (target instanceof Shape.RecordShape record
-            && block.starts() >= 0
-            && block.starts() == record.starts()) {
+        if (isRecord(block.starts())) {
           yield true;
         }
         for (Plan.Action action : block.actions()) {
@@ -122,9 +125,7 @@ final class Paths {
         yield false;
       }
       case Plan.PatternLine pattern -> {
-        if (target instanceof Shape.RecordShape record
-            && pattern.starts() >= 0
-            && pattern.starts() == record.starts()) {
+        if (isRecord(pattern.starts())) {
           yield true;
         }
         for (Plan.Part part : pattern.parts()) {
@@ -153,7 +154,29 @@ final class Paths {
       }
       case Plan.Repeat repeat ->
           isArray(repeat.offsets()) || below(new Step.Elements(repeat.offsets()), repeat.element());
+      case Plan.Conditional conditional ->
+          below(new Step.Chosen(conditional.index(), 0), conditional.then())
+              || below(new Step.Chosen(conditional.index(), 1), conditional.otherwise());
+      case Plan.KeyedRows keyed -> {
+        if (isArray(keyed.offsets())) {
+          yield true;
+        }
+        steps.addLast(new Step.Keyed(keyed.index(), keyed.offsets(), keyed.payload()));
+        // The record itself first, whose key is a field of it.
+        if (isRecord(keyed.rest().starts())
+            || within(keyed.key().name(), keyed.key().reader())
+            || find(keyed.rest())) {
+          yield true;
+        }
+        steps.removeLast();
+        yield false;
+      }
     };
+  }
+
+  /** Returns whether the target is the record whose start column is {@code starts}. */
+  private boolean isRecord(int starts) {
+    return starts >= 0 && target instanceof Shape.RecordShape record && record.starts() == starts;
   }
 
   /** Extends the steps to the target within the copy {@code shape}, or leaves them alone. */
@@ -162,6 +185,7 @@ final class Paths {
       case Shape.ScalarShape scalar -> fills(scalar.column());
       // A copy that can be absent is stored at the row of its entry.
       case Shape.IndexedShape indexed -> indexes(indexed.index()) || copied(indexed.element());
+      case Shape.ChosenShape chosen -> false;
       case Shape.RecordShape record -> {
         if (target.equals(record)) {
           yield true;
@@ -233,7 +257,7 @@ final class Paths {
           yield false;
         }
         yield below(
-            new Step.Keyed(discarded ? -1 : keyed.index(), keyed.offsets(), arm.payload(), depth),
+            new Step.Keyed(discarded ? -1 : keyed.index(), keyed.offsets(), arm.payload()),
             arm.reader());
       }
     };
