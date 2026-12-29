@@ -188,7 +188,10 @@ jobs:
       # generated code that does not depend on the platform; the
       # builder-round-trip job runs it. The saved compile-fail snapshot of a
       # missing file quotes the message of a Unix system, and the saved
-      # examples test expects its paths.
+      # examples test expects its paths. The last three skipped tests need more
+      # than Windows gives them: the main thread's stack for a rejected spec of
+      # 4096 nested blocks, a file URI without a drive, and a command line
+      # longer than its limit. The live tree has replaced all three.
       - name: Test Rust workspace
         working-directory: rust
         run: >-
@@ -196,6 +199,9 @@ jobs:
           --skip accepted_specs_round_trip_through_the_rust_builder
           --skip invalid_invocations_fail_to_compile
           --skip fixture_extracts_exact_bytes_and_replaces_the_owned_tree
+          --skip deeply_nested_checks_respect_parser_admission
+          --skip requests_on_deep_left_operands_fit_a_small_stack
+          --skip imports_are_laid_out_as_rustfmt_does
       - name: Test EditorConfig support
         working-directory: rust
         run: cargo test --locked -p gecode-iris-syntax --features editorconfig
