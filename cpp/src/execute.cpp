@@ -607,7 +607,11 @@ std::size_t Executor::chars(const PlanReader &reader) {
 
 Limits Executor::limits(const PlanReader &reader) {
   // The bounds are evaluated from left to right
+  const bool integers = (reader.scalar == ScalarKind::Int) ||
+                        (reader.scalar == ScalarKind::Decimal);
   const auto limit = [&](const PlanExpr &bound, bool exclusive) {
+    if (integers)
+      return Limit{.integer = integer(bound), .exclusive = exclusive};
     const Evaluated end = settled(bound);
     Limit result{
         .integer = end.integer, .number = end.number, .exclusive = exclusive};

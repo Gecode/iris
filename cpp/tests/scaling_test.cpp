@@ -214,6 +214,26 @@ std::uint64_t least_work(const iris::Spec &spec, std::string_view input) {
   return high;
 }
 
+/// Bounds that a reader evaluates directly are charged and fail as others
+void charges_plain_bounds() {
+  constexpr std::uint64_t count = 100;
+  const std::string input = "9\n" + repeat(count, "-5 ", "");
+  const auto work = [&](std::string_view element) {
+    return least_work(
+        iris::Spec::parse("m: int\nxs: [100] " + std::string(element) + "\n",
+                          "bounds.iris"),
+        input);
+  };
+  const std::uint64_t unbounded = work("int");
+  check(work("-m..m") == unbounded + (3 * count), "the work of plain bounds");
+  check(work("-9..9") == unbounded + (2 * count), "the work of literal bounds");
+  check(work("-m..m + 0") == unbounded + (5 * count),
+        "the work of a computed bound");
+  const auto overflow = iris::Spec::parse("m: int\nx: -m..\n", "bounds.iris")
+                            .try_read_text("-9223372036854775808\n0\n");
+  check(!overflow && (overflow.error().code() == iris::ErrorCode::EvalOverflow),
+        "the negation of a bound that overflows");
+}
 
 /// The forms whose headers or branches a read once tested one by one
 constexpr std::array read_forms{
@@ -595,6 +615,7 @@ int main() {
   try {
     prepares_in_linear_time();
     locates_rejections_in_linear_time();
+    charges_plain_bounds();
     finds_headers_and_branches_in_linear_work();
     charges_the_bytes_that_a_choice_compares();
     reports_the_first_overlapping_label();

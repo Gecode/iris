@@ -272,6 +272,25 @@ Evaluated Executor::settled(const PlanExpr &expr) {
   return settled;
 }
 
+std::optional<std::int64_t> Executor::plain_integer(const PlanExpr &expr) {
+  const bool negated = expr.kind == PlanExprKind::Negate;
+  const PlanExpr &operand = negated ? *expr.left : expr;
+  std::int64_t value = operand.value;
+  if ((operand.kind == PlanExprKind::Path) && operand.steps.empty()) {
+    const Evaluated &binding = bindings_[frames_[operand.level] + operand.slot];
+    if (binding.absent)
+      return std::nullopt;
+    value = binding.integer;
+  } else if (operand.kind != PlanExprKind::Int) {
+    return std::nullopt;
+  }
+  const std::optional<std::int64_t> result =
+      negated ? checked_neg(value) : value;
+  if (result)
+    work_.charge(negated ? 2 : 1);
+  return result;
+}
+
 Evaluated Executor::operand(const PlanExpr &expr) {
   Evaluated operand = value(expr);
   contribute(operand);

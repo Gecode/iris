@@ -510,7 +510,17 @@ private:
   /// Evaluate `expr` for a reader, where no witness is pending, and demand
   /// its value. Forgets the subscripts that it evaluates.
   Evaluated settled(const PlanExpr &expr);
-  std::int64_t integer(const PlanExpr &expr) { return settled(expr).integer; }
+  /// Return the integer that `expr` evaluates to for a reader
+  std::int64_t integer(const PlanExpr &expr) {
+    const std::optional<std::int64_t> plain = plain_integer(expr);
+    return plain ? *plain : settled(expr).integer;
+  }
+  /// Return the value of the integer expression `expr` when it is a literal
+  /// or a present binding, or the negation of one, charged as `evaluate`
+  /// charges it: a reader evaluates its bounds for every element, and most
+  /// have these forms. Charges nothing for any other expression, or for one
+  /// that fails.
+  std::optional<std::int64_t> plain_integer(const PlanExpr &expr);
   /// Evaluate the operand `expr` of an arithmetic or rounding operation,
   /// which `contribute` notes, and demand its value
   Evaluated operand(const PlanExpr &expr);
