@@ -134,8 +134,8 @@
 - A subnormal float, or one that underflows to zero, is a valid library
   constant, builder literal and reader-spec literal, as the README states:
   `Library("G", {"f": 5e-324})` and `b.check(f != 5e-324, ...)` no longer
-  raise `E-SOURCE-NUMBER`. A reader spec nested deeper than the Rust front
-  end follows makes `Spec.parse` raise `ResourceStop`, with the reason
+  raise `E-SOURCE-NUMBER`. A reader spec nested more than 256 levels
+  deep makes `Spec.parse` raise `ResourceStop`, with the reason
   `"nesting"` and the location, rather than crash the process.
 - The ints a reader of the builder takes, `decimal`, `as_indices_from`,
   `until_number` and the base of `keyed`, raise `TypeError` for a float, a

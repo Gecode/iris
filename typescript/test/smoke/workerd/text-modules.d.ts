@@ -4,6 +4,11 @@ declare module "*.iris" {
   export default text;
 }
 
+declare module "*.toml" {
+  const text: string;
+  export default text;
+}
+
 declare module "*.bin" {
   const text: string;
   export default text;

@@ -384,7 +384,6 @@ test("reports the supported language version", () => {
 });
 
 test("specs as deeply nested as the language allows read", () => {
-  // 256 blocks need more than the 1 MiB stack that wasm32 links by default.
   const depth = 256;
   const blocks = `${"r: {\n".repeat(depth)}x: int\n${"}\n".repeat(depth)}`;
   {
@@ -406,6 +405,6 @@ test("a spec nested deeper than the reader follows is a located stop", () => {
     (error) =>
       error instanceof ResourceStop &&
       error.reason === "nesting" &&
-      error.message.startsWith("deep.iris:258:1:"),
+      error.message.startsWith("deep.iris:258:4:"),
   );
 });

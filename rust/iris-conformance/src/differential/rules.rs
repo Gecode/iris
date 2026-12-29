@@ -50,8 +50,15 @@ pub(super) const RULES: [Rule; 5] = [
         name: "resource-stop",
         question: "## Differences that need no rule",
         allows: |_, left, right| {
-            let ended = |reply: &Reply| reply.outcome.is_ok() || resource_stop(reply);
-            (resource_stop(left) || resource_stop(right)) && ended(left) && ended(right)
+            // The readers have one maximum of nesting, so that a stop at it
+            // needs a stop of the other reader too.
+            let nested = |reply: &Reply| stop(reply) == Some(Stop::Nesting);
+            match (stop(left), stop(right)) {
+                (Some(_), Some(_)) => true,
+                (Some(_), None) => !nested(left) && right.outcome.is_ok(),
+                (None, Some(_)) => !nested(right) && left.outcome.is_ok(),
+                (None, None) => false,
+            }
         },
     },
 ];
@@ -365,28 +372,40 @@ fn in_number(text: &[u8]) -> bool {
             .all(|byte| byte.is_ascii_digit() || *byte == b'.')
 }
 
-/// What the readers say when a maximum of work or of nesting stops them. A
-/// host failure with any other message is a failure of the run.
-const RESOURCE_STOPS: [&str; 6] = [
+/// A stop at a maximum of a reader.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stop {
+    /// The maximum of nesting, which the readers share.
+    Nesting,
+    /// A maximum of work or of expansion, which is a reader's own.
+    Own,
+}
+
+/// What the readers say when a maximum stops them. A host failure with any
+/// other message is a failure of the run.
+const RESOURCE_STOPS: [(&str, Stop); 6] = [
     // Rust
-    "host resource limit exhausted",
-    "nested too deeply",
+    ("host resource limit exhausted", Stop::Own),
+    ("nested too deeply", Stop::Nesting),
     // C++
-    "maximum of work",
-    "the reader spec nests too deeply",
-    "the reader spec expands to too many fields",
-    "a matrix dimension exceeds the address space",
+    ("maximum of work", Stop::Own),
+    ("the reader spec nests too deeply", Stop::Nesting),
+    ("the reader spec expands to too many fields", Stop::Own),
+    ("a matrix dimension exceeds the address space", Stop::Own),
 ];
 
-/// Whether `reply` is a stop at a maximum of the reader, which is not a
+/// The stop at a maximum of the reader that `reply` is, which is not a
 /// language error and has at most the document of a resource stop.
-fn resource_stop(reply: &Reply) -> bool {
+fn stop(reply: &Reply) -> Option<Stop> {
     let stderr = String::from_utf8_lossy(&reply.stderr);
-    reply.host_failure
+    let stopped = reply.host_failure
         && (reply.stdout.is_empty()
             || decode_stop(&reply.stdout).is_ok_and(|(kind, _)| kind == "resource"))
-        && stderr.starts_with("iris-driver: ")
-        && RESOURCE_STOPS.iter().any(|stop| stderr.contains(stop))
+        && stderr.starts_with("iris-driver: ");
+    RESOURCE_STOPS
+        .iter()
+        .find(|(message, _)| stopped && stderr.contains(message))
+        .map(|(_, stop)| *stop)
 }
 
 #[cfg(test)]
@@ -650,5 +669,27 @@ mod tests {
             // A stop of one reader does not excuse a crash of the other.
             assert_eq!(excused(&case, &other, &known), None);
         }
+    }
+
+    #[test]
+    fn a_nesting_stop_needs_a_stop_of_the_other_reader() {
+        let case = case(&[]);
+        let stop = |message: &str| Reply {
+            stderr: format!("iris-driver: {message}\n").into(),
+            stdout: Vec::new(),
+            outcome: Err("host failure".into()),
+            host_failure: true,
+            ..reply(OutcomeKind::Parse, PARSED)
+        };
+        let accepted = reply(OutcomeKind::Parse, PARSED);
+        let rust = stop("r.iris:1:9: readers and expressions are nested too deeply");
+        let cpp = stop("the reader spec nests too deeply");
+        let expansion = stop("the reader spec expands to too many fields");
+        for nesting in [&rust, &cpp] {
+            assert_eq!(excused(&case, nesting, &accepted), None);
+            assert_eq!(excused(&case, &accepted, nesting), None);
+            assert_eq!(excused(&case, nesting, &expansion), Some("resource-stop"));
+        }
+        assert_eq!(excused(&case, &rust, &cpp), Some("resource-stop"));
     }
 }

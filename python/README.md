@@ -110,8 +110,10 @@ or example that still uses the 0.1 API.
   called. Operations release the GIL, so another thread can cancel a
   running read. Either stop raises `gecode_iris.ResourceStop`, whose
   `reason` is `"work"`, `"cancelled"`, `"size"` for an input or spec too
-  large to read, or `"nesting"` for a spec that nests deeper than the package
-  follows, which `Spec.parse` raises with the location. A stop is not a language error: it has no code,
+  large to read, or `"nesting"` for a spec whose readers and expressions nest
+  more than 256 levels deep, which `Spec.parse` raises with the location
+  ([the rule](https://github.com/Gecode/iris/blob/main/conformance/README.md#nesting)
+  says what a level is). A stop is not a language error: it has no code,
   is not a `gecode_iris.Error`, and leaves no partial result. Discarded
   instances count towards the budget of `catalog`. Parsing takes no limits,
   and there is no deadline; a caller can cancel from a timer.
@@ -255,6 +257,9 @@ or example that still uses the 0.1 API.
   otherwise.
 
 The reader releases the GIL, and one `Spec` can be shared between threads.
+It works on the caller's stack, on which the deepest reader specs need less
+than 512 KiB in a release build, so they fit a thread with
+`threading.stack_size(512 * 1024)`.
 The Python `Spec` holds the Rust `Spec`, which is `Send` and `Sync`, so the
 spec is parsed once and every read on any thread uses it.
 

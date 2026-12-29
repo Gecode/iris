@@ -35,6 +35,9 @@ test(
       assert.deepEqual(await response.json(), expected);
       const checked = await fetch(new URL("/checked", url));
       assert.deepEqual(await checked.json(), expectedConversions, "numbers convert checked");
+      const nesting: unknown = await (await fetch(new URL("/nesting", url))).json();
+      assert.deepEqual(Reflect.get(Object(nesting), "failures"), []);
+      assert.ok(Number(Reflect.get(Object(nesting), "forms")) > 0);
       const built = await fetch(new URL("/build", url));
       assert.equal(built.status, 200);
       const answer: unknown = await built.json();

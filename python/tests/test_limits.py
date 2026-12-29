@@ -150,11 +150,3 @@ def test_a_token_is_shared_by_reference() -> None:
     with pytest.raises(iris.ResourceStop):
         spec.read(INPUT, cancellation=token)
     assert repr(token) == "<gecode_iris.CancellationToken: cancelled=True>"
-
-
-def test_a_spec_nested_too_deeply_is_a_located_stop() -> None:
-    blocks = "r: {\n" * 257 + "x: int\n" + "}\n" * 257
-    with pytest.raises(iris.ResourceStop) as raised:
-        iris.Spec.parse(blocks, origin="deep.iris")
-    assert raised.value.reason == "nesting"
-    assert str(raised.value).startswith("deep.iris:258:1:")

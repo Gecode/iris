@@ -171,14 +171,15 @@
   of `decimal` are checked in the same way, and `untilBigint` takes digits
   only.
 - `Spec.parse` throws `ResourceStop` with the new reason `"nesting"` and the
-  location for a reader spec that nests deeper than the package follows.
+  location for a reader spec that nests more than 256 levels deep.
 - `Instances.at` and `Catalog.at` throw `TypeError` for an index that is not
   an integer, where they took a fraction's integer part and `NaN` as 0.
 - A `RangeError` from a JavaScript engine whose stack runs out inside the
   WebAssembly module is a trap: it throws `IrisInternalError` and the
   package replaces the instance, which it used to leave broken.
 - The WebAssembly module is linked with an 8 MiB stack in place of 1 MiB,
-  so a spec of 256 nested blocks reads instead of trapping.
+  so a spec of 256 nested blocks reads instead of trapping. Every form of
+  reader and expression nests up to 256 levels deep.
 - The conformance driver's message for `catalog --format dzn` is the Rust
   driver's.
 - `readOr` on a sections arm, keyed or not, returns a handle with the presence

@@ -166,7 +166,7 @@ heading there, and the run prints how many cases each rule excused:
 | `library-name` | `E-SOURCE-LIBRARY` for a library whose name is a reserved word or `_`, where the other reader accepts the name |
 | `library-order` | An invalid library reported by one reader and a later error of the reader spec by the other, or, before a library called `iris` or named twice, a number or pattern error by one and another error after the syntax that starts earlier by the other |
 | `exponent-digits` | dzn that differs in the leading zeros of exponents |
-| `resource-stop` | A stop at the maximum of work, nesting or expansion of one reader or of both |
+| `resource-stop` | A stop of one reader at its maximum of work or of expansion, or of both at any maximum. The readers share the maximum of nesting, so a nesting stop of one reader alone is a difference |
 
 Any other difference fails the run. When a question is settled, remove its
 rule with its entry; a test fails for a rule whose heading is gone. A

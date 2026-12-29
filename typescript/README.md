@@ -422,11 +422,12 @@ a JavaScript engine whose own stack ran out inside the module. The package then
 replaces the WebAssembly instance with a fresh one from the same compiled
 module, so later calls work, including calls on specs parsed before the trap.
 
-The module is linked with an 8 MiB stack, so blocks and expressions nest as
-deeply as the reader allows, 256 blocks, about 255 levels of an expression
-and 320 readers with named readers expanded, in Node and in a page, through
-every entry point. Deeper specs throw a `ResourceStop` with the reason
-`"nesting"`.
+Readers and expressions nest up to 256 levels deep, with named readers in
+place of their names, in Node.js, in a page and in workerd, through every
+entry point; [the rule](../conformance/README.md#nesting) says what a level
+is. A deeper reader spec throws a `ResourceStop` with the reason `"nesting"`.
+The deepest take at most about 500 KB of the engine's stack, of which V8
+gives 984 KB by default.
 
 If creating the fresh instance fails, the call still throws its own error, or
 returns its result after a call that leaves memory past the threshold. The replacement stays pending and is

@@ -14,7 +14,13 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser } from "playwright";
-import { expected, expectedConversions, inputPath, specPath } from "./smoke/opening.ts";
+import {
+  expected,
+  expectedConversions,
+  inputPath,
+  nestingPath,
+  specPath,
+} from "./smoke/opening.ts";
 
 const packageDirectory = fileURLToPath(new URL("..", import.meta.url));
 const SERVED_DIRECTORIES = ["/dist/", "/wasm/", "/test/smoke/"];
@@ -76,13 +82,13 @@ after(async () => {
 test("the browser entry parses at module scope after top-level await", async () => {
   assert.deepEqual(JSON.parse(await resultOf("/browser.html")), expected);
   assert.deepEqual(JSON.parse(await resultOf("/browser.html", "checked")), expectedConversions);
-  assert.equal(await resultOf("/browser.html", "deep"), "7");
+  assertNested(await resultOf("/browser.html", "nesting"));
 });
 
 test("the inline entry parses at module scope in a page", async () => {
   assert.deepEqual(JSON.parse(await resultOf("/inline.html")), expected);
   assert.deepEqual(JSON.parse(await resultOf("/inline.html", "checked")), expectedConversions);
-  assert.equal(await resultOf("/inline.html", "deep"), "7");
+  assertNested(await resultOf("/inline.html", "nesting"));
 });
 
 for (const path of ["/build.html", "/build-inline.html"]) {
@@ -98,6 +104,13 @@ for (const path of ["/build.html", "/build-inline.html"]) {
 test("a policy without 'wasm-unsafe-eval' blocks the module", async () => {
   await assert.rejects(resultOf("/without-wasm-unsafe-eval.html"), /Content Security Policy/);
 });
+
+/** Requires that every form of nesting passed on the page's stack. */
+function assertNested(json: string): void {
+  const outcome: unknown = JSON.parse(json);
+  assert.deepEqual(Reflect.get(Object(outcome), "failures"), []);
+  assert.ok(Number(Reflect.get(Object(outcome), "forms")) > 0);
+}
 
 /**
  * Opens a page and returns the JSON it reads, or the other data attribute
@@ -138,6 +151,9 @@ async function serve(request: IncomingMessage, response: ServerResponse): Promis
         input: await readFile(inputPath, "utf8"),
       }),
     );
+  } else if (path === "/test/smoke/nesting.toml") {
+    response.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+    response.end(await readFile(nestingPath));
   } else if (SERVED_DIRECTORIES.some((directory) => path.startsWith(directory))) {
     const file = new URL(`.${path}`, `file://${packageDirectory}`);
     const mediaType = MEDIA_TYPES[path.slice(path.lastIndexOf(".") + 1)];
