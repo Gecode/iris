@@ -152,6 +152,17 @@ and the advisory does not affect Iris, add its ID to `[advisories] ignore` with
 a reason and a comment naming the date by which to look at it again. The fuzz
 crate in `rust/fuzz` runs on nightly, ships in no artifact, and is not checked.
 
+`npm audit` is clean in `typescript/`, `editors/vscode/`, `editors/textmate/`
+and `tree-sitter-iris/`. In `site/` it reports the advisories of css-select,
+css-what and domutils, which Astro reaches only through svgo 4.1.0, and no
+svgo release has moved past them. They do not affect Iris: Astro runs svgo only
+with its experimental SVG optimizer, which `site/astro.config.mjs` does not
+enable, the site has no SVG files but its own, and neither package is in what
+the build deploys. Look at this again when Astro takes a later svgo. The
+`overrides` of `glob` and `minimatch` in `site/package.json` and
+`editors/vscode/package.json` hold those packages at releases without
+advisories; remove each when the packages that need it have moved.
+
 ### Update proposals
 
 [Dependabot](.github/dependabot.yml) proposes updates weekly for the pinned

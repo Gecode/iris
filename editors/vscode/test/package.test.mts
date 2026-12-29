@@ -153,10 +153,7 @@ describe("the package", () => {
       ],
     );
     const minimatch = listed.find(({ name }) => name === "minimatch");
-    assert.equal(
-      minimatch?.version,
-      installedVersion("vscode-languageclient/node_modules/minimatch"),
-    );
+    assert.equal(minimatch?.version, installedVersion("minimatch"));
     for (const entry of listed.filter((listedEntry) => listedEntry !== minimatch)) {
       const installed = installedVersion(entry.name);
       assert.equal(entry.version, installed, `the notice of ${entry.name} has another version`);
