@@ -8,13 +8,7 @@ impl Data {
     }
     /// Write the canonical schema and data document, followed by a newline.
     pub fn write_json(&self, out: &mut impl Write) -> Result<(), serde_json::Error> {
-        let record = self.record().ok_or_else(|| {
-            serde_json::Error::io(std::io::Error::new(
-                std::io::ErrorKind::Unsupported,
-                "data built with `Data::from_entries` has no JSON form in Iris 1.0",
-            ))
-        })?;
-        serde_json::to_writer(&mut *out, &record.canonical())?;
+        serde_json::to_writer(&mut *out, &self.record().canonical())?;
         out.write_all(b"\n").map_err(serde_json::Error::io)
     }
 }

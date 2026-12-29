@@ -4,7 +4,7 @@ use super::{
     BigInt, D0, D1, D2, D3, D4, D5, D6, D7, D8, Depth, Handle, Int, Leaf, Presence, Step, fits,
     walk,
 };
-use crate::error::{PathElement, path_text};
+use crate::error::{PathElement, display_path};
 use crate::value::{AccessError, Data};
 use gecode_iris_sema::BigInt as BigIntValue;
 use std::fmt;
@@ -213,7 +213,7 @@ pub fn narrow<V: Integer, D: FixedDepth, O: Presence, T: Narrow>(
     data: &Data,
     path: &[&str],
 ) -> Result<Result<D::Owned<T, O>, NarrowingError>, AccessError> {
-    let record = data.record().ok_or(AccessError::ExpectedRecord)?;
+    let record = data.record();
     fits::<V, D>(record.schema(), path, &[])?;
     let mut trail = Trail {
         names: path,
@@ -242,7 +242,8 @@ pub struct NarrowingError {
 
 impl NarrowingError {
     /// The path of the value, from the root of the read, as
-    /// [`Error::path`](crate::Error::path) gives a failure's.
+    /// [`Error::path`](crate::Error::path) gives a failure's, which
+    /// [`display_path`] writes as text.
     pub fn path(&self) -> &[PathElement] {
         &self.path
     }
@@ -273,7 +274,7 @@ impl fmt::Display for NarrowingError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let text = self.value.as_str();
         let digits = self.value.magnitude();
-        write!(f, "{}: ", path_text(&self.path))?;
+        write!(f, "{}: ", display_path(&self.path))?;
         if digits.len() <= 4 * SHOWN_DIGITS {
             f.write_str(text)?;
         } else {

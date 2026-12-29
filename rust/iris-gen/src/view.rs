@@ -154,6 +154,7 @@ fn leaf(mut schema: &Schema) -> (&Schema, Value, usize, bool) {
         }),
         Schema::Record(_) | Schema::Variant(_) => Value::Record,
         Schema::Array(_) | Schema::Optional(_) => unreachable!("wrappers are stripped"),
+        _ => unreachable!("a schema that this crate does not know"),
     };
     (schema, value, arrays, maybe)
 }

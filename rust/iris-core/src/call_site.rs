@@ -58,8 +58,8 @@ impl CallSites {
     /// [`locate`](Self::locate) does for a failure, to a catalog's
     /// rejection for example.
     pub(crate) fn locate_error(&self, error: &mut Error) {
-        let statement = error.owner().or_else(|| Some(error.spec_span()?.start()));
-        error.details.call_site = statement.and_then(|start| self.at(start.into()));
+        let statement = error.owner().or_else(|| Some(error.spec_span()?.start));
+        error.details.call_site = statement.and_then(|start| self.at(start));
     }
 }
 

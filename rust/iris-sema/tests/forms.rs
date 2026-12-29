@@ -130,8 +130,7 @@ fn a_typed_table_reads_back_from_its_declaration() {
     assert_eq!(
         Library::new("Bad", [("x", LibraryValue::Float(f64::NAN))])
             .unwrap_err()
-            .code
-            .as_str(),
+            .code(),
         "E-LIBRARY-CONSTANT"
     );
 }

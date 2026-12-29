@@ -25,10 +25,7 @@ fuzz_target!(|case: &[u8]| {
                 input,
                 INPUT_ORIGIN,
                 &params,
-                &ReadOptions {
-                    max_work: Some(100_000),
-                    cancellation: None,
-                },
+                &ReadOptions::default().max_work(100_000),
             ));
         }
         Err(failure) => render_failure(&failure),
@@ -47,9 +44,7 @@ fn render(result: Result<Data, Failure>) {
     match result {
         Ok(data) => {
             data.to_json().expect("canonical JSON renders all data");
-            if let Some(record) = data.record() {
-                let _ = record.to_json();
-            }
+            let _ = data.record().to_json();
         }
         Err(failure) => render_failure(&failure),
     }

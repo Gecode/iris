@@ -1,5 +1,5 @@
 use gecode_iris::build::{BuildError, D2, Field, Int, SpecBuilder, lit, pattern, range};
-use gecode_iris::{Failure, Params, Spec};
+use gecode_iris::{Failure, Params, Spec, display_path};
 use std::error::Error;
 
 /// A DIMACS CNF reader: the number of variables and the clauses, each a row
@@ -48,7 +48,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("a literal beyond the variables must fail".into());
     };
     println!("\n{error}");
-    let path = error.path().unwrap_or_default();
-    println!("code {}, path {path:?}", error.code.as_str());
+    let path = display_path(error.path().unwrap_or_default());
+    println!("code {}, path {path}", error.code.as_str());
     Ok(())
 }

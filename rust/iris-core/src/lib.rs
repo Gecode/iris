@@ -1,4 +1,4 @@
-//! Input reading, expression evaluation, and owned column data for Iris 1.0.
+//! Input reading, expression evaluation, and owned result data for Iris 1.0.
 //!
 //! Callers use these items through `gecode-iris`, which re-exports them and
 //! documents the stable surface; this crate is stable only through it.
@@ -21,15 +21,17 @@ pub use call_site::CallSite;
 #[doc(hidden)]
 pub use call_site::CallSites;
 pub use cancellation::{CancellationToken, ReadOptions};
-pub use error::{ContextWitness, Error, ErrorCode, InputSpan, Location, PathElement};
+pub use error::{ContextWitness, Error, ErrorCode, InputSpan, Location, PathElement, display_path};
 use gecode_iris_sema::{Analysis, prepare::Statement};
-pub use gecode_iris_sema::{BigInt, Library, LibraryValue, ParseBigIntError, TryFromBigIntError};
-pub use gecode_iris_syntax::LanguageVersion;
+pub use gecode_iris_sema::{
+    BigInt, Library, LibraryError, LibraryValue, ParseBigIntError, TryFromBigIntError,
+};
+pub use gecode_iris_syntax::{LanguageVersion, UnsupportedLanguageVersion};
 use gecode_iris_syntax::{Parse, ParseError};
 pub use handle::{Handle, NarrowingError};
 pub use instances::{Catalog, CatalogEntry, InstanceKey, Instances, Selector};
 use std::{collections::HashMap, fmt, path::Path};
-pub use value::{AccessError, ColumnError, Data, Entry, Leaves, Value, ValueRef};
+pub use value::{AccessError, Data};
 
 #[derive(Debug)]
 pub struct Spec {
@@ -176,10 +178,7 @@ impl Spec {
             options,
             execute::Collect::Select(selector),
         )? {
-            (execute::Outcome::Selected(record), work) => Ok(Data {
-                work,
-                ..Data::from_record(record)
-            }),
+            (execute::Outcome::Selected(record), work) => Ok(Data { record, work }),
             _ => unreachable!("a selection selects one record"),
         }
     }
@@ -489,13 +488,12 @@ impl ParamValue for f64 {
     }
 }
 
-/// A language diagnostic, a host failure, or an unsupported implementation feature.
+/// A language diagnostic or a host failure.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Failure {
     Language(Error),
     Host(HostError),
-    Unsupported(UnsupportedFeature),
 }
 /// A host-side failure, separate from Iris language diagnostics and work budgets.
 #[derive(Debug)]
@@ -520,20 +518,14 @@ pub enum HostError {
         len: usize,
     },
 }
-#[derive(Debug)]
-pub struct UnsupportedFeature {
-    pub feature: &'static str,
-    pub task: &'static str,
-    pub range: gecode_iris_syntax::TextRange,
-}
 impl From<Error> for Failure {
     fn from(error: Error) -> Self {
         Self::Language(error)
     }
 }
-/// A reader-spec or library failure, as [`Error`] converts it.
-impl From<gecode_iris_sema::Error> for Failure {
-    fn from(error: gecode_iris_sema::Error) -> Self {
+/// The failure of a library declaration, as [`Error`] converts it.
+impl From<LibraryError> for Failure {
+    fn from(error: LibraryError) -> Self {
         Self::Language(error.into())
     }
 }
@@ -547,7 +539,6 @@ impl fmt::Display for Failure {
         match self {
             Self::Language(e) => e.fmt(f),
             Self::Host(e) => e.fmt(f),
-            Self::Unsupported(e) => e.fmt(f),
         }
     }
 }
@@ -572,11 +563,6 @@ impl fmt::Display for HostError {
         }
     }
 }
-impl fmt::Display for UnsupportedFeature {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} is not implemented yet ({})", self.feature, self.task)
-    }
-}
 impl std::error::Error for Failure {}
 impl std::error::Error for HostError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
@@ -587,4 +573,3 @@ impl std::error::Error for HostError {
         }
     }
 }
-impl std::error::Error for UnsupportedFeature {}

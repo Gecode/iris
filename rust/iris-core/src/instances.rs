@@ -105,11 +105,7 @@ impl Instances {
         let data: Vec<Json> = self
             .items
             .iter()
-            .map(|item| {
-                item.record()
-                    .expect("an instance is a record")
-                    .canonical_data()
-            })
+            .map(|item| item.record().canonical_data())
             .collect();
         let document = json!({
             "iris": "1.0",

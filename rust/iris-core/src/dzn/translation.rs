@@ -15,7 +15,7 @@
 //! it promptly.
 use super::{KEYWORDS, float, quoted};
 use crate::{
-    Error, ErrorCode, Failure, PathElement,
+    Error, Failure, PathElement,
     cancellation::Work,
     record::{Field, RecordData, RecordRef, Schema, VariantArm},
 };
@@ -381,7 +381,7 @@ fn empty_record(steps: &[Step<'_>]) -> Error {
 
 /// An export failure at the schema path of `steps`.
 fn export_error(code: &'static str, message: &str, steps: &[Step<'_>]) -> Error {
-    let mut error = Error::new(ErrorCode::Registered(code), message);
+    let mut error = Error::new(code, message);
     error.details.path = Some(
         steps
             .iter()
@@ -594,11 +594,9 @@ fn write_scalar(
         Schema::String => {
             let text = value.as_str().expect("a string");
             if text.contains('\0') {
-                return Err(Error::new(
-                    ErrorCode::Registered("E-EXPORT-VALUE"),
-                    "a MiniZinc string cannot hold NUL",
-                )
-                .into());
+                return Err(
+                    Error::new("E-EXPORT-VALUE", "a MiniZinc string cannot hold NUL").into(),
+                );
             }
             out.push_str(&quoted(text));
         }
@@ -611,7 +609,7 @@ fn write_scalar(
 /// requires to have a decimal point and a fractional digit: `1e+300`
 /// becomes `1.0e+300`.
 fn write_float(out: &mut String, value: f64) {
-    let text = float::format(value).0;
+    let text = float::format(value);
     match text.find('e') {
         Some(exponent) if !text[..exponent].contains('.') => {
             out.push_str(&text[..exponent]);

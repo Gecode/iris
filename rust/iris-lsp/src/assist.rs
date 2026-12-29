@@ -271,6 +271,8 @@ fn write_schema(schema: &Schema, text: &mut String, depth: usize) {
             }
             text.push_str(" }");
         }
+        // A type of a later language version, which no spec here has.
+        _ => text.push('…'),
     }
 }
 

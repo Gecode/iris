@@ -1,7 +1,7 @@
 use gecode_iris::build::{
     BuildError, D1, ExprExt, Field, Int, Matrix, SpecBuilder, lit, matrix, range, ty,
 };
-use gecode_iris::{Failure, Params, Spec};
+use gecode_iris::{Failure, Params, Spec, display_path};
 use std::error::Error;
 
 /// A reader for the travelling salesman problem with time windows: the
@@ -53,7 +53,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("a window that closes before it opens must fail".into());
     };
     println!("\n{error}");
-    let path = error.path().unwrap_or_default();
-    println!("code {}, path {path:?}", error.code.as_str());
+    let path = display_path(error.path().unwrap_or_default());
+    println!("code {}, path {path}", error.code.as_str());
     Ok(())
 }

@@ -174,10 +174,7 @@ impl LoadedSpec {
             spec,
             source,
             libraries,
-            options: ReadOptions {
-                max_work: Some(limits.max_work),
-                cancellation: None,
-            },
+            options: ReadOptions::default().max_work(limits.max_work),
         })
     }
     pub(super) fn spec(&self) -> &Spec {
@@ -317,7 +314,5 @@ fn write_instances(
 
 /// The plain record JSON of one read.
 fn plain_json(data: &Data) -> serde_json::Value {
-    data.record()
-        .expect("a prepared reader returns record data")
-        .to_json()
+    data.record().to_json()
 }

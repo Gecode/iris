@@ -19,4 +19,4 @@ formats/cvrplib/cases/depot-demand/input.txt:12:3: depot has demand
        |   ^
 spec: builder:30
 call site: gecode-iris/examples/cvrplib.rs:99:7
-code E-CHECK-FAILED, path [Field("demands"), Index(0), Field("amount")]
+code E-CHECK-FAILED, path demands[0].amount

@@ -4,7 +4,9 @@ use gecode_iris_core::handle::{
     self, BigInt, D0, D1, D2, FixedDepth, Handle, Int, Integer, Maybe, Narrow, NarrowHandle,
     Presence, Required,
 };
-use gecode_iris_core::{AccessError, Data, Failure, NarrowingError, Params, PathElement, Spec};
+use gecode_iris_core::{
+    AccessError, Data, Failure, NarrowingError, Params, PathElement, Spec, display_path,
+};
 use std::marker::PhantomData;
 
 /// The value type, depth and presence a handle carries without storing them.
@@ -55,18 +57,6 @@ fn read(spec: &[u8], input: &[u8]) -> Data {
         .unwrap()
 }
 
-/// A path as text, with a `.` before each field but the first.
-fn fields(path: &[PathElement]) -> String {
-    let mut text = String::new();
-    for element in path {
-        if matches!(element, PathElement::Field(_)) && !text.is_empty() {
-            text.push('.');
-        }
-        text.push_str(&element.to_string());
-    }
-    text
-}
-
 #[test]
 fn every_target_takes_its_bounds_and_refuses_one_beyond() {
     fn bounds<T: Narrow + PartialEq + std::fmt::Debug + TryFrom<i128>>() {
@@ -112,12 +102,12 @@ fn ints_narrow_at_their_bounds() {
     let data = read(b"xs: [4] int", b"-128 127 0 -1");
     assert_eq!(data.narrow::<i8, _>(handle).unwrap(), [-128, 127, 0, -1]);
     let error = data.narrow::<u8, _>(handle).unwrap_err();
-    assert_eq!(fields(error.path()), "xs[0]");
+    assert_eq!(display_path(error.path()).to_string(), "xs[0]");
     assert_eq!(error.value().as_str(), "-128");
     let data = read(b"xs: [2] int", b"9223372036854775807 -9223372036854775808");
     assert_eq!(data.narrow::<i64, _>(handle).unwrap(), [i64::MAX, i64::MIN]);
     assert_eq!(
-        fields(data.narrow::<u64, _>(handle).unwrap_err().path()),
+        display_path(data.narrow::<u64, _>(handle).unwrap_err().path()).to_string(),
         "xs[1]"
     );
 }
@@ -197,7 +187,7 @@ fn absent_positions_narrow_to_none() {
     let narrowed: Option<Vec<Option<i16>>> = data.narrow(weights).unwrap();
     assert_eq!(narrowed, Some(vec![Some(7), None, Some(300)]));
     let error = data.narrow::<u8, _>(weights).unwrap_err();
-    assert_eq!(fields(error.path()), "items[2].weight");
+    assert_eq!(display_path(error.path()).to_string(), "items[2].weight");
     let limit = at::<Int, D0, Maybe>(&["limit", "value"]);
     let absent: Option<u8> = data.narrow(limit).unwrap();
     assert_eq!(absent, None);
@@ -210,7 +200,7 @@ fn a_choice_arm_narrows_where_it_is_selected() {
     let data = read(spec, b"3 a 5 b 18446744073709551615 b 18446744073709551616");
     let large = at::<BigInt, D1, Maybe>(&["items", "b"]);
     let error = data.narrow::<u64, _>(large).unwrap_err();
-    assert_eq!(fields(error.path()), "items[2].b");
+    assert_eq!(display_path(error.path()).to_string(), "items[2].b");
     assert_eq!(error.value().as_str(), "18446744073709551616");
     let data = read(spec, b"2 a 5 b 18446744073709551615");
     let narrowed: Option<Vec<Option<u64>>> = data.narrow(large).unwrap();

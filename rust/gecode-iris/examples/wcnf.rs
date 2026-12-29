@@ -2,7 +2,7 @@ use gecode_iris::build::{
     BigInt, Bool, BuildError, D0, D1, D2, ExprExt, Field, Int, Maybe, Record, SpecBuilder, big,
     bigint_range, int, lit, over, pattern, range, sum, ty,
 };
-use gecode_iris::{Failure, Params, Spec};
+use gecode_iris::{Failure, Params, Spec, display_path};
 use std::error::Error;
 
 /// A weighted CNF reader for MaxSAT. `formula` is a choice between the two
@@ -133,7 +133,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("a weight of 2^63 must fail".into());
     };
     println!("\n{error}");
-    let path = error.path().unwrap_or_default();
-    println!("code {}, path {path:?}", error.code.as_str());
+    let path = display_path(error.path().unwrap_or_default());
+    println!("code {}, path {path}", error.code.as_str());
     Ok(())
 }

@@ -70,8 +70,6 @@ const VARIANT: u32 = 10;
 /// Data that cannot be encoded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TransferError {
-    /// The data has no root record; only flat 0.1 data lacked one.
-    NoRecord,
     /// A count, offset or length does not fit in 32 bits.
     TooLarge,
     /// The stored values disagree with their schema.
@@ -80,7 +78,6 @@ pub enum TransferError {
 impl fmt::Display for TransferError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NoRecord => f.write_str("the data has no root record"),
             Self::TooLarge => f.write_str("data exceeds the 32-bit transfer limits"),
             Self::Access(error) => write!(f, "inconsistent data: {error}"),
         }
@@ -95,7 +92,7 @@ impl From<AccessError> for TransferError {
 
 /// Encodes the root record of `data`.
 pub fn encode(data: &Data) -> Result<Vec<u8>, TransferError> {
-    let record = data.record().ok_or(TransferError::NoRecord)?;
+    let record = data.record();
     let mut columns = Vec::new();
     Column::allocate(record.schema(), &mut columns);
     collect(record.root(), 0, &mut columns)?;
@@ -176,6 +173,7 @@ impl Column<'_> {
                 rows: Vec::new(),
                 counts: vec![0; arms.len()],
             },
+            _ => unreachable!("a schema that this crate does not know"),
         };
         columns.push(Column {
             values,
@@ -197,12 +195,8 @@ impl Column<'_> {
                     columns[record].end = columns.len();
                 }
             }
-            Schema::Int
-            | Schema::BigInt
-            | Schema::Float
-            | Schema::Decimal { .. }
-            | Schema::Bool
-            | Schema::String => {}
+            // A scalar has no columns below it.
+            _ => {}
         }
         columns[id].end = columns.len();
     }
@@ -393,6 +387,7 @@ fn write_schema(schema: &Schema, out: &mut Writer) -> Result<(), TransferError> 
                 write_fields(&arm.fields, out)?;
             }
         }
+        _ => unreachable!("a schema that this crate does not know"),
     }
     Ok(())
 }

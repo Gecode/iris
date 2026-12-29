@@ -10,4 +10,4 @@ formats/dimacs-col/cases/repeated-node-line/input.txt:5:3: the key occurs again
        |   ^
 spec: builder:11
 call site: gecode-iris/examples/dimacs_col.rs:40:14
-code E-STRUCTURE-KEY, path [Field("weights")]
+code E-STRUCTURE-KEY, path weights

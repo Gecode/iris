@@ -136,7 +136,7 @@ fn outcome(case: &Case, spec: &[u8]) -> Outcome {
             Ok(library) => libraries.push(library),
             Err(error) => {
                 return Outcome::Rejected {
-                    code: error.code.as_str().into(),
+                    code: error.code().into(),
                     path: serde_json::Value::Null,
                     input_bytes: None,
                 };

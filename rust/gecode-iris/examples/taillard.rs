@@ -2,7 +2,7 @@ use gecode_iris::build::{
     BuildError, D0, ExprExt, Field, Int, Matrix, Maybe, Record, SpecBuilder, distinct, int, lit,
     matrix, over, pattern, range, ty,
 };
-use gecode_iris::{Failure, InstanceKey, Params, ReadOptions, Selector, Spec};
+use gecode_iris::{Failure, InstanceKey, Params, ReadOptions, Selector, Spec, display_path};
 use std::{error::Error, fs};
 
 /// A reader for Taillard's flow shop and job shop instances and the entries a
@@ -173,7 +173,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("a job that uses a machine twice must fail".into());
     };
     println!("\n{error}");
-    let path = error.path().unwrap_or_default();
-    println!("code {}, path {path:?}", error.code.as_str());
+    let path = display_path(error.path().unwrap_or_default());
+    println!("code {}, path {path}", error.code.as_str());
     Ok(())
 }

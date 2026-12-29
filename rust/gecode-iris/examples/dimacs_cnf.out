@@ -12,4 +12,4 @@ formats/dimacs-cnf/cases/literal-out-of-range/input.txt:2:3: integer outside the
        |   ^
 spec: builder:4
 call site: gecode-iris/examples/dimacs_cnf.rs:24:10
-code E-INPUT-BOUNDS, path [Field("clauses"), Index(0), Index(1)]
+code E-INPUT-BOUNDS, path clauses[0][1]

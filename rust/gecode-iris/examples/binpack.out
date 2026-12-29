@@ -13,4 +13,4 @@ formats/binpack/cases/catalog/input.txt:12:1: item does not fit
        | ^
 spec: builder:9
 call site: gecode-iris/examples/binpack.rs:36:11
-code E-CHECK-FAILED, path [Field("sizes"), Index(1)]
+code E-CHECK-FAILED, path sizes[1]

@@ -177,10 +177,7 @@ pub fn outcome(spec: &Spec, case: &Case) -> (Outcome, Vec<Data>) {
     let bytes = fs::read(input).unwrap();
     let origin = input.to_string_lossy();
     let params = parse_params(case.params.as_deref().unwrap_or("{}")).unwrap();
-    let options = ReadOptions {
-        max_work: Some(10_000_000),
-        cancellation: None,
-    };
+    let options = ReadOptions::default().max_work(10_000_000);
     let mut reads = Vec::new();
     let document = match case.operation {
         Operation::Catalog => spec

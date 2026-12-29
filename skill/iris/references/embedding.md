@@ -58,10 +58,10 @@ its crate documentation:
 use gecode_iris::{Params, Spec};
 let spec = Spec::parse(b"n: int\nrows: [n] int", "reader.iris")?;
 let first = spec.read(b"2 4 7", "input", &Params::new())?;
-let rows = first.record().unwrap().root().field("rows")?;
+let rows = first.record().root().field("rows")?;
 let second = spec.read(b"0", "other", &Params::new())?;
 assert_eq!(rows.index(1)?.as_int()?, 7);
-assert_eq!(second.record().unwrap().root().field("rows")?.len()?, 0);
+assert_eq!(second.record().root().field("rows")?.len()?, 0);
 ```
 
 The `iris!` macro checks a spec at compile time and gives typed handles,

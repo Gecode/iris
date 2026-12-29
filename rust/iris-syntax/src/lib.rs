@@ -3,10 +3,9 @@
 //! Syntax acceptance does not include name resolution or type checking.
 //!
 //! This is an implementation crate of the Iris tools, published for them;
-//! callers use `gecode-iris`. The items that `gecode-iris` re-exports or
-//! names in its signatures, such as `LanguageVersion`, `DiagnosticCode` and
-//! `TextRange`, are stable through it. The rest is internal and can change
-//! in any release.
+//! callers use `gecode-iris`. The items that `gecode-iris` re-exports, such as
+//! `LanguageVersion` and `UnsupportedLanguageVersion`, are stable through it.
+//! The rest is internal and can change in any release.
 mod checks;
 mod diagnostic;
 mod excerpt;

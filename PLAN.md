@@ -384,7 +384,7 @@ reported upstream. Gecode itself needs no changes.
   ```rust
   let spec = Spec::parse(text, "jobshop.iris")?;            // parsed once
   let data = spec.read_path("la01.txt", &Params::new())?;
-  let first = data.record().unwrap().root().field("jobs")?.index(0)?;
+  let first = data.record().root().field("jobs")?.index(0)?;
   let m: i64 = first.field("m")?.as_int()?;                 // borrowed, no copy
   let durations = data.get(jobshop::jobs_steps_duration);   // handle from `iris gen --lang rust`
   let rows: Vec<Vec<i32>> = data.narrow(jobshop::jobs_steps_duration)?;

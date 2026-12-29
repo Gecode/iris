@@ -97,6 +97,7 @@ fn build<'py>(
             arguments.set_item("arms", PyTuple::new(py, arms)?)?;
             "variant"
         }
+        _ => unreachable!("a schema that this crate does not know"),
     };
     schema_type.call((kind,), Some(&arguments))
 }

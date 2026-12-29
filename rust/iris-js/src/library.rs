@@ -14,7 +14,7 @@
 //! An invalid namespace, name or value is a language envelope, and a
 //! malformed request from the package an `internal` one.
 use crate::{failure_envelope, internal};
-use gecode_iris_core::{BigInt, Error, Library, LibraryValue};
+use gecode_iris_core::{BigInt, Library, LibraryValue};
 use serde_json::{Value, json};
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -24,7 +24,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 pub fn parse_library(text: &[u8], origin: &str) -> Result<String, String> {
     Library::parse(text, origin)
         .map(|library| describe(&library))
-        .map_err(|error| failure_envelope(Error::from_spec(&error).into()))
+        .map_err(|error| failure_envelope(error.into()))
 }
 
 /// Builds the typed table `namespace` from `constants`, JSON text of
@@ -37,7 +37,7 @@ pub fn library_from_constants(namespace: &str, constants: &str) -> Result<String
     let constants = to_constants(constants)?;
     Library::new(namespace, constants)
         .map(|library| describe(&library))
-        .map_err(|error| failure_envelope(Error::from_spec(&error).into()))
+        .map_err(|error| failure_envelope(error.into()))
 }
 
 /// The JSON description of `library`.

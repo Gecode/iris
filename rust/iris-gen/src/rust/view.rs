@@ -188,7 +188,7 @@ fn record_views(schema: &Schema) -> Result<String, ViewError> {
         return Err(error);
     }
     let mut text = String::from(
-        "#[allow(dead_code)]\npub fn root(data_: &gecode_iris::Data) -> Root<'_> {\n    Root(data_.record().expect(\"record data\").root())\n}\n",
+        "#[allow(dead_code)]\npub fn root(data_: &gecode_iris::Data) -> Root<'_> {\n    Root(data_.record().root())\n}\n",
     );
     for declaration in views.declarations {
         text.push_str(&declaration);
@@ -302,6 +302,7 @@ impl Views {
                     construct(&format!("{ty}::new"), chain(field, &[])),
                 )
             }
+            _ => unreachable!("a schema that this crate does not know"),
         }
     }
 

@@ -8,4 +8,4 @@ formats/jobshop/cases/duplicate-machine/input.txt:3:5: a job uses a machine twic
        |     ^
 spec: builder:12
 call site: gecode-iris/examples/jobshop.rs:38:17
-code E-CHECK-FAILED, path [Field("jobs"), Index(0), Field("steps"), Index(1), Field("machine")]
+code E-CHECK-FAILED, path jobs[0].steps[1].machine

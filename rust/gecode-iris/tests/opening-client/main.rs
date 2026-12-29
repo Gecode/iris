@@ -25,7 +25,7 @@ fn formats() {
         .unwrap();
     let clauses: Vec<Vec<i64>> = cnf::root(&data).clauses().map(Iterator::collect).collect();
     assert_eq!(clauses, [vec![1, -3, 2], vec![], vec![3]]);
-    let root = data.record().unwrap().root();
+    let root = data.record().root();
     let projection = root.project(&["clauses"]).unwrap();
     assert!(
         projection
@@ -46,7 +46,7 @@ fn formats() {
         successors,
         [vec![2, 3], vec![4], vec![4, 5], vec![6], vec![6], vec![]]
     );
-    let root = data.record().unwrap().root();
+    let root = data.record().root();
     let projection = root.project(&["precedence", "successors"]).unwrap();
     assert!(
         projection
@@ -125,7 +125,7 @@ fn matrices() {
 
     let empty = Spec::parse(b"x: matrix[0,3] int strict", "empty").unwrap();
     let data = empty.read(b"", "empty", &Params::new()).unwrap();
-    let record = data.record().unwrap();
+    let record = data.record();
     let matrix = record.root().field("x").unwrap().as_int_matrix().unwrap();
     assert_eq!((matrix.shape(), matrix.rows().len()), ((0, 3), 0));
     assert_eq!(
@@ -178,7 +178,7 @@ fn sections() {
     );
     assert_eq!(root.known().collect::<Vec<_>>(), [2, 3, 2]);
     assert_eq!(
-        data.record().unwrap().to_json(),
+        data.record().to_json(),
         serde_json::json!({"weights": [2, 3, null, 2], "known": [2, 3, 2]})
     );
 
@@ -324,7 +324,7 @@ fn choices() {
         .collect();
     assert_eq!(costs, [Some("7".to_owned()), None]);
     assert_eq!(
-        data.record().unwrap().to_json()["formula"]["clauses"][1]["cost"],
+        data.record().to_json()["formula"]["clauses"][1]["cost"],
         serde_json::json!({"$tag": "hard"})
     );
 }
@@ -486,7 +486,7 @@ fn main() {
     assert_eq!(durations, [vec![4, 3], vec![]]);
     let narrowed: Vec<Vec<i32>> = first.narrow(generated::jobs_steps_duration).unwrap();
     assert_eq!(narrowed, [vec![4, 3], vec![]]);
-    let jobs = first.record().unwrap().root().field("jobs").unwrap();
+    let jobs = first.record().root().field("jobs").unwrap();
     let projection = jobs.project(&["steps", "duration"]).unwrap();
     let mut borrowed = projection.int_rows().unwrap();
     assert_eq!(
@@ -528,7 +528,6 @@ fn main() {
     assert_eq!(rows, [vec![7], vec![], vec![9]]);
     let middle_column = middle
         .record()
-        .unwrap()
         .root()
         .project(&["jobs", "steps", "duration"])
         .unwrap();
@@ -543,7 +542,7 @@ fn main() {
     assert_eq!(borrowed.next(), Some([].as_slice()));
     assert_eq!(borrowed.next(), None);
     assert_eq!(
-        second.record().unwrap().to_json(),
+        second.record().to_json(),
         serde_json::json!({"n":1,"jobs":[{"m":0,"steps":[]}]})
     );
     assert_eq!(
@@ -560,10 +559,7 @@ fn main() {
         projection.to_json().unwrap(),
         serde_json::json!([[4, 3], []])
     );
-    let limited = ReadOptions {
-        max_work: Some(0),
-        cancellation: None,
-    };
+    let limited = ReadOptions::default().max_work(0);
     assert!(matches!(
         spec.read_with_options(b"1\n0\n", "limited", &Params::new(), &limited),
         Err(Failure::Host(HostError::ResourceLimit))

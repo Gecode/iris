@@ -37,8 +37,8 @@
 //!   `work` for a spent work budget, `cancelled` for a cancellation, or
 //!   `size` for a source, input or result beyond what the reader or the
 //!   transfer's 32-bit counts can hold. A stop leaves no partial result;
-//! - `{"kind":"host","category":C,"message":M}`, where `C` is
-//!   `unsupported` (a feature that a later task implements) or `internal`.
+//! - `{"kind":"host","category":"internal","message":M}`, a bug in the
+//!   package or this crate.
 //!
 //! The API is ordinary Rust on native targets, so it is tested without a
 //! JavaScript engine.
@@ -225,10 +225,9 @@ impl SpecHandle {
 /// The options of an operation with the work budget `max_work`. The package
 /// checks cancellation before the call, so the reader gets no token.
 fn read_options(max_work: Option<u64>) -> ReadOptions {
-    ReadOptions {
-        max_work,
-        cancellation: None,
-    }
+    let mut options = ReadOptions::default();
+    options.max_work = max_work;
+    options
 }
 
 /// Internal: the instance's `WebAssembly.Memory`.
@@ -304,8 +303,8 @@ fn to_libraries(frame: &[u8]) -> Result<Vec<Library>, String> {
         let origin = take_chunk(&mut rest).ok_or_else(malformed)?;
         let origin = std::str::from_utf8(origin).map_err(|_| malformed())?;
         let text = take_chunk(&mut rest).ok_or_else(malformed)?;
-        let library = Library::parse(text, origin)
-            .map_err(|error| failure_envelope(Error::from_spec(&error).into()))?;
+        let library =
+            Library::parse(text, origin).map_err(|error| failure_envelope(error.into()))?;
         libraries.push(library);
     }
     Ok(libraries)
@@ -373,7 +372,6 @@ pub(crate) fn failure_envelope(failure: Failure) -> String {
         Failure::Host(error @ HostError::Nesting(_)) => stop("nesting", &error.to_string()),
         Failure::Host(error @ HostError::Cancelled) => stop("cancelled", &error.to_string()),
         Failure::Host(error @ HostError::SourceTooLarge { .. }) => stop("size", &error.to_string()),
-        Failure::Unsupported(feature) => host("unsupported", &feature.to_string()),
         other => internal(other),
     }
 }
@@ -386,8 +384,7 @@ fn language_envelope(error: &Error) -> Result<serde_json::Value, String> {
         "diagnostic": error.to_string(),
         "statement": error
             .owner()
-            .or_else(|| error.spec_span().map(|span| span.start()))
-            .map(u32::from),
+            .or_else(|| error.spec_span().map(|span| span.start)),
     }))
 }
 

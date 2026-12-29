@@ -10,4 +10,4 @@ formats/nonogram/cases/row-too-wide/input.txt:5:1: row does not fit
        | ^
 spec: builder:12
 call site: gecode-iris/examples/nonogram.rs:45:7
-code E-CHECK-FAILED, path [Field("rows"), Index(0)]
+code E-CHECK-FAILED, path rows[0]

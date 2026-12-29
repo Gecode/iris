@@ -3,7 +3,7 @@ use gecode_iris::build::{
     SpecBuilder, Str, float, float_range, int, layouts, lit, matrix, one_of, range, rest, ty,
     until, word,
 };
-use gecode_iris::{Failure, Params, Spec};
+use gecode_iris::{Failure, Params, Spec, display_path};
 use std::error::Error;
 
 /// A TSPLIB reader and the entries a tour solver needs. Nodes are numbered
@@ -163,7 +163,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("explicit distances without weights must fail".into());
     };
     println!("\n{error}");
-    let path = error.path().unwrap_or_default();
-    println!("code {}, path {path:?}", error.code.as_str());
+    let path = display_path(error.path().unwrap_or_default());
+    println!("code {}, path {path}", error.code.as_str());
     Ok(())
 }

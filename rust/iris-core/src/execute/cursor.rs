@@ -3,7 +3,7 @@
 //!
 //! Every physical line is checked for UTF-8 when the cursor first reaches
 //! it, so later scans can step by scalar.
-use crate::{Error, ErrorCode, Failure, InputSpan, Location, ReadOptions, cancellation::Work};
+use crate::{Error, Failure, InputSpan, Location, ReadOptions, cancellation::Work};
 use gecode_iris_sema::prepare::Settings;
 use std::ops::Range;
 
@@ -110,10 +110,7 @@ impl<'a> Cursor<'a> {
         if let Err(invalid) = std::str::from_utf8(&self.bytes[line.clone()]) {
             let start = line.start + invalid.valid_up_to();
             let end = invalid.error_len().map_or(line.end, |len| start + len);
-            let mut error = Error::new(
-                ErrorCode::Registered("E-INPUT-UTF8"),
-                "invalid UTF-8 in the input",
-            );
+            let mut error = Error::new("E-INPUT-UTF8", "invalid UTF-8 in the input");
             self.locate(&mut error, start..end);
             return Err(error.into());
         }

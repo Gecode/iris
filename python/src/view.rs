@@ -40,10 +40,7 @@ impl Held {
     }
 
     fn root(&self) -> RecordRef<'_> {
-        self.data()
-            .record()
-            .expect("a result has a root record")
-            .root()
+        self.data().record().root()
     }
 }
 

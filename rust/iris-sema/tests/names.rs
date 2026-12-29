@@ -181,6 +181,14 @@ check all(r in rows: r.v >= 0) \"negative\"
     assert_eq!(visible_names(&names, end), ["m", "n", "rows"]);
 }
 
+/// The bytes that name `definition` in the declaration of the first library.
+fn declared_at(definition: &Definition) -> std::ops::Range<usize> {
+    let Site::Library { library: 0, range } = definition.site else {
+        panic!("a definition of the first library: {definition:?}");
+    };
+    range.into()
+}
+
 #[test]
 fn qualified_constants_resolve_to_their_library_or_to_iris() {
     let library =
@@ -192,23 +200,11 @@ check x <= Limits.total && x <= iris.max_int \"too large\"
     let (role, namespace) = targets(&names, word(source, "Limits", 0));
     assert_eq!(role, ReferenceRole::Namespace);
     assert_eq!(namespace[0].kind, DefinitionKind::Namespace);
-    assert_eq!(
-        namespace[0].site,
-        Site::Library {
-            library: 0,
-            range: library.namespace_range(),
-        }
-    );
+    assert_eq!(declared_at(namespace[0]), library.namespace_range());
     let (role, total) = targets(&names, word(source, "total", 0));
     assert_eq!(role, ReferenceRole::Constant);
     assert_eq!(total[0].value, Some(LibraryValue::Int(3)));
-    assert_eq!(
-        total[0].site,
-        Site::Library {
-            library: 0,
-            range: library.constant_range("total").unwrap(),
-        }
-    );
+    assert_eq!(Some(declared_at(total[0])), library.constant_range("total"));
     let (_, iris) = targets(&names, word(source, "iris", 0));
     assert_eq!(iris[0].site, Site::Intrinsic);
     let (_, max_int) = targets(&names, word(source, "max_int", 0));

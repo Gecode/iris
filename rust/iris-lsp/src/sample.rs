@@ -570,10 +570,9 @@ fn read_job(job: &Job) -> Option<Vec<ReadOutput>> {
         if token.is_cancelled() {
             return None;
         }
-        let options = ReadOptions {
-            max_work: Some(job.limits.work),
-            cancellation: Some(token.clone()),
-        };
+        let options = ReadOptions::default()
+            .max_work(job.limits.work)
+            .cancellation(token.clone());
         let origin = path.to_string_lossy();
         let result = match &directive.selection {
             None => spec.read_with_options(&input, &origin, &directive.params, &options),
@@ -592,8 +591,7 @@ fn read_job(job: &Job) -> Option<Vec<ReadOutput>> {
                 }
                 let preview =
                     summary::preview(&directive.label, spec.format_name().as_deref(), &data);
-                let record::Schema::Record(fields) = data.record().expect("reader data").schema()
-                else {
+                let record::Schema::Record(fields) = data.record().schema() else {
                     unreachable!("reader root has a record schema")
                 };
                 let hint =

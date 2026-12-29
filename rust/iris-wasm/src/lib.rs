@@ -70,10 +70,7 @@ pub fn read(request_json: &str) -> String {
                 request.input.as_bytes(),
                 &request.input_origin,
                 &params,
-                &gecode_iris_core::ReadOptions {
-                    max_work: Some(10_000_000),
-                    cancellation: None,
-                },
+                &gecode_iris_core::ReadOptions::default().max_work(10_000_000),
             )
             .map_err(|failure| language_failure(failure, &request.spec))?;
         Err(host(
@@ -188,9 +185,8 @@ fn cli_diagnostic(text: &str, code: &str) -> String {
 fn language_failure(error: Failure, spec: &str) -> Value {
     match error {
         Failure::Language(error) => {
-            json!({"kind":"language", "code":error.code.as_str(), "errorJson":error_json(&error), "diagnostic":cli_diagnostic(&error.with_spec(spec.as_bytes()).to_string(), error.code.as_str()), "inputLocation":error.input_location(), "specLocation":error.spec_location(), "inputSpan":error.input_span().map(|span| json!({"start":span.bytes.start, "end":span.bytes.end})), "specSpan":error.spec_span().map(|span| json!({"start":usize::from(span.start()), "end":usize::from(span.end())}))})
+            json!({"kind":"language", "code":error.code.as_str(), "errorJson":error_json(&error), "diagnostic":cli_diagnostic(&error.with_spec(spec.as_bytes()).to_string(), error.code.as_str()), "inputLocation":error.input_location(), "specLocation":error.spec_location(), "inputSpan":error.input_span().map(|span| json!({"start":span.bytes.start, "end":span.bytes.end})), "specSpan":error.spec_span().map(|span| json!({"start":span.start, "end":span.end}))})
         }
-        Failure::Unsupported(error) => json!({"kind":"unsupported", "message":error.to_string()}),
         other => host("resource", &other.to_string()),
     }
 }

@@ -2,7 +2,7 @@ use gecode_iris::build::{
     BuildError, D1, ExprExt, Field, Int, SpecBuilder, discard_capture, eof, lit, one_of, pattern,
     range, size, ty,
 };
-use gecode_iris::{Failure, Params, Spec};
+use gecode_iris::{Failure, Params, Spec, display_path};
 use std::error::Error;
 
 /// A DIMACS graph colouring reader: the number of nodes, the edges and the
@@ -69,7 +69,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("a node with two weights must fail".into());
     };
     println!("\n{error}");
-    let path = error.path().unwrap_or_default();
-    println!("code {}, path {path:?}", error.code.as_str());
+    let path = display_path(error.path().unwrap_or_default());
+    println!("code {}, path {path}", error.code.as_str());
     Ok(())
 }

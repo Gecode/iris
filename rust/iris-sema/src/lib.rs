@@ -2,9 +2,9 @@
 //!
 //! This is an implementation crate of the Iris tools, published for them;
 //! callers use `gecode-iris`. The items that `gecode-iris` re-exports or
-//! names in its signatures, such as `Library`, `LibraryValue`, `BigInt`,
-//! `ErrorCode` and the record schema, are stable through it. The rest is
-//! internal and can change in any release.
+//! names in its signatures, such as `Library`, `LibraryError`,
+//! `LibraryValue`, `BigInt` and the record schema, are stable through it. The
+//! rest is internal and can change in any release.
 mod bigint;
 mod decimal;
 mod diagnostic;
@@ -18,7 +18,7 @@ pub use bigint::{BigInt, ParseBigIntError, TryFromBigIntError};
 pub use decimal::{DecimalError, decimal_units, is_decimal_spelling};
 pub use diagnostic::{Error, ErrorCode};
 use gecode_iris_syntax::Parse;
-pub use library::{Library, LibraryValue};
+pub use library::{Library, LibraryError, LibraryValue};
 
 #[derive(Debug)]
 pub struct Analysis {

@@ -5,7 +5,7 @@
 use crate::view::path_tuple;
 use gecode_iris::{ContextWitness, Error, Failure, HostError, Location};
 use pyo3::{
-    exceptions::{PyNotImplementedError, PyOSError, PyRuntimeError},
+    exceptions::{PyOSError, PyRuntimeError},
     prelude::*,
     sync::PyOnceLock,
     types::{PyDict, PyRange, PyTuple, PyType},
@@ -40,7 +40,6 @@ pub fn failure_to_err(
         Failure::Host(error @ HostError::SourceTooLarge { .. }) => {
             resource_stop(py, &error, "size")
         }
-        Failure::Unsupported(feature) => PyNotImplementedError::new_err(feature.to_string()),
         other => PyRuntimeError::new_err(other.to_string()),
     }
 }
@@ -116,10 +115,7 @@ pub fn error_object<'py>(
     )?;
     let input_span = error.input_span().map(|span| span.bytes.clone());
     fields.set_item("input_span", byte_range(py, input_span)?)?;
-    let spec_span = error
-        .spec_span()
-        .map(|span| usize::from(span.start())..usize::from(span.end()));
-    fields.set_item("spec_span", byte_range(py, spec_span)?)?;
+    fields.set_item("spec_span", byte_range(py, error.spec_span())?)?;
     fields.set_item("origin", location.and_then(|l| l.origin.as_deref()))?;
     fields.set_item(
         "input_location",
@@ -199,13 +195,11 @@ fn call_site<'py>(
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
     let (Some(call_sites), Some(offset)) = (
         call_sites,
-        error.owner().or_else(|| Some(error.spec_span()?.start())),
+        error.owner().or_else(|| Some(error.spec_span()?.start)),
     ) else {
         return Ok(None);
     };
-    let site = call_sites
-        .bind(py)
-        .call_method1("at", (u32::from(offset),))?;
+    let site = call_sites.bind(py).call_method1("at", (offset,))?;
     Ok((!site.is_none()).then_some(site))
 }
 

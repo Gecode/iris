@@ -3,7 +3,7 @@ use gecode_iris::build::{
     distinct, float_range, int, layouts, lit, matrix, one_of, over, range, rest, size, ty, until,
     word,
 };
-use gecode_iris::{Failure, Params, Spec};
+use gecode_iris::{Failure, Params, Spec, display_path};
 use std::error::Error;
 
 /// A CVRPLIB reader and the entries a vehicle router needs. Nodes are
@@ -152,7 +152,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("a depot with a demand must fail".into());
     };
     println!("\n{error}");
-    let path = error.path().unwrap_or_default();
-    println!("code {}, path {path:?}", error.code.as_str());
+    let path = display_path(error.path().unwrap_or_default());
+    println!("code {}, path {path}", error.code.as_str());
     Ok(())
 }

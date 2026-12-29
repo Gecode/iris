@@ -2,7 +2,7 @@ use gecode_iris::build::{
     BuildError, D1, D2, ExprExt, Field, Int, Scope, SpecBuilder, Str, discard_capture, distinct,
     int, lit, pattern, range, size, ty, word,
 };
-use gecode_iris::{Failure, Params, Spec};
+use gecode_iris::{Failure, Params, Spec, display_path};
 use std::error::Error;
 
 /// A PSPLIB reader and the entries a project scheduler needs. Jobs are
@@ -172,7 +172,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("a successor beyond the jobs must fail".into());
     };
     println!("\n{error}");
-    let path = error.path().unwrap_or_default();
-    println!("code {}, path {path:?}", error.code.as_str());
+    let path = display_path(error.path().unwrap_or_default());
+    println!("code {}, path {path}", error.code.as_str());
     Ok(())
 }

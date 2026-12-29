@@ -31,8 +31,3 @@ gecode-iris-conformance = { path = "../iris-conformance" }
 name = "formats"
 path = "../benches/formats.rs"
 harness = false
-
-[[bench]]
-name = "baseline"
-path = "../benches/baseline.rs"
-harness = false

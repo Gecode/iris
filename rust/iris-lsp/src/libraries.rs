@@ -175,6 +175,7 @@ pub(crate) fn load(
                 });
             }
             Err(error) => {
+                let error = Error::from(error);
                 notes.push((directive.range, error.message.clone()));
                 diagnostics.push(declaration_error(
                     &error,

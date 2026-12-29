@@ -179,8 +179,9 @@ impl Positions {
         self.0[usize::from(offset)]
     }
 
-    pub(crate) fn range(&self, range: TextRange) -> Range {
-        Range::new(self.at(range.start()), self.at(range.end()))
+    pub(crate) fn range(&self, range: impl Into<std::ops::Range<usize>>) -> Range {
+        let bytes = range.into();
+        Range::new(self.0[bytes.start], self.0[bytes.end])
     }
 
     /// The range of `range` clamped to the buffer: a repaired copy can end

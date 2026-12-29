@@ -13,4 +13,4 @@ formats/wcnf/cases/weight-beyond-64-bits/input.txt:3:1: the number is outside th
        | ^
 spec: builder:2
 call site: gecode-iris/examples/wcnf.rs:30:23
-code E-INPUT-BOUNDS, path [Field("formula"), Field("clauses"), Index(1), Field("cost"), Field("weight")]
+code E-INPUT-BOUNDS, path formula.clauses[1].cost.weight

@@ -1,4 +1,5 @@
 use crate::call_site::CallSite;
+use gecode_iris_sema::LibraryError;
 use gecode_iris_syntax::{Excerpt, TextRange, TextSize, shown_text};
 use serde::Serialize;
 use std::fmt::{self, Write as _};
@@ -7,10 +8,8 @@ use std::ops::Range;
 /// The code of an [`Error`], whose registered spelling
 /// [`as_str`](Self::as_str) gives, such as `E-INPUT-MISSING`.
 ///
-/// Codes are open to additions (ADR 0020): a new code is a new spelling, and
-/// may be a new variant here or in the nested spec codes. A match outside
-/// this crate therefore needs a wildcard arm. Compare the spelling to tell
-/// codes apart:
+/// Codes are open to additions (ADR 0020), and a new code is a new spelling.
+/// Compare the spelling to tell codes apart:
 ///
 /// ```
 /// # use gecode_iris_core::Error;
@@ -18,43 +17,23 @@ use std::ops::Range;
 ///     error.code.as_str() == "E-INPUT-MISSING"
 /// }
 /// ```
-///
-/// An exhaustive match does not compile:
-///
-/// ```compile_fail
-/// use gecode_iris_core::ErrorCode;
-/// fn exhaustive(code: ErrorCode) -> u8 {
-///     match code {
-///         ErrorCode::Spec(_) | ErrorCode::Registered(_) | ErrorCode::ParamUnknown => 0,
-///     }
-/// }
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum ErrorCode {
-    /// A reader-spec or library code, found before any input is read.
-    Spec(gecode_iris_sema::ErrorCode),
-    /// A code found while reading input or admitting a call, by its
-    /// registered spelling.
-    Registered(&'static str),
-    /// `E-CALL-PARAMETER`: a parameter the reader spec does not declare.
-    ParamUnknown,
-}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ErrorCode(&'static str);
 impl ErrorCode {
     /// The registered spelling, as the Specification lists it.
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Spec(code) => code.as_str(),
-            Self::Registered(code) => code,
-            Self::ParamUnknown => "E-CALL-PARAMETER",
-        }
+        self.0
+    }
+}
+impl fmt::Display for ErrorCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
     }
 }
 /// One step of a path in the result: a field name or an array index.
 ///
 /// It displays as a path writes it: a field as its name and an index as
-/// `[i]`, so that a whole path reads as `jobs[1].steps[0].duration` with a
-/// `.` before each field but the first.
+/// `[i]`. [`display_path`] displays a whole path.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(untagged)]
 pub enum PathElement {
@@ -69,17 +48,35 @@ impl fmt::Display for PathElement {
         }
     }
 }
-/// A path as text: field names joined by `.`, each index in brackets after
-/// the array it indexes, as `jobs[1].steps[0].duration`.
-pub(crate) fn path_text(path: &[PathElement]) -> String {
-    let mut text = String::new();
-    for element in path {
-        if matches!(element, PathElement::Field(_)) && !text.is_empty() {
-            text.push('.');
+/// Displays a whole path, such as one of [`Error::path`] or
+/// [`NarrowingError::path`](crate::NarrowingError::path): field names joined
+/// by `.`, and each index in brackets after the array it indexes.
+///
+/// ```
+/// use gecode_iris_core::{PathElement, display_path};
+/// let path = [
+///     PathElement::Field("jobs".into()),
+///     PathElement::Index(1),
+///     PathElement::Field("duration".into()),
+/// ];
+/// assert_eq!(display_path(&path).to_string(), "jobs[1].duration");
+/// ```
+///
+/// The empty path, which is the whole result, displays as no text.
+pub fn display_path(path: &[PathElement]) -> impl fmt::Display + '_ {
+    struct Shown<'a>(&'a [PathElement]);
+    impl fmt::Display for Shown<'_> {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            for (position, element) in self.0.iter().enumerate() {
+                if position > 0 && matches!(element, PathElement::Field(_)) {
+                    f.write_str(".")?;
+                }
+                element.fmt(f)?;
+            }
+            Ok(())
         }
-        write!(text, "{element}").expect("writing to a string cannot fail");
     }
-    text
+    Shown(path)
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct Location {
@@ -128,9 +125,9 @@ pub(crate) struct Details {
     pub instance: Option<u64>,
 }
 impl Error {
-    pub(crate) fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+    pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self {
-            code,
+            code: ErrorCode(code),
             details: Box::new(Details {
                 path: None,
                 message: message.into(),
@@ -152,13 +149,12 @@ impl Error {
     /// A caller error with no spans, path or instance, such as a selector
     /// of the wrong type or a selection without one match.
     pub(crate) fn caller(code: &'static str, message: impl Into<String>) -> Self {
-        Self::new(ErrorCode::Registered(code), message)
+        Self::new(code, message)
     }
-    /// The error of a reader-spec or library failure. `From` converts an
-    /// owned one.
+    /// The error of a reader-spec or library failure.
     #[doc(hidden)]
     pub fn from_spec(error: &gecode_iris_sema::Error) -> Self {
-        let mut result = Self::new(ErrorCode::Spec(error.code), error.message.clone());
+        let mut result = Self::new(error.code.as_str(), error.message.clone());
         result.details.spec_location = Some(Location {
             origin: Some(error.location.origin.to_string()),
             line: Some(error.location.line),
@@ -170,7 +166,7 @@ impl Error {
     }
     pub(crate) fn unknown_param(name: &str, origin: &str) -> Self {
         let mut result = Self::new(
-            ErrorCode::ParamUnknown,
+            "E-CALL-PARAMETER",
             format!("the spec has no parameter '{}'", shown_text(name)),
         );
         result.details.spec_location = Some(Location {
@@ -218,18 +214,21 @@ impl Error {
     pub fn instance(&self) -> Option<u64> {
         self.details.instance
     }
-    /// The fields and array indices locating this failure in the result.
+    /// The fields and array indices locating this failure in the result,
+    /// which [`display_path`] writes as text.
     pub fn path(&self) -> Option<&[PathElement]> {
         self.details.path.as_deref()
     }
-    pub fn spec_span(&self) -> Option<TextRange> {
-        self.details.spec_span
+    /// The bytes of the reader spec or library declaration that this error is
+    /// about, usually a whole statement.
+    pub fn spec_span(&self) -> Option<Range<usize>> {
+        self.details.spec_span.map(Range::from)
     }
     /// The reader-spec text a read-time error is about, when that is narrower
     /// than its statement: the operator whose operands have the wrong type,
     /// for example.
-    pub fn spec_focus(&self) -> Option<TextRange> {
-        self.details.spec_focus
+    pub fn spec_focus(&self) -> Option<Range<usize>> {
+        self.details.spec_focus.map(Range::from)
     }
     /// The error as its [`Display`](fmt::Display) form writes it, with an
     /// excerpt of the reader spec under its reader-spec location, as `iris
@@ -250,23 +249,19 @@ impl Error {
     /// A host that maps statements to call sites itself, as a language binding
     /// does, looks up `owner()`, or else the start of `spec_span()`, which is
     /// the rule [`CallSites::locate`](crate::CallSites::locate) follows.
-    pub fn owner(&self) -> Option<TextSize> {
-        self.details.owner
+    pub fn owner(&self) -> Option<usize> {
+        self.details.owner.map(usize::from)
     }
     /// The host code that wrote the statement, for a spec from a builder.
     pub fn call_site(&self) -> Option<CallSite> {
         self.details.call_site
     }
 }
-/// A reader-spec or library failure, such as one of [`Library::parse`] or
-/// [`Library::new`], with its code, message and the span of the text it
-/// names. A library's failure names the library's origin.
-///
-/// [`Library::parse`]: crate::Library::parse
-/// [`Library::new`]: crate::Library::new
-impl From<gecode_iris_sema::Error> for Error {
-    fn from(error: gecode_iris_sema::Error) -> Self {
-        Self::from_spec(&error)
+/// The failure of a library declaration, with its code, its message, its
+/// location under the library's origin, and the span of the text it is about.
+impl From<LibraryError> for Error {
+    fn from(error: LibraryError) -> Self {
+        Self::from_spec(&error.into())
     }
 }
 impl fmt::Display for Error {

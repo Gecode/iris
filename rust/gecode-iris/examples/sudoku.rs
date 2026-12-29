@@ -1,7 +1,7 @@
 use gecode_iris::build::{
     BuildError, D2, ExprExt, Field, Int, SpecBuilder, chars_of, lit, over, pattern, range, size, ty,
 };
-use gecode_iris::{Failure, Params, Spec};
+use gecode_iris::{Failure, Params, Spec, display_path};
 use std::error::Error;
 
 /// A Sudoku reader: the size and boxes of the grid and its cells, with 0 for
@@ -60,7 +60,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("boxes that do not tile the grid must fail".into());
     };
     println!("\n{error}");
-    let path = error.path().unwrap_or_default();
-    println!("code {}, path {path:?}", error.code.as_str());
+    let path = display_path(error.path().unwrap_or_default());
+    println!("code {}, path {path}", error.code.as_str());
     Ok(())
 }

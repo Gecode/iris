@@ -943,9 +943,9 @@ with `cargo test --locked -p CRATE --test NAME`.
 
 | Item | What holds | Checked by |
 |---|---|---|
-| 1 | The `gecode-iris` crate documentation lists the stable surface, what it leaves out, lifetimes, copies and thread sharing. Every implementation crate says in its own documentation that it is outside the contract. Builder and CLI plumbing (`Spec::with_call_sites`, `Spec::call_sites`, `CallSites`, `summary`, `Error::from_spec`) is hidden. | `cargo test --locked -p gecode-iris --doc` |
+| 1 | The `gecode-iris` crate documentation lists the stable surface, what it leaves out, lifetimes, copies and thread sharing. Every implementation crate says in its own documentation that it is outside the contract. Builder and CLI plumbing (`Spec::with_call_sites`, `Spec::call_sites`, `CallSites`, `summary`, `Error::from_spec`) is hidden. No public signature names a type of another crate that `gecode-iris` does not re-export, apart from the standard library and serde. | `cargo test --locked -p gecode-iris --doc`; `python3 -I ../scripts/rust-public-types.py` |
 | 2 | Library preparation, whole-file reads, `read_all`, `catalog`, selection by index and by typed key, opt-in limits, failures with their original spans and paths, retained results, matrix shapes, exact bigints, `Option` slots, and sharing results across threads. Checked narrowing is `Data::narrow` with `NarrowingError`, which names the first value that does not fit, its path and the target's bounds. | gecode-iris-core: `instances`, `reader_api`, `narrowing`, `path_errors`, `parameters_and_export`; gecode-iris: `release_client`, `opening_consumer`, `dzn_export` |
-| 3 | Core's and sema's `ErrorCode` and syntax's `DiagnosticCode` are `#[non_exhaustive]`, so a caller matches with a wildcard arm or through `as_str()`. Library failures convert into `Error` and `Failure` with their code, origin and span. | `compile_fail` doctests on each enum; `reader_api` |
+| 3 | Core's `ErrorCode` is opaque, so a caller compares `as_str()`. Sema's `ErrorCode` and syntax's `DiagnosticCode` are `#[non_exhaustive]`. A `LibraryError` converts into `Error` and `Failure` with its code, origin and span. Spans in a reader spec are `Range<usize>` byte ranges. | `compile_fail` doctests on the two enums; `reader_api` |
 | 5 | A hand-written client, kept apart from the generator and round-trip tests, compiles against views freshly generated for a fixed reader spec and library declaration. It names every handle and type itself, and its views import only `gecode_iris::handle`. It also reads through `iris!` and through untyped access. | gecode-iris: `release_client`, `opening_consumer`, `view_soundness`, `macro_handles` |
 | 6 | The thirteen format builders build Iris 1.0 specs, and every error of a format case, catalog rejections included, has a call site in its builder. | gecode-iris: `format_builders`, `builder_round_trip`, `build_jobshop`, `build_corpus`, `build_types` |
 
@@ -968,8 +968,8 @@ dependency, but it can hide the module.
 - `Selector::key` takes `impl Into<InstanceKey>`, so `Selector::key(2)` and
   `Selector::key("ft01")` work.
 - `InstanceKey` and each `PathElement` implement `Display` in Iris notation,
-  such as `jobs` and `[1]`. A `NarrowingError` prints its whole path, such as
-  `jobs[1].steps[0].duration`.
+  such as `jobs` and `[1]`. `display_path` displays the whole path of an
+  `Error` or a `NarrowingError`, such as `jobs[1].steps[0].duration`.
 - `Debug` on `RecordRef`, `Column` and `Rows` shows values rather than storage.
 - `Column::iter` and `Rows::iter` capture only the data's lifetime, so an
   iterator outlives its view.
@@ -983,19 +983,8 @@ dependency, but it can hide the module.
   needs a generated view.
 - The variant enums of an `iris!` expansion are declared inside a block. A
   caller can match a variant only through `tag()`, not through its arms.
-- `ReadOptions` is not `#[non_exhaustive]` and holds only `max_work` and
-  cancellation. Byte, deadline and reason limits would be breaking additions.
-- `Data` still offers the 0.1 entry API (`from_entries`, `value`, `int`,
-  `ints`, `Value`, `ValueRef`, `Entry`, `Leaves`, `ColumnError`). The crate
-  documentation leaves it out of the stable surface.
-- `record::Schema`, `InstanceKey` and `Selector` are exhaustive, and the error
-  spans are `TextRange` from `rowan`.
-- `Library::parse` and `Library::new` return `gecode_iris_sema::Error`, which
-  `gecode-iris` does not re-export, so a caller can name that error type only
-  through the implementation crate. It converts into `Error` and `Failure`.
-- No public function renders a whole error or narrowing path from its
-  elements. Each element displays alone, and callers join them, as the release
-  client and the core tests do.
+- `LanguageVersion` is exhaustive, so a second version would be a breaking
+  addition.
 - `Debug` of `Data` and `RecordData` still shows storage.
 - Section 3.1's statement that `Spec` is neither `Send` nor `Sync` describes
   the 0.1 inventory. The 1.0 `Spec`, `Data`, `Instances`, `Catalog`,
@@ -1172,8 +1161,9 @@ in `iris::build`. The maintainer chooses after trying the builders.
 
 Decided on 29 December 2026 in task v1-092, for the points that sections 3 to
 6 leave open. The stability of each builder is not among them; tasks v1-009 to
-v1-014 decide it. "Later" marks an addition that breaks no caller and can come
-in a 1.x release.
+v1-014 decide it. Task v1-094 carried out the Rust decisions; [section
+6.3](#63-rust) describes the result. "Later" marks an addition that breaks no
+caller and can come in a 1.x release.
 
 | Point | Decision | Reason |
 |---|---|---|

@@ -13,7 +13,7 @@ mod scalar;
 mod sections;
 
 use crate::{
-    ContextWitness, Error, ErrorCode, Failure, InputSpan, Location, Params, ReadOptions,
+    ContextWitness, Error, Failure, InputSpan, Location, Params, ReadOptions,
     error::PathElement,
     record::{Column, RecordData},
 };
@@ -367,7 +367,7 @@ impl<'a> Execution<'a> {
         input: Option<Range<usize>>,
         location: Option<&ValueLocation>,
     ) -> Error {
-        let mut error = Error::new(ErrorCode::Registered(code), message);
+        let mut error = Error::new(code, message);
         error.details.instance = self.instance;
         error.details.spec_span = span;
         if let Some(span) = span {

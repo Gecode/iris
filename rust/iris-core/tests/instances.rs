@@ -189,10 +189,7 @@ fn an_uncounted_instance_that_reads_nothing_makes_no_progress() {
     assert_eq!(stuck.code.as_str(), "E-NO-PROGRESS");
     assert_eq!(stuck.instance(), Some(0));
     assert_eq!(stuck.path(), Some(&[][..]));
-    assert_eq!(
-        stuck.spec_span().map(|span| u32::from(span.start())),
-        Some(9)
-    );
+    assert_eq!(stuck.spec_span().map(|span| span.start), Some(9));
     assert_eq!(stuck.input_span().unwrap().bytes, 2..2);
 }
 

@@ -15,10 +15,42 @@ impl CancellationToken {
         self.0.load(Ordering::Relaxed)
     }
 }
+/// The limits a caller puts on one operation. The default has none.
+///
+/// Later versions can add options, so start from the default and set the
+/// ones you need:
+///
+/// ```
+/// use gecode_iris_core::{CancellationToken, ReadOptions};
+/// let token = CancellationToken::default();
+/// let options = ReadOptions::default()
+///     .max_work(1_000_000)
+///     .cancellation(token.clone());
+/// assert_eq!(options.max_work, Some(1_000_000));
+/// ```
 #[derive(Clone, Debug, Default)]
+#[non_exhaustive]
 pub struct ReadOptions {
+    /// The most work units the operation may charge, or `None` for no limit.
+    /// A spent budget fails with [`HostError::ResourceLimit`].
     pub max_work: Option<u64>,
+    /// The token that cancels the operation, which then fails with
+    /// [`HostError::Cancelled`].
     pub cancellation: Option<CancellationToken>,
+}
+impl ReadOptions {
+    /// Stop after `units` work units.
+    #[must_use]
+    pub fn max_work(mut self, units: u64) -> Self {
+        self.max_work = Some(units);
+        self
+    }
+    /// Stop when `token` is cancelled.
+    #[must_use]
+    pub fn cancellation(mut self, token: CancellationToken) -> Self {
+        self.cancellation = Some(token);
+        self
+    }
 }
 
 #[derive(Debug)]

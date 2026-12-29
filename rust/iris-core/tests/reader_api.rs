@@ -7,18 +7,12 @@ fn limits_and_cancellation_are_host_stops_and_counts_do_not_reserve_storage() {
     assert!(matches!(huge, Err(Failure::Language(_))));
     let token = CancellationToken::default();
     token.cancel();
-    let options = ReadOptions {
-        max_work: None,
-        cancellation: Some(token),
-    };
+    let options = ReadOptions::default().cancellation(token);
     assert!(matches!(
         spec.read_with_options(b"1 7", "input", &Params::new(), &options),
         Err(Failure::Host(HostError::Cancelled))
     ));
-    let options = ReadOptions {
-        max_work: Some(1),
-        cancellation: None,
-    };
+    let options = ReadOptions::default().max_work(1);
     assert!(matches!(
         spec.read_with_options(b"1 7", "input", &Params::new(), &options),
         Err(Failure::Host(HostError::ResourceLimit))
@@ -100,7 +94,7 @@ fn a_repeated_token_after_empty_rows_keeps_its_record_path() {
 fn field_iteration_preserves_declaration_order_and_the_selected_row() {
     let spec = Spec::parse(b"rows: [2] { z: int, _: int, a: int }", "reader").unwrap();
     let data = spec.read(b"1 0 2 3 0 4", "input", &Params::new()).unwrap();
-    let rows = data.record().unwrap().root().field("rows").unwrap();
+    let rows = data.record().root().field("rows").unwrap();
     let second = rows.index(1).unwrap();
     let fields = second
         .fields()
@@ -108,14 +102,13 @@ fn field_iteration_preserves_declaration_order_and_the_selected_row() {
         .map(|(field, value)| (field.name.as_str(), value.as_int().unwrap()))
         .collect::<Vec<_>>();
     assert_eq!(fields, [("z", 3), ("a", 4)]);
-    assert!(data.flat_entries().is_none());
 }
 
 #[test]
 fn an_empty_array_does_not_hide_an_unknown_projection_field() {
     let spec = Spec::parse(b"rows: [0] { duration: int }", "reader").unwrap();
     let data = spec.read(b"", "input", &Params::new()).unwrap();
-    let rows = data.record().unwrap().root().field("rows").unwrap();
+    let rows = data.record().root().field("rows").unwrap();
     assert_eq!(rows.project(&["duration"]).unwrap().len().unwrap(), 0);
     assert!(matches!(
         rows.project(&["missing"]),
@@ -179,10 +172,7 @@ fn a_capture_failure_points_at_the_captured_token() {
     assert_eq!(error.code.as_str(), "E-INPUT-LITERAL");
     // The blanks beside a colon are optional.
     let data = spec.read(b"n:7 m\n", "input", &Params::new()).unwrap();
-    assert_eq!(
-        data.record().unwrap().to_json(),
-        serde_json::json!({"n": 7})
-    );
+    assert_eq!(data.record().to_json(), serde_json::json!({"n": 7}));
 }
 
 #[test]
@@ -196,7 +186,7 @@ fn comment_lines_and_separators_fall_between_wrapped_tokens() {
         )
         .unwrap();
     assert_eq!(
-        data.record().unwrap().to_json(),
+        data.record().to_json(),
         serde_json::json!({"xs": [1, 2, 3, 4]})
     );
     let error = language_error(&spec, b"1 2 3\nc 4\n");
@@ -208,10 +198,7 @@ fn comment_lines_and_separators_fall_between_wrapped_tokens() {
 fn an_open_repetition_charges_the_work_budget_per_element() {
     let spec = Spec::parse(b"xs: [] int", "reader").unwrap();
     let input = "1 ".repeat(10_000);
-    let limited = ReadOptions {
-        max_work: Some(1_000),
-        cancellation: None,
-    };
+    let limited = ReadOptions::default().max_work(1_000);
     assert!(matches!(
         spec.read_with_options(input.as_bytes(), "input", &Params::new(), &limited),
         Err(Failure::Host(HostError::ResourceLimit))
@@ -219,7 +206,7 @@ fn an_open_repetition_charges_the_work_budget_per_element() {
     let data = spec
         .read(input.as_bytes(), "input", &Params::new())
         .unwrap();
-    let xs = data.record().unwrap().root().field("xs").unwrap();
+    let xs = data.record().root().field("xs").unwrap();
     assert_eq!(xs.len().unwrap(), 10_000);
 }
 
@@ -233,10 +220,7 @@ fn bigint_arithmetic_charges_the_work_budget_by_its_digits() {
     .unwrap();
     let input = format!("{} {}", "9".repeat(8_000), "1 ".repeat(100));
     let read = |max_work| {
-        let options = ReadOptions {
-            max_work: Some(max_work),
-            cancellation: None,
-        };
+        let options = ReadOptions::default().max_work(max_work);
         spec.read_with_options(input.as_bytes(), "input", &Params::new(), &options)
     };
     assert!(matches!(
@@ -265,7 +249,7 @@ fn a_negative_matrix_dimension_fails_at_its_expression() {
     let spec = Spec::parse(b"n: int\nx: matrix[2, n] int", "reader").unwrap();
     let error = language_error(&spec, b"-1");
     assert_eq!(error.code.as_str(), "E-EVAL-COUNT");
-    assert_eq!(error.spec_span().map(Range::<usize>::from), Some(20..21));
+    assert_eq!(error.spec_span(), Some(20..21));
     assert!(error.input_span().is_none());
     assert_eq!(error.path().unwrap(), [Field("x".into())]);
 }
@@ -273,10 +257,7 @@ fn a_negative_matrix_dimension_fails_at_its_expression() {
 #[test]
 fn a_huge_matrix_of_empty_rows_is_charged_per_row() {
     let spec = Spec::parse(b"x: matrix[9223372036854775807, 0] int", "reader").unwrap();
-    let limited = ReadOptions {
-        max_work: Some(1_000),
-        cancellation: None,
-    };
+    let limited = ReadOptions::default().max_work(1_000);
     assert!(matches!(
         spec.read_with_options(b"", "input", &Params::new(), &limited),
         Err(Failure::Host(HostError::ResourceLimit))
@@ -301,11 +282,11 @@ fn a_wrapped_matrix_starts_after_the_line_before_it() {
 
     let spec = Spec::parse(b"n: int\nx: matrix[1, 2] int wrapped", "reader").unwrap();
     let data = spec.read(b"2\n\n1\n2\n", "input", &Params::new()).unwrap();
-    let x = data.record().unwrap().root().field("x").unwrap();
+    let x = data.record().root().field("x").unwrap();
     assert_eq!(x.as_int_matrix().unwrap().cells(), [1, 2]);
     let error = language_error(&spec, b"2 1\n2\n");
     assert_eq!(error.code.as_str(), "E-INPUT-LINE-EXTRA");
-    assert_eq!(error.spec_span().map(Range::<usize>::from), Some(27..34));
+    assert_eq!(error.spec_span(), Some(27..34));
     assert_eq!(error.input_span().unwrap().bytes, 2..3);
     assert_eq!(error.path().unwrap(), [Field("x".into()), Index(0)]);
 }
@@ -318,9 +299,9 @@ fn section_failure(spec: &str, input: &str) -> (String, String, Option<Range<usi
     else {
         panic!("{spec} reads {input:?}");
     };
-    let at = error.spec_span().map_or(String::new(), |span| {
-        spec[usize::from(span.start())..usize::from(span.end())].to_owned()
-    });
+    let at = error
+        .spec_span()
+        .map_or(String::new(), |span| spec[span].to_owned());
     let path = serde_json::to_string(&error.path()).unwrap();
     let bytes = error.input_span().map(|span| span.bytes.clone());
     (error.code.as_str().to_owned(), at, bytes, path)
@@ -331,7 +312,7 @@ fn section_data(spec: &str, input: &str) -> serde_json::Value {
     let data = parsed
         .read(input.as_bytes(), "input", &Params::new())
         .unwrap();
-    data.record().unwrap().to_json()
+    data.record().to_json()
 }
 
 #[test]
@@ -495,7 +476,7 @@ fn rounding_converts_halves_away_from_zero_within_the_int_range() {
 fn float_operations_keep_negative_zero_and_fail_on_nonfinite_steps() {
     let parsed = Spec::parse(b"x: float\ny = x * 1.0", "reader").unwrap();
     let data = parsed.read(b"-0.0", "input", &Params::new()).unwrap();
-    let root = data.record().unwrap().root();
+    let root = data.record().root();
     assert!(
         root.field("y")
             .unwrap()
@@ -542,7 +523,7 @@ fn float_matrices_keep_signed_zeros_and_fill_an_omitted_diagonal_with_positive_z
     let data = free
         .read(b"1.5 -0.0\n2 3e1", "input", &Params::new())
         .unwrap();
-    let record = data.record().unwrap();
+    let record = data.record();
     let m = record.root().field("m").unwrap().as_float_matrix().unwrap();
     assert_eq!(m.shape(), (2, 2));
     assert!(m.cells()[1].is_sign_negative());
@@ -566,7 +547,7 @@ fn float_matrices_keep_signed_zeros_and_fill_an_omitted_diagonal_with_positive_z
         "type P = layouts { \"LC\" => lower by columns }\np: P\nm: matrix[3, 3] 1.0.. layout p";
     let parsed = Spec::parse(packed.as_bytes(), "reader").unwrap();
     let data = parsed.read(b"LC 1.5 2 3", "input", &Params::new()).unwrap();
-    let record = data.record().unwrap();
+    let record = data.record();
     let m = record.root().field("m").unwrap().as_float_matrix().unwrap();
     assert_eq!(
         m.rows().collect::<Vec<_>>(),
@@ -627,7 +608,7 @@ fn a_taillard_header_choice_selects_its_arm_and_matrix_axes() {
     let flow = "number of jobs, number of machines, initial seed, upper bound and lower bound :\n\
                 3 2 873654221 10 9\nprocessing times :\n1 2 3\n4 5 6\n";
     let data = spec.read(flow.as_bytes(), "flow", &Params::new()).unwrap();
-    let shop = data.record().unwrap().root().field("shop").unwrap();
+    let shop = data.record().root().field("shop").unwrap();
     assert_eq!(shop.arm().unwrap().tag, "flow");
     assert_eq!(shop.field("jobs").unwrap().as_int(), Ok(3));
     let durations = shop
@@ -649,13 +630,13 @@ fn a_taillard_header_choice_selects_its_arm_and_matrix_axes() {
     let job = "Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound\n\
                2 3 1 2 10 9\nTimes\n1 2 3\n4 5 6\nMachines\n1 2 3\n3 2 1\n";
     let data = spec.read(job.as_bytes(), "job", &Params::new()).unwrap();
-    let shop = data.record().unwrap().root().field("shop").unwrap();
+    let shop = data.record().root().field("shop").unwrap();
     assert_eq!(shop.arm().unwrap().tag, "job");
     let order = shop.field("order").unwrap().as_int_matrix().unwrap();
     assert_eq!(order.shape(), (2, 3));
     assert_eq!(order.row(1), Some(&[2, 1, 0][..]));
     assert_eq!(
-        data.record().unwrap().to_json()["shop"]["$tag"],
+        data.record().to_json()["shop"]["$tag"],
         serde_json::json!("job")
     );
 
@@ -707,7 +688,7 @@ fn bigints_are_exact_beyond_the_int_range() {
             &Params::new(),
         )
         .unwrap();
-    let root = data.record().unwrap().root();
+    let root = data.record().root();
     let total = root.field("total").unwrap().as_bigint().unwrap();
     assert_eq!(total.as_str(), "18446744073709551614");
     assert!(i64::try_from(total).is_err());
@@ -720,7 +701,7 @@ fn bigints_are_exact_beyond_the_int_range() {
     let cells: Vec<_> = cells.cells().iter().map(ToString::to_string).collect();
     assert_eq!(cells, ["0", "123456789012345678901234567890"]);
     assert_eq!(
-        data.record().unwrap().canonical()["data"]["cells"],
+        data.record().canonical()["data"]["cells"],
         serde_json::json!({"shape": [2, 1], "rows": [["0"], ["123456789012345678901234567890"]]})
     );
 }
@@ -738,7 +719,7 @@ fn a_committed_branch_never_retries_a_later_one() {
     };
     assert_eq!(error.code.as_str(), "E-INPUT-OVERFLOW");
     let data = spec.read(b"x9", "input", &Params::new()).unwrap();
-    let x = data.record().unwrap().root().field("x").unwrap();
+    let x = data.record().root().field("x").unwrap();
     assert_eq!(x.arm().unwrap().tag, "name");
     assert_eq!(x.field("w").unwrap().as_str(), Ok("x9"));
 }
@@ -749,7 +730,7 @@ fn projections_cross_only_a_variant_with_one_arm() {
     let source = b"items: [] choice {\n  \"a\" => a { v: int }\n  \"b\" => b { v: int }\n}";
     let spec = Spec::parse(source, "reader").unwrap();
     let data = spec.read(b"a 1 b 2", "input", &Params::new()).unwrap();
-    let root = data.record().unwrap().root();
+    let root = data.record().root();
     // Both arms declare `v`, but each value selects its own arm.
     let error = root.project(&["items", "v"]).unwrap_err();
     assert_eq!(error, AccessError::VariantProjection("v".into()));
@@ -770,12 +751,7 @@ fn projections_cross_only_a_variant_with_one_arm() {
                      check all(i in items: i is a) \"only a\"";
     let spec = Spec::parse(narrowed, "reader").unwrap();
     let data = spec.read(b"a 1 a 2", "input", &Params::new()).unwrap();
-    let projection = data
-        .record()
-        .unwrap()
-        .root()
-        .project(&["items", "v"])
-        .unwrap();
+    let projection = data.record().root().project(&["items", "v"]).unwrap();
     assert_eq!(projection.to_json().unwrap(), serde_json::json!([1, 2]));
 }
 
@@ -790,7 +766,7 @@ fn a_binder_ranges_over_matrix_rows_with_their_paths() {
     let data = spec
         .read(b"1 2 3\n4 5 6\n", "input", &Params::new())
         .unwrap();
-    let root = data.record().unwrap().root();
+    let root = data.record().root();
     assert_eq!(root.field("total").unwrap().as_int(), Ok(21));
     let error = language_error(&spec, b"1 2 3\n4 6 6\n");
     assert_eq!(error.code.as_str(), "E-CHECK-FAILED");
@@ -880,7 +856,7 @@ fn debug_shows_the_values_of_records_and_views() {
     use gecode_iris_core::handle::{self, D1, Int, Required};
     let spec = Spec::parse(b"n: int\nrows: [n] int", "reader").unwrap();
     let data = spec.read(b"3 4 5 6", "input", &Params::new()).unwrap();
-    let root = data.record().unwrap().root();
+    let root = data.record().root();
     assert_eq!(format!("{root:?}"), r#"RecordRef({"n":3,"rows":[4,5,6]})"#);
     let rows = handle::view::<Int, D1, Required>(&data, &["rows"]).unwrap();
     assert_eq!(
@@ -915,10 +891,7 @@ fn library_failures_convert_with_their_code_origin_and_span() {
     assert_eq!(location.origin.as_deref(), Some("gecode.iris"));
     assert_eq!(location.line, Some(3));
     let span = error.spec_span().unwrap();
-    assert_eq!(
-        &declaration[usize::from(span.start())..usize::from(span.end())],
-        b"max_int"
-    );
+    assert_eq!(&declaration[span], b"max_int");
     let failure: Failure = Library::parse(b"lib", "bad.iris").unwrap_err().into();
     let Failure::Language(error) = failure else {
         panic!("a library failure is a language failure");

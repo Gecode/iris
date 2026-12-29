@@ -265,15 +265,16 @@ impl Recorder {
                 range,
             };
             let constants = library
-                .constants()
-                .map(|(name, value)| {
-                    let range = library.constant_range(name).expect("a declared constant");
-                    (name.to_owned(), site(range), value.clone())
+                .constants
+                .iter()
+                .map(|constant| {
+                    let site = site(constant.name_range);
+                    (constant.name.clone(), site, constant.value.clone())
                 })
                 .collect();
             recorder.namespace(
                 library.namespace(),
-                site(library.namespace_range()),
+                site(library.namespace_range),
                 constants,
             );
         }

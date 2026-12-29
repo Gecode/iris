@@ -86,10 +86,7 @@ fn a_default_is_evaluated_only_when_its_parameter_is_missing() {
 #[test]
 fn parameter_defaults_charge_the_work_budget_before_input() {
     let spec = spec("param n: int = 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8\nx: int");
-    let limited = ReadOptions {
-        max_work: Some(4),
-        cancellation: None,
-    };
+    let limited = ReadOptions::default().max_work(4);
     // The input does not hold an int, but the stop comes first.
     assert!(matches!(
         spec.read_with_options(b"word", "input", &Params::new(), &limited),
@@ -100,10 +97,7 @@ fn parameter_defaults_charge_the_work_budget_before_input() {
 /// The least work budget with which `spec` reads `input`.
 fn least_work(spec: &Spec, input: &str) -> u64 {
     let reads = |max_work| {
-        let options = ReadOptions {
-            max_work: Some(max_work),
-            cancellation: None,
-        };
+        let options = ReadOptions::default().max_work(max_work);
         spec.read_with_options(input.as_bytes(), "input", &Params::new(), &options)
             .is_ok()
     };
@@ -151,9 +145,9 @@ fn a_typed_library_bounds_a_read_and_its_constants_are_checked() {
         [("x", LibraryValue::Int(1)), ("x", LibraryValue::Int(2))],
     )
     .unwrap_err();
-    assert_eq!(duplicate.code.as_str(), "E-LIBRARY-CONSTANT");
+    assert_eq!(duplicate.code(), "E-LIBRARY-CONSTANT");
     let syntax = Library::parse(b"library Shop\nlet x = 1 + 1\n", "shop").unwrap_err();
-    assert_eq!(syntax.code.as_str(), "E-LIBRARY-SYNTAX");
+    assert_eq!(syntax.code(), "E-LIBRARY-SYNTAX");
 }
 
 #[test]
@@ -275,10 +269,7 @@ fn rendering_continues_the_read_budget_and_obeys_cancellation() {
         input.push_str(&format!(" {value} {value}"));
     }
     let read = |max_work| {
-        let options = ReadOptions {
-            max_work: Some(max_work),
-            cancellation: None,
-        };
+        let options = ReadOptions::default().max_work(max_work);
         let data = spec.read_with_options(input.as_bytes(), "input", &Params::new(), &options);
         (data, options)
     };
@@ -297,10 +288,7 @@ fn rendering_continues_the_read_budget_and_obeys_cancellation() {
         data_of(&spec, &input).to_dzn().unwrap()
     );
     let token = gecode_iris_core::CancellationToken::default();
-    let options = ReadOptions {
-        max_work: None,
-        cancellation: Some(token.clone()),
-    };
+    let options = ReadOptions::default().cancellation(token.clone());
     let data = spec
         .read_with_options(input.as_bytes(), "input", &Params::new(), &options)
         .unwrap();
@@ -398,4 +386,22 @@ fn only_an_unfiltered_all_makes_an_element_field_required() {
             "{check}"
         );
     }
+}
+
+#[test]
+fn a_failing_destination_of_dzn_is_a_host_error() {
+    struct Full;
+    impl std::io::Write for Full {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::StorageFull.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let data = data(&spec("n: int"), "7", &[]);
+    let Err(Failure::Host(HostError::Io(error))) = data.write_dzn(&mut Full) else {
+        panic!("expected an I/O failure");
+    };
+    assert_eq!(error.kind(), std::io::ErrorKind::StorageFull);
 }

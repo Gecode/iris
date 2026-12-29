@@ -8,4 +8,4 @@ formats/tsptw/cases/reversed-window/input.txt:6:3: window closes before it opens
        |   ^
 spec: builder:8
 call site: gecode-iris/examples/tsptw.rs:28:14
-code E-CHECK-FAILED, path [Field("nodes"), Index(1), Field("due")]
+code E-CHECK-FAILED, path nodes[1].due

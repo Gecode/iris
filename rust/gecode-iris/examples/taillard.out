@@ -22,4 +22,4 @@ formats/taillard/cases/repeated-machine/input.txt:15:6: machine repeated
        |      ^
 spec: builder:15
 call site: gecode-iris/examples/taillard.rs:75:25
-code E-CHECK-FAILED, path [Field("shop"), Field("order"), Index(0), Index(1)]
+code E-CHECK-FAILED, path shop.order[0][1]

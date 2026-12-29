@@ -19,4 +19,4 @@ formats/psplib/cases/unknown-successor/input.txt:21:40: integer outside the decl
        |                                        ^
 spec: builder:27
 call site: gecode-iris/examples/psplib.rs:74:14
-code E-INPUT-BOUNDS, path [Field("precedence"), Index(2), Field("successors"), Index(1)]
+code E-INPUT-BOUNDS, path precedence[2].successors[1]

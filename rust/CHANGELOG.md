@@ -32,10 +32,35 @@
   and a boolean constant of a library as a check's location is a type error.
 - An instance key may be an exact decimal, whose key is the int in units.
 
-- The error code enums are open: gecode-iris-core's and gecode-iris-sema's
-  `ErrorCode` and gecode-iris-syntax's `DiagnosticCode` are
-  `#[non_exhaustive]`, since later language versions add codes. To migrate,
-  compare `error.code.as_str()` with the code's text or add a wildcard arm.
+- gecode-iris names no type of a parser library or of an implementation crate
+  that it does not re-export, and its options and schemas can grow:
+  - `ReadOptions` is `#[non_exhaustive]`, with the chaining setters `max_work`
+    and `cancellation`. To migrate, replace `ReadOptions { max_work: Some(n),
+    ..ReadOptions::default() }` with `ReadOptions::default().max_work(n)`.
+  - `record::Schema` is `#[non_exhaustive]`. To migrate, add a wildcard arm.
+  - `Error::spec_span` and `Error::spec_focus` return
+    `Option<std::ops::Range<usize>>` and `Error::owner` returns
+    `Option<usize>`, in place of rowan's `TextRange` and `TextSize`.
+    `Library::namespace_range` and `Library::constant_range` return
+    `Range<usize>` too.
+  - `ErrorCode` is an opaque type rather than an enum over the codes of
+    gecode-iris-sema. To migrate, compare `error.code.as_str()` with the
+    code's text.
+  - `Library::parse` and `Library::new` return the new `LibraryError`, with
+    `code()` and `message()`. It converts into `Error` and `Failure`.
+  - `UnsupportedLanguageVersion`, the error of parsing a `LanguageVersion`, is
+    re-exported.
+- The new `display_path` displays the whole path of an `Error` or a
+  `NarrowingError`, as in `jobs[1].steps[0].duration`.
+- The 0.1 entry API of `Data` is gone: `Data::from_entries`, `entries`,
+  `value`, `int` and `ints`, and the types `Value`, `ValueRef`, `Entry`,
+  `Leaves` and `ColumnError`. `Data::record` returns `&RecordData` in place of
+  an `Option`, and `Data` has no `Default`. To migrate, read through
+  `data.record().root()` or a handle, and drop the `unwrap` after `record()`.
+- `Failure::Unsupported`, `UnsupportedFeature` and `AccessError::Unsupported`
+  are gone, since the reader supports the whole language.
+- gecode-iris-sema's `ErrorCode` and gecode-iris-syntax's `DiagnosticCode` are
+  `#[non_exhaustive]`, since later language versions add codes.
 
 - `gecode_iris_core::handle::check` takes the tags of the choice arms that
   define the field, and checks the value type and depth in those arms alone.
@@ -78,9 +103,7 @@
   shape, an empty record and a top-level record that is not a record of
   scalars included, fails with `E-EXPORT-SCHEMA`, and a reserved, invalid or colliding name with
   `E-EXPORT-NAME`, both at the first such path, with class `export`, null
-  spans and nothing written. Data a host builds from entries keeps the 0.1
-  writer, and an entry name it cannot quote is now `E-EXPORT-NAME` in place
-  of an `InvalidInput` I/O error. The new `Data::to_dzn_with_options`
+  spans and nothing written. The new `Data::to_dzn_with_options`
   renders under the read's `ReadOptions`, continuing the work budget the
   read left, one unit per value, and stops with `HostError::ResourceLimit`
   or `HostError::Cancelled`; iris-driver and `iris read --dzn` render

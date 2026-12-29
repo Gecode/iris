@@ -56,8 +56,7 @@ and unfinished cases.
   reason `work` for a spent budget, `cancelled` for a cancellation, or
   `size` for a source, input or result beyond what the reader or the
   layout's 32-bit counts hold, and leaves no partial result;
-  `{"kind":"host","category":C,"message":M}` has the category `unsupported`
-  or `internal`. A trap is a `WebAssembly.RuntimeError`, never a string.
+  `{"kind":"host","category":C,"message":M}` has the category `internal`. A trap is a `WebAssembly.RuntimeError`, never a string.
 - `parseLibrary(text, origin)` parses a portable library declaration, and
   `libraryFromConstants(namespace, constants)` builds a typed table from
   JSON `[[NAME,VALUE]...]`. Both return the description

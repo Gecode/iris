@@ -65,8 +65,14 @@ path, `E-EXPORT-VALUE` the first string that contains NUL, and
 `Data::write_dzn` writes nothing then.
 `Data::to_dzn_with_options` renders under the read's `ReadOptions`: it
 continues the work budget the read left and stops with
-`HostError::ResourceLimit` or `HostError::Cancelled`. Data a host builds from
-entries keeps the 0.1 writer.
+`HostError::ResourceLimit` or `HostError::Cancelled`.
+
+`ReadOptions` is `#[non_exhaustive]`: start from `ReadOptions::default()` and
+chain `max_work` and `cancellation`. `Library::parse` and `Library::new` fail
+with a `LibraryError`, which converts into `Error` and `Failure`. The spans of
+an `Error` in its reader spec are `Range<usize>` byte ranges. `display_path`
+displays the path of an `Error` or a `NarrowingError` as
+`jobs[1].steps[0].duration`.
 
 See [development checks](../../conformance/gaps/README.md) for active checks,
 unfinished cases and the saved 0.1 test run. The API descriptions and examples

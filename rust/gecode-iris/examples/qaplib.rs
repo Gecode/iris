@@ -1,5 +1,5 @@
 use gecode_iris::build::{BuildError, Field, Int, Matrix, SpecBuilder, int, lit, matrix, range};
-use gecode_iris::{Failure, Params, Spec};
+use gecode_iris::{Failure, Params, Spec, display_path};
 use std::error::Error;
 
 /// A QAPLIB reader: the size and the two matrices of a quadratic assignment
@@ -41,7 +41,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("a short row must fail".into());
     };
     println!("\n{error}");
-    let path = error.path().unwrap_or_default();
-    println!("code {}, path {path:?}", error.code.as_str());
+    let path = display_path(error.path().unwrap_or_default());
+    println!("code {}, path {path}", error.code.as_str());
     Ok(())
 }

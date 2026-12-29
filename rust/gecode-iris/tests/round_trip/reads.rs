@@ -144,14 +144,14 @@ fn leaf(value: RecordRef<'_>) -> String {
 
 /// Compare a handle's description with untyped access to its path.
 pub fn entry(data: &Data, path: &[&str], typed: &impl Describe) {
-    let root = data.record().expect("record data").root();
+    let root = data.record().root();
     assert_eq!(typed.describe(), untyped(root, path), "{}", path.join("."));
     ENTRIES.fetch_add(1, Ordering::Relaxed);
 }
 
 /// Compare the record views' description of the root with untyped access.
 pub fn root(data: &Data, typed: &impl Describe) {
-    let root = data.record().expect("record data").root();
+    let root = data.record().root();
     assert_eq!(typed.describe(), untyped(root, &[]), "the root record");
     ROOTS.fetch_add(1, Ordering::Relaxed);
 }
@@ -177,10 +177,7 @@ pub fn outcome(spec: &Spec, read: &Read) -> (String, Vec<Data>) {
     for (name, value) in read.params {
         params.set(*name, *value);
     }
-    let options = ReadOptions {
-        max_work: Some(10_000_000),
-        cancellation: None,
-    };
+    let options = ReadOptions::default().max_work(10_000_000);
     let origin = read.input;
     let mut reads = Vec::new();
     let document = match read.operation {

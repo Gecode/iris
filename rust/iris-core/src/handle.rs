@@ -659,7 +659,7 @@ pub fn view<'a, V: Leaf, D: Depth, O: Presence>(
     data: &'a Data,
     path: &'a [&'a str],
 ) -> Result<D::View<'a, V, O>, AccessError> {
-    let record = data.record().ok_or(AccessError::ExpectedRecord)?;
+    let record = data.record();
     fits::<V, D>(record.schema(), path, &[])?;
     D::view::<V, O>(walk(record.root(), path, false)?)
 }

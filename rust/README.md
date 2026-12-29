@@ -177,20 +177,23 @@ select their suite version independently.
 
 ## API stability
 
-Package versions and language versions are separate. The stable Rust surface
-is the `gecode-iris` crate: preparation, reading, selection, catalogs, libraries,
+Package versions and language versions are separate. The stable Rust surface is
+the `gecode-iris` crate: preparation, reading, selection, catalogs, libraries,
 parameters, limits, typed handles in `gecode_iris::handle`, the `iris!` macro,
 borrowed records and projections, checked narrowing, dzn export and the error
 types. Its crate documentation lists that surface, its lifetimes, copies and
-thread sharing, and what it leaves out: the spec builder in `gecode_iris::build`,
-whose tier is not yet decided, items hidden from the documentation, and the
-implementation crates such as `gecode-iris-syntax` and `gecode-iris-sema`, whose
-items can change in any release. The exception is the items of those crates
-that `gecode-iris` re-exports or names in its signatures, such as `Library`,
-`BigInt`, `LanguageVersion` and the codes inside `ErrorCode`, which are stable
-through it. [ADR 0025](../docs/adr/0025-public-contracts.md)
-sets the 1.0 guarantees, and [the API surface report](../docs/api-surface.md#63-rust)
-records how the Rust surface is verified.
+thread sharing, and what it leaves out: the spec builder in
+`gecode_iris::build`, whose tier is not yet decided, items hidden from the
+documentation, and the implementation crates such as `gecode-iris-syntax` and
+`gecode-iris-sema`, whose items can change in any release. The exception is the
+items of those crates that `gecode-iris` re-exports or names in its signatures,
+such as `Library`, `BigInt` and `LanguageVersion`, which are stable through it.
+No public signature of `gecode-iris` names a type of another crate that
+`gecode-iris` does not re-export, apart from the standard library and serde;
+[scripts/rust-public-types.py](../scripts/rust-public-types.py) checks this in
+CI. [ADR 0025](../docs/adr/0025-public-contracts.md) sets the 1.0 guarantees,
+and [the API surface report](../docs/api-surface.md#63-rust) records how the
+Rust surface is verified.
 Breaking API changes may accompany minor package releases (for example, 0.1 to
 0.2); patch releases preserve the public API. Formatter output changes only in
 minor package releases and must be noted in the changelog.
@@ -200,13 +203,12 @@ that export them; [RELEASING.md](../RELEASING.md#public-api-changes) describes
 the check and how to make an intended break.
 
 The reader API distinguishes language diagnostics (`Failure::Language`), host
-failures (`Failure::Host`), unsupported implementation features
-(`Failure::Unsupported`), and invalid access to successfully read data
+failures (`Failure::Host`), and invalid access to successfully read data
 (`AccessError`). The [umbrella API documentation](https://docs.rs/gecode-iris)
 explains these types. Its public error enums `Failure`, `HostError`, and
 `AccessError` are non-exhaustive so callers can handle future variants, and so
-are the error code enums: match an `ErrorCode` through `as_str()` or with a
-wildcard arm, since later language versions add codes.
+are `ReadOptions` and `record::Schema`. An `ErrorCode` is compared through
+`as_str()`, since later language versions add codes.
 
 ## Development checks
 

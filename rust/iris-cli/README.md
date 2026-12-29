@@ -424,7 +424,7 @@ Rust, with the record views shortened:
 use gecode_iris::handle::{D1, D2, Field, Int, Record};
 #[allow(dead_code)]
 pub fn root(data_: &gecode_iris::Data) -> Root<'_> {
-    Root(data_.record().expect("record data").root())
+    Root(data_.record().root())
 }
 // ... the structs Root, RootJobs and RootJobsSteps, with an accessor per field
 #[allow(dead_code, non_upper_case_globals)]

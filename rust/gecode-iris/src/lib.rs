@@ -4,17 +4,17 @@
 //! use gecode_iris::{Params, Spec};
 //! let spec = Spec::parse(b"n: int\nrows: [n] int", "reader.iris")?;
 //! let first = spec.read(b"2 4 7", "input", &Params::new())?;
-//! let rows = first.record().unwrap().root().field("rows")?;
+//! let rows = first.record().root().field("rows")?;
 //! let second = spec.read(b"0", "other", &Params::new())?;
 //! assert_eq!(rows.index(1)?.as_int()?, 7);
-//! assert_eq!(second.record().unwrap().root().field("rows")?.len()?, 0);
+//! assert_eq!(second.record().root().field("rows")?.len()?, 0);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! Records, indexing and projection borrow the result's scalar columns and
 //! shared array boundaries. Reading again leaves earlier results intact.
-//! Language errors, host resource stops and unfinished implementation features
-//! have separate variants in [`Failure`]. Library resource limits are opt-in.
+//! Language errors and host stops have separate variants in [`Failure`].
+//! Library resource limits are opt-in.
 //!
 //! # The stable surface
 //!
@@ -23,7 +23,7 @@
 //!
 //! - preparation: [`Spec`] with [`Spec::parse`] and
 //!   [`Spec::parse_with_libraries`], [`Params`], and host libraries,
-//!   [`Library`] and [`LibraryValue`];
+//!   [`Library`], [`LibraryValue`] and [`LibraryError`];
 //! - reading: [`Spec::read`], [`Spec::read_instance`], [`Spec::read_all`],
 //!   [`Spec::catalog`], their `_with_options` and `_path` forms,
 //!   [`Selector`] and [`InstanceKey`], [`Instances`], [`Catalog`] and
@@ -36,22 +36,21 @@
 //!   --lang rust` prints and [`iris!`] declares, which name only [`handle`]
 //!   and this crate's root;
 //! - errors: [`Failure`], [`Error`] with its code, locations, spans and
-//!   [`PathElement`] path, [`ErrorCode`], [`HostError`], [`AccessError`] and
-//!   [`NarrowingError`]. Error codes are open to additions ([ADR 0020]), so
-//!   match [`ErrorCode::as_str`], or keep a wildcard arm.
+//!   [`PathElement`] path, which [`display_path`] writes as text,
+//!   [`ErrorCode`], [`HostError`], [`AccessError`] and [`NarrowingError`].
+//!   Error codes are open to additions ([ADR 0020]), so compare
+//!   [`ErrorCode::as_str`]. Spans in a reader spec are byte ranges.
 //!
 //! Not covered: [`build`], the spec builder, whose stability is decided
 //! separately after its trial; items hidden from this documentation, which
 //! are plumbing for the builder, the command line and the language bindings;
 //! the implementation crates (`gecode-iris-syntax`, `-sema`, `-gen`, `-cli`,
 //! `-lsp` and `-conformance`), which are published for those tools, except
-//! for the items of syntax and sema that this crate re-exports or names in
-//! its signatures, such as [`Library`], [`BigInt`], [`LanguageVersion`] and
-//! the codes inside [`ErrorCode`]; and
-//! [`Data::from_entries`], [`Data::value`], [`Data::int`], [`Data::ints`] and
-//! the [`Value`], [`ValueRef`], [`Entry`], [`Leaves`] and [`ColumnError`]
-//! types, the 0.1 flat data that a read result does not use. Human messages,
-//! excerpts and `Debug` output can change.
+//! for the items of syntax and sema that this crate re-exports, such as
+//! [`Library`], [`BigInt`] and [`LanguageVersion`]. No public signature here
+//! names a type of another crate that this crate does not re-export, apart
+//! from the standard library and serde. Human messages, excerpts and `Debug`
+//! output can change.
 //!
 //! # Lifetimes and copies
 //!

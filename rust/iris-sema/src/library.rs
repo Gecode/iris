@@ -8,23 +8,27 @@ use crate::{BigInt, Error, ErrorCode};
 use gecode_iris_syntax::{
     DiagnosticCode, LiteralValue, SourceLocation, TextRange, TextSize, parse_library,
 };
-use std::{fmt::Write as _, sync::Arc};
+use std::{
+    fmt::{self, Write as _},
+    ops::Range,
+    sync::Arc,
+};
 
 /// A library: its namespace and its constants in declaration order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Library {
     namespace: String,
-    namespace_range: TextRange,
-    constants: Vec<Constant>,
+    pub(crate) namespace_range: TextRange,
+    pub(crate) constants: Vec<Constant>,
     declaration: String,
     origin: Arc<str>,
 }
 /// One constant of a library and where its declaration names it.
 #[derive(Debug, Clone, PartialEq)]
-struct Constant {
-    name: String,
-    name_range: TextRange,
-    value: LibraryValue,
+pub(crate) struct Constant {
+    pub(crate) name: String,
+    pub(crate) name_range: TextRange,
+    pub(crate) value: LibraryValue,
 }
 /// The typed value of a library constant.
 #[derive(Debug, Clone, PartialEq)]
@@ -39,9 +43,9 @@ pub enum LibraryValue {
 impl Library {
     /// Parse the portable declaration `source`, whose failures name
     /// `origin`.
-    pub fn parse(source: &[u8], origin: &str) -> Result<Self, Error> {
-        let parsed =
-            parse_library(source, origin).map_err(|diagnostic| Error::from(&diagnostic))?;
+    pub fn parse(source: &[u8], origin: &str) -> Result<Self, LibraryError> {
+        let parsed = parse_library(source, origin)
+            .map_err(|diagnostic| LibraryError(Error::from(&diagnostic)))?;
         let constants = parsed
             .constants
             .into_iter()
@@ -76,18 +80,18 @@ impl Library {
     pub fn new<N: Into<String>>(
         namespace: &str,
         constants: impl IntoIterator<Item = (N, LibraryValue)>,
-    ) -> Result<Self, Error> {
+    ) -> Result<Self, LibraryError> {
         let origin = format!("<library {namespace}>");
         let mut declaration = format!("library {namespace}\n");
         let namespace_range = range(8, 8 + namespace.len());
         if !is_name(namespace) {
-            return Err(located(
+            return Err(LibraryError(located(
                 &declaration,
                 &origin,
                 ErrorCode::Library,
                 "a library namespace must be a name",
                 namespace_range,
-            ));
+            )));
         }
         for (name, value) in constants {
             let name = name.into();
@@ -109,13 +113,13 @@ impl Library {
                 None
             };
             if let Some((message, at)) = failure {
-                return Err(located(
+                return Err(LibraryError(located(
                     &declaration,
                     &origin,
                     ErrorCode::Syntax(DiagnosticCode::LibraryConstant),
                     message,
                     at,
-                ));
+                )));
             }
             declaration.push('\n');
         }
@@ -124,16 +128,16 @@ impl Library {
     pub fn namespace(&self) -> &str {
         &self.namespace
     }
-    /// Where the declaration names the namespace.
-    pub fn namespace_range(&self) -> TextRange {
-        self.namespace_range
+    /// The bytes of the declaration that name the namespace.
+    pub fn namespace_range(&self) -> Range<usize> {
+        self.namespace_range.into()
     }
-    /// Where the declaration names the constant `name`.
-    pub fn constant_range(&self, name: &str) -> Option<TextRange> {
+    /// The bytes of the declaration that name the constant `name`.
+    pub fn constant_range(&self, name: &str) -> Option<Range<usize>> {
         self.constants
             .iter()
             .find(|constant| constant.name == name)
-            .map(|constant| constant.name_range)
+            .map(|constant| constant.name_range.into())
     }
     /// The value of the constant `name`.
     pub fn get(&self, name: &str) -> Option<&LibraryValue> {
@@ -166,6 +170,35 @@ impl Library {
             message,
             self.namespace_range,
         )
+    }
+}
+/// Why [`Library::parse`] or [`Library::new`] rejected a declaration.
+///
+/// It displays as `origin:line:column: message`. `gecode-iris` converts it
+/// into its `Error` and `Failure`, which carry the location and the span, so
+/// a caller that declares a library and parses a reader spec can use `?` for
+/// both.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryError(Error);
+impl LibraryError {
+    /// The registered code, such as `E-LIBRARY-CONSTANT`.
+    pub fn code(&self) -> &'static str {
+        self.0.code.as_str()
+    }
+    /// The message, without the location.
+    pub fn message(&self) -> &str {
+        &self.0.message
+    }
+}
+impl fmt::Display for LibraryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+impl std::error::Error for LibraryError {}
+impl From<LibraryError> for Error {
+    fn from(error: LibraryError) -> Self {
+        error.0
     }
 }
 /// The literal of `value`, which a declaration reads back as `value`.
@@ -259,7 +292,7 @@ mod tests {
     fn a_typed_table_checks_names_and_values() {
         let code = |namespace: &str, name: &str, value| {
             let error = Library::new(namespace, [(name, value)]).unwrap_err();
-            (error.code.as_str(), error.location.line)
+            (error.code(), Error::from(error).location.line)
         };
         assert_eq!(
             code("A b", "x", LibraryValue::Int(1)),
@@ -280,6 +313,6 @@ mod tests {
             "A",
             [("x", LibraryValue::Int(1)), ("x", LibraryValue::Int(2))],
         );
-        assert_eq!(repeated.unwrap_err().code.as_str(), "E-LIBRARY-CONSTANT");
+        assert_eq!(repeated.unwrap_err().code(), "E-LIBRARY-CONSTANT");
     }
 }

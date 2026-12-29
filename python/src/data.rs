@@ -88,11 +88,8 @@ impl PyData {
 }
 
 impl PyData {
-    /// The `Data` of a result, which always has a root record.
+    /// The `Data` of a result.
     pub fn new(py: Python<'_>, held: Held) -> PyResult<Bound<'_, Self>> {
-        if held.data().record().is_none() {
-            return Err(PyRuntimeError::new_err("a read result has no root record"));
-        }
         let root = PyRecord {
             cursor: Cursor::root(Arc::new(held)),
         };

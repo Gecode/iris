@@ -15,8 +15,8 @@ use gecode_iris::handle::{
 };
 use gecode_iris::record::IntMatrix;
 use gecode_iris::{
-    Catalog, Data, Error, Failure, HostError, InstanceKey, Instances, Library, LibraryValue,
-    NarrowingError, Params, PathElement, ReadOptions, Selector, Spec, iris,
+    Catalog, Data, Error, Failure, HostError, InstanceKey, Instances, Library, LibraryError,
+    LibraryValue, NarrowingError, Params, ReadOptions, Selector, Spec, display_path, iris,
 };
 
 // The handles of the job shop reader, with their exact types.
@@ -44,17 +44,6 @@ fn gecode() -> Library {
 
 fn reader(libraries: &[Library]) -> Result<Spec, Failure> {
     Spec::parse_with_libraries(include_bytes!("reader.iris"), "reader.iris", libraries)
-}
-
-fn path(text: &[PathElement]) -> String {
-    let mut shown = String::new();
-    for element in text {
-        if matches!(element, PathElement::Field(_)) && !shown.is_empty() {
-            shown.push('.');
-        }
-        shown.push_str(&element.to_string());
-    }
-    shown
 }
 
 fn language(failure: Failure) -> Error {
@@ -121,13 +110,14 @@ fn preparation() -> Spec {
     assert_eq!(unknown.code.as_str(), "E-SOURCE-LIBRARY");
     let span = unknown.spec_span().unwrap();
     let source = include_str!("reader.iris");
-    assert_eq!(
-        &source[usize::from(span.start())..usize::from(span.end())],
-        "max_int"
-    );
+    assert_eq!(&source[span], "max_int");
 
-    // A malformed declaration converts into the stable error with `?`,
-    // keeping the declaration's origin and line.
+    // A malformed declaration has an error type of its own, which converts
+    // into the stable error with `?` and keeps the declaration's origin and
+    // line.
+    let rejected: LibraryError = Library::parse(b"library 1\n", "bad.iris-library").unwrap_err();
+    assert_eq!(rejected.code(), "E-LIBRARY-SYNTAX");
+    assert!(rejected.to_string().starts_with("bad.iris-library:1:"));
     let malformed = || -> Result<Library, Error> {
         Ok(Library::parse(
             b"library Gecode\nlet max_int = \n",
@@ -174,7 +164,7 @@ fn typed_and_dynamic(spec: &Spec) {
     assert_eq!(by_handle, expected);
 
     // Dynamic records and a projection.
-    let record = data.record().unwrap().root();
+    let record = data.record().root();
     let dynamic: Vec<Vec<(i64, i64)>> = record
         .field("jobs")
         .unwrap()
@@ -222,7 +212,10 @@ fn retained_and_narrowed(spec: &Spec) {
     assert_eq!(view::root(&first).n(), 3);
 
     let error: NarrowingError = wide.narrow::<i32, _>(JOBS_STEPS_DURATION).unwrap_err();
-    assert_eq!(path(error.path()), "jobs[1].steps[0].duration");
+    assert_eq!(
+        display_path(error.path()).to_string(),
+        "jobs[1].steps[0].duration"
+    );
     assert_eq!(error.value().as_str(), "3000000000");
     assert_eq!(
         (error.target(), error.min(), error.max()),
@@ -281,7 +274,10 @@ fn whole_files(spec: &Spec, directory: &std::path::Path) {
     );
     assert_eq!(rejected.code.as_str(), "E-CHECK-FAILED");
     assert_eq!(rejected.instance(), Some(1));
-    assert_eq!(path(rejected.path().unwrap()), "jobs[0].steps[1].machine");
+    assert_eq!(
+        display_path(rejected.path().unwrap()).to_string(),
+        "jobs[0].steps[1].machine"
+    );
     assert_eq!(rejected.input_span().unwrap().bytes, 34..35);
     let input = rejected.input_location().unwrap();
     assert_eq!(
@@ -303,7 +299,10 @@ fn whole_files(spec: &Spec, directory: &std::path::Path) {
     assert_eq!(keys, ["ft01", "ft02", "ft03"]);
     let rejection = catalog.entries()[1].rejection().unwrap();
     assert_eq!(rejection.code.as_str(), "E-CHECK-FAILED");
-    assert_eq!(path(rejection.path().unwrap()), "jobs[0].steps[1].machine");
+    assert_eq!(
+        display_path(rejection.path().unwrap()).to_string(),
+        "jobs[0].steps[1].machine"
+    );
     assert_eq!(catalog.entries()[1].key(), Some(&InstanceKey::from("ft02")));
     assert!(catalog.entries()[0].rejection().is_none());
 
@@ -338,10 +337,7 @@ fn whole_files(spec: &Spec, directory: &std::path::Path) {
 // Limits are opt-in host stops.
 fn limits(spec: &Spec) {
     let params = Params::new();
-    let options = ReadOptions {
-        max_work: Some(1),
-        ..ReadOptions::default()
-    };
+    let options = ReadOptions::default().max_work(1);
     assert!(matches!(
         spec.read_with_options(JOBS_TXT, "jobs.txt", &params, &options),
         Err(Failure::Host(HostError::ResourceLimit))
@@ -409,13 +405,13 @@ fn wcnf() {
     let narrowed: Option<u64> = data.narrow(top).unwrap();
     assert_eq!(narrowed, Some(u64::MAX));
     let error = data.narrow::<i64, _>(top).unwrap_err();
-    assert_eq!(path(error.path()), "formula.top");
+    assert_eq!(display_path(error.path()).to_string(), "formula.top");
     assert_eq!(error.value().as_str(), "18446744073709551615");
     // The variant enums of the record views are declared in the expansion,
     // so a caller outside it tells their arms apart by tag.
     let root = wcnf.root(&data);
     assert_eq!(root.formula().tag(), "legacy");
-    let legacy = data.record().unwrap().root().field("formula").unwrap();
+    let legacy = data.record().root().field("formula").unwrap();
     let first = legacy.field("clauses").unwrap().index(0).unwrap();
     let weight = first.field("weight").unwrap().as_bigint().unwrap();
     assert_eq!(weight.as_str(), "9223372036854775807");
@@ -434,7 +430,7 @@ fn wcnf() {
         .map(|weight| weight.map(gecode_iris::BigInt::as_str))
         .collect();
     assert_eq!(soft, [None, Some("5")]);
-    let clauses = current.record().unwrap().root().field("formula").unwrap();
+    let clauses = current.record().root().field("formula").unwrap();
     let soft = clauses.field("clauses").unwrap().index(1).unwrap();
     let weight = soft.field("cost").unwrap().field("weight").unwrap();
     assert_eq!(weight.as_bigint().unwrap().as_str(), "5");
@@ -454,7 +450,6 @@ fn matrices() {
     assert_eq!(qaplib.root(&data).b().cells(), [0, 1, 1, 0]);
     let dynamic = data
         .record()
-        .unwrap()
         .root()
         .field("a")
         .unwrap()

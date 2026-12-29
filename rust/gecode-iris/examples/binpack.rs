@@ -2,7 +2,7 @@ use gecode_iris::build::{
     BuildError, D1, ExprExt, Field, Int, SpecBuilder, Str, decimal, lit, over, pattern, range, sum,
     ty, word,
 };
-use gecode_iris::{Failure, InstanceKey, Params, ReadOptions, Selector, Spec};
+use gecode_iris::{Failure, InstanceKey, Params, ReadOptions, Selector, Spec, display_path};
 use std::{error::Error, fs};
 
 /// A bin packing reader and the entries a packer needs. Capacities and sizes
@@ -102,7 +102,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("an item larger than the bin must fail".into());
     };
     println!("\n{error}");
-    let path = error.path().unwrap_or_default();
-    println!("code {}, path {path:?}", error.code.as_str());
+    let path = display_path(error.path().unwrap_or_default());
+    println!("code {}, path {path}", error.code.as_str());
     Ok(())
 }

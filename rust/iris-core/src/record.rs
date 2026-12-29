@@ -84,6 +84,7 @@ impl Column {
                 offsets: vec![0],
                 element: Self::allocate(element, columns),
             },
+            _ => unreachable!("a schema that this crate does not know"),
         };
         columns[id] = column;
         id
@@ -761,6 +762,7 @@ pub fn schema_json(schema: &Schema) -> Json {
                 .collect();
             json!({ "variant": arms })
         }
+        _ => unreachable!("a schema that this crate does not know"),
     }
 }
 /// The schema JSON of a record of `fields`.

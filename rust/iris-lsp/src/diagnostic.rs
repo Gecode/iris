@@ -119,13 +119,10 @@ pub(crate) fn sample_failure(
             .spec_location()
             .and_then(|location| location.line)
             .and_then(|line| lines.physical_line(line))
+            .map(Into::into)
     });
     let range = match span {
-        Some(span)
-            if usize::from(span.end()) <= source.len()
-                && source.is_char_boundary(usize::from(span.start()))
-                && source.is_char_boundary(usize::from(span.end())) =>
-        {
+        Some(span) if source.is_char_boundary(span.start) && source.is_char_boundary(span.end) => {
             positions.range(span)
         }
         Some(_) => {

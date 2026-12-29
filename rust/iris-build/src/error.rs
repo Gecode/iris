@@ -100,7 +100,7 @@ impl BuildError {
     /// number.
     pub fn emitted_line(&self) -> Option<(usize, &str)> {
         let text = self.text.as_deref()?;
-        let offset = usize::from(self.error()?.spec_span()?.start()).min(text.len());
+        let offset = self.error()?.spec_span()?.start.min(text.len());
         let start = text[..offset].rfind('\n').map_or(0, |newline| newline + 1);
         let number = text[..start].matches('\n').count() + 1;
         Some((number, text[start..].lines().next().unwrap_or_default()))

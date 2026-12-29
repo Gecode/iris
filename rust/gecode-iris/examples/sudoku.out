@@ -9,4 +9,4 @@ formats/sudoku/cases/bad-box-size/input.txt:1:8: wrong box area
        |        ^
 spec: builder:4
 call site: gecode-iris/examples/sudoku.rs:28:11
-code E-CHECK-FAILED, path [Field("n")]
+code E-CHECK-FAILED, path n

@@ -2,7 +2,7 @@ use gecode_iris::build::{
     BuildError, D0, D2, Field, Int, Maybe, SpecBuilder, Str, distinct, lit, pattern, range, until,
     word,
 };
-use gecode_iris::{Failure, InstanceKey, Params, ReadOptions, Selector, Spec};
+use gecode_iris::{Failure, InstanceKey, Params, ReadOptions, Selector, Spec, display_path};
 use std::{error::Error, fs};
 
 /// A job shop reader and the entries a scheduler needs.
@@ -86,7 +86,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("a job with a repeated machine must fail".into());
     };
     println!("\n{error}");
-    let path = error.path().unwrap_or_default();
-    println!("code {}, path {path:?}", error.code.as_str());
+    let path = display_path(error.path().unwrap_or_default());
+    println!("code {}, path {path}", error.code.as_str());
     Ok(())
 }

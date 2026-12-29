@@ -25,7 +25,10 @@ use gecode_iris_syntax::{
 pub use labels::Labels;
 use std::sync::Arc;
 
+/// The type of a value in a result. Later language versions can add kinds
+/// of value, so a match outside this crate needs a wildcard arm.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Schema {
     Int,
     /// An exact signed integer of any size.

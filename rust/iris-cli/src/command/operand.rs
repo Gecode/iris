@@ -117,7 +117,7 @@ impl Sources {
             .map(|path| {
                 let bytes = self.read(path)?;
                 Library::parse(&bytes, &self.name(path))
-                    .map_err(|error| Failure::spec(&error, &bytes))
+                    .map_err(|error| Failure::spec(&error.into(), &bytes))
             })
             .collect()
     }

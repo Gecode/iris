@@ -2,7 +2,7 @@ use gecode_iris::build::{
     BuildError, D1, D2, ExprExt, Field, Int, Required, Rows, SpecBuilder, eof, lit, min, over,
     range, size, sum, ty,
 };
-use gecode_iris::{Failure, Params, Spec};
+use gecode_iris::{Failure, Params, Spec, display_path};
 use std::error::Error;
 
 /// A nonogram reader: the board's size and the clues of each row and column.
@@ -82,7 +82,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("a clue wider than the board must fail".into());
     };
     println!("\n{error}");
-    let path = error.path().unwrap_or_default();
-    println!("code {}, path {path:?}", error.code.as_str());
+    let path = display_path(error.path().unwrap_or_default());
+    println!("code {}, path {path}", error.code.as_str());
     Ok(())
 }

@@ -178,7 +178,7 @@ fn libraries(request: &Request) -> Result<Result<Vec<Library>, Error>, Failure> 
         let bytes = std::fs::read(path).map_err(|error| Failure::file(path, &error))?;
         match Library::parse(&bytes, &path.to_string_lossy()) {
             Ok(library) => libraries.push(library),
-            Err(error) => return Ok(Err(Error::from_spec(&error))),
+            Err(error) => return Ok(Err(error.into())),
         }
     }
     Ok(Ok(libraries))
@@ -200,10 +200,7 @@ fn read_document(
         | Operation::Dzn { input } => input,
         Operation::Parse => unreachable!("read dispatch"),
     };
-    let options = ReadOptions {
-        max_work: Some(10_000_000),
-        cancellation: None,
-    };
+    let options = ReadOptions::default().max_work(10_000_000);
     let origin = request.spec.to_string_lossy();
     let document = Spec::parse_with_libraries(bytes, &origin, libraries).and_then(|spec| {
         let bytes = std::fs::read(input).map_err(|error| HostError::File {
@@ -238,7 +235,6 @@ fn read_document(
         Ok(json) => Ok((0, json.map_err(Failure::output)?)),
         Err(ReadFailure::Language(error)) => Ok((1, error.to_json().map_err(Failure::output)?)),
         Err(ReadFailure::Host(error)) => Err(Failure::host(&error)),
-        Err(ReadFailure::Unsupported(error)) => Err(Failure::Misuse(error.to_string())),
         Err(error) => Err(Failure::Output(error.to_string())),
     }
 }

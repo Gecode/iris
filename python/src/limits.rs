@@ -60,8 +60,8 @@ pub fn read_options(
             })
         })
         .transpose()?;
-    Ok(ReadOptions {
-        max_work,
-        cancellation: cancellation.map(|token| token.0.clone()),
-    })
+    let mut options = ReadOptions::default();
+    options.max_work = max_work;
+    options.cancellation = cancellation.map(|token| token.0.clone());
+    Ok(options)
 }

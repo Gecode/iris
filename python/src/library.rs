@@ -1,7 +1,7 @@
 //! Host libraries: named tables of constants that reader specs use through
 //! qualified names such as `Gecode.max_int` (ADR 0024).
 use crate::{data::bigint, error, spec::SourceText};
-use gecode_iris::{BigInt, Error, Library, LibraryValue};
+use gecode_iris::{BigInt, Library, LibraryValue};
 use pyo3::{
     IntoPyObjectExt,
     exceptions::{PyOverflowError, PyTypeError},
@@ -40,9 +40,7 @@ impl PyLibrary {
             .collect::<PyResult<Vec<_>>>()?;
         Library::new(namespace, constants)
             .map(|library| Self { library })
-            .map_err(|failure| {
-                error::failure_to_err(py, Error::from_spec(&failure).into(), None, None)
-            })
+            .map_err(|failure| error::failure_to_err(py, failure.into(), None, None))
     }
 
     /// Parses a portable declaration given as `str` or `bytes`; `origin`
@@ -52,9 +50,7 @@ impl PyLibrary {
     fn parse(py: Python<'_>, text: SourceText, origin: String) -> PyResult<Self> {
         Library::parse(text.bytes(), &origin)
             .map(|library| Self { library })
-            .map_err(|failure| {
-                error::failure_to_err(py, Error::from_spec(&failure).into(), None, None)
-            })
+            .map_err(|failure| error::failure_to_err(py, failure.into(), None, None))
     }
 
     #[getter]

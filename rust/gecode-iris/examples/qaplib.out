@@ -17,4 +17,4 @@ formats/qaplib/cases/short-row/input.txt:5:3: unexpected input at the end of the
        |   ^
 spec: builder:2
 call site: gecode-iris/examples/qaplib.rs:19:15
-code E-INPUT-LINE-EXTRA, path [Field("a"), Index(1)]
+code E-INPUT-LINE-EXTRA, path a[1]
