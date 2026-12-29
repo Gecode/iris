@@ -73,6 +73,11 @@ concurrency:
   group: site-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
+# Full debug information more than doubles the cached target directories, and
+# the repository's caches share 10 GB. Line tables are enough for backtraces.
+env:
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -122,9 +127,9 @@ jobs:
             ~/.cargo/git
             rust/target
             python/target
-          key: site-cargo-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.identity }}-${{ hashFiles('rust/Cargo.lock', 'python/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml', 'python/src/**/*.rs', 'python/Cargo.toml', 'spec/0.1/grammar.ebnf', 'spec/0.1/errors.md') }}
+          key: site-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.identity }}-${{ hashFiles('rust/Cargo.lock', 'python/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml', 'python/src/**/*.rs', 'python/Cargo.toml', 'spec/0.1/grammar.ebnf', 'spec/0.1/errors.md') }}
           restore-keys: |
-            site-cargo-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.identity }}-${{ hashFiles('rust/Cargo.lock', 'python/Cargo.lock', 'rust-toolchain.toml') }}-
+            site-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.identity }}-${{ hashFiles('rust/Cargo.lock', 'python/Cargo.lock', 'rust-toolchain.toml') }}-
       # The build renders the Java and Kotlin API references with Gradle.
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:

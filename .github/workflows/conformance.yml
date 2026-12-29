@@ -37,6 +37,11 @@ on:
 permissions:
   contents: read
 
+# Full debug information more than doubles the cached target directories, and
+# the repository's caches share 10 GB. Line tables are enough for backtraces.
+env:
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
 jobs:
   historical:
     uses: ./.github/workflows/conformance-historical.yml
@@ -112,9 +117,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: conformance-live-msrv-cargo-${{ steps.msrv.outputs.version }}-${{ hashFiles('rust/Cargo.lock') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          key: conformance-live-msrv-cargo-lines-${{ steps.msrv.outputs.version }}-${{ hashFiles('rust/Cargo.lock') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
           restore-keys: |
-            conformance-live-msrv-cargo-${{ steps.msrv.outputs.version }}-${{ hashFiles('rust/Cargo.lock') }}-
+            conformance-live-msrv-cargo-lines-${{ steps.msrv.outputs.version }}-${{ hashFiles('rust/Cargo.lock') }}-
       - name: Build Rust workspace
         run: cargo "+${{ steps.msrv.outputs.version }}" build --workspace --locked
       # The ledger test reads the 0.1 format cases of the saved revision.

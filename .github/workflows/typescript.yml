@@ -43,6 +43,11 @@ concurrency:
   group: typescript-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
+# Full debug information more than doubles the cached target directories, and
+# the repository's caches share 10 GB. Line tables are enough for backtraces.
+env:
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
 jobs:
   test:
     strategy:
@@ -86,9 +91,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: typescript-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          key: typescript-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
           restore-keys: |
-            typescript-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+            typescript-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
       - run: npm ci
       - name: Check formatting
         run: npm run format:check
@@ -177,9 +182,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: typescript-client-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          key: typescript-client-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
           restore-keys: |
-            typescript-client-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+            typescript-client-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
       - run: npm ci
       - name: Build package
         run: npm run build
@@ -228,9 +233,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: typescript-round-trip-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          key: typescript-round-trip-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
           restore-keys: |
-            typescript-round-trip-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+            typescript-round-trip-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
       - run: npm ci
       - name: Build package
         run: npm run build

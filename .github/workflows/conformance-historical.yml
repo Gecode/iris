@@ -12,6 +12,11 @@ concurrency:
   group: conformance-historical-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
+# Full debug information more than doubles the cached target directories, and
+# the repository's caches share 10 GB. Line tables are enough for backtraces.
+env:
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
 jobs:
   test:
     strategy:
@@ -39,9 +44,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: conformance-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          key: conformance-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
           restore-keys: |
-            conformance-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+            conformance-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
       - name: Read Gecode pin
         id: reference
         run: |
@@ -166,9 +171,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: conformance-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          key: conformance-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
           restore-keys: |
-            conformance-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+            conformance-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
       - name: Build Rust workspace, runner and driver
         working-directory: rust
         run: cargo build --workspace --locked
@@ -238,9 +243,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: conformance-msrv-cargo-${{ steps.msrv.outputs.version }}-${{ hashFiles('rust/Cargo.lock') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          key: conformance-msrv-cargo-lines-${{ steps.msrv.outputs.version }}-${{ hashFiles('rust/Cargo.lock') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
           restore-keys: |
-            conformance-msrv-cargo-${{ steps.msrv.outputs.version }}-${{ hashFiles('rust/Cargo.lock') }}-
+            conformance-msrv-cargo-lines-${{ steps.msrv.outputs.version }}-${{ hashFiles('rust/Cargo.lock') }}-
       - name: Build Rust workspace
         run: cargo "+${{ steps.msrv.outputs.version }}" build --workspace --locked
       # The compile-fail snapshots record the pinned toolchain's messages. Overwriting them
@@ -269,9 +274,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: conformance-round-trip-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          key: conformance-round-trip-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
           restore-keys: |
-            conformance-round-trip-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+            conformance-round-trip-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
       - name: Round-trip accepted reader specs through the Rust builder
         working-directory: rust
         run: cargo test --locked -p gecode-iris --test builder_round_trip -- --nocapture

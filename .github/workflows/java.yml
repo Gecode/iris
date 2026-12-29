@@ -48,6 +48,11 @@ concurrency:
 # iris-consumer and iris-kotlin, which read Iris 1.0; conformance/gaps/java-tests.json
 # names the modules and tests that wait for their 1.0 ports. The historical
 # jobs run the saved Iris 0.1 build of every module.
+# Full debug information more than doubles the cached target directories, and
+# the repository's caches share 10 GB. Line tables are enough for backtraces.
+env:
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
 jobs:
   build:
     name: Build (${{ matrix.os }})
@@ -85,9 +90,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: java-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          key: java-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
           restore-keys: |
-            java-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+            java-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
       - name: Build and test
         run: ./gradlew build
       - name: Upload test reports
@@ -130,9 +135,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: java-historical-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          key: java-historical-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
           restore-keys: |
-            java-historical-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+            java-historical-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
       - name: Build and test
         run: ./gradlew build
       - name: Check conformance counts
@@ -182,9 +187,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: java-round-trip-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          key: java-round-trip-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
           restore-keys: |
-            java-round-trip-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+            java-round-trip-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
       - name: Round trip
         run: cargo test --locked -p gecode-iris --test builder_round_trip_java -- --ignored --nocapture
       - name: Kotlin round trip
