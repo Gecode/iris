@@ -2,7 +2,6 @@ package dev.gecode.iris.kotlin
 
 import dev.gecode.iris.Data
 import dev.gecode.iris.Value
-import java.math.BigInteger
 
 /**
  * Returns the value of the top-level field [name], as in `data["jobs"][0]["steps"]`.
@@ -11,88 +10,69 @@ import java.math.BigInteger
  */
 public operator fun Data.get(name: String): Value = root().get(name)
 
-/**
- * Returns the value of field [name] of this record.
- *
- * @throws IllegalStateException if this is not a record
- * @throws IllegalArgumentException if the record has no such field
- */
-public operator fun Value.get(name: String): Value = asRecord().get(name)
+/** Returns the top-level fields with their names, in the order of the result. */
+public fun Data.asSequence(): Sequence<Pair<String, Value>> = root().fields()
 
 /**
- * Follows indices into nested arrays, as in `data["jobs"][0]` or `data["grid"][1, 2]`.
+ * Returns the value of field [name] of this record, or of the arm that was read if this is a
+ * variant. A field that the reader spec declares and the input leaves out is a [Value.AbsentValue].
  *
- * @throws IllegalStateException if a level is not an array
+ * @throws IllegalStateException if this is neither a record nor a variant
+ * @throws IllegalArgumentException if the record has no such field
+ */
+public operator fun Value.get(name: String): Value = fieldRecord().get(name)
+
+/**
+ * Follows indices into nested arrays and matrices, as in `data["jobs"][0]` or `data["cost"][1, 2]`.
+ *
+ * @throws IllegalStateException if a level is neither an array nor a matrix
  * @throws IndexOutOfBoundsException if an index is out of range
  */
 public operator fun Value.get(vararg indices: Int): Value =
-    indices.fold(this) { value, index -> value.asArray().get(index) }
+    indices.fold(this) { value, index ->
+        when (value) {
+            is Value.ArrayValue -> value.get(index)
+            is Value.MatrixValue -> value.row(index)
+            else -> value.mismatch("an array or a matrix")
+        }
+    }
+
+/** Returns this value, or null if it is absent, as in `data["best"].orNull()?.asLong()`. */
+public fun Value.orNull(): Value? = takeUnless { it is Value.AbsentValue }
 
 /**
- * Returns this int.
+ * Returns the fields of this record with their names, or those of the arm that was read if this is
+ * a variant, in definition order.
  *
- * @throws IllegalStateException if this is not an int
+ * @throws IllegalStateException if this is neither a record nor a variant
  */
-public fun Value.asLong(): Long = (this as? Value.IntValue ?: mismatch("an int")).value
-
-/**
- * Returns this bigint.
- *
- * @throws IllegalStateException if this is not a bigint
- */
-public fun Value.asBigInteger(): BigInteger =
-    (this as? Value.BigIntValue ?: mismatch("a bigint")).value
-
-/**
- * Returns this float.
- *
- * @throws IllegalStateException if this is not a float
- */
-public fun Value.asDouble(): Double = (this as? Value.FloatValue ?: mismatch("a float")).value
-
-/**
- * Returns this value as a record, whose [Value.RecordValue.names] lists its fields.
- *
- * @throws IllegalStateException if this is not a record
- */
-public fun Value.asRecord(): Value.RecordValue = this as? Value.RecordValue ?: mismatch("a record")
-
-/**
- * Returns this value as a variant, whose [Value.VariantValue.tag] names the arm that was read and
- * whose [Value.VariantValue.record] holds the arm's fields.
- *
- * @throws IllegalStateException if this is not a variant
- */
-public fun Value.asVariant(): Value.VariantValue =
-    this as? Value.VariantValue ?: mismatch("a variant")
-
-/**
- * Returns this value as an array, whose [Value.ArrayValue.size] counts its elements.
- *
- * @throws IllegalStateException if this is not an array
- */
-public fun Value.asArray(): Value.ArrayValue = this as? Value.ArrayValue ?: mismatch("an array")
+public fun Value.fields(): Sequence<Pair<String, Value>> {
+    val record = fieldRecord()
+    return record.names().asSequence().map { name -> name to record.get(name) }
+}
 
 /**
  * Selects a path of fields, projecting each through arrays, as `data["jobs"].project("steps",
- * "duration")` gives the durations of each job's steps, empty jobs included. The result shares this
- * value's columns.
+ * "duration")` gives the durations of each job's steps, empty jobs included. In a variant the path
+ * starts at the arm that was read. The result shares this value's columns.
  *
- * @throws IllegalStateException if this is neither a record nor an array
+ * @throws IllegalStateException if this is not a record, a variant or an array
  * @throws IllegalArgumentException if a name selects no field
  */
 public fun Value.project(vararg names: String): Value =
     when (this) {
         is Value.RecordValue -> project(*names)
+        is Value.VariantValue -> record().project(*names)
         is Value.ArrayValue -> project(*names)
-        is Value.IntValue,
-        is Value.BigIntValue,
-        is Value.FloatValue,
-        is Value.BoolValue,
-        is Value.StringValue,
-        is Value.VariantValue,
-        is Value.MatrixValue,
-        is Value.AbsentValue -> mismatch("a record or an array")
+        else -> mismatch("a record, a variant or an array")
     }
 
-private fun Value.mismatch(kind: String): Nothing = error("${schema().toJson()} is not $kind")
+/** Returns this record, or the record of the arm that was read. */
+internal fun Value.fieldRecord(): Value.RecordValue =
+    when (this) {
+        is Value.RecordValue -> this
+        is Value.VariantValue -> record()
+        else -> mismatch("a record or a variant")
+    }
+
+internal fun Value.mismatch(kind: String): Nothing = error("${schema().toJson()} is not $kind")

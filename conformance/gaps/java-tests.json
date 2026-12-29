@@ -16,26 +16,6 @@
       "reason": "The saved module tests the 0.1 API. Its build is left out of java/settings.gradle.kts and the historical job runs it at the saved revision. The owning task ports it to 1.0.",
       "replacement": "java/iris-consumer"
     },
-    "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/ExtensionsTest.kt#anIntegerBecomesTheNearestDouble": {
-      "task": "v1-048",
-      "reason": "The saved test method uses 0.1 data or reaches behavior that the live package refuses. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/ExtensionsTest.kt#convertsToPrimitiveArrays"
-    },
-    "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/ExtensionsTest.kt#dataAsSequenceKeepsDefinitionOrder": {
-      "task": "v1-048",
-      "reason": "The saved test method uses 0.1 data or reaches behavior that the live package refuses. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/ExtensionsTest.kt#asSequenceViewsTheElements"
-    },
-    "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/ExtensionsTest.kt#findIsNullForAMissingEntry": {
-      "task": "v1-048",
-      "reason": "The saved test method uses 0.1 data or reaches behavior that the live package refuses. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/ExtensionsTest.kt#getMisuseIsNotAnIrisException"
-    },
-    "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/ExtensionsTest.kt#paramsOfAMapReachARead": {
-      "task": "v1-048",
-      "reason": "The saved test method uses 0.1 data or reaches behavior that the live package refuses. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/ExtensionsTest.kt#paramsComeFromAMapInItsOrder"
-    },
     "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/BuilderTest.kt#aFailedCheckNamesTheCallersLine": {
       "task": "v1-049",
       "reason": "The saved test method builds or reads a spec through the Kotlin builder, which refuses to build until spec builders write Iris 1.0. The historical job runs it at the saved revision. The owning task restores it for 1.0.",

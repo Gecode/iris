@@ -496,9 +496,8 @@ reported upstream. Gecode itself needs no changes.
     involved.
 - `iris-kotlin`: operator `get` (`data["clause"][3]`), extensions that
   return `IntArray`, `LongArray`, and `DoubleArray`, `Sequence` views,
-  `Params` from `mapOf(...)`, and later delegated properties
-  (`val n: Int by data`) and a kotlinx.serialization decoder into data
-  classes.
+  `Params` from `mapOf(...)`, delegated properties (`val n: Int by data`),
+  and later a kotlinx.serialization decoder into data classes.
 - Tests: JUnit 5, plus the conformance driver as a Gradle task. JMH
   benchmarks on the format library inputs.
 

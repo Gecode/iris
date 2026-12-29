@@ -3,6 +3,7 @@ package dev.gecode.iris.kotlin
 import dev.gecode.iris.Data
 import dev.gecode.iris.ErrorCode
 import dev.gecode.iris.IrisException
+import dev.gecode.iris.ReadOptions
 import dev.gecode.iris.Spec
 import dev.gecode.iris.Value
 import java.math.BigInteger
@@ -89,7 +90,6 @@ class ExtensionsTest {
             data["x"].asVariant().record()["top"].asBigInteger(),
         )
         assertThrows<IllegalStateException> { data["x"].asRecord() }
-        assertThrows<IllegalStateException> { data["x"].project("top") }
         assertThrows<IllegalStateException> { rows[0].asVariant() }
         assertThrows<IllegalStateException> { rows[0]["xs"].asBigInteger() }
     }
@@ -121,6 +121,14 @@ class ExtensionsTest {
     }
 
     @Test
+    fun anIntIsNeverRoundedToADouble() {
+        val value = read("a: [1] int\n", "9007199254740993")["a"]
+        assertThrows<IllegalStateException> { value.toDoubleArray() }
+        assertThrows<IllegalStateException> { value[0].asDouble() }
+        assertArrayEquals(longArrayOf(9007199254740993), value.toLongArray())
+    }
+
+    @Test
     fun arrayMisuseIsNotAnIrisException() {
         assertThrows<IllegalStateException> { rows.toLongArray() }
         assertThrows<IllegalStateException> { rows.toIntArray() }
@@ -143,6 +151,13 @@ class ExtensionsTest {
     @Test
     fun aSingleValueHasNoElements() {
         assertThrows<IllegalStateException> { rows[0]["m"].asSequence().count() }
+    }
+
+    @Test
+    fun dataAsSequenceKeepsDefinitionOrder() {
+        val data = read("b: int\na: int\n", "1 2")
+        assertEquals(listOf("b", "a"), data.asSequence().map { (name, _) -> name }.toList())
+        assertEquals(listOf(1L, 2L), data.asSequence().map { (_, it) -> it.asLong() }.toList())
     }
 
     @Test
@@ -177,6 +192,14 @@ class ExtensionsTest {
     fun paramsComeFromAMapInItsOrder() {
         val params = mapOf("b" to "1", "a" to "2").toParams()
         assertEquals(listOf("b" to "1", "a" to "2"), params.values().toList())
+    }
+
+    @Test
+    fun paramsOfAMapReachARead() {
+        val spec = Spec.parse("param k: int = 1\na = k\n")
+        val options = ReadOptions.of().withParams(mapOf("k" to "5").toParams())
+        assertEquals(5, spec.read(byteArrayOf(), "input", options)["a"].asLong())
+        assertEquals(1, spec.read("")["a"].asLong())
     }
 
     @Test

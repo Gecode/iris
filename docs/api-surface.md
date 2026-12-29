@@ -413,7 +413,8 @@ the sealed `Value` and `Schema`, `Selector`, `InstanceKey`, `Instances`,
 `Spec.parse`. `ReadOptions` carries the parameters and an opt-in maximum of
 work of one read, in place of overloads that take `Params`, and a stop at a
 limit throws `ResourceStopException`, which is no `IrisException`
-([ADR 0021](adr/0021-resource-limits.md)). `Entry`, `ValueType`, `Location` and
+([ADR 0021](adr/0021-resource-limits.md)). `getInt` and `toIntArray` narrow to
+`int`, and throw `NarrowingException` with the value and its path from the root. `Entry`, `ValueType`, `Location` and
 `RecordReader` are gone, and typed handles return with the 1.0 views and
 builders. [The README](../java/README.md) describes the API.
 
@@ -437,6 +438,15 @@ the builder DSL. `checkDependencies` allows only the Kotlin standard
 library and `dev.gecode:iris`. The DSL takes the scope as a context
 parameter, which is stable in Kotlin 2.4
 ([builders.md](builders.md)).
+
+For Iris 1.0 the data extensions are 33 declarations in six files: access and
+kinds in `Access.kt` and `Kinds.kt`, bulk conversions and sequences in
+`Extensions.kt`, `tagAs` and destructuring in `Variants.kt`, delegated
+properties and `Schema.decimalPlaces` in `Properties.kt`, and `Map.toParams`,
+`Library.with(String, Int)` and the components of `CatalogEntry` in
+`Operations.kt`. `Map.toParams` keeps its signature. `Data.asSequence` gives
+pairs, since `Entry` is gone. [The README](../java/iris-kotlin/README.md) lists
+them and names what callers use from Java directly. The table below is of 0.1.
 
 | Item | Where | Used by | Proposed tier | Marker or mechanism | Reason | Change needed before 1.0 (candidate) |
 |---|---|---|---|---|---|---|
@@ -495,7 +505,7 @@ offers today; "none" means the operation does not exist in that API.
 | Entries in definition order, with name, value type and depth | `Data::entries`, `value.rs:168` | `Data.entries` of `Entry(name, value_type, depth)`, `_native.pyi:65` | `Data.entries` of `Entry`, `data.ts:41` | `Data::size`, `name(i)`, `value(i)`, `data.hpp:560`–`564` | `Data.entries`, `Data.java:42` | — |
 | Access by name and path | `Data::value(name, path)`, `int`, `ints`, `value.rs:171`–`182` | `data[name]` (whole value), `ints(name, *path)`, `_native.pyi:69`, `:76` | `int`, `float`, `string`, `ints`, `value(name, path)`, `data.ts:85`–`134` | `at`, `integer`, `number`, `text`, `ints`, `floats`, `data.hpp:579`–`598` | `Data.get(name)`, `Value.get(i)`, `Value.java:42` | Python copies a whole value into Python objects |
 | Rectangular numeric arrays as one sequence | `Value::leaves` (row-major leaves, no shape check), `value.rs:258` | `array()` gives a numpy array when numpy is present and the array is rectangular, `_native.pyi:79` | one row only: `ints`, `bigInts`, `data.ts:107`, `:115` | `flat_ints<D>`, `flat_floats<D>` with extents, `data.hpp:120` | one row only: `longs`, `doubles`, `Value.java:221`, `:227` | [Idea entry](1.0-ideas.md#give-every-implementation-flat-access-to-rectangular-numeric-arrays) |
-| Checked narrowing of integers | none | not needed | none | `narrow<T>` for values, spans and flat arrays, with the value, its indices and the call site in the error, `data.hpp:403` | `Value.ints()` narrows a one-dimensional array with `Math.toIntExact`, whose error names neither the index nor the entry, `Value.java:86`; Kotlin's `Value.toIntArray()`, `Extensions.kt:24` | [Idea entry](1.0-ideas.md#give-every-implementation-checked-integer-narrowing-where-it-applies) |
+| Checked narrowing of integers | none | not needed | none | `narrow<T>` for values, spans and flat arrays, with the value, its indices and the call site in the error, `data.hpp:403` | `Value.ints()` narrows a one-dimensional array with `Math.toIntExact`, whose error names neither the index nor the entry, `Value.java:86`; Kotlin's `Value.toIntArray()`, `Extensions.kt:24`. In 1.0 `getInt` and `toIntArray` throw `NarrowingException` with the value and its path, and Kotlin shares them | [Idea entry](1.0-ideas.md#give-every-implementation-checked-integer-narrowing-where-it-applies) |
 | Typed handles | `Handle`, `Data::get`, `handle.rs:391`, `:417` | `Field`, `data[field]`, in `gecode_iris.build` | `Handle`, `data.get`, `handle.ts:23`, `data.ts:150` | `iris::Field`, `data.get`, `handle.hpp:340` | `Field`, `Data.get(Field)`, `Field.java:17`; records through `RecordReader`, `RecordReader.java:35` | Java alone reads records; Python's handle type is in the builder module |
 | Integers | `i64` | `int` | `number` from −(2^53−1) to 2^53−1, throwing outside it, or `bigint` through `bigInt` and `bigInts` | `std::int64_t` | `long` | Big integers depend on design-014 ([ADR 0014](adr/0014-integers-beyond-64-bits.md)) |
 | Canonical JSON of data | `Data::to_json` returns bytes and a `serde_json::Error`, `json.rs:9` | `to_json() -> str`, `_native.pyi:89` | `toJSON(): string`, `data.ts:181` (D5) | none in the library | `Data.toJson()`, `Data.java:87` | C++ has none; TypeScript's name collides with `JSON.stringify` |

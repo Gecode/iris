@@ -76,6 +76,10 @@
 - A stop at a limit throws the new `ResourceStopException`, which is no
   `IrisException`. It replaces the `IllegalStateException` of a reader spec
   that nests too deeply or expands too far, and of an array that is too long.
+- `RecordValue`, `ArrayValue` and `MatrixValue` have `getInt`, and the last two
+  `toIntArray`. An int that does not fit a Java `int` throws the new
+  `NarrowingException`, an `ArithmeticException` with the int and its path from
+  the root record.
 - `Data.toDzn()` writes MiniZinc data with the names and layout that the
   Specification derives from the schema.
 - `Spec.read(Path)`, `readAll(Path)` and `catalog(Path)` check the parameters
@@ -113,9 +117,18 @@
   for every `Value`; `toIntArray`, `toLongArray`, `asSequence` and `leaves`
   take arrays of the 1.0 values, `asDouble` reads a float, `toDoubleArray`
   takes an array of floats, `asBigInteger` reads a bigint and `asVariant` the
-  value of a choice. `Data.asSequence` is removed until the complete
-  data bindings. The spec builder still prints
+  value of a choice. The spec builder still prints
   Iris 0.1 and refuses to build until builders write Iris 1.0.
+- `dev.gecode:iris-kotlin` covers all data and operations of the Java library.
+  `asBoolean`, `asString` and `asMatrix` complete the kinds, `orNull` turns an
+  absent value into null, and paths, projections, bulk conversions and `leaves`
+  go through matrices and the arm of a variant. `toBigIntegerArray` is new, and
+  `toIntArray` throws `NarrowingException` with the path. `val n: Int by data`
+  reads the field that a property names, a decimal as a `BigDecimal` too.
+  `tagAs` gives the arm of a choice as an enum constant, and `VariantValue` and
+  `CatalogEntry` can be destructured. `Data.asSequence` and `Value.fields` give
+  pairs of names and values, `Schema.decimalPlaces` the places of a decimal, and
+  `Library.with` takes an `Int`.
 - `dev.gecode:iris-processor` is left out of the build until its 1.0 port.
 
 ## 0.1.0 (unpublished)

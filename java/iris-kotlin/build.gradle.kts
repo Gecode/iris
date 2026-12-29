@@ -11,7 +11,7 @@ dependencies {
     api(project(":iris"))
     api(libs.kotlin.stdlib)
     testImplementation(libs.kotlin.compiler)
-    // JobShopTest reads the opening job shop of the Java consumer through the Kotlin extensions.
+    // JobShopTest and FormatsTest compare what Kotlin reads with what the Java consumer reads.
     testImplementation(project(":iris-consumer"))
 }
 
@@ -27,7 +27,10 @@ tasks.compileJava {
 
 tasks.test {
     dependsOn(tasks.jar)
-    systemProperty("iris.repository", rootDir.parentFile.path)
+    val repository = rootDir.parentFile
+    systemProperty("iris.repository", repository.path)
+    // FormatsTest reads the readers and cases of the format library.
+    inputs.dir(repository.resolve("formats")).withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("iris.kotlinJar", tasks.jar.get().archiveFile.get().asFile.path)
     systemProperty(
         "iris.kotlinArguments",

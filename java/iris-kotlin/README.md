@@ -15,45 +15,121 @@ import dev.gecode.iris.kotlin.*
 val spec = Spec.parse(source, "jobshop.iris")
 try {
     val data = spec.read("2\n2 0 4 1 3\n0\n", "in.txt")
+    val n: Int by data                                            // 2
     val machine = data["jobs"][0]["steps"][1]["machine"].asLong()  // 1
     val durations = data["jobs"].project("steps", "duration")    // [[4,3],[]]
     val first: IntArray = durations[0].toIntArray()
     val empty = data["jobs"][1]["steps"].asArray().size()         // 0
     val total = durations.leaves().sumOf { it.asLong() }
 } catch (failure: IrisException) {
-    failure.error().inputSpan()  // the failing token in the input
-    failure.error().path()       // such as jobs[0].steps[1].machine
+    failure.error().inputSpan  // the failing token in the input
+    failure.error().path       // such as jobs[0].steps[1].machine
 }
 ```
+
+## Extensions
 
 | Extension | Result |
 |---|---|
 | `data[name]` | The top-level field `name` of `Data.root()`. |
-| `value[name]` | The field of a record. |
-| `value[i, j, ...]` | The element that the indices select through nested arrays. |
-| `value.asLong()` | The int. |
-| `value.asBigInteger()` | The bigint. |
-| `value.asDouble()` | The float. |
-| `value.asRecord()`, `value.asArray()` | The value as the Java `RecordValue` or `ArrayValue`, whose `names()`, `size()` and typed getters then apply. |
-| `value.asVariant()` | The value of a choice as the Java `VariantValue`, whose `tag()` and `record()` give the arm. |
-| `value.project(names...)` | The Java projection of a record or an array: the field path selected through arrays, empty rows included, sharing the read's columns. |
-| `value.toIntArray()` | A new `IntArray` of an array of ints, or `ArithmeticException` for an int that does not fit an `Int`. |
-| `value.toLongArray()` | A new `LongArray` of an array of ints. |
-| `value.toDoubleArray()` | A new `DoubleArray` of an array of floats. |
-| `value.asSequence()` | The elements of an array, made as the sequence reaches them. |
-| `value.leaves()` | The ints and records at any depth, in row order. It keeps its place in a list rather than recursing. |
+| `value[name]` | The field of a record, or of the arm that a variant read. |
+| `value[i, j, ...]` | The element that the indices select through nested arrays and matrices. |
+| `val n: Int by data`, `val w: Long by record` | The field that the property names, converted to its type; see [Properties](#properties). |
+| `value.orNull()` | The value, or null if it is absent. |
+| `value.asLong()`, `asBigInteger()`, `asDouble()`, `asBoolean()`, `asString()` | The int, bigint, float, bool or string. |
+| `value.asRecord()`, `asVariant()`, `asArray()`, `asMatrix()` | The value as the Java view, whose `names()`, `tag()`, `size()`, `rows()` and typed getters then apply. |
+| `value.project(names...)` | The Java projection of a record, a variant's arm or an array: the field path selected through arrays, empty rows included, sharing the read's columns. |
+| `value.toIntArray()` | A new `IntArray` of an array or matrix of ints, or `NarrowingException` with the path of the first int that does not fit an `Int`. |
+| `value.toLongArray()`, `toDoubleArray()`, `toBigIntegerArray()` | A new array of an array or matrix of ints, floats or bigints. A matrix gives its cells row by row. |
+| `data.asSequence()`, `value.fields()` | The names and values of the fields, in definition order. |
+| `value.asSequence()` | The elements of an array or the rows of a matrix, made as the sequence reaches them. |
+| `value.leaves()` | What is inside arrays and matrices at any depth, in row order. It keeps its place in a list rather than recursing. |
+| `val (tag, arm) = variant` | The tag and the record of the arm that was read. |
+| `variant.tagAs<E>()` | The constant of the enum `E` that names the arm; see [Variants](#variants). |
+| `schema.decimalPlaces` | The number of places of a decimal, also inside arrays, matrices and optional schemas, or null. |
 | `map.toParams()` | `Params` in the map's iteration order, for `ReadOptions.of().withParams(...)`. |
+| `library.with(name, int)` | The library with an `Int` constant, such as `Int.MAX_VALUE`, which Kotlin does not widen to the `long` of the Java method. |
+| `for ((index, key, rejection) in catalog)` | The components of a `CatalogEntry`. |
 
 Misuse throws what the Java API throws, never `IrisException`:
-`IllegalStateException` for a value of another kind, `IllegalArgumentException`
-for a missing field and `IndexOutOfBoundsException` for a missing element.
-Each read makes its own data, so a later read of the same spec leaves retained
-values and views unchanged. `Data.asSequence`, strings and absent
-values return with the complete data bindings of task v1-048.
+`IllegalStateException` for a value of another kind or an absent one,
+`IllegalArgumentException` for a missing field and `IndexOutOfBoundsException`
+for a missing element. Each read makes its own data, so a later read of the
+same spec leaves retained values and views unchanged.
 
-`JobShopTest` reads the opening job shop of `java/iris-consumer` through these
-extensions: nested records, the empty job, the projection, both opening
-failures with their spans and paths, and a later read.
+### Properties
+
+```kotlin
+val capacity: BigDecimal by data   // 100.0, a decimal with its places
+val sizes: Value.ArrayValue by data
+val best: Long? by data            // null if the section did not occur
+```
+
+The type is `Int`, `Long`, `BigInteger`, `BigDecimal`, `Double`, `Boolean`,
+`String`, `Value` or one of the views, and nullable for a field that may be
+absent. An `Int` that does not fit throws `NarrowingException`. The property has
+the name of the field, so a field in snake case is `data["best_bins"].asLong()`
+unless the project allows such names. Every use of the property reads the field
+again and throws its errors there, not at the declaration. Primitive arrays are
+left out, since each use would copy: call `sizes.toIntArray()` once.
+
+### Variants
+
+```kotlin
+enum class Cost { HARD, SOFT }
+
+val cost = clause["cost"].asVariant()
+when (cost.tagAs<Cost>()) {
+    Cost.HARD -> hard.add(literals)
+    Cost.SOFT -> soft.add(cost["weight"].asBigInteger() to literals)
+}
+```
+
+The compiler checks that the `when` covers the enum, and `tagAs` that the enum
+covers the arms of the schema, whichever arm was read: an arm without a
+constant throws `IllegalArgumentException`. Names match tags ignoring case.
+
+## What to use from Java directly
+
+The rest of [the Java API](../README.md) reads well from Kotlin, so it has no
+extension:
+
+```kotlin
+val gecode = Library.of("Gecode").with("max_int", Int.MAX_VALUE)
+val spec = Spec.parse(source, "jobs.iris", listOf(gecode))
+val options = ReadOptions.of()
+    .withParams(mapOf("longest" to "100").toParams())
+    .withMaxWork(50_000_000)
+val data = spec.read(Path("jobs.txt"), options)
+
+spec.read(text, Selector.key("ft06"))
+val seeds = spec.readAll(text).map { it["seed"].asLong() }
+for ((index, key, rejection) in spec.catalog(text)) {
+    if (rejection != null) println("$index $key: ${rejection.code}")
+}
+```
+
+- `ReadOptions` takes the place of default arguments. It goes with bytes or a
+  `Path`, so a string is `text.toByteArray()` with an origin.
+- `Instances` and `Catalog` are `Iterable`, so `map`, `filter` and `for` apply,
+  and `instances[i]` calls their `get`. All data of one `readAll` shares the
+  fields above `instances`.
+- The components of the records are properties: `error.inputSpan`,
+  `error.path`, `span.line`, `key.value`.
+- `Value`, `Schema`, `InstanceKey` and `PathElement` are sealed, so a `when`
+  over their kinds needs no `else`. `PathElement.text(path)` writes a path.
+- `ResourceStopException` is no `IrisException`: catch it separately.
+- `record.getInt(name)`, `array.getInt(i)` and `matrix.getInt(i, j)` read one
+  int as an `Int`, and `matrix.rows()` and `columns()` are both known when the
+  matrix is empty. There is no `asInt()`, since a single int does not know the
+  path that its error should name.
+- `toJson()` and `toDzn()` write the data.
+
+`DataTest` covers each kind of value and the properties, and `OperationsTest`
+the operations. `JobShopTest` reads the opening job shop of
+`java/iris-consumer` through these extensions, and `FormatsTest` the WCNF,
+Taillard, bin packing and DIMACS colouring readers of `formats/`; both compare
+the result with what the Java consumer builds.
 
 The Java API is `@NullMarked`, and the compiler runs with
 `-Xjspecify-annotations=strict`, so Kotlin sees results marked `@Nullable`, such
