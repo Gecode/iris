@@ -205,7 +205,10 @@ fn rejected_library(case: &GeneratedCase, reply: &Reply) -> Option<usize> {
 /// One reader reports an invalid library and the other an error of the
 /// reader spec that is not one of its syntax. A reader that rejects the name
 /// of a library (question 4) and still reports the reader spec's error first
-/// also stops at another one than a reader that accepts the name.
+/// also stops at another one than a reader that accepts the name. Two
+/// readers that reject the library can also both stop before it: one at a
+/// number or pattern, the only errors that it puts before a library, and the
+/// other at an error that starts earlier.
 fn library_order(case: &GeneratedCase, left: &Reply, right: &Reply) -> bool {
     let (left_library, right_library) = (library_error(case, left), library_error(case, right));
     match (left_library, right_library) {
@@ -217,8 +220,42 @@ fn library_order(case: &GeneratedCase, left: &Reply, right: &Reply) -> bool {
                 declared_name(library).is_some_and(|(_, name)| RESERVED.contains(&name))
             }) && later_spec_error(left)
                 && later_spec_error(right)
+                || invalid_namespace(case)
+                    && (stops_at_literal(left, right) || stops_at_literal(right, left))
         }
     }
+}
+
+/// Whether a library of `case` is called `iris` or repeats an earlier name.
+fn invalid_namespace(case: &GeneratedCase) -> bool {
+    let names: Vec<_> = case
+        .libraries
+        .iter()
+        .filter_map(|library| declared_name(library).map(|(_, name)| name))
+        .collect();
+    names
+        .iter()
+        .enumerate()
+        .any(|(index, name)| *name == "iris" || names[..index].contains(name))
+}
+
+/// Whether `reply` is the error of a number or pattern of the reader spec and
+/// `other` another later error of it that starts before.
+fn stops_at_literal(reply: &Reply, other: &Reply) -> bool {
+    let error = |reply: &Reply| match &reply.outcome {
+        Ok(Outcome::DraftError(error)) if later_spec_error(reply) => Some((
+            error["code"].as_str().map(str::to_owned),
+            error["spec_span"]["start"].as_u64()?,
+        )),
+        _ => None,
+    };
+    let (Some((code, start)), Some((_, before))) = (error(reply), error(other)) else {
+        return false;
+    };
+    matches!(
+        code.as_deref(),
+        Some("E-SOURCE-NUMBER" | "E-SOURCE-PATTERN")
+    ) && before < start
 }
 
 /// Whether `reply` rejects a library declaration of `case`: a constant or the
@@ -536,6 +573,13 @@ mod tests {
         // unless one of them rejected the name of a library first.
         let unknown = source("E-SOURCE-NAME", 5, 6);
         assert_eq!(excused(&iris, &unknown, &repeated), None);
+        // Both can also stop before the library, one of them only at a number.
+        let number = source("E-SOURCE-NUMBER", 7, 9);
+        assert_eq!(excused(&iris, &number, &repeated), Some("library-order"));
+        let valid = case(&["library limits\n"]);
+        assert_eq!(excused(&valid, &number, &repeated), None);
+        let later = source("E-SOURCE-CONTEXT", 10, 11);
+        assert_eq!(excused(&iris, &number, &later), None);
         let reserved = case(&["library int\n"]);
         assert_eq!(
             excused(&reserved, &unknown, &repeated),
