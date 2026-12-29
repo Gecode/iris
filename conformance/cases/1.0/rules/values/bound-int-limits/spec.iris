@@ -1,0 +1,7 @@
+n: int
+check n > 9223372036854775806 "greatest"
+sections until eof {
+  required when n >= iris.max_int a: "A" int
+  required when !(n > iris.max_int) b: "B" int
+  required when n == iris.max_int c: "C" int
+}

@@ -1,0 +1,4 @@
+# Derivation: 0 < n bounds n from below by 1, as n > 0 does, and 1 decides a and 1 <= n. The arm
+#   d needs n of 2 or more, which 1 does not decide.
+section = "spec/1.0/values.md#integer-bounds"
+source = "spec:spec/1.0/values.md#integer-bounds"

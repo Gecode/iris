@@ -1,0 +1,4 @@
+# Derivation: The bound of the check in the element reader holds for that element alone, so it
+#   makes the field a of its record required and says nothing of the m outside.
+section = "spec/1.0/values.md#integer-bounds"
+source = "spec:spec/1.0/values.md#integer-bounds"

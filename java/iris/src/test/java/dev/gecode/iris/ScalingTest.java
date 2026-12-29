@@ -79,6 +79,13 @@ class ScalingTest {
                       + "}\n"
                       + repeat(n, "check k != # \"m\"")),
           new Family(
+              "arms that a bound requires",
+              n ->
+                  "k: int\nsections until eof {\n"
+                      + repeat(n, "required when k > # a#: \"L#\" int")
+                      + "}\n"
+                      + repeat(n, "check k > # \"m\"")),
+          new Family(
               "comment prefixes", n -> "comment " + repeat(n, "\"c#;\"", " ") + "\nn: int\n"));
 
   /** Returns the nanoseconds that {@code count} preparations of {@code spec} take. */
@@ -381,6 +388,75 @@ class ScalingTest {
     assertEquals("a b c d", optionalFields(spec + "rows: [k] { check k == 1 \"m\" }\n"));
   }
 
+  /**
+   * A check and the arms that it leaves optional: those whose condition it decides false or not at
+   * all.
+   */
+  private record Decided(String known, String optional) {}
+
+  @Test
+  void decidesTheArmsThatABoundRequires() {
+    String fields = "k: int\nb: bigint\nxs: [k] int\n";
+    String sections =
+        """
+        sections until eof {
+          required when k > 0 a: "a" int
+          required when 1 > k c: "c" int
+          required when !(k <= 1) d: "d" int
+          required when k != 0 e: "e" int
+          required when k == 3 f: "f" int
+          required when k <= 5 g: "g" int
+          required when b >= 100000000000000000000n h: "h" int
+          required when size(xs) != 0 i: "i" int
+          required when k < 9223372036854775807 j: "j" int
+        }
+        """;
+    for (Decided decided :
+        List.of(
+            new Decided("true", "a c d e f g h i j"),
+            new Decided("k > 0", "c d f g h i j"),
+            new Decided("0 < k", "c d f g h i j"),
+            new Decided("!(k > 0)", "a d e f h i"),
+            new Decided("0 >= k", "a d e f h i"),
+            new Decided("k > 1", "c f g h i j"),
+            new Decided("k > -1", "a c d e f g h i j"),
+            new Decided("k > -2 && k != 0", "a c d f g h i j"),
+            new Decided("k == 3", "c h i"),
+            new Decided("!(k != 3)", "c h i"),
+            new Decided("k != 3", "a c d e f g h i j"),
+            new Decided("k >= 3 && 3 >= k", "c h i"),
+            // Of two bounds that hold together the tighter one, and where paths meet the weaker
+            // one.
+            new Decided("k > 0 && k > 1", "c f g h i j"),
+            new Decided("k > 0 || k > 1", "c d f g h i j"),
+            new Decided("k > 1 || b > 0n", "a c d e f g h i j"),
+            new Decided("k < 1 || k == 5", "a c d e f h i"),
+            new Decided("!(k <= 1 || k >= 6)", "c f h i"),
+            new Decided("b > 99999999999999999999n", "a c d e f g i j"),
+            new Decided("b > -(-99999999999999999999n)", "a c d e f g i j"),
+            new Decided("b > 99999999999999999998n", "a c d e f g h i j"),
+            new Decided("size(xs) > 0", "a c d e f g h j"),
+            new Decided("size(xs) >= 0", "a c d e f g h i j"),
+            // Bounds of values that are not k.
+            new Decided("k + 0 > 0", "a c d e f g h i j"),
+            new Decided("all(x in xs: k > 0 && x > 0)", "a c d e f g h i j"),
+            // No value satisfies these, and the first fact decides.
+            new Decided("k > 5 && k < 3", "c f g h i j"),
+            new Decided("k < 3 && k > 5", "a c d e f h i"),
+            new Decided("k == 1 && k == 2", "c d f h i"),
+            new Decided("k != 3 && k == 3", "c f h i"),
+            new Decided("k != 0 && k >= 0 && k <= 0", "a d f h i"),
+            new Decided("k >= 0 && k <= 0 && k != 0", "a d e f h i"),
+            new Decided("k < 10 && k > 7 && k < 5", "c f g h i"))) {
+      String known = decided.known();
+      String check = "check " + known + " \"m\"\n";
+      assertEquals(decided.optional(), optionalFields(fields + sections + check), known);
+      assertEquals(decided.optional(), optionalFields(fields + check + sections), known);
+      String named = "let known = " + known + "\n" + sections + "check known \"m\"\n";
+      assertEquals(decided.optional(), optionalFields(fields + named), known);
+    }
+  }
+
   @Test
   void theOutermostOfContradictoryFactsDecides() {
     // No read passes both checks, and Rust and C++ keep the arm of the first one too.
@@ -424,6 +500,9 @@ class ScalingTest {
     String deep = chain(20_000, "b0");
     assertEquals("a", optionalFields(deep));
     assertEquals("", optionalFields(deep + "check b0 \"m\"\n"));
+    String bounds = chain(20_000, "k > 0");
+    assertEquals("a", optionalFields(bounds + "check k > 0 \"m\"\n"));
+    assertEquals("", optionalFields(bounds + "check k >= 1 && k < 2 \"m\"\n"));
   }
 
   @Test

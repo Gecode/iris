@@ -1,0 +1,4 @@
+# Derivation: No row passes the checks. s == "x" and i == 1 come first and decide the conditions
+#   on s and i. After j != 3, j == 3 stays false, but its two bounds hold, so j > 2 is true.
+section = "spec/1.0/values.md#contradictory-facts"
+source = "spec:spec/1.0/values.md#contradictory-facts"

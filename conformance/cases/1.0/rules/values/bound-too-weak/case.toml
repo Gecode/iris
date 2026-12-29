@@ -1,0 +1,4 @@
+# Derivation: n is at least 1, which decides neither n > 1, n == 1 nor n < 9, so their arms stay
+#   optional, and it decides n > -1.
+section = "spec/1.0/values.md#integer-bounds"
+source = "spec:spec/1.0/values.md#integer-bounds"

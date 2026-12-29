@@ -1,0 +1,7 @@
+n: 1..
+m: 1..
+check n > m || n == m "at least m"
+check n - 1 >= 0 "positive"
+sections until eof {
+  required when n > 0 a: "A" int
+}

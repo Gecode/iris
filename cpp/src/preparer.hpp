@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <deque>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -66,6 +67,8 @@ struct Typed {
   const Decision *decision = nullptr;
   /// The path it names directly through record fields, if it is one
   std::optional<FactPath> direct{};
+  /// The path of the size it is, if it is `size` of a direct path
+  std::optional<FactPath> measured{};
   /// Whether the value of a path is present in every instance that the
   /// checks before it accept, by its type and the tags they give
   bool certain = false;
@@ -111,14 +114,15 @@ struct Scope {
   /// The number of entries a lookup sees: all but while a named reader
   /// defined before some of them expands
   std::size_t visible = std::numeric_limits<std::size_t>::max();
-  /// The tag and literal facts that hold in the rest of the scope, or until
-  /// a logical operand, filter or conditional reader that assumes them
+  /// The tag, literal and bound facts that hold wherever reading continues,
+  /// in the rest of the scope,
+  /// or until a logical operand, filter or conditional reader that assumes them
   /// ends, and the number of them a named reader sees as `visible` does
-  FactList tags{};
-  std::size_t visible_tags = std::numeric_limits<std::size_t>::max();
-  /// The facts that the checks of an instance establish, seen likewise. A
-  /// rejected instance is still read and computed, so only later checks and
-  /// the public schema rely on them
+  FactList always{};
+  std::size_t visible_always = std::numeric_limits<std::size_t>::max();
+  /// The same with those that the checks of an instance establish, in one
+  /// order, seen likewise. A rejected instance is still read and computed, so
+  /// only later checks and the public schema rely on them
   FactList accepted{};
   std::size_t visible_accepted = std::numeric_limits<std::size_t>::max();
 
@@ -142,6 +146,10 @@ struct Requirement {
   std::size_t node = 0;
 };
 
+/// The indices of requirements by a bigint, in the order of the bigints
+using Compared = std::map<String, Seq<std::size_t>, BigIntLess,
+                          Allocator<std::pair<const String, Seq<std::size_t>>>>;
+
 /// The member of a variant that the uses of its name select while no tag is
 /// known
 struct Member {
@@ -160,11 +168,15 @@ struct NameIndex {
   std::size_t count = 0;
 };
 
-/// A named reader and the entries and tag facts of each scope it sees
+/// The numbers of facts of a scope: those that always hold and the accepted
+/// ones
+using Assumptions = std::pair<std::size_t, std::size_t>;
+
+/// A named reader and the entries and facts of each scope it sees
 struct Definition {
   const Reader *reader = nullptr;
   Seq<std::size_t> snapshot{};
-  Seq<std::size_t> tag_snapshot{};
+  Seq<std::size_t> always_snapshot{};
   Seq<std::size_t> accepted_snapshot{};
 };
 
@@ -258,17 +270,22 @@ private:
                                       std::size_t slot) const;
   void bindable(const Name &name) const;
   void declarable(const Name &name, const Target &target);
-  /// Assume the tag facts `tags` in the innermost scope
-  void assume(Seq<FactPath> tags);
-  /// Return the number of tag facts of the innermost scope, and drop those
-  /// after the first `kept`
-  [[nodiscard]] std::size_t assumptions() const {
-    return scopes_.back().tags.size();
+  /// Assume in the innermost scope the tag, literal and bound facts of a
+  /// boolean with the value `holds`. One that contradicts the facts before it
+  /// adds nothing
+  void assume(const Facts &facts, bool holds);
+  /// Return the number of facts of the innermost scope, and drop those after
+  /// the first `kept`
+  [[nodiscard]] Assumptions assumptions() const {
+    return {scopes_.back().always.size(), scopes_.back().accepted.size()};
   }
-  void forget(std::size_t kept) { scopes_.back().tags.truncate(kept); }
+  void forget(const Assumptions &kept) {
+    scopes_.back().always.truncate(kept.first);
+    scopes_.back().accepted.truncate(kept.second);
+  }
   /// Return the facts visible in every scope, outermost first, with those
-  /// of the checks of an instance
-  [[nodiscard]] KnownFacts visible_facts() const;
+  /// of the checks of an instance if `accepted`
+  [[nodiscard]] KnownFacts visible_facts(bool accepted) const;
   /// Return the arm of the variant at `path` that a visible tag fact gives,
   /// also one that the checks of an instance establish if `accepted`
   [[nodiscard]] std::optional<std::size_t> known_tag(const FactPath &path,
@@ -411,9 +428,12 @@ private:
   Typed condition(const Expr &expr);
   /// Keep `decision` for as long as this prepares
   const Decision *decided(Decision decision);
-  /// Narrow the schema of the data by the facts that a passed check
-  /// establishes about the fields of `target`
-  void narrow(const Facts &facts, const Target &target);
+  /// Apply the `facts` of a passed check to the schema of the data and to the
+  /// rest of the scope. One that contradicts the facts before it adds nothing
+  void establish(const Facts &facts, const Target &target);
+  /// Narrow the schema of the data by `guaranteed`, the facts of a passed
+  /// check, about the fields of `target`
+  void narrow(const FactList &guaranteed, const Target &target);
   /// Make the value at `steps` below `node` required in the schema of the
   /// data, with every optional layer on the way, and a variant with a known
   /// tag show that arm alone
@@ -426,9 +446,19 @@ private:
   /// can decide, so each fact counts from where it is established.
   void require_decided(std::size_t first, const Target &target);
   /// Make each `required when` field of the record of `target` required
-  /// whose condition the visible facts and `guaranteed` decide true
-  void require_guaranteed(const Seq<FactPath> &guaranteed,
-                          const Target &target);
+  /// whose condition `known`, the visible facts `visible` followed by
+  /// `guaranteed`, decide true
+  void require_guaranteed(const FactList &guaranteed, const KnownFacts &visible,
+                          const KnownFacts &known, const Target &target);
+  /// Return the requirements of `record` that `fact`, a bound, can help to
+  /// decide where `known` or no bound was known before: those that compare
+  /// its value with an integer from the one bound to the other. The earlier
+  /// bound decides an order comparison with any integer that it excludes,
+  /// and equality too. Each requirement thus counts once for each bound that
+  /// passes it, however many checks tighten the bounds.
+  [[nodiscard]] Set<std::size_t> newly_compared(const FactPath &fact,
+                                                const FactPath *known,
+                                                std::size_t record) const;
   void require_if_decided(const Requirement &requirement, Decider &decider);
 
   // Types (prepare_expressions.cpp)
@@ -465,6 +495,9 @@ private:
   /// The indices of the requirements by their record and the key of a fact
   /// that can decide them
   Map<std::pair<std::size_t, FactPath>, Seq<std::size_t>> decided_by_;
+  /// The indices of the requirements by their record, the path of an integer
+  /// or a size, and the bigints that their conditions compare it with
+  Map<std::pair<std::size_t, FactPath>, Compared> compared_;
   /// The presence facts, by their record and their path from it, that have
   /// narrowed the schema of the data
   Set<std::tuple<std::size_t, std::size_t, Seq<FactStep>>> narrowed_;

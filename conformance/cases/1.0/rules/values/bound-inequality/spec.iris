@@ -1,0 +1,6 @@
+n: int
+check n >= 0 && n != 0 "positive"
+sections until eof {
+  required when n != 0 a: "A" int
+  required when n > 0 b: "B" int
+}

@@ -1,0 +1,6 @@
+n: 0..
+check n > 0 "need a job"
+sections until eof {
+  required when n > 0 cost: "COST" int
+  required when n > 1 link: "LINK" int
+}

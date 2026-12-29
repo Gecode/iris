@@ -1,0 +1,4 @@
+# Derivation: The range of a reader and a comparison with another value are no comparison with a
+#   literal, so they decide nothing about n > 0.
+section = "spec/1.0/values.md#integer-bounds"
+source = "spec:spec/1.0/values.md#integer-bounds"

@@ -1,0 +1,5 @@
+# Derivation: Both instances pass the check, whose bound decides the condition of a and not that
+#   of b.
+operation = "read_all"
+section = "spec/1.0/values.md#integer-bounds"
+source = "spec:spec/1.0/values.md#integer-bounds"

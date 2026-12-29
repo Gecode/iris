@@ -1,0 +1,4 @@
+# Derivation: No row passes both checks. v is x comes first, so x alone stays in the schema and
+#   decides the conditions.
+section = "spec/1.0/values.md#contradictory-facts"
+source = "spec:spec/1.0/values.md#contradictory-facts"

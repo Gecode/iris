@@ -390,21 +390,38 @@ impl Builder<'_> {
             return None;
         }
         let (name, note) = self.rng.pick(&tested).clone();
+        Some(self.test_of(&name, note))
+    }
+
+    /// A test of the count or word `name`.
+    fn test_of(&mut self, name: &str, note: Note) -> Condition {
         let (operator, literal, text) = if let Note::Words(words) = note {
             let literal = self.rng.below(words.len());
             let operator = *self.rng.pick(&["==", "!="]);
             (operator, literal as i64, format!("\"{}\"", words[literal]))
         } else {
             let literal = self.rng.between(0, 2);
-            let operator = *self.rng.pick(&["==", "!=", "<", ">="]);
+            let operator = *self.rng.pick(&["==", "!=", "<", "<=", ">", ">="]);
             (operator, literal, literal.to_string())
         };
-        Some(Condition {
-            text: format!("{name} {operator} {text}"),
-            name,
+        // The literal can stand on either side.
+        let mirrored = match operator {
+            "<" => ">",
+            "<=" => ">=",
+            ">" => "<",
+            ">=" => "<=",
+            equality => equality,
+        };
+        Condition {
+            text: if self.rng.chance(25) {
+                format!("{text} {mirrored} {name}")
+            } else {
+                format!("{name} {operator} {text}")
+            },
+            name: name.into(),
             operator,
             literal,
-        })
+        }
     }
 
     fn int(&mut self) -> Reader {
@@ -1212,6 +1229,20 @@ impl Builder<'_> {
         }
     }
 
+    /// A check of the count that `condition` tests, which can decide it.
+    fn deciding_check(&mut self, condition: &Condition) -> String {
+        let mut test = self.test_of(&condition.name, Note::Count).text;
+        if self.rng.chance(20) {
+            test = format!("!({test})");
+        }
+        if self.rng.chance(40) {
+            let operator = *self.rng.pick(&["&&", "||"]);
+            let other = self.test_of(&condition.name, Note::Count).text;
+            test = format!("{test} {operator} {other}");
+        }
+        format!("check {test} \"c{}\"", self.next)
+    }
+
     /// Outside an instance a false check ends the read, so there half of the
     /// checks are only evaluated.
     fn check(&mut self) -> String {
@@ -1375,10 +1406,26 @@ impl Builder<'_> {
         } else {
             ""
         };
+        // Most records with a conditional arm check what its condition tests,
+        // before or after the sections.
+        let tested = arms.iter().find_map(|arm| match &arm.presence {
+            Presence::When(condition) if !condition.text.contains('"') => Some(condition.clone()),
+            _ => None,
+        });
+        let check = tested
+            .filter(|_| self.rng.chance(75))
+            .map(|condition| self.deciding_check(&condition));
+        let before = self.rng.chance(50);
+        if before {
+            body.lines.extend(check.clone());
+        }
         let arms_text = lines.join("\n").replace('\n', "\n  ");
         body.lines.push(format!(
             "sections until {until}{skip} {{\n  {arms_text}\n}}"
         ));
+        if !before {
+            body.lines.extend(check);
+        }
         body.steps.push(Step::Sections(arms, terminator));
     }
 }

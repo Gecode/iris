@@ -17,7 +17,7 @@ final class Needs {
   /** What they require of every element of an array. */
   private @Nullable Needs elements;
 
-  /** The arm that the last check that tells one leaves, or null. */
+  /** The arm that the first check that tells one leaves, or null. */
   private @Nullable String tag;
 
   /** Requires the value at {@code steps} below this one, and those above it. */
@@ -33,13 +33,24 @@ final class Needs {
           }
           at = at.elements;
         }
-        case Facts.Step.Tag(String known) -> at.tag = known;
-        // They tell more than that the scalar is present, but no shape shows it.
-        case Facts.Step.Equal equal -> {}
-        case Facts.Step.Unequal unequal -> {}
-        case Facts.Known known -> throw new IllegalStateException("no fact: " + steps);
+        case Facts.Step.Tag(String known) -> {
+          if (at.tag == null) {
+            at.tag = known;
+          }
+        }
+        // No shape shows what a scalar or size is, and that a value is present is another fact.
+        case Facts.Step.Equal equal -> throw unshown(steps);
+        case Facts.Step.Unequal unequal -> throw unshown(steps);
+        case Facts.Step.Size size -> throw unshown(steps);
+        case Facts.Step.AtLeast bound -> throw unshown(steps);
+        case Facts.Step.AtMost bound -> throw unshown(steps);
+        case Facts.Known known -> throw unshown(steps);
       }
     }
+  }
+
+  private static IllegalStateException unshown(List<Facts.Step> steps) {
+    return new IllegalStateException("no requirement: " + steps);
   }
 
   /** Returns {@code shape} with what is required of its value. */

@@ -1,0 +1,10 @@
+n: 0..
+rows: [n] {
+  v: choice { "x" => x { p: int }, "y" => y { q: int } }
+  check v is x "x"
+  check v is y "y"
+  sections until "END" {
+    required when v is x a: "A" int
+    required when v is y b: "B" int
+  }
+}

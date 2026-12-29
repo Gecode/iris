@@ -1,0 +1,5 @@
+v: choice { "cap" => cap { limit: int }, "free" => free {} }
+check v is cap && v.limit > 0 "need a cap"
+sections until eof {
+  required when v is cap && v.limit >= 1 a: "A" int
+}

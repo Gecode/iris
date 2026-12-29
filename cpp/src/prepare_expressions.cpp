@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -39,26 +40,52 @@ void add_layer(Seq<Layer> &layers, Layer layer) {
 }
 
 /// Return the literal that `typed` is, if it is an int, bigint, string or
-/// boolean literal
+/// boolean literal, also an int or bigint after any unary minus
 std::optional<FactLiteral> literal_of(const Typed &typed) {
-  const PlanExpr &expr = *typed.expr;
-  switch (expr.kind) {
+  const PlanExpr *literal = typed.expr.get();
+  std::size_t negations = 0;
+  for (; literal->kind == PlanExprKind::Negate; literal = literal->left.get())
+    negations++;
+  const bool negative = negations % 2 == 1;
+  switch (literal->kind) {
   case PlanExprKind::Int:
-    return FactLiteral{.operand = Operand::Int, .integer = expr.value};
+    // Negating the least int fails
+    if ((negations > 0) &&
+        (literal->value == std::numeric_limits<std::int64_t>::min()))
+      return std::nullopt;
+    return FactLiteral{.operand = Operand::Int,
+                       .integer = negative ? -literal->value : literal->value};
   case PlanExprKind::BigInt:
-    return FactLiteral{.operand = Operand::BigInt, .text = String(expr.text)};
+    return FactLiteral{.operand = Operand::BigInt,
+                       .text = negative ? negate_bigint(literal->text)
+                                        : String(literal->text)};
   case PlanExprKind::String:
-    return FactLiteral{.operand = Operand::String, .text = String(expr.text)};
+    return FactLiteral{.operand = Operand::String,
+                       .text = String(literal->text)};
   case PlanExprKind::Bool:
-    return FactLiteral{.operand = Operand::Bool, .truth = expr.truth};
+    return FactLiteral{.operand = Operand::Bool, .truth = literal->truth};
   default:
     return std::nullopt;
   }
 }
 
+/// Return the path that `typed` names directly, or that of the size of one
+const std::optional<FactPath> &measured(const Typed &typed) {
+  return typed.measured ? typed.measured : typed.direct;
+}
+
+/// Return the fact that the integer or size at `path` has the bound `value`
+/// on the side `kind`
+FactPath bounded(const FactPath &path, FactStepKind kind, String value) {
+  return path.with(
+      {.kind = kind,
+       .literal = {.operand = Operand::BigInt, .text = std::move(value)}});
+}
+
 /// Return the facts of the comparison `left comparison right`, which
-/// demands its operands, and how facts decide it. Equality with a literal
-/// tells the value on each outcome.
+/// demands its operands, and how facts decide it. A comparison of a direct
+/// path, or of the size of one, with a literal tells the value or its bounds
+/// on each outcome.
 std::pair<Facts, std::optional<Decision>>
 compared(Comparison comparison, const Typed &left, const Typed &right) {
   Facts facts;
@@ -66,33 +93,56 @@ compared(Comparison comparison, const Typed &left, const Typed &right) {
     if (operand->direct)
       facts.when_true.push_back(*operand->direct);
   facts.when_false = facts.when_true;
-  const bool equal = comparison == Comparison::Equal;
-  if (!equal && (comparison != Comparison::NotEqual))
-    return {std::move(facts), std::nullopt};
-  // The direct path and the literal it is compared with, in either order
-  std::optional<FactLiteral> literal = literal_of(left);
-  const std::optional<FactLiteral> other = literal_of(right);
-  const std::optional<FactPath> *path = &right.direct;
+  // The path and the literal it is compared with, in either order
+  std::optional<FactLiteral> literal = literal_of(right);
+  const std::optional<FactLiteral> other = literal_of(left);
   if (literal.has_value() == other.has_value())
     return {std::move(facts), std::nullopt};
-  if (!literal) {
-    literal = other;
-    path = &left.direct;
-  }
-  if (!path->has_value())
+  const bool flipped = !literal;
+  const std::optional<FactPath> &path = measured(flipped ? right : left);
+  if (!path)
     return {std::move(facts), std::nullopt};
-  FactPath same = **path;
-  same.steps.push_back({.kind = FactStepKind::Equal, .literal = *literal});
-  FactPath differs = **path;
-  differs.steps.push_back({.kind = FactStepKind::Unequal, .literal = *literal});
-  if (!equal)
-    std::swap(same, differs);
-  facts.when_true.push_back(std::move(same));
-  facts.when_false.push_back(std::move(differs));
-  return {std::move(facts), Decision{.kind = DecisionKind::Equal,
-                                     .truth = equal,
-                                     .path = **path,
-                                     .literal = *literal}};
+  if (flipped)
+    literal = other;
+  const std::optional<String> value = integer_of(*literal);
+
+  if ((comparison == Comparison::Equal) ||
+      (comparison == Comparison::NotEqual)) {
+    if (value) {
+      facts.when_true.push_back(bounded(*path, FactStepKind::AtLeast, *value));
+      facts.when_true.push_back(bounded(*path, FactStepKind::AtMost, *value));
+    }
+    facts.when_true.push_back(
+        path->with({.kind = FactStepKind::Equal, .literal = *literal}));
+    facts.when_false.push_back(
+        path->with({.kind = FactStepKind::Unequal, .literal = *literal}));
+    const bool equal = comparison == Comparison::Equal;
+    return {equal ? std::move(facts) : negated(std::move(facts)),
+            Decision{.kind = DecisionKind::Equal,
+                     .truth = equal,
+                     .path = *path,
+                     .literal = *literal}};
+  }
+
+  if (!value)
+    return {std::move(facts), std::nullopt};
+  // Every order comparison says that the value is at least some integer, or
+  // that it is less. `n > 3` and `n <= 3` speak of 4, and `3 > n` and
+  // `3 <= n` of 3.
+  const bool greater = (comparison == Comparison::Greater) ||
+                       (comparison == Comparison::GreaterEqual);
+  const bool holds = greater != flipped;
+  const bool strict =
+      (comparison == Comparison::Greater) || (comparison == Comparison::Less);
+  const String least = (strict == holds) ? add_bigint(*value, "1") : *value;
+  facts.when_true.push_back(bounded(*path, FactStepKind::AtLeast, least));
+  facts.when_false.push_back(
+      bounded(*path, FactStepKind::AtMost, subtract_bigint(least, "1")));
+  return {holds ? std::move(facts) : negated(std::move(facts)),
+          Decision{.kind = DecisionKind::AtLeast,
+                   .truth = holds,
+                   .path = *path,
+                   .literal = {.operand = Operand::BigInt, .text = least}}};
 }
 
 } // namespace
@@ -192,17 +242,52 @@ Typed Preparer::condition(const Expr &expr) {
   return typed;
 }
 
-void Preparer::assume(Seq<FactPath> tags) {
-  for (FactPath &fact : tags)
-    scopes_.back().tags.add(std::move(fact));
+void Preparer::assume(const Facts &facts, bool holds) {
+  const Seq<FactPath> &paths = holds ? facts.when_true : facts.when_false;
+  if (std::ranges::none_of(paths, &FactPath::is_assumed))
+    return;
+  // Both see the facts that this adds
+  const KnownFacts always = visible_facts(false);
+  const KnownFacts accepted = visible_facts(true);
+  Scope &scope = scopes_.back();
+  for (const FactPath &fact : paths) {
+    if (!fact.is_assumed())
+      continue;
+    if (!contradicts(always, fact))
+      scope.always.add(fact);
+    if (!contradicts(accepted, fact))
+      scope.accepted.add(fact);
+  }
 }
 
-KnownFacts Preparer::visible_facts() const {
-  KnownFacts known;
-  for (const Scope &scope : scopes_) {
-    known.add(scope.tags, scope.visible_tags);
-    known.add(scope.accepted, scope.visible_accepted);
+void Preparer::establish(const Facts &facts, const Target &target) {
+  FactList guaranteed;
+  const KnownFacts visible = visible_facts(true);
+  KnownFacts known = visible;
+  known.add(guaranteed, std::numeric_limits<std::size_t>::max());
+  for (const FactPath &fact : facts.when_true)
+    if (!contradicts(known, fact))
+      guaranteed.add(fact);
+  narrow(guaranteed, target);
+  require_guaranteed(guaranteed, visible, known, target);
+  // Outside an instance both lists hold the same facts
+  Scope &scope = scopes_.back();
+  for (const FactPath &fact : guaranteed.facts()) {
+    if (!fact.is_assumed())
+      continue;
+    if (!in_instance_)
+      scope.always.add(fact);
+    scope.accepted.add(fact);
   }
+}
+
+KnownFacts Preparer::visible_facts(bool accepted) const {
+  KnownFacts known;
+  for (const Scope &scope : scopes_)
+    if (accepted)
+      known.add(scope.accepted, scope.visible_accepted);
+    else
+      known.add(scope.always, scope.visible_always);
   return known;
 }
 
@@ -210,31 +295,27 @@ std::optional<std::size_t> Preparer::known_tag(const FactPath &path,
                                                bool accepted) const {
   const FactPath key = path.with({.kind = FactStepKind::Tag});
   for (const Scope &scope : scopes_) {
-    if (const auto at = scope.tags.find(key, scope.visible_tags))
-      return scope.tags.facts()[*at].steps.back().field;
-    if (!accepted)
-      continue;
-    if (const auto at = scope.accepted.find(key, scope.visible_accepted))
-      return scope.accepted.facts()[*at].steps.back().field;
+    const FactList &facts = accepted ? scope.accepted : scope.always;
+    const std::size_t visible =
+        accepted ? scope.visible_accepted : scope.visible_always;
+    if (const auto at = facts.find(key, visible))
+      return facts.facts()[*at].steps.back().field;
   }
   return std::nullopt;
 }
 
-void Preparer::narrow(const Facts &facts, const Target &target) {
-  for (const FactPath &path : facts.when_true) {
-    const FactStepKind last =
-        path.steps.empty() ? FactStepKind::Field : path.steps.back().kind;
-    // A literal fact comes with the presence of its value
-    if ((last == FactStepKind::Equal) || (last == FactStepKind::Unequal))
+void Preparer::narrow(const FactList &guaranteed, const Target &target) {
+  for (const FactPath &path : guaranteed.facts()) {
+    // A fact about a value tells nothing of presence. The presence of a
+    // compared scalar is a fact of its own.
+    if (path.tells_value())
       continue;
     const auto [record, field] = owners_[path.value];
     if (record != target.record)
       continue;
-    // Presence narrows the schema once; of two tags the later one stays
-    if (path.is_tag() || narrowed_.emplace(record, field, path.steps).second)
+    if (narrowed_.emplace(record, field, path.steps).second)
       require_present(node(record).children[field], path.steps);
   }
-  require_guaranteed(facts.when_true, target);
 }
 
 void Preparer::require_present(std::size_t node,
@@ -265,45 +346,55 @@ void Preparer::require_present(std::size_t node,
     break;
   }
   case FactStepKind::Tag:
-    if (at.kind == Kind::Variant)
+    // The first of two tags stays
+    if ((at.kind == Kind::Variant) && !at.known_arm)
       at.known_arm = step.field;
     break;
   case FactStepKind::Equal:
   case FactStepKind::Unequal:
-    // A literal fact guarantees the scalar present, nothing more
+  case FactStepKind::Size:
+  case FactStepKind::AtLeast:
+  case FactStepKind::AtMost:
+    // No other fact narrows a schema
     break;
   }
 }
 
 void Preparer::require(Requirement requirement) {
-  for (const FactPath &key : deciding(requirement.condition))
+  const Deciding found = deciding(requirement.condition);
+  for (const FactPath &key : found.keys)
     decided_by_[{requirement.record, key}].push_back(requirements_.size());
+  for (const auto &[path, value] : found.compared)
+    compared_[{requirement.record, path}][value].push_back(
+        requirements_.size());
   requirements_.push_back(requirement);
 }
 
 void Preparer::require_decided(std::size_t first, const Target &target) {
   if (first == requirements_.size())
     return;
-  const KnownFacts known = visible_facts();
+  const KnownFacts known = visible_facts(true);
   Decider decider(known);
   for (; first < requirements_.size(); first++)
     if (requirements_[first].record == target.record)
       require_if_decided(requirements_[first], decider);
 }
 
-void Preparer::require_guaranteed(const Seq<FactPath> &guaranteed,
+void Preparer::require_guaranteed(const FactList &guaranteed,
+                                  const KnownFacts &visible,
+                                  const KnownFacts &known,
                                   const Target &target) {
   if (requirements_.empty())
     return;
-  FactList facts;
-  for (const FactPath &fact : guaranteed)
-    facts.add(fact);
-  const KnownFacts visible = visible_facts();
-  KnownFacts known = visible;
-  known.add(facts, facts.size());
   Decider decider(known);
-  for (const FactPath &fact : facts.facts()) {
+  for (const FactPath &fact : guaranteed.facts()) {
     const FactPath key = fact.key();
+    if (fact.is_bound()) {
+      for (const std::size_t requirement :
+           newly_compared(fact, visible.bound(key), target.record))
+        require_if_decided(requirements_[requirement], decider);
+      continue;
+    }
     const auto it = decided_by_.find({target.record, key});
     // An earlier tag or value of the same path decides already
     if ((it == decided_by_.end()) || visible.find(key))
@@ -311,6 +402,33 @@ void Preparer::require_guaranteed(const Seq<FactPath> &guaranteed,
     for (const std::size_t requirement : it->second)
       require_if_decided(requirements_[requirement], decider);
   }
+}
+
+Set<std::size_t> Preparer::newly_compared(const FactPath &fact,
+                                          const FactPath *known,
+                                          std::size_t record) const {
+  Set<std::size_t> found;
+  if ((known != nullptr) && !fact.tighter(*known))
+    return found;
+  FactPath path = fact;
+  path.steps.pop_back();
+  const auto it = compared_.find({record, std::move(path)});
+  if (it == compared_.end())
+    return found;
+  const auto &values = it->second;
+  const String &bound = fact.steps.back().literal.text;
+  const String *before =
+      (known != nullptr) ? &known->steps.back().literal.text : nullptr;
+  const bool lower = fact.steps.back().kind == FactStepKind::AtLeast;
+  const String *least = lower ? before : &bound;
+  const String *greatest = lower ? &bound : before;
+  const auto end =
+      (greatest != nullptr) ? values.upper_bound(*greatest) : values.end();
+  for (auto at = (least != nullptr) ? values.lower_bound(*least)
+                                    : values.begin();
+       at != end; ++at)
+    found.insert(at->second.begin(), at->second.end());
+  return found;
 }
 
 void Preparer::require_if_decided(const Requirement &requirement,
@@ -396,9 +514,9 @@ Typed Preparer::binary(const Expr &expr) {
   Typed left = expression(*expr.left);
   // The right operand of `a && b` is evaluated only where a holds, and of
   // `a || b` only where it fails, so it sees the tags that establishes
-  const std::size_t kept = assumptions();
+  const Assumptions kept = assumptions();
   if (expr.kind == ExprKind::Logical)
-    assume(assumed_facts(left.facts, expr.logical == Logical::And));
+    assume(left.facts, expr.logical == Logical::And);
   Typed right = expression(*expr.right);
   forget(kept);
   if (expr.kind == ExprKind::Arithmetic)
@@ -587,6 +705,11 @@ Typed Preparer::rounding(const Expr &expr, Typed &arg) const {
 /// Prepare `size`, `sum`, `min`, `max` or `distinct`. Each but `size` of a
 /// string takes the elements of one array level.
 Typed Preparer::aggregate(const Expr &expr, Typed &arg) const {
+  std::optional<FactPath> measured;
+  if ((expr.function == Function::Size) && arg.direct) {
+    measured = std::move(arg.direct);
+    measured->steps.push_back({.kind = FactStepKind::Size});
+  }
   auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
     made.kind = PlanExprKind::Aggregate;
     made.range = expr.range;
@@ -596,12 +719,12 @@ Typed Preparer::aggregate(const Expr &expr, Typed &arg) const {
   if ((expr.function == Function::Size) && is_string(arg.type)) {
     plan->kind = PlanExprKind::Length;
     plan->left = std::move(arg.expr);
-    return {.expr = std::move(plan)};
+    return {.expr = std::move(plan), .measured = std::move(measured)};
   }
   // A matrix is its rows: `size` counts them
   if ((expr.function == Function::Size) && is_kind(arg.type, Kind::Matrix)) {
     plan->left = std::move(arg.expr);
-    return {.expr = std::move(plan)};
+    return {.expr = std::move(plan), .measured = std::move(measured)};
   }
   const std::optional<Type> element = element_type(arg.type);
   if (!element)
@@ -640,7 +763,7 @@ Typed Preparer::aggregate(const Expr &expr, Typed &arg) const {
             .type = {.floating = operand == Operand::Float,
                      .bigint = operand == Operand::BigInt}};
   default:
-    return {.expr = std::move(plan)};
+    return {.expr = std::move(plan), .measured = std::move(measured)};
   }
 }
 
@@ -705,7 +828,7 @@ void Preparer::bind_elements(const Expr &expr, const Name &binder,
 /// Prepare the filter `expr` of a quantifier, and assume its tag facts
 Node<PlanExpr> Preparer::filter(const Expr &expr) {
   Typed typed = condition(expr);
-  assume(assumed_facts(typed.facts, true));
+  assume(typed.facts, true);
   return std::move(typed.expr);
 }
 

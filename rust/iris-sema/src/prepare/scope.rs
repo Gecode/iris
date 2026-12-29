@@ -6,7 +6,7 @@
 //! cut back to their length at the definition.
 use super::{
     LineContext, Reader, Schema,
-    facts::{Alias, FactList, Path},
+    facts::{Alias, FactList, Path, Step, tightest},
     readers::LayoutTree,
 };
 use gecode_iris_syntax::SyntaxNode;
@@ -43,27 +43,37 @@ struct Scope {
     visible: usize,
     /// One entry per value slot.
     known: Vec<Known>,
-    /// The tag and literal facts that hold from where they were established
-    /// to the end of the scope.
-    facts: FactList,
-    /// The number of facts a lookup sees.
-    visible_facts: usize,
-    /// The facts that the checks of an instance establish. A rejected
-    /// instance is still read and computed, so only later checks and the
-    /// public schema rely on them.
+    /// The tag, literal and bound facts that hold wherever reading
+    /// continues, from where they were established to the end of the scope.
+    always: FactList,
+    /// The number of these facts a lookup sees.
+    visible_always: usize,
+    /// The same with those that the checks of an instance establish, in one
+    /// order. A rejected instance is still read and computed, so only later
+    /// checks and the public schema rely on them.
     accepted: FactList,
     /// The number of accepted facts a lookup sees.
     visible_accepted: usize,
 }
-/// How much of a scope a lookup sees: its entries, facts and accepted
-/// facts.
+/// How much of a scope a lookup sees: its entries, the facts that always
+/// hold and the accepted facts.
 type Visible = (usize, usize, usize);
+/// The numbers of facts of a scope: those that always hold and the accepted
+/// ones.
+pub(super) type Assumptions = (usize, usize);
 impl Scope {
     fn visible(&self) -> Visible {
-        (self.visible, self.visible_facts, self.visible_accepted)
+        (self.visible, self.visible_always, self.visible_accepted)
+    }
+    /// The facts of `trust`, and how many of them a lookup sees.
+    fn facts(&self, trust: Trust) -> (&FactList, usize) {
+        match trust {
+            Trust::Always => (&self.always, self.visible_always),
+            Trust::Accepted => (&self.accepted, self.visible_accepted),
+        }
     }
     fn see(&mut self, visible: Visible) {
-        (self.visible, self.visible_facts, self.visible_accepted) = visible;
+        (self.visible, self.visible_always, self.visible_accepted) = visible;
     }
 }
 /// Which facts a lookup uses.
@@ -98,7 +108,7 @@ impl Scopes {
     pub fn push(&mut self) {
         self.scopes.push(Scope {
             visible: usize::MAX,
-            visible_facts: usize::MAX,
+            visible_always: usize::MAX,
             visible_accepted: usize::MAX,
             ..Scope::default()
         });
@@ -162,47 +172,42 @@ impl Scopes {
     pub fn known(&self, level: usize, slot: usize) -> Option<&Known> {
         self.scopes.get(level)?.known.get(slot)
     }
-    /// Establish tag and literal facts in the innermost scope until it ends
-    /// or until [`forget`](Self::forget) drops them.
-    pub fn assume(&mut self, facts: Vec<Path>) {
-        self.scopes.last_mut().expect("a scope").facts.extend(facts);
-    }
-    /// Establish the tag and literal facts of a passed check for the rest
-    /// of the innermost scope.
-    pub fn check(&mut self, facts: Vec<Path>) {
-        if self.in_instance {
-            let scope = self.scopes.last_mut().expect("a scope");
-            scope.accepted.extend(facts);
-        } else {
-            self.assume(facts);
+    /// Record a tag, literal or bound fact of `trust` in the innermost scope
+    /// until it ends or until [`forget`](Self::forget) drops it.
+    pub fn record(&mut self, fact: Path, trust: Trust) {
+        let scope = self.scopes.last_mut().expect("a scope");
+        match trust {
+            Trust::Always => scope.always.push(fact),
+            Trust::Accepted => scope.accepted.push(fact),
         }
     }
     /// The number of facts of the innermost scope, to
     /// [`forget`](Self::forget) the later ones.
-    pub fn assumptions(&self) -> usize {
-        self.scopes.last().expect("a scope").facts.len()
+    pub fn assumptions(&self) -> Assumptions {
+        let scope = self.scopes.last().expect("a scope");
+        (scope.always.len(), scope.accepted.len())
     }
     /// Drop the facts of the innermost scope after the first `kept`.
-    pub fn forget(&mut self, kept: usize) {
-        self.scopes
-            .last_mut()
-            .expect("a scope")
-            .facts
-            .truncate(kept);
+    pub fn forget(&mut self, (always, accepted): Assumptions) {
+        let scope = self.scopes.last_mut().expect("a scope");
+        scope.always.truncate(always);
+        scope.accepted.truncate(accepted);
     }
     /// The first visible tag or literal fact with `key`, with its list and
     /// its position there.
     pub fn fact(&self, key: &Path, trust: Trust) -> Option<((usize, usize), &Path)> {
         self.scopes.iter().enumerate().find_map(|(level, scope)| {
-            if let Some((position, fact)) = scope.facts.find(key, scope.visible_facts) {
-                return Some(((2 * level, position), fact));
-            }
-            if trust == Trust::Always {
-                return None;
-            }
-            let (position, fact) = scope.accepted.find(key, scope.visible_accepted)?;
-            Some(((2 * level + 1, position), fact))
+            let (facts, visible) = scope.facts(trust);
+            let (position, fact) = facts.find(key, visible)?;
+            Some(((level, position), fact))
         })
+    }
+    /// The tightest visible bound with `key`.
+    pub fn bound(&self, key: &Path, trust: Trust) -> Option<&Step> {
+        tightest(self.scopes.iter().filter_map(|scope| {
+            let (facts, visible) = scope.facts(trust);
+            facts.bound(key, visible)
+        }))
     }
     /// Whether an open scope binds `name` to a field of `record`, whose
     /// fields are all bound while its statements are resolved.
@@ -223,7 +228,7 @@ impl Scopes {
             .map(|scope| {
                 (
                     scope.visible.min(scope.entries.len()),
-                    scope.visible_facts.min(scope.facts.len()),
+                    scope.visible_always.min(scope.always.len()),
                     scope.visible_accepted.min(scope.accepted.len()),
                 )
             })

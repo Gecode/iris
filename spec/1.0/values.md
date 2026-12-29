@@ -243,7 +243,8 @@ Use the following rules to derive the same public types before input.
    that a bare `line { ... }` adds to the enclosing record. Use the adjusted
    value of a read. Record presence from `present(x)`, a tag from
    `v is tag`, equality to a literal and integer bounds from comparisons
-   with integer literals, including on `size(xs)`. A comparison that
+   with integer literals, including on `size(xs)`, as
+   [Integer bounds](#integer-bounds) describes. A comparison that
    completed on a direct scalar path establishes its presence on both
    outcomes. Reverse comparisons when the literal is on the left.
    False comparisons contribute their complements.
@@ -253,7 +254,7 @@ Use the following rules to derive the same public types before input.
    Apply these rules to conditional readers and filters too. After
    sections close, a known true `required when` condition implies
    presence. Match the condition after resolving aliases or use the
-   recorded literal facts. For [TSPLIB](formats.md#tsplib), knowing
+   recorded literal facts and bounds. For [TSPLIB](formats.md#tsplib), knowing
    `metric == "EXPLICIT"` guarantees weights. Having weights alone
    says nothing about the metric.
 3. A check adds its true facts to subsequent execution where failure
@@ -284,3 +285,75 @@ Use the following rules to derive the same public types before input.
 No general theorem proving is required. In particular keep checks for
 presence, indices, overflow and empty extrema whenever needed. Adding
 or removing a check can change a generated API.
+
+### Integer bounds
+
+A comparison of an int or a bigint with a literal of its type bounds the
+value. One side is a direct path, or `size` of a direct path, and the other
+the literal. Minus signs before the literal belong to it, and a library
+constant counts as the literal of its value. The values are integers, so `n > 0`
+bounds n from below by 1, and its complement bounds n from above by 0.
+`n == 3` does both, by 3.
+
+Along a path of execution the tightest lower and upper bounds hold. Where
+paths meet, the weaker of the two lower bounds holds, and the weaker of the
+two upper bounds, if both paths have one. Thus `n == 1 || n == 2` bounds n
+by 1 and 2. A comparison of the same path or size with a literal is decided
+when it has one value for all integers within the bounds.
+
+| Known | Decided | Open |
+|---|---|---|
+| `n > 0` | `n >= 1`, `n != 0` and `!(n < 1)` are true, `n == 0` is false | `n > 1`, `n == 1` |
+| `!(n > 0)` | `n <= 0` is true, `n == 1` is false | `n == 0` |
+| `n >= 0 && n < 2` | `n < 5` is true, `n == 2` is false | `n == 1` |
+| `n > 0 && n < 2` | `n == 1` is true | |
+| `size(xs) >= 2` | `size(xs) > 1` is true | `size(xs) == 2` |
+
+```iris example
+id: bound-requires-arm
+operation: read
+--- spec
+n: 0..
+check n > 0 "need a job"
+sections until eof {
+  required when n > 0 cost: "COST" int
+  required when n > 1 link: "LINK" int
+}
+--- input
+1
+COST 7
+--- expected data
+{"iris":"1.0","schema":{"record":[["n","int"],["cost","int"],["link",{"optional":"int"}]]},"data":{"n":1,"cost":7}}
+```
+
+Nothing else bounds a value. In particular these do not:
+
+- the range of the reader, as in `n: 1..`, and the range of `int`;
+- a comparison with another value or a parameter, as in `n > m`, and one
+  of a computed value, as in `n - 1 >= 0`;
+- an inequality, which excludes its literal alone, so `n >= 0 && n != 0`
+  leaves `n > 0` open. Where paths meet, an inequality holds only if both
+  establish it with the same literal;
+- a comparison of a name bound to `size(xs)`, as in `let k = size(xs)`,
+  which is a value of its own and bounds no `size(xs)`.
+
+### Contradictory facts
+
+No value satisfies `k < 3 && k > 5`, so no successful result passes that
+check. The types still depend on what it establishes, as in the schema of an
+array without elements. The first recorded fact decides:
+
+- Facts are recorded in the order of evaluation. Those of an earlier check
+  come before those of a later one, those of an enclosing scope before those
+  of an inner one, and those of a before those of b in `a && b` and `a || b`.
+- A tag, equality, inequality or bound that the facts recorded before it
+  decide to be false contradicts them and adds nothing. After `k < 3`, the
+  bound of `k > 5` is thus dropped: `k < 4` is true and `k > 4` is false. After
+  `check v is cap`, a later `check v is free` leaves v the arm cap alone.
+- Equality with an integer literal is three facts, the equality and the two
+  bounds, and each of them counts by itself. After `k != 3`, the condition
+  `k == 3` leaves `k == 3` false but bounds k by 3 on both sides.
+
+The facts of one condition are first combined along `&&` and `||` and then
+recorded. So `n > 0 || n > 1` bounds n from below by 1, although its second part
+is tested only where n is at most 0.

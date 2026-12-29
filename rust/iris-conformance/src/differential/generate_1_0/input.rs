@@ -148,6 +148,8 @@ impl Writer<'_> {
             "==" => value == condition.literal,
             "!=" => value != condition.literal,
             "<" => value < condition.literal,
+            "<=" => value <= condition.literal,
+            ">" => value > condition.literal,
             _ => value >= condition.literal,
         }
     }

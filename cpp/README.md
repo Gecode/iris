@@ -1066,8 +1066,8 @@ GitHub release (see [Install and use](#install-and-use)).
   and `prepare_expressions.cpp` check the libraries, resolve names, check
   types and contexts, prepare the parameters and derive the schema and the
   plan of `plan.hpp`; `facts.cpp` holds the facts that checks and tests
-  establish, presence, tags and equality with literals, and decides the
-  conditions of `required when` arms through them. `prefixes.hpp` holds the
+  establish, presence, tags, equality with literals and integer bounds, and
+  decides the conditions of `required when` arms through them. `prefixes.hpp` holds the
   sorted leading text of labels and patterns, through which reading finds
   headers and branches. The
   executor of `executor.hpp` runs the plan over the input through the

@@ -111,14 +111,17 @@ final class Scope {
   /** The fields of the prefix, which the scope of an instance cannot declare again. */
   private final Set<String> inherited;
 
-  /** What the checks of this scope have established so far about scalars and literals. */
-  private final FactList facts;
+  /** What is known so far about tags, scalars and sizes wherever reading continues. */
+  private final FactList always;
 
   /**
-   * What the checks of this scope establish for an instance that they do not reject. The rest of a
-   * rejected instance is still read and computed, so only other checks can rely on it.
+   * The same with what the checks of an instance establish, in one order. The rest of a rejected
+   * instance is still read and computed, so only its other checks and its result can rely on it.
    */
   private final FactList accepted;
+
+  /** The numbers of facts of a scope: those that always hold and the accepted ones. */
+  record Assumed(int always, int accepted) {}
 
   private Scope(
       @Nullable Scope parent,
@@ -136,7 +139,7 @@ final class Scope {
     this.names = names;
     this.limit = limit;
     this.inherited = inherited;
-    this.facts = known == null ? new FactList() : new FactList(known.facts);
+    this.always = known == null ? new FactList() : new FactList(known.always);
     this.accepted = known == null ? new FactList() : new FactList(known.accepted);
   }
 
@@ -211,24 +214,27 @@ final class Scope {
     record.delivered.add(delivered);
   }
 
-  /** Keeps facts that a check established for the rest of this scope. */
-  void assume(List<Facts.Path> established) {
-    established.forEach(facts::add);
+  /**
+   * Adds {@code fact} to the facts of this scope that {@link #fact} and {@link #bound} find with
+   * {@code accept}.
+   */
+  void add(Facts.Path fact, boolean accept) {
+    facts(accept).add(fact);
   }
 
-  /** Keeps facts that hold in the rest of this scope if its instance is not rejected. */
-  void accept(List<Facts.Path> established) {
-    established.forEach(accepted::add);
+  private FactList facts(boolean accept) {
+    return accept ? accepted : always;
   }
 
-  /** {@return the number of facts that {@link #assume} has added to this scope} */
-  int assumed() {
-    return facts.size();
+  /** {@return the numbers of facts that this scope has} */
+  Assumed assumed() {
+    return new Assumed(always.size(), accepted.size());
   }
 
   /** Forgets every fact of this scope but the first {@code kept}. */
-  void forget(int kept) {
-    facts.truncate(kept);
+  void forget(Assumed kept) {
+    always.truncate(kept.always());
+    accepted.truncate(kept.accepted());
   }
 
   /**
@@ -240,12 +246,23 @@ final class Scope {
   Facts.@Nullable Path fact(List<Facts.Path> keys, boolean accept) {
     Facts.Path found = null;
     for (Scope scope = this; scope != null; scope = scope.parent) {
-      Facts.Path later = accept ? scope.accepted.first(keys) : null;
-      Facts.Path earlier = scope.facts.first(keys);
-      Facts.Path here = earlier == null ? later : earlier;
+      Facts.Path here = scope.facts(accept).first(keys);
       found = here == null ? found : here;
     }
     return found;
+  }
+
+  /**
+   * Returns the tightest bound with {@code key} that holds here, or null.
+   *
+   * @param accept whether to include the facts that hold unless a check has rejected the instance
+   */
+  Facts.@Nullable Path bound(Facts.Path key, boolean accept) {
+    Facts.Path tightest = null;
+    for (Scope scope = this; scope != null; scope = scope.parent) {
+      tightest = Facts.Path.tightest(tightest, scope.facts(accept).bound(key));
+    }
+    return tightest;
   }
 
   /** Binds {@code name} in this scope only. */

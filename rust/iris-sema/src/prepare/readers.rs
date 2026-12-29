@@ -4,7 +4,9 @@ use super::{
     Adjustment, Block, CellOrder, ChoiceScope, Constant, Count, Expression, ExpressionKind,
     InputStart, KeyedRows, Labels, LayoutTable, Limit, LineContext, MatrixLayout, Member,
     Occurrence, Reader, ReaderKind, Resolver, RowBoundary, Schema, Statement, Traversal, Triangle,
-    VariantArm, keyword, scope::Entry, span, tokens,
+    VariantArm, keyword,
+    scope::{Assumptions, Entry},
+    span, tokens,
 };
 use crate::{
     Error, ErrorCode,
@@ -452,10 +454,9 @@ impl Resolver<'_> {
     /// Assume what `condition` establishes where it is `holds`, and return
     /// the assumptions to restore afterwards.
     #[inline(never)]
-    fn assume_branch(&mut self, condition: &Expression, holds: bool) -> usize {
+    fn assume_branch(&mut self, condition: &Expression, holds: bool) -> Assumptions {
         let kept = self.scopes.assumptions();
-        let facts = self.established(condition, holds);
-        self.scopes.assume(facts);
+        self.assume(condition, holds);
         kept
     }
     #[inline(never)]

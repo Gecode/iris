@@ -1,0 +1,11 @@
+xs: line [] int
+s: word
+let ys = xs
+k = size(xs)
+check size(ys) >= 2 "two"
+check 1 == size(s) "one"
+sections until eof {
+  required when size(xs) > 1 a: "A" int
+  required when size(s) != 0 b: "B" int
+  required when k > 1 c: "C" int
+}

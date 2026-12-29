@@ -1,0 +1,4 @@
+# Derivation: The check gives v the arm cap and bounds its limit, so both parts of the condition
+#   of a are true, and the limit is present.
+section = "spec/1.0/values.md#integer-bounds"
+source = "spec:spec/1.0/values.md#integer-bounds"

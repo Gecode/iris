@@ -1,14 +1,15 @@
 package dev.gecode.iris.internal.prepare;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Facts in the order in which they were established, which finds the first one with a key without a
- * scan.
+ * Facts in the order in which they were established, which finds the first one with a key, and of
+ * the bounds with a key the tightest one, without a scan.
  *
  * <p>A list can start with the facts that another one has now. It sees none that the other gets
  * later, and shares the rest instead of copying them.
@@ -22,8 +23,11 @@ final class FactList {
   /** The facts of this list alone. */
   private final List<Facts.Path> facts = new ArrayList<>();
 
-  /** The place in {@link #facts} of the first fact with each key. */
+  /** The place in {@link #facts} of the first fact with each key but that of a bound. */
   private final Map<Facts.Path, Integer> first = new HashMap<>();
+
+  /** The places of the bounds with each key that are tighter than all before them. */
+  private final Map<Facts.Path, List<Integer>> bounds = new HashMap<>();
 
   /** An empty list. */
   FactList() {
@@ -43,7 +47,14 @@ final class FactList {
   }
 
   void add(Facts.Path fact) {
-    first.putIfAbsent(fact.key(), facts.size());
+    if (fact.bound() == null) {
+      first.putIfAbsent(fact.key(), facts.size());
+    } else {
+      List<Integer> tightest = bounds.computeIfAbsent(fact.key(), key -> new ArrayList<>());
+      if (tightest.isEmpty() || fact.tighter(facts.get(tightest.getLast()))) {
+        tightest.add(facts.size());
+      }
+    }
     facts.add(fact);
   }
 
@@ -51,7 +62,12 @@ final class FactList {
   void truncate(int kept) {
     while (size() > kept) {
       Facts.Path last = facts.removeLast();
-      first.remove(last.key(), facts.size());
+      List<Integer> tightest = last.bound() == null ? null : bounds.get(last.key());
+      if (tightest == null) {
+        first.remove(last.key(), facts.size());
+      } else if (!tightest.isEmpty() && tightest.getLast() == facts.size()) {
+        tightest.removeLast();
+      }
     }
   }
 
@@ -72,5 +88,18 @@ final class FactList {
       found = Math.min(found, first.getOrDefault(key, found));
     }
     return found < visible - shared ? facts.get(found) : null;
+  }
+
+  /** Returns the tightest bound that has {@code key}, or null. */
+  Facts.@Nullable Path bound(Facts.Path key) {
+    return bound(key, size());
+  }
+
+  private Facts.@Nullable Path bound(Facts.Path key, int visible) {
+    Facts.Path earlier = base == null ? null : base.bound(key, Math.min(shared, visible));
+    List<Integer> tightest = bounds.getOrDefault(key, List.of());
+    int found = Collections.binarySearch(tightest, visible - shared);
+    int before = found < 0 ? -found - 1 : found;
+    return Facts.Path.tightest(earlier, before == 0 ? null : facts.get(tightest.get(before - 1)));
   }
 }

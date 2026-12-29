@@ -1,0 +1,7 @@
+n: int
+check 0 < n "positive"
+sections until eof {
+  required when n > 0 a: "A" int
+  required when 1 <= n b: "B" int
+  required when 2 <= n d: "D" int
+}

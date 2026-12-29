@@ -605,9 +605,7 @@ impl Resolver<'_> {
         let condition = children.next().expect("check condition");
         let expression = self.expression(&condition)?;
         self.require(&expression, &Schema::Bool)?;
-        self.narrow(&expression, target);
-        let facts = self.established(&expression, true);
-        self.scopes.check(facts);
+        self.establish(&expression, target);
         let at = children
             .next()
             .map(|path| self.check_location(&path))

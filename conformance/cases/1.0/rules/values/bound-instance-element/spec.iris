@@ -1,0 +1,11 @@
+m: int
+rows: [2] {
+  m: line int
+  check m > 0 "positive"
+  sections until "END" {
+    required when m > 0 a: "A" int
+  }
+}
+sections until eof {
+  required when m > 0 c: "C" int
+}

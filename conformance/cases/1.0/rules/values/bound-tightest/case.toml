@@ -1,0 +1,4 @@
+# Derivation: The tightest of the bounds of all three checks holds, in any order: n is from 3 to
+#   5.
+section = "spec/1.0/values.md#integer-bounds"
+source = "spec:spec/1.0/values.md#integer-bounds"

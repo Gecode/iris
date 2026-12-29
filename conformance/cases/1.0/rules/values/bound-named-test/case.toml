@@ -1,0 +1,4 @@
+# Derivation: copy stands for n and positive for its test, so the check bounds n from below by
+#   1, and the arm's test, a name for n > 0, is true.
+section = "spec/1.0/values.md#integer-bounds"
+source = "spec:spec/1.0/values.md#integer-bounds"

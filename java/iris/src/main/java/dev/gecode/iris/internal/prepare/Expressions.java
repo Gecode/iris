@@ -172,7 +172,7 @@ final class Expressions {
       case Ast.Logical logical -> {
         Plan.Expr left = nested(logical.left(), scope);
         // The right operand is evaluated only if the left one does not decide the result.
-        int assumed = scope.assumed();
+        Scope.Assumed assumed = scope.assumed();
         facts.suppose(left, logical.and(), scope);
         Plan.Expr right = nested(logical.right(), scope);
         scope.forget(assumed);

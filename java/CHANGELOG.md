@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- After `check n > 0` an arm `required when n > 0` is required in the schema.
+  A check's comparison of an int, a bigint or a `size` with a literal bounds
+  it, and bounds combine through `!`, `&&` and `||`. Only literals give
+  bounds: the range of a reader and another value decide nothing. `-(5)`
+  counts as a literal, as `-5` does.
+- Of facts that contradict each other, as in `check k < 3 && k > 5` or
+  `check v is a` before `check v is b`, the first one decides the later
+  conditions and the arm of v in the schema. The schema used to keep
+  the last arm, although no result can pass both checks.
 - `ErrorCode` has `E_EXPORT_VALUE`, the code of a string that holds NUL in a
   dzn export.
 - `dev.gecode:iris` reads Iris 1.0 only, and `Spec.languageVersion()` returns

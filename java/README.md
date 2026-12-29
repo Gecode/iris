@@ -328,9 +328,10 @@ row, from which `Paths` derives the result path only when a check fails.
 
 Preparation finds names, tags, fields, facts, labels and prefixes through
 indexes, so its time stays near linear in the size of a reader spec.
-`FactList` keeps what checks and tests establish, `Decision` what a condition
-decides from it without recursion, and `ChosenArms` and `VariantArms` the
-fields that several arms share. `Prefixes` holds the sorted leading text of
+`FactList` keeps what checks and tests establish and finds the tightest bounds
+of an integer, `Decision` holds what a condition decides from it without
+recursion, and `ChosenArms` and `VariantArms` hold the fields that several arms
+share. `Prefixes` holds the sorted leading text of
 labels and patterns. Reading walks it once to find the header of a line, or the
 branches of a choice with more than eight that an item can match.
 

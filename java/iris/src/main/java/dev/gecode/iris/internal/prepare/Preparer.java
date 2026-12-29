@@ -19,7 +19,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
@@ -65,14 +64,17 @@ public final class Preparer {
 
   private final Text spec;
 
-  private final Facts facts = new Facts();
+  private final Facts facts = new Facts(this);
   private final Expressions expressions;
   private final Settings.Builder settings;
   private final Spans spans = new Spans();
   private final List<String> literals = new ArrayList<>();
   private final Map<String, Integer> literalIndices = new HashMap<>();
-  private final Map<BigInteger, Integer> bigLiterals =
-      new LinkedHashMap<>(Map.of(BigInteger.ZERO, 0));
+
+  /** The big integer literals in the order of their indices, zero first. */
+  private final List<BigInteger> bigValues = new ArrayList<>(List.of(BigInteger.ZERO));
+
+  private final Map<BigInteger, Integer> bigLiterals = new HashMap<>(Map.of(BigInteger.ZERO, 0));
   private final List<Prepared.Parameter> parameters = new ArrayList<>();
 
   /**
@@ -147,7 +149,7 @@ public final class Preparer {
         checks ? spans.columns : Set.of(),
         checks,
         literals,
-        List.copyOf(bigLiterals.keySet()),
+        List.copyOf(bigValues),
         parameters);
   }
 
@@ -172,9 +174,20 @@ public final class Preparer {
 
   /** Returns the index of {@code value} among the big integer literals of a read. */
   int literal(BigInteger value) {
-    int next = bigLiterals.size();
+    int next = bigValues.size();
     Integer index = bigLiterals.putIfAbsent(value, next);
-    return index == null ? next : index;
+    if (index != null) {
+      return index;
+    }
+    bigValues.add(value);
+    return next;
+  }
+
+  /** Returns the value of the int or big integer {@code literal}. */
+  BigInteger integer(Plan.Const literal) {
+    return literal.type() == Type.Scalar.BIGINT
+        ? bigValues.get(Math.toIntExact(literal.value()))
+        : BigInteger.valueOf(literal.value());
   }
 
   /** Allocates a slot. */
@@ -1073,7 +1086,7 @@ public final class Preparer {
   /** Prepares a reader of a conditional, which knows what the condition tells. */
   private Readied branch(
       Ast.Reader reader, Plan.Expr condition, boolean value, Scope scope, Context context) {
-    int assumed = scope.assumed();
+    Scope.Assumed assumed = scope.assumed();
     facts.suppose(condition, value, scope);
     Readied readied = reader(reader, scope, context);
     scope.forget(assumed);

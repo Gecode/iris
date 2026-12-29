@@ -1,0 +1,4 @@
+# Derivation: No row passes both checks. k < 3 comes first, so it decides both conditions, and
+#   the bound of k > 5 adds nothing. In one condition the left operand comes first.
+section = "spec/1.0/values.md#contradictory-facts"
+source = "spec:spec/1.0/values.md#contradictory-facts"

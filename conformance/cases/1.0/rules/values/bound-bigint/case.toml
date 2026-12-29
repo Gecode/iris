@@ -1,0 +1,4 @@
+# Derivation: w and v are bigints beyond 64 bits. w > 2^64 is w >= 2^64 + 1, v < -2^64 is v <=
+#   -2^64 - 1.
+section = "spec/1.0/values.md#integer-bounds"
+source = "spec:spec/1.0/values.md#integer-bounds"

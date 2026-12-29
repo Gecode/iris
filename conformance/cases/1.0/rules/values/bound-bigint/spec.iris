@@ -1,0 +1,9 @@
+w: bigint
+v: bigint
+check w > 18446744073709551616n && -18446744073709551616n > v "wide"
+sections until eof {
+  required when w >= 18446744073709551617n a: "A" int
+  required when v <= -18446744073709551617n b: "B" int
+  required when w > 18446744073709551617n c: "C" int
+  required when v != 0n d: "D" int
+}

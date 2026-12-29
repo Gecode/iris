@@ -1,5 +1,6 @@
 #pragma once
 
+#include "bigint.hpp"
 #include "memory.hpp"
 #include "plan.hpp"
 
@@ -9,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <utility>
 
 namespace iris::detail {
@@ -16,15 +18,15 @@ namespace iris::detail {
 /*
  * Presence, tag and literal facts (spec/1.0/values.md, what a successful
  * check establishes): the paths that a boolean guarantees present when it
- * is true and when it is false, the variants it guarantees to have a tag
- * and the scalars it guarantees to equal or differ from a literal. A passed
- * check makes the fields of its record that it guarantees present required
- * in the schema of the data, and a variant with a known tag that arm alone.
- * A `required when` field is required where the facts decide its condition
- * true. Presence facts change only that schema: expressions keep the
- * declared one, so every use of an optional value still demands it while
- * reading. A known tag also selects the arm whose fields an expression
- * sees.
+ * is true and when it is false, the variants it guarantees to have a tag,
+ * the scalars it guarantees to equal or differ from a literal and the
+ * integers and sizes it guarantees within bounds. A passed check makes the
+ * fields of its record that it guarantees present required in the schema of the
+ * data, and a variant with a known tag that arm alone. A `required when` field
+ * is required where the facts decide its condition true. Presence facts change
+ * only that schema: expressions keep the declared one, so every use of an
+ * optional value still demands it while reading. A known tag also selects the
+ * arm whose fields an expression sees.
  */
 
 /// The kind of a step of a fact path
@@ -35,10 +37,16 @@ enum class FactStepKind {
   Tag,     ///< The variant has the arm `field`; only the last step
   Equal,   ///< The scalar equals `literal`; only the last step
   Unequal, ///< The scalar differs from `literal`; only the last step
+  Size,    ///< The size of the array, matrix or string, about which only
+           ///< literal and bound facts tell
+  AtLeast, ///< The integer is the bigint `literal` or greater; only the
+           ///< last step
+  AtMost,  ///< The integer is the bigint `literal` or less; only the last
+           ///< step
 };
 
-/// A literal that a scalar is compared with for equality: an int, the
-/// canonical text of a bigint, the text of a string, or a boolean
+/// A literal that a scalar is compared with: an int, the canonical text of
+/// a bigint, the text of a string, or a boolean
 struct FactLiteral {
   Operand operand = Operand::Int;
   std::int64_t integer = 0;
@@ -55,7 +63,8 @@ struct FactStep {
   std::size_t field = 0;
   /// The name of a member
   String name{};
-  /// The literal of an equality fact
+  /// The literal of an equality fact, or the bigint of a bound, also of an
+  /// int or a size
   FactLiteral literal{};
 
   friend auto operator<=>(const FactStep &, const FactStep &) = default;
@@ -75,13 +84,26 @@ struct FactPath {
   [[nodiscard]] bool is_tag() const {
     return !steps.empty() && (steps.back().kind == FactStepKind::Tag);
   }
-  /// Return whether it is a tag or literal fact, which later expressions
-  /// in its scope assume, rather than a presence fact
-  [[nodiscard]] bool is_assumed() const {
-    return !steps.empty() && (steps.back().kind != FactStepKind::Field) &&
-           (steps.back().kind != FactStepKind::Member) &&
-           (steps.back().kind != FactStepKind::Each);
+  /// Return whether it is a bound fact
+  [[nodiscard]] bool is_bound() const {
+    return !steps.empty() && ((steps.back().kind == FactStepKind::AtLeast) ||
+                              (steps.back().kind == FactStepKind::AtMost));
   }
+  /// Return whether it is a literal or bound fact, about the value of a
+  /// scalar or a size
+  [[nodiscard]] bool tells_value() const {
+    return is_bound() ||
+           (!steps.empty() && ((steps.back().kind == FactStepKind::Equal) ||
+                               (steps.back().kind == FactStepKind::Unequal)));
+  }
+  /// Return whether it is a tag, literal or bound fact, which later
+  /// expressions in its scope assume, rather than a presence fact
+  [[nodiscard]] bool is_assumed() const { return is_tag() || tells_value(); }
+  /// Return whether `other` is a bound on the same side of the same value
+  [[nodiscard]] bool bounds_like(const FactPath &other) const;
+  /// Return whether this bound excludes more than `other`, a bound on the
+  /// same side
+  [[nodiscard]] bool tighter(const FactPath &other) const;
   /// Return this path followed by `step`
   [[nodiscard]] FactPath with(FactStep step) const {
     FactPath path = *this;
@@ -90,7 +112,8 @@ struct FactPath {
   }
   /// Return what an index files this fact under: a tag or an equality under
   /// a step of its kind alone, since the first of either decides every test
-  /// of its value, and any other fact under itself
+  /// of its value, a bound likewise, since the tightest decides, and any
+  /// other fact under itself
   [[nodiscard]] FactPath key() const;
 };
 
@@ -107,10 +130,17 @@ public:
   /// `visible`, if there is one
   [[nodiscard]] std::optional<std::size_t> find(const FactPath &key,
                                                 std::size_t visible) const;
+  /// Return the tightest bound with `key` among the first `visible` facts,
+  /// or null
+  [[nodiscard]] const FactPath *bound(const FactPath &key,
+                                      std::size_t visible) const;
 
 private:
   Seq<FactPath> facts_;
   Map<FactPath, std::size_t> first_;
+  /// The positions of the bounds with each key that are tighter than all
+  /// before them
+  Map<FactPath, Seq<std::size_t>> bounds_;
 };
 
 /// Fact lists, each as far as it is visible, whose facts hold in the order
@@ -127,6 +157,8 @@ public:
   };
   /// Return the first fact with `key`, if there is one
   [[nodiscard]] std::optional<Found> find(const FactPath &key) const;
+  /// Return the tightest bound with `key`, or null
+  [[nodiscard]] const FactPath *bound(const FactPath &key) const;
 
 private:
   Seq<std::pair<const FactList *, std::size_t>> lists_;
@@ -150,10 +182,6 @@ Facts disjunction(const Facts &a, const Facts &b);
 /// every element of the source
 Facts lifted(const FactPath &source, const Facts &body, std::size_t binder);
 
-/// Return the tag and literal facts among the paths of `facts` when the
-/// boolean has the value `holds`
-Seq<FactPath> assumed_facts(const Facts &facts, bool holds);
-
 /// The kind of a Decision
 enum class DecisionKind {
   Constant, ///< The literal `truth`
@@ -164,11 +192,14 @@ enum class DecisionKind {
   Tag,      ///< Whether the variant at `path` has the arm `arm`
   Equal,    ///< Whether the scalar at `path` equals `literal`, or differs
             ///< from it unless `truth`
+  AtLeast,  ///< Whether the integer or size at `path` is the bigint
+            ///< `literal` or greater, or less than it unless `truth`, to
+            ///< which every order comparison with a literal reduces
 };
 
 /**
  * The value of a boolean as far as facts can decide it: through presence,
- * tags, equality with a literal, negation, conjunction, disjunction and
+ * tags, comparison with a literal, negation, conjunction, disjunction and
  * named tests. A boolean that facts cannot decide has no Decision. The
  * Preparer owns every Decision, and they are freed together, as a chain of
  * named tests would take a stack frame each if it freed itself.
@@ -196,12 +227,40 @@ public:
 private:
   /// Return the value of `decision`, whose operands are decided
   [[nodiscard]] std::optional<bool> value(const Decision &decision) const;
+  /// Return whether the scalar at the path of `decision` equals its literal
+  [[nodiscard]] std::optional<bool> equal(const Decision &decision) const;
+  /// Return whether the integer at the path of `decision` is its literal or
+  /// greater
+  [[nodiscard]] std::optional<bool> at_least(const Decision &decision) const;
 
   const KnownFacts &known_;
   Map<const Decision *, std::optional<bool>> values_;
 };
 
-/// Return the keys of the facts that Decider looks up for `decision`
-Set<FactPath> deciding(const Decision *decision);
+/// Return whether the facts `known` decide what `fact` tells about a value to
+/// be false. A presence fact contradicts none.
+bool contradicts(const KnownFacts &known, const FactPath &fact);
+
+/// What Decider looks up for a decision
+struct Deciding {
+  /// The keys of facts other than bounds
+  Set<FactPath> keys{};
+  /// The paths of integers and sizes, each with a bigint that the decision
+  /// compares it with
+  Set<std::pair<FactPath, String>> compared{};
+};
+
+/// Return what Decider looks up for `decision`
+Deciding deciding(const Decision *decision);
+
+/// Orders canonical bigints by value
+struct BigIntLess {
+  bool operator()(std::string_view a, std::string_view b) const {
+    return compare_bigint(a, b) < 0;
+  }
+};
+
+/// Return the canonical bigint that `literal` is, if it is an int or bigint
+std::optional<String> integer_of(const FactLiteral &literal);
 
 } // namespace iris::detail

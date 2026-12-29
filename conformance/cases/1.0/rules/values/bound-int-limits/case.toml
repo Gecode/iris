@@ -1,0 +1,5 @@
+# Derivation: The least int above 9223372036854775806 is the greatest int, and a library constant
+#   counts as the literal of its value, so n >= iris.max_int is true. The range of int is no bound,
+#   so nothing bounds n from above, and b and c stay optional.
+section = "spec/1.0/values.md#integer-bounds"
+source = "spec:spec/1.0/values.md#integer-bounds"

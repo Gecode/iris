@@ -1,0 +1,20 @@
+n: 0..
+rows: [n] {
+  s: word
+  check s == "x" "x"
+  check s == "y" "y"
+  i: int
+  check i == 1 && i == 2 "none"
+  j: int
+  check j != 3 "not three"
+  check j == 3 "three"
+  sections until "END" {
+    required when s == "x" a: "A" int
+    required when s == "y" b: "B" int
+    required when i < 2 c: "C" int
+    required when i == 2 d: "D" int
+    required when j == 3 e: "E" int
+    required when j != 3 f: "F" int
+    required when j > 2 g: "G" int
+  }
+}

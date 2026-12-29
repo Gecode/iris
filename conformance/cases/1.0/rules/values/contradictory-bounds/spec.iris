@@ -1,0 +1,14 @@
+n: 0..
+rows: [n] {
+  k: int
+  check k < 3 "low"
+  check k > 5 "high"
+  m: int
+  check m > 5 && m < 3 "none"
+  sections until "END" {
+    required when k < 4 a: "A" int
+    required when k > 4 b: "B" int
+    required when m > 4 c: "C" int
+    required when m < 4 d: "D" int
+  }
+}

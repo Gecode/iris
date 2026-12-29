@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["n","int"],["rows",{"array":{"record":[["s","string"],["i","int"],["j","int"],["a","int"],["b",{"optional":"int"}],["c","int"],["d",{"optional":"int"}],["e",{"optional":"int"}],["f","int"],["g","int"]]}}]]},"data":{"n":0,"rows":[]}}

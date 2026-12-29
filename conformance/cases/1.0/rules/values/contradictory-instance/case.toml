@@ -1,0 +1,5 @@
+# Derivation: In v.p, v has the arm of the first check, x, which has p. The guard v is y contradicts
+#   that check and adds nothing. The instance passes the first check and fails the second one.
+operation = "read_all"
+section = "spec/1.0/values.md#contradictory-facts"
+source = "spec:spec/1.0/values.md#contradictory-facts"

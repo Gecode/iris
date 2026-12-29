@@ -1,0 +1,5 @@
+# Derivation: Each side of || bounds n on both sides, by 1 or by 2, so the weaker bounds, 1 and
+#   2, hold: they decide a, b and !(n == 3). Neither side alone is known, so n == 1 stays open.
+#   The second check bounds m only on one side of ||, so m has no bound.
+section = "spec/1.0/values.md#integer-bounds"
+source = "spec:spec/1.0/values.md#integer-bounds"

@@ -1,0 +1,6 @@
+n: int
+check n <= -9223372036854775808 && n >= iris.min_int "least"
+sections until eof {
+  required when n == -9223372036854775808 a: "A" int
+  required when n < -9223372036854775807 b: "B" int
+}

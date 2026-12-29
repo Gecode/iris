@@ -1,0 +1,5 @@
+# Derivation: The check holds where n > 0 is false, so n is at most 0: n < 1 is true and n >= 1
+#   false, which leaves b absent in every result and its type optional. The value of n stays open
+#   for d.
+section = "spec/1.0/values.md#integer-bounds"
+source = "spec:spec/1.0/values.md#integer-bounds"

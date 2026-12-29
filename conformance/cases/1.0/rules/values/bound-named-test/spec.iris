@@ -1,0 +1,9 @@
+n: int
+let copy = n
+let positive = copy > 0
+let some = n >= 1 && positive
+check positive "positive"
+sections until eof {
+  required when some a: "A" int
+  required when !some b: "B" int
+}

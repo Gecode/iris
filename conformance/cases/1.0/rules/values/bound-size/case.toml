@@ -1,0 +1,4 @@
+# Derivation: size(xs) is at least 2 and size(s) exactly 1, which decide a and b. The size of
+#   ys, which copies xs, is that of xs, but k is a value of its own, so c stays optional.
+section = "spec/1.0/values.md#integer-bounds"
+source = "spec:spec/1.0/values.md#integer-bounds"

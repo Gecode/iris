@@ -2,7 +2,7 @@
 use super::{
     ArithmeticOperator, BinaryOperator, ComparisonOperator, Expression, ExpressionKind, Function,
     LogicalOperator, Quantifier, Resolver, Rounding, Schema, UnaryOperator,
-    scope::Entry,
+    scope::{Assumptions, Entry},
     shapes::{SelectionError, Selector},
     span, spelling, tokens,
 };
@@ -327,11 +327,10 @@ impl Resolver<'_> {
     /// assumptions to restore after it: `b` in `a && b` runs only where `a`
     /// holds, and in `a || b` only where it fails.
     #[inline(never)]
-    fn assume_left(&mut self, operator: BinaryOperator, left: &Expression) -> usize {
+    fn assume_left(&mut self, operator: BinaryOperator, left: &Expression) -> Assumptions {
         let kept = self.scopes.assumptions();
         if let BinaryOperator::Logical(logical) = operator {
-            let facts = self.established(left, logical == LogicalOperator::And);
-            self.scopes.assume(facts);
+            self.assume(left, logical == LogicalOperator::And);
         }
         kept
     }
@@ -625,7 +624,7 @@ impl Resolver<'_> {
     }
     /// `all(x in xs [where filter]: body)`, the same with `any`, or a sum
     /// over the same, binding `x` to each element in a scope of its own.
-    /// The body sees the tag and literal facts of the filter.
+    /// The body sees the tag, literal and bound facts of the filter.
     fn comprehension(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
         self.comprehension_head(node)
             .and_then(|head| self.comprehension_source(node, &head))
@@ -738,12 +737,11 @@ impl Resolver<'_> {
         self.expression(node)
             .and_then(|value| self.body_of(head, value))
     }
-    /// A filter, whose tag and literal facts the body sees.
+    /// A filter, whose tag, literal and bound facts the body sees.
     #[inline(never)]
     fn filter_of(&mut self, condition: Expression) -> Result<Box<Expression>, Error> {
         self.require(&condition, &Schema::Bool)?;
-        let facts = self.established(&condition, true);
-        self.scopes.assume(facts);
+        self.assume(&condition, true);
         Ok(Box::new(condition))
     }
     /// A body, whose schema the function name requires.

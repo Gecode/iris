@@ -439,8 +439,17 @@
   "EXPLICIT"` after a TSPLIB `required when metric == "EXPLICIT" weights`
   arm makes `weights` required, and `check metric == "EUC"` decides
   `metric != "EXPLICIT"`. Facts known before the `sections` decide such a
-  condition when they close. No other reasoning applies: bounds and a
-  vocabulary decide nothing.
+  condition when they close.
+- A check's comparison of an int, a bigint or a `size` with a literal bounds
+  it, so after `check n > 0` an arm `required when n > 0`, `0 < n` or
+  `n != 0` is required in the result schema and has a required handle in
+  generated views. The complement, `&&` and `||` combine bounds. Only
+  literals give bounds: the range of a reader, another value and a
+  vocabulary decide nothing. `-(5)` counts as a literal, as `-5` does.
+- Of facts that contradict each other, as in `check k < 3 && k > 5` or
+  `check v is a` before `check v is b`, the first one decides the later
+  conditions and the arm of v in the schema. The schema used to show v
+  without any arm, although no result can pass both checks.
 - A failed check's `context` lists, after the elements of its enclosing
   binders, the input values that computed dynamic subscripts on the selected
   path, in evaluation order and without repeats: `check m[k][j] > 0` fails

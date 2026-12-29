@@ -1,0 +1,4 @@
+# Derivation: n is at most the least int, which decides n == iris.min_int only with a lower
+#   bound, and the check gives one.
+section = "spec/1.0/values.md#integer-bounds"
+source = "spec:spec/1.0/values.md#integer-bounds"

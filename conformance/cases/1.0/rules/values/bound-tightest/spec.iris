@@ -1,0 +1,9 @@
+n: int
+check n > 0 && n <= 5 "a"
+check n > 2 "b"
+check n > 1 && n < 9 "c"
+sections until eof {
+  required when n >= 3 a: "A" int
+  required when n <= 5 b: "B" int
+  required when n >= 4 c: "C" int
+}

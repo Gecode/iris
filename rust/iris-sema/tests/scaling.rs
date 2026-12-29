@@ -16,12 +16,16 @@ fn error(source: &str) -> Option<(String, std::ops::Range<usize>)> {
         (error.code.as_str().to_owned(), bytes)
     })
 }
-/// The optional fields of the valid reader spec `source`.
-fn optional(source: &str) -> Vec<String> {
+/// The schema of the valid reader spec `source`.
+fn schema(source: &str) -> Schema {
     let parsed = parse(source.as_bytes(), "reader", LanguageVersion::SUPPORTED).unwrap();
     let analysis = analyze(&parsed);
     assert_eq!(analysis.first_error(), None, "{source}");
-    let Schema::Record(fields) = analysis.prepared.unwrap().schema else {
+    analysis.prepared.unwrap().schema
+}
+/// The optional fields of the valid reader spec `source`.
+fn optional(source: &str) -> Vec<String> {
+    let Schema::Record(fields) = schema(source) else {
         panic!("a record")
     };
     let optional = |Field { name, schema }: Field| match schema {
@@ -44,7 +48,7 @@ fn lines(count: usize, piece: impl Fn(usize) -> String) -> String {
 
 /// A reader spec of a form that grows with its argument.
 type Family = (&'static str, fn(usize) -> String);
-const FAMILIES: [Family; 12] = [
+const FAMILIES: [Family; 13] = [
     ("arms", |n| {
         let arms = lines(n, |i| format!("a{i}: \"L{i}\" int"));
         format!("sections until eof {{\n{arms}\n}}")
@@ -94,6 +98,11 @@ const FAMILIES: [Family; 12] = [
     ("arms that a condition requires", |n| {
         let arms = lines(n, |i| format!("required when k == {i} a{i}: \"L{i}\" int"));
         let checks = lines(n, |i| format!("check k != {i} \"m\""));
+        format!("k: int\nsections until eof {{\n{arms}\n}}\n{checks}")
+    }),
+    ("arms that a bound requires", |n| {
+        let arms = lines(n, |i| format!("required when k > {i} a{i}: \"L{i}\" int"));
+        let checks = lines(n, |i| format!("check k > {i} \"m\""));
         format!("k: int\nsections until eof {{\n{arms}\n}}\n{checks}")
     }),
     ("arms that one test requires", |n| {
@@ -211,5 +220,144 @@ fn facts_decide_the_arms_that_a_condition_requires() {
         ("rows: [k] { check k == 1 \"m\" }", &["a", "b", "c", "d"]),
     ] {
         assert_eq!(optional(&source(checks)), expected, "{checks}");
+    }
+}
+#[test]
+fn bounds_decide_the_arms_that_a_condition_requires() {
+    let source = |checks: &str, condition: &str| {
+        format!(
+            "k: int\nb: bigint\nxs: [k] int\nsections until eof {{\n  \
+             required when {condition} a: \"a\" int\n}}\n{checks}\n"
+        )
+    };
+    for (known, condition, required) in [
+        ("k > 0", "k > 0", true),
+        ("k > 0", "0 < k", true),
+        ("k > 0", "k >= 1", true),
+        ("k > 0", "k > 1", false),
+        ("k > 0", "k < 1", false),
+        ("k > 0", "!(k < 1)", true),
+        ("k > 0", "k != 0", true),
+        ("k > 0", "k == 1", false),
+        ("k > 0", "k != 1", false),
+        ("!(k > 0)", "k <= 0", true),
+        ("!(k <= 0)", "k > 0", true),
+        ("0 >= k", "k < 1", true),
+        ("0 > k", "k <= -1", true),
+        ("0 <= k", "k > -1", true),
+        ("k == 3", "k > 2 && k < 4", true),
+        ("!(k != 3)", "k >= 3", true),
+        ("k != 3", "k > 3 || k < 3", false),
+        ("k >= 3 && k <= 3", "k == 3", true),
+        ("k >= 3 && k < 5", "k != 5 && k != 2", true),
+        ("k > 5 || k > 3", "k >= 4", true),
+        ("k > 5 || k > 3", "k >= 5", false),
+        ("k > 5 || b > 3n", "k > 5", false),
+        ("k > 0 && (k > 5 || b > 3n)", "k > 0", true),
+        ("!(k > 5 && b > 3n)", "k <= 5", false),
+        ("!(k > 5 || b > 3n)", "k <= 5 && b <= 3n", true),
+        // Where the first holds, the second need not.
+        ("k <= 0 || k == 7", "k <= 7", true),
+        // A minus sign belongs to the literal, also outside parentheses.
+        ("k > -2", "k >= -(1)", true),
+        ("b > -(2n)", "b >= -1n", true),
+        ("b == -5n", "b == -(5n)", true),
+        ("k >= iris.max_int", "k == 9223372036854775807", false),
+        ("k > iris.max_int", "k == 0", false),
+        ("k > iris.max_int", "k != iris.max_int", true),
+        (
+            "b < 100000000000000000000n",
+            "b <= 99999999999999999999n",
+            true,
+        ),
+        ("size(xs) > 0", "size(xs) != 0", true),
+        ("size(xs) > 0", "k > 0", false),
+        ("size(xs) == 0", "size(xs) == 0", true),
+        ("size(xs) != 0", "size(xs) > 0", false),
+        // Only a comparison with a literal gives a bound.
+        ("k + 0 > 0", "k > 0", false),
+        ("k > size(xs) && size(xs) >= 0", "k > 0", false),
+        ("all(x in xs: k > 0 && x > 0)", "k > 0", false),
+        // No value satisfies these, and the first fact decides.
+        ("k > 5 && k < 3", "k == 5", false),
+        ("k > 5 && k < 3", "k > 4", true),
+        ("k < 3 && k > 5", "k > 4", false),
+        ("k < 3 && k > 5", "k < 4", true),
+        ("k == 1 && k == 2", "k < 2", true),
+        ("k == 1 && k == 2", "k == 2", false),
+        ("k != 3 && k == 3", "k == 3", false),
+        ("k != 3 && k == 3", "k > 2", true),
+        ("k != 0 && k >= 0 && k <= 0", "k != 0", true),
+        ("k >= 0 && k <= 0 && k != 0", "k == 0", true),
+        ("k < 10 && k > 7 && k < 5", "k < 8", false),
+        ("k < 10 && k > 7 && k < 5", "k > 7", true),
+    ] {
+        let checks = format!("check {known} \"m\"");
+        let named = format!("let known = {known}\nlet test = {condition}");
+        let expected: &[_] = if required { &[] } else { &["a"] };
+        let after = source(&checks, condition);
+        assert_eq!(optional(&after), expected, "{known}: {condition}");
+        // The check before the sections, both conditions under a name, and
+        // the parts of a conjunction in checks of their own.
+        let sections = "sections until eof {";
+        let before = source("", condition).replace(sections, &format!("{checks}\n{sections}"));
+        assert_eq!(optional(&before), expected, "{before}");
+        let named = source("", "test").replace(sections, &format!("{named}\n{sections}"))
+            + "check known \"m\"";
+        assert_eq!(optional(&named), expected, "{named}");
+        if !known.contains(['|', '(']) {
+            let checks: Vec<_> = known
+                .split(" && ")
+                .map(|known| format!("check {known} \"m\"\n"))
+                .collect();
+            let apart = source(&checks.concat(), condition);
+            assert_eq!(optional(&apart), expected, "{apart}");
+        }
+    }
+}
+#[test]
+fn a_bound_holds_only_where_its_condition_does() {
+    let sections = "sections until \"END\" { required when k > 0 a: \"a\" int }";
+    for (source, required) in [
+        (format!("k: int\n{{}}\n{sections}"), false),
+        (
+            format!("k: int\ntype Rest = {{ {sections} }}\ncheck k > 0 \"m\"\nr: Rest"),
+            false,
+        ),
+        (
+            format!("k: int\ncheck k > 0 \"m\"\ntype Rest = {{ {sections} }}\nr: Rest"),
+            true,
+        ),
+        (
+            format!(
+                "k: int\ntest: if k > 0 then {{ {sections} }} else {{ {} }}",
+                sections.replace("k > 0", "k <= 0")
+            ),
+            true,
+        ),
+        (
+            format!("k: int\nr: if k > 1 then {{ {sections} }} else {{ {sections} }}"),
+            false,
+        ),
+        (
+            format!("k: int\ncheck k > 0 \"m\"\ninstances {{ {sections} }}"),
+            true,
+        ),
+        (
+            format!("instances {{ k: int, {sections}, check k > 0 \"m\" }}"),
+            true,
+        ),
+        (
+            format!("instances {{ k: int, check k > 0 \"m\", {sections} }}"),
+            true,
+        ),
+        (
+            format!("k: int\ncheck k > 0 \"m\"\nr: {{ k: int, {sections} }}"),
+            false,
+        ),
+    ] {
+        let source = source.replace("\n{}\n", "\n");
+        let schema = format!("{:?}", schema(&source));
+        assert_eq!(!schema.contains("Optional"), required, "{source}\n{schema}");
     }
 }

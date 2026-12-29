@@ -106,6 +106,12 @@ constexpr std::array prepared{
                     repeat(n, "required when k == # a#: \"L#\" int") + "}\n" +
                     repeat(n, "check k != # \"m\"");
            }},
+    Family{"arms that a bound requires",
+           [](std::size_t n) {
+             return "k: int\nsections until eof {\n" +
+                    repeat(n, "required when k > # a#: \"L#\" int") + "}\n" +
+                    repeat(n, "check k > # \"m\"");
+           }},
     Family{"comment prefixes",
            [](std::size_t n) {
              return "comment " + repeat(n, "\"c#;\"", " ") + "\nn: int\n";
@@ -424,6 +430,80 @@ sections until eof {
           decided.checks);
 }
 
+void decides_the_arms_that_a_bound_requires() {
+  // A check of `known` leaves an arm optional where it decides the condition
+  // false or not at all
+  const std::string spec = R"(k: int
+b: bigint
+xs: [k] int
+sections until eof {
+  required when k > 0 a: "a" int
+  required when 1 > k c: "c" int
+  required when !(k <= 1) d: "d" int
+  required when k != 0 e: "e" int
+  required when k == 3 f: "f" int
+  required when k <= 5 g: "g" int
+  required when b >= 100000000000000000000n h: "h" int
+  required when size(xs) != 0 i: "i" int
+  required when k < 9223372036854775807 j: "j" int
+}
+)";
+  struct Decided {
+    std::string_view known;
+    std::string_view optional;
+  };
+  for (const Decided &decided : {
+           Decided{"true", "a c d e f g h i j "},
+           Decided{"k > 0", "c d f g h i j "},
+           Decided{"0 < k", "c d f g h i j "},
+           Decided{"!(k > 0)", "a d e f h i "},
+           Decided{"0 >= k", "a d e f h i "},
+           Decided{"k > 1", "c f g h i j "},
+           Decided{"k > -1", "a c d e f g h i j "},
+           Decided{"k > -2 && k != 0", "a c d f g h i j "},
+           Decided{"k == 3", "c h i "},
+           Decided{"!(k != 3)", "c h i "},
+           Decided{"k != 3", "a c d e f g h i j "},
+           Decided{"k >= 3 && 3 >= k", "c h i "},
+           // Of two bounds that hold together the tighter one, and where
+           // paths meet the weaker one
+           Decided{"k > 0 && k > 1", "c f g h i j "},
+           Decided{"k > 0 || k > 1", "c d f g h i j "},
+           Decided{"k > 1 || b > 0n", "a c d e f g h i j "},
+           Decided{"k < 1 || k == 5", "a c d e f h i "},
+           Decided{"!(k <= 1 || k >= 6)", "c f h i "},
+           Decided{"b > 99999999999999999999n", "a c d e f g i j "},
+           Decided{"b > -(-99999999999999999999n)", "a c d e f g i j "},
+           Decided{"b > 99999999999999999998n", "a c d e f g h i j "},
+           Decided{"size(xs) > 0", "a c d e f g h j "},
+           Decided{"size(xs) >= 0", "a c d e f g h i j "},
+           // Bounds of values that are not k
+           Decided{"k + 0 > 0", "a c d e f g h i j "},
+           Decided{"all(x in xs: k > 0 && x > 0)", "a c d e f g h i j "},
+           // No value satisfies these, and the first fact decides
+           Decided{"k > 5 && k < 3", "c f g h i j "},
+           Decided{"k < 3 && k > 5", "a c d e f h i "},
+           Decided{"k == 1 && k == 2", "c d f h i "},
+           Decided{"k != 3 && k == 3", "c f h i "},
+           Decided{"k != 0 && k >= 0 && k <= 0", "a d f h i "},
+           Decided{"k >= 0 && k <= 0 && k != 0", "a d e f h i "},
+           Decided{"k < 10 && k > 7 && k < 5", "c f g h i "},
+       }) {
+    // After the sections, before them, and through a name
+    const std::string known(decided.known);
+    const std::string check_known = "check " + known + " \"m\"\n";
+    std::string before = spec;
+    before.insert(spec.find("sections"), check_known);
+    std::string named = spec;
+    named.insert(spec.find("sections"), "let known = " + known + "\n");
+    named += "check known \"m\"\n";
+    const std::string optional = optional_fields(spec + check_known);
+    check(optional == decided.optional, known);
+    check(optional_fields(before) == optional, "before: " + known);
+    check(optional_fields(named) == optional, "named: " + known);
+  }
+}
+
 void decides_shared_and_long_chains_of_named_tests() {
   const auto chain = [](std::size_t count, std::string_view other) {
     std::string spec = "k: int\nlet b0 = k == 1\n";
@@ -447,6 +527,11 @@ void decides_shared_and_long_chains_of_named_tests() {
   check(optional_fields(deep) == "a ", "a chain that nothing decides");
   check(optional_fields(deep + "check b0 \"m\"\n").empty(),
         "a chain that its first test decides");
+  const std::string bounds = chain(20000, "k > 0");
+  check(optional_fields(bounds + "check k > 0 \"m\"\n") == "a ",
+        "a chain of which a bound decides all but the first");
+  check(optional_fields(bounds + "check k >= 1 && k < 2 \"m\"\n").empty(),
+        "a chain that two bounds decide");
 }
 
 void forgets_the_columns_of_a_dropped_schema() {
@@ -473,6 +558,7 @@ int main() {
     chooses_the_first_of_many_branches();
     finds_headers_that_end_at_a_colon_or_a_separator();
     decides_the_arms_that_a_condition_requires();
+    decides_the_arms_that_a_bound_requires();
     decides_shared_and_long_chains_of_named_tests();
     forgets_the_columns_of_a_dropped_schema();
   } catch (const std::exception &error) {

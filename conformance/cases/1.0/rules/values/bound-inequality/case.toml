@@ -1,0 +1,4 @@
+# Derivation: An inequality moves no bound: after n >= 0 and n != 0, n != 0 is true and n > 0
+#   open.
+section = "spec/1.0/values.md#integer-bounds"
+source = "spec:spec/1.0/values.md#integer-bounds"

@@ -646,11 +646,7 @@ Node<PlanStmt> Preparer::check(const Stmt &stmt, const Target &target) {
     fail(ErrorCode::SourceType, "a check needs a boolean condition",
          stmt.expr->range);
   plan->expr = std::move(typed.expr);
-  narrow(typed.facts, target);
-  FactList &established =
-      in_instance_ ? scopes_.back().accepted : scopes_.back().tags;
-  for (FactPath &fact : assumed_facts(typed.facts, true))
-    established.add(std::move(fact));
+  establish(typed.facts, target);
   if (stmt.at)
     plan->at = check_location(*stmt.at);
   checking_ = false;
@@ -687,8 +683,8 @@ std::size_t Preparer::add_definition(const Stmt &stmt) {
   for (const Scope &scope : scopes_) {
     definition.snapshot.push_back(
         std::min(scope.visible, scope.entries.size()));
-    definition.tag_snapshot.push_back(
-        std::min(scope.visible_tags, scope.tags.size()));
+    definition.always_snapshot.push_back(
+        std::min(scope.visible_always, scope.always.size()));
     definition.accepted_snapshot.push_back(
         std::min(scope.visible_accepted, scope.accepted.size()));
   }
@@ -1030,14 +1026,14 @@ Node<PlanReader> Preparer::expand(std::size_t definition, LineContext context) {
     Scope &scope = scopes_[i];
     const bool before = i < seen.snapshot.size();
     saved.push_back(
-        {scope.visible, scope.visible_tags, scope.visible_accepted});
+        {scope.visible, scope.visible_always, scope.visible_accepted});
     scope.visible = before ? seen.snapshot[i] : 0;
-    scope.visible_tags = before ? seen.tag_snapshot[i] : 0;
+    scope.visible_always = before ? seen.always_snapshot[i] : 0;
     scope.visible_accepted = before ? seen.accepted_snapshot[i] : 0;
   }
   Node<PlanReader> plan = reader(*seen.reader, context);
   for (std::size_t i = 0; i < saved.size(); i++)
-    std::tie(scopes_[i].visible, scopes_[i].visible_tags,
+    std::tie(scopes_[i].visible, scopes_[i].visible_always,
              scopes_[i].visible_accepted) = saved[i];
   return plan;
 }

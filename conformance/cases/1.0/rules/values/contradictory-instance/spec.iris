@@ -1,0 +1,5 @@
+instances {
+  v: choice { "x" => x { p: int }, "y" => y { q: int } }
+  check v is x "need x"
+  check v is y && v.p > 0 "need y"
+}

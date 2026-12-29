@@ -1,0 +1,11 @@
+n: int
+m: int
+check n == 1 || n == 2 "one or two"
+check m > 0 || n == 1 "m or one"
+sections until eof {
+  required when n > 0 a: "A" int
+  required when n < 3 b: "B" int
+  required when !(n == 3) c: "C" int
+  required when n == 1 d: "D" int
+  required when m > 0 e: "E" int
+}

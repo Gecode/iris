@@ -1,18 +1,21 @@
 package dev.gecode.iris.internal.prepare;
 
 import dev.gecode.iris.internal.syntax.Ast;
+import java.math.BigInteger;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Set;
+import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What a passed check guarantees: that values are present, which arm a variant has, and that
- * scalars equal or differ from a literal.
+ * What a passed check guarantees: that values are present, which arm a variant has, that scalars
+ * equal or differ from a literal, and that integers and sizes lie within bounds.
  *
  * <p>A guaranteed value of the record that the check stands in is required in the result, as is the
  * field of a {@code required when} section whose condition the facts decide true, and a variant
@@ -41,6 +44,15 @@ final class Facts {
 
     /** The scalar differs from a literal. */
     record Unequal(Plan.Const literal) implements Step {}
+
+    /** The size of an array, matrix or string, about which only literals and bounds tell. */
+    record Size() implements Step {}
+
+    /** The integer is {@code bound} or greater. */
+    record AtLeast(BigInteger bound) implements Step {}
+
+    /** The integer is {@code bound} or less. */
+    record AtMost(BigInteger bound) implements Step {}
   }
 
   /** The last step of the key of facts that tell something about one value. */
@@ -49,13 +61,20 @@ final class Facts {
     TAG,
 
     /** Which literal it equals: the key of every {@link Step.Equal}. */
-    VALUE
+    VALUE,
+
+    /** Its lower bound: the key of every {@link Step.AtLeast}. */
+    LEAST,
+
+    /** Its upper bound: the key of every {@link Step.AtMost}. */
+    GREATEST
   }
 
   /**
    * A path from a field or slot through fields and whole arrays. As a fact, its value is present;
-   * if it ends in {@link Step.Tag}, {@link Step.Equal} or {@link Step.Unequal}, that is known about
-   * its value as well.
+   * if it ends in {@link Step.Tag}, that is known about its value as well. If it ends in another
+   * step that {@linkplain #tellsValue tells} what a value is, it says nothing of presence, which is
+   * a fact of its own.
    *
    * @param place the depth of the record of the field, or the slot
    * @param field the field name, or null for a slot
@@ -79,16 +98,55 @@ final class Facts {
             case Step.Tag tag -> true;
             case Step.Equal equal -> true;
             case Step.Unequal unequal -> true;
+            case Step.AtLeast bound -> true;
+            case Step.AtMost bound -> true;
             case Step.Member member -> false;
             case Step.Each each -> false;
+            case Step.Size size -> false;
             case Known known -> false;
           };
+    }
+
+    /** Returns whether the path as a fact tells that a value is present. */
+    private boolean tellsPresence() {
+      return !tellsValue() || steps.getLast() instanceof Step.Tag;
+    }
+
+    /** Returns the bound that the path as a fact gives, or null. */
+    @Nullable BigInteger bound() {
+      return steps.isEmpty()
+          ? null
+          : switch (steps.getLast()) {
+            case Step.AtLeast(BigInteger bound) -> bound;
+            case Step.AtMost(BigInteger bound) -> bound;
+            default -> null;
+          };
+    }
+
+    /** Returns whether this bound excludes more than {@code other}, one with the same key. */
+    boolean tighter(Path other) {
+      BigInteger bound = bound();
+      BigInteger known = other.bound();
+      if (bound == null || known == null) {
+        return false;
+      }
+      int order = bound.compareTo(known);
+      return steps.getLast() instanceof Step.AtLeast ? order > 0 : order < 0;
+    }
+
+    /** Returns the tighter of two bounds with one key, of which either can be missing. */
+    static @Nullable Path tightest(@Nullable Path one, @Nullable Path other) {
+      if (one == null || other == null) {
+        return one == null ? other : one;
+      }
+      return other.tighter(one) ? other : one;
     }
 
     /**
      * Returns what facts are looked up by. The facts that give one value a tag have one key, and so
      * have those that make it equal to a literal, since the first of them decides every test of the
-     * value. Another fact is its own key.
+     * value. The bounds on one side of a value have one key too, since the tightest decides.
+     * Another fact is its own key.
      */
     Path key() {
       Step known =
@@ -97,12 +155,16 @@ final class Facts {
               : switch (steps.getLast()) {
                 case Step.Tag tag -> Known.TAG;
                 case Step.Equal equal -> Known.VALUE;
+                case Step.AtLeast bound -> Known.LEAST;
+                case Step.AtMost bound -> Known.GREATEST;
                 default -> null;
               };
-      if (known == null) {
-        return this;
-      }
-      return new Path(place, field, steps.subList(0, steps.size() - 1)).then(known);
+      return known == null ? this : value().then(known);
+    }
+
+    /** Returns the path of the value that this path tells something about. */
+    private Path value() {
+      return new Path(place, field, steps.subList(0, steps.size() - 1));
     }
   }
 
@@ -118,6 +180,8 @@ final class Facts {
     record Test(Outcomes outcomes, Decision decision) implements Alias {}
   }
 
+  private final Preparer preparer;
+
   private final Map<Path, Alias> aliases = new HashMap<>();
 
   /** The optional computed fields and local values that every accepted instance has. */
@@ -128,6 +192,10 @@ final class Facts {
 
   /** Whether the expression being prepared belongs to a check. */
   private boolean inCheck;
+
+  Facts(Preparer preparer) {
+    this.preparer = preparer;
+  }
 
   /** Notes that the statements prepared from now on belong to an instance. */
   void enterInstance() {
@@ -182,28 +250,73 @@ final class Facts {
     return Plan.type(value) instanceof Shape shape && shape.optional();
   }
 
-  /** Applies a passed check of {@code condition} to the record and scope that it stands in. */
+  /**
+   * Applies a passed check of {@code condition} to the record and scope that it stands in. A fact
+   * that contradicts those before it adds nothing.
+   */
   void check(Plan.Expr condition, Scope scope) {
-    List<Path> guaranteed = outcomes(condition).whenTrue();
+    List<Path> guaranteed = new ArrayList<>();
+    var added = new FactList();
+    Decision.Source known = known(scope, true, added);
+    for (Path path : outcomes(condition).whenTrue()) {
+      if (!contradicts(known, path)) {
+        guaranteed.add(path);
+        added.add(path);
+      }
+    }
     for (Path path : guaranteed) {
-      if (path.field() != null && path.place() == scope.depth()) {
+      if (path.field() != null && path.place() == scope.depth() && path.tellsPresence()) {
         scope.record().require(path.field(), path.steps());
       }
     }
-    decide(guaranteed, scope);
-    List<Path> values = guaranteed.stream().filter(Path::tellsValue).toList();
-    if (inInstance) {
-      scope.accept(values);
-    } else {
-      scope.assume(values);
+    decide(guaranteed, known, scope);
+    // Outside an instance both lists of the scope hold the same facts.
+    for (Path path : guaranteed) {
+      if (path.tellsValue()) {
+        scope.add(path, /* accept= */ true);
+        if (!inInstance) {
+          scope.add(path, /* accept= */ false);
+        }
+      }
     }
   }
 
-  /** Assumes in {@code scope} what {@code condition} tells about values if it is {@code value}. */
+  /**
+   * Assumes in {@code scope} what {@code condition} tells about values if it is {@code value}. A
+   * fact that contradicts those before it adds nothing.
+   */
   void suppose(Plan.Expr condition, boolean value, Scope scope) {
     Outcomes outcomes = outcomes(condition);
-    List<Path> known = value ? outcomes.whenTrue() : outcomes.whenFalse();
-    scope.assume(known.stream().filter(Path::tellsValue).toList());
+    var none = new FactList();
+    for (Path path : value ? outcomes.whenTrue() : outcomes.whenFalse()) {
+      if (path.tellsValue()) {
+        for (boolean accept : new boolean[] {false, true}) {
+          if (!contradicts(known(scope, accept, none), path)) {
+            scope.add(path, accept);
+          }
+        }
+      }
+    }
+  }
+
+  /** Returns whether {@code known} decides that what {@code fact} tells of a value is false. */
+  private boolean contradicts(Decision.Source known, Path fact) {
+    Decision told =
+        fact.steps().isEmpty()
+            ? null
+            : switch (fact.steps().getLast()) {
+              case Step.Tag(String tag) -> new Decision.Tag(fact.value(), tag);
+              case Step.Equal(Plan.Const literal) ->
+                  new Decision.Equal(fact.value(), literal, integer(literal), true);
+              case Step.Unequal(Plan.Const literal) ->
+                  new Decision.Equal(fact.value(), literal, integer(literal), false);
+              case Step.AtLeast(BigInteger bound) ->
+                  new Decision.AtLeast(fact.value(), bound, true);
+              case Step.AtMost(BigInteger bound) ->
+                  new Decision.AtLeast(fact.value(), bound.add(BigInteger.ONE), false);
+              default -> null;
+            };
+    return told != null && Boolean.FALSE.equals(new Decision.Decider(known).decide(told));
   }
 
   /** Returns the tag that the variant {@code expression} is known to have in {@code scope}. */
@@ -265,30 +378,51 @@ final class Facts {
   void decideFrom(int earlier, Scope scope) {
     Requirements requirements = scope.record().requirements;
     if (requirements.size() > earlier) {
-      var decider = new Decision.Decider(keys -> scope.fact(keys, true));
+      var decider = new Decision.Decider(known(scope, true, new FactList()));
       requirements.from(earlier).forEach(requirement -> requirement.decide(decider, scope));
     }
   }
 
   /**
-   * Requires each field that {@link #require} noted for the record of {@code scope} whose condition
-   * holds wherever the facts of {@code scope} and {@code guaranteed} do. A condition was decided by
-   * the facts of the scope when they were established, so only those with a new key are tried.
+   * Returns the facts that hold in {@code scope}, followed by {@code added}.
+   *
+   * @param accept whether to include the facts that hold unless a check has rejected the instance
    */
-  private static void decide(List<Path> guaranteed, Scope scope) {
+  private static Decision.Source known(Scope scope, boolean accept, FactList added) {
+    return new Decision.Source() {
+      @Override
+      public @Nullable Path first(List<Path> keys) {
+        Path fact = scope.fact(keys, accept);
+        return fact == null ? added.first(keys) : fact;
+      }
+
+      @Override
+      public @Nullable Path bound(Path key) {
+        return Path.tightest(scope.bound(key, accept), added.bound(key));
+      }
+    };
+  }
+
+  /**
+   * Requires each field that {@link #require} noted for the record of {@code scope} whose condition
+   * holds wherever {@code known} does, the facts of {@code scope} and {@code guaranteed}. A
+   * condition was decided by the facts of the scope when they were established, so only those are
+   * tried that a fact with a new key or a tighter bound can decide.
+   */
+  private static void decide(List<Path> guaranteed, Decision.Source known, Scope scope) {
     Requirements requirements = scope.record().requirements;
     if (requirements.size() == 0) {
       return;
     }
-    var added = new FactList();
-    guaranteed.forEach(added::add);
-    var decider =
-        new Decision.Decider(keys -> {
-          Path fact = scope.fact(keys, true);
-          return fact == null ? added.first(keys) : fact;
-        });
+    var decider = new Decision.Decider(known);
     for (Path fact : guaranteed) {
       Path key = fact.key();
+      if (fact.bound() != null) {
+        requirements
+            .comparedBy(fact, scope.bound(key, true))
+            .forEach(requirement -> requirement.decide(decider, scope));
+        continue;
+      }
       List<Requirement> decided = requirements.decidedBy(key);
       if (!decided.isEmpty() && scope.fact(List.of(key), true) == null) {
         decided.forEach(requirement -> requirement.decide(decider, scope));
@@ -303,12 +437,34 @@ final class Facts {
     /** Those that a fact with a key can decide, in the order of their sections. */
     private final Map<Path, List<Requirement>> byKey = new HashMap<>();
 
+    /** Those that compare the value at a path with integers, by those integers. */
+    private final Map<Path, NavigableMap<BigInteger, Set<Requirement>>> byInteger = new HashMap<>();
+
     private void add(String field, Decision condition) {
       var requirement = new Requirement(field, condition);
       all.add(requirement);
-      for (Path key : Decision.keys(condition)) {
+      Set<Path> keys = new LinkedHashSet<>();
+      Decision.forEach(
+          condition,
+          part -> {
+            keys.addAll(Decision.own(part));
+            switch (part) {
+              case Decision.AtLeast order -> addCompared(order.path(), order.least(), requirement);
+              case Decision.Equal equal when equal.integer() != null ->
+                  addCompared(equal.path(), equal.integer(), requirement);
+              default -> {}
+            }
+          });
+      for (Path key : keys) {
         byKey.computeIfAbsent(key, fact -> new ArrayList<>()).add(requirement);
       }
+    }
+
+    private void addCompared(Path value, BigInteger integer, Requirement requirement) {
+      byInteger
+          .computeIfAbsent(value, path -> new TreeMap<>())
+          .computeIfAbsent(integer, compared -> new LinkedHashSet<>())
+          .add(requirement);
     }
 
     int size() {
@@ -321,6 +477,29 @@ final class Facts {
 
     private List<Requirement> decidedBy(Path key) {
       return byKey.getOrDefault(key, List.of());
+    }
+
+    /**
+     * Returns those that {@code fact}, a bound, can help to decide where {@code known} or no bound
+     * was known before: those that compare its value with an integer from the one bound to the
+     * other. The earlier bound decides a comparison with any integer that it excludes. A section
+     * thus counts once for each bound that passes it, however many checks tighten the bounds.
+     */
+    private Set<Requirement> comparedBy(Path fact, @Nullable Path known) {
+      NavigableMap<BigInteger, Set<Requirement>> compared = byInteger.get(fact.value());
+      BigInteger bound = fact.bound();
+      if (compared == null || bound == null || (known != null && !fact.tighter(known))) {
+        return Set.of();
+      }
+      boolean lower = fact.steps().getLast() instanceof Step.AtLeast;
+      BigInteger before = known == null ? null : known.bound();
+      if (before != null) {
+        compared = lower ? compared.tailMap(before, true) : compared.headMap(before, true);
+      }
+      compared = lower ? compared.headMap(bound, true) : compared.tailMap(bound, true);
+      Set<Requirement> found = new LinkedHashSet<>();
+      compared.values().forEach(found::addAll);
+      return found;
     }
   }
 
@@ -370,26 +549,102 @@ final class Facts {
         yield equality == null
             ? Decision.UNKNOWN
             : new Decision.Equal(
-                equality.path(), equality.literal(), compare.operator() == Ast.Operator.EQUAL);
+                equality.path(),
+                equality.literal(),
+                integer(equality.literal()),
+                compare.operator() == Ast.Operator.EQUAL);
+      }
+      case Plan.Compare compare -> {
+        Order order = order(compare);
+        yield order == null
+            ? Decision.UNKNOWN
+            : new Decision.AtLeast(order.path(), order.least(), order.holds());
       }
       default -> Decision.UNKNOWN;
     };
   }
 
-  /** A scalar at a path compared with a literal for equality. */
+  /** A scalar at a path, or the size of the value there, compared with a literal. */
   private record Equality(Path path, Plan.Const literal) {}
 
-  /** Returns the equality that {@code compare} tests, or null. A float keeps no known value. */
+  /** Returns the path and literal that {@code compare} compares, or null. A float has none. */
   private @Nullable Equality equality(Plan.Compare compare) {
-    Plan.Expr left = compare.left();
-    Plan.Expr right = compare.right();
-    if (compare.type() == Type.Scalar.FLOAT
-        || left instanceof Plan.Const == right instanceof Plan.Const) {
+    if (compare.type() == Type.Scalar.FLOAT) {
       return null;
     }
-    Path path = path(left instanceof Plan.Const ? right : left);
-    Plan.Expr literal = left instanceof Plan.Const ? left : right;
-    return path == null ? null : new Equality(path, (Plan.Const) literal);
+    Plan.Const left = literal(compare.left());
+    Plan.Const right = literal(compare.right());
+    if ((left == null) == (right == null)) {
+      return null;
+    }
+    Path path = measured(left == null ? compare.left() : compare.right());
+    return path == null ? null : new Equality(path, left == null ? right : left);
+  }
+
+  /** Returns the literal that {@code expression} is, also after minus signs, or null. */
+  private Plan.@Nullable Const literal(Plan.Expr expression) {
+    int signs = 0;
+    Plan.Expr operand = expression;
+    while (operand instanceof Plan.Negate negate) {
+      operand = negate.operand();
+      signs++;
+    }
+    if (!(operand instanceof Plan.Const literal)) {
+      return null;
+    }
+    if (signs == 0) {
+      return literal;
+    }
+    if (literal.type() == Type.Scalar.INT) {
+      // Negating the least int fails.
+      long value = literal.value();
+      return value == Long.MIN_VALUE
+          ? null
+          : new Plan.Const(signs % 2 == 0 ? value : -value, Type.Scalar.INT);
+    }
+    BigInteger value = preparer.integer(literal);
+    return new Plan.Const(
+        preparer.literal(signs % 2 == 0 ? value : value.negate()), Type.Scalar.BIGINT);
+  }
+
+  /** Returns the value of {@code literal} if it is an int or a big integer, or null. */
+  private @Nullable BigInteger integer(Plan.Const literal) {
+    return literal.type() == Type.Scalar.INT || literal.type() == Type.Scalar.BIGINT
+        ? preparer.integer(literal)
+        : null;
+  }
+
+  /** Returns the path that {@code expression} names, or that of the size it is, or null. */
+  private @Nullable Path measured(Plan.Expr expression) {
+    if (expression instanceof Plan.Size(Plan.Expr target)) {
+      Path path = path(target);
+      return path == null ? null : path.then(new Step.Size());
+    }
+    return path(expression);
+  }
+
+  /**
+   * An order comparison of an integer or size at a path with a literal, which says that the value
+   * is {@code least} or greater, or that it is less.
+   */
+  private record Order(Path path, BigInteger least, boolean holds) {}
+
+  /** Returns what the order comparison {@code compare} says, or null. */
+  private @Nullable Order order(Plan.Compare compare) {
+    if (compare.type() != Type.Scalar.INT && compare.type() != Type.Scalar.BIGINT) {
+      return null;
+    }
+    Equality compared = equality(compare);
+    if (compared == null) {
+      return null;
+    }
+    Ast.Operator operator = compare.operator();
+    boolean greater = operator == Ast.Operator.GREATER || operator == Ast.Operator.GREATER_EQUAL;
+    boolean strict = operator == Ast.Operator.GREATER || operator == Ast.Operator.LESS;
+    // `n > 3` and `n <= 3` speak of 4, and `3 > n` and `3 <= n` of 3.
+    boolean holds = greater == (literal(compare.left()) == null);
+    BigInteger value = preparer.integer(compared.literal());
+    return new Order(compared.path(), strict == holds ? value.add(BigInteger.ONE) : value, holds);
   }
 
   private static Path name(Plan.Root root) {
@@ -482,7 +737,10 @@ final class Facts {
     };
   }
 
-  /** A comparison that has a value demanded both operands, whatever the value. */
+  /**
+   * A comparison that has a value demanded both operands, whatever the value, and one with a
+   * literal tells the value or its bounds on each outcome.
+   */
   private Outcomes comparison(Plan.Compare compare) {
     List<Path> whenTrue = new ArrayList<>();
     for (Plan.Expr operand : List.of(compare.left(), compare.right())) {
@@ -492,38 +750,82 @@ final class Facts {
       }
     }
     List<Path> whenFalse = new ArrayList<>(whenTrue);
-    Equality equality = compare.operator().ordered() ? null : equality(compare);
+    if (compare.operator().ordered()) {
+      Order order = order(compare);
+      if (order != null) {
+        (order.holds() ? whenTrue : whenFalse)
+            .add(order.path().then(new Step.AtLeast(order.least())));
+        (order.holds() ? whenFalse : whenTrue)
+            .add(order.path().then(new Step.AtMost(order.least().subtract(BigInteger.ONE))));
+      }
+      return new Outcomes(List.copyOf(whenTrue), List.copyOf(whenFalse));
+    }
+    Equality equality = equality(compare);
     if (equality != null) {
+      Path path = equality.path();
+      Plan.Const literal = equality.literal();
       boolean equal = compare.operator() == Ast.Operator.EQUAL;
-      Path same = equality.path().then(new Step.Equal(equality.literal()));
-      Path other = equality.path().then(new Step.Unequal(equality.literal()));
-      whenTrue.add(equal ? same : other);
-      whenFalse.add(equal ? other : same);
+      List<Path> same = equal ? whenTrue : whenFalse;
+      same.add(path.then(new Step.Equal(literal)));
+      BigInteger value = integer(literal);
+      if (value != null) {
+        same.add(path.then(new Step.AtLeast(value)));
+        same.add(path.then(new Step.AtMost(value)));
+      }
+      (equal ? whenFalse : whenTrue).add(path.then(new Step.Unequal(literal)));
     }
     return new Outcomes(List.copyOf(whenTrue), List.copyOf(whenFalse));
   }
 
-  /** Returns the paths of {@code left} and those of {@code right} that it lacks. */
+  /**
+   * Returns the facts of {@code left}, then those of {@code right} that add something to them,
+   * which hold together. A bound stays beside a tighter one after it, since that one can contradict
+   * a fact recorded earlier.
+   */
   private static List<Path> union(List<Path> left, List<Path> right) {
-    Collection<Path> known = forLookup(left);
-    List<Path> added = right.stream().filter(path -> !known.contains(path)).toList();
-    if (added.isEmpty()) {
-      return left;
+    List<Path> all = new ArrayList<>(left);
+    Map<Path, Path> known = bySubject(left);
+    for (Path path : right) {
+      Path same = known.get(subject(path));
+      if (same == null || path.tighter(same)) {
+        all.add(path);
+        known.put(subject(path), path);
+      }
     }
-    List<Path> all = new ArrayList<>(left.size() + added.size());
-    all.addAll(left);
-    all.addAll(added);
     return List.copyOf(all);
   }
 
-  /** Returns the paths of {@code left} that {@code right} has too. */
+  /**
+   * Returns the facts that either list gives: of the tightest bounds with one key the weaker one.
+   */
   private static List<Path> common(List<Path> left, List<Path> right) {
-    Collection<Path> known = forLookup(right);
-    return left.stream().filter(known::contains).toList();
+    if (left.isEmpty() || right.isEmpty()) {
+      return List.of();
+    }
+    Map<Path, Path> own = bySubject(left);
+    Map<Path, Path> others = bySubject(right);
+    List<Path> all = new ArrayList<>();
+    for (Path path : left) {
+      Path fact = own.remove(subject(path));
+      Path other = others.get(subject(path));
+      if (fact != null && other != null) {
+        all.add(fact.tighter(other) ? other : fact);
+      }
+    }
+    return List.copyOf(all);
   }
 
-  /** Returns {@code paths} as a collection that finds one of many paths without a scan. */
-  private static Collection<Path> forLookup(List<Path> paths) {
-    return paths.size() > 8 ? new HashSet<>(paths) : paths;
+  /**
+   * Returns the facts of a list by their subject: of the bounds with one key the last, tightest.
+   */
+  private static Map<Path, Path> bySubject(List<Path> facts) {
+    Map<Path, Path> found = new HashMap<>();
+    facts.forEach(fact -> found.put(subject(fact), fact));
+    return found;
+  }
+
+  /** Returns what two facts share that say the same but for a bound: a key or the fact itself. */
+  private static Path subject(Path fact) {
+    return fact.bound() == null ? fact : fact.key();
   }
 }

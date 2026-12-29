@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 255 rule rows in 34 sections.
+that test it, not every one. It has 271 rule rows in 36 sections.
 
 The kind of a case says where it comes from:
 
@@ -111,6 +111,32 @@ keeps its own [coverage map](COVERAGE.md).
 | In an instance, a computed field that names a value present in every accepted instance is required in the result | [instance-checked-member](cases/1.0/rules/values/instance-checked-member), [instance-checked-alias](cases/1.0/rules/values/instance-checked-alias) | New |
 | It has its type without the check while the instance is read: absent after a rejection, and a type error if the arms disagree | [instance-rejected-member](cases/1.0/rules/values/instance-rejected-member), [instance-rejected-count](cases/1.0/rules/values/instance-rejected-count), [instance-member-types](cases/1.0/rules/values/instance-member-types) | New |
 | A field that a bare line block adds keeps the value or test that it names | [line-block-named-test](cases/1.0/rules/values/line-block-named-test), [line-block-alias-other-record](cases/1.0/rules/values/line-block-alias-other-record) | New |
+
+### [Integer bounds](../spec/1.0/values.md#integer-bounds)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| A comparison with a literal bounds its value and decides later conditions | [values--bound-requires-arm](cases/1.0/spec-examples/values--bound-requires-arm), [bound-bigint](cases/1.0/rules/values/bound-bigint) | Example, New |
+| The literal can stand on either side, with minus signs or as a library constant | [bound-literal-left](cases/1.0/rules/values/bound-literal-left), [bound-int-limits](cases/1.0/rules/values/bound-int-limits), [bound-int-least](cases/1.0/rules/values/bound-int-least) | New |
+| The complement of a bound bounds the other side | [bound-complement](cases/1.0/rules/values/bound-complement) | New |
+| Along a path the tightest bounds hold, and equality with a literal bounds both sides | [bound-tightest](cases/1.0/rules/values/bound-tightest), [bound-both-sides](cases/1.0/rules/values/bound-both-sides) | New |
+| Where paths meet the weaker of two bounds on one side holds | [bound-where-paths-meet](cases/1.0/rules/values/bound-where-paths-meet) | New |
+| A bound that does not decide a comparison leaves its field optional | [bound-too-weak](cases/1.0/rules/values/bound-too-weak) | New |
+| `size` of a direct path has bounds, which a name for the size does not give | [bound-size](cases/1.0/rules/values/bound-size) | New |
+| Bounds follow named tests, names of paths and members of a known arm | [bound-named-test](cases/1.0/rules/values/bound-named-test), [bound-choice-member](cases/1.0/rules/values/bound-choice-member) | New |
+| The range of a reader and another value give no bound | [bound-reader-range](cases/1.0/rules/values/bound-reader-range) | New |
+| An inequality moves no bound | [bound-inequality](cases/1.0/rules/values/bound-inequality) | New |
+| Inside an instance or an element, a bound holds for later conditions of its record | [bound-instance](cases/1.0/rules/values/bound-instance), [bound-instance-element](cases/1.0/rules/values/bound-instance-element) | New |
+
+### [Contradictory facts](../spec/1.0/values.md#contradictory-facts)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| Of two bounds that no integer satisfies the first one decides, on either side | [contradictory-bounds](cases/1.0/rules/values/contradictory-bounds) | New |
+| Of two equalities with different literals the first one decides | [contradictory-literals](cases/1.0/rules/values/contradictory-literals) | New |
+| Equality after an inequality with its literal stays false, but bounds the value | [contradictory-literals](cases/1.0/rules/values/contradictory-literals) | New |
+| Of two tags the first one stays in the schema and decides | [contradictory-tags](cases/1.0/rules/values/contradictory-tags) | New |
+| A guard adds nothing that an earlier check of the instance contradicts | [contradictory-instance](cases/1.0/rules/values/contradictory-instance) | New |
 
 ## [Reading input](../spec/1.0/reading.md)
 

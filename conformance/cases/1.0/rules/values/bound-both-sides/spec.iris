@@ -1,0 +1,6 @@
+n: int
+check n > 0 && n < 2 "one"
+sections until eof {
+  required when n == 1 a: "A" int
+  required when n != 2 b: "B" int
+}

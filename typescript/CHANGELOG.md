@@ -125,6 +125,15 @@
   the schema as `Schema` objects, and `schemaJSON` writes one as the
   canonical document does.
 
+- After `check n > 0` an arm `required when n > 0` is required in the result
+  schema and has a required handle in generated views. A check's comparison
+  of an int, a bigint or a `size` with a literal bounds it, and bounds
+  combine through `!`, `&&` and `||`.
+- Of facts that contradict each other, as in `check k < 3 && k > 5` or
+  `check v is a` before `check v is b`, the first one decides the later
+  conditions and the arm of v in the schema. The schema used to show v
+  without any arm, although no result can pass both checks.
+
 - The views that `iris gen --lang typescript` prints give a required handle
   to an entry that an `if` defines on every path through it, such as `x`
   after `if !defined(x) {let x = 0}`, where the handle used to allow
