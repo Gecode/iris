@@ -16,7 +16,10 @@ pub mod grammar;
 pub mod ledger;
 pub mod report;
 
+use std::num::NonZero;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 use std::time::Duration;
 
 use canonical::{Outcome, OutcomeKind};
@@ -82,16 +85,13 @@ pub fn run_with_counts(options: &RunOptions) -> Result<CountedRun, RunError> {
     let skips = skip_flags(&cases, &options.skip).map_err(RunError)?;
     let mut report = RunReport::default();
     let mut counted = Vec::new();
-    for (case, skip) in cases.iter().zip(skips) {
-        let status = if skip {
-            report.skipped.push(case.display_path.clone());
-            None
-        } else {
-            let result = run_case(&command, case, options);
-            let status = result.status;
-            report.cases.push(result);
-            Some(status)
-        };
+    let results = run_cases(&command, &cases, &skips, options);
+    for (case, result) in cases.iter().zip(results) {
+        let status = result.as_ref().map(|result| result.status);
+        match result {
+            Some(result) => report.cases.push(result),
+            None => report.skipped.push(case.display_path.clone()),
+        }
         counted.push(CountedCase {
             path: case.path.clone(),
             operation: case.operation,
@@ -122,6 +122,44 @@ fn skip_flags(cases: &[Case], patterns: &[String]) -> Result<Vec<bool>, String> 
         .iter()
         .map(|case| patterns.iter().any(|pattern| matches(case, pattern)))
         .collect())
+}
+
+/// Run the cases that are not skipped, as many at once as the machine has
+/// processors, and return their results in the order of `cases`. Each case has
+/// a driver process of its own.
+fn run_cases(
+    command: &DriverCommand,
+    cases: &[Case],
+    skips: &[bool],
+    options: &RunOptions,
+) -> Vec<Option<CaseResult>> {
+    let processors = thread::available_parallelism().map_or(1, NonZero::get);
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut results = Vec::new();
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(case) = cases.get(index) else {
+                return results;
+            };
+            if !skips[index] {
+                results.push((index, run_case(command, case, options)));
+            }
+        }
+    };
+    let mut ordered: Vec<Option<CaseResult>> = Vec::new();
+    ordered.resize_with(cases.len(), || None);
+    thread::scope(|scope| {
+        let workers: Vec<_> = (0..processors.min(cases.len()))
+            .map(|_| scope.spawn(work))
+            .collect();
+        for worker in workers {
+            for (index, result) in worker.join().expect("a case does not panic") {
+                ordered[index] = Some(result);
+            }
+        }
+    });
+    ordered
 }
 
 fn run_case(command: &DriverCommand, case: &Case, options: &RunOptions) -> CaseResult {

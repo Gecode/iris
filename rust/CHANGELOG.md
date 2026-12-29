@@ -478,6 +478,10 @@
 
 ### CLI
 
+- `iris conformance` runs as many cases at once as the machine has processors,
+  each in a driver process of its own. The report keeps its order. A driver or
+  wrapper that writes to a fixed file must stop doing so.
+
 - A reader spec nested deeper than the implementation follows stops `iris
   check`, `read`, `list`, `fmt` and `gen` with its location as text and exit
   status 1, and `iris-driver` with exit status 3. `iris lsp` shows it as

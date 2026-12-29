@@ -537,10 +537,13 @@ problem. The runner prints the unfinished cases and the problems, and exits
 0 only when there are no problems. That is not a conformance pass.
 
 The timeout is
-positive and defaults to 30 seconds per case. Execution is serial. The driver
-string is split once using shell quoting rules; its first word is the executable
-and the remaining words are prefix arguments. No shell runs: there is no glob,
-pipeline, environment assignment, variable expansion or command substitution.
+positive and defaults to 30 seconds per case. As many cases run at once as the
+machine has processors, each in a driver process of its own, so a driver or its
+wrapper must not write to a fixed file. The report keeps the order of the case
+paths. The driver string is split once using shell quoting rules; its first word
+is the executable and the remaining words are prefix arguments. No shell runs:
+there is no glob, pipeline, environment assignment, variable expansion or
+command substitution.
 Quote paths containing spaces inside the string, or supply an executable wrapper.
 Request arguments are appended as separate argv elements. The runner retains its
 invocation directory, closes driver stdin, and passes absolute spec/input paths.
