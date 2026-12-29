@@ -531,7 +531,8 @@ cargo run --locked -p gecode-iris-conformance -- run --driver '<command>' \
 The default language is `0.1`. Use `--version 1.0` for the
 [draft cases](#draft-10-cases), including recursive data, structured
 errors and byte-for-byte dzn results. Running those cases requires a
-driver that supports 1.0. Differential generation still targets 0.1.
+driver that supports 1.0. `differential --version 1.0` compares two such
+drivers on [mutated cases](../rust/iris-conformance/README.md#iris-10).
 
 `--gaps MANIFEST` replaces the pass requirement with the development
 accounting of [gaps](gaps/README.md): every failing case must have an entry

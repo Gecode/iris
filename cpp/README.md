@@ -939,10 +939,11 @@ reported.
 
 ### Comparing with Rust
 
-`iris-conformance differential` compares two drivers on generated and
-mutated cases. Its generator writes Iris 0.1, so the C++ and assurance
-workflows run it at the saved revision, against the 0.1 drivers of both
-languages. v1-075 compares the native 1.0 drivers on generated inputs. See
+`iris-conformance differential --version 1.0` compares the live drivers on
+mutated 1.0 cases, which the assurance workflow does for half an hour with the
+`asan` driver. Without `--version` it generates and mutates Iris 0.1 cases, so
+the C++ and assurance workflows run that at the saved revision, against the
+0.1 drivers of both languages. See
 [`rust/iris-conformance/README.md`](../rust/iris-conformance/README.md#differential-runs).
 
 ## Performance

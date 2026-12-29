@@ -576,8 +576,8 @@ jobs:
           path: cpp/build/fuzz/artifacts/
 
   # At the saved revision: generates and mutates 0.1 cases and fails on any
-  # difference between the Rust driver and the sanitized C++ driver. Live
-  # native differential coverage waits for another 1.0 driver.
+  # difference between the Rust driver and the sanitized C++ driver. The
+  # assurance workflow compares the live 1.0 drivers.
   differential:
     name: Differential (Rust and C++)
     runs-on: ubuntu-24.04

@@ -71,9 +71,10 @@ recognized.
 
 ## Differential runs
 
-`differential` compares two or more drivers on generated cases. It needs
-one limit, `--cases N` or `--duration SECONDS`. Generation targets Iris 0.1,
-so run it in a checkout of the saved revision `e32d9f308c9593116505843ef1f3cb432250cd56`, whose drivers and
+`differential` compares two or more drivers on generated or mutated cases. It
+needs one limit, `--cases N` or `--duration SECONDS`. `--version 1.0` mutates
+[Iris 1.0 cases](#iris-10) and runs the live drivers. The default, `0.1`, also
+generates cases, so run it in a checkout of the saved revision `e32d9f308c9593116505843ef1f3cb432250cd56`, whose drivers and
 `formats/` are 0.1; the live format library reads Iris 1.0:
 
 ```sh
@@ -90,8 +91,8 @@ driver](../../java/README.md#building-and-testing) is
 `./gradlew :iris-driver:installDist` in `java/`; it starts a JVM for every
 request, so a run compares far fewer cases in the same time. The scheduled
 [assurance workflow](../../.github/workflows/assurance.yml) compares the Rust
-driver with the C++ driver for half an hour and with the Java driver for five
-minutes.
+and C++ drivers for half an hour on each language version, and the 0.1 Rust
+and Java drivers for five minutes.
 
 Case `I` of seed `S` depends on `(S, I)` alone, so `--seed S --start I
 --cases 1` replays it. Without `--seed` the run picks one from the clock and
@@ -111,8 +112,9 @@ skipped. Outcomes are compared as the runner compares them with an
 expectation: data and catalogs by value, errors by code, line,
 column and record path, dzn byte for byte. A difference, or any exit status other than 0
 or 1, a timeout (`--timeout`, 30 seconds) or undecodable output, stops the
-run. The case is reduced by deleting spec lines, then input lines, while it
-still fails. With `--keep DIR`, `DIR/original/` and `DIR/reduced/` hold it as
+run. The case is reduced while it still fails in the same way: whole libraries,
+parameters and the selector go first, then lines and then tokens of the spec,
+libraries and input. With `--keep DIR`, `DIR/original/` and `DIR/reduced/` hold it as
 a conformance case without an expectation, and `drivers.txt` holds each
 driver's command, status and output; without it the reduced case is
 printed. The run then prints the replay command and exits 1. It ends with a
@@ -127,6 +129,49 @@ and counts per strategy, request and outcome kind. Usage and I/O errors exit
 `tests/differential-driver.py`, and `gecode-iris-cli`'s
 `tests/differential_generator.rs` checks that most generated specs are valid
 and read.
+
+### Iris 1.0
+
+From `rust/`, after building both drivers:
+
+```sh
+cargo run --release --locked -p gecode-iris-conformance -- differential --version 1.0 \
+  --driver "\"$PWD/target/release/iris-driver\"" \
+  --driver "\"$PWD/../cpp/build/dev/iris-driver\"" \
+  --seed 7 --cases 20000 --jobs 8 --keep /tmp/iris-differential \
+  ../conformance/cases/1.0 ../formats
+```
+
+Every case is a mutated conformance case, so a case directory is required.
+One to three mutations change its spec, input, library declarations,
+parameters or selector: numbers at the limits of their types, other readers,
+operators and names, new statements and checks on names of the spec, lines and
+tokens deleted, repeated, exchanged or taken from another case, other line
+breaks, truncation, and characters outside ASCII or invalid UTF-8. The case
+also depends on the seeds, so replay a case with the case tree it came from.
+
+Every driver gets `parse`, `read`, `read_all`, `catalog` and `dzn`. Outcomes
+are equal when every member of an error but its message is (the message of a
+failed check is the reader spec's own text and counts too), with both spans,
+the path, the context and the instance, and when schemas and data are. Two
+errors that name different request files also differ.
+
+[The open questions](../../docs/1.0-open-questions.md) leave a few differences
+to the readers. Each has a rule in `src/differential/rules.rs` that cites its
+heading there, and the run prints how many cases each rule excused:
+
+| Rule | Excuses |
+|---|---|
+| `record-start` | A failed check whose zero-width witness spans lie at different places |
+| `library-name` | `E-SOURCE-LIBRARY` for a library whose name is a reserved word or `_`, where the other reader accepts the name |
+| `library-order` | An invalid library reported by one reader and a later error of the reader spec by the other |
+| `exponent-digits` | dzn that differs in the leading zeros of exponents |
+| `resource-stop` | A stop at the maximum of work, nesting or expansion of one reader or of both |
+
+Any other difference fails the run. When a question is settled, remove its
+rule with its entry; a test fails for a rule whose heading is gone. A
+difference that the Specification decides is a bug in a reader and gets no
+rule.
 
 Version 0.1.0 is published on crates.io, as are the other publishable crates of
 the workspace.

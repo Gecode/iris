@@ -5,20 +5,30 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::rng::Rng;
-use crate::case::{self, CaseMetadata};
+use super::{GeneratedCase, Strategy};
+use crate::case::{self, CaseMetadata, Selector};
 
 /// The files of a case that seed mutation.
 pub(super) struct Seed {
-    spec: Vec<u8>,
-    input: Vec<u8>,
-    params: Option<String>,
-}
-
-/// A mutated spec, input and parameters.
-pub(super) struct Mutated {
     pub(super) spec: Vec<u8>,
     pub(super) input: Vec<u8>,
     pub(super) params: Option<String>,
+    pub(super) libraries: Vec<Vec<u8>>,
+    pub(super) selector: Option<Selector>,
+}
+
+impl Seed {
+    /// The case before any mutation.
+    pub(super) fn case(&self) -> GeneratedCase {
+        GeneratedCase {
+            strategy: Strategy::Mutate,
+            spec: self.spec.clone(),
+            input: self.input.clone(),
+            params: self.params.clone(),
+            libraries: self.libraries.clone(),
+            selector: self.selector.clone(),
+        }
+    }
 }
 
 /// The cases under Specification chapter 10 drive a work budget to its
@@ -41,16 +51,23 @@ pub(super) fn load_seeds(roots: &[PathBuf], version: &str) -> Result<Vec<Seed>, 
 
 fn load_seed(path: &Path) -> Result<Option<Seed>, String> {
     let metadata_path = path.join("case.toml");
-    if metadata_path.exists() {
+    let metadata = if metadata_path.exists() {
         let text = fs::read_to_string(&metadata_path).map_err(|error| error.to_string())?;
-        let metadata: CaseMetadata = toml::from_str(&text).map_err(|error| error.to_string())?;
-        if metadata
-            .section
-            .is_some_and(|section| section.starts_with(WORK_BUDGET_CHAPTER))
-        {
-            return Ok(None);
-        }
+        toml::from_str(&text).map_err(|error| error.to_string())?
+    } else {
+        CaseMetadata::default()
+    };
+    if metadata
+        .section
+        .is_some_and(|section| section.starts_with(WORK_BUDGET_CHAPTER))
+    {
+        return Ok(None);
     }
+    let libraries = metadata
+        .libraries
+        .iter()
+        .map(|file| fs::read(path.join(file)).map_err(|error| error.to_string()))
+        .collect::<Result<_, _>>()?;
     let Some(spec) = read_first(path, &["spec.iris", "spec.bin"])? else {
         return Ok(None);
     };
@@ -62,6 +79,8 @@ fn load_seed(path: &Path) -> Result<Option<Seed>, String> {
         spec,
         input,
         params,
+        libraries,
+        selector: metadata.selector,
     }))
 }
 
@@ -75,13 +94,8 @@ fn read_first(directory: &Path, names: &[&str]) -> Result<Option<Vec<u8>>, Strin
     Ok(None)
 }
 
-pub(super) fn mutate(rng: &mut Rng, seeds: &[Seed]) -> Mutated {
-    let seed = rng.pick(seeds);
-    let mut mutated = Mutated {
-        spec: seed.spec.clone(),
-        input: seed.input.clone(),
-        params: seed.params.clone(),
-    };
+pub(super) fn mutate(rng: &mut Rng, seeds: &[Seed]) -> GeneratedCase {
+    let mut mutated = rng.pick(seeds).case();
     for _ in 0..rng.between(1, 3) {
         match rng.below(10) {
             0..=4 => mutate_spec(rng, &mut mutated.spec),
@@ -219,7 +233,7 @@ fn mutate_params(rng: &mut Rng, params: Option<&str>) -> Option<String> {
 
 /// Replace a randomly chosen token that `selects` accepts with one of
 /// `replacements`.
-fn replace_token(
+pub(super) fn replace_token(
     rng: &mut Rng,
     bytes: &mut Vec<u8>,
     selects: impl Fn(&str) -> bool,
@@ -241,7 +255,7 @@ fn replace_token(
 /// number starts with a digit and runs over digits, dots, exponents and an
 /// exponent's sign, but stops before `..`; operators are maximal runs of
 /// operator characters; `..` and `..<` are spans of their own.
-fn token_spans(bytes: &[u8]) -> Vec<(usize, usize)> {
+pub(super) fn token_spans(bytes: &[u8]) -> Vec<(usize, usize)> {
     let is_name = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
     let is_operator = |byte: u8| b"<>=!&|*/%^+-".contains(&byte);
     let mut spans = Vec::new();
@@ -283,20 +297,20 @@ fn number_length(bytes: &[u8]) -> usize {
     length
 }
 
-fn is_integer_token(token: &str) -> bool {
+pub(super) fn is_integer_token(token: &str) -> bool {
     let digits = token.strip_prefix(['+', '-']).unwrap_or(token);
     !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-fn is_float_token(token: &str) -> bool {
+pub(super) fn is_float_token(token: &str) -> bool {
     token.parse::<f64>().is_ok() && !is_integer_token(token) && token.contains(['.', 'e', 'E'])
 }
 
-fn is_number_token(token: &str) -> bool {
+pub(super) fn is_number_token(token: &str) -> bool {
     is_integer_token(token) || is_float_token(token)
 }
 
-fn line_spans(bytes: &[u8]) -> Vec<(usize, usize)> {
+pub(super) fn line_spans(bytes: &[u8]) -> Vec<(usize, usize)> {
     let mut spans = Vec::new();
     let mut start = 0;
     for (position, byte) in bytes.iter().enumerate() {
@@ -311,7 +325,7 @@ fn line_spans(bytes: &[u8]) -> Vec<(usize, usize)> {
     spans
 }
 
-fn duplicate_line(rng: &mut Rng, bytes: &mut Vec<u8>) {
+pub(super) fn duplicate_line(rng: &mut Rng, bytes: &mut Vec<u8>) {
     let lines = line_spans(bytes);
     if lines.is_empty() {
         return;
@@ -324,7 +338,7 @@ fn duplicate_line(rng: &mut Rng, bytes: &mut Vec<u8>) {
     bytes.splice(end..end, copy);
 }
 
-fn delete_line(rng: &mut Rng, bytes: &mut Vec<u8>) {
+pub(super) fn delete_line(rng: &mut Rng, bytes: &mut Vec<u8>) {
     let lines = line_spans(bytes);
     if lines.is_empty() {
         return;

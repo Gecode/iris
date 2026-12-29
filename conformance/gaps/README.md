@@ -81,8 +81,9 @@ revision and run its Gradle build, its conformance counts and its Java and
 Kotlin round trips.
 
 Historical differential runs use the saved Rust driver with other 0.1
-drivers. The comparison of the native 1.0 drivers on generated inputs
-belongs to v1-075.
+drivers. The live Rust and C++ drivers are compared on
+[mutated 1.0 cases](../../rust/iris-conformance/README.md#iris-10); Java and
+generated valid cases belong to v1-075.
 
 The [format library](../../formats/README.md) reads Iris 1.0, and its 52
 cases belong to the 1.0 selection with the draft cases. Each driver's gap

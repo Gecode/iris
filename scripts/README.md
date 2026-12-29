@@ -419,7 +419,8 @@ lines, from which the script links each one; and `NEEDS_JSON` is the
 workflow's `needs` context, from which it lists each job's result. It inlines
 each artifact's files with bytes outside printable ASCII as `\xNN`, which
 `codecs.escape_decode` reverses, shows the head and tail of a file over
-1024 bytes, only counts libFuzzer's slow-unit reports, and stops before
+1024 bytes, puts a differential run's reduced case before the original one,
+only counts libFuzzer's slow-unit reports, and stops before
 GitHub's limit on the length of an issue. It needs Python 3.10 or newer.
 
 ## Generate the wide-character tables

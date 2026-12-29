@@ -3,20 +3,25 @@
 //!
 //! Case `index` of a run with `seed` depends on those two numbers and the
 //! case roots alone, so a failure replays with `--seed S --start I --cases 1`.
-//! Each case runs five requests: parse, read, catalog as JSON and as dzn, and
-//! dzn. Outcomes compare as the conformance runner compares them: errors by
-//! code, location and record path, data by canonical value. Any difference,
-//! and any status that is neither success nor a language error, is a
-//! failure. The tool then reduces the case and writes it in the conformance
-//! case layout, without an expectation, which the conformance process
-//! chooses.
+//! For Iris 0.1 each case runs five requests: parse, read, catalog as JSON
+//! and as dzn, and dzn. For Iris 1.0, whose cases are all mutated conformance
+//! cases, read_all takes the place of the dzn catalog. Outcomes compare as the
+//! conformance runner compares them: 0.1 errors by code, location and record
+//! path, 1.0 errors by every member except the message (which counts for a
+//! failed check), data by canonical value. Any difference, and any status that
+//! is neither success nor a language error, is a failure, unless one of the
+//! [`rules`] for the open questions of Iris 1.0 excuses it. The tool then
+//! reduces the case and writes it in the conformance case layout, without an
+//! expectation, which the conformance process chooses.
 
 mod generate;
 mod mutate;
+mod mutate_1_0;
 mod reduce;
 mod rng;
+mod rules;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,10 +30,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::canonical::{Outcome, OutcomeKind};
-use crate::case::{Case, Operation, OutputFormat};
+use crate::case::{Case, Operation, OutputFormat, Selector};
 use crate::driver::DriverCommand;
 use mutate::Seed;
 use rng::Rng;
+use rules::Rule;
 
 #[derive(Debug)]
 pub struct Options {
@@ -70,13 +76,17 @@ impl Strategy {
     }
 }
 
-/// A reader spec, its input and its parameters as a JSON object.
+/// A reader spec, its input, its parameters as a JSON object and, for Iris
+/// 1.0, its library declarations and the selector of its reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GeneratedCase {
     pub strategy: Strategy,
     pub spec: Vec<u8>,
     pub input: Vec<u8>,
     pub params: Option<String>,
+    /// Portable library declarations, in registration order
+    pub libraries: Vec<Vec<u8>>,
+    pub selector: Option<Selector>,
 }
 
 /// Generate case `index` of a run with `seed` with the `generate` strategy.
@@ -87,23 +97,23 @@ pub fn generate(seed: u64, index: u64) -> GeneratedCase {
         spec: generated.spec.into_bytes(),
         input: generated.input,
         params: generated.params,
+        libraries: Vec::new(),
+        selector: None,
     }
 }
 
 /// Case `index` of a run with `seed`: generated, or a mutated seed when there
-/// are seeds and the case's generator chooses one.
-fn case_for(seed: u64, index: u64, seeds: &[Seed]) -> GeneratedCase {
+/// are seeds and the case's generator chooses one. Iris 1.0 has no generator,
+/// so its cases are all mutated seeds.
+fn case_for(version: &str, seed: u64, index: u64, seeds: &[Seed]) -> GeneratedCase {
     let mut rng = Rng::for_case(seed, index);
+    if version == "1.0" {
+        return mutate_1_0::mutate(&mut rng, seeds);
+    }
     if seeds.is_empty() || rng.chance(50) {
         return generate(seed, index);
     }
-    let mutated = mutate::mutate(&mut rng, seeds);
-    GeneratedCase {
-        strategy: Strategy::Mutate,
-        spec: mutated.spec,
-        input: mutated.input,
-        params: mutated.params,
-    }
+    mutate::mutate(&mut rng, seeds)
 }
 
 /// One driver request of a case.
@@ -111,24 +121,40 @@ fn case_for(seed: u64, index: u64, seeds: &[Seed]) -> GeneratedCase {
 pub enum Request {
     Parse,
     Read,
+    ReadAll,
     Catalog,
     CatalogDzn,
     Dzn,
 }
 
 impl Request {
-    const ALL: [Self; 5] = [
-        Self::Parse,
-        Self::Read,
-        Self::Catalog,
-        Self::CatalogDzn,
-        Self::Dzn,
-    ];
+    /// The requests of each case, parse first.
+    fn all(version: &str) -> [Self; 5] {
+        // Iris 1.0 gives catalog data no dzn form, and 0.1 has no read_all.
+        if version == "1.0" {
+            [
+                Self::Parse,
+                Self::Read,
+                Self::ReadAll,
+                Self::Catalog,
+                Self::Dzn,
+            ]
+        } else {
+            [
+                Self::Parse,
+                Self::Read,
+                Self::Catalog,
+                Self::CatalogDzn,
+                Self::Dzn,
+            ]
+        }
+    }
 
     fn label(self) -> &'static str {
         match self {
             Self::Parse => "parse",
             Self::Read => "read",
+            Self::ReadAll => "read_all",
             Self::Catalog => "catalog",
             Self::CatalogDzn => "catalog-dzn",
             Self::Dzn => "dzn",
@@ -139,6 +165,7 @@ impl Request {
         match self {
             Self::Parse => Operation::Parse,
             Self::Read => Operation::Read,
+            Self::ReadAll => Operation::ReadAll,
             Self::Catalog | Self::CatalogDzn => Operation::Catalog,
             Self::Dzn => Operation::Dzn,
         }
@@ -150,6 +177,11 @@ impl Request {
             _ => OutputFormat::Json,
         }
     }
+
+    /// Whether the request selects an instance.
+    fn selects(self) -> bool {
+        matches!(self, Self::Read | Self::Dzn)
+    }
 }
 
 /// What one driver returned for one request, and its decoded outcome or
@@ -160,6 +192,27 @@ pub struct Reply {
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
     pub outcome: Result<Outcome, String>,
+    /// The request file that each span of a 1.0 error names, or null, in
+    /// document order. Origin strings take no part in conformance, but all
+    /// drivers get the same paths here, so two that name different files
+    /// point at different texts.
+    pub origins: Vec<Option<String>>,
+    /// Whether the driver reported a host failure, which a resource stop is
+    pub host_failure: bool,
+}
+
+impl Reply {
+    /// What kind of answer this is, which reduction keeps: the kind of the
+    /// outcome, or the error code, or why it is a hard failure.
+    fn signature(&self) -> String {
+        match &self.outcome {
+            Ok(outcome) => outcome
+                .error_code()
+                .unwrap_or_else(|| kind_label(outcome.kind()))
+                .into(),
+            Err(error) => format!("hard failure: {error}"),
+        }
+    }
 }
 
 /// The first failing case of a run, with its reduced form.
@@ -183,6 +236,8 @@ pub struct Tally {
     pub strategies: BTreeMap<&'static str, u64>,
     pub requests: BTreeMap<&'static str, u64>,
     pub outcomes: BTreeMap<&'static str, u64>,
+    /// How many cases each rule excused a difference in
+    pub excused: BTreeMap<&'static str, u64>,
 }
 
 impl Tally {
@@ -193,6 +248,7 @@ impl Tally {
             (&mut self.strategies, other.strategies),
             (&mut self.requests, other.requests),
             (&mut self.outcomes, other.outcomes),
+            (&mut self.excused, other.excused),
         ] {
             for (label, count) in source {
                 *target.entry(label).or_default() += count;
@@ -242,6 +298,17 @@ impl Report {
             writeln!(text, "  {label}: {}", counts.join(" "))
                 .expect("writing to String cannot fail");
         }
+        for rule in &rules::RULES {
+            if let Some(count) = tally.excused.get(rule.name) {
+                writeln!(
+                    text,
+                    "  excused {}={count} ({:?} in docs/1.0-open-questions.md)",
+                    rule.name,
+                    rule.question.trim_start_matches(['#', ' '])
+                )
+                .expect("writing to String cannot fail");
+            }
+        }
         text
     }
 }
@@ -281,13 +348,19 @@ fn render_disagreement(text: &mut String, seed: u64, disagreement: &Disagreement
                 String::from_utf8_lossy(&reduced.input)
             ));
             line(format!("  params: {:?}", reduced.params));
+            for library in &reduced.libraries {
+                line(format!("  library: {:?}", String::from_utf8_lossy(library)));
+            }
+            if let Some(selector) = &reduced.selector {
+                line(format!("  selector: {selector:?}"));
+            }
         }
     }
     line(format!("  replay: {replay}"));
 }
 
 /// Calls of the failure predicate that reduction may spend.
-const REDUCTION_BUDGET: usize = 500;
+const REDUCTION_BUDGET: usize = 1000;
 
 pub fn run(options: &Options) -> Result<Report, String> {
     validate(options)?;
@@ -316,6 +389,10 @@ pub fn run(options: &Options) -> Result<Report, String> {
             .collect()
     });
     let mut tally = Tally::default();
+    if options.version == "1.0" {
+        // Count every rule, so that a rule which excuses nothing shows.
+        tally.excused = rules::RULES.iter().map(|rule| (rule.name, 0)).collect();
+    }
     for worker in tallies {
         tally.add(worker?);
     }
@@ -341,11 +418,14 @@ pub fn run(options: &Options) -> Result<Report, String> {
 }
 
 fn validate(options: &Options) -> Result<(), String> {
-    if options.version != "0.1" {
+    if !["0.1", "1.0"].contains(&options.version.as_str()) {
         return Err(format!(
-            "unsupported language version {:?}; supported: 0.1",
+            "unsupported language version {:?}; supported: 0.1, 1.0",
             options.version
         ));
+    }
+    if options.version == "1.0" && options.roots.is_empty() {
+        return Err("version 1.0 mutates cases, so it needs a case directory".into());
     }
     if options.drivers.len() < 2 {
         return Err("differential needs at least two --driver commands".into());
@@ -403,7 +483,7 @@ impl Session<'_> {
             if !admitted {
                 break;
             }
-            let case = case_for(self.options.seed, index, self.seeds);
+            let case = case_for(&self.options.version, self.options.seed, index, self.seeds);
             match compare(self.drivers, self.options, scratch.path(), &case)? {
                 Ok(compared) => {
                     tally.add(compared);
@@ -429,7 +509,8 @@ impl Session<'_> {
 
 /// Run every request of `case` on every driver. Returns the tally of the
 /// agreeing case, or the first request on which the drivers fail to agree.
-/// Requests after a parse error that every driver reports are skipped.
+/// Requests after a parse error that every driver reports are skipped, and
+/// so are those after a difference in parse that a rule excuses.
 fn compare(
     drivers: &[DriverCommand],
     options: &Options,
@@ -440,19 +521,58 @@ fn compare(
         cases: 1,
         ..Tally::default()
     };
-    for request in Request::ALL {
+    let mut excused = BTreeSet::new();
+    for request in Request::all(&options.version) {
         let replies = ask_all(drivers, options, scratch, case, request)?;
-        let Some(kind) = agreed_kind(&replies) else {
-            return Ok(Err(request));
+        let (label, parsed) = match judge(&options.version, case, &replies) {
+            Verdict::Agree(kind) => (kind_label(kind), kind == OutcomeKind::Parse),
+            Verdict::Excused(rules) => {
+                excused.extend(rules.iter().map(|rule| rule.name));
+                ("excused", false)
+            }
+            Verdict::Differ => return Ok(Err(request)),
         };
         tally.comparisons += 1;
         *tally.requests.entry(request.label()).or_default() += 1;
-        *tally.outcomes.entry(kind_label(kind)).or_default() += 1;
-        if request == Request::Parse && kind == OutcomeKind::Error {
+        *tally.outcomes.entry(label).or_default() += 1;
+        if request == Request::Parse && !parsed {
             break;
         }
     }
+    tally.excused = excused.into_iter().map(|name| (name, 1)).collect();
     Ok(Ok(tally))
+}
+
+/// How the replies to one request compare.
+#[derive(Debug)]
+enum Verdict {
+    /// Every reply has this kind of outcome, and all are equal.
+    Agree(OutcomeKind),
+    /// Replies differ, each two as one of these rules allows.
+    Excused(Vec<&'static Rule>),
+    Differ,
+}
+
+fn judge(version: &str, case: &GeneratedCase, replies: &[Reply]) -> Verdict {
+    if let Some(kind) = agreed_kind(replies) {
+        return Verdict::Agree(kind);
+    }
+    if version != "1.0" {
+        return Verdict::Differ;
+    }
+    let mut excuses = Vec::new();
+    for (index, left) in replies.iter().enumerate() {
+        for right in &replies[index + 1..] {
+            if agree(left, right) {
+                continue;
+            }
+            match rules::excuse(case, left, right) {
+                Some(rule) => excuses.push(rule),
+                None => return Verdict::Differ,
+            }
+        }
+    }
+    Verdict::Excused(excuses)
 }
 
 fn kind_label(kind: OutcomeKind) -> &'static str {
@@ -466,11 +586,59 @@ fn kind_label(kind: OutcomeKind) -> &'static str {
 
 /// The kind of outcome every reply has, when all decode and are equal.
 fn agreed_kind(replies: &[Reply]) -> Option<OutcomeKind> {
-    let first = replies.first()?.outcome.as_ref().ok()?;
+    let first = replies.first()?;
+    let kind = first.outcome.as_ref().ok()?.kind();
     replies[1..]
         .iter()
-        .all(|reply| reply.outcome.as_ref().is_ok_and(|outcome| outcome == first))
-        .then(|| first.kind())
+        .all(|reply| agree(first, reply))
+        .then_some(kind)
+}
+
+/// Whether both replies decode, are equal, and name the same files.
+fn agree(left: &Reply, right: &Reply) -> bool {
+    matches!((&left.outcome, &right.outcome), (Ok(left), Ok(right)) if left == right)
+        && same_origins(left, right)
+}
+
+/// Whether the spans of both replies name the same request files, as far as
+/// both name one.
+fn same_origins(left: &Reply, right: &Reply) -> bool {
+    left.origins
+        .iter()
+        .zip(&right.origins)
+        .all(|pair| !matches!(pair, (Some(left), Some(right)) if left != right))
+}
+
+/// The request file that each span in the JSON document `stdout` names, in
+/// document order: the file name of an origin inside `directory`.
+fn origins(stdout: &[u8], directory: &Path) -> Vec<Option<String>> {
+    fn collect(value: &serde_json::Value, directory: &Path, found: &mut Vec<Option<String>>) {
+        match value {
+            serde_json::Value::Object(members) => {
+                if let Some(origin) = members.get("origin").filter(|_| members.len() == 5) {
+                    let file = origin
+                        .as_str()
+                        .and_then(|origin| Path::new(origin).strip_prefix(directory).ok())
+                        .map(|file| file.to_string_lossy().into_owned());
+                    found.push(file);
+                }
+                for member in members.values() {
+                    collect(member, directory, found);
+                }
+            }
+            serde_json::Value::Array(elements) => {
+                for element in elements {
+                    collect(element, directory, found);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    if let Ok(document) = serde_json::from_slice(stdout) {
+        collect(&document, directory, &mut found);
+    }
+    found
 }
 
 fn ask_all(
@@ -499,6 +667,12 @@ fn write_request(
     let input = directory.join("input.bin");
     fs::write(&spec, &case.spec)?;
     fs::write(&input, &case.input)?;
+    let mut libraries = Vec::new();
+    for (index, library) in case.libraries.iter().enumerate() {
+        let path = directory.join(library_name(index));
+        fs::write(&path, library)?;
+        libraries.push(path);
+    }
     let parse = request == Request::Parse;
     Ok(Case {
         path: directory.into(),
@@ -508,12 +682,17 @@ fn write_request(
         spec,
         input: (!parse).then_some(input),
         params: case.params.clone().filter(|_| !parse),
-        selector: None,
-        libraries: Vec::new(),
+        selector: case.selector.clone().filter(|_| request.selects()),
+        libraries,
         requested_version: None,
         expected: Outcome::Parse,
         known_failures: Vec::new(),
     })
+}
+
+/// The name of the library file at `index`, as in the conformance cases.
+fn library_name(index: usize) -> String {
+    format!("library-{index}.iris-library")
 }
 
 fn ask(driver: &DriverCommand, case: &Case, options: &Options) -> Reply {
@@ -525,11 +704,20 @@ fn ask(driver: &DriverCommand, case: &Case, options: &Options) -> Reply {
                 Some(code) => Err(format!("exit {code}")),
                 None => Err("terminated by a signal".into()),
             };
+            let language_error =
+                options.version == "1.0" && matches!(&outcome, Ok(Outcome::DraftError(_)));
+            let origins = if language_error {
+                origins(&output.stdout, &case.path)
+            } else {
+                Vec::new()
+            };
             Reply {
                 status: output.status.to_string(),
                 stdout: output.stdout,
                 stderr: output.stderr,
                 outcome,
+                origins,
+                host_failure: output.status.code() == Some(3),
             }
         }
         Err(failure) => Reply {
@@ -537,6 +725,8 @@ fn ask(driver: &DriverCommand, case: &Case, options: &Options) -> Reply {
             stdout: failure.stdout,
             stderr: failure.stderr,
             outcome: Err(failure.message),
+            origins: Vec::new(),
+            host_failure: false,
         },
     }
 }
@@ -549,10 +739,25 @@ fn settle(
     failure: Failure,
 ) -> Result<Disagreement, String> {
     let scratch = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let signatures = |replies: &[Reply]| replies.iter().map(Reply::signature).collect::<Vec<_>>();
+    // A candidate that fails in another way is another difference, which
+    // could hide this one.
+    let sought = signatures(&ask_all(
+        drivers,
+        options,
+        scratch.path(),
+        &failure.case,
+        failure.request,
+    )?);
     let mut io_error = None;
     let reduced = reduce::reduce(&failure.case, REDUCTION_BUDGET, |candidate| {
         match ask_all(drivers, options, scratch.path(), candidate, failure.request) {
-            Ok(replies) => agreed_kind(&replies).is_none(),
+            Ok(replies) => {
+                matches!(
+                    judge(&options.version, candidate, &replies),
+                    Verdict::Differ
+                ) && signatures(&replies) == sought
+            }
             Err(error) => {
                 io_error.get_or_insert(error);
                 false
@@ -626,6 +831,9 @@ fn write_reproducer(
         "spec.bin"
     };
     fs::write(directory.join(spec_name), &case.spec)?;
+    for (index, library) in case.libraries.iter().enumerate() {
+        fs::write(directory.join(library_name(index)), library)?;
+    }
     if request != Request::Parse {
         let input_name = if std::str::from_utf8(&case.input).is_ok() {
             "input.txt"
@@ -649,6 +857,20 @@ fn write_reproducer(
             "json"
         };
         metadata.push_str(&format!("output = \"{output}\"\n"));
+    }
+    if let Some(selector) = case.selector.as_ref().filter(|_| request.selects()) {
+        let (kind, value) = match selector {
+            Selector::Index(index) => ("index", index.to_string()),
+            Selector::KeyInt(key) => ("key_int", key.to_string()),
+            Selector::KeyString(key) => ("key_string", toml_string(key)),
+        };
+        metadata.push_str(&format!("selector = {{ {kind} = {value} }}\n"));
+    }
+    if !case.libraries.is_empty() {
+        let names: Vec<String> = (0..case.libraries.len())
+            .map(|index| toml_string(&library_name(index)))
+            .collect();
+        metadata.push_str(&format!("libraries = [{}]\n", names.join(", ")));
     }
     fs::write(directory.join("case.toml"), metadata)?;
     let mut drivers = String::new();

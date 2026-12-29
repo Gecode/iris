@@ -5,8 +5,9 @@ directory, an artifact per subdirectory, and lists the run's artifacts with
 the GitHub API as JSON lines of `{"name": ..., "id": ...}`. This script prints
 Markdown that names the failed jobs, links each artifact, and inlines its
 files, escaped and truncated, so that small reproducers can be read without
-downloading anything. libFuzzer's slow-unit files are only listed: they are
-reports, not failures.
+downloading anything. The reduced case of a differential run comes before the
+original one, which can hold more files than are shown. libFuzzer's slow-unit
+files are only listed: they are reports, not failures.
 
 Usage: python3 -I scripts/assurance-report.py --run-url URL --commit SHA
            --jobs NEEDS_JSON --artifacts DIR --artifact-ids JSONL
@@ -26,6 +27,8 @@ BODY_LIMIT = 60000
 FILE_BYTES_SHOWN = 1024
 FILES_SHOWN_PER_ARTIFACT = 10
 SLOW_UNIT_PREFIX = "slow-unit-"
+# Where `iris-conformance differential --keep` puts the case before reduction
+ORIGINAL_CASE = "original"
 
 
 @dataclass(frozen=True)
@@ -72,7 +75,8 @@ def collect_artifacts(directory: Path, urls: dict[str, str]) -> list[Artifact]:
             url=urls.get(artifact.name),
             directory=artifact,
             files=sorted(
-                path.relative_to(artifact) for path in artifact.rglob("*") if path.is_file()
+                (path.relative_to(artifact) for path in artifact.rglob("*") if path.is_file()),
+                key=lambda path: (path.parts[0] == ORIGINAL_CASE, path),
             ),
         )
         for artifact in sorted(directory.iterdir())

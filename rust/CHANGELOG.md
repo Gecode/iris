@@ -648,6 +648,11 @@
   adds `run_with_counts`, which returns the report with these `Counts`. Cases
   that `--skip` selects are now loaded like the others, so an invalid one
   stops the run.
+- `iris-conformance differential --version 1.0` mutates the reader specs,
+  inputs, parameters and library declarations of the 1.0 cases and compares
+  the drivers on parse, read, read_all, catalog and dzn. Named rules excuse
+  only the differences that `docs/1.0-open-questions.md` leaves open, and the
+  report counts the cases each one excused.
 
 ## 0.1.0 - 2026-11-06
 

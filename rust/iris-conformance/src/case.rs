@@ -59,7 +59,7 @@ pub struct CaseMetadata {
     pub known_failure: Vec<KnownFailureMetadata>,
 }
 
-#[derive(Clone, Debug, Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Selector {
     Index(i64),

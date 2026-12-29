@@ -25,6 +25,14 @@ fn differential(arguments: &[&str]) -> Output {
         .unwrap()
 }
 
+/// The live 1.0 case tree, whose cases the 1.0 comparison mutates.
+fn cases_1_0() -> String {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/cases/1.0")
+        .to_string_lossy()
+        .into_owned()
+}
+
 fn stdout(output: &Output) -> String {
     String::from_utf8(output.stdout.clone()).unwrap()
 }
@@ -126,6 +134,102 @@ fn differing_drivers_fail_with_a_reduced_reproducer() {
         "{}",
         stdout(&replay)
     );
+}
+
+#[test]
+fn version_1_0_mutates_cases_over_every_operation() {
+    let driver = fake_driver("");
+    let output = differential(&[
+        "--version",
+        "1.0",
+        "--driver",
+        &driver,
+        "--driver",
+        &driver,
+        "--seed",
+        "3",
+        "--cases",
+        "4",
+        "--jobs",
+        "2",
+        &cases_1_0(),
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let text = stdout(&output);
+    assert!(
+        text.contains("Differential: seed=3 cases=4 comparisons=20 disagreements=0"),
+        "{text}"
+    );
+    assert!(
+        text.contains("requests: catalog=4 dzn=4 parse=4 read=4 read_all=4"),
+        "{text}"
+    );
+    assert!(text.contains("excused record-start=0 "), "{text}");
+}
+
+#[test]
+fn version_1_0_reduces_a_difference_in_a_library() {
+    let keep = TempDir::new().unwrap();
+    let plain = fake_driver("");
+    let skewed = fake_driver("--skew-library");
+    let roots = cases_1_0();
+    let arguments = [
+        "--version",
+        "1.0",
+        "--driver",
+        &plain,
+        "--driver",
+        &skewed,
+        "--seed",
+        "11",
+        "--cases",
+        "400",
+        "--jobs",
+        "4",
+    ];
+    let keep_path = keep.path().join("reproducer");
+    let output = differential(
+        &[
+            &arguments[..],
+            &["--keep", &keep_path.to_string_lossy(), &roots],
+        ]
+        .concat(),
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let text = stdout(&output);
+    assert!(text.contains("request=read"), "{text}");
+
+    let reduced = keep_path.join("reduced");
+    assert_eq!(fs::read(reduced.join("spec.iris")).unwrap(), b"");
+    assert_eq!(fs::read(reduced.join("input.txt")).unwrap(), b"");
+    let libraries: Vec<Vec<u8>> = fs::read_dir(&reduced)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "iris-library")
+        })
+        .map(|path| fs::read(path).unwrap())
+        .collect();
+    // A token keeps the blanks that follow it.
+    assert_eq!(libraries.len(), 1, "{text}");
+    assert_eq!(libraries[0].trim_ascii_end(), b"=", "{text}");
+}
+
+#[test]
+fn version_1_0_needs_case_roots() {
+    let driver = fake_driver("");
+    let output = differential(&[
+        "--version",
+        "1.0",
+        "--driver",
+        &driver,
+        "--driver",
+        &driver,
+        "--cases",
+        "1",
+    ]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
 }
 
 fn replay_start(report: &str) -> String {
