@@ -29,6 +29,7 @@ packing and the multi-instance job shop and Taillard files need:
   by all instances and an optional `key`;
 - the settings `format`, `comment`, `stop`, `separators` and
   `ignore blank lines`, and `skip blank lines`;
+- `param` with a default, and the constants of supplied libraries;
 - `let` and computed values with checked int and float arithmetic, exact
   addition and subtraction of bigints,
   comparisons and boolean operators, `size`, `distinct`, `sum`, `min`, `max`,
@@ -37,9 +38,8 @@ packing and the multi-instance job shop and Taillard files need:
 
 It reads input into owned values and reports each failure with its spans in
 the reader spec and the input, and a failed check also with the witness and
-context that the Specification selects. A later form is refused with
-`UnsupportedOperationException`, whose message names the task that implements
-it. Parameters, libraries and dzn export name task v1-043.
+context that the Specification selects. That is the whole language: every
+case of `conformance/cases/1.0` and `formats/` passes.
 
 ```java
 import dev.gecode.iris.Data;
@@ -134,8 +134,63 @@ are iterable, and their `toJson` writes the documents of the Specification.
 `readAll` that of all of them. A spec without `instances` has one instance at
 index 0, without a key.
 
-A file can count far more instances than it holds when each reads nothing.
-There is no limit for that: interrupt the calling thread to stop the read.
+### Parameters, libraries and limits
+
+```java
+Library gecode = Library.of("Gecode").with("max_int", 2147483646);
+Spec spec = Spec.parse("""
+    param longest: 0..Gecode.max_int = Gecode.max_int
+    n: 0..
+    durations: [n] 0..longest
+    """, "jobs.iris", List.of(gecode));
+ReadOptions options = ReadOptions.of()
+    .withParams(Params.of("longest", "100"))
+    .withMaxWork(50_000_000);
+Data data = spec.read(Path.of("jobs.txt"), options);
+data.toDzn();  // "n = 2;\ndurations = [30, 40];\n"
+```
+
+A `Library` holds named constants: ints, `BigInteger`s, floats, booleans and
+strings. `Library.parse` reads the portable declaration that every Iris
+implementation shares, such as `library Gecode` and then `let max_int =
+2147483646`, and `declaration()` writes it. A reader spec sees the
+libraries that its `Spec.parse` was given. An invalid declaration fails with
+`E-LIBRARY-SYNTAX` or `E-LIBRARY-CONSTANT` when the library is parsed. A
+library name given twice, or a reserved one, fails with `E-SOURCE-LIBRARY`
+from `Spec.parse`, after a syntax error of the reader spec and before its
+other errors.
+
+`Params` holds the text of each argument, which the parameter's reader reads as
+if it were a token of the input. An unknown name, a value that does not fit, or
+a missing value without a default fails with `E-CALL-PARAMETER`. The arguments
+and the selector are checked before a `Path` is opened.
+
+`ReadOptions` holds what a caller can set for one read: the parameters and the
+maximum of work. `read`, with or without a selector, `readAll` and `catalog`
+take it beside the bytes of an input or its path, so a later option adds a
+method to `ReadOptions` and no overload to `Spec`.
+
+A small file can ask for far more work than its size suggests, as when it
+counts nine quintillion instances that read nothing. `withMaxWork` stops an
+operation after that many units, counted over the whole file with its
+discarded and rejected instances, and over each rendering of the result to
+JSON or dzn. Without it a read has no limit; interrupting the calling
+thread also stops it. The units, which the Javadoc of `ReadOptions` lists, are
+this library's own, and ten million of them take about a second.
+
+A stop at a limit throws `ResourceStopException`, which is no
+`IrisException`: neither the reader spec nor the input is wrong. Limits on the
+nesting and size of a reader spec, and on what an array can hold, throw it too.
+
+### dzn
+
+`Data.toDzn()` writes MiniZinc data as the Specification lays it out. Arrays
+of scalars, records and matrices become native arrays, nested arrays become a
+flat array with offsets, and a choice an array of tags with columns for the
+arms. The names follow from the schema, not from the data, so a name that
+collides or that MiniZinc reserves fails for every input, with
+`E-EXPORT-NAME`. A string with NUL fails with `E-EXPORT-VALUE`. A catalog
+has no dzn form.
 
 The spec builder in `dev.gecode.iris.build` still prints Iris 0.1. Its checks
 run, and its `spec` and `build` methods then throw
@@ -199,9 +254,9 @@ a project does.
 | Path | Contents |
 |---|---|
 | `iris/` | The library. `dev.gecode.iris` and the spec builder `dev.gecode.iris.build` are exported. `dev.gecode.iris.internal.syntax` holds the lexer and parser, `dev.gecode.iris.internal.prepare` turns a parsed spec into a read plan, and `dev.gecode.iris.internal.read` executes it into columns. |
-| `iris-driver/` | The conformance driver, which is not published. It reads 1.0 `parse`, `read`, `read_all` and `catalog` requests, a `read` with a `--selector` in JSON, and answers `E-CALL-VERSION` for any other language version. A resource stop, or a file that it cannot read, exits with status 3 and writes a stop document. A later form, libraries, parameters and `dzn` exit with status 2 and name their task on standard error; a malformed selector and `catalog --format dzn` exit with status 2 for good, the latter since catalog data has no dzn form. The JVM decodes arguments in the locale's encoding before `main` runs. Outside a UTF-8 locale on Linux, the driver reads the `--params` bytes from `/proc/self/cmdline`, and the POSIX start script `bin/iris-driver` runs the JVM with `LC_CTYPE` as `C.UTF-8` when the locale's character map is ASCII (`src/launcher/locale.sh`), so paths spelled in UTF-8 open as the Rust driver opens them. |
+| `iris-driver/` | The conformance driver, which is not published. It reads 1.0 `parse`, `read`, `read_all`, `catalog` and `dzn` requests, with `--params`, `--library FILE` for each library in order and, for `read` and `dzn`, a `--selector` in JSON, and answers `E-CALL-VERSION` for any other language version. A resource stop, or a file that it cannot read, exits with status 3 and writes a stop document; a read stops after ten million units of work. A malformed selector and `catalog --format dzn` exit with status 2, the latter since catalog data has no dzn form. The JVM decodes arguments in the locale's encoding before `main` runs. Outside a UTF-8 locale on Linux, the driver reads the `--params` bytes from `/proc/self/cmdline`, and the POSIX start script `bin/iris-driver` runs the JVM with `LC_CTYPE` as `C.UTF-8` when the locale's character map is ASCII (`src/launcher/locale.sh`), so paths spelled in UTF-8 open as the Rust driver opens them. |
 | `iris-kotlin/` | The Kotlin extensions, which read Iris 1.0 through `dev.gecode:iris`: paths, projections and bulk conversions of `Value`. Its `JobShopTest` reads the opening job shop of `iris-consumer` from Kotlin. Its spec builder still prints Iris 0.1 and refuses to build until task v1-046. See [iris-kotlin/README.md](iris-kotlin/README.md). |
-| `iris-consumer/` | A consumer of the public API, which is not published. `JobShop` reads the opening job shop reader into its own records, and its tests cover both routes through the data, empty rows, failures with their spans and a later read. `Cnf` and `Psplib` copy DIMACS CNF clauses and PSPLIB projects into records; their tests read the examples of the Specification from `conformance/cases/1.0/spec-examples` and check the schema, a short successor row and a huge discarded count. `Qaplib` and `TspTw` copy matrices and time windows, and their tests check a wrapped row, a short one and a reversed window. `Nonogram` and `Colouring` copy clues and graphs from sections, and their tests check label aliases, a clue that does not fit, a default weight and an absent one, and a repeated key. `Tsplib` and `Cvrplib` copy distances, from a packed matrix or worked out from coordinates, and demands in the order of their nodes, and their tests check a layout that comes too late, a missing matrix, demand rows in reverse and a depot with a demand. `Wcnf` copies the clauses of both WCNF forms, and its tests check a sum beyond 64 bits and a first form that never falls back to the second. `Taillard` reads flow shops and job shops by their headers, and its tests check each matrix layout, the other axis against a strict matrix and a repeated machine. `JobShop`, `Taillard`, `Sudoku` and `BinPacking` also read whole files of the format library in `formats/`, and their tests check selection by index and key, a repeated seed, a rejected instance before a truncated one, sizes in exact tenths, and that a selection keeps one instance in memory. The tests run with a 64 MiB heap. |
+| `iris-consumer/` | A consumer of the public API, which is not published. `JobShop` reads the opening job shop reader into its own records, and its tests cover both routes through the data, empty rows, failures with their spans and a later read. `Cnf` and `Psplib` copy DIMACS CNF clauses and PSPLIB projects into records; their tests read the examples of the Specification from `conformance/cases/1.0/spec-examples` and check the schema, a short successor row and a huge discarded count. `Qaplib` and `TspTw` copy matrices and time windows, and their tests check a wrapped row, a short one and a reversed window. `Nonogram` and `Colouring` copy clues and graphs from sections, and their tests check label aliases, a clue that does not fit, a default weight and an absent one, and a repeated key. `Tsplib` and `Cvrplib` copy distances, from a packed matrix or worked out from coordinates, and demands in the order of their nodes, and their tests check a layout that comes too late, a missing matrix, demand rows in reverse and a depot with a demand. `Wcnf` copies the clauses of both WCNF forms, and its tests check a sum beyond 64 bits and a first form that never falls back to the second. `Taillard` reads flow shops and job shops by their headers, and its tests check each matrix layout, the other axis against a strict matrix and a repeated machine. `JobShop`, `Taillard`, `Sudoku` and `BinPacking` also read whole files of the format library in `formats/`, and their tests check selection by index and key, a repeated seed, a rejected instance before a truncated one, sizes in exact tenths, and that a selection keeps one instance in memory. One more test bounds the job shop by a library and a parameter, exports it as dzn and stops at a maximum of work. The tests run with a 64 MiB heap. |
 | `build-logic/` | The convention plugins `iris.java-conventions`, shared by the modules, `iris.kotlin-conventions`, `iris.kotlin-docs` for Dokka, and `iris.published` for the published modules: their POM metadata, sources and javadoc jars, signing and the Central Portal through the vanniktech Maven publish plugin. |
 | `gradle/libs.versions.toml` | The pinned versions. |
 | `CHANGELOG.md` | The changes of each release of the published modules. |
@@ -210,9 +265,10 @@ a project does.
 Preparation turns the tree of a reader spec into the actions, readers and
 expressions of `Plan`, which name columns and slots by number, and the shape
 of the result in `Shape`. `Executor` runs the actions over the lines of the
-input, and `Evaluator` the expressions. A form that a later task reads is a
-`Pending` node of the tree with its `Step`, so the parser accepts the whole
-grammar, and preparation refuses the first pending form in source order. To
+input, and `Evaluator` the expressions. `Library` keeps a `Declaration`, whose
+constants preparation puts into the plan. `Work` counts the units of one
+operation. `Dzn` plans the names and columns of an export from the schema and
+then writes the values. To
 add a form, parse it into a node of `Ast`, prepare that node, and execute the
 plan node it yields. A value is found again through a `Place`, its shape and
 row, from which `Paths` derives the result path only when a check fails.
@@ -220,8 +276,9 @@ row, from which `Paths` derives the result path only when a check fails.
 A reader spec may nest readers, blocks and expressions 256 deep, with the
 definitions of its named readers in place of their names, and a chain of
 operators nests one level for each. Uses of named readers may expand to
-262144 readers. More of either is a resource stop, an `IllegalStateException`
-and never an `IrisException`. `Spec.parse` and `Spec.read` run on a shared
+262144 readers. More of either is a `ResourceStopException`. The maximum is
+`Parser.MAX_NESTING`; a choice and the record of its arm are two levels, so
+choices nest 128 deep. `Spec.parse` and `Spec.read` run on a shared
 pool of threads with 4 MiB stacks (`LargeStack`), which hold that nesting. The
 pool has one thread
 per available processor, as the work never blocks; further calls wait for a
@@ -239,7 +296,7 @@ fails rather than skips without `cargo`.
 ```sh
 ./gradlew build          # compile, spotlessCheck, all tests, conformance, and javadoc
 ./gradlew spotlessApply  # rewrite the Java sources
-./gradlew conformance    # every draft case, through the installed driver
+./gradlew conformance    # every draft and format case, through the installed driver
 ./gradlew :iris:javadoc  # the API reference, in iris/build/docs/javadoc
 ./gradlew :iris-consumer:test  # the formats through the public API
 ./gradlew :iris-kotlin:check   # the Kotlin extensions, with detekt, Dokka and their dependencies
@@ -259,21 +316,25 @@ module descriptor, that public signatures name no internal type, the sealed
 kinds of `Schema` and `Value`, and the error fields. `ErrorCodeTest` compares
 `ErrorCode` with the draft registry in `spec/1.0/errors.md`.
 
-`./gradlew conformance` runs every case in `conformance/cases/1.0` with the
-installed driver's classes through the Rust runner and checks the development
-accounting of [`conformance/gaps/java.json`](../conformance/gaps/README.md).
-The 246 cases of the opening job shop, DIMACS CNF and PSPLIB, QAPLIB and time
-windows, Nonogram and DIMACS colouring, TSPLIB and CVRPLIB, WCNF and ordered
-choices, and whole files and instances in
-[`docs/1.0-reader-cases.md`](../docs/1.0-reader-cases.md), with the two in
-`read/`, must pass, and so must every other case without an entry. A case with
-an entry must fail as the entry says.
-It prints the counts in the form `Development accounting N executed, P
-passed, U unfinished. This is not a conformance pass.` It also reads 200,000
+`./gradlew conformance` runs every case in `conformance/cases/1.0` and
+`formats` with the installed driver's classes through the Rust runner. All
+must pass, since [`conformance/gaps/java.json`](../conformance/gaps/README.md)
+has no entries, and the 272 cases of
+[`docs/1.0-reader-cases.md`](../docs/1.0-reader-cases.md) and `read/` must be
+among them. It prints the counts in the form `Java conformance: N cases, N
+passed`. It also reads 200,000
 floats in Java and Rust and compares the digits that each prints;
 `-PirisFloatValues=N` sets another number. `./gradlew test`
 leaves it out and `./gradlew build` runs it once. Add `--rerun` to repeat it
 when nothing changed.
+
+`DznTest` loads the dzn of nested offsets, choices, big integers and floats in
+small models when `IRIS_MINIZINC` names a MiniZinc executable, and skips that
+without it:
+
+```sh
+IRIS_MINIZINC="$(command -v minizinc)" ./gradlew :iris:test --tests dev.gecode.iris.DznTest
+```
 
 By hand from the root, after `./gradlew :iris-driver:installDist` in `java/`:
 
@@ -333,9 +394,7 @@ the Rust standard library and the JDK launcher.
   `-Dfile.encoding` applies after the arguments are decoded, so neither helps. On a runner with code page 1252,
   `sun.jnu.encoding` is `Cp1252`, and the driver refuses `é` with exit status 3.
   It cannot see `😀`, which the code page has already turned into `??`, and the
-  value read is wrong. Either way such a case fails instead of passing. The
-  driver refuses parameters until task v1-043, so the suite does not reach this
-  yet. A new case should spell such a value with JSON escapes, which work
+  value read is wrong. Either way such a case fails instead of passing. A new case should spell such a value with JSON escapes, which work
   everywhere. `theLauncherOpensUtf8PathsInTheCLocale` runs only on Linux and
   macOS.
 

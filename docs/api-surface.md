@@ -407,6 +407,16 @@ has 44 public types in 62 files. Under `internal` are 38 files.
 - No method takes a language version, and no method parses a reader spec
   from a path.
 
+The 1.0 library replaces most of these types. Its data API is `Spec`, `Data`,
+the sealed `Value` and `Schema`, `Selector`, `InstanceKey`, `Instances`,
+`Catalog` and `CatalogEntry`. `Library` supplies named constants to
+`Spec.parse`. `ReadOptions` carries the parameters and an opt-in maximum of
+work of one read, in place of overloads that take `Params`, and a stop at a
+limit throws `ResourceStopException`, which is no `IrisException`
+([ADR 0021](adr/0021-resource-limits.md)). `Entry`, `ValueType`, `Location` and
+`RecordReader` are gone, and typed handles return with the 1.0 views and
+builders. [The README](../java/README.md) describes the API.
+
 | Item | Where | Used by | Proposed tier | Marker or mechanism | Reason | Change needed before 1.0 (candidate) |
 |---|---|---|---|---|---|---|
 | `Spec`, `Data`, `Entry`, `Value`, `ValueType`, `Params` | `dev/gecode/iris/Spec.java:36`, `Data.java:42`, `Params.java:23` | hosts | Stable | module export | The data API | Language version per design-019 |

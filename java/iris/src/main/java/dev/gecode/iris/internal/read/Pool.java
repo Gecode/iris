@@ -35,6 +35,12 @@ final class Pool<T> {
     return shared.size() + own.size() - 1L;
   }
 
+  /** Returns every value added so far, with the shared ones, as another pool starts with them. */
+  List<T> all() {
+    share();
+    return shared;
+  }
+
   /** Shares every value added so far, as those of the prefix, with the pools taken later. */
   void share() {
     if (!own.isEmpty()) {

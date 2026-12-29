@@ -377,9 +377,7 @@ public sealed interface Value
 
     @Override
     public String toString() {
-      StringBuilder out = new StringBuilder();
-      Data.writeJson(out, this);
-      return out.toString();
+      return Data.json(this);
     }
   }
 
@@ -425,9 +423,7 @@ public sealed interface Value
 
     @Override
     public String toString() {
-      StringBuilder out = new StringBuilder();
-      Data.writeJson(out, this);
-      return out.toString();
+      return Data.json(this);
     }
   }
 
@@ -644,9 +640,7 @@ public sealed interface Value
 
     @Override
     public String toString() {
-      StringBuilder out = new StringBuilder();
-      Data.writeJson(out, this);
-      return out.toString();
+      return Data.json(this);
     }
   }
 
@@ -784,9 +778,7 @@ public sealed interface Value
 
     @Override
     public String toString() {
-      StringBuilder out = new StringBuilder();
-      Data.writeJson(out, this);
-      return out.toString();
+      return Data.json(this);
     }
   }
 

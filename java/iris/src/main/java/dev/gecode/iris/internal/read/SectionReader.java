@@ -3,7 +3,6 @@ package dev.gecode.iris.internal.read;
 import dev.gecode.iris.ErrorCode;
 import dev.gecode.iris.IrisException;
 import dev.gecode.iris.internal.prepare.Plan;
-import dev.gecode.iris.internal.syntax.LargeStack;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -19,6 +18,7 @@ import org.jspecify.annotations.Nullable;
  */
 final class SectionReader {
   private final Executor executor;
+  private final Work work;
   private final Input input;
   private final PathStack path;
   private final Evaluator evaluator;
@@ -43,6 +43,7 @@ final class SectionReader {
       Plan.Sections sections,
       int row) {
     this.executor = executor;
+    this.work = executor.work();
     this.input = input;
     this.path = path;
     this.evaluator = evaluator;
@@ -94,7 +95,7 @@ final class SectionReader {
   void read() {
     Plan.Terminator terminator = sections.terminator();
     while (true) {
-      LargeStack.stopIfInterrupted();
+      work.step();
       executor.finishLine(sections.keyword());
       if (!input.nextLine()) {
         if (terminator != null) {
@@ -159,6 +160,7 @@ final class SectionReader {
     Header inline = null;
     for (int k = 0; k < progress.length; k++) {
       Plan.Arm arm = sections.arms().get(k);
+      work.charge(arm.labels().size());
       for (Plan.Label label : arm.labels()) {
         int labelEnd = labelEnd(label.text(), start, end);
         if (labelEnd < 0) {
@@ -363,7 +365,7 @@ final class SectionReader {
    */
   private void close(int start, int end) {
     for (int k = 0; k < progress.length; k++) {
-      LargeStack.stopIfInterrupted();
+      work.step();
       Plan.Arm arm = sections.arms().get(k);
       Progress read = progress[k];
       boolean missing =
@@ -413,7 +415,7 @@ final class SectionReader {
       Executor.rowOf(base, length < 0 ? Long.MAX_VALUE : length - 1);
     }
     for (long slot = 0; slot < length; slot++) {
-      LargeStack.stopIfInterrupted();
+      work.step();
       int element = base + (int) slot;
       Integer payload = keys.rows.get(keys.low + slot);
       if (fallback == null) {

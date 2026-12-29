@@ -4,6 +4,7 @@ import dev.gecode.iris.ErrorCode;
 import dev.gecode.iris.InstanceKey;
 import dev.gecode.iris.IrisError;
 import dev.gecode.iris.IrisException;
+import dev.gecode.iris.ResourceStopException;
 import dev.gecode.iris.Span;
 import dev.gecode.iris.internal.prepare.Numbers;
 import dev.gecode.iris.internal.prepare.Plan;
@@ -11,7 +12,6 @@ import dev.gecode.iris.internal.prepare.Prepared;
 import dev.gecode.iris.internal.prepare.Shape;
 import dev.gecode.iris.internal.syntax.Ast;
 import dev.gecode.iris.internal.syntax.BigIntegers;
-import dev.gecode.iris.internal.syntax.LargeStack;
 import dev.gecode.iris.internal.syntax.Region;
 import dev.gecode.iris.internal.syntax.Text;
 import dev.gecode.iris.internal.syntax.Utf8;
@@ -46,6 +46,7 @@ public final class Executor {
   static final long NO_SPAN = -1;
 
   private final Prepared prepared;
+  private final Work work;
   private final Input input;
   private final byte[] bytes;
   private final Column[] values;
@@ -104,10 +105,12 @@ public final class Executor {
   /** The first check that the instance has failed, or null. */
   private @Nullable IrisError rejection;
 
-  private Executor(Prepared prepared, Text input, InstanceSink sink) {
+  private Executor(
+      Prepared prepared, Text input, Arguments arguments, Work work, InstanceSink sink) {
     this.prepared = prepared;
     this.sink = sink;
-    this.input = new Input(input, prepared.settings());
+    this.work = work;
+    this.input = new Input(input, prepared.settings(), work);
     this.bytes = input.bytes();
     Prepared.Counts counts = prepared.counts();
     this.values = new Column[counts.values()];
@@ -129,13 +132,13 @@ public final class Executor {
     this.rowOrigins = new Origins[counts.starts()];
     this.openRecords = new int[counts.starts()];
     Arrays.fill(openRecords, -1);
-    this.strings = new Pool<>(prepared.literals());
-    this.bigs = new Pool<>(prepared.bigLiterals());
+    this.strings = new Pool<>(arguments.strings());
+    this.bigs = new Pool<>(arguments.bigs());
     this.rows = new int[counts.depths()];
     this.payloads = new int[counts.payloads()];
     this.openSlots = new long[counts.payloads()];
     this.openRows = new int[counts.payloads()];
-    this.evaluator = new Evaluator(this, counts.slots());
+    this.evaluator = new Evaluator(this, arguments.slots());
     this.witnesses = new Witnesses(this, evaluator, counts.slots());
   }
 
@@ -143,10 +146,14 @@ public final class Executor {
    * Reads the whole of {@code input} with {@code prepared}, giving each instance to {@code sink}. A
    * reader spec without {@code instances} reads one, at index 0 and without a key.
    *
+   * @param arguments the values of the parameters, from {@link #admit}
+   * @param work the work that the read may do, which it uses up
    * @throws IrisException for the first error other than a check that rejects an instance
+   * @throws ResourceStopException if the read needs more work
    */
-  public static void run(Prepared prepared, Text input, InstanceSink sink) {
-    Executor executor = new Executor(prepared, input, sink);
+  public static void run(
+      Prepared prepared, Text input, Arguments arguments, Work work, InstanceSink sink) {
+    Executor executor = new Executor(prepared, input, arguments, work, sink);
     executor.block(prepared.plan(), 0, Input.NONE, null);
     executor.finish();
     if (prepared.instances() == null) {
@@ -158,7 +165,83 @@ public final class Executor {
     }
   }
 
+  /** Returns {@code values} if every name in it is a parameter of {@code prepared}. */
+  public static void requireKnown(Prepared prepared, Map<String, String> values) {
+    IrisError unknown = Arguments.unknown(prepared, values);
+    if (unknown != null) {
+      throw new IrisException(unknown);
+    }
+  }
+
+  /**
+   * Returns the values of the parameters of {@code prepared}, in declaration order: the argument in
+   * {@code values}, which {@link #requireKnown} accepts, or the default without one. The bounds and
+   * the vocabulary of the parameter hold for both.
+   *
+   * @throws IrisException for the first missing or unfit argument, or error in evaluating a default
+   *     or bound
+   * @throws ResourceStopException if {@code work} does not suffice
+   */
+  public static Arguments admit(Prepared prepared, Map<String, String> values, Work work) {
+    Arguments none = Arguments.none(prepared);
+    if (prepared.parameters().isEmpty()) {
+      return none;
+    }
+    Text nothing = new Text(new byte[0], null);
+    Executor executor =
+        new Executor(prepared, nothing, none, work, (index, key, rejection, record) -> {});
+    for (Prepared.Parameter parameter : prepared.parameters()) {
+      executor.path.push(parameter.name());
+      executor.admit(parameter, values.get(parameter.name()));
+      executor.path.pop();
+    }
+    return new Arguments(executor.evaluator.slots(), executor.strings.all(), executor.bigs.all());
+  }
+
+  private void admit(Prepared.Parameter parameter, @Nullable String text) {
+    work.step();
+    Plan.Scalar reader = parameter.reader();
+    Plan.Expr fallback = parameter.fallback();
+    long value;
+    if (text != null) {
+      OptionalLong converted = Arguments.convert(this, reader, text);
+      if (converted.isEmpty()) {
+        throw Arguments.refused(prepared, parameter, "the argument does not fit the parameter");
+      }
+      value = converted.getAsLong();
+    } else if (fallback != null) {
+      value = evaluator.scalar(fallback);
+    } else {
+      throw Arguments.refused(prepared, parameter, "the parameter needs an argument");
+    }
+    Map<String, Long> words = reader.words();
+    if (words != null && !words.containsKey(string(value))) {
+      throw Arguments.refused(prepared, parameter, "the value is not in the declared vocabulary");
+    }
+    if (!admits(reader, bounds(reader), value)) {
+      throw Arguments.refused(prepared, parameter, "the value is outside the declared range");
+    }
+    evaluator.set(parameter.slot(), value);
+  }
+
   // State that the evaluator reads.
+
+  Work work() {
+    return work;
+  }
+
+  /** Returns whether {@code text} is one token by the settings of the reader spec. */
+  boolean isToken(String text) {
+    List<Integer> separators = prepared.settings().separators();
+    return !text.isEmpty()
+        && text.codePoints()
+            .noneMatch(c -> c == ' ' || c == '\t' || c == '\n' || separators.contains(c));
+  }
+
+  /** Returns the index of {@code value} in the pool of strings. */
+  long intern(String value) {
+    return strings.add(value);
+  }
 
   int row(int depth) {
     return rows[depth];
@@ -215,6 +298,7 @@ public final class Executor {
     while (at >= 0 && index.get(at) != entry) {
       at--;
     }
+    work.charge(index.size() - at);
     return at;
   }
 
@@ -304,7 +388,7 @@ public final class Executor {
         if (packed == NO_SPAN) {
           return null;
         }
-        return input.text().span((int) (packed >>> 32), (int) packed);
+        return input.span((int) (packed >>> 32), (int) packed);
       }
     }
     int start = start(startsOf(shape), row);
@@ -315,7 +399,7 @@ public final class Executor {
   }
 
   private @Nullable Span emptySpan(int at) {
-    return at < 0 ? null : input.text().span(at, at);
+    return at < 0 ? null : input.span(at, at);
   }
 
   /** Returns the start column of the values of {@code shape}, or -1. */
@@ -435,7 +519,7 @@ public final class Executor {
 
   private void actions(Plan.Block block, int row) {
     for (Plan.Action action : block.actions()) {
-      LargeStack.stopIfInterrupted();
+      work.step();
       action(action, row);
     }
   }
@@ -513,7 +597,7 @@ public final class Executor {
     strings.share();
     bigs.share();
     for (long index = 0; times == null ? another(instances.line()) : index < count; index++) {
-      LargeStack.stopIfInterrupted();
+      work.step();
       instance = index;
       InstanceKey key;
       try {
@@ -525,6 +609,7 @@ public final class Executor {
       IrisError rejected = rejection == null ? null : inInstance(rejection, index);
       rejection = null;
       Prepared.Counts prefix = instances.prefix();
+      work.charge(values.length - prefix.values() + (offsets.length - prefix.offsets()));
       sink.accept(index, key, rejected, () -> take(prefix));
       clear(prefix);
     }
@@ -550,7 +635,7 @@ public final class Executor {
               ErrorCode.E_NO_PROGRESS,
               "an instance read no input",
               prepared.spec().span(instances.keyword()),
-              input.text().span(entry, entry),
+              input.span(entry, entry),
               path.toList(),
               null,
               List.of()));
@@ -641,7 +726,7 @@ public final class Executor {
 
   /** Copies the value at {@code from}, which may be absent, to {@code row} of {@code shape}. */
   private void copy(Place from, Shape shape, int row) {
-    LargeStack.stopIfInterrupted();
+    work.step();
     Place source = evaluator.resolve(from);
     boolean located = prepared.tracksStarts();
     switch (shape) {
@@ -807,6 +892,7 @@ public final class Executor {
    * @return where the value starts in the input, if the read tracks starts
    */
   int read(Plan.Reader reader, int row) {
+    work.step();
     return switch (reader) {
       case Plan.Scalar scalar -> {
         store(scalar, row, scalar(scalar));
@@ -849,6 +935,7 @@ public final class Executor {
     }
     for (int k = 0; k < choice.branches().size(); k++) {
       Plan.Branch branch = choice.branches().get(k);
+      work.charge(1 + (long) end - start);
       List<Plan.Part> parts = branch.parts();
       int[] slices = parts == null ? null : PatternMatcher.match(bytes, start, end, parts);
       if (parts != null && (slices == null || !PatternMatcher.spells(bytes, slices, parts))) {
@@ -1000,7 +1087,7 @@ public final class Executor {
     int count = 0;
     int at = start;
     while (at < end) {
-      LargeStack.stopIfInterrupted();
+      work.step();
       int next = at + Utf8.sequenceLength(bytes, at, end);
       String character = text(at, next);
       Long value =
@@ -1118,6 +1205,7 @@ public final class Executor {
     if (!Numbers.isInteger(bytes, start, end)) {
       throw badToken("an int", region, start, end);
     }
+    work.chargeConversion(end - start);
     return intern(BigIntegers.parse(text(start, end)));
   }
 
@@ -1246,7 +1334,7 @@ public final class Executor {
             ErrorCode.E_INPUT_LINE_EXTRA,
             "unexpected extra content on the line",
             prepared.spec().span(keyword),
-            input.text().span(start, input.tokenEnd(start)),
+            input.span(start, input.tokenEnd(start)),
             path.toList(),
             null,
             List.of()));
@@ -1342,7 +1430,7 @@ public final class Executor {
     long next = 0;
     Set<Long> later = new HashSet<>();
     for (long k = 0; k < count; k++) {
-      LargeStack.stopIfInterrupted();
+      work.step();
       startLine(keyed.line());
       int record = nextPayload(keyed.payload());
       long value = scalar(key);
@@ -1372,6 +1460,7 @@ public final class Executor {
     Column index = values[keyed.index()];
     Column ends = offsets[keyed.offsets()];
     int base = (int) ends.get(row);
+    work.charge(count);
     for (int k = 0; k < count; k++) {
       index.add(-1);
     }
@@ -1465,7 +1554,7 @@ public final class Executor {
     boolean growing = Cells.growing(order);
     int offDiagonal = order.diagonal() ? 0 : 1;
     for (long outer = 0; outer < size; outer++) {
-      LargeStack.stopIfInterrupted();
+      work.step();
       long end = growing ? outer + 1 - offDiagonal : size;
       for (long inner = growing ? 0 : outer + offDiagonal; inner < end; inner++) {
         path.push(order.byRows() ? outer : inner);
@@ -1481,10 +1570,11 @@ public final class Executor {
 
   /** Stores row {@code index} of a packed matrix entered at {@code entry} at {@code row}. */
   private void packedRow(Plan.Matrix matrix, Cells cells, int index, int row, int entry) {
-    LargeStack.stopIfInterrupted();
+    work.step();
     Shape.ArrayShape shape = matrix.shape().element();
     int base = offset(shape.offsets(), row);
     int start = entry;
+    work.charge(cells.size());
     for (int k = 0; k < cells.size(); k++) {
       int at = rowOf(base, k);
       if (k == index && !cells.order().diagonal()) {
@@ -1505,7 +1595,7 @@ public final class Executor {
 
   /** Reads row {@code row} of a matrix entered at {@code entry}. */
   private void matrixRow(Plan.Matrix matrix, long columns, int row, int entry) {
-    LargeStack.stopIfInterrupted();
+    work.step();
     Region keyword = matrix.keyword();
     boolean wrapped = matrix.boundary() == Ast.Rows.WRAPPED && columns > 0;
     if (keyword != null && wrapped) {
@@ -1537,7 +1627,7 @@ public final class Executor {
    */
   static int rowOf(int base, long index) {
     if (base + index >= Integer.MAX_VALUE - 8 || index >= Integer.MAX_VALUE) {
-      throw new IllegalStateException("resource stop: a column of the result is full");
+      throw new ResourceStopException("a column of the result is full");
     }
     return base + (int) index;
   }
@@ -1551,7 +1641,7 @@ public final class Executor {
   }
 
   private void element(Plan.Repeat repeat, long index, int base) {
-    LargeStack.stopIfInterrupted();
+    work.step();
     int row = rowOf(base, index);
     path.push(index);
     if (repeat.index() >= 0) {
@@ -1601,7 +1691,7 @@ public final class Executor {
                 ErrorCode.E_NO_PROGRESS,
                 "an element of the open repetition read nothing",
                 prepared.spec().span(open.brackets()),
-                input.text().span(entry, entry),
+                input.span(entry, entry),
                 path.toList(),
                 null,
                 List.of()));
@@ -1625,7 +1715,7 @@ public final class Executor {
                 ErrorCode.E_STRUCTURE_TERMINATOR,
                 "expected a blank line to end the array",
                 prepared.spec().span(until.until()),
-                input.text().span(at, at),
+                input.span(at, at),
                 path.toList(),
                 null,
                 List.of()));
@@ -1643,7 +1733,7 @@ public final class Executor {
     Plan.Scalar scalar = (Plan.Scalar) repeat.element();
     int count = 0;
     while (true) {
-      LargeStack.stopIfInterrupted();
+      work.step();
       path.push(count);
       Bounds bounds = until.text() == null ? bounds(scalar) : null;
       int start = input.nextToken();
@@ -1698,7 +1788,7 @@ public final class Executor {
             code,
             message,
             prepared.spec().span(region),
-            input.text().span(start, end),
+            input.span(start, end),
             path.toList(),
             null,
             List.of()));
@@ -1716,7 +1806,7 @@ public final class Executor {
               ErrorCode.E_TRAILING_INPUT,
               "unexpected input after the last reader",
               null,
-              input.text().span(start, input.tokenEnd(start)),
+              input.span(start, input.tokenEnd(start)),
               List.of(),
               null,
               List.of()));

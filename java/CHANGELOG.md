@@ -11,9 +11,8 @@
   `Data.root()` expose the result through the sealed `Schema` and `Value`,
   and `Data.toJson()` writes the canonical document. `IrisException` carries
   an `IrisError` with the registered `ErrorCode`, its `ErrorClass`, the spec
-  and input `Span`s, the result path, the instance and the context. A later
-  form throws `UnsupportedOperationException` naming its task. The 0.1 data
-  API, `Spec.catalog`, dzn export, budgets and record readers are removed.
+  and input `Span`s, the result path, the instance and the context. The 0.1
+  data API, budgets and record readers are removed.
   The spec builder still prints Iris 0.1 and refuses to build, and typed
   handles refuse, until task v1-046.
 - `dev.gecode:iris` reads DIMACS CNF and PSPLIB: adjusted ranges, `word`,
@@ -65,18 +64,37 @@
   index or an `InstanceKey`; `Spec.readAll` returns `Instances`, and
   `Spec.catalog` a `Catalog` whose `CatalogEntry` has the index, the key and
   the rejection of an instance. `Spec.keySchema` gives the type of the key.
+- `dev.gecode:iris` reads all of Iris 1.0. `param` declares a parameter with
+  an optional default, and `Spec.parse` takes a list of `Library` values, whose
+  constants a reader spec names as in `Gecode.max_int`. `Library.parse` reads
+  a portable declaration and `Library.of(name).with(constant, value)` builds
+  one.
+- `ReadOptions` holds the `Params` of a read and the maximum of work that
+  `withMaxWork` sets. It replaces the overloads of `read`, `readAll` and
+  `catalog` that took `Params`. The maximum counts the whole operation,
+  discarded instances and the rendering of the result included.
+- A stop at a limit throws the new `ResourceStopException`, which is no
+  `IrisException`. It replaces the `IllegalStateException` of a reader spec
+  that nests too deeply or expands too far, and of an array that is too long.
+- `Data.toDzn()` writes MiniZinc data with the names and layout that the
+  Specification derives from the schema.
+- `Spec.read(Path)`, `readAll(Path)` and `catalog(Path)` check the parameters
+  and the selector before they open the file.
+- An option word such as `strict` or `default` directly after `..<` or a
+  leading `..` is a syntax error, as it is after `0..`.
 - A check of a local condition, such as `let b = m[i][j] > 0`, reports the
   values that select its witness, here `i` and `j`, as context. A computed
   subscript adds each input value that it uses, so `check xs[n - 1] > 5`
   names `n`.
-- The driver reads 1.0 `parse` and `read` requests, answers `E-CALL-VERSION`
-  for any other language version, and refuses later forms with exit status 2.
-  `catalog --format dzn` is misuse for good, since catalog data has no dzn
-  form. It writes the stop document for a resource stop and for a file that it
+- The driver reads 1.0 `parse`, `read`, `read_all`, `catalog` and `dzn`
+  requests, with `--params`, `--library` and `--selector`, and answers
+  `E-CALL-VERSION` for any other language version. `catalog --format dzn` is
+  misuse, since catalog data has no dzn form. It writes the stop document for
+  a resource stop and for a file that it
   cannot read, with exit status 3.
 - A reader spec that nests readers, blocks, expressions or operators more
-  than 256 deep, with its named readers expanded, is a resource stop, an
-  `IllegalStateException` without a `StackOverflowError` behind it. So is one
+  than 256 deep, with its named readers expanded, is a resource stop
+  without a `StackOverflowError` behind it. So is one
   whose named readers expand to more than 262144 readers.
 - An invalid character or string anywhere in a reader spec comes before a
   syntax error, the first of them in the source, NUL included, and a syntax

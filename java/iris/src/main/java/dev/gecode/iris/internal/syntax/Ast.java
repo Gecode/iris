@@ -8,9 +8,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * The tree of a reader spec, with the region of each node.
  *
- * <p>The parser recognizes the whole grammar. The forms that the Java reader cannot prepare yet
- * become {@link Pending} nodes, which name the feature and the step that implements it; preparation
- * refuses the first one in source order.
+ * <p>A statement where none of its kind may stand becomes a {@link Misplaced} node, which
+ * preparation reports in source order.
  */
 public final class Ast {
   private Ast() {}
@@ -47,8 +46,8 @@ public final class Ast {
           LineOf,
           Sections,
           Instances,
-          Misplaced,
-          Pending {
+          Parameter,
+          Misplaced {
     /** {@return the offset of the name or keyword that starts the statement} */
     default int start() {
       return switch (this) {
@@ -66,7 +65,7 @@ public final class Ast {
         case Sections sections -> sections.keyword().start();
         case Instances instances -> instances.keyword().start();
         case Misplaced misplaced -> misplaced.keyword().start();
-        case Pending pending -> pending.region().start();
+        case Parameter parameter -> parameter.name().region().start();
       };
     }
   }
@@ -98,8 +97,7 @@ public final class Ast {
           Conditional,
           KeyedRows,
           Choice,
-          NamedReader,
-          Pending {
+          NamedReader {
     /** {@return the region of the reader} */
     Region region();
   }
@@ -120,8 +118,7 @@ public final class Ast {
           Not,
           Call,
           Aggregate,
-          Grouped,
-          Pending {
+          Grouped {
     /** {@return the region of the expression} */
     Region region();
   }
@@ -482,6 +479,16 @@ public final class Ast {
       @Nullable Region line, @Nullable Pattern pattern, Region head, Name tag, Block block) {}
 
   /**
+   * The parameter {@code param n: reader = fallback}.
+   *
+   * @param name the name
+   * @param reader the reader of its argument
+   * @param fallback the value without an argument, or null if the parameter needs one
+   */
+  public record Parameter(Name name, Reader reader, @Nullable Expression fallback)
+      implements Statement {}
+
+  /**
    * A setting, parameter or {@code instances} where it cannot stand.
    *
    * @param keyword its keyword
@@ -531,9 +538,11 @@ public final class Ast {
    *
    * @param words the words, at least one
    * @param base the index of the first word if {@code as indices from} reads indices, or null
+   * @param conversion the keyword {@code as} if there is one, or null
    * @param region the keyword {@code one} through the last part
    */
-  public record Vocabulary(List<Literal> words, @Nullable IntLiteral base, Region region)
+  public record Vocabulary(
+      List<Literal> words, @Nullable IntLiteral base, @Nullable Region conversion, Region region)
       implements Reader {}
 
   /**
@@ -920,19 +929,4 @@ public final class Ast {
    * @param region the parentheses and what they enclose
    */
   public record Grouped(Expression inner, Region region) implements Expression {}
-
-  /**
-   * A form that the parser recognizes but the Java reader cannot prepare yet.
-   *
-   * @param feature a description of the form, for the refusal
-   * @param step the step that implements it
-   * @param region the whole form
-   */
-  public record Pending(String feature, Step step, Region region)
-      implements Statement, Reader, Expression {
-    /** {@return the exception that refuses the form} */
-    public Refusal refusal() {
-      return step.refuse(feature, region);
-    }
-  }
 }

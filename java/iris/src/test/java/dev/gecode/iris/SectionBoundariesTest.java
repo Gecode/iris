@@ -117,6 +117,40 @@ class SectionBoundariesTest {
     assertArrayEquals(new long[] {1}, data.root().getArray("t").toLongArray());
   }
 
+  /** An {@code all} over a sparse array demands each element that no condition leaves out. */
+  @Test
+  void anUnfilteredAllDemandsTheAbsentElement() {
+    String input = "A 1 4\nA 3 9\n";
+    IrisError demand = error(COPIES + "check all(x in a: x < 5) \"m\"\n", input);
+    assertEquals(ErrorCode.E_EVAL_ABSENT, demand.code());
+    assertEquals("a[1]", PathElement.text(requireNonNull(demand.path())));
+    assertNull(demand.inputSpan());
+    for (String present :
+        List.of("all(x in a where present(x): x < 5)", "a[2] < 5", "all(x in flatten(a): x < 5)")) {
+      assertWitness("a[2]", 10, COPIES + "check " + present + " \"m\"\n", input);
+    }
+    IrisError indexed = error(COPIES + "check a[1] < 5 \"m\"\n", input);
+    assertEquals(demand.code(), indexed.code());
+    assertEquals(demand.path(), indexed.path());
+  }
+
+  /** An evaluation error in a check is no failed check, so it names the record or the value. */
+  @Test
+  void aCheckThatCannotBeEvaluatedKeepsItsOwnError() {
+    String spec = "xs: [2] { n: int, check 6 / n > 1 \"m\" }\n";
+    IrisError division = error(spec, "1 0");
+    assertEquals(ErrorCode.E_EVAL_DIVISION, division.code());
+    assertEquals("xs[1]", PathElement.text(requireNonNull(division.path())));
+    assertNull(division.inputSpan());
+    assertWitness("xs[0]", 0, spec, "6 0");
+    // In a catalog only a failed check rejects an instance.
+    Spec many = Spec.parse("instances { n: int, check 6 / n > 1 \"m\" }\n");
+    assertEquals(1, many.catalog("6").size());
+    var fatal = assertThrows(IrisException.class, () -> many.catalog("6 0 1"));
+    assertEquals(ErrorCode.E_EVAL_DIVISION, fatal.code());
+    assertEquals(1L, fatal.error().instance());
+  }
+
   @Test
   void aCheckMakesTheValueItNamesRequired() {
     Schema.RecordSchema schema =
@@ -140,7 +174,7 @@ class SectionBoundariesTest {
     assertEquals(ErrorCode.E_EVAL_COUNT, error.code());
     assertNull(error.inputSpan());
     Spec huge = Spec.parse(arm.formatted("0..9223372036854775807"));
-    assertThrows(IllegalStateException.class, () -> huge.read("A 2 3\n"));
+    assertThrows(ResourceStopException.class, () -> huge.read("A 2 3\n"));
     Spec reversed = Spec.parse(arm.formatted("3..2"));
     assertEquals(0, reversed.read("").root().getArray("a").size());
   }

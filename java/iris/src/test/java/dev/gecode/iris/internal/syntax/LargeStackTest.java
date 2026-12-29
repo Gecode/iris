@@ -8,13 +8,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.gecode.iris.Spec;
 import dev.gecode.iris.internal.prepare.Prepared;
 import dev.gecode.iris.internal.prepare.Preparer;
+import dev.gecode.iris.internal.read.Arguments;
 import dev.gecode.iris.internal.read.Executor;
 import dev.gecode.iris.internal.read.InstanceSink;
+import dev.gecode.iris.internal.read.Work;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.OptionalLong;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -147,14 +151,17 @@ class LargeStackTest {
   @Test
   void preparationStopsOnAnInterrupt() {
     Ast.Program program = Parser.parse(SMALL_SPEC);
-    assertStopsOnAnInterrupt(() -> Preparer.prepare(SMALL_SPEC, program));
+    assertStopsOnAnInterrupt(() -> Preparer.prepare(SMALL_SPEC, program, List.of()));
   }
 
   @Test
   void readingStopsOnAnInterrupt() {
-    Prepared prepared = Preparer.prepare(SMALL_SPEC, Parser.parse(SMALL_SPEC));
-    Executor.run(prepared, SMALL_INPUT, NO_SINK);
-    assertStopsOnAnInterrupt(() -> Executor.run(prepared, SMALL_INPUT, NO_SINK));
+    Prepared prepared = Preparer.prepare(SMALL_SPEC, Parser.parse(SMALL_SPEC), List.of());
+    Arguments none = Executor.admit(prepared, Map.of(), new Work(OptionalLong.empty()));
+    Runnable read =
+        () -> Executor.run(prepared, SMALL_INPUT, none, new Work(OptionalLong.empty()), NO_SINK);
+    read.run();
+    assertStopsOnAnInterrupt(read);
   }
 
   @Test

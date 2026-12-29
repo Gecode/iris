@@ -1,5 +1,6 @@
 package dev.gecode.iris.internal.prepare;
 
+import dev.gecode.iris.internal.syntax.Region;
 import dev.gecode.iris.internal.syntax.Text;
 import java.math.BigInteger;
 import java.util.List;
@@ -22,6 +23,7 @@ import org.jspecify.annotations.Nullable;
  * @param literals the string literals of the reader spec, which start each read's string pool
  * @param bigLiterals the big integers of the reader spec, which start each read's pool of them; the
  *     first is zero
+ * @param parameters the parameters in declaration order
  */
 public record Prepared(
     Text spec,
@@ -32,13 +34,27 @@ public record Prepared(
     Set<Integer> spannedColumns,
     boolean tracksStarts,
     List<String> literals,
-    List<BigInteger> bigLiterals) {
+    List<BigInteger> bigLiterals,
+    List<Parameter> parameters) {
   /** Copies the collections. */
   public Prepared {
     spannedColumns = Set.copyOf(spannedColumns);
     literals = List.copyOf(literals);
     bigLiterals = List.copyOf(bigLiterals);
+    parameters = List.copyOf(parameters);
   }
+
+  /**
+   * A parameter, whose value a read has in a slot before it opens the input.
+   *
+   * @param name its name
+   * @param region the region of the declared name
+   * @param reader the reader of its argument, whose range also bounds a default; it stores nothing
+   * @param fallback the value without an argument, or null if the parameter needs one
+   * @param slot the slot of the value
+   */
+  public record Parameter(
+      String name, Region region, Plan.Scalar reader, Plan.@Nullable Expr fallback, int slot) {}
 
   /** {@return the statement {@code instances} that ends the reader spec, or null} */
   public Plan.@Nullable Instances instances() {

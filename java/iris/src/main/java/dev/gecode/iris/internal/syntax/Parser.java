@@ -2,10 +2,10 @@ package dev.gecode.iris.internal.syntax;
 
 import dev.gecode.iris.ErrorCode;
 import dev.gecode.iris.IrisException;
+import dev.gecode.iris.ResourceStopException;
 import dev.gecode.iris.internal.syntax.Ast.Expression;
 import dev.gecode.iris.internal.syntax.Ast.Literal;
 import dev.gecode.iris.internal.syntax.Ast.Name;
-import dev.gecode.iris.internal.syntax.Ast.Pending;
 import dev.gecode.iris.internal.syntax.Ast.Reader;
 import dev.gecode.iris.internal.syntax.Ast.Statement;
 import dev.gecode.iris.internal.syntax.Token.Kind;
@@ -33,11 +33,14 @@ import org.jspecify.annotations.Nullable;
  * and {@link #skipNewline} accepts one where a statement cannot be complete.
  *
  * <p>Readers, blocks and expressions nest at most {@code MAX_NESTING} deep, where a chain of
- * operators nests one level for each, as its tree does. Deeper nesting is a resource stop, reported
- * as an {@link IllegalStateException}, so that no work on the tree recurses deeper.
+ * operators nests one level for each, as its tree does. Deeper nesting is a resource stop, so that
+ * no work on the tree recurses deeper.
  */
 public final class Parser {
-  /** The option words that end an open range, as {@code 0..} before {@code subtract}. */
+  /**
+   * The option words, which name no upper bound and end an open range, as {@code 0..} before {@code
+   * subtract}.
+   */
   private static final Set<String> OPTIONS =
       Set.of("subtract", "layout", "strict", "wrapped", "default");
 
@@ -91,8 +94,7 @@ public final class Parser {
    *
    * @return the tree, with the first number or pattern error
    * @throws IrisException for the first lexical or syntax error
-   * @throws IllegalStateException for a resource stop, when the reader spec nests more than {@code
-   *     MAX_NESTING} deep
+   * @throws ResourceStopException when the reader spec nests more than {@code MAX_NESTING} deep
    */
   public static Ast.Program parse(Text spec) {
     return new Parser(spec, Lexer.lex(spec), 0).program();
@@ -113,8 +115,8 @@ public final class Parser {
   /** Stops if a reader spec nests {@code depth} deep and that is too deep. */
   public static void checkNesting(int depth) {
     if (depth > MAX_NESTING) {
-      throw new IllegalStateException(
-          "resource stop: the reader spec nests more than " + MAX_NESTING + " deep");
+      throw new ResourceStopException(
+          "the reader spec nests too deeply, beyond " + MAX_NESTING + " levels");
     }
   }
 
@@ -190,17 +192,8 @@ public final class Parser {
   /** Returns the error for the next token, which no production accepts. */
   private IrisException unexpected() {
     Token token = peek();
-    String shown =
-        switch (token.kind()) {
-          case WORD, INT, BIG, FLOAT -> "'" + token.value() + "'";
-          case STRING, NEWLINE, END -> token.kind().spelling();
-          default -> "'" + token.kind().spelling() + "'";
-        };
-    return spec.sourceError(ErrorCode.E_SOURCE_SYNTAX, "unexpected " + shown, token.region());
-  }
-
-  private static Pending pending(String feature, Step step, Region region) {
-    return new Pending(feature, step, region);
+    return spec.sourceError(
+        ErrorCode.E_SOURCE_SYNTAX, "unexpected " + token.shown(), token.region());
   }
 
   // Statements.
@@ -313,7 +306,7 @@ public final class Parser {
     }
     Statement statement = keywordStatement(first.value());
     if (statement == null) {
-      statement = setting(first.value(), first.start());
+      statement = setting(first.value());
     }
     if (statement == null) {
       advance();
@@ -365,7 +358,7 @@ public final class Parser {
     };
   }
 
-  private @Nullable Statement setting(String keyword, int start) {
+  private @Nullable Statement setting(String keyword) {
     return switch (keyword) {
       case "format" -> new Ast.Format(advance().region(), literal());
       case "stop" -> new Ast.Stop(advance().region(), literal());
@@ -379,16 +372,17 @@ public final class Parser {
       }
       case "param" -> {
         advance();
-        name();
+        Name name = name();
         expect(Kind.COLON);
         skipNewline();
-        scalar();
+        Reader reader = scalar();
+        Expression fallback = null;
         if (at(Kind.EQUALS)) {
           advance();
           skipNewline();
-          expression();
+          fallback = expression();
         }
-        yield pending("parameters", Step.SEVEN, from(start));
+        yield new Ast.Parameter(name, reader, fallback);
       }
       case "instances" -> {
         Region instances = advance().region();
@@ -780,8 +774,9 @@ public final class Parser {
           advance();
           expectWord("of");
           List<Literal> words = strings();
-          Ast.IntLiteral base = atWord("as") ? indices() : null;
-          return new Ast.Vocabulary(words, base, from(start));
+          Region conversion = atWord("as") ? peek().region() : null;
+          Ast.IntLiteral base = conversion == null ? null : indices();
+          return new Ast.Vocabulary(words, base, conversion, from(start));
         }
         case "layouts" -> {
           return layouts();
@@ -811,8 +806,10 @@ public final class Parser {
   private Ast.RangeReader rangeFrom(@Nullable Expression low, int start) {
     boolean exclusive = advance().kind() == Kind.RANGE_BELOW;
     Expression high = null;
-    if (exclusive || low == null || startsOpenUpperBound(peek())) {
+    if (startsUpperBound(peek())) {
       high = sum();
+    } else if (exclusive || low == null) {
+      throw unexpected();
     }
     return new Ast.RangeReader(low, high, exclusive, from(start));
   }
@@ -902,10 +899,10 @@ public final class Parser {
   }
 
   /**
-   * Returns whether {@code token} starts the upper bound of an open range. A line break, comma,
-   * closing delimiter or option word ends the range instead.
+   * Returns whether {@code token} starts the upper bound of a range. A line break, comma, closing
+   * delimiter or option word ends an open range instead.
    */
-  private static boolean startsOpenUpperBound(Token token) {
+  private static boolean startsUpperBound(Token token) {
     return startsSum(token) && !(token.kind() == Kind.WORD && OPTIONS.contains(token.value()));
   }
 

@@ -4,11 +4,15 @@ import dev.gecode.iris.ErrorCode;
 import dev.gecode.iris.IrisException;
 import dev.gecode.iris.internal.syntax.Ast;
 import dev.gecode.iris.internal.syntax.Ast.Expression;
+import dev.gecode.iris.internal.syntax.Declaration;
 import dev.gecode.iris.internal.syntax.LargeStack;
+import dev.gecode.iris.internal.syntax.Names;
 import dev.gecode.iris.internal.syntax.Region;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -21,10 +25,52 @@ import org.jspecify.annotations.Nullable;
 final class Expressions {
   private final Preparer preparer;
   private final Facts facts;
+  private final Map<String, Library> libraries;
 
-  Expressions(Preparer preparer, Facts facts) {
+  /**
+   * A namespace of constants.
+   *
+   * @param constants the literal of each constant
+   */
+  record Library(Map<String, Expression> constants) {}
+
+  Expressions(Preparer preparer, Facts facts, Map<String, Library> libraries) {
     this.preparer = preparer;
     this.facts = facts;
+    this.libraries = libraries;
+  }
+
+  /**
+   * Returns {@code declarations} by namespace, with the intrinsic library {@code iris}.
+   *
+   * @throws IrisException for the first namespace that is reserved or registered already
+   */
+  static Map<String, Library> libraries(List<Declaration> declarations) {
+    Region none = new Region(0, 0);
+    Map<String, Library> libraries = new HashMap<>();
+    libraries.put(
+        "iris",
+        new Library(
+            Map.of(
+                "max_int", new Ast.IntLiteral(Long.MAX_VALUE, none),
+                "min_int", new Ast.IntLiteral(Long.MIN_VALUE, none),
+                "max_float", new Ast.FloatLiteral("", Double.MAX_VALUE, none),
+                "min_float", new Ast.FloatLiteral("", -Double.MAX_VALUE, none))));
+    for (Declaration declaration : declarations) {
+      Ast.Name name = declaration.name();
+      String text = name.text();
+      String problem =
+          text.equals("iris") || text.equals("_") || Names.isReserved(text)
+              ? "'" + text + "' is reserved and cannot name a library"
+              : libraries.containsKey(text) ? "two libraries are named '" + text + "'" : null;
+      if (problem != null) {
+        throw declaration.text().sourceError(ErrorCode.E_SOURCE_LIBRARY, problem, name.region());
+      }
+      Map<String, Expression> constants = new HashMap<>();
+      declaration.constants().forEach(c -> constants.put(c.name().text(), c.value()));
+      libraries.put(text, new Library(constants));
+    }
+    return libraries;
   }
 
   private IrisException error(ErrorCode code, String message, Region region) {
@@ -79,7 +125,6 @@ final class Expressions {
   Plan.Expr expression(Expression expression, Scope scope) {
     LargeStack.stopIfInterrupted();
     return switch (expression) {
-      case Ast.Pending pending -> throw pending.refusal();
       case Ast.Grouped(Expression inner, Region region) -> expression(inner, scope);
       case Ast.IntLiteral(long value, Region region) -> new Plan.Const(value, Type.Scalar.INT);
       case Ast.BigLiteral(BigInteger value, Region region) ->
@@ -346,7 +391,7 @@ final class Expressions {
     Ast.Name head = path.head();
     Scope.Binding binding = scope.lookup(head.text());
     if (binding == null) {
-      return unbound(path);
+      return unbound(path, scope);
     }
     Plan.Root root;
     Type type;
@@ -415,14 +460,15 @@ final class Expressions {
   }
 
   /**
-   * Resolves a path whose first name is unbound: a constant of the intrinsic {@code iris} library,
-   * or an error. A qualified name refers to a library, which libraries of a later task provide.
+   * Resolves a path whose first name the reader spec does not bind: a constant of a library, or an
+   * error.
    */
-  private Plan.Expr unbound(Ast.Path path) {
+  private Plan.Expr unbound(Ast.Path path, Scope scope) {
     Ast.Name head = path.head();
+    Library library = libraries.get(head.text());
     List<Ast.Selector> selectors = path.selectors();
     if (selectors.isEmpty() || !(selectors.getFirst() instanceof Ast.Member(Ast.Name member))) {
-      if (head.text().equals("iris")) {
+      if (library != null) {
         throw error(
             ErrorCode.E_SOURCE_TYPE,
             "a library is not a value; name one of its constants",
@@ -430,22 +476,17 @@ final class Expressions {
       }
       throw error(ErrorCode.E_SOURCE_NAME, "unknown name '" + head.text() + "'", head.region());
     }
-    if (!head.text().equals("iris")) {
+    if (library == null) {
       throw error(
           ErrorCode.E_SOURCE_LIBRARY, "no library named '" + head.text() + "'", head.region());
     }
-    Plan.Expr constant =
-        switch (member.text()) {
-          case "max_int" -> new Plan.Const(Long.MAX_VALUE, Type.Scalar.INT);
-          case "min_int" -> new Plan.Const(Long.MIN_VALUE, Type.Scalar.INT);
-          case "max_float" -> constant(Double.MAX_VALUE);
-          case "min_float" -> constant(-Double.MAX_VALUE);
-          default ->
-              throw error(
-                  ErrorCode.E_SOURCE_LIBRARY,
-                  "the library has no constant '" + member.text() + "'",
-                  member.region());
-        };
+    Expression constant = library.constants().get(member.text());
+    if (constant == null) {
+      throw error(
+          ErrorCode.E_SOURCE_LIBRARY,
+          "the library has no constant '" + member.text() + "'",
+          member.region());
+    }
     if (selectors.size() > 1) {
       Region second =
           switch (selectors.get(1)) {
@@ -454,6 +495,6 @@ final class Expressions {
           };
       throw typeError("a constant has no fields or elements", second);
     }
-    return constant;
+    return expression(constant, scope);
   }
 }

@@ -40,18 +40,11 @@ checks and linter cover every file, the format builders included, and
 `typescript/test/conformance.test.ts` requires the Node driver to fail
 exactly the cases in `rust.json`, with the same rule for refused requests.
 
-`java.json` names the unfinished cases of the Java driver in the same way.
-`./gradlew conformance` in `java/` executes every draft and format case
-through the Rust runner. The 244 cases of the opening job shop, the DIMACS CNF
-and PSPLIB step, the QAPLIB and time windows step, the Nonogram and DIMACS
-colouring step, the TSPLIB and CVRPLIB step, the WCNF and ordered choices
-step, and the whole files and instances step of `docs/1.0-reader-cases.md` and the 2 in `read/` must pass without an
-entry. The driver refuses a later form with exit
-status 2 and names the task in its standard error. Each entry's task is that
-named task, so it follows the first feature the case needs rather than its
-row in the reader-case table. A case whose request the driver does not accept
-yet, which has libraries, parameters or the operation `dzn`, is a transport
-gap. `java-tests.json` lists the suspended Gradle modules, test
+`java.json` does the same for the Java driver. `./gradlew conformance` in
+`java/` executes every draft and format case through the Rust runner. The
+Java reader has finished every step too, so the file has no entries and all
+272 cases of the steps, the 270 in `docs/1.0-reader-cases.md` and the 2 in
+`read/`, must pass with the rest of the suite. `java-tests.json` lists the suspended Gradle modules, test
 files and test methods, with the task that ports each and its live
 replacement. `TestInventoryTest` checks that every module in `java/` is built
 or listed, and that every listed path is gone.

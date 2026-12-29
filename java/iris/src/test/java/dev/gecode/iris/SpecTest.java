@@ -15,16 +15,10 @@ import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Preparation of a reader spec, its source errors and refusals, and the read overloads. */
+/** Preparation of a reader spec, its source errors and stops, and the read overloads. */
 class SpecTest {
   private static IrisError sourceError(String spec) {
     return assertThrows(IrisException.class, () -> Spec.parse(spec, "spec")).error();
-  }
-
-  private static void assertRefused(String task, Runnable call) {
-    var refusal = assertThrows(UnsupportedOperationException.class, call::run);
-    assertTrue(
-        String.valueOf(refusal.getMessage()).endsWith("(task " + task + ")"), refusal.getMessage());
   }
 
   @Test
@@ -93,14 +87,6 @@ class SpecTest {
     IrisError error = sourceError("x: line {\n  y: line int\n}\n");
     assertEquals(ErrorCode.E_SOURCE_CONTEXT, error.code());
     assertEquals(new Span("spec", 15, 19, 2, 6), error.specSpan());
-  }
-
-  @Test
-  void refusesALaterFormWithItsTask() {
-    assertRefused("v1-043", () -> Spec.parse("param k: int = 1\n"));
-    Spec spec = Spec.parse("n: int\n");
-    assertRefused("v1-043", () -> spec.read("1".getBytes(UTF_8), "in", Params.of("k", "1")));
-    assertEquals(1, spec.read("1".getBytes(UTF_8), "in", Params.of()).root().getLong("n"));
   }
 
   @Test
@@ -174,9 +160,8 @@ class SpecTest {
                 + "\n"
                 + "}\n".repeat(200));
     for (String spec : nested) {
-      var failure = assertThrows(IllegalStateException.class, () -> Spec.parse(spec));
-      assertTrue(String.valueOf(failure.getMessage()).startsWith("resource stop"));
-      assertNull(failure.getCause());
+      var stop = assertThrows(ResourceStopException.class, () -> Spec.parse(spec));
+      assertNull(stop.getCause());
     }
   }
 
@@ -237,6 +222,8 @@ class SpecTest {
     assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 6, 7, "x = 1\n+ 2\n");
     assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 16, 17, "x: int\nsubtract 1\n");
     assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 7, 7, "x: 0..<\n\n");
+    // An option word names no upper bound, not even where one is due.
+    assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 18, 24, "strict = 1\nx: 0..<strict\n");
   }
 
   @Test
@@ -293,8 +280,7 @@ class SpecTest {
     }
     for (String spec :
         List.of(chain + "x: T300\n", doubling + "x: T60\n", "x = 1" + "+1".repeat(5000) + "\n")) {
-      var stop = assertThrows(IllegalStateException.class, () -> Spec.parse(spec));
-      assertTrue(String.valueOf(stop.getMessage()).startsWith("resource stop"), stop.getMessage());
+      assertThrows(ResourceStopException.class, () -> Spec.parse(spec));
     }
   }
 }

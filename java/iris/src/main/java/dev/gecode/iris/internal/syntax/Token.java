@@ -72,6 +72,15 @@ record Token(Kind kind, int start, int end, @Nullable String text) {
     return kind == Kind.WORD && word.equals(text);
   }
 
+  /** {@return how an error names the token: its text, or a description of its kind} */
+  String shown() {
+    return switch (kind) {
+      case WORD, INT, BIG, FLOAT -> "'" + value() + "'";
+      case STRING, NEWLINE, END -> kind.spelling();
+      default -> "'" + kind.spelling() + "'";
+    };
+  }
+
   /** {@return the text of a word, number or string token} */
   String value() {
     if (text == null) {

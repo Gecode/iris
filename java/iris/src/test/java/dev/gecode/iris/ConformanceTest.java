@@ -17,8 +17,27 @@ import org.junit.jupiter.api.io.TempDir;
 /** The tests that run the installed driver. The task {@code conformance} runs them. */
 class ConformanceTest {
   @Test
-  void everyCaseRunsAndEveryGapHasAnOwner() throws IOException, InterruptedException {
+  void everyCasePasses() throws IOException, InterruptedException {
     System.out.println(ConformanceSuite.fromBuild().requireAccounted());
+  }
+
+  /** On macOS the JVM decodes arguments as UTF-8 whatever the locale. */
+  @Test
+  @EnabledOnOs({OS.LINUX, OS.MAC})
+  void theDriverKeepsParamsInTheCLocale(@TempDir Path directory)
+      throws IOException, InterruptedException {
+    Path spec = Files.writeString(directory.resolve("spec.iris"), "param p: word\nq = p\n");
+    Path input = Files.createFile(directory.resolve("input.txt"));
+    String output =
+        runInTheCLocale(
+            directory,
+            "exec \"$1\" -cp \"$2\" dev.gecode.iris.driver.Main read \"$3\" \"$4\""
+                + " --params '{\"p\":\"é😀\"}'\n",
+            Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+            driverHome().resolve("lib").resolve("*").toString(),
+            spec.toString(),
+            input.toString());
+    assertTrue(output.contains("\"é😀\""), output);
   }
 
   /**

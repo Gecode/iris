@@ -1,5 +1,6 @@
 package dev.gecode.iris.internal.read;
 
+import dev.gecode.iris.ResourceStopException;
 import java.util.Arrays;
 
 /**
@@ -16,7 +17,7 @@ final class Column {
   void add(long value) {
     if (size == values.length) {
       if (size == MOST) {
-        throw new IllegalStateException("resource stop: a column of the result is full");
+        throw new ResourceStopException("a column of the result is full");
       }
       values = Arrays.copyOf(values, (int) Math.min(MOST, size + (long) (size >> 1) + 1));
     }

@@ -5,8 +5,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import dev.gecode.iris.ErrorCode;
 import dev.gecode.iris.IrisError;
 import dev.gecode.iris.IrisException;
+import dev.gecode.iris.Span;
 import dev.gecode.iris.internal.prepare.Settings;
-import dev.gecode.iris.internal.syntax.LargeStack;
 import dev.gecode.iris.internal.syntax.Text;
 import dev.gecode.iris.internal.syntax.Utf8;
 import java.util.Arrays;
@@ -27,6 +27,7 @@ final class Input {
   static final int NONE = -1;
 
   private final Text text;
+  private final Work work;
   private final byte[] bytes;
   private final int first;
   private final List<byte[]> comments;
@@ -48,11 +49,20 @@ final class Input {
   /** The start of the first line not yet checked for UTF-8. */
   private int checkedEnd;
 
+  /** An offset whose line is known, so that the spans of many errors count each line once. */
+  private int counted;
+
+  /** The number of the line that holds {@link #counted}, and where it starts. */
+  private int line = 1;
+
+  private int lineStart;
+
   /** The start of the last line tested for a comment or stop prefix, or -1. */
   private int testedLine = -1;
 
-  Input(Text text, Settings settings) {
+  Input(Text text, Settings settings, Work work) {
     this.text = text;
+    this.work = work;
     this.bytes = text.bytes();
     boolean bom =
         bytes.length >= 3
@@ -83,6 +93,23 @@ final class Input {
 
   Text text() {
     return text;
+  }
+
+  /** Returns the span of the bytes from {@code start} up to {@code spanEnd}. */
+  Span span(int start, int spanEnd) {
+    if (start < lineStart) {
+      counted = 0;
+      line = 1;
+      lineStart = 0;
+    }
+    work.charge(Math.max(0, start - counted));
+    for (; counted < start; counted++) {
+      if (bytes[counted] == '\n') {
+        line++;
+        lineStart = counted + 1;
+      }
+    }
+    return new Span(text.origin(), start, spanEnd, line, start - lineStart + 1);
   }
 
   /** {@return the cursor's offset} */
@@ -235,7 +262,7 @@ final class Input {
    */
   boolean nextLine() {
     while (offset < end) {
-      LargeStack.stopIfInterrupted();
+      work.step();
       check(offset);
       if (offset != testedLine) {
         testedLine = offset;
@@ -338,11 +365,12 @@ final class Input {
   /** Checks every line up to the one containing {@code at} for UTF-8, in order. */
   private void check(int at) {
     while (checkedEnd <= at && checkedEnd < bytes.length) {
-      LargeStack.stopIfInterrupted();
+      work.step();
       int lineEnd = checkedEnd;
       while (lineEnd < bytes.length && bytes[lineEnd] != '\n') {
         lineEnd++;
       }
+      work.charge(lineEnd - checkedEnd);
       int invalid = Utf8.firstInvalid(bytes, checkedEnd, lineEnd);
       if (invalid >= 0) {
         int invalidEnd = invalid + Utf8.invalidLength(bytes, invalid, lineEnd);
@@ -351,7 +379,7 @@ final class Input {
                 ErrorCode.E_INPUT_UTF8,
                 "the input is not valid UTF-8",
                 null,
-                text.span(invalid, invalidEnd),
+                span(invalid, invalidEnd),
                 null,
                 null,
                 List.of()));

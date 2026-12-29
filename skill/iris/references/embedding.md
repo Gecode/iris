@@ -229,9 +229,12 @@ for (Value job : data.root().getArray("jobs")) {
 A failure throws `dev.gecode.iris.IrisException`, whose `error()` has the
 code, class, path and spans. The Kotlin module adds operators, as in its
 `JobShopTest`: `data["jobs"][0]["steps"][1]["duration"].asLong()` and
-`data["jobs"].project("steps", "duration")`. The Java library is still
-being ported to Iris 1.0: it reads specs built from the forms above
-(counts, records, `line`, ranges and checks) and refuses later forms;
-parameters (`UnsupportedOperationException`), instance selection,
-catalogs and dzn are not available yet. For those, run the CLI and parse
-its JSON.
+`data["jobs"].project("steps", "duration")`.
+
+`spec.read(input, Selector.key("a"))` selects an instance, `readAll` and
+`catalog` return them all, and `data.toDzn()` gives dzn. Parameters go into
+the options of a read, `spec.read(path, ReadOptions.of().withParams(
+Params.of("k", "3")))`, and libraries into
+`Spec.parse(READER, "jobshop.iris", List.of(library))`, where
+`Library.of("Gecode").with("max_int", 2147483646)` or `Library.parse(text)`
+makes one.

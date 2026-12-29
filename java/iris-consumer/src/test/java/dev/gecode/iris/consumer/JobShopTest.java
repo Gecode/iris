@@ -9,17 +9,27 @@ import dev.gecode.iris.ErrorClass;
 import dev.gecode.iris.ErrorCode;
 import dev.gecode.iris.IrisError;
 import dev.gecode.iris.IrisException;
+import dev.gecode.iris.Library;
+import dev.gecode.iris.Params;
 import dev.gecode.iris.PathElement;
+import dev.gecode.iris.ReadOptions;
+import dev.gecode.iris.ResourceStopException;
 import dev.gecode.iris.Selector;
 import dev.gecode.iris.Span;
 import dev.gecode.iris.Spec;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Reads the opening job shop through the public module, as an application would. */
 class JobShopTest {
+  private static final Library GECODE = Library.of("Gecode").with("max_int", 2147483646);
+
   private static final String INSTANCE = "2\n2 0 4 1 3\n0\n";
 
   private static JobShop.Job job(long... machineDuration) {
@@ -113,6 +123,36 @@ class JobShopTest {
     assertEquals(ErrorCode.E_INPUT_MISSING, failure.code());
     assertEquals(new Span("instance", 22, 22, 3, 1), failure.error().inputSpan());
     assertEquals("jobs[1]", path(failure.error()));
+  }
+
+  /** The limits of a solver come from a portable library, and one of them from a parameter. */
+  @Test
+  void aSolverBoundsTheReaderAndExportsItsRows(@TempDir Path directory) throws IOException {
+    Library gecode = Library.parse("library Gecode\nlet max_int = 2147483646\n");
+    assertEquals(gecode.constants(), GECODE.constants());
+    String bounded =
+        "param longest: 0..Gecode.max_int = Gecode.max_int\n"
+            + JobShop.READER.replace("duration: 0..", "duration: 0..longest");
+    Spec spec = Spec.parse(bounded, "jobshop.iris", List.of(gecode));
+    Path input = Files.writeString(directory.resolve("instance"), "3\n1 0 7\n0\n1 0 9\n");
+    assertEquals(
+        """
+        n = 3;
+        jobs_m = [1, 0, 1];
+        jobs_steps_offsets = [0, 1, 1, 2];
+        jobs_steps_machine = [0, 0];
+        jobs_steps_duration = [7, 9];
+        """,
+        spec.read(input).toDzn());
+    ReadOptions shorter = ReadOptions.of().withParams(Params.of("longest", "8"));
+    var failure = assertThrows(IrisException.class, () -> spec.read(input, shorter));
+    assertEquals(ErrorCode.E_INPUT_BOUNDS, failure.code());
+    assertEquals("jobs[2].steps[0].duration", path(failure.error()));
+    ReadOptions beyond = ReadOptions.of().withParams(Params.of("longest", "2147483647"));
+    failure = assertThrows(IrisException.class, () -> spec.read(input, beyond));
+    assertEquals(ErrorCode.E_CALL_PARAMETER, failure.code());
+    ReadOptions hurried = ReadOptions.of().withMaxWork(20);
+    assertThrows(ResourceStopException.class, () -> spec.catalog(input, hurried));
   }
 
   private static final String LIBRARY =

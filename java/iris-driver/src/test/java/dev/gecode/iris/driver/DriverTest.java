@@ -2,7 +2,6 @@ package dev.gecode.iris.driver;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -49,15 +48,6 @@ class DriverTest {
   /** Returns a path as a JSON document spells it. */
   private static String escaped(String path) {
     return path.replace("\\", "\\\\");
-  }
-
-  /** Runs {@code args}, which must be refused as misuse with a diagnostic naming {@code task}. */
-  private static void assertRefused(String task, String... args) {
-    var errors = new ByteArrayOutputStream();
-    assertEquals(new Result(2, ""), run(errors, args));
-    String diagnostic = errors.toString(UTF_8);
-    assertTrue(diagnostic.startsWith("iris-driver: unsupported: "), diagnostic);
-    assertTrue(diagnostic.contains("(task " + task + ")"), diagnostic);
   }
 
   @Test
@@ -139,24 +129,62 @@ class DriverTest {
     }
   }
 
-  @Test
-  void refusesRequestFormsOfLaterTasksBeforeLoadingFiles() {
-    String spec = directory.resolve("missing.iris").toString();
-    String data = directory.resolve("missing-input").toString();
-    assertRefused("v1-043", "dzn", spec, data);
-    assertRefused("v1-043", "dzn", spec, data, "--selector", "{\"index\":0}");
-    assertRefused("v1-043", "read", spec, data, "--library", "a.iris-library");
-    assertRefused("v1-043", "parse", spec, "--library", "a.iris-library");
-    assertRefused("v1-043", "read", spec, data, "--params", "{\"k\":\"1\"}");
+  private String file(String name, String text) throws IOException {
+    return Files.writeString(directory.resolve(name), text).toString();
   }
 
   @Test
-  void refusesASpecThatALaterTaskReads() throws IOException {
-    String bounded =
-        Files.writeString(directory.resolve("param.iris"), "param k: int = 1\nn: 0..k\n")
-            .toString();
-    assertRefused("v1-043", "parse", bounded);
-    assertRefused("v1-043", "read", bounded, input);
+  void passesParamsInOrder() throws IOException {
+    String spec = file("params.iris", "param k: int = 1\nn: int\ns = n + k\n");
+    assertTrue(run("read", spec, input).document().contains("\"s\":6"));
+    String given = "{\"k\":\"\\u0037\"}";
+    assertTrue(run("read", spec, input, "--params", given).document().contains("\"s\":12"));
+    for (String operation : List.of("read", "read_all", "catalog", "dzn")) {
+      assertEquals(0, run(operation, spec, input, "--params", given).status());
+      Result rejected = run(operation, spec, input, "--params", "{\"z\":\"1\",\"a\":\"2\"}");
+      assertEquals(1, rejected.status());
+      assertTrue(rejected.document().contains("E-CALL-PARAMETER"), rejected.document());
+      assertTrue(rejected.document().contains("'z'"), rejected.document());
+    }
+  }
+
+  @Test
+  void writesDzn() throws IOException {
+    assertEquals(new Result(0, "n = 5;\n"), run("dzn", valid, input));
+    String many = file("many.iris", "instances key n { n: int }\n");
+    String two = file("two", "5 6\n");
+    String key = "{\"key_int\":6}";
+    assertEquals(new Result(0, "n = 6;\n"), run("dzn", many, two, "--selector", key));
+    Result name = run("dzn", file("var.iris", "var: int\n"), input);
+    assertEquals(1, name.status());
+    assertTrue(name.document().contains("E-EXPORT-NAME"), name.document());
+  }
+
+  /** The library files come before the reader spec, in the order of the command line. */
+  @Test
+  void readsLibrariesInOrder() throws IOException {
+    String spec = file("limits.iris", "n: 0..A.top\nm = B.top\n");
+    String a = file("a.iris-library", "library A\nlet top = 5\n");
+    String b = file("b.iris-library", "library B\nlet top = 9\n");
+    Result both = run("read", spec, input, "--library", a, "--library", b);
+    assertTrue(both.document().contains("\"data\":{\"n\":5,\"m\":9}"), both.document());
+    assertEquals(0, run("parse", spec, "--library", a, "--library", b).status());
+    assertTrue(run("parse", spec, "--library", a).document().contains("E-SOURCE-LIBRARY"));
+    String bad = file("bad.iris-library", "library C\nlet top = 1 + 1\n");
+    Result first = run("parse", invalid, "--library", bad, "--library", "missing");
+    assertEquals(1, first.status());
+    assertTrue(first.document().contains("E-LIBRARY-SYNTAX"), first.document());
+    assertTrue(first.document().contains("\"origin\":\"" + escaped(bad)), first.document());
+    assertStops("io", "parse", invalid, "--library", directory.resolve("missing").toString());
+  }
+
+  @Test
+  void stopsOnAHugeCountOfNothing() throws IOException {
+    String spec = file("nothing.iris", "n: int\ninstances n { a = 1 }\n");
+    String huge = file("huge", "9000000000000000000\n");
+    for (String operation : List.of("read", "read_all", "catalog", "dzn")) {
+      assertStops("resource", operation, spec, huge);
+    }
   }
 
   @Test
@@ -258,7 +286,7 @@ class DriverTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"read", "read_all", "catalog"})
+  @ValueSource(strings = {"read", "read_all", "catalog", "dzn"})
   void stopsOnAnUnreadableInput(String operation) {
     assertStops("io", operation, valid, directory.resolve("missing").toString());
   }
@@ -304,11 +332,10 @@ class DriverTest {
   }
 
   @Test
-  void aCatalogInDznIsMisuseForGood() {
+  void aCatalogInDznIsMisuse() {
     var errors = new ByteArrayOutputStream();
     assertEquals(new Result(2, ""), run(errors, "catalog", valid, "in", "--format", "dzn"));
     String diagnostic = errors.toString(UTF_8);
     assertTrue(diagnostic.contains("no dzn form"), diagnostic);
-    assertFalse(diagnostic.contains("task"), diagnostic);
   }
 }

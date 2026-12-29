@@ -81,7 +81,7 @@ class CatalogTest {
   void everyOperationTakesTheSameForms(@TempDir Path directory) throws IOException {
     Path file = Files.writeString(directory.resolve("input"), INPUT);
     byte[] bytes = INPUT.getBytes(UTF_8);
-    Params none = Params.of();
+    ReadOptions none = ReadOptions.of();
     Selector last = Selector.index(2);
     for (Catalog catalog :
         List.of(
@@ -89,17 +89,19 @@ class CatalogTest {
             SPEC.catalog(bytes, "in"),
             SPEC.catalog(bytes, "in", none),
             SPEC.catalog(INPUT),
-            SPEC.catalog(file))) {
+            SPEC.catalog(file),
+            SPEC.catalog(file, none))) {
       assertEquals(3, catalog.size());
     }
     for (Data data :
         List.of(
             SPEC.read(bytes, last),
             SPEC.read(bytes, "in", last),
-            SPEC.read(bytes, "in", none, last),
+            SPEC.read(bytes, "in", last, none),
             SPEC.read(INPUT, last),
             SPEC.read(INPUT, "in", last),
-            SPEC.read(file, last))) {
+            SPEC.read(file, last),
+            SPEC.read(file, last, none))) {
       assertEquals(2, data.root().getLong("n"));
     }
     List<Runnable> all =
@@ -109,7 +111,8 @@ class CatalogTest {
             () -> SPEC.readAll(bytes, "in", none),
             () -> SPEC.readAll(INPUT),
             () -> SPEC.readAll(INPUT, "in"),
-            () -> SPEC.readAll(file));
+            () -> SPEC.readAll(file),
+            () -> SPEC.readAll(file, none));
     for (Runnable read : all) {
       IrisError error = assertThrows(IrisException.class, read::run).error();
       assertEquals("no number", error.message());

@@ -596,7 +596,5 @@ printed a capture's reader into its pattern string without escaping it
 again, so `rules/reading/capture-vocabulary` printed unescaped quotes; all
 three now escape the reader's text inside the string.
 
-The Java reader still lacks the forms of the later reader-case steps. It
-declines a case that needs one and names the owning task, and
-`conformance/gaps/java.json` lists those cases. It gives no case a different
-answer.
+The Java reader then lacked the forms of the later reader-case steps. It has
+read every step since task v1-043, and `conformance/gaps/java.json` is empty.

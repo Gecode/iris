@@ -5,7 +5,6 @@ import dev.gecode.iris.IrisException;
 import dev.gecode.iris.internal.prepare.Plan;
 import dev.gecode.iris.internal.prepare.Shape;
 import dev.gecode.iris.internal.prepare.Type;
-import dev.gecode.iris.internal.syntax.LargeStack;
 import dev.gecode.iris.internal.syntax.Region;
 import java.math.BigInteger;
 import java.util.HashSet;
@@ -23,13 +22,16 @@ import org.jspecify.annotations.Nullable;
  */
 final class Evaluator {
   private final Executor executor;
+  private final Work work;
   private final long[] slotValues;
   private final @Nullable Place[] slotPlaces;
 
-  Evaluator(Executor executor, int slots) {
+  /** Makes an evaluator whose slots start with the values {@code slots}, which it keeps. */
+  Evaluator(Executor executor, long[] slots) {
     this.executor = executor;
-    this.slotValues = new long[slots];
-    this.slotPlaces = new Place[slots];
+    this.work = executor.work();
+    this.slotValues = slots;
+    this.slotPlaces = new Place[slots.length];
   }
 
   private IrisException error(ErrorCode code, String message, Region region) {
@@ -38,7 +40,12 @@ final class Evaluator {
 
   // Slots.
 
-  /** Sets {@code slot} to the int {@code value}. */
+  /** {@return the values of the slots that hold a scalar} */
+  long[] slots() {
+    return slotValues;
+  }
+
+  /** Sets {@code slot} to the scalar {@code value}. */
   void set(int slot, long value) {
     slotValues[slot] = value;
   }
@@ -64,13 +71,14 @@ final class Evaluator {
    * of a string or big integer.
    */
   long scalar(Plan.Expr expression) {
-    LargeStack.stopIfInterrupted();
+    work.step();
     return switch (expression) {
       case Plan.Const constant -> constant.value();
       case Plan.Load load -> load(load);
       case Plan.Compare compare when compare.type() == Type.Scalar.BIGINT -> {
         BigInteger left = big(compare.left());
         BigInteger right = big(compare.right());
+        work.charge(left);
         yield compare.operator().holds(left.compareTo(right)) ? 1 : 0;
       }
       case Plan.Arith arith when arith.type() == Type.Scalar.BIGINT -> executor.intern(big(arith));
@@ -107,6 +115,7 @@ final class Evaluator {
       case Plan.Size size -> {
         if (Plan.scalar(size.target()) == Type.Scalar.STRING) {
           String text = executor.string(scalar(size.target()));
+          work.charge(text.length());
           yield text.codePointCount(0, text.length());
         }
         Place array = value(size.target());
@@ -118,6 +127,7 @@ final class Evaluator {
         Place array = value(sum.target());
         Region region = Plan.region(sum.target());
         long total = 0;
+        work.charge(end(array) - start(array));
         for (int row = start(array); row < end(array); row++) {
           total = add(sum.type(), total, element(array, row, region), sum.region());
         }
@@ -135,11 +145,13 @@ final class Evaluator {
 
   /** Evaluates an expression whose value is a big integer. */
   private BigInteger big(Plan.Expr expression) {
-    LargeStack.stopIfInterrupted();
+    work.step();
     return switch (expression) {
       case Plan.Arith arith -> {
         BigInteger left = big(arith.left());
         BigInteger right = big(arith.right());
+        work.charge(left);
+        work.charge(right);
         yield switch (arith.operator()) {
           case ADD -> left.add(right);
           case SUBTRACT -> left.subtract(right);
@@ -153,7 +165,11 @@ final class Evaluator {
         Region region = Plan.region(sum.target());
         BigInteger total = BigInteger.ZERO;
         for (int row = start(array); row < end(array); row++) {
-          total = total.add(executor.big(element(array, row, region)));
+          work.step();
+          work.charge(total);
+          BigInteger value = executor.big(element(array, row, region));
+          work.charge(value);
+          total = total.add(value);
         }
         yield total;
       }
@@ -162,7 +178,10 @@ final class Evaluator {
         BigInteger total = BigInteger.ZERO;
         for (int row = start(array); row < end(array); row++) {
           if (selects(fold, array, row)) {
-            total = total.add(big(fold.body()));
+            BigInteger value = big(fold.body());
+            work.charge(total);
+            work.charge(value);
+            total = total.add(value);
           }
         }
         yield total;
@@ -307,10 +326,11 @@ final class Evaluator {
     Column rows = executor.column(gathered.index());
     rows.clear();
     for (int row = start(array); row < end(array); row++) {
-      LargeStack.stopIfInterrupted();
+      work.step();
       Place inner = resolve(new Place(element, row));
       if (!optional) {
         int arm = arm(gathered, ((Shape.Rows) inner.shape()).element());
+        work.charge(end(inner) - start(inner));
         for (int k = start(inner); k < end(inner); k++) {
           rows.add(Shape.ChosenShape.entry(arm, k));
         }
@@ -441,6 +461,7 @@ final class Evaluator {
   private int compareStrings(long left, long right) {
     String a = executor.string(left);
     String b = executor.string(right);
+    work.charge(Math.min(a.length(), b.length()));
     int at = 0;
     int bt = 0;
     while (at < a.length() && bt < b.length()) {
@@ -459,7 +480,10 @@ final class Evaluator {
   int compare(Type.Scalar type, long left, long right) {
     return switch (type) {
       case INT, BOOL -> Long.compare(left, right);
-      case BIGINT -> executor.big(left).compareTo(executor.big(right));
+      case BIGINT -> {
+        work.charge(executor.big(left));
+        yield executor.big(left).compareTo(executor.big(right));
+      }
       case STRING -> compareStrings(left, right);
       case FLOAT -> {
         // Both zeros are equal, unlike in Double.compare.
@@ -495,12 +519,19 @@ final class Evaluator {
     Type.Scalar type = ((Shape.Rows) array.shape()).element().scalar();
     Set<Object> seen = new HashSet<>();
     for (int row = start(array); row < end(array); row++) {
-      LargeStack.stopIfInterrupted();
+      work.step();
       long value = element(array, row, region);
       Object key =
           switch (type) {
-            case STRING -> executor.string(value);
-            case BIGINT -> executor.big(value);
+            case STRING -> {
+              String text = executor.string(value);
+              work.charge(text.length());
+              yield text;
+            }
+            case BIGINT -> {
+              work.charge(executor.big(value));
+              yield executor.big(value);
+            }
             // Adding zero makes both zeros equal.
             case FLOAT -> Double.longBitsToDouble(value) + 0.0;
             case null, default -> value;
@@ -521,6 +552,7 @@ final class Evaluator {
     if (start == end) {
       throw error(ErrorCode.E_EVAL_EMPTY, "the array is empty", extremum.region());
     }
+    work.charge(end - start);
     int best = start;
     long bestValue = element(array, start, region);
     for (int row = start + 1; row < end; row++) {
@@ -546,7 +578,7 @@ final class Evaluator {
 
   /** Returns whether the element at {@code row} passes the fold's filter, after binding it. */
   boolean selects(Plan.Fold fold, Place array, int row) {
-    LargeStack.stopIfInterrupted();
+    work.step();
     bind(fold, array, row);
     Plan.Expr filter = fold.filter();
     return filter == null || test(filter);

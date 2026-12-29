@@ -2,10 +2,14 @@ package dev.gecode.iris.driver;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import dev.gecode.iris.Data;
 import dev.gecode.iris.ErrorCode;
 import dev.gecode.iris.IrisError;
 import dev.gecode.iris.IrisException;
+import dev.gecode.iris.Library;
 import dev.gecode.iris.Params;
+import dev.gecode.iris.ReadOptions;
+import dev.gecode.iris.ResourceStopException;
 import dev.gecode.iris.Selector;
 import dev.gecode.iris.Spec;
 import java.io.IOException;
@@ -14,6 +18,7 @@ import java.io.PrintStream;
 import java.io.Serial;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -24,10 +29,8 @@ import org.jspecify.annotations.Nullable;
  * of its draft 1.0 transport.
  *
  * <p>A request for another language version answers with the caller error {@code E-CALL-VERSION}
- * before any file is read. A request form that a later task of the Java reader implements, {@code
- * dzn}, a library or parameters, is refused as misuse with a diagnostic naming that task, and so is
- * a reader spec that uses a form the reader cannot prepare yet. A catalog in dzn is misuse for
- * good, since catalog data has no dzn form.
+ * before any file is read. The library files are read and parsed in the order of the command line,
+ * before the reader spec is parsed. A catalog in dzn is misuse, since catalog data has no dzn form.
  *
  * <p>A driver that answers with a spec of its own, such as one that a builder builds, passes a
  * {@link SpecLoader} in place of the one that parses the request's spec file.
@@ -37,8 +40,8 @@ public final class Driver {
   private static final int MISUSE = 2;
   private static final int HOST_FAILURE = 3;
 
-  /** The task that implements libraries, parameters and dzn export. */
-  private static final String LIBRARIES = "v1-043";
+  /** The most work of an operation, which no case of the conformance suite comes near. */
+  private static final long MAX_WORK = 10_000_000;
 
   private Driver() {}
 
@@ -49,7 +52,7 @@ public final class Driver {
    * @return the exit status of the protocol
    */
   static int run(String[] args, OutputStream out, PrintStream err) {
-    return run(args, out, err, path -> Spec.parse(readFile(path), path));
+    return run(args, out, err, (path, libraries) -> Spec.parse(readFile(path), path, libraries));
   }
 
   /**
@@ -75,9 +78,11 @@ public final class Driver {
       err.println("iris-driver: unsupported: " + e.getMessage());
       return MISUSE;
     } catch (IOException e) {
-      response = stop("io", e, err);
-    } catch (IllegalStateException | OutOfMemoryError e) {
-      response = stop("resource", e, err);
+      response = stop("io", e.toString(), err);
+    } catch (ResourceStopException e) {
+      response = stop("resource", String.valueOf(e.getMessage()), err);
+    } catch (OutOfMemoryError e) {
+      response = stop("resource", e.toString(), err);
     } catch (RuntimeException e) {
       err.println("iris-driver: " + e);
       return HOST_FAILURE;
@@ -93,9 +98,9 @@ public final class Driver {
   }
 
   /** Returns the stop document of a resource stop or of a file that cannot be read. */
-  private static Response stop(String kind, Throwable cause, PrintStream err) {
-    err.println("iris-driver: " + cause);
-    return new Response(Json.stop(kind, cause.toString()), HOST_FAILURE);
+  private static Response stop(String kind, String message, PrintStream err) {
+    err.println("iris-driver: " + message);
+    return new Response(Json.stop(kind, message), HOST_FAILURE);
   }
 
   /** A document for standard output, with the exit status of the request. */
@@ -105,9 +110,12 @@ public final class Driver {
     if (!request.version().equals(Spec.languageVersion())) {
       return new Response(unsupportedVersion(request.version()).toJson(), LANGUAGE_ERROR);
     }
-    request.refuseLaterForms();
     try {
-      Spec spec = loader.load(request.spec());
+      List<Library> libraries = new ArrayList<>();
+      for (String path : request.libraries()) {
+        libraries.add(Library.parse(readFile(path), path));
+      }
+      Spec spec = loader.load(request.spec(), List.copyOf(libraries));
       return new Response(answer(request, spec), 0);
     } catch (IrisException e) {
       return new Response(e.error().toJson(), LANGUAGE_ERROR);
@@ -120,15 +128,20 @@ public final class Driver {
     }
     String origin = request.input();
     byte[] input = readFile(origin);
+    ReadOptions options = ReadOptions.of().withParams(request.params()).withMaxWork(MAX_WORK);
     return switch (request.operation()) {
-      case READ_ALL -> spec.readAll(input, origin).toJson();
-      case CATALOG -> spec.catalog(input, origin).toJson();
-      default -> {
-        Selector selector = request.selector();
-        yield (selector == null ? spec.read(input, origin) : spec.read(input, origin, selector))
-            .toJson();
-      }
+      case READ_ALL -> spec.readAll(input, origin, options).toJson();
+      case CATALOG -> spec.catalog(input, origin, options).toJson();
+      case DZN -> read(spec, input, origin, request.selector(), options).toDzn();
+      default -> read(spec, input, origin, request.selector(), options).toJson();
     };
+  }
+
+  private static Data read(
+      Spec spec, byte[] input, String origin, @Nullable Selector selector, ReadOptions options) {
+    return selector == null
+        ? spec.read(input, origin, options)
+        : spec.read(input, origin, selector, options);
   }
 
   private static IrisError unsupportedVersion(String version) {
@@ -173,7 +186,7 @@ public final class Driver {
    * @param version the requested language version
    * @param params the parameters
    * @param selector the selector, or null
-   * @param libraries whether the request supplies libraries
+   * @param libraries the paths of the library declarations, in order
    */
   private record Request(
       Operation operation,
@@ -182,7 +195,7 @@ public final class Driver {
       String version,
       Params params,
       @Nullable Selector selector,
-      boolean libraries) {
+      List<String> libraries) {
     private static final String USAGE =
         "usage: iris-driver parse|read|read_all|catalog|dzn SPEC [INPUT] [--params JSON]"
             + " [--version V] [--selector JSON] [--library FILE]... [--format json|dzn]";
@@ -204,7 +217,7 @@ public final class Driver {
       String version = Spec.languageVersion();
       Params params = Params.of();
       Selector selector = null;
-      boolean libraries = false;
+      List<String> libraries = new ArrayList<>();
       Set<String> seen = new HashSet<>();
       for (int k = positionals; k < args.length; k += 2) {
         String option = args[k];
@@ -232,12 +245,13 @@ public final class Driver {
             }
             selector = selector(CommandLine.utf8(args, k + 1));
           }
-          case "--library" -> libraries = true;
+          case "--library" -> libraries.add(value);
           default -> throw new Misuse("unknown option or extra argument: " + option);
         }
       }
       String input = operation == Operation.PARSE ? "" : args[2];
-      return new Request(operation, args[1], input, version, params, selector, libraries);
+      return new Request(
+          operation, args[1], input, version, params, selector, List.copyOf(libraries));
     }
 
     private static Params params(Operation operation, String json) {
@@ -269,24 +283,6 @@ public final class Driver {
         case "dzn" -> Operation.DZN;
         default -> throw new Misuse("unknown command: " + command);
       };
-    }
-
-    /** Refuses a request form that a later task of the Java reader implements. */
-    void refuseLaterForms() {
-      if (operation == Operation.DZN) {
-        throw later("dzn export");
-      }
-      if (libraries) {
-        throw later("libraries");
-      }
-      if (!params.values().isEmpty()) {
-        throw later("parameters");
-      }
-    }
-
-    private static UnsupportedOperationException later(String feature) {
-      return new UnsupportedOperationException(
-          "the Java reader does not implement " + feature + " yet (task " + LIBRARIES + ")");
     }
   }
 }

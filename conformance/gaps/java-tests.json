@@ -1,16 +1,6 @@
 {
   "revision": "e32d9f308c9593116505843ef1f3cb432250cd56",
   "families": {
-    "java/iris-driver/src/test/java/dev/gecode/iris/driver/DriverTest.java#passesParamsInOrder": {
-      "task": "v1-043",
-      "reason": "The saved test method reads 0.1 data or reaches 0.1 behavior that the live package refuses. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris-driver/src/test/java/dev/gecode/iris/driver/DriverTest.java#refusesRequestFormsOfLaterTasksBeforeLoadingFiles"
-    },
-    "java/iris-driver/src/test/java/dev/gecode/iris/driver/DriverTest.java#writesDzn": {
-      "task": "v1-043",
-      "reason": "The saved test method reads 0.1 data or reaches 0.1 behavior that the live package refuses. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris-driver/src/test/java/dev/gecode/iris/driver/DriverTest.java#refusesRequestFormsOfLaterTasksBeforeLoadingFiles"
-    },
     "java/iris-examples": {
       "task": "v1-060",
       "reason": "The saved module tests the 0.1 API. Its build is left out of java/settings.gradle.kts and the historical job runs it at the saved revision. The owning task ports it to 1.0.",
@@ -101,26 +91,6 @@
       "reason": "The saved module tests the 0.1 API. Its build is left out of java/settings.gradle.kts and the historical job runs it at the saved revision. The owning task ports it to 1.0.",
       "replacement": "java/iris-consumer"
     },
-    "java/iris/src/test/java/dev/gecode/iris/BudgetLimitsTest.java": {
-      "task": "v1-043",
-      "reason": "The saved source tests the 0.1 API or corpus. The historical job runs it at the saved revision. The owning task ports what it covers to 1.0.",
-      "replacement": "java/iris/src/test/java/dev/gecode/iris/SpecTest.java"
-    },
-    "java/iris/src/test/java/dev/gecode/iris/ConformanceTest.java#theDriverKeepsParamsInTheCLocale": {
-      "task": "v1-043",
-      "reason": "The saved test method reads 0.1 data or reaches 0.1 behavior that the live package refuses. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris/src/test/java/dev/gecode/iris/ConformanceTest.java#theLauncherOpensUtf8PathsInTheCLocale"
-    },
-    "java/iris/src/test/java/dev/gecode/iris/DznTest.java": {
-      "task": "v1-043",
-      "reason": "The saved source tests the 0.1 API or corpus. The historical job runs it at the saved revision. The owning task ports what it covers to 1.0.",
-      "replacement": "java/iris/src/test/java/dev/gecode/iris/OpeningJobShopTest.java"
-    },
-    "java/iris/src/test/java/dev/gecode/iris/ReadTest.java": {
-      "task": "v1-043",
-      "reason": "The saved source tests the 0.1 API or corpus. The historical job runs it at the saved revision. The owning task ports what it covers to 1.0.",
-      "replacement": "java/iris/src/test/java/dev/gecode/iris/OpeningJobShopTest.java"
-    },
     "java/iris/src/test/java/dev/gecode/iris/RecordReaderTest.java": {
       "task": "v1-046",
       "reason": "The saved source tests the 0.1 API or corpus. The historical job runs it at the saved revision. The owning task ports what it covers to 1.0.",
@@ -160,21 +130,6 @@
       "task": "v1-046",
       "reason": "The saved source tests the 0.1 API or corpus. The historical job runs it at the saved revision. The owning task ports what it covers to 1.0.",
       "replacement": "java/iris/src/test/java/dev/gecode/iris/build/PrintingTest.java"
-    },
-    "java/iris/src/test/java/dev/gecode/iris/internal/read/BudgetTest.java": {
-      "task": "v1-043",
-      "reason": "The saved source tests the 0.1 API or corpus. The historical job runs it at the saved revision. The owning task ports what it covers to 1.0.",
-      "replacement": "java/iris/src/test/java/dev/gecode/iris/SpecTest.java"
-    },
-    "java/iris/src/test/java/dev/gecode/iris/internal/read/DznFloatTest.java": {
-      "task": "v1-043",
-      "reason": "The saved source tests the 0.1 API or corpus. The historical job runs it at the saved revision. The owning task ports what it covers to 1.0.",
-      "replacement": "java/iris/src/test/java/dev/gecode/iris/OpeningJobShopTest.java"
-    },
-    "java/iris/src/test/java/dev/gecode/iris/internal/syntax/LargeStackTest.java#resolutionStopsOnAnInterrupt": {
-      "task": "v1-043",
-      "reason": "The saved test method reads 0.1 data or reaches 0.1 behavior that the live package refuses. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris/src/test/java/dev/gecode/iris/internal/syntax/LargeStackTest.java#preparationStopsOnAnInterrupt"
     },
     "java/iris/src/test/java/dev/gecode/iris/internal/syntax/LargeStackTest.java#theAnalysisOfOutputEntriesStopsOnAnInterrupt": {
       "task": "v1-046",

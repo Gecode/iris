@@ -1,5 +1,6 @@
 package dev.gecode.iris.internal.syntax;
 
+import dev.gecode.iris.ResourceStopException;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -14,9 +15,8 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The parser, preparation and reading recurse as deep as a reader spec nests its blocks, arrays
  * and expressions, so the stack of the caller cannot be relied on. The parser stops a reader spec
- * that nests more than {@code Parser.MAX_NESTING} deep, a resource stop reported as an {@link
- * IllegalStateException}, and this stack holds every reader spec within that. A JVM may ignore the
- * requested size; an overflow is then reported in the same way.
+ * that nests more than {@code Parser.MAX_NESTING} deep, and this stack holds every reader spec
+ * within that. A JVM may ignore the requested size; an overflow is then a resource stop too.
  *
  * <p>At most {@link #THREAD_LIMIT} threads run the work, one per available processor. The work
  * computes on bytes already in memory and never blocks, so more threads than processors would add
@@ -118,12 +118,12 @@ public final class LargeStack {
   }
 
   /** Returns what to throw for {@code failure}, or throws it if it is an unchecked exception. */
-  private static IllegalStateException rethrown(@Nullable Throwable failure) {
+  private static RuntimeException rethrown(@Nullable Throwable failure) {
     if (failure instanceof RuntimeException exception) {
       throw exception;
     }
     if (failure instanceof StackOverflowError) {
-      return new IllegalStateException("the JVM stack is too small for this work", failure);
+      return new ResourceStopException("the JVM stack is too small for this work", failure);
     }
     if (failure instanceof Error error) {
       throw error;

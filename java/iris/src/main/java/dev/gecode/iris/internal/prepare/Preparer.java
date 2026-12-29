@@ -2,12 +2,14 @@ package dev.gecode.iris.internal.prepare;
 
 import dev.gecode.iris.ErrorCode;
 import dev.gecode.iris.IrisException;
+import dev.gecode.iris.ResourceStopException;
 import dev.gecode.iris.Span;
 import dev.gecode.iris.internal.syntax.Ast;
 import dev.gecode.iris.internal.syntax.Ast.Expression;
+import dev.gecode.iris.internal.syntax.Declaration;
 import dev.gecode.iris.internal.syntax.LargeStack;
+import dev.gecode.iris.internal.syntax.Names;
 import dev.gecode.iris.internal.syntax.Parser;
-import dev.gecode.iris.internal.syntax.Refusal;
 import dev.gecode.iris.internal.syntax.Region;
 import dev.gecode.iris.internal.syntax.Text;
 import java.math.BigInteger;
@@ -31,47 +33,9 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>A named reader is checked where it is defined, in a context that allows both line and token
  * reading, and prepared again at each use, in the use's context and depth, with the names its
- * definition sees. A form that the parser recognizes but this reader cannot prepare yet is refused
- * when preparation reaches it, with an {@link UnsupportedOperationException} that names its task.
+ * definition sees.
  */
 public final class Preparer {
-  /**
-   * The boolean literals, {@code until} and the words that start a statement, setting or reader.
-   */
-  private static final Set<String> RESERVED =
-      Set.of(
-          "true",
-          "false",
-          "until",
-          "let",
-          "type",
-          "check",
-          "expect",
-          "skip",
-          "line",
-          "sections",
-          "format",
-          "comment",
-          "stop",
-          "ignore",
-          "separators",
-          "param",
-          "instances",
-          "if",
-          "raw",
-          "chars",
-          "keyed",
-          "matrix",
-          "choice",
-          "int",
-          "float",
-          "bigint",
-          "decimal",
-          "word",
-          "rest",
-          "one",
-          "layouts");
-
   /** The most decimal places of an exact decimal reader. */
   private static final int MAX_PLACES = 18;
 
@@ -98,13 +62,14 @@ public final class Preparer {
   private final Text spec;
 
   private final Facts facts = new Facts();
-  private final Expressions expressions = new Expressions(this, facts);
+  private final Expressions expressions;
   private final Settings.Builder settings;
   private Set<Integer> spannedColumns = new HashSet<>();
   private final List<String> literals = new ArrayList<>();
   private final Map<String, Integer> literalIndices = new HashMap<>();
   private final Map<BigInteger, Integer> bigLiterals =
       new LinkedHashMap<>(Map.of(BigInteger.ZERO, 0));
+  private final List<Prepared.Parameter> parameters = new ArrayList<>();
 
   /**
    * How far into the spec preparation has come: the start of the last statement that it began, or
@@ -133,23 +98,23 @@ public final class Preparer {
   /** The number of readers prepared so far inside uses of named readers. */
   private int expanded;
 
-  private Preparer(Text spec) {
+  private Preparer(Text spec, Map<String, Expressions.Library> libraries) {
     this.spec = spec;
+    this.expressions = new Expressions(this, facts, libraries);
     this.settings = new Settings.Builder(spec);
   }
 
   /**
-   * Prepares {@code program}, the tree of {@code spec}.
+   * Prepares {@code program}, the tree of {@code spec}, with the constants of {@code libraries}.
    *
-   * @throws IrisException for the first source error in source order, among those that preparation
-   *     finds and the one that the parser kept
-   * @throws Refusal for the first form, in source order, that a later task implements
-   * @throws IllegalStateException for a resource stop, when the reader spec nests too deeply or
-   *     expands to too many readers
+   * @throws IrisException for the first library that cannot be registered, or else the first source
+   *     error in source order, among those that preparation finds and the one that the parser kept
+   * @throws ResourceStopException when the reader spec nests too deeply or expands to too many
+   *     readers
    */
-  public static Prepared prepare(Text spec, Ast.Program program) {
+  public static Prepared prepare(Text spec, Ast.Program program, List<Declaration> libraries) {
     Ast.Deferred deferred = program.deferred();
-    var preparer = new Preparer(spec);
+    var preparer = new Preparer(spec, Expressions.libraries(libraries));
     if (deferred == null) {
       return preparer.root(program);
     }
@@ -159,10 +124,6 @@ public final class Preparer {
     } catch (IrisException e) {
       Span span = e.error().specSpan();
       if (span != null && Math.max(span.start(), preparer.reached) < start) {
-        throw e;
-      }
-    } catch (Refusal e) {
-      if (Math.max(e.region().start(), preparer.reached) < start) {
         throw e;
       }
     }
@@ -182,7 +143,8 @@ public final class Preparer {
         checks ? spannedColumns : Set.of(),
         checks,
         literals,
-        List.copyOf(bigLiterals.keySet()));
+        List.copyOf(bigLiterals.keySet()),
+        parameters);
   }
 
   private Prepared.Counts counts() {
@@ -275,9 +237,12 @@ public final class Preparer {
       boolean late = executable;
       boolean leading = first;
       first = false;
-      executable |= !(statement instanceof Ast.Setting || statement instanceof Ast.TypeDefinition);
+      executable |=
+          !(statement instanceof Ast.Setting
+              || statement instanceof Ast.TypeDefinition
+              || statement instanceof Ast.Parameter);
       switch (statement) {
-        case Ast.Pending pending -> throw pending.refusal();
+        case Ast.Parameter parameter -> parameter(parameter, scope);
         case Ast.Misplaced(Region keyword, String problem) ->
             throw error(ErrorCode.E_SOURCE_CONTEXT, problem, keyword);
         case Ast.Setting setting -> settings.add(setting, leading, late);
@@ -376,6 +341,52 @@ public final class Preparer {
       }
     }
     return new Statements(List.copyOf(actions), start);
+  }
+
+  /**
+   * Prepares a parameter, whose reader takes one complete argument: a token scalar without an
+   * adjustment, exact decimal places or an index mapping, so that a textual argument means what a
+   * typed one does. The default sees earlier parameters.
+   */
+  private void parameter(Ast.Parameter parameter, Scope scope) {
+    Ast.Name name = parameter.name();
+    declareLocal(name, scope);
+    Ast.Reader reader = parameter.reader();
+    Readied readied = reader(reader, scope, Context.TOKENS);
+    if (!(readied.plan() instanceof Plan.Scalar scalar) || readied.shape().layouts() != null) {
+      throw error(
+          ErrorCode.E_SOURCE_TYPE,
+          "a parameter reads one token scalar",
+          readerRegion(reader, scope));
+    }
+    Region converted = null;
+    if (scalar.adjustment() != null) {
+      converted = reader instanceof Ast.Adjusted adjusted ? adjusted.subtract() : reader.region();
+    } else if (scalar.kind() == Plan.ScalarKind.DECIMAL) {
+      Region region = reader.region();
+      converted =
+          reader instanceof Ast.DecimalReader
+              ? new Region(region.start(), region.start() + "decimal".length())
+              : region;
+    } else if (scalar.kind() == Plan.ScalarKind.INDEX) {
+      Region as = reader instanceof Ast.Vocabulary vocabulary ? vocabulary.conversion() : null;
+      converted = as == null ? reader.region() : as;
+    }
+    if (converted != null) {
+      throw error(
+          ErrorCode.E_SOURCE_CONTEXT,
+          "a parameter has no adjustment, exact decimal or index mapping",
+          converted);
+    }
+    Expression fallback = parameter.fallback();
+    Plan.Expr prepared =
+        fallback == null
+            ? null
+            : expressions.typed(
+                fallback, scope, scalar.type(), "the default needs the parameter's type");
+    int slot = slot();
+    scope.bind(name.text(), new Scope.Slot(slot, scalar.type()));
+    parameters.add(new Prepared.Parameter(name.text(), name.region(), scalar, prepared, slot));
   }
 
   /** Prepares the body of {@code instances} in a scope of its own after the prefix. */
@@ -483,7 +494,7 @@ public final class Preparer {
   /** Checks that {@code name} can be declared as a field in {@code scope}. */
   private void declare(Ast.Name name, Scope scope) {
     String text = name.text();
-    if (RESERVED.contains(text)) {
+    if (Names.isReserved(text)) {
       throw error(
           ErrorCode.E_SOURCE_NAME,
           "'" + text + "' is reserved and cannot name a field",
@@ -505,7 +516,7 @@ public final class Preparer {
 
   /** Checks that {@code name} can name a local value, index, binder or named reader. */
   void checkLocalName(Ast.Name name) {
-    if (name.text().equals("_") || RESERVED.contains(name.text())) {
+    if (name.text().equals("_") || Names.isReserved(name.text())) {
       throw error(ErrorCode.E_SOURCE_NAME, "'" + name.text() + "' is reserved here", name.region());
     }
   }
@@ -515,8 +526,8 @@ public final class Preparer {
     LargeStack.stopIfInterrupted();
     Parser.checkNesting(++nesting);
     if (expansions > 0 && ++expanded > MAX_READERS) {
-      throw new IllegalStateException(
-          "resource stop: the named readers expand to more than " + MAX_READERS + " readers");
+      throw new ResourceStopException(
+          "the reader spec expands to too many fields, more than " + MAX_READERS + " readers");
     }
   }
 
@@ -529,7 +540,6 @@ public final class Preparer {
 
   private Readied readied(Ast.Reader reader, Scope scope, Context context) {
     return switch (reader) {
-      case Ast.Pending pending -> throw pending.refusal();
       case Ast.IntReader(Region region) ->
           scalar(new Plan.Scalar(Plan.ScalarKind.INT, column(), region));
       case Ast.BigIntReader(Region region) ->
@@ -1479,7 +1489,7 @@ public final class Preparer {
     List<Plan.Part> prepared = new ArrayList<>();
     for (Ast.Part part : parts) {
       if (part instanceof Ast.Capture(Ast.Name name, Ast.NamedReader(Ast.Name reader))
-          && RESERVED.contains(reader.text())) {
+          && Names.isReserved(reader.text())) {
         throw error(
             ErrorCode.E_SOURCE_PATTERN,
             "a capture cannot read '" + reader.text() + "'",

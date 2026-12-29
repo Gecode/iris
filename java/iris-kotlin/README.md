@@ -42,7 +42,7 @@ try {
 | `value.toDoubleArray()` | A new `DoubleArray` of an array of floats. |
 | `value.asSequence()` | The elements of an array, made as the sequence reaches them. |
 | `value.leaves()` | The ints and records at any depth, in row order. It keeps its place in a list rather than recursing. |
-| `map.toParams()` | `Params` in the map's iteration order. A read refuses parameters until task v1-043. |
+| `map.toParams()` | `Params` in the map's iteration order, for `ReadOptions.of().withParams(...)`. |
 
 Misuse throws what the Java API throws, never `IrisException`:
 `IllegalStateException` for a value of another kind, `IllegalArgumentException`

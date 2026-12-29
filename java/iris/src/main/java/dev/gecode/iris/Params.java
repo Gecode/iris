@@ -6,9 +6,14 @@ import java.util.Map;
 import java.util.SequencedMap;
 
 /**
- * The parameters of a read, as names with text values, in the order they were given (§9.1).
+ * The values of a reader spec's parameters for a read, as names with text values, in the order they
+ * were given.
  *
- * <p>The order decides which unknown parameter a read reports. A {@code Params} is immutable.
+ * <p>The text is one complete token as the parameter's reader reads it from an input: {@code 0007}
+ * is the int 7, and a text with a space is no word. A read refuses a value that does not fit, a
+ * name that the reader spec does not declare and a missing value without a default, with {@link
+ * ErrorCode#E_CALL_PARAMETER}. The order decides which unknown name it reports. A {@code Params} is
+ * immutable.
  */
 public final class Params {
   private static final Params NONE = new Params(new LinkedHashMap<>());
@@ -47,8 +52,8 @@ public final class Params {
   public static Params of(Map<String, String> values) {
     var copy = new LinkedHashMap<String, String>();
     values.forEach((name, value) -> {
-      requireText(name);
-      requireText(value);
+      Unicode.requireText(name);
+      Unicode.requireText(value);
       copy.put(name, value);
     });
     return new Params(copy);
@@ -63,8 +68,8 @@ public final class Params {
    * @throws IllegalArgumentException if either has an unpaired surrogate, which is not text
    */
   public Params with(String name, String value) {
-    requireText(name);
-    requireText(value);
+    Unicode.requireText(name);
+    Unicode.requireText(value);
     var copy = new LinkedHashMap<>(values);
     copy.put(name, value);
     return new Params(copy);
@@ -73,16 +78,5 @@ public final class Params {
   /** {@return the parameters as an unmodifiable map, in the order they were given} */
   public SequencedMap<String, String> values() {
     return values;
-  }
-
-  private static void requireText(String text) {
-    int index = 0;
-    while (index < text.length()) {
-      int codePoint = text.codePointAt(index);
-      if (codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE) {
-        throw new IllegalArgumentException("unpaired surrogate at index " + index);
-      }
-      index += Character.charCount(codePoint);
-    }
   }
 }

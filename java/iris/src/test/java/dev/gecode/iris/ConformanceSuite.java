@@ -23,15 +23,12 @@ import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Runs the Iris 1.0 cases and the format library through the Rust runner with the Java driver, and
- * accounts for each case that does not pass yet.
+ * Runs the Iris 1.0 cases and the format library through the Rust runner with the Java driver.
  *
- * <p>This is development accounting, not a conformance pass: {@code conformance/gaps/java.json}
- * names every unfinished case with the task that owns it. The cases of the opening job shop, DIMACS
- * CNF and PSPLIB, QAPLIB and time windows, Nonogram and DIMACS colouring, TSPLIB and CVRPLIB, WCNF
- * and ordered choices, and whole files and instances must pass. Any other failure needs an entry, a
- * listed case must fail, and a refusal of the driver must name its entry's task. Crashes, timeouts,
- * host failures and malformed output always fail.
+ * <p>Every case must pass that {@code conformance/gaps/java.json} does not list. The reader has
+ * every step of {@code docs/1.0-reader-cases.md}, so the file is empty. A case that a new language
+ * form adds can wait there with the task that owns it, but not one of that table. A listed case
+ * must fail, and a crash, a timeout, a host failure and malformed output always fail.
  */
 final class ConformanceSuite {
   /** The 1.0 suite and the format library, which runs with it. */
@@ -41,13 +38,9 @@ final class ConformanceSuite {
   static final String READER_CASES = "docs/1.0-reader-cases.md";
 
   /**
-   * The cases of the opening job shop, DIMACS CNF and PSPLIB, QAPLIB and time windows, Nonogram and
-   * DIMACS colouring, TSPLIB and CVRPLIB, WCNF and ordered choices, and whole files and instances:
-   * those of the reader-case table and two in {@code read/}.
+   * The cases that no entry can excuse: those of the reader-case table and two in {@code read/}.
    */
-  static final int REQUIRED_CASES = 246;
-
-  static final Set<String> TASKS = Set.of("v1-043");
+  static final int REQUIRED_CASES = 272;
 
   /** The cases of one run of the runner, whose paths must fit a Windows command line. */
   private static final int BATCH_SIZE = 100;
@@ -56,24 +49,10 @@ final class ConformanceSuite {
   // The launcher's options from iris-driver/build.gradle.kts, and a heap for the largest cases.
   private static final List<String> DRIVER_JVM_OPTIONS =
       List.of("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", "-XX:-UsePerfData", "-Xmx1g");
-  private static final Set<String> TOP_LEVEL_KEYS =
-      Set.of(
-          "operation",
-          "title",
-          "section",
-          "source",
-          "tags",
-          "carried_from",
-          "change",
-          "libraries",
-          "selector",
-          "requested_version");
-  private static final Pattern BARE_KEY = Pattern.compile("([A-Za-z0-9_-]+)\\s*=.*");
-  private static final Pattern OPERATION =
-      Pattern.compile("operation\\s*=\\s*\"(parse|read|read_all|catalog|dzn)\"\\s*(#.*)?");
   private static final Pattern OUTCOME = Pattern.compile("(PASS|FAIL) (.+)");
   private static final Pattern DRIVER_FAILURE =
-      Pattern.compile("(parse|read|read_all|catalog|dzn): (.*); stdout: .*; stderr: (.*)");
+      Pattern.compile("(?:parse|read|read_all|catalog|dzn): (.*); stdout: .*; stderr: .*");
+  private static final Pattern TASK = Pattern.compile("v1-[0-9]{3}");
   private static final Pattern EXAMPLE_ID = Pattern.compile("`([a-z0-9-]+)`");
   private static final String MISUSE = "driver misuse (exit 2)";
   private static final String VERBATIM_PREFIX = "//?/";
@@ -133,8 +112,9 @@ final class ConformanceSuite {
    * An unfinished case of the manifest.
    *
    * @param reason what the Java reader lacks
-   * @param task the Java task that adds it
-   * @param kind {@code transport} for a request form the driver refuses, otherwise {@code language}
+   * @param task the task that adds it
+   * @param kind {@code transport} for a request that the driver refuses as misuse, otherwise {@code
+   *     language}
    */
   record Gap(String reason, String task, String kind) {}
 
@@ -152,24 +132,18 @@ final class ConformanceSuite {
     Set<String> required = required(Files.readString(repository.resolve(READER_CASES), UTF_8));
     Map<Path, Outcome> reported = run(cases);
     Map<String, Outcome> outcomes = new TreeMap<>();
-    Map<String, Boolean> transport = new TreeMap<>();
     for (Path directory : cases) {
-      String path = relative(directory);
-      outcomes.put(path, requireNonNull(reported.get(directory)));
-      transport.put(path, transportForm(directory));
+      outcomes.put(relative(directory), requireNonNull(reported.get(directory)));
     }
-    List<String> problems = account(outcomes, transport, gaps, required, REQUIRED_CASES);
+    List<String> problems = account(outcomes, gaps, required, REQUIRED_CASES);
     if (!problems.isEmpty()) {
       throw new AssertionError(String.join("\n", problems));
     }
-    long passed = outcomes.values().stream().filter(Outcome::passed).count();
-    return "Development accounting "
-        + outcomes.size()
-        + " executed, "
-        + passed
-        + " passed, "
-        + gaps.size()
-        + " unfinished. This is not a conformance pass.";
+    String summary =
+        "Java conformance: " + outcomes.size() + " cases, " + (outcomes.size() - gaps.size());
+    return gaps.isEmpty()
+        ? summary + " passed"
+        : summary + " passed, " + gaps.size() + " unfinished. This is not a conformance pass.";
   }
 
   /** Returns the repository path of {@code directory}, with forward slashes. */
@@ -178,19 +152,16 @@ final class ConformanceSuite {
   }
 
   /**
-   * Returns the problems of the accounting: a required case that fails, a failure without an entry
-   * or of the wrong kind, a refusal that names another task, a hard driver failure, a listed case
-   * that passes, and an entry for no case.
+   * Returns the problems of the run: a required case that fails, a failure without an entry or of
+   * the wrong kind, a hard driver failure, a listed case that passes, and an entry for no case.
    *
    * @param outcomes the outcome of each case, by repository path
-   * @param transport whether each case asks for a request form that the driver refuses
    * @param gaps the entries of the manifest
-   * @param required the example IDs of the table's finished steps
+   * @param required the example IDs of the table
    * @param requiredCount the number of cases that must pass
    */
   static List<String> account(
       Map<String, Outcome> outcomes,
-      Map<String, Boolean> transport,
       Map<String, Gap> gaps,
       Set<String> required,
       int requiredCount) {
@@ -219,7 +190,7 @@ final class ConformanceSuite {
       String failure =
           isRequired
               ? "a required case fails: " + path + " " + outcome.details()
-              : unaccounted(path, outcome, Boolean.TRUE.equals(transport.get(path)), gap);
+              : unaccounted(path, outcome, gap);
       if (failure != null) {
         problems.add(failure);
       }
@@ -240,33 +211,23 @@ final class ConformanceSuite {
   /**
    * Returns what is wrong with the failure of the case at {@code path}, or null if it is listed.
    */
-  private static @Nullable String unaccounted(
-      String path, Outcome outcome, boolean transport, @Nullable Gap gap) {
+  private static @Nullable String unaccounted(String path, Outcome outcome, @Nullable Gap gap) {
     if (gap == null) {
       return "a failure without an entry: " + path + " " + outcome.details();
     }
-    Matcher driverFailure =
-        outcome.details().stream()
-            .map(DRIVER_FAILURE::matcher)
-            .filter(Matcher::matches)
-            .findFirst()
-            .orElse(null);
-    if (driverFailure == null) {
-      return gap.kind().equals("language")
-          ? null
-          : "a language mismatch listed as " + gap.kind() + ": " + path;
+    String kind = "language";
+    for (String detail : outcome.details()) {
+      Matcher driverFailure = DRIVER_FAILURE.matcher(detail);
+      if (driverFailure.matches()) {
+        if (!driverFailure.group(1).startsWith(MISUSE)) {
+          return "a hard driver failure: " + path + " " + outcome.details();
+        }
+        kind = "transport";
+      }
     }
-    if (!driverFailure.group(2).startsWith(MISUSE)) {
-      return "a hard driver failure: " + path + " " + outcome.details();
-    }
-    String kind = transport ? "transport" : "language";
-    if (!gap.kind().equals(kind)) {
-      return "a refusal of kind " + kind + " listed as " + gap.kind() + ": " + path;
-    }
-    if (!driverFailure.group(3).contains("(task " + gap.task() + ")")) {
-      return "a refusal that does not name " + gap.task() + ": " + path + " " + outcome.details();
-    }
-    return null;
+    return gap.kind().equals(kind)
+        ? null
+        : "a failure of kind " + kind + " listed as " + gap.kind() + ": " + path;
   }
 
   /** Returns whether {@code path} is a hand-written case in {@code read/} or one of the table's. */
@@ -278,19 +239,16 @@ final class ConformanceSuite {
   }
 
   /**
-   * Returns the example IDs of the finished steps of the reader-case table, from the opening job
-   * shop to whole files and instances: those in backquotes in the table rows from the opening
-   * heading to the heading of step 7.
+   * Returns the example IDs of the reader-case table, from the opening job shop to libraries,
+   * parameters and dzn: those in backquotes in the table rows after the opening heading.
    */
   static Set<String> required(String table) {
     int from = table.indexOf("## 0. Opening job shop");
-    int to = table.indexOf("\n## 7.", from);
-    if (from < 0 || to < 0) {
-      throw new IllegalArgumentException("the reader-case table has no opening steps");
+    if (from < 0 || table.indexOf("\n## 7. ", from) < 0) {
+      throw new IllegalArgumentException("the reader-case table lacks its first or last step");
     }
     Set<String> ids = new TreeSet<>();
-    for (String row :
-        table.substring(from, to).lines().filter(line -> line.startsWith("|")).toList()) {
+    for (String row : table.substring(from).lines().filter(line -> line.startsWith("|")).toList()) {
       Matcher id = EXAMPLE_ID.matcher(row);
       while (id.find()) {
         ids.add(id.group(1));
@@ -325,9 +283,9 @@ final class ConformanceSuite {
       throw new IllegalArgumentException("an entry needs reason, task and kind: " + path);
     }
     if (reason.isBlank()
-        || !TASKS.contains(task)
+        || !TASK.matcher(task).matches()
         || !Set.of("transport", "language").contains(kind)) {
-      throw new IllegalArgumentException("a blank reason, unknown task or unknown kind: " + path);
+      throw new IllegalArgumentException("a blank reason, no task or an unknown kind: " + path);
     }
     return new Gap(reason, task, kind);
   }
@@ -401,52 +359,6 @@ final class ConformanceSuite {
           }
         });
     return cases.stream().sorted().toList();
-  }
-
-  /** Returns whether the case in {@code directory} asks for a request form the driver refuses. */
-  private static boolean transportForm(Path directory) throws IOException {
-    return Files.exists(directory.resolve("params.json"))
-        || transportForm(Files.readString(directory.resolve("case.toml"), UTF_8));
-  }
-
-  /**
-   * Returns whether the text of a {@code case.toml} asks for dzn or libraries, which the driver
-   * refuses before it reads the spec.
-   *
-   * <p>This reads only the subset of TOML that the cases use before their first table, and rejects
-   * anything else, so that no case can silently change its request.
-   */
-  static boolean transportForm(String metadata) {
-    String operation = null;
-    boolean transport = false;
-    for (String text : metadata.split("\n", -1)) {
-      String line = text.strip();
-      if (line.startsWith("[")) {
-        break;
-      }
-      if (line.isEmpty() || line.startsWith("#")) {
-        continue;
-      }
-      Matcher key = BARE_KEY.matcher(line);
-      if (!key.matches() || !TOP_LEVEL_KEYS.contains(key.group(1))) {
-        throw new IllegalArgumentException("unexpected metadata line: " + line);
-      }
-      switch (key.group(1)) {
-        case "operation" -> {
-          Matcher value = OPERATION.matcher(line);
-          if (operation != null || !value.matches()) {
-            throw new IllegalArgumentException("bad or repeated operation: " + line);
-          }
-          operation = value.group(1);
-        }
-        case "libraries" -> transport = true;
-        default -> {}
-      }
-    }
-    if (operation == null) {
-      throw new IllegalArgumentException("a case without an operation");
-    }
-    return transport || operation.equals("dzn");
   }
 
   private Map<Path, Outcome> runBatch(List<Path> cases) throws IOException, InterruptedException {
