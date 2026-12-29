@@ -222,8 +222,9 @@ class SpecTest {
     assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 6, 7, "x = 1\n+ 2\n");
     assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 16, 17, "x: int\nsubtract 1\n");
     assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 7, 7, "x: 0..<\n\n");
-    // An option word names no upper bound, not even where one is due.
-    assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 18, 24, "strict = 1\nx: 0..<strict\n");
+    // An option word ends an open range, but is a name where a bound is due.
+    assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 17, 23, "strict = 1\nx: 0..strict\n");
+    assertEquals(0, Spec.parse("strict = 1\nx: 0..<strict\n").read("0").root().getLong("x"));
   }
 
   @Test

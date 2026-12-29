@@ -37,12 +37,9 @@ import org.jspecify.annotations.Nullable;
  * no work on the tree recurses deeper.
  */
 public final class Parser {
-  /**
-   * The option words, which name no upper bound and end an open range, as {@code 0..} before {@code
-   * subtract}.
-   */
-  private static final Set<String> OPTIONS =
-      Set.of("subtract", "layout", "strict", "wrapped", "default");
+  /** The words that end an open range, as {@code 0..} before {@code subtract}. */
+  private static final Set<String> AFTER_RANGE =
+      Set.of("subtract", "layout", "strict", "wrapped", "default", "else");
 
   /** The deepest nesting of readers, blocks and expressions. */
   public static final int MAX_NESTING = 256;
@@ -806,10 +803,8 @@ public final class Parser {
   private Ast.RangeReader rangeFrom(@Nullable Expression low, int start) {
     boolean exclusive = advance().kind() == Kind.RANGE_BELOW;
     Expression high = null;
-    if (startsUpperBound(peek())) {
+    if (exclusive || low == null || startsUpperBound(peek())) {
       high = sum();
-    } else if (exclusive || low == null) {
-      throw unexpected();
     }
     return new Ast.RangeReader(low, high, exclusive, from(start));
   }
@@ -899,11 +894,11 @@ public final class Parser {
   }
 
   /**
-   * Returns whether {@code token} starts the upper bound of a range. A line break, comma, closing
-   * delimiter or option word ends an open range instead.
+   * Returns whether {@code token} starts the upper bound of a range that can stay open. A line
+   * break, comma, closing delimiter, option word or {@code else} ends the range instead.
    */
   private static boolean startsUpperBound(Token token) {
-    return startsSum(token) && !(token.kind() == Kind.WORD && OPTIONS.contains(token.value()));
+    return startsSum(token) && !(token.kind() == Kind.WORD && AFTER_RANGE.contains(token.value()));
   }
 
   // Expressions.

@@ -3,9 +3,11 @@ package dev.gecode.iris.internal.prepare;
 import dev.gecode.iris.internal.syntax.Ast;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -96,6 +98,9 @@ final class Facts {
 
   private final Map<Path, Alias> aliases = new HashMap<>();
 
+  /** The optional computed fields and local values that every accepted instance has. */
+  private final Set<Path> certain = new HashSet<>();
+
   /** Whether the statements being prepared belong to an instance. */
   private boolean inInstance;
 
@@ -113,21 +118,33 @@ final class Facts {
   }
 
   /**
-   * Notes that the field {@code name} of the record at {@code depth} is {@code value}, if given.
+   * Notes that the field {@code name} of the record of {@code scope} is {@code value}, if given.
    */
-  void field(int depth, String name, Plan.@Nullable Expr value) {
-    bind(new Path(depth, name, List.of()), value);
+  void field(String name, Plan.@Nullable Expr value, Scope scope) {
+    bind(new Path(scope.depth(), name, List.of()), value, scope);
   }
 
-  /** Notes that {@code slot} is {@code value}, if given. */
-  void slot(int slot, Plan.@Nullable Expr value) {
-    bind(new Path(slot, null, List.of()), value);
-  }
-
-  private void bind(Path name, Plan.@Nullable Expr value) {
+  /** Notes that {@code slot} is new, so that nothing is known about its value. */
+  void slot(int slot) {
+    Path name = new Path(slot, null, List.of());
     aliases.remove(name);
+    certain.remove(name);
+  }
+
+  /** Notes that {@code slot} is {@code value}. */
+  void slot(int slot, Plan.Expr value, Scope scope) {
+    bind(new Path(slot, null, List.of()), value, scope);
+  }
+
+  private void bind(Path name, Plan.@Nullable Expr value, Scope scope) {
+    boolean known = value != null && optional(value) && certain(value, scope);
+    aliases.remove(name);
+    certain.remove(name);
     if (value == null) {
       return;
+    }
+    if (known) {
+      certain.add(name);
     }
     if (Plan.type(value).scalar() == Type.Scalar.BOOL && !optional(value)) {
       aliases.put(name, new Alias.Test(outcomes(value), value));
@@ -171,6 +188,39 @@ final class Facts {
   @Nullable String knownTag(Plan.Expr expression, Scope scope) {
     Path path = path(expression);
     return path == null ? null : tag(path, inCheck ? scope.acceptedFacts() : scope.facts());
+  }
+
+  /**
+   * Returns whether {@code expression} has a value in every instance that the checks before it
+   * accept, by its type and the arms that they leave.
+   */
+  boolean certain(Plan.Expr expression, Scope scope) {
+    if (!optional(expression)) {
+      return true;
+    }
+    if (!(expression instanceof Plan.Load load)) {
+      return false;
+    }
+    boolean present = certain.contains(name(load.root()));
+    for (int k = 0; k < load.selectors().size(); k++) {
+      if (!(load.selectors().get(k) instanceof Plan.Member(String name, Shape base, Shape at))) {
+        present = false;
+        continue;
+      }
+      if (present || !base.optional()) {
+        var variant =
+            new Plan.Load(load.root(), load.selectors().subList(0, k), base, load.region());
+        Shape known = Shape.present(base);
+        Path path = path(variant);
+        String tag = path == null ? null : tag(path, scope.acceptedFacts());
+        if (tag != null && known.content() instanceof Shape.VariantShape arms) {
+          known = Shape.known(known, arms.arm(tag));
+        }
+        Shape selected = known.select(name);
+        present = selected != null && !selected.optional();
+      }
+    }
+    return present;
   }
 
   private static @Nullable String tag(Path variant, List<Path> known) {

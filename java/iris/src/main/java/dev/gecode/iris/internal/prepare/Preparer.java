@@ -21,7 +21,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.OptionalLong;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
@@ -175,7 +174,7 @@ public final class Preparer {
 
   /** Allocates a slot. */
   int slot() {
-    facts.slot(slots, null);
+    facts.slot(slots);
     return slots++;
   }
 
@@ -196,7 +195,7 @@ public final class Preparer {
   private void addField(
       String name, Shape shape, Shape delivered, Plan.@Nullable Expr value, Scope scope) {
     scope.addField(name, shape, delivered);
-    facts.field(scope.depth(), name, value);
+    facts.field(name, value, scope);
   }
 
   /** Keeps the input span of every scalar of {@code shape}, which a check can select. */
@@ -263,7 +262,8 @@ public final class Preparer {
           declare(name, scope);
           Plan.Expr prepared = expressions.expression(value, scope);
           Shape shape = copy(Expressions.type(prepared));
-          addField(name.text(), shape, shape, prepared, scope);
+          Shape delivered = facts.certain(prepared, scope) ? Shape.present(shape) : shape;
+          addField(name.text(), shape, delivered, prepared, scope);
           actions.add(new Plan.Compute(name.text(), prepared, shape, scope.record().starts));
         }
         case Ast.Local(Ast.Name name, Expression value) -> {
@@ -271,7 +271,7 @@ public final class Preparer {
           Plan.Expr prepared = expressions.expression(value, scope);
           int slot = slot();
           scope.bind(name.text(), new Scope.Slot(slot, Expressions.type(prepared)));
-          facts.slot(slot, prepared);
+          facts.slot(slot, prepared, scope);
           actions.add(new Plan.Local(name.text(), prepared, slot));
         }
         case Ast.TypeDefinition(Ast.Name name, Ast.Reader reader) -> {
@@ -1000,7 +1000,7 @@ public final class Preparer {
             narrowed
                 ? List.of(then.delivered(), otherwise.delivered())
                 : List.of(then.shape(), otherwise.shape())),
-        start(then, otherwise));
+        then.start() == otherwise.start() ? then.start() : Start.NONE);
   }
 
   /** Prepares a reader of a conditional, which knows what the condition tells. */
@@ -1011,18 +1011,6 @@ public final class Preparer {
     Readied readied = reader(reader, scope, context);
     scope.forget(assumed);
     return readied;
-  }
-
-  /**
-   * Returns how both readers of a conditional start, or {@link Start#NONE} if they differ, also in
-   * the keyword that reports a missing line.
-   */
-  private static Start start(Readied then, Readied otherwise) {
-    boolean agree =
-        then.start() == otherwise.start()
-            && (then.start() != Start.LINE
-                || Objects.equals(lineKeyword(then.plan()), lineKeyword(otherwise.plan())));
-    return agree ? then.start() : Start.NONE;
   }
 
   private Readied choice(Ast.Choice choice, Scope scope, Context context) {
@@ -1154,7 +1142,11 @@ public final class Preparer {
     return new Plan.Times(prepared, Expressions.region(size));
   }
 
-  /** Returns the keyword that starts the line of {@code reader}, or null if it starts none. */
+  /**
+   * Returns the keyword that starts the line of {@code reader}, or null if it starts none. That of
+   * a conditional is its first reader's, which reports a line missing before the condition is
+   * known.
+   */
   private static @Nullable Region lineKeyword(Plan.Reader reader) {
     return switch (reader) {
       case Plan.Scalar scalar -> null;
@@ -1164,10 +1156,7 @@ public final class Preparer {
       case Plan.Matrix matrix -> matrix.keyword();
       case Plan.KeyedRows keyed -> keyed.line();
       case Plan.Choice choice -> choice.lines() ? choice.keyword() : null;
-      case Plan.Conditional conditional -> {
-        Region then = lineKeyword(conditional.then());
-        yield then != null && then.equals(lineKeyword(conditional.otherwise())) ? then : null;
-      }
+      case Plan.Conditional conditional -> lineKeyword(conditional.then());
       case Plan.Repeat repeat ->
           switch (repeat.count()) {
             case Plan.Open open -> open.line();
@@ -1487,15 +1476,6 @@ public final class Preparer {
   private List<Plan.Part> pattern(Ast.Pattern pattern, Scope target) {
     List<Ast.Part> parts = pattern.parts();
     List<Plan.Part> prepared = new ArrayList<>();
-    for (Ast.Part part : parts) {
-      if (part instanceof Ast.Capture(Ast.Name name, Ast.NamedReader(Ast.Name reader))
-          && Names.isReserved(reader.text())) {
-        throw error(
-            ErrorCode.E_SOURCE_PATTERN,
-            "a capture cannot read '" + reader.text() + "'",
-            pattern.source().region());
-      }
-    }
     boolean inner = false;
     for (int k = 0; k < parts.size(); k++) {
       switch (parts.get(k)) {

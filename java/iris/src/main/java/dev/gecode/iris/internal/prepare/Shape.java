@@ -5,6 +5,7 @@ import dev.gecode.iris.internal.syntax.Ast;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalInt;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -104,6 +105,27 @@ public sealed interface Shape extends Type {
 
   private static Schema required(Schema schema) {
     return schema instanceof Schema.OptionalSchema(Schema element) ? element : schema;
+  }
+
+  /** Returns whether two tables give each word one cell order, in whichever order they list it. */
+  private static boolean sameTable(List<CellLayout> one, @Nullable List<CellLayout> other) {
+    return other != null && Set.copyOf(one).equals(Set.copyOf(other));
+  }
+
+  /** Returns {@code shape}, the shape of a value that can be absent, without that. */
+  static Shape present(Shape shape) {
+    return switch (shape) {
+      case IndexedShape indexed ->
+          new IndexedShape(indexed.index(), present(indexed.element()), false);
+      case ChosenShape chosen ->
+          new ChosenShape(
+              chosen.index(),
+              chosen.arms().stream()
+                  .filter(arm -> !(arm instanceof MissingShape))
+                  .map(Shape::present)
+                  .toList());
+      default -> shape;
+    };
   }
 
   /** Returns {@code shape}, the shape of a variant, with arm {@code arm} alone. */
@@ -282,7 +304,7 @@ public sealed interface Shape extends Type {
     @Override
     public @Nullable List<CellLayout> layouts() {
       List<CellLayout> first = arms.getFirst().layouts();
-      return first != null && arms.stream().allMatch(arm -> first.equals(arm.layouts()))
+      return first != null && arms.stream().allMatch(arm -> sameTable(first, arm.layouts()))
           ? first
           : null;
     }
