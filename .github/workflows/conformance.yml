@@ -64,7 +64,7 @@ jobs:
       - run: git fetch --depth=1 origin e32d9f308c9593116505843ef1f3cb432250cd56
       # This includes the 271 required cases, every draft case, the format
       # library, exact development gaps, the coverage map and the ledger.
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --no-fail-fast
       - run: cargo test --locked -p gecode-iris-syntax --features editorconfig
       - run: cargo run --locked -p gecode-iris-conformance -- extract-examples ../spec/1.0 ../conformance/cases/1.0/spec-examples --check
       # The format library in formats/ is part of the 1.0 selection.

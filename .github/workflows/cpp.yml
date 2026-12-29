@@ -213,8 +213,9 @@ jobs:
         env:
           CXX: cl
         run: cmake --preset dev
+      # Report the errors of every file
       - name: Build
-        run: cmake --build --preset dev
+        run: cmake --build --preset dev -- -k 0
       - name: Test
         run: ctest --preset dev
 
@@ -277,7 +278,7 @@ jobs:
           CXX: ${{ matrix.cxx }}
         run: cmake --preset shared
       - name: Build
-        run: cmake --build --preset shared
+        run: cmake --build --preset shared -- -k 0
       - name: Test
         run: ctest --preset shared
       - name: Show ccache statistics
