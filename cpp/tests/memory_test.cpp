@@ -400,6 +400,32 @@ void allocates_no_declared_count() {
   check(memory.largest() < 4096, "no allocation for the declared counts");
 }
 
+/// Return the most bytes that reading `input` with `source` holds at once
+std::size_t read_peak(std::string_view source, const std::string &input) {
+  CountingResource memory;
+  static_cast<void>(iris::Spec::parse(source, "peak.iris", {}, memory)
+                        .read_text(input, "peak"));
+  return memory.peak();
+}
+
+/// The bounds and counts of a reader are evaluated again for each element
+/// and leave nothing behind
+void keeps_nothing_of_bounds() {
+  std::string input = "9 1\n";
+  for (std::size_t i = 0; i < 20000; i++)
+    input += "5 ";
+  const std::size_t plain =
+      read_peak("m: int\nunit: int\nxs: [20000] int\n", input);
+  check(read_peak("m: int\nunit: int\nxs: [20000] -m..m\n", input) <
+            plain + 4096,
+        "the bounds of an element");
+  const std::size_t rows =
+      read_peak("m: int\nunit: int\nxs: [20000] [1] int\n", input);
+  check(read_peak("m: int\nunit: int\nxs: [20000] [unit + 0] int\n", input) <
+            rows + 4096,
+        "the count of a nested repetition");
+}
+
 /// The instances of a file of named lines of values
 constexpr std::string_view named_spec = R"(instances key name {
   line "{name:word}"
@@ -823,6 +849,7 @@ int main() {
     run("reads_routing_with_resource", reads_routing_with_resource);
     run("reads_wcnf_with_resource", reads_wcnf_with_resource);
     run("allocates_no_declared_count", allocates_no_declared_count);
+    run("keeps_nothing_of_bounds", keeps_nothing_of_bounds);
     run("accesses_without_allocating", accesses_without_allocating);
     run("accesses_handles_without_allocating",
         accesses_handles_without_allocating);

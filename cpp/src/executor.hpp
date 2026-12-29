@@ -507,7 +507,10 @@ private:
   Evaluated evaluate(const PlanExpr &expr);
   /// Evaluate `expr` and demand its value
   Evaluated value(const PlanExpr &expr);
-  std::int64_t integer(const PlanExpr &expr) { return value(expr).integer; }
+  /// Evaluate `expr` for a reader, where no witness is pending, and demand
+  /// its value. Forgets the subscripts that it evaluates.
+  Evaluated settled(const PlanExpr &expr);
+  std::int64_t integer(const PlanExpr &expr) { return settled(expr).integer; }
   /// Evaluate the operand `expr` of an arithmetic or rounding operation,
   /// which `contribute` notes, and demand its value
   Evaluated operand(const PlanExpr &expr);

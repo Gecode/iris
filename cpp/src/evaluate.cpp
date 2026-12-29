@@ -266,6 +266,12 @@ Evaluated Executor::value(const PlanExpr &expr) {
   return value;
 }
 
+Evaluated Executor::settled(const PlanExpr &expr) {
+  Evaluated settled = value(expr);
+  subscripts_.clear();
+  return settled;
+}
+
 Evaluated Executor::operand(const PlanExpr &expr) {
   Evaluated operand = value(expr);
   contribute(operand);
