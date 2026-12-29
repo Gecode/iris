@@ -1,0 +1,5 @@
+# Derivation: In the grammar true is a literal where an expression can start, and only a path takes a
+#   subscript, so the [ at [15,16) is the unexpected token.
+operation = "parse"
+section = "spec/1.0/values.md#expressions-and-checks"
+source = "spec:spec/1.0/grammar.lark"

@@ -1,0 +1,5 @@
+# Derivation: Library namespaces share a scope with values, so iris at [6,10) is bound, and it is no
+#   int as a bound needs.
+operation = "parse"
+section = "spec/1.0/values.md#the-semantic-model"
+source = "spec:spec/1.0/values.md#the-semantic-model"

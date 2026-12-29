@@ -254,6 +254,26 @@ void checks_sections_before_reading() {
   check(source_error_at(prepare_error("instances key true { x: int }\n"),
                         iris::ErrorCode::SourceName, 14, 18),
         "a literal as a key path");
+  check(source_error_at(prepare_error("x = true.a\n"),
+                        iris::ErrorCode::SourceSyntax, 8, 9),
+        "a field of a boolean literal");
+  check(source_error_at(prepare_error("xs: [] { param k: int }\n"),
+                        iris::ErrorCode::SourceContext, 9, 14),
+        "a parameter in a block, ahead of the repetition that contains it");
+  check(source_error_at(prepare_error("x: matrix[2, 2] int layout true\n"),
+                        iris::ErrorCode::SourceName, 27, 31),
+        "a literal as a layout path");
+  check(source_error_at(prepare_error("x: 0..iris\n"),
+                        iris::ErrorCode::SourceType, 6, 10),
+        "a library as a value");
+  check(source_error_at(
+            prepare_error("a: [2] int\ncheck all(x in a: no(x)) \"\"\n"),
+            iris::ErrorCode::SourceName, 29, 31),
+        "an unknown function, ahead of the type of the body it is in");
+  check(source_error_at(
+            prepare_error("a: [2] int\ncheck all(x in a: size(a, 1)) \"\"\n"),
+            iris::ErrorCode::SourceType, 29, 33),
+        "a second argument, ahead of the type of the body it is in");
 }
 
 void checks_choices_before_reading() {

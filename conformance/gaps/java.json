@@ -747,6 +747,11 @@
       "task": "v1-043",
       "kind": "transport"
     },
+    "conformance/cases/1.0/rules/operations/catalog-decimal-key": {
+      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
+      "task": "v1-042",
+      "kind": "transport"
+    },
     "conformance/cases/1.0/rules/operations/instance-field-collision": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-042",

@@ -409,6 +409,8 @@ Typed Preparer::operation(const Expr &expr) {
 /// Prepare a call: a function of an array or string, `present`, `flatten`
 /// or a quantifier
 Typed Preparer::call(const Expr &expr) {
+  if (expr.rejected)
+    throw Error(*deferred_);
   // The parser gives every quantifier its binder
   if (expr.binder)
     return quantifier(expr, *expr.binder);
@@ -764,10 +766,15 @@ PlanPathStep Preparer::member_step(Seq<Layer> layers, std::size_t variant,
 /// constant
 Typed Preparer::qualified(const Expr &expr) {
   const Seq<PathStep> &steps = expr.steps;
-  if (steps.empty() || steps.front().subscript)
+  const Namespace *library = find_namespace(expr.head.text);
+  if (steps.empty() || steps.front().subscript) {
+    if (library != nullptr)
+      fail(ErrorCode::SourceType,
+           "a library is not a value; name one of its constants",
+           expr.head.range);
     fail(ErrorCode::SourceName, "no such name is declared before this",
          expr.head.range);
-  const Namespace *library = find_namespace(expr.head.text);
+  }
   if (library == nullptr)
     fail(ErrorCode::SourceLibrary, "no library has this namespace",
          expr.head.range);

@@ -22,6 +22,15 @@
 - A key path of `instances` and the location of a check cannot be `true` or
   `false` (`E-SOURCE-NAME`), and a call there is a syntax error at its
   bracket.
+- `true` and `false` are literals where an expression can start, so a call, a
+  field, a subscript or an `in` after one is a syntax error, and so is one
+  alone where a reader is expected. `layout` takes a path, so another
+  expression there is a syntax error too. Each error is at the first token
+  that cannot continue, also when an option word such as `layout` or a bound
+  comes before a `:` or `=`.
+- `true` as a layout path or before a subscript in a path is an unknown name,
+  and a boolean constant of a library as a check's location is a type error.
+- An instance key may be an exact decimal, whose key is the int in units.
 
 - The error code enums are open: gecode-iris-core's and gecode-iris-sema's
   `ErrorCode` and gecode-iris-syntax's `DiagnosticCode` are

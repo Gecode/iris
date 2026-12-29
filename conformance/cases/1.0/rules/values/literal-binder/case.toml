@@ -1,0 +1,5 @@
+# Derivation: In the grammar true is a literal where an argument can start, and a binder is a name,
+#   so the in at [25,27) is the unexpected token.
+operation = "parse"
+section = "spec/1.0/values.md#expressions-and-checks"
+source = "spec:spec/1.0/grammar.lark"

@@ -320,6 +320,12 @@ final class Expressions {
     Ast.Name head = path.head();
     List<Ast.Selector> selectors = path.selectors();
     if (selectors.isEmpty() || !(selectors.getFirst() instanceof Ast.Member(Ast.Name member))) {
+      if (head.text().equals("iris")) {
+        throw error(
+            ErrorCode.E_SOURCE_TYPE,
+            "a library is not a value; name one of its constants",
+            head.region());
+      }
       throw error(ErrorCode.E_SOURCE_NAME, "unknown name '" + head.text() + "'", head.region());
     }
     if (!head.text().equals("iris")) {

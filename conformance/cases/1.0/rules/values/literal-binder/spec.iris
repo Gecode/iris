@@ -1,0 +1,2 @@
+xs: [2] int
+x = sum(true in xs: 1)

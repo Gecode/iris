@@ -199,7 +199,7 @@ impl Resolver<'_> {
         })
     }
     fn index_expression(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
-        let base = self.expression(&operand(node, 0))?;
+        let base = self.value_path(&operand(node, 0))?;
         let index = self.expression(&operand(node, 1))?;
         self.index_of(node, base, index)
     }

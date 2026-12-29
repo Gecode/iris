@@ -483,9 +483,6 @@ impl Parser<'_> {
                 && &self.stream.text[token.range.clone()] == text
         })
     }
-    fn option(&self, text: &str) -> bool {
-        self.at(text) && !self.declaration_ahead()
-    }
 
     /// Statement owns its node and recovery; production methods only recognize
     /// their contents. A failed statement cannot leave the builder unbalanced.
@@ -675,7 +672,7 @@ impl Parser<'_> {
         separated || self.eof() || self.at("}")
     }
     fn expression_option(&mut self, keyword: &str, kind: K) -> PResult {
-        if self.option(keyword) {
+        if self.at(keyword) {
             let target = self.raw_position();
             self.start(kind);
             self.bump();
@@ -687,7 +684,12 @@ impl Parser<'_> {
                 },
                 target,
             );
-            let result = self.expression();
+            // The grammar takes a path after `layout`, never an expression.
+            let result = if kind == K::Layout {
+                self.path()
+            } else {
+                self.expression().map(|_| ())
+            };
             self.finish();
             result?;
         }

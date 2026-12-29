@@ -366,10 +366,11 @@ private:
     if (word == "let")
       return let();
     if (word == "param") {
-      if (in_block)
-        defer(ErrorCode::SourceContext, "parameters belong at the top level",
-              first.range);
-      return param();
+      if (!in_block)
+        return param();
+      defer(ErrorCode::SourceContext, "parameters belong at the top level",
+            first.range);
+      return rejected(param()->keyword);
     }
     if (word == "check")
       return check();
@@ -985,7 +986,7 @@ private:
       matrix->boundary_keyword = take().range;
     } else if (at_name("layout")) {
       matrix->layout_keyword = take().range;
-      matrix->layout = expression();
+      matrix->layout = path();
     }
     return matrix;
   }
@@ -1415,8 +1416,6 @@ private:
     // A span, since an array's iterators are pointers only in some libraries
     const std::span<const NamedFunction> all(functions);
     const auto known = std::ranges::find(all, word, &NamedFunction::name);
-    if (known == all.end())
-      defer(ErrorCode::SourceName, "unknown function", name_range);
     const Function function =
         (known == all.end()) ? Function::Size : known->function;
     auto e = make_filled<Expr>([&](Expr &made) {
@@ -1424,24 +1423,29 @@ private:
       made.function = function;
       made.op = name_range;
     });
+    // The type of a rejected call is unknown, so preparation stops at it
+    const auto reject = [&](ErrorCode code, std::string_view message) {
+      e->rejected = true;
+      defer(code, message, name_range);
+    };
+    if (known == all.end())
+      reject(ErrorCode::SourceName, "unknown function");
     const bool quantifier =
         (function == Function::All) || (function == Function::Any);
     // Any call may have the binder form or arguments, whose number and
     // form are then checked
-    if ((peek().kind == TokenKind::Name) && at_name("in", 1)) {
+    if ((peek().kind == TokenKind::Name) && !at_name("true") &&
+        !at_name("false") && at_name("in", 1)) {
       if (!quantifier && (function != Function::Sum))
-        defer(ErrorCode::SourceType, "the function takes no binder",
-              name_range);
+        reject(ErrorCode::SourceType, "the function takes no binder");
       binder(*e);
     } else {
       if (quantifier)
-        defer(ErrorCode::SourceType,
-              "the function needs a binder, as in `all(x in a: p)`",
-              name_range);
+        reject(ErrorCode::SourceType,
+               "the function needs a binder, as in `all(x in a: p)`");
       e->left = expression();
       if (at_punct(","))
-        defer(ErrorCode::SourceType, "the function takes one argument",
-              name_range);
+        reject(ErrorCode::SourceType, "the function takes one argument");
       while (at_punct(",")) {
         take();
         static_cast<void>(expression());

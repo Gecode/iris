@@ -193,7 +193,7 @@ impl Parser<'_> {
             return self.fail(C::Syntax, "expected a scalar reader");
         }
         self.read_type()?;
-        if self.option("strict") || self.option("wrapped") {
+        if self.at("strict") || self.at("wrapped") {
             self.bump();
             return Ok(());
         }
@@ -228,7 +228,7 @@ impl Parser<'_> {
         let comparison = ["<=", ">=", "<", ">"]
             .iter()
             .any(|operator| self.at(operator));
-        if !comparison && !self.option("in") {
+        if !comparison && !self.at("in") {
             return Ok(());
         }
         self.trivia();
@@ -419,7 +419,8 @@ impl Parser<'_> {
             Some(K::Integer | K::BigInteger | K::Float | K::String) => true,
             Some(K::Punct) => matches!(self.text(), "(" | "-" | "!"),
             Some(K::Ident) => {
-                !self.declaration_ahead()
+                // A declaration that lacks its separator, as in `x: 0.. n: int`
+                !(self.next_is(":") || self.next_is("="))
                     && !STATEMENT_KEYWORDS.contains(&self.text())
                     && !matches!(
                         self.text(),

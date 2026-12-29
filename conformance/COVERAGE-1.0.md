@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 206 rule rows in 34 sections.
+that test it, not every one. It has 209 rule rows in 34 sections.
 
 The kind of a case says where it comes from:
 
@@ -39,6 +39,7 @@ keeps its own [coverage map](COVERAGE.md).
 | An inner scope can shadow an outer binding | [comprehensions-1](cases/1.0/carried/expressions/comprehensions-1), [select-empty-float](cases/1.0/carried/pinned/select-empty-float), [spec-record-lists-7](cases/1.0/carried/expressions/spec-record-lists-7) | Carried |
 | A named reader evaluates its bounds and reads its own count at each use | [cases--named-path](cases/1.0/spec-examples/cases--named-path), [types-2](cases/1.0/carried/types/types-2), [types-4](cases/1.0/carried/types/types-4) | Example, Carried |
 | A named line reader inside `line` is a nested line | [cases--nested-named-line](cases/1.0/spec-examples/cases--nested-named-line), [cases--named-line](cases/1.0/spec-examples/cases--named-line) | Example |
+| Library namespaces share a scope with values, and one is not a value | [namespace-as-value](cases/1.0/rules/values/namespace-as-value) | New |
 | A `let` binds a local without a field; `let x: R` is rejected | [values--complete-header](cases/1.0/spec-examples/values--complete-header), [cases--comparison-local-value](cases/1.0/spec-examples/cases--comparison-local-value), [let-reader](cases/1.0/rules/values/let-reader) | Example, New |
 | Only a read can discard with `_`; reserved words are no names | [cases--reserved-discard](cases/1.0/spec-examples/cases--reserved-discard), [checks-7](cases/1.0/carried/reader-specs/checks-7), [comprehensions-4](cases/1.0/carried/expressions/comprehensions-4), [cases--reserved-field](cases/1.0/spec-examples/cases--reserved-field), [types-12](cases/1.0/carried/types/types-12) | Example, Carried |
 | A bare line pattern or line block adds its fields to the enclosing record | [reading--header-pattern](cases/1.0/spec-examples/reading--header-pattern), [reading--header-block](cases/1.0/spec-examples/reading--header-block), [cases--named-header-block](cases/1.0/spec-examples/cases--named-header-block) | Example |
@@ -89,6 +90,7 @@ keeps its own [coverage map](COVERAGE.md).
 | Precedence, left-to-right evaluation and short circuits | [expressions-1](cases/1.0/carried/expressions/expressions-1), [failure-locations-9](cases/1.0/carried/expressions/failure-locations-9) | Carried |
 | A comparison takes a single operator; comparisons do not chain | [comparison-chain](cases/1.0/rules/values/comparison-chain) | New |
 | Fields and indices follow only a path, which starts with a name | [index-after-parentheses](cases/1.0/rules/values/index-after-parentheses) | New |
+| `true` and `false` are literals where an expression can start: neither can be called, indexed or bound | [literal-called](cases/1.0/rules/values/literal-called), [literal-subscript](cases/1.0/rules/values/literal-subscript), [literal-binder](cases/1.0/rules/values/literal-binder) | New |
 | `!` and checks need a boolean, with no truthiness | [cases--nonboolean-check](cases/1.0/spec-examples/cases--nonboolean-check), [expressions-2](cases/1.0/carried/expressions/expressions-2) | Example, Carried |
 | A subscript must be an in-bounds int | [errors--error-eval-index](cases/1.0/spec-examples/errors--error-eval-index), [expressions-3](cases/1.0/carried/expressions/expressions-3), [expressions-6](cases/1.0/carried/expressions/expressions-6), [expressions-7](cases/1.0/carried/expressions/expressions-7) | Example, Carried |
 | `size`, `distinct`, `sum`, `min` and `max` on arrays and strings | [arithmetic-1](cases/1.0/carried/expressions/arithmetic-1), [expressions-13](cases/1.0/carried/expressions/expressions-13), [cases--empty-bigint-sum](cases/1.0/spec-examples/cases--empty-bigint-sum), [cases--float-ordered-sum](cases/1.0/spec-examples/cases--float-ordered-sum) | Example, Carried |
@@ -220,6 +222,7 @@ keeps its own [coverage map](COVERAGE.md).
 | `matrix[r, c]` reads free tokens, `strict` lines or `wrapped` rows | [cases--matrix-free](cases/1.0/spec-examples/cases--matrix-free), [cases--matrix-strict](cases/1.0/spec-examples/cases--matrix-strict), [cases--matrix-wrapped](cases/1.0/spec-examples/cases--matrix-wrapped), [cases--matrix-short](cases/1.0/spec-examples/cases--matrix-short), [cases--matrix-extra](cases/1.0/spec-examples/cases--matrix-extra) | Example |
 | A matrix keeps both dimensions with no rows | [cases--matrix-zero-rows](cases/1.0/spec-examples/cases--matrix-zero-rows), [cases--matrix-zero-columns](cases/1.0/spec-examples/cases--matrix-zero-columns), [matrix-zero-rows-wide](cases/1.0/rules/reading/matrix-zero-rows-wide) | Example, New |
 | A `layouts` table selects a packed cell order of a square matrix | [cases--packed-matrix](cases/1.0/spec-examples/cases--packed-matrix), [layouts-1](cases/1.0/carried/types/layouts-1), [errors--error-eval-layout](cases/1.0/spec-examples/errors--error-eval-layout), [cvrplib/explicit-four](../formats/cvrplib/cases/explicit-four) | Example, Format, Carried |
+| `layout` takes a path and no other expression | [layout-expression](cases/1.0/rules/reading/layout-expression) | New |
 
 ## [Checking, reading and listing](../spec/1.0/operations.md)
 
@@ -248,7 +251,7 @@ keeps its own [coverage map](COVERAGE.md).
 | The prefix is read once and each instance record starts with its fields | [cases--all-shared-fields](cases/1.0/spec-examples/cases--all-shared-fields), [operations--instance-read](cases/1.0/spec-examples/operations--instance-read), [parenthesized-count](cases/1.0/rules/operations/parenthesized-count) | Example, New |
 | A field of an instance may not repeat a prefix field | [instance-field-collision](cases/1.0/rules/operations/instance-field-collision) | New |
 | An optional count requires exactly that many bodies | [cases--counted-instances-trailing](cases/1.0/spec-examples/cases--counted-instances-trailing), [cases--zero-instances-all](cases/1.0/spec-examples/cases--zero-instances-all) | Example |
-| A key path selects a string or int key, also of a rejected instance | [cases--typed-key-b](cases/1.0/spec-examples/cases--typed-key-b), [cases--absent-key-index](cases/1.0/spec-examples/cases--absent-key-index), [cases--taillard-catalog-spans](cases/1.0/spec-examples/cases--taillard-catalog-spans) | Example |
+| A key path selects a string or int key, also of a rejected instance; an exact decimal is an int key | [cases--typed-key-b](cases/1.0/spec-examples/cases--typed-key-b), [cases--absent-key-index](cases/1.0/spec-examples/cases--absent-key-index), [cases--taillard-catalog-spans](cases/1.0/spec-examples/cases--taillard-catalog-spans), [catalog-decimal-key](cases/1.0/rules/operations/catalog-decimal-key) | Example, New |
 | Read selects by index or typed key; absence and ambiguity are caller errors | [cases--ambiguous-no-selector](cases/1.0/spec-examples/cases--ambiguous-no-selector), [cases--ambiguous-string-key](cases/1.0/spec-examples/cases--ambiguous-string-key), [errors--error-call-selection](cases/1.0/spec-examples/errors--error-call-selection), [errors--error-call-selector](cases/1.0/spec-examples/errors--error-call-selector) | Example |
 | Catalog lists every index, key and first rejection | [cases--catalog-rejections](cases/1.0/spec-examples/cases--catalog-rejections), [catalog](cases/1.0/carried/smoke/catalog), [taillard/job-shop-catalog](../formats/taillard/cases/job-shop-catalog) | Example, Format, Carried |
 | Read all returns every record or the first rejection | [cases--all-first-rejection](cases/1.0/spec-examples/cases--all-first-rejection), [cases--zero-instances-all](cases/1.0/spec-examples/cases--zero-instances-all), [skipped-instances-16](cases/1.0/carried/params-instances/skipped-instances-16) | Example, Carried |

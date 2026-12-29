@@ -20,6 +20,14 @@
 - A string that holds NUL fails dzn export with the new code
   `E-EXPORT-VALUE` (`ErrorCode::ExportValue`) at its path; it used to be
   written as `\x00`, where MiniZinc ends the string.
+- `layout` takes a path, as in the grammar, so another expression there is a
+  syntax error, and `true` or `false` as a binder is one at its `in`.
+- The name of a library used as a value is a type error (`E-SOURCE-TYPE`)
+  rather than an unknown name.
+- A `param` inside a block is reported before an error of the repetition that
+  holds the block, as a misplaced setting is.
+- An unknown function, or a call with the wrong arguments, is reported before
+  the type of the expression around it, such as a quantifier.
 - An error in the body of `instances` comes before one in its key path, which
   is resolved after the body. A number beyond its type in a capture no longer
   hides an earlier error of the pattern, and a misplaced `ignore blank lines`

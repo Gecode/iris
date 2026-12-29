@@ -516,7 +516,7 @@ impl Resolver<'_> {
     /// `layout PATH`: a present field whose reader has a layout table.
     fn matrix_layout(&mut self, node: &SyntaxNode) -> Result<MatrixLayout, Error> {
         let keyword = tokens(node)[0].text_range();
-        let selector = self.expression(&node.first_child().expect("layout path"))?;
+        let selector = self.value_path(&node.first_child().expect("layout path"))?;
         if selector.schema != Schema::String {
             return Err(self.error(
                 ErrorCode::Type,

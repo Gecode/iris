@@ -1039,7 +1039,7 @@ public final class Parser {
   private Expression call() {
     Name function = name();
     advance();
-    if (at(Kind.WORD) && peek(1).isWord("in")) {
+    if (at(Kind.WORD) && !atWord("true") && !atWord("false") && peek(1).isWord("in")) {
       Name binder = name();
       advance();
       Expression collection = expression();

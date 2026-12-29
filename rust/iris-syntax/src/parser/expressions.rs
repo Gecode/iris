@@ -34,7 +34,7 @@ impl Parser<'_> {
             let mut form = self.unary()?;
             let mut compared = false;
             loop {
-                let tag_test = minimum <= COMPARISON && self.option("is");
+                let tag_test = minimum <= COMPARISON && self.at("is");
                 let level = if tag_test {
                     COMPARISON
                 } else {
@@ -113,14 +113,27 @@ impl Parser<'_> {
         self.expression_depth -= 1;
         result
     }
+    /// Whether the next token is `true` or `false`. Where an expression can
+    /// start these are literals; where only a name can, as in a path, they
+    /// are names, which preparation rejects.
+    fn at_boolean(&self) -> bool {
+        self.at("true") || self.at("false")
+    }
     /// An atom: a literal, call or parenthesized expression, or a path,
     /// which is a name with any field and index suffixes.
     pub(super) fn postfix(&mut self) -> PResult<ExpressionForm> {
+        self.suffixed(Self::primary)
+    }
+    /// What `head` reads, with field and index suffixes when it is a name.
+    fn suffixed(
+        &mut self,
+        head: impl FnOnce(&mut Self) -> PResult<ExpressionForm>,
+    ) -> PResult<ExpressionForm> {
         self.trivia();
         let checkpoint = self.builder.checkpoint();
         let depth = self.expression_depth;
         let result = (|| {
-            let mut form = self.primary()?;
+            let mut form = head(self)?;
             if form != ExpressionForm::Name {
                 return Ok(form);
             }
@@ -163,7 +176,7 @@ impl Parser<'_> {
             self.trivia();
             return self.fail(C::Syntax, "a path cannot call a function");
         }
-        self.postfix().map(|_| ())
+        self.suffixed(Self::name_expression).map(|_| ())
     }
     fn primary(&mut self) -> PResult<ExpressionForm> {
         self.trivia();
@@ -189,6 +202,13 @@ impl Parser<'_> {
                 self.finish();
                 result
             }
+            // A boolean literal, which nothing can call, index or select from
+            Some(K::Ident) if self.at_boolean() => {
+                self.start(K::Name);
+                self.bump();
+                self.finish();
+                Ok(ExpressionForm::Other)
+            }
             Some(K::Ident) => self.name_expression(),
             _ => self.fail(C::Syntax, "expected an expression"),
         }
@@ -206,7 +226,8 @@ impl Parser<'_> {
             return Ok(ExpressionForm::Name);
         }
         self.bracketed(|parser| {
-            let comprehension = parser.kind() == Some(K::Ident) && parser.next_is("in");
+            let comprehension =
+                parser.kind() == Some(K::Ident) && !parser.at_boolean() && parser.next_is("in");
             parser.builder.start_node_at(
                 checkpoint,
                 if comprehension {

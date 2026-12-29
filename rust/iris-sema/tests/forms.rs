@@ -84,6 +84,21 @@ fn library_namespaces_sit_outside_the_spec_and_a_spec_binding_shadows_them() {
 }
 
 #[test]
+fn a_library_or_its_constant_is_no_place_for_a_check() {
+    let flags = Library::new("Flags", [("on", LibraryValue::Bool(true))]).unwrap();
+    for path in ["Flags", "Flags.on", "iris", "iris.max_int"] {
+        assert_eq!(
+            code_with(
+                &format!("x: int\ncheck x > 0 at {path} \"m\""),
+                std::slice::from_ref(&flags)
+            ),
+            Some("E-SOURCE-TYPE"),
+            "{path}"
+        );
+    }
+}
+
+#[test]
 fn the_iris_namespace_has_the_float_limits() {
     assert_eq!(code("x: iris.min_float..iris.max_float"), None);
     assert_eq!(code("x: float\ncheck x < iris.max_float \"x\""), None);

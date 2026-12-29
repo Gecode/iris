@@ -109,6 +109,9 @@ struct Expr {
   Logical logical = Logical::And;
   /// The function of a call
   Function function = Function::Size;
+  /// Whether the parser deferred an error at the name of this call, which
+  /// then has no meaning
+  bool rejected = false;
   /// The operator of an operation, the function name of a call or the `is`
   /// of a tag test
   Bytes op{};

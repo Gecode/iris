@@ -325,6 +325,7 @@ fn instances_check_their_count_key_and_start() {
             "instances key id { sections until eof { optional id: \"id\" word } }",
             None,
         ),
+        ("instances key k { k: decimal places 2 }", None),
         ("instances key k { k: float }", Some("E-SOURCE-TYPE")),
         (
             "instances key k { x: int\nk = x > 0 }",
@@ -511,14 +512,65 @@ fn a_key_path_is_resolved_after_the_body_and_names_a_field() {
         ),
         ("x: int\ncheck x > 1 at true \"m\"", "E-SOURCE-NAME", 22, 26),
     ] {
-        let parsed = parse(source.as_bytes(), "reader", LanguageVersion::SUPPORTED).unwrap();
-        let analysis = gecode_iris_sema::analyze(&parsed);
-        let error = analysis.first_error().unwrap();
-        assert_eq!(error.code.as_str(), code, "{source}");
-        assert_eq!(
-            (u32::from(error.range.start()), u32::from(error.range.end())),
-            (start, end),
-            "{source}"
-        );
+        assert_first_error(source, code, start, end);
+    }
+}
+
+fn assert_first_error(source: &str, code: &str, start: u32, end: u32) {
+    let parsed = parse(source.as_bytes(), "reader", LanguageVersion::SUPPORTED).unwrap();
+    let analysis = gecode_iris_sema::analyze(&parsed);
+    let error = analysis.first_error().unwrap();
+    assert_eq!(error.code.as_str(), code, "{source}");
+    assert_eq!(
+        (u32::from(error.range.start()), u32::from(error.range.end())),
+        (start, end),
+        "{source}"
+    );
+}
+
+/// The grammar lexes `true` and `false` as literals where an expression can
+/// start and as names where only a name can.
+#[test]
+fn booleans_are_literals_in_expressions_and_names_in_paths() {
+    for (source, code, start, end) in [
+        ("x = true(1)", "E-SOURCE-SYNTAX", 8, 9),
+        ("x = false.a", "E-SOURCE-SYNTAX", 9, 10),
+        ("x = true[1]", "E-SOURCE-SYNTAX", 8, 9),
+        ("x: [true.a] int", "E-SOURCE-SYNTAX", 8, 9),
+        ("x: int subtract true.a", "E-SOURCE-SYNTAX", 20, 21),
+        ("instances true.a { a: int }", "E-SOURCE-SYNTAX", 14, 15),
+        ("x: 0..true", "E-SOURCE-TYPE", 3, 10),
+        ("true: int", "E-SOURCE-NAME", 0, 4),
+        ("x: matrix[2, 2] int layout true", "E-SOURCE-NAME", 27, 31),
+        (
+            "x: matrix[2, 2] int layout true.a",
+            "E-SOURCE-LIBRARY",
+            27,
+            31,
+        ),
+        (
+            "x: int\ncheck x > 1 at true[0] \"m\"",
+            "E-SOURCE-NAME",
+            22,
+            26,
+        ),
+        ("x: matrix[2, 2] int layout 1", "E-SOURCE-SYNTAX", 27, 28),
+    ] {
+        assert_first_error(source, code, start, end);
+    }
+}
+
+/// A word before `:` or `=` starts a declaration only at the start of a
+/// statement, and never across a line break.
+#[test]
+fn a_bound_or_an_option_before_a_colon_is_no_declaration() {
+    for (source, start, end) in [
+        ("a: 0..n\n= 1", 8, 9),
+        ("a: 0.. n: int", 7, 8),
+        ("x: matrix[2, 2] int layout: int", 26, 27),
+        ("x: matrix[2, 2] int strict = 1", 27, 28),
+        ("n: int\nx = n is: int", 15, 16),
+    ] {
+        assert_first_error(source, "E-SOURCE-SYNTAX", start, end);
     }
 }

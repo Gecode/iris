@@ -194,9 +194,9 @@ impl Resolver<'_> {
         })
     }
     /// The value at a path, which the literals `true` and `false` are not.
-    fn value_path(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
+    pub(super) fn value_path(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
         let path = self.expression(node)?;
-        if matches!(path.kind, ExpressionKind::Bool(_)) {
+        if node.kind() == K::Name && matches!(path.kind, ExpressionKind::Bool(_)) {
             return Err(self.error(
                 ErrorCode::Name,
                 path.span,
@@ -205,9 +205,11 @@ impl Resolver<'_> {
         }
         Ok(path)
     }
-    /// The key path of `instances`: an int or a string, possibly absent.
+    /// The key path of `instances`: an int or a string, possibly absent. An
+    /// exact decimal is an int in units, and its key has no places.
     fn instance_key(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
-        let key = self.value_path(node)?;
+        let mut key = self.value_path(node)?;
+        key.schema = key.schema.unscaled();
         if !matches!(key.schema.required(), Schema::Int | Schema::String) {
             return Err(self.error(
                 ErrorCode::Type,

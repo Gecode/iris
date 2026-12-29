@@ -1,0 +1,2 @@
+f: word
+x: matrix[2, 2] int layout (f)

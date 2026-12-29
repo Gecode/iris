@@ -1,0 +1,3 @@
+instances key price {
+  price: line decimal places 2
+}
