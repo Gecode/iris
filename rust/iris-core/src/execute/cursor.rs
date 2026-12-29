@@ -5,7 +5,7 @@
 //! it, so later scans can step by scalar.
 use crate::{Error, Failure, InputSpan, Location, ReadOptions, cancellation::Work};
 use gecode_iris_sema::prepare::Settings;
-use std::ops::Range;
+use std::{cell::Cell, ops::Range};
 
 const BOM: &[u8] = b"\xef\xbb\xbf";
 
@@ -17,6 +17,12 @@ struct Line {
     content_end: usize,
     /// The start of the next line, or the end of input.
     next: usize,
+}
+/// A byte offset with the number of line feeds before it.
+#[derive(Clone, Copy, Default)]
+struct Counted {
+    offset: usize,
+    line_feeds: usize,
 }
 pub(super) struct Cursor<'a> {
     pub bytes: &'a [u8],
@@ -31,6 +37,9 @@ pub(super) struct Cursor<'a> {
     line: Line,
     /// Lines starting before this offset are valid UTF-8.
     validated: usize,
+    /// The last offset whose line was asked for, from which the next one is
+    /// counted: the errors of rejected instances come in input order.
+    counted: Cell<Counted>,
     pub(super) settings: &'a Settings,
     pub work: Work,
 }
@@ -55,6 +64,7 @@ impl<'a> Cursor<'a> {
                 next: 0,
             },
             validated: 0,
+            counted: Cell::default(),
             settings,
             work: Work::new(options),
         }
@@ -138,12 +148,30 @@ impl<'a> Cursor<'a> {
     }
     /// The input location of the byte offset `at`.
     pub fn location(&self, at: usize) -> Location {
-        let prefix = &self.bytes[..at];
         Location {
             origin: Some(self.origin.into()),
-            line: Some(prefix.iter().filter(|b| **b == b'\n').count() + 1),
+            line: Some(self.line_number(at)),
             column: Some(at - self.line_start(at) + 1),
         }
+    }
+    /// The one-based number of the line containing `at`, counted over the
+    /// bytes between `at` and the last offset asked for.
+    fn line_number(&self, at: usize) -> usize {
+        let last = self.counted.get();
+        let between = &self.bytes[last.offset.min(at)..last.offset.max(at)];
+        #[cfg(test)]
+        tests::EXAMINED.with(|examined| examined.set(examined.get() + between.len()));
+        let line_feeds = between.iter().filter(|b| **b == b'\n').count();
+        let line_feeds = if at < last.offset {
+            last.line_feeds - line_feeds
+        } else {
+            last.line_feeds + line_feeds
+        };
+        self.counted.set(Counted {
+            offset: at,
+            line_feeds,
+        });
+        line_feeds + 1
     }
     /// The offset of the line containing `at`.
     fn line_start(&self, at: usize) -> usize {
@@ -348,5 +376,58 @@ fn scalar_len(byte: u8) -> usize {
         0xe0.. => 3,
         0xc0.. => 2,
         _ => 1,
+    }
+}
+#[cfg(test)]
+mod tests {
+    use crate::{Params, ReadOptions, Spec};
+    use gecode_iris_sema::prepare::Settings;
+    use std::cell::Cell;
+
+    thread_local! {
+        /// The input bytes examined to number the lines of errors.
+        pub(super) static EXAMINED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    #[test]
+    fn numbers_lines_in_any_order() {
+        let input = b"a\n\nbc\nd";
+        let settings = Settings::default();
+        let cursor = super::Cursor::new(input, "input", &settings, &ReadOptions::default());
+        for (at, line) in [(5, 3), (0, 1), (7, 4), (2, 2), (2, 2), (1, 1), (6, 4)] {
+            assert_eq!(cursor.location(at).line, Some(line), "offset {at}");
+        }
+    }
+
+    /// The rejections of a catalog are numbered in one pass over its input.
+    #[test]
+    fn numbers_the_lines_of_rejections_once() {
+        let source = b"instances { a: int, b: int, check a < b \"order\" }";
+        let spec = Spec::parse(source, "reader").unwrap();
+        let input = "2\n1\n".repeat(500);
+        EXAMINED.set(0);
+        let catalog = spec
+            .catalog(input.as_bytes(), "input", &Params::new())
+            .unwrap();
+        let lines: Vec<_> = catalog
+            .entries()
+            .iter()
+            .map(|entry| {
+                entry
+                    .rejection()
+                    .unwrap()
+                    .details
+                    .input_location
+                    .as_ref()
+                    .unwrap()
+                    .line
+            })
+            .collect();
+        assert_eq!(lines, (0..500).map(|i| Some(2 * i + 1)).collect::<Vec<_>>());
+        assert!(
+            EXAMINED.get() <= 2 * input.len(),
+            "{} bytes",
+            EXAMINED.get()
+        );
     }
 }
