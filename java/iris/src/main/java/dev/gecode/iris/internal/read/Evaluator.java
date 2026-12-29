@@ -145,7 +145,7 @@ final class Evaluator {
                 region);
           }
           row = start + (int) value;
-          shape = ((Shape.ArrayShape) shape).element();
+          shape = ((Shape.Rows) shape).element();
         }
       }
     }
@@ -234,11 +234,11 @@ final class Evaluator {
   }
 
   int start(Place array) {
-    return executor.offset(((Shape.ArrayShape) array.shape()).offsets(), array.row());
+    return executor.offset(((Shape.Rows) array.shape()).offsets(), array.row());
   }
 
   int end(Place array) {
-    return executor.offset(((Shape.ArrayShape) array.shape()).offsets(), array.row() + 1);
+    return executor.offset(((Shape.Rows) array.shape()).offsets(), array.row() + 1);
   }
 
   /** Returns the scalar element of {@code array} at {@code row}. */
@@ -281,7 +281,7 @@ final class Evaluator {
 
   /** Binds the binder of {@code fold} to the element of {@code array} at {@code row}. */
   private void bind(Plan.Fold fold, Place array, int row) {
-    Shape element = ((Shape.ArrayShape) array.shape()).element();
+    Shape element = ((Shape.Rows) array.shape()).element();
     if (element instanceof Shape.ScalarShape scalar) {
       slotValues[fold.slot()] = executor.value(scalar.column(), row);
     } else {

@@ -70,16 +70,26 @@ public final class Data {
         }
         out.append('}');
       }
-      case Value.ArrayValue array -> {
-        out.append('[');
-        for (int k = 0; k < array.size(); k++) {
-          if (k > 0) {
-            out.append(',');
-          }
-          writeJson(out, array.get(k));
-        }
-        out.append(']');
+      case Value.ArrayValue array -> writeElements(out, array);
+      case Value.MatrixValue matrix -> {
+        out.append("{\"shape\":[").append(matrix.rows()).append(',');
+        out.append(matrix.columns()).append("],\"rows\":");
+        writeElements(out, matrix);
+        out.append('}');
       }
     }
+  }
+
+  private static void writeElements(StringBuilder out, Iterable<? extends Value> elements) {
+    out.append('[');
+    boolean first = true;
+    for (Value element : elements) {
+      if (!first) {
+        out.append(',');
+      }
+      first = false;
+      writeJson(out, element);
+    }
+    out.append(']');
   }
 }

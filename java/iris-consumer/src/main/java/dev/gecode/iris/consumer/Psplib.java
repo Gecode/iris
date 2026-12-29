@@ -50,18 +50,10 @@ public record Psplib(long horizon, List<Job> jobs, List<Long> capacity) {
       jobs.add(
           new Job(
               request.getLong("duration"),
-              longs(request.getArray("demand")),
-              longs(precedence.getRecord(k).getArray("successors"))));
+              Longs.of(request.getArray("demand")),
+              Longs.of(precedence.getRecord(k).getArray("successors"))));
     }
     return new Psplib(
-        data.root().getLong("horizon"), jobs, longs(data.root().getArray("capacity")));
-  }
-
-  private static List<Long> longs(Value.ArrayValue array) {
-    List<Long> values = new ArrayList<>();
-    for (long value : array.toLongArray()) {
-      values.add(value);
-    }
-    return values;
+        data.root().getLong("horizon"), jobs, Longs.of(data.root().getArray("capacity")));
   }
 }

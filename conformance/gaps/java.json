@@ -112,11 +112,6 @@
       "task": "v1-039",
       "kind": "language"
     },
-    "conformance/cases/1.0/carried/expressions/failure-locations-6": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-038",
-      "kind": "language"
-    },
     "conformance/cases/1.0/carried/expressions/gecode-constants-1": {
       "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
       "task": "v1-043",
@@ -140,11 +135,6 @@
     "conformance/cases/1.0/carried/expressions/records-12": {
       "reason": "Sections, keyed data and presence checks need step 3.",
       "task": "v1-039",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/carried/expressions/records-14": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-038",
       "kind": "language"
     },
     "conformance/cases/1.0/carried/expressions/records-17": {
@@ -967,11 +957,6 @@
       "task": "v1-041",
       "kind": "language"
     },
-    "conformance/cases/1.0/rules/reading/matrix-zero-rows-wide": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-038",
-      "kind": "language"
-    },
     "conformance/cases/1.0/rules/reading/missing-reader-before-break": {
       "reason": "The Java lexer and parser follow the line break rule from before task v1-085: a break inside brackets and after an operator or a colon, and the span of a break that cannot stand there.",
       "task": "v1-097",
@@ -1242,11 +1227,6 @@
       "task": "v1-039",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/cases--format-qaplib-short": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-038",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/cases--format-sudoku-box": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-042",
@@ -1255,11 +1235,6 @@
     "conformance/cases/1.0/spec-examples/cases--format-tsplib-missing": {
       "reason": "Sections, keyed data and presence checks need step 3.",
       "task": "v1-039",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--format-tsptw-window": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-038",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--guarded-instance": {
@@ -1390,41 +1365,6 @@
     "conformance/cases/1.0/spec-examples/cases--matrix-before-dimension": {
       "reason": "Sections, keyed data and presence checks need step 3.",
       "task": "v1-039",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--matrix-extra": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-038",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--matrix-free": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-038",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--matrix-short": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-038",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--matrix-strict": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-038",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--matrix-wrapped": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-038",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--matrix-zero-columns": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-038",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--matrix-zero-rows": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-038",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--mixed-bigint-add": {
@@ -1777,11 +1717,6 @@
       "task": "v1-039",
       "kind": "language"
     },
-    "conformance/cases/1.0/spec-examples/formats--format-qaplib": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-038",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/formats--format-sudoku": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-042",
@@ -1795,11 +1730,6 @@
     "conformance/cases/1.0/spec-examples/formats--format-tsplib": {
       "reason": "Sections, keyed data and presence checks need step 3.",
       "task": "v1-039",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/formats--format-tsptw": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-038",
       "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/formats--format-wcnf": {
@@ -1962,26 +1892,6 @@
       "task": "v1-039",
       "kind": "language"
     },
-    "formats/qaplib/cases/one-row-per-line": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-038",
-      "kind": "language"
-    },
-    "formats/qaplib/cases/short-row": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-038",
-      "kind": "language"
-    },
-    "formats/qaplib/cases/size-too-small": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-038",
-      "kind": "language"
-    },
-    "formats/qaplib/cases/wrapped-rows": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-038",
-      "kind": "language"
-    },
     "formats/sudoku/cases/bad-box-size": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-042",
@@ -2030,16 +1940,6 @@
     "formats/tsplib/cases/missing-weights": {
       "reason": "Sections, keyed data and presence checks need step 3.",
       "task": "v1-039",
-      "kind": "language"
-    },
-    "formats/tsptw/cases/reversed-window": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-038",
-      "kind": "language"
-    },
-    "formats/tsptw/cases/three-nodes": {
-      "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
-      "task": "v1-038",
       "kind": "language"
     },
     "formats/wcnf/cases/hard-and-soft": {

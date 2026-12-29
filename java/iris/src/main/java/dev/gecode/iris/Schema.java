@@ -17,6 +17,7 @@ public sealed interface Schema
         Schema.BoolSchema,
         Schema.StringSchema,
         Schema.ArraySchema,
+        Schema.MatrixSchema,
         Schema.RecordSchema {
   /** {@return the schema in canonical JSON, such as {@code {"array":"int"}}} */
   default String toJson() {
@@ -52,6 +53,18 @@ public sealed interface Schema
     /** Checks the element. */
     public ArraySchema {
       Objects.requireNonNull(element);
+    }
+  }
+
+  /**
+   * The schema of a matrix.
+   *
+   * @param cell the schema of each cell, a numeric scalar
+   */
+  record MatrixSchema(Schema cell) implements Schema {
+    /** Checks the cell. */
+    public MatrixSchema {
+      Objects.requireNonNull(cell);
     }
   }
 

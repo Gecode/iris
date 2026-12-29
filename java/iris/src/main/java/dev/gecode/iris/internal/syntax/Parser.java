@@ -421,17 +421,14 @@ public final class Parser {
   private Statement check() {
     Token keyword = advance();
     Expression condition = expression();
-    boolean located = atWord("at");
-    if (located) {
+    Ast.Path at = null;
+    if (atWord("at")) {
       advance();
-      path();
+      at = path();
     }
     skipNewline();
     String message = expect(Kind.STRING).value();
-    if (located) {
-      return pending("an explicit check location", Step.TWO, from(keyword.start()));
-    }
-    return new Ast.Check(keyword.region(), condition, message);
+    return new Ast.Check(keyword.region(), condition, at, message);
   }
 
   private void sections() {
@@ -574,10 +571,7 @@ public final class Parser {
         block();
         yield pending("dense keyed rows", Step.FOUR, from(start));
       }
-      case "matrix" -> {
-        matrix();
-        yield pending("a matrix", Step.TWO, from(start));
-      }
+      case "matrix" -> matrix();
       case "choice" -> {
         choice();
         yield pending("an ordered choice", Step.FIVE, from(start));
@@ -605,20 +599,29 @@ public final class Parser {
     checkedInt(number, number.start(), false);
   }
 
-  private void matrix() {
-    advance();
+  private Reader matrix() {
+    int start = advance().start();
     expect(Kind.OPEN_BRACKET);
-    expression();
+    Expression rows = expression();
     expect(Kind.COMMA);
-    expression();
+    Expression columns = expression();
     expect(Kind.CLOSE_BRACKET);
-    scalar();
-    if (atWord("strict") || atWord("wrapped")) {
-      advance();
-    } else if (atWord("layout")) {
+    if (at(Kind.OPEN_BRACKET) || at(Kind.OPEN_BRACE) || atWord("line") || atWord("matrix")) {
+      throw unexpected();
+    }
+    Reader cell = reader();
+    if (atWord("layout")) {
       advance();
       path();
+      return pending("a packed matrix layout", Step.FOUR, from(start));
     }
+    Ast.Rows boundary = Ast.Rows.FREE;
+    Region keyword = null;
+    if (atWord("strict") || atWord("wrapped")) {
+      boundary = atWord("strict") ? Ast.Rows.STRICT : Ast.Rows.WRAPPED;
+      keyword = advance().region();
+    }
+    return new Ast.Matrix(rows, columns, cell, boundary, keyword, from(start));
   }
 
   private void choice() {
@@ -1057,7 +1060,7 @@ public final class Parser {
     return new Ast.Call(function, List.copyOf(arguments), from(function.region().start()));
   }
 
-  private Expression path() {
+  private Ast.Path path() {
     Name head = name();
     List<Ast.Selector> selectors = new ArrayList<>();
     int below = 0;

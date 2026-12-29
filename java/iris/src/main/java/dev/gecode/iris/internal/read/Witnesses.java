@@ -79,6 +79,16 @@ final class Witnesses {
     return witness;
   }
 
+  /**
+   * Finds the value that the path {@code at} of a failed check names.
+   *
+   * @return its place, or null if it is a derived local value
+   */
+  @Nullable Place explicit(Plan.Load at) {
+    Found found = path(at);
+    return found == null ? null : found.place();
+  }
+
   /** Keeps the place of the local {@code value} in {@code slot}. */
   void bind(int slot, Plan.Expr value) {
     if (Plan.scalar(value) != null) {
@@ -184,7 +194,7 @@ final class Witnesses {
 
   /** Returns the element of {@code array} at {@code row}. */
   private Found element(Found array, int row) {
-    Shape element = ((Shape.ArrayShape) array.place().shape()).element();
+    Shape element = ((Shape.Rows) array.place().shape()).element();
     return new Found(executor.origin(new Place(element, row)), array.subscripts());
   }
 

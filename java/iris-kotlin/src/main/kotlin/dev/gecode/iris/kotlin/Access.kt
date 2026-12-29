@@ -62,7 +62,8 @@ public fun Value.project(vararg names: String): Value =
         is Value.ArrayValue -> project(*names)
         is Value.IntValue,
         is Value.BoolValue,
-        is Value.StringValue -> mismatch("a record or an array")
+        is Value.StringValue,
+        is Value.MatrixValue -> mismatch("a record or an array")
     }
 
 private fun Value.mismatch(kind: String): Nothing = error("${schema().toJson()} is not $kind")

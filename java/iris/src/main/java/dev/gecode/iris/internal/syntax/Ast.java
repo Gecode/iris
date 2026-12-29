@@ -64,6 +64,7 @@ public final class Ast {
           Line,
           PatternLine,
           Repeat,
+          Matrix,
           NamedReader,
           Pending {
     /** {@return the region of the reader} */
@@ -177,13 +178,15 @@ public final class Ast {
   public record TypeDefinition(Name name, Reader reader) implements Statement {}
 
   /**
-   * A check {@code check condition "message"}.
+   * A check {@code check condition "message"} or {@code check condition at path "message"}.
    *
    * @param keyword the region of the keyword {@code check}
    * @param condition the condition
+   * @param at the path that locates a failure, or null
    * @param message the decoded message
    */
-  public record Check(Region keyword, Expression condition, String message) implements Statement {}
+  public record Check(Region keyword, Expression condition, @Nullable Path at, String message)
+      implements Statement {}
 
   /**
    * The statement {@code expect "token"}.
@@ -314,6 +317,35 @@ public final class Ast {
    * @param region the opening bracket through the element reader
    */
   public record Repeat(Count count, Reader element, Region prefix, Region region)
+      implements Reader {}
+
+  /** How the rows of a matrix relate to physical lines. */
+  public enum Rows {
+    /** The cells are tokens anywhere. */
+    FREE,
+    /** {@code strict}: each row is one physical line. */
+    STRICT,
+    /** {@code wrapped}: each row starts a line and may go on over more lines. */
+    WRAPPED
+  }
+
+  /**
+   * A matrix {@code matrix [rows, columns] cell}.
+   *
+   * @param rows the number of rows
+   * @param columns the number of columns
+   * @param cell the reader of each cell
+   * @param boundary how rows relate to lines
+   * @param keyword the keyword {@code strict} or {@code wrapped}, or null for free rows
+   * @param region the keyword {@code matrix} through the last part
+   */
+  public record Matrix(
+      Expression rows,
+      Expression columns,
+      Reader cell,
+      Rows boundary,
+      @Nullable Region keyword,
+      Region region)
       implements Reader {}
 
   /**

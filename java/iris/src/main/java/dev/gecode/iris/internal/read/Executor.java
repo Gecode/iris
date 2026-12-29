@@ -7,6 +7,7 @@ import dev.gecode.iris.Span;
 import dev.gecode.iris.internal.prepare.Plan;
 import dev.gecode.iris.internal.prepare.Prepared;
 import dev.gecode.iris.internal.prepare.Shape;
+import dev.gecode.iris.internal.syntax.Ast;
 import dev.gecode.iris.internal.syntax.LargeStack;
 import dev.gecode.iris.internal.syntax.Region;
 import dev.gecode.iris.internal.syntax.Text;
@@ -50,19 +51,13 @@ public final class Executor {
   private final Evaluator evaluator;
   private final Witnesses witnesses;
 
-  /** The start columns and rows of the records and arrays being read, outermost first. */
-  private int[] pendingColumns = new int[8];
-
-  private int[] pendingRows = new int[8];
-  private int pending;
-
-  /** The number of pending starts already set by a token. */
-  private int started;
-
   /** The start column and row of the record whose checks run now. */
   private int recordStarts = -1;
 
   private int recordRow;
+
+  /** Whether a field of that record has set its start. */
+  private boolean recordStarted;
 
   private Executor(Prepared prepared, Text input) {
     this.prepared = prepared;
@@ -160,91 +155,117 @@ public final class Executor {
   }
 
   private @Nullable Span source(Shape shape, int row) {
-    return switch (shape) {
-      case Shape.ScalarShape scalar -> {
-        Column columnSpans = spans[scalar.column()];
-        if (columnSpans != null && row < columnSpans.size()) {
-          long packed = columnSpans.get(row);
-          yield input.text().span((int) (packed >>> 32), (int) packed);
-        }
-        yield start(scalar.starts(), row);
+    if (shape instanceof Shape.ScalarShape scalar) {
+      Column columnSpans = spans[scalar.column()];
+      if (columnSpans != null && row < columnSpans.size()) {
+        long packed = columnSpans.get(row);
+        return input.text().span((int) (packed >>> 32), (int) packed);
       }
-      case Shape.ArrayShape array -> start(array.starts(), row);
-      case Shape.RecordShape record -> start(record.starts(), row);
+    }
+    return emptySpan(start(startsOf(shape), row));
+  }
+
+  private @Nullable Span emptySpan(int at) {
+    return at < 0 ? null : input.text().span(at, at);
+  }
+
+  /** Returns the start column of the values of {@code shape}, or -1. */
+  private static int startsOf(Shape shape) {
+    return switch (shape) {
+      case Shape.ScalarShape scalar -> scalar.starts();
+      case Shape.Rows rows -> rows.starts();
+      case Shape.RecordShape record -> record.starts();
     };
   }
 
-  private @Nullable Span start(int column, int row) {
+  /** Returns entry {@code row} of start column {@code column}, or -1 if there is none. */
+  private int start(int column, int row) {
     if (column < 0 || column >= starts.length) {
-      return null;
+      return Input.NONE;
     }
     Column columnStarts = starts[column];
-    if (columnStarts == null || row >= columnStarts.size()) {
-      return null;
-    }
-    int at = (int) columnStarts.get(row);
-    return input.text().span(at, at);
+    return columnStarts == null || row >= columnStarts.size()
+        ? Input.NONE
+        : (int) columnStarts.get(row);
   }
 
   /** Returns the location of the record whose checks run now. */
   Witnesses.Located currentRecord() {
-    return new Witnesses.Located(path.toList(), start(recordStarts, recordRow));
+    return new Witnesses.Located(path.toList(), emptySpan(start(recordStarts, recordRow)));
   }
 
-  // Starts of records and arrays.
-
-  private void beginStart(int column, int row) {
-    if (column < 0 || column >= starts.length) {
-      return;
-    }
-    Column columnStarts = starts[column];
-    if (columnStarts != null) {
-      columnStarts.put(row, input.position());
-    }
-    if (pending == pendingColumns.length) {
-      pendingColumns = Arrays.copyOf(pendingColumns, pending * 2);
-      pendingRows = Arrays.copyOf(pendingRows, pending * 2);
-    }
-    pendingColumns[pending] = column;
-    pendingRows[pending++] = row;
+  /** Returns the location of the explicit path {@code at} of a failed check. */
+  private Witnesses.Located explicit(Plan.Load at) {
+    Place place = witnesses.explicit(at);
+    return place == null ? currentRecord() : located(place);
   }
 
-  private void endStart(int column) {
+  // Starts of records, arrays and matrices: where their first element starts, or where the cursor
+  // was before an empty one.
+
+  /** Returns where the input of the value at {@code place} starts, or {@link Input#NONE}. */
+  private int inputStart(Place place) {
+    if (place.shape() instanceof Shape.ScalarShape scalar) {
+      Column columnSpans = spans[scalar.column()];
+      return columnSpans == null || place.row() >= columnSpans.size()
+          ? Input.NONE
+          : (int) (columnSpans.get(place.row()) >>> 32);
+    }
+    return start(startsOf(place.shape()), place.row());
+  }
+
+  private void putStart(int column, int row, int at) {
     if (column >= 0 && column < starts.length) {
-      pending--;
-      started = Math.min(started, pending);
+      Column columnStarts = starts[column];
+      if (columnStarts != null) {
+        columnStarts.put(row, at);
+      }
     }
   }
 
-  /** Records that the records and arrays not yet started start at {@code at}. */
-  private void started(int at) {
-    for (; started < pending; started++) {
-      Column columnStarts = starts[pendingColumns[started]];
-      if (columnStarts != null) {
-        columnStarts.put(pendingRows[started], at);
-      }
+  /**
+   * Starts the current record at its first field that has a start.
+   *
+   * @param at where a field just read starts, or {@link Input#NONE} for a derived value
+   */
+  private void startRecord(int at) {
+    if (at >= 0 && !recordStarted) {
+      recordStarted = true;
+      putStart(recordStarts, recordRow, at);
     }
   }
 
   // Statements.
 
+  /** Reads a record, or the fields that a bare line block adds to the current one. */
   private void block(Plan.Block block, int row) {
-    int depth = block.depth();
-    rows[depth] = row;
+    rows[block.depth()] = row;
+    if (block.starts() < 0) {
+      actions(block, row);
+      return;
+    }
     int outerStarts = recordStarts;
     int outerRow = recordRow;
-    if (block.starts() >= 0) {
-      recordStarts = block.starts();
-      recordRow = row;
-    }
-    beginStart(block.starts(), row);
+    boolean outerStarted = recordStarted;
+    beginRecord(block.starts(), row);
+    actions(block, row);
+    recordStarts = outerStarts;
+    recordRow = outerRow;
+    recordStarted = outerStarted;
+  }
+
+  private void beginRecord(int column, int row) {
+    recordStarts = column;
+    recordRow = row;
+    recordStarted = false;
+    putStart(column, row, input.position());
+  }
+
+  private void actions(Plan.Block block, int row) {
     for (Plan.Action action : block.actions()) {
       LargeStack.stopIfInterrupted();
       action(action, row);
     }
-    endStart(block.starts());
-    recordStarts = outerStarts;
-    recordRow = outerRow;
   }
 
   /** Extends the result path with a field, unless its value is discarded. */
@@ -264,8 +285,11 @@ public final class Executor {
     switch (action) {
       case Plan.ReadField(String name, Plan.Reader reader) -> {
         enter(name);
-        read(reader, row);
+        int start = read(reader, row);
         leave(name);
+        if (name != null) {
+          startRecord(start);
+        }
       }
       case Plan.Compute(String name, Plan.Expr value, int column) -> {
         path.push(name);
@@ -276,7 +300,11 @@ public final class Executor {
             places = new Origins();
             origins[column] = places;
           }
-          places.put(row, witnesses.select(value));
+          Place selected = witnesses.select(value);
+          places.put(row, selected);
+          if (selected != null) {
+            startRecord(inputStart(selected));
+          }
         }
         path.pop();
       }
@@ -296,10 +324,7 @@ public final class Executor {
       case Plan.Expect(Region literal, byte[] token) -> expect(literal, token);
       case Plan.LineOf line -> lineOf(line);
       case Plan.SkipBlankLines(Region keyword) -> {
-        int extra = input.finishLine();
-        if (extra >= 0) {
-          throw extraToken(keyword, extra);
-        }
+        finishLine(keyword);
         input.skipBlankLines();
       }
       case Plan.Run(Plan.Reader reader) -> read(reader, row);
@@ -308,7 +333,9 @@ public final class Executor {
 
   private IrisException checkFailed(Plan.Check check) {
     List<IrisError.Witness> context = new ArrayList<>();
-    Witnesses.Located witness = witnesses.witness(check.condition(), context);
+    Plan.Load at = check.at();
+    Witnesses.Located witness =
+        at == null ? witnesses.witness(check.condition(), context) : explicit(at);
     return new IrisException(
         new IrisError(
             ErrorCode.E_CHECK_FAILED,
@@ -334,7 +361,6 @@ public final class Executor {
           start,
           end);
     }
-    started(start);
     input.consume(end);
   }
 
@@ -361,17 +387,30 @@ public final class Executor {
 
   // Readers.
 
-  private void read(Plan.Reader reader, int row) {
-    switch (reader) {
+  /**
+   * Runs {@code reader}, which stores its value at {@code row}.
+   *
+   * @return where the value starts in the input, if the read tracks starts
+   */
+  private int read(Plan.Reader reader, int row) {
+    return switch (reader) {
       case Plan.Scalar scalar -> {
         store(scalar, row, scalar(scalar));
         span(scalar, row, lastStart, lastEnd);
+        yield lastStart;
       }
-      case Plan.Block block -> block(block, row);
+      case Plan.Block block -> {
+        block(block, row);
+        yield start(block.starts(), row);
+      }
       case Plan.Line line -> line(line, row);
-      case Plan.PatternLine pattern -> pattern(pattern, row);
+      case Plan.PatternLine pattern -> {
+        pattern(pattern, row);
+        yield start(pattern.starts(), row);
+      }
       case Plan.Repeat repeat -> repeat(repeat, row);
-    }
+      case Plan.Matrix matrix -> matrix(matrix, row);
+    };
   }
 
   /** Stores the value of a scalar read whose token ended where the cursor is. */
@@ -412,7 +451,6 @@ public final class Executor {
         int start = locate(scalar);
         int end = input.tokenEnd(start);
         long value = finishInt(scalar, bounds, parseInt(scalar, start, end), start, end);
-        started(start);
         input.consume(end);
         spanLast(start, end);
         yield value;
@@ -420,7 +458,6 @@ public final class Executor {
       case WORD -> {
         int start = locate(scalar);
         int end = input.tokenEnd(start);
-        started(start);
         input.consume(end);
         spanLast(start, end);
         yield intern(start, end);
@@ -428,7 +465,6 @@ public final class Executor {
       case REST -> {
         int start = PatternMatcher.trimStart(bytes, input.position(), input.limit());
         int end = PatternMatcher.trimEnd(bytes, start, input.limit());
-        started(start);
         input.consume(input.limit());
         spanLast(start, end);
         yield intern(start, end);
@@ -436,7 +472,6 @@ public final class Executor {
       case RAW -> {
         int start = input.position();
         int end = input.limit();
-        started(start);
         input.consume(end);
         spanLast(start, end);
         yield intern(start, end);
@@ -533,25 +568,35 @@ public final class Executor {
   }
 
   private void startLine(Region keyword) {
-    int extra = input.finishLine();
-    if (extra >= 0) {
-      throw extraToken(keyword, extra);
-    }
+    finishLine(keyword);
     if (!input.nextLine()) {
       throw missing(keyword, "expected a line");
     }
     input.startLine();
-    started(input.position());
   }
 
-  private void line(Plan.Line line, int row) {
-    startLine(line.keyword());
-    read(line.body(), row);
+  /** Ends the bounded line, which must hold nothing more. */
+  private void endLine(Region keyword) {
     int extra = input.extraInLine();
     if (extra >= 0) {
-      throw extraToken(line.keyword(), extra);
+      throw extraToken(keyword, extra);
     }
     input.endLine();
+  }
+
+  /** Finishes a line that tokens were read from; it must hold nothing more. */
+  private void finishLine(Region keyword) {
+    int extra = input.finishLine();
+    if (extra >= 0) {
+      throw extraToken(keyword, extra);
+    }
+  }
+
+  private int line(Plan.Line line, int row) {
+    startLine(line.keyword());
+    int start = read(line.body(), row);
+    endLine(line.keyword());
+    return start;
   }
 
   private IrisException extraToken(Region keyword, int start) {
@@ -570,10 +615,14 @@ public final class Executor {
     startLine(pattern.keyword());
     int depth = pattern.depth();
     rows[depth] = row;
-    beginStart(pattern.starts(), row);
+    int outerStarts = recordStarts;
+    int outerRow = recordRow;
+    boolean outerStarted = recordStarted;
+    if (pattern.starts() >= 0) {
+      beginRecord(pattern.starts(), row);
+    }
     int start = PatternMatcher.trimStart(bytes, input.position(), input.limit());
     int end = PatternMatcher.trimEnd(bytes, start, input.limit());
-    started(start);
     int[] slices = PatternMatcher.match(bytes, start, end, pattern.parts());
     if (slices == null) {
       throw inputError(
@@ -601,20 +650,28 @@ public final class Executor {
         store(scalar, row, value);
         span(scalar, row, sliceStart, sliceEnd);
         leave(name);
+        if (name != null) {
+          startRecord(sliceStart);
+        }
       }
     }
-    endStart(pattern.starts());
+    if (pattern.starts() >= 0) {
+      recordStarts = outerStarts;
+      recordRow = outerRow;
+      recordStarted = outerStarted;
+    }
     input.consume(input.limit());
     input.endLine();
   }
 
-  private void repeat(Plan.Repeat repeat, int row) {
+  private int repeat(Plan.Repeat repeat, int row) {
     Column ends = offsets[repeat.offsets()];
     int base = (int) ends.get(row);
-    beginStart(repeat.starts(), row);
+    int start = input.position();
+    putStart(repeat.starts(), row, start);
     int count =
         switch (repeat.count()) {
-          case Plan.Times times -> times(repeat, times, base);
+          case Plan.Times times -> elements(repeat, count(times, "the count"), base);
           case Plan.ReadCount(Plan.Scalar scalar) -> {
             long read = scalar(scalar);
             yield elements(repeat, read, base);
@@ -624,23 +681,81 @@ public final class Executor {
           case Plan.UntilSentinel until -> untilSentinel(repeat, until, base);
         };
     ends.add((long) base + count);
-    endStart(repeat.starts());
+    return start(repeat.starts(), row);
   }
 
-  private int times(Plan.Repeat repeat, Plan.Times times, int base) {
+  /** Evaluates a count or matrix dimension, which must not be negative. */
+  private long count(Plan.Times times, String what) {
     long count = evaluator.scalar(times.count());
     if (count < 0) {
-      throw new IrisException(
-          new IrisError(
-              ErrorCode.E_EVAL_COUNT,
-              "the count " + count + " is negative",
-              prepared.spec().span(times.region()),
-              null,
-              path.toList(),
-              null,
-              List.of()));
+      throw evaluationError(
+          ErrorCode.E_EVAL_COUNT, what + " " + count + " is negative", times.region());
     }
-    return elements(repeat, count, base);
+    return count;
+  }
+
+  private int matrix(Plan.Matrix matrix, int row) {
+    Shape.MatrixShape shape = matrix.shape();
+    int start = input.position();
+    long rowCount = count(matrix.rows(), "the number of rows");
+    long columns = count(matrix.columns(), "the number of columns");
+    values[shape.columns()].put(row, columns);
+    Column rowEnds = offsets[shape.offsets()];
+    Column cellEnds = offsets[shape.element().offsets()];
+    int firstRow = (int) rowEnds.get(row);
+    int firstCell = (int) cellEnds.get(firstRow);
+    for (long k = 0; k < rowCount; k++) {
+      int matrixRow = rowOf(firstRow, k);
+      path.push(k);
+      matrixRow(matrix, columns, matrixRow, start);
+      path.pop();
+    }
+    rowEnds.add(firstRow + rowCount);
+    int cells = (int) cellEnds.get(firstRow + (int) rowCount);
+    if (cells > firstCell) {
+      start = start(shape.element().starts(), firstRow);
+    }
+    putStart(shape.starts(), row, start);
+    return start;
+  }
+
+  /** Reads row {@code row} of a matrix entered at {@code entry}. */
+  private void matrixRow(Plan.Matrix matrix, long columns, int row, int entry) {
+    LargeStack.stopIfInterrupted();
+    Region keyword = matrix.keyword();
+    boolean wrapped = matrix.boundary() == Ast.Rows.WRAPPED && columns > 0;
+    if (keyword != null && wrapped) {
+      finishLine(keyword);
+    } else if (keyword != null && matrix.boundary() == Ast.Rows.STRICT) {
+      startLine(keyword);
+    }
+    Shape.ArrayShape shape = matrix.shape().element();
+    int base = offset(shape.offsets(), row);
+    putStart(shape.starts(), row, entry);
+    for (long k = 0; k < columns; k++) {
+      path.push(k);
+      int start = read(matrix.cell(), rowOf(base, k));
+      if (k == 0) {
+        putStart(shape.starts(), row, start);
+      }
+      path.pop();
+    }
+    offsets[shape.offsets()].add(base + columns);
+    if (keyword != null && wrapped) {
+      finishLine(keyword);
+    } else if (keyword != null && matrix.boundary() == Ast.Rows.STRICT) {
+      endLine(keyword);
+    }
+  }
+
+  /**
+   * Returns the row of element {@code index} of the collection whose rows start at {@code base}.
+   */
+  private static int rowOf(int base, long index) {
+    if (base + index >= Integer.MAX_VALUE - 8 || index >= Integer.MAX_VALUE) {
+      throw new IllegalStateException("resource stop: a column of the result is full");
+    }
+    return base + (int) index;
   }
 
   /** Reads {@code count} elements, which is not negative. */
@@ -653,15 +768,23 @@ public final class Executor {
 
   private void element(Plan.Repeat repeat, long index, int base) {
     LargeStack.stopIfInterrupted();
-    if ((long) base + index >= Integer.MAX_VALUE - 8) {
-      throw new IllegalStateException("resource stop: a column of the result is full");
-    }
+    int row = rowOf(base, index);
     path.push(index);
     if (repeat.index() >= 0) {
       evaluator.set(repeat.index(), index);
     }
-    read(repeat.element(), base + (int) index);
+    int start = read(repeat.element(), row);
+    if (index == 0) {
+      startArray(repeat, start);
+    }
     path.pop();
+  }
+
+  /** Starts the array being read at its first element, which starts at {@code at}. */
+  private void startArray(Plan.Repeat repeat, int at) {
+    if (at >= 0) {
+      putStart(repeat.starts(), offsets[repeat.offsets()].size() - 1, at);
+    }
   }
 
   private int open(Plan.Repeat repeat, Plan.Open open, int base) {
@@ -669,10 +792,7 @@ public final class Executor {
     while (true) {
       int entry;
       if (open.line() != null) {
-        int extra = input.finishLine();
-        if (extra >= 0) {
-          throw extraToken(open.line(), extra);
-        }
+        finishLine(open.line());
         if (!input.nextLine()) {
           return count;
         }
@@ -687,7 +807,10 @@ public final class Executor {
       if (repeat.index() >= 0) {
         evaluator.set(repeat.index(), count);
       }
-      read(repeat.element(), base + count);
+      int start = read(repeat.element(), base + count);
+      if (count == 0) {
+        startArray(repeat, start);
+      }
       if (input.position() <= entry) {
         throw new IrisException(
             new IrisError(
@@ -707,10 +830,7 @@ public final class Executor {
   private int untilBlank(Plan.Repeat repeat, Plan.UntilBlank until, int base) {
     int count = 0;
     while (true) {
-      int extra = input.finishLine();
-      if (extra >= 0) {
-        throw extraToken(until.until(), extra);
-      }
+      finishLine(until.until());
       if (!input.nextLine()) {
         if (until.orEof()) {
           return count;
@@ -759,11 +879,13 @@ public final class Executor {
         sentinel = parsed == until.value();
         value = sentinel || bounds == null ? parsed : finishInt(scalar, bounds, parsed, start, end);
       }
-      started(start);
       input.consume(end);
       if (sentinel) {
         path.pop();
         return count;
+      }
+      if (count == 0) {
+        startArray(repeat, start);
       }
       store(scalar, base + count, value);
       span(scalar, base + count, start, end);

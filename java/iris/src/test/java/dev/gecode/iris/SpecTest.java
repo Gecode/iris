@@ -97,9 +97,8 @@ class SpecTest {
 
   @Test
   void refusesALaterFormWithItsTask() {
-    assertRefused("v1-038", () -> Spec.parse("m: matrix [2, 2] int\n"));
-    assertRefused("v1-038", () -> Spec.parse("n: int\ncheck n > 0 at n \"never\"\n"));
     assertRefused("v1-040", () -> Spec.parse("x: float\n"));
+    assertRefused("v1-040", () -> Spec.parse("w: word\nm: matrix[2, 2] int layout w\n"));
     assertRefused("v1-039", () -> Spec.parse("xs: [2] int\ncheck present(xs) \"x\"\n"));
     Spec spec = Spec.parse("n: int\n");
     assertRefused("v1-043", () -> spec.read("1".getBytes(UTF_8), "in", Params.of("k", "1")));
@@ -239,6 +238,7 @@ class SpecTest {
     assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 12, 12, "x: int\ncheck\n x > 0 \"m\"\n");
     assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 6, 7, "x = 1\n+ 2\n");
     assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 16, 17, "x: int\nsubtract 1\n");
+    assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 7, 7, "x: 0..<\n\n");
   }
 
   @Test
@@ -268,6 +268,15 @@ class SpecTest {
     assertSourceError(ErrorCode.E_SOURCE_TYPE, 13, 17, "x: [until 0] line int\n");
     assertSourceError(ErrorCode.E_SOURCE_TYPE, 13, 22, "x: [until 0] [until 0] int\n");
     assertSourceError(ErrorCode.E_SOURCE_TYPE, 9, 13, "type T = word\nx: [until 0] T\n");
+  }
+
+  @Test
+  void aMatrixReadsNumericCellsFromIntDimensions() {
+    assertSourceError(ErrorCode.E_SOURCE_TYPE, 16, 20, "x: matrix[1, 1] word\n");
+    assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 16, 20, "x: matrix[1, 1] line int\n");
+    assertSourceError(ErrorCode.E_SOURCE_TYPE, 18, 24, "w: word\nx: matrix[w == w, 1] int\n");
+    assertSourceError(
+        ErrorCode.E_SOURCE_CONTEXT, 30, 36, "x: line { m: matrix[1, 1] int strict }\n");
   }
 
   @Test

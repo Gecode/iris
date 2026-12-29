@@ -5,22 +5,25 @@ import dev.gecode.iris.internal.read.Storage;
 import java.util.Iterator;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Objects;
+import java.util.function.IntFunction;
 
 /**
- * A value of read data: an int, a bool, a string, a record or an array.
+ * A value of read data: an int, a bool, a string, a record, an array or a matrix.
  *
- * <p>Records and arrays are views of the columns of the {@link Data} they come from. They copy
- * nothing and keep only that data alive, and like it they are immutable, so threads can share them.
- * {@link ArrayValue#project} and {@link RecordValue#project} select a field through arrays without
- * copying, as {@code jobs.steps.duration} does in a reader spec. A later step adds scalar types, so
- * a {@code switch} over the forms needs a default branch until the language is complete.
+ * <p>Records, arrays and matrices are views of the columns of the {@link Data} they come from. They
+ * copy nothing and keep only that data alive, and like it they are immutable, so threads can share
+ * them. {@link ArrayValue#project} and {@link RecordValue#project} select a field through arrays
+ * without copying, as {@code jobs.steps.duration} does in a reader spec. A later step adds scalar
+ * types, so a {@code switch} over the forms needs a default branch until the language is complete.
  */
 public sealed interface Value
     permits Value.IntValue,
         Value.BoolValue,
         Value.StringValue,
         Value.RecordValue,
-        Value.ArrayValue {
+        Value.ArrayValue,
+        Value.MatrixValue {
   /** {@return the schema of the value} */
   Schema schema();
 
@@ -66,7 +69,7 @@ public sealed interface Value
   record StringValue(String value) implements Value {
     /** Checks the string. */
     public StringValue {
-      java.util.Objects.requireNonNull(value);
+      Objects.requireNonNull(value);
     }
 
     @Override
@@ -91,6 +94,7 @@ public sealed interface Value
           };
       case Shape.RecordShape record -> new RecordValue(storage, record, row);
       case Shape.ArrayShape array -> new ArrayValue(storage, array, row);
+      case Shape.MatrixShape matrix -> new MatrixValue(storage, matrix, row);
     };
   }
 
@@ -199,6 +203,18 @@ public sealed interface Value
      */
     public ArrayValue getArray(String name) {
       return asArray(get(name), name);
+    }
+
+    /**
+     * Returns the matrix of field {@code name}.
+     *
+     * @param name the field name
+     * @return the matrix
+     * @throws IllegalArgumentException if the record has no such field
+     * @throws IllegalStateException if the field is not a matrix
+     */
+    public MatrixValue getMatrix(String name) {
+      return asMatrix(get(name), name);
     }
 
     /**
@@ -326,22 +342,25 @@ public sealed interface Value
     }
 
     /**
+     * Returns matrix element {@code index}.
+     *
+     * @param index the zero-based index
+     * @return the matrix
+     * @throws IndexOutOfBoundsException if there is no such element
+     * @throws IllegalStateException if the elements are not matrices
+     */
+    public MatrixValue getMatrix(int index) {
+      return asMatrix(get(index), "[" + index + "]");
+    }
+
+    /**
      * Copies the elements of an array of ints.
      *
      * @return the ints in order
      * @throws IllegalStateException if the elements are not ints
      */
     public long[] toLongArray() {
-      if (!(shape.element() instanceof Shape.ScalarShape(int column, var type, int starts))
-          || type != dev.gecode.iris.internal.prepare.Type.Scalar.INT) {
-        throw new IllegalStateException("the elements are " + shape.element().schema().toJson());
-      }
-      int start = start();
-      long[] ints = new long[size()];
-      for (int k = 0; k < ints.length; k++) {
-        ints[k] = storage.value(column, start + k);
-      }
-      return ints;
+      return ints(storage, shape.element(), start(), size());
     }
 
     /**
@@ -359,22 +378,7 @@ public sealed interface Value
 
     @Override
     public Iterator<Value> iterator() {
-      return new Iterator<>() {
-        private int next;
-
-        @Override
-        public boolean hasNext() {
-          return next < size();
-        }
-
-        @Override
-        public Value next() {
-          if (!hasNext()) {
-            throw new NoSuchElementException();
-          }
-          return get(next++);
-        }
-      };
+      return elements(size(), this::get);
     }
 
     @Override
@@ -383,6 +387,126 @@ public sealed interface Value
       Data.writeJson(out, this);
       return out.toString();
     }
+  }
+
+  /**
+   * A matrix of numbers. It keeps its number of columns even without rows, and is no array of
+   * arrays: its rows have one length and its cells follow each other row by row.
+   */
+  final class MatrixValue implements Value, Iterable<ArrayValue> {
+    private final Storage storage;
+    private final Shape.MatrixShape shape;
+    private final int row;
+
+    MatrixValue(Storage storage, Shape.MatrixShape shape, int row) {
+      this.storage = storage;
+      this.shape = shape;
+      this.row = row;
+    }
+
+    @Override
+    public Schema.MatrixSchema schema() {
+      return shape.schema();
+    }
+
+    private int firstRow() {
+      return storage.offset(shape.offsets(), row);
+    }
+
+    /** {@return the number of rows} */
+    public int rows() {
+      return storage.offset(shape.offsets(), row + 1) - firstRow();
+    }
+
+    /**
+     * Returns the number of columns.
+     *
+     * @return the number of columns, which exceeds an int only in a matrix without rows
+     */
+    public long columns() {
+      return storage.value(shape.columns(), row);
+    }
+
+    /**
+     * Returns row {@code index}, a view of this matrix.
+     *
+     * @param index the zero-based index
+     * @return the row
+     * @throws IndexOutOfBoundsException if there is no such row
+     */
+    public ArrayValue row(int index) {
+      return new ArrayValue(
+          storage, shape.element(), firstRow() + Objects.checkIndex(index, rows()));
+    }
+
+    /**
+     * Returns the int cell in row {@code row} and column {@code column}.
+     *
+     * @param row the zero-based row
+     * @param column the zero-based column
+     * @return the int
+     * @throws IndexOutOfBoundsException if there is no such cell
+     * @throws IllegalStateException if the cells are not ints
+     */
+    public long getLong(int row, int column) {
+      return row(row).getLong(column);
+    }
+
+    /**
+     * Copies the cells of a matrix of ints, row by row.
+     *
+     * @return the ints, {@code rows() * columns()} of them
+     * @throws IllegalStateException if the cells are not ints
+     */
+    public long[] toLongArray() {
+      int first = storage.offset(shape.element().offsets(), firstRow());
+      int end = storage.offset(shape.element().offsets(), firstRow() + rows());
+      return ints(storage, shape.element().element(), first, end - first);
+    }
+
+    @Override
+    public Iterator<ArrayValue> iterator() {
+      return elements(rows(), this::row);
+    }
+
+    @Override
+    public String toString() {
+      StringBuilder out = new StringBuilder();
+      Data.writeJson(out, this);
+      return out.toString();
+    }
+  }
+
+  /** Copies {@code size} ints of {@code shape} from row {@code start}. */
+  private static long[] ints(Storage storage, Shape shape, int start, int size) {
+    if (!(shape instanceof Shape.ScalarShape(int column, var type, int starts))
+        || type != dev.gecode.iris.internal.prepare.Type.Scalar.INT) {
+      throw new IllegalStateException("the elements are " + shape.schema().toJson());
+    }
+    long[] ints = new long[size];
+    for (int k = 0; k < size; k++) {
+      ints[k] = storage.value(column, start + k);
+    }
+    return ints;
+  }
+
+  private static <V> Iterator<V> elements(int size, IntFunction<V> get) {
+    return new Iterator<>() {
+      private int next;
+
+      @Override
+      public boolean hasNext() {
+        return next < size;
+      }
+
+      @Override
+      public V next() {
+        if (!hasNext()) {
+          throw new NoSuchElementException();
+        }
+        return get.apply(next++);
+      }
+    };
   }
 
   private static BoolValue asBool(Value value, String what) {
@@ -418,5 +542,12 @@ public sealed interface Value
       return array;
     }
     throw new IllegalStateException(what + " is " + value.schema().toJson() + ", not an array");
+  }
+
+  private static MatrixValue asMatrix(Value value, String what) {
+    if (value instanceof MatrixValue matrix) {
+      return matrix;
+    }
+    throw new IllegalStateException(what + " is " + value.schema().toJson() + ", not a matrix");
   }
 }

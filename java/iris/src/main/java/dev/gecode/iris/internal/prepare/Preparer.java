@@ -187,7 +187,7 @@ public final class Preparer {
   void span(Shape shape) {
     switch (shape) {
       case Shape.ScalarShape scalar -> spannedColumns.add(scalar.column());
-      case Shape.ArrayShape array -> span(array.element());
+      case Shape.Rows rows -> span(rows.element());
       case Shape.RecordShape record -> record.fields().forEach(this::span);
     }
   }
@@ -255,10 +255,11 @@ public final class Preparer {
           checkDefinition(reader, view);
           scope.bind(name.text(), new Scope.TypeName(reader, view));
         }
-        case Ast.Check(Region keyword, Expression condition, String message) -> {
+        case Ast.Check(Region keyword, Expression condition, Ast.Path at, String message) -> {
           checks = true;
           Plan.Expr prepared = expressions.condition(condition, scope);
-          actions.add(new Plan.Check(keyword, prepared, message));
+          Plan.Load location = at == null ? null : expressions.location(at, scope);
+          actions.add(new Plan.Check(keyword, prepared, location, message));
         }
         case Ast.Expect(Ast.Literal token) -> {
           actions.add(
@@ -431,6 +432,7 @@ public final class Preparer {
             Start.LINE);
       }
       case Ast.Repeat repeat -> repeat(repeat, scope, context);
+      case Ast.Matrix matrix -> matrix(matrix, scope, context);
       case Ast.NamedReader(Ast.Name name) -> {
         Scope.Binding binding = scope.lookup(name.text());
         if (binding == null) {
@@ -552,7 +554,7 @@ public final class Preparer {
       }
       case Ast.UntilSentinel(Region until, Expression sentinel) -> {
         element = reader(repeat.element(), scope, context);
-        count = sentinel(until, sentinel, element.plan(), sentinelRegion(repeat.element(), scope));
+        count = sentinel(until, sentinel, element.plan(), readerRegion(repeat.element(), scope));
         start = Start.TOKEN;
       }
     }
@@ -562,12 +564,42 @@ public final class Preparer {
         start);
   }
 
+  private Readied matrix(Ast.Matrix matrix, Scope scope, Context context) {
+    Plan.Times rows = dimension(matrix.rows(), scope);
+    Plan.Times columns = dimension(matrix.columns(), scope);
+    Region keyword = matrix.keyword();
+    if (keyword != null) {
+      startsLine(keyword, context);
+    }
+    Readied cell = reader(matrix.cell(), scope, context);
+    if (!(cell.plan() instanceof Plan.Scalar scalar) || scalar.kind() != Plan.ScalarKind.INT) {
+      throw error(
+          ErrorCode.E_SOURCE_TYPE,
+          "a matrix reads numeric cells",
+          readerRegion(matrix.cell(), scope));
+    }
+    var row = new Shape.ArrayShape(offsetColumns++, cell.shape(), startColumns++);
+    var shape = new Shape.MatrixShape(offsetColumns++, row, column(), startColumns++);
+    return new Readied(
+        new Plan.Matrix(rows, columns, matrix.boundary(), keyword, scalar, shape),
+        shape,
+        keyword == null ? Start.TOKEN : Start.LINE);
+  }
+
+  private Plan.Times dimension(Expression size, Scope scope) {
+    Plan.Expr prepared =
+        expressions.typed(
+            size, scope, Type.Scalar.INT, "a matrix dimension must be an int", size.region());
+    return new Plan.Times(prepared, size.region());
+  }
+
   /** Returns the keyword that starts the line of {@code reader}, or null if it starts none. */
   private static @Nullable Region lineKeyword(Plan.Reader reader) {
     return switch (reader) {
       case Plan.Scalar scalar -> null;
       case Plan.Line line -> line.keyword();
       case Plan.PatternLine line -> line.keyword();
+      case Plan.Matrix matrix -> matrix.keyword();
       case Plan.Repeat repeat ->
           switch (repeat.count()) {
             case Plan.Open open -> open.line();
@@ -594,10 +626,10 @@ public final class Preparer {
   }
 
   /**
-   * Returns the region that a sentinel of another type than {@code reader} reports: the reader, or
-   * its prefix if it is a line or a repetition, in its definition if it has a name.
+   * Returns the region that reports that {@code reader} has the wrong type for its place: the
+   * reader, or its prefix if it is a line or a repetition, in its definition if it has a name.
    */
-  private static Region sentinelRegion(Ast.Reader reader, Scope scope) {
+  private static Region readerRegion(Ast.Reader reader, Scope scope) {
     return switch (reader) {
       case Ast.Repeat repeat -> repeat.prefix();
       case Ast.Adjusted adjusted -> adjusted.scalar().region();
@@ -605,7 +637,7 @@ public final class Preparer {
       case Ast.PatternLine line -> line.keyword();
       case Ast.NamedReader(Ast.Name name)
           when scope.lookup(name.text()) instanceof Scope.TypeName(Ast.Reader named, Scope view) ->
-          sentinelRegion(named, view);
+          readerRegion(named, view);
       default -> reader.region();
     };
   }

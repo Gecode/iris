@@ -44,6 +44,11 @@ final class Json {
         schema(out, element);
         out.append('}');
       }
+      case Schema.MatrixSchema(Schema cell) -> {
+        out.append("{\"matrix\":");
+        schema(out, cell);
+        out.append('}');
+      }
       case Schema.RecordSchema(var fields) -> {
         out.append("{\"record\":[");
         for (int k = 0; k < fields.size(); k++) {

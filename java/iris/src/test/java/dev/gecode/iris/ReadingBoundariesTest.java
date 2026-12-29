@@ -1,6 +1,7 @@
 package dev.gecode.iris;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -12,8 +13,8 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
 /**
- * Boundaries of settings, line patterns, open repetitions and strings that the Specification's
- * examples do not reach.
+ * Boundaries of settings, line patterns, open repetitions, matrices and strings that the
+ * Specification's examples do not reach.
  */
 class ReadingBoundariesTest {
   @Test
@@ -111,5 +112,62 @@ class ReadingBoundariesTest {
     Spec wrapped = Spec.parse("rows: [2] [until 0] int\n");
     String json = wrapped.read("1\n-3 2 0 4\n\n0\n").toJson();
     assertTrue(json.endsWith("\"data\":{\"rows\":[[1,-3,2],[4]]}}\n"), json);
+  }
+
+  @Test
+  void aMatrixReadsByRowsAndCells() {
+    Data data =
+        Spec.parse("n: int\nm: matrix[2, n] 1.. subtract 1\nms: [2 as i] matrix[i, 2] int\n")
+            .read("3  1 2 3 4\n5 6  7 8\n");
+    Value.MatrixValue matrix = data.root().getMatrix("m");
+    assertEquals(2, matrix.rows());
+    assertEquals(3, matrix.columns());
+    assertArrayEquals(new long[] {0, 1, 2, 3, 4, 5}, matrix.toLongArray());
+    assertArrayEquals(new long[] {3, 4, 5}, matrix.row(1).toLongArray());
+    assertEquals(5, matrix.getLong(1, 2));
+    assertThrows(IndexOutOfBoundsException.class, () -> matrix.row(2));
+    assertThrows(IndexOutOfBoundsException.class, () -> matrix.getLong(0, 3));
+    assertThrows(IllegalStateException.class, () -> data.root().getArray("m"));
+    assertThrows(IllegalStateException.class, () -> data.root().getMatrix("n"));
+    int cells = 0;
+    for (Value.ArrayValue row : matrix) {
+      cells += row.size();
+    }
+    assertEquals(6, cells);
+
+    Value.ArrayValue matrices = data.root().getArray("ms");
+    assertEquals(0, matrices.getMatrix(0).rows());
+    assertEquals(2, matrices.getMatrix(0).columns());
+    assertEquals("{\"shape\":[1,2],\"rows\":[[7,8]]}", matrices.getMatrix(1).toString());
+  }
+
+  @Test
+  void aMatrixWithoutRowsKeepsAWidthBeyondAnInt() {
+    Value.MatrixValue matrix =
+        Spec.parse("n: 0..\nm: matrix[0, n] int\n")
+            .read("9223372036854775807")
+            .root()
+            .getMatrix("m");
+    assertEquals(Long.MAX_VALUE, matrix.columns());
+    assertEquals(0, matrix.toLongArray().length);
+  }
+
+  @Test
+  void aRecordStartsAtItsFirstFieldInTheData() {
+    Spec spec =
+        Spec.parse(
+            """
+            r: {
+              expect "row"
+              _: int
+              m: matrix[0, 2] int
+              n: int
+              next = n + 1
+              check next > 5 "small"
+            }
+            """);
+    IrisError error = assertThrows(IrisException.class, () -> spec.read("row 7 3\n", "in")).error();
+    assertEquals("r.next", PathElement.text(requireNonNull(error.path())));
+    assertEquals(new Span("in", 5, 5, 1, 6), error.inputSpan());
   }
 }

@@ -123,15 +123,9 @@ final class Expressions {
     return new Plan.Compare(left, comparison.operator(), right, type);
   }
 
-  /** Returns the shape of an array argument, or null if {@code argument} is no array. */
-  private static Shape.@Nullable ArrayShape array(Plan.Expr argument) {
-    return type(argument) instanceof Shape.ArrayShape array ? array : null;
-  }
-
   /** Returns the scalar type of the elements of an array argument, or null. */
   private static Type.@Nullable Scalar elements(Plan.Expr argument) {
-    Shape.ArrayShape array = array(argument);
-    return array == null ? null : array.element().scalar();
+    return type(argument) instanceof Shape.ArrayShape array ? array.element().scalar() : null;
   }
 
   private Plan.Expr call(Ast.Call call, Scope scope) {
@@ -149,8 +143,8 @@ final class Expressions {
     Type.Scalar elements = elements(argument);
     return switch (name) {
       case "size" -> {
-        if (array(argument) == null && scalar(argument) != Type.Scalar.STRING) {
-          throw typeError("size takes an array or a string", region);
+        if (!(type(argument) instanceof Shape.Rows) && scalar(argument) != Type.Scalar.STRING) {
+          throw typeError("size takes an array, a matrix or a string", region);
         }
         yield new Plan.Size(argument);
       }
@@ -202,9 +196,8 @@ final class Expressions {
     Ast.Name binder = aggregate.binder();
     preparer.checkLocalName(binder);
     Plan.Expr collection = expression(aggregate.collection(), scope);
-    Shape.ArrayShape array = array(collection);
-    if (array == null) {
-      throw typeError(name + " ranges over an array", region);
+    if (!(type(collection) instanceof Shape.Rows array)) {
+      throw typeError(name + " ranges over an array or the rows of a matrix", region);
     }
     Scope inner = scope.inner();
     int slot = preparer.slot();
@@ -217,6 +210,14 @@ final class Expressions {
     Plan.Expr body =
         typed(aggregate.body(), inner, required, name + " cannot aggregate this value", region);
     return new Plan.Fold(kind, slot, collection, filter, body, region);
+  }
+
+  /** Prepares the path that locates a failed check, which must name a value. */
+  Plan.Load location(Ast.Path path, Scope scope) {
+    if (path(path, scope) instanceof Plan.Load load) {
+      return load;
+    }
+    throw typeError("a check location must name a value", path.region());
   }
 
   /** Resolves a path, projecting fields through arrays. */
@@ -256,8 +257,8 @@ final class Expressions {
           type = selected;
         }
         case Ast.Subscript(Expression index, Region region) -> {
-          if (!(type instanceof Shape.ArrayShape array)) {
-            throw typeError("only an array has elements", region);
+          if (!(type instanceof Shape.Rows array)) {
+            throw typeError("only an array or a matrix has elements", region);
           }
           Plan.Expr prepared = expression(index, scope);
           if (scalar(prepared) != Type.Scalar.INT) {

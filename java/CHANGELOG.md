@@ -28,6 +28,11 @@
   `Schema` gains `BoolSchema` and `StringSchema`, `Value` gains `BoolValue`
   and `StringValue`, and `RecordValue` and `ArrayValue` gain `getBoolean` and
   `getString`.
+- `dev.gecode:iris` reads QAPLIB and tours with time windows: matrices of ints
+  in free, `strict` and `wrapped` rows, matrices and their rows in
+  expressions, and checks with an explicit `at` location. `Schema` gains
+  `MatrixSchema` and `Value` gains `MatrixValue`, which keeps the width of a
+  matrix without rows, and `RecordValue` and `ArrayValue` gain `getMatrix`.
 - The driver reads 1.0 `parse` and `read` requests, answers `E-CALL-VERSION`
   for any other language version, and refuses later forms with exit status 2.
   `catalog --format dzn` is misuse for good, since catalog data has no dzn

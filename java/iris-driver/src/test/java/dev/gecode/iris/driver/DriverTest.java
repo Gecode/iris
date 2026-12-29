@@ -154,10 +154,11 @@ class DriverTest {
 
   @Test
   void refusesASpecThatALaterTaskReads() throws IOException {
-    String matrix =
-        Files.writeString(directory.resolve("matrix.iris"), "m: matrix [1, 1] int\n").toString();
-    assertRefused("v1-038", "parse", matrix);
-    assertRefused("v1-038", "read", matrix, input);
+    String choice =
+        Files.writeString(directory.resolve("choice.iris"), "c: choice { \"a\" => A { x: int } }\n")
+            .toString();
+    assertRefused("v1-041", "parse", choice);
+    assertRefused("v1-041", "read", choice, input);
   }
 
   @ParameterizedTest

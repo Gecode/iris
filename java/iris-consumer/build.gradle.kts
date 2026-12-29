@@ -1,7 +1,7 @@
 plugins { id("iris.java-conventions") }
 
-// A consumer of the published module, as an application that reads job shop, DIMACS CNF and
-// PSPLIB instances would use it. It is not published.
+// A consumer of the published module, as an application that reads instances of several problems
+// would use it. It is not published.
 dependencies { implementation(project(":iris")) }
 
 val repository = rootDir.parentFile
@@ -10,12 +10,16 @@ val cases =
         "formats--format-cnf",
         "formats--format-psplib",
         "cases--format-psplib-short",
+        "formats--format-qaplib",
+        "cases--format-qaplib-short",
+        "formats--format-tsptw",
+        "cases--format-tsptw-window",
     )
 
 tasks.test {
   // A read must stop on a huge count before it allocates for it.
   maxHeapSize = "64m"
-  // The CNF and PSPLIB tests read the Specification's examples.
+  // The tests of the formats read the Specification's examples.
   systemProperty("iris.repository", repository.path)
   for (name in cases) {
     inputs

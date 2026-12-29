@@ -94,6 +94,23 @@ final class Paths {
         }
         yield false;
       }
+      case Plan.Matrix matrix -> {
+        Shape.MatrixShape shape = matrix.shape();
+        if (target.equals(shape)) {
+          yield true;
+        }
+        steps.addLast(new Step.Elements(shape.offsets()));
+        if (target.equals(shape.element())) {
+          yield true;
+        }
+        steps.addLast(new Step.Elements(shape.element().offsets()));
+        if (fills(matrix.cell().column())) {
+          yield true;
+        }
+        steps.removeLast();
+        steps.removeLast();
+        yield false;
+      }
       case Plan.Repeat repeat -> {
         if (target instanceof Shape.ArrayShape array && array.offsets() == repeat.offsets()) {
           yield true;

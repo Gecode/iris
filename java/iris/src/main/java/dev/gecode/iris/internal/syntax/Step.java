@@ -5,8 +5,6 @@ package dev.gecode.iris.internal.syntax;
  * cannot yet prepare or read, with its task in the development plan.
  */
 public enum Step {
-  /** Matrices and explicit check locations. */
-  TWO("v1-038"),
   /** Sections, vocabularies, sparse keys and presence. */
   THREE("v1-039"),
   /** Conditional readers, decimals, floats, dense keys and packed layouts. */

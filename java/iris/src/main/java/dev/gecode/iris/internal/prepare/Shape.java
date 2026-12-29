@@ -32,8 +32,8 @@ public sealed interface Shape extends Type {
   /** {@return whether the values are records, or arrays of records at some level} */
   default boolean hasFields() {
     Shape at = this;
-    while (at instanceof ArrayShape array) {
-      at = array.element();
+    while (at instanceof Rows rows) {
+      at = rows.element();
     }
     return at instanceof RecordShape;
   }
@@ -63,6 +63,23 @@ public sealed interface Shape extends Type {
     }
   }
 
+  /** The shape of a value with elements that an index selects: an array, or a matrix's rows. */
+  sealed interface Rows extends Shape permits ArrayShape, MatrixShape {
+    /** {@return the column of the offsets of the elements} */
+    int offsets();
+
+    /** {@return the shape of each element} */
+    Shape element();
+
+    /** {@return the start column of the value, or -1} */
+    int starts();
+
+    @Override
+    default Type.@Nullable Scalar scalar() {
+      return null;
+    }
+  }
+
   /**
    * An array.
    *
@@ -70,21 +87,36 @@ public sealed interface Shape extends Type {
    * @param element the shape of its elements
    * @param starts the start column of the array, or -1
    */
-  record ArrayShape(int offsets, Shape element, int starts) implements Shape {
+  record ArrayShape(int offsets, Shape element, int starts) implements Rows {
     @Override
     public Schema schema() {
       return new Schema.ArraySchema(element.schema());
     }
 
     @Override
-    public Type.@Nullable Scalar scalar() {
-      return null;
+    public @Nullable Shape select(String name) {
+      Shape selected = element.select(name);
+      return selected == null ? null : new ArrayShape(offsets, selected, starts);
+    }
+  }
+
+  /**
+   * A matrix, stored as the array of its rows, whose cells follow each other row by row.
+   *
+   * @param offsets the column of the offsets of its rows
+   * @param element the shape of a row, an array of scalars
+   * @param columns the value column of its number of columns, which a matrix without rows keeps
+   * @param starts the start column of the matrix, or -1
+   */
+  record MatrixShape(int offsets, ArrayShape element, int columns, int starts) implements Rows {
+    @Override
+    public Schema.MatrixSchema schema() {
+      return new Schema.MatrixSchema(element.element().schema());
     }
 
     @Override
     public @Nullable Shape select(String name) {
-      Shape selected = element.select(name);
-      return selected == null ? null : new ArrayShape(offsets, selected, starts);
+      return null;
     }
   }
 

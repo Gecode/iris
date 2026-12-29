@@ -78,9 +78,11 @@ public final class Plan {
    *
    * @param keyword the region of the keyword {@code check}
    * @param condition the condition, a bool
+   * @param at the path that locates a failure, or null for the witness of the condition
    * @param message the message of a failure
    */
-  public record Check(Region keyword, Expr condition, String message) implements Action {}
+  public record Check(Region keyword, Expr condition, @Nullable Load at, String message)
+      implements Action {}
 
   /**
    * Consumes one token equal to {@code token}.
@@ -115,7 +117,7 @@ public final class Plan {
   public record Run(Reader reader) implements Action {}
 
   /** A reader. */
-  public sealed interface Reader permits Scalar, Block, Line, PatternLine, Repeat {}
+  public sealed interface Reader permits Scalar, Block, Line, PatternLine, Repeat, Matrix {}
 
   /** What a scalar reader converts. */
   public enum ScalarKind {
@@ -232,6 +234,25 @@ public final class Plan {
    * @param starts the start column of the array, or -1
    */
   public record Repeat(Count count, int offsets, Reader element, int index, int starts)
+      implements Reader {}
+
+  /**
+   * Reads a matrix.
+   *
+   * @param rows the number of rows, an int
+   * @param columns the number of columns, an int
+   * @param boundary how rows relate to physical lines
+   * @param keyword the keyword {@code strict} or {@code wrapped}, or null for free rows
+   * @param cell the reader of each cell
+   * @param shape where the matrix is stored
+   */
+  public record Matrix(
+      Times rows,
+      Times columns,
+      Ast.Rows boundary,
+      @Nullable Region keyword,
+      Scalar cell,
+      Shape.MatrixShape shape)
       implements Reader {}
 
   /** How many elements an array reads. */

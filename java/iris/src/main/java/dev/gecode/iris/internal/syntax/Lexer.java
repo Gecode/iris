@@ -45,9 +45,6 @@ final class Lexer {
       LargeStack.stopIfInterrupted();
       next();
     }
-    if (!tokens.isEmpty() && tokens.getLast().kind() == Kind.NEWLINE) {
-      tokens.removeLast();
-    }
     tokens.add(new Token(Kind.END, bytes.length, bytes.length, null));
     return List.copyOf(tokens);
   }

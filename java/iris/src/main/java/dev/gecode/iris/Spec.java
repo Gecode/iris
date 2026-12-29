@@ -25,11 +25,12 @@ import org.jspecify.annotations.Nullable;
  * source error comes from {@link #parse}. A spec is immutable and keeps no state between reads, so
  * threads can share it and each read starts afresh.
  *
- * <p>This package reads the subset of the language that the opening job shop, DIMACS CNF and PSPLIB
- * need: int, adjusted int and string scalars, blocks, bounded lines and line patterns, counted,
- * open and terminated arrays, the input settings, named readers, discarded reads, local and
- * computed values, checked integer arithmetic and the aggregates. Parsing refuses any other form,
- * which a later task implements, with an {@link UnsupportedOperationException} naming that task.
+ * <p>This package reads the subset of the language that the opening job shop, DIMACS CNF, PSPLIB,
+ * QAPLIB and tours with time windows need: int, adjusted int and string scalars, blocks, bounded
+ * lines and line patterns, counted, open and terminated arrays, matrices, the input settings, named
+ * readers, discarded reads, local and computed values, checked integer arithmetic and the
+ * aggregates. Parsing refuses any other form, which a later task implements, with an {@link
+ * UnsupportedOperationException} naming that task.
  *
  * <p>Parsing and reading run on a shared pool of threads with large stacks, at most one per
  * available processor; further calls wait for a thread. A caller that is interrupted before or
