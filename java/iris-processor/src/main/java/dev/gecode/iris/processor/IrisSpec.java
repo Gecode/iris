@@ -14,9 +14,9 @@ import java.lang.annotation.Target;
  *
  * <ul>
  *   <li>{@code JobshopHandles}, with the parsed {@code Spec} as {@code spec}, a typed handle for
- *       each entry, named and typed as {@code iris gen --lang java} names and types it, and a
- *       {@code RecordReader} as {@code reader};
- *   <li>{@code JobshopData}, a record with a component for each entry, which {@code reader} reads.
+ *       each field of a result, named and typed as {@code iris gen --lang java} names and types it,
+ *       and a {@code RecordReader} as {@code reader};
+ *   <li>{@code JobshopData}, a record with a component for each field, which {@code reader} reads.
  * </ul>
  *
  * <pre>{@code
@@ -24,19 +24,25 @@ import java.lang.annotation.Target;
  * final class Jobshop {}
  *
  * Data data = JobshopHandles.spec.read(input);
- * List<long[]> machine = data.get(JobshopHandles.machine);
+ * List<long[]> machine = data.get(JobshopHandles.jobsStepsMachine);
  * JobshopData shop = JobshopHandles.reader.read(input);
+ * long first = shop.jobs().getFirst().steps().getFirst().machine();
  * }</pre>
  *
- * <p>A spec whose entries take more than 254 parameter slots in a record, where a {@code long} or
- * {@code double} component takes two, gets no record and no {@code reader}, since a constructor
- * takes at most 254; the processor notes it.
+ * <p>A field that holds a record has a record class of its own, nested in {@code JobshopData} and
+ * named after its path, such as {@code JobshopData.JobsSteps}. What a choice reads is a {@code
+ * Value.VariantValue}. A record with components of more than 254 parameter slots, where a {@code
+ * long} or {@code double} takes two, cannot have a class, since a constructor takes at most 254: a
+ * nested one is a {@code Value.RecordValue}, and without {@code JobshopData} there is no {@code
+ * reader}, which the processor notes.
+ *
+ * <p>A spec that names constants of libraries needs their declarations in {@link #libraries}.
  *
  * <p>A relative path resolves against the directory that the processor option {@code iris.root}
  * names, as in {@code -Airis.root=/path/to/project}, or without the option against the directory of
- * the annotated type's source file. The generated classes keep the text of the spec, so the file is
- * not needed at run time; a build that should regenerate them when the file changes declares it as
- * an input of the compilation.
+ * the annotated type's source file. The generated classes keep the text of the files, which are not
+ * needed at run time; a build that should regenerate them when a file changes declares it as an
+ * input of the compilation.
  *
  * <p>The annotation is kept only in the source, so the processor's jar is needed only to compile.
  */
@@ -50,4 +56,11 @@ public @interface IrisSpec {
    * @return the path, absolute or relative as the annotation's documentation says
    */
   String value();
+
+  /**
+   * The paths of the declarations of the libraries whose constants the reader spec names.
+   *
+   * @return the paths, absolute or relative as the annotation's documentation says
+   */
+  String[] libraries() default {};
 }

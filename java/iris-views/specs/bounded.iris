@@ -1,0 +1,4 @@
+# A constant of a library and a parameter.
+param most: 1..limits.most = 9
+n: 1..most
+x: [n] 0..limits.most

@@ -1,195 +1,255 @@
 package dev.gecode.iris.processor;
 
-import dev.gecode.iris.internal.syntax.OutputEntry;
-import dev.gecode.iris.internal.syntax.OutputEntry.Leaf;
-import dev.gecode.iris.internal.syntax.OutputEntry.Shape;
+import dev.gecode.iris.Schema;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The handle and record component of one entry, typed as {@code iris gen --lang java} types the
- * handle: {@code IntField<java.lang.Long>} with {@code int0} to {@code int3} and their kin up to
- * depth 3, {@code intN} reading a {@code Value} beyond, and {@code DynField} for an entry without
- * one value type and depth. A record component has the handle's view type, with a {@code List} for
- * each level beyond depth 3, a primitive for a required single number, and {@code Value} for an
- * open entry.
+ * The handle of one field of a successful read, named and typed as {@code iris gen --lang java}
+ * names and types it.
  *
- * @param identifier the Java identifier of the handle and the component
- * @param entry the entry's name
- * @param handleType the handle's type, such as {@code IntField<List<long[]>>}
+ * <p>This ports the handles of {@code rust/iris-gen/src/view.rs} and their Java types in {@code
+ * rust/iris-gen/src/java.rs}; the tests of {@code java/iris-views} compare the two.
+ *
+ * @param identifier the Java identifier
+ * @param path the field names from the root, joined with {@code .}
+ * @param type the type, such as {@code IntField<List<long[]>>}
  * @param factory the factory, such as {@code int2}
- * @param arguments the factory's arguments: the entry's name as a literal, and the depth of an
- *     {@code N} factory
- * @param optional whether the entry may be absent, so the handle calls {@code .optional()}
- * @param componentType the record component's type
- * @param slots the JVM parameter slots of the component
- * @param imports the imports of the handle and the component
+ * @param arguments the factory's arguments
  */
-record Handle(
-    String identifier,
-    String entry,
-    String handleType,
-    String factory,
-    List<String> arguments,
-    boolean optional,
-    String componentType,
-    int slots,
-    List<String> imports) {
-  /** The deepest entry with a factory for its view type; deeper ones read a {@code Value}. */
-  private static final int DEEPEST_VIEW_TYPE = 3;
+record Handle(String identifier, String path, String type, String factory, List<String> arguments) {
+  /** The deepest handle with a depth; deeper ones are dynamic. */
+  private static final int DEEPEST_STATIC = 8;
 
-  private static final String VALUE = "dev.gecode.iris.Value";
-  private static final String LIST = "java.util.List";
-  private static final String NULLABLE = "org.jspecify.annotations.Nullable";
+  /** The deepest handle whose values are lists and arrays; deeper ones read {@code Values}. */
+  private static final int DEEPEST_PLAIN = 3;
+
+  /** What a handle's values are. */
+  private enum Kind {
+    INT("int", "IntField", "java.lang.", "Long", "long[]"),
+    BIGINT("bigint", "BigIntField", "", "BigInteger", null),
+    FLOAT("float", "FloatField", "java.lang.", "Double", "double[]"),
+    BOOL("bool", "BoolField", "java.lang.", "Boolean", null),
+    STRING("string", "StringField", "java.lang.", "String", null),
+    RECORD("record", "RecordField", "Value.", "RecordValue", null),
+    VARIANT("variant", "RecordField", "Value.", "VariantValue", null),
+    INT_MATRIX("intMatrix", "IntMatrixField", "Value.", "MatrixValue", null),
+    FLOAT_MATRIX("floatMatrix", "FloatMatrixField", "Value.", "MatrixValue", null),
+    BIGINT_MATRIX("bigintMatrix", "BigIntMatrixField", "Value.", "MatrixValue", null);
+
+    /** What a factory's name starts with. */
+    final String prefix;
+
+    /** The class of the handles. */
+    final String field;
+
+    /** The package or enclosing class of the type of one value. */
+    final String scope;
+
+    /** The type of one value. */
+    final String element;
+
+    /** The array of required values, or null if their list is a {@code List}. */
+    final @Nullable String array;
+
+    Kind(String prefix, String field, String scope, String element, @Nullable String array) {
+      this.prefix = prefix;
+      this.field = field;
+      this.scope = scope;
+      this.element = element;
+      this.array = array;
+    }
+
+    static Kind of(Schema leaf) {
+      return switch (leaf) {
+        case Schema.IntSchema ints -> INT;
+        case Schema.BigIntSchema bigs -> BIGINT;
+        case Schema.FloatSchema floats -> FLOAT;
+        case Schema.BoolSchema bools -> BOOL;
+        case Schema.StringSchema strings -> STRING;
+        case Schema.RecordSchema record -> RECORD;
+        case Schema.VariantSchema variant -> VARIANT;
+        case Schema.MatrixSchema(Schema.FloatSchema cell) -> FLOAT_MATRIX;
+        case Schema.MatrixSchema(Schema.BigIntSchema cell) -> BIGINT_MATRIX;
+        case Schema.MatrixSchema matrix -> INT_MATRIX;
+        case Schema.ArraySchema array -> throw new IllegalArgumentException("an array is no leaf");
+        case Schema.OptionalSchema optional ->
+            throw new IllegalArgumentException("an optional value is no leaf");
+      };
+    }
+
+    boolean hasFields() {
+      return this == RECORD || this == VARIANT;
+    }
+  }
+
+  /** The fields of one name in the records that one path reaches. */
+  private static final class Member {
+    /** The field's schemas, one for each record that has it. */
+    final List<Schema> schemas = new ArrayList<>();
+  }
 
   /**
-   * The package of the platform types that the generated classes qualify, so that classes of the
-   * same simple names in the annotated type's package cannot take their place.
+   * What the schemas of one member agree on.
+   *
+   * @param leaves the schemas below arrays and optional wrappers
+   * @param arrays the arrays above them
+   * @param maybe whether a wrapper is optional
    */
-  private static final String JAVA_LANG = "java.lang.";
+  private record Shape(List<Schema> leaves, int arrays, boolean maybe) {
+    /** {@return what the values are, or null if some are records and some variants} */
+    @Nullable Kind kind() {
+      List<Kind> kinds = leaves.stream().map(Kind::of).distinct().toList();
+      return kinds.size() == 1 ? kinds.getFirst() : null;
+    }
+  }
 
-  /** Returns the handle of {@code entry}, named {@code identifier}. */
-  static Handle of(OutputEntry entry, String identifier) {
-    String name = Literals.quoted(entry.name());
-    boolean optional = entry.possiblyAbsent();
-    List<String> imports = new ArrayList<>();
-    if (!(entry.shape() instanceof Shape.Typed typed)) {
-      imports.add("dev.gecode.iris.build.DynField");
-      imports.add(VALUE);
-      if (optional) {
-        imports.add(NULLABLE);
+  /** Records that one path reaches, whose fields still need handles. */
+  private record Pending(List<Schema> records, String path, int arrays, boolean maybe) {}
+
+  /**
+   * {@return a handle for each field of the results that {@code root} describes: the fields of a
+   * record in order, then those of each of its records}
+   *
+   * @throws NameClashException if two handles would have one name
+   */
+  static List<Handle> of(Schema.RecordSchema root) throws NameClashException {
+    List<Handle> handles = new ArrayList<>();
+    Map<String, String> owners = new HashMap<>();
+    Deque<Pending> pending = new ArrayDeque<>();
+    pending.push(new Pending(List.of(root), "", 0, false));
+    while (!pending.isEmpty()) {
+      Pending current = pending.pop();
+      List<Schema.RecordSchema> records = records(current.records());
+      List<Pending> children = new ArrayList<>();
+      for (Map.Entry<String, Member> entry : members(records).entrySet()) {
+        String path = current.path() + entry.getKey();
+        String identifier = Names.handle(path.replace('.', '_'));
+        String owner = owners.put(identifier, path);
+        if (owner != null) {
+          throw new NameClashException(owner, path, identifier);
+        }
+        List<Schema> schemas = entry.getValue().schemas;
+        Shape shape = shape(schemas);
+        if (shape == null) {
+          handles.add(dynamic(identifier, path));
+          continue;
+        }
+        int depth = current.arrays() + shape.arrays();
+        boolean maybe = current.maybe() || schemas.size() < records.size() || shape.maybe();
+        Kind kind = shape.kind();
+        handles.add(
+            kind == null || depth > DEEPEST_STATIC
+                ? dynamic(identifier, path)
+                : typed(identifier, path, kind, depth, maybe));
+        if (kind == null || kind.hasFields()) {
+          children.add(new Pending(shape.leaves(), path + ".", depth, maybe));
+        }
       }
-      return new Handle(
-          identifier,
-          entry.name(),
-          "DynField",
-          "dynamic",
-          List.of(name),
-          false,
-          nullable("Value", optional),
-          1,
-          imports);
-    }
-    Leaf leaf = typed.leaf();
-    int depth = typed.depth();
-    String handleClass =
-        switch (leaf) {
-          case INT -> "IntField";
-          case FLOAT -> "FloatField";
-          case NUM -> "NumField";
-          case STRING -> "StringField";
-        };
-    imports.add("dev.gecode.iris.build." + handleClass);
-    String prefix = leaf == Leaf.STRING ? "string" : leaf.text();
-    String viewType;
-    String factory;
-    List<String> arguments;
-    if (depth > DEEPEST_VIEW_TYPE) {
-      imports.add(VALUE);
-      viewType = nullable("Value", optional);
-      factory = prefix + "N";
-      arguments = List.of(name, String.valueOf(depth));
-    } else {
-      viewType = nullable(viewType(leaf, depth), optional);
-      factory = prefix + depth;
-      arguments = List.of(name);
-    }
-    String componentType = componentType(leaf, depth, optional);
-    if (componentType.contains("List<") || viewType.contains("List<")) {
-      imports.add(LIST);
-    }
-    if (optional) {
-      imports.add(NULLABLE);
-    }
-    boolean wide = componentType.equals("long") || componentType.equals("double");
-    return new Handle(
-        identifier,
-        entry.name(),
-        handleClass + "<" + viewType + ">",
-        factory,
-        arguments,
-        optional,
-        componentType,
-        wide ? 2 : 1,
-        imports);
-  }
-
-  /** {@return whether the component needs {@code @Entry} to name its entry} */
-  boolean renamed() {
-    return !identifier.equals(entry);
-  }
-
-  /**
-   * The type that {@code data.get} returns for {@code leaf} at {@code depth}, as the factories type
-   * it: {@code Long}, {@code long[]} and a {@code List} for each further level for integers, and
-   * {@code List<String>} and {@code List<Number>} at depth 1, with {@code java.lang} types
-   * qualified.
-   */
-  private static String viewType(Leaf leaf, int depth) {
-    String single =
-        switch (leaf) {
-          case INT -> JAVA_LANG + "Long";
-          case FLOAT -> JAVA_LANG + "Double";
-          case NUM -> JAVA_LANG + "Number";
-          case STRING -> JAVA_LANG + "String";
-        };
-    if (depth == 0) {
-      return single;
-    }
-    return "List<".repeat(depth - 1) + row(leaf) + ">".repeat(depth - 1);
-  }
-
-  private static String row(Leaf leaf) {
-    return switch (leaf) {
-      case INT -> "long[]";
-      case FLOAT -> "double[]";
-      case NUM -> "List<" + JAVA_LANG + "Number>";
-      case STRING -> "List<" + JAVA_LANG + "String>";
-    };
-  }
-
-  /**
-   * The record component's type: {@link #viewType} at any depth, with a primitive for a required
-   * single integer or float.
-   */
-  private static String componentType(Leaf leaf, int depth, boolean optional) {
-    if (depth == 0 && !optional && leaf == Leaf.INT) {
-      return "long";
-    }
-    if (depth == 0 && !optional && leaf == Leaf.FLOAT) {
-      return "double";
-    }
-    return nullable(viewType(leaf, depth), optional);
-  }
-
-  /**
-   * {@code type} with JSpecify's {@code @Nullable} where it applies: before a class's simple name,
-   * after its package, and between the element type and {@code []} of an array.
-   */
-  private static String nullable(String type, boolean optional) {
-    if (!optional) {
-      return type;
-    }
-    if (type.endsWith("[]")) {
-      return type.substring(0, type.length() - 2) + " @Nullable []";
-    }
-    int packageEnd = type.startsWith(JAVA_LANG) ? JAVA_LANG.length() : 0;
-    return type.substring(0, packageEnd) + "@Nullable " + type.substring(packageEnd);
-  }
-
-  /** Returns the handles of {@code entries}, with identifiers from one {@link Identifiers}. */
-  static List<Handle> of(List<OutputEntry> entries) {
-    var identifiers = new Identifiers();
-    List<Handle> handles = new ArrayList<>(entries.size());
-    for (OutputEntry entry : entries) {
-      handles.add(of(entry, identifiers.of(entry.name())));
+      children.reversed().forEach(pending::push);
     }
     return handles;
   }
 
-  /** {@return the component's {@code @Entry} annotation and type, or null if none is needed} */
-  @Nullable String entryAnnotation() {
-    return renamed() ? "@Entry(" + Literals.quoted(entry) + ")" : null;
+  /** {@return the records of {@code schemas}, which are records and variants} */
+  private static List<Schema.RecordSchema> records(List<Schema> schemas) {
+    List<Schema.RecordSchema> records = new ArrayList<>();
+    for (Schema schema : schemas) {
+      if (schema instanceof Schema.RecordSchema record) {
+        records.add(record);
+      } else if (schema instanceof Schema.VariantSchema variant) {
+        variant.arms().forEach(arm -> records.add(arm.record()));
+      }
+    }
+    return records;
+  }
+
+  /** {@return the members of {@code records} by name, in the order of their first appearance} */
+  private static Map<String, Member> members(List<Schema.RecordSchema> records) {
+    Map<String, Member> members = new LinkedHashMap<>();
+    for (Schema.RecordSchema record : records) {
+      for (Schema.FieldSchema field : record.fields()) {
+        members.computeIfAbsent(field.name(), name -> new Member()).schemas.add(field.schema());
+      }
+    }
+    return members;
+  }
+
+  /**
+   * {@return the shape of {@code schemas}, or null if they disagree about the values or the arrays}
+   *
+   * <p>Records agree whatever their fields are, since a record value has those of the arm that was
+   * read.
+   */
+  private static @Nullable Shape shape(List<Schema> schemas) {
+    List<Schema> leaves = new ArrayList<>();
+    int arrays = 0;
+    boolean maybe = false;
+    for (Schema schema : schemas) {
+      Schema leaf = schema;
+      int depth = 0;
+      while (true) {
+        if (leaf instanceof Schema.OptionalSchema(Schema present)) {
+          maybe = true;
+          leaf = present;
+        } else if (leaf instanceof Schema.ArraySchema(Schema element)) {
+          depth++;
+          leaf = element;
+        } else {
+          break;
+        }
+      }
+      if (leaves.isEmpty()) {
+        arrays = depth;
+      } else {
+        Schema first = leaves.getFirst();
+        boolean agrees =
+            leaf.equals(first) || (Kind.of(leaf).hasFields() && Kind.of(first).hasFields());
+        if (depth != arrays || !agrees) {
+          return null;
+        }
+      }
+      leaves.add(leaf);
+    }
+    return new Shape(leaves, arrays, maybe);
+  }
+
+  private static Handle dynamic(String identifier, String path) {
+    return new Handle(identifier, path, "DynField", "dynamic", List.of(Literals.quoted(path)));
+  }
+
+  private static Handle typed(
+      String identifier, String path, Kind kind, int depth, boolean optional) {
+    String literal = Literals.quoted(path);
+    if (depth > DEEPEST_PLAIN) {
+      return new Handle(
+          identifier,
+          path,
+          kind.field + "<Values>",
+          kind.prefix + "N",
+          List.of(literal, String.valueOf(depth)));
+    }
+    String factory =
+        optional ? "optional" + Names.capitalized(kind.prefix) + depth : kind.prefix + depth;
+    String type;
+    int lists = depth;
+    if (optional) {
+      type = kind.scope + "@Nullable " + kind.element;
+    } else if (kind.array != null && depth > 0) {
+      type = kind.array;
+      lists--;
+    } else {
+      type = kind.scope + kind.element;
+    }
+    for (int level = 0; level < lists; level++) {
+      type = (optional ? "@Nullable " : "") + "List<" + type + ">";
+    }
+    return new Handle(identifier, path, kind.field + "<" + type + ">", factory, List.of(literal));
   }
 }

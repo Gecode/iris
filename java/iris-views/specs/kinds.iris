@@ -1,0 +1,20 @@
+# Every kind of value, required and optional, at depths 0 to 4.
+i: { a: int, b: [2] int, c: [1] [2] int, d: [1] [1] [2] int, e: [1] [1] [1] [2] int }
+f: { a: float, b: [2] float, c: [1] [2] float, d: [1] [1] [2] float, e: [1] [1] [1] [2] float }
+s: { a: word, b: [2] word, c: [1] [2] word, d: [1] [1] [2] word, e: [1] [1] [1] [2] word }
+g: { a: bigint, b: [2] bigint, c: [1] [2] bigint, d: [1] [1] [2] bigint }
+t = i.a > 0
+ts: [2] { q: int, r = q > 0 }
+m: { a: matrix[1, 2] int, b: [1] matrix[1, 2] float, c: matrix[2, 1] bigint }
+v: choice {
+  "one" => one { i: int, only: [2] int }
+  "two" => two { i: int, r: { x: float } }
+}
+sections until eof {
+  optional oi: after "OI" [2] int
+  optional of: after "OF" [2] [1] float
+  optional os: "OS" word
+  optional og: after "OG" bigint
+  optional or: after "OR" [2] { x: int, m: matrix[1, 1] int }
+  optional om: after "OM" matrix[1, 1] float
+}

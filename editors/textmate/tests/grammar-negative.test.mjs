@@ -71,6 +71,7 @@ test('reader specs are Iris 1.0 outside the listed 0.1 roots', () => {
     'editors/jetbrains/src/test/resources/dimacs-cnf/dimacs-cnf.iris',
     'editors/textmate/tests/corpus/1.0/structure.iris',
     'editors/textmate/tests/assertions/scopes-1.0.iris',
+    'java/iris-views/specs/spellings.iris',
   ]) {
     assert.equal(languageVersion(path), '1.0', path);
   }
@@ -78,7 +79,6 @@ test('reader specs are Iris 1.0 outside the listed 0.1 roots', () => {
     'conformance/cases/0.1/example/spec.iris',
     'rust/iris-syntax/tests/fixtures/gecode/jobshop.iris',
     'java/release-check/specs/numbers.iris',
-    'java/iris-views/specs/jobshop.iris',
     'site/examples/tutorial/dimacs.iris',
     'editors/textmate/tests/corpus/structure.iris',
     'editors/textmate/tests/corpus/gecode/jobshop.iris',

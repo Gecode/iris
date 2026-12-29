@@ -96,6 +96,47 @@ pub const ARM_TYPES_INPUTS: &[&str] = &[
     "a 1 a 1 a 2 a 4 a x 7\n",
 ];
 
+/// Arms with other types at paths of the result, which has the types of the
+/// arm that the checks settle: a scalar, an array, a record, a choice and a
+/// computed value.
+pub const SETTLED_ARMS: &str = r#"t: choice {
+  "a" => a { y: int }
+  "b" => b {
+    y: word
+    check y != "x" "not x"
+  }
+  "c" => c { y: [2] int }
+  "d" => d {
+    z: choice { "x" => x {} }
+    y = z
+  }
+}
+check t is a "not a"
+check t.y > 0 "positive"
+r: choice {
+  "a" => a { v: { w: int } }
+  "b" => b { v: choice { "x" => x { w: float } } }
+}
+check r is a "not a"
+check r.v.w > 0 "positive"
+d: [2] choice {
+  "a" => a { z: [2] int }
+  "b" => b { z: int }
+}
+check all(x in d: x is a) "all a"
+"#;
+
+/// Inputs for [`SETTLED_ARMS`]: one that it accepts and one for each arm
+/// that a check refuses.
+pub const SETTLED_ARMS_INPUTS: &[&str] = &[
+    "a 3 a 4 a 1 2 a 3 4\n",
+    "b w a 4 a 1 2 a 3 4\n",
+    "c 1 2 a 4 a 1 2 a 3 4\n",
+    "d x a 4 a 1 2 a 3 4\n",
+    "a 3 b x 1.5 a 1 2 a 3 4\n",
+    "a 3 a 4 a 1 2 b 3\n",
+];
+
 /// A case that reads each of `inputs` with the spec at `spec`.
 pub fn input_cases(spec: &Path, inputs: &[&str]) -> Vec<Case> {
     let name = spec.file_stem().unwrap().to_string_lossy();

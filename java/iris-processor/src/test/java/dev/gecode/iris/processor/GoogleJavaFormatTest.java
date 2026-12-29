@@ -3,23 +3,27 @@ package dev.gecode.iris.processor;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.stream.Collectors.joining;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.googlejavaformat.java.Formatter;
 import com.google.googlejavaformat.java.FormatterException;
 import com.google.googlejavaformat.java.ImportOrderer;
 import com.google.googlejavaformat.java.JavaFormatterOptions;
 import com.google.googlejavaformat.java.RemoveUnusedImports;
+import dev.gecode.iris.Library;
+import dev.gecode.iris.Schema;
+import dev.gecode.iris.Spec;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 /**
  * The classes that the processor writes are as google-java-format lays them out, across the widths
- * where a layout changes: names of entries, types and paths, the number and width of a record's
+ * where a layout changes: names of fields, types and paths, the number and width of a record's
  * components, and the number and width of the lines of a spec. {@code java/iris-views} checks the
  * classes of every format and of its specs with google-java-format through Spotless.
  */
@@ -65,32 +69,42 @@ class GoogleJavaFormatTest {
   }
 
   /** The generator of the classes that {@code type} annotated with {@code path} gets. */
-  private static Generator generator(String packageName, String type, String path, String text) {
-    List<Handle> handles = Handle.of(IrisSpecProcessor.entries(text.getBytes(UTF_8), path));
-    boolean fits = Generator.slots(handles) <= Generator.MOST_RECORD_SLOTS;
+  private static Generator generator(
+      String packageName, String type, String path, String text, Generator.Declaration... libraries)
+      throws NameClashException {
+    Schema.RecordSchema schema =
+        Spec.parse(
+                text.getBytes(UTF_8),
+                path,
+                Stream.of(libraries)
+                    .map(library -> Library.parse(library.text(), library.path()))
+                    .toList())
+            .schema();
     return new Generator(
         packageName,
         type + "Handles",
-        fits ? type + "Data" : null,
         true,
         path,
         packageName.isEmpty() ? type : packageName + "." + type,
         text,
-        handles);
+        List.of(libraries),
+        Handle.of(schema),
+        RecordType.of(type + "Data", schema));
   }
 
-  /** Checks both classes of {@code generator}, and returns it. */
-  private Generator check(Generator generator) throws FormatterException {
+  /** Checks both classes of {@code generator}, and returns whether it has a record. */
+  private static boolean check(Generator generator) throws FormatterException {
     assertFormatted(generator.handlesSource());
     CHECKED.incrementAndGet();
-    if (generator.recordClass() != null) {
-      assertFormatted(generator.recordSource());
-      CHECKED.incrementAndGet();
+    if (generator.records().isEmpty()) {
+      return false;
     }
-    return generator;
+    assertFormatted(generator.recordSource());
+    CHECKED.incrementAndGet();
+    return true;
   }
 
-  private Generator check(String text) throws FormatterException {
+  private static boolean check(String text) throws FormatterException, NameClashException {
     return check(generator("formats", "Format", "format.iris", text));
   }
 
@@ -98,119 +112,194 @@ class GoogleJavaFormatTest {
     return IntStream.range(0, count).mapToObj(index -> text).collect(joining());
   }
 
-  @Test
-  void entriesOfEveryKindAndWidth() throws FormatterException {
-    var spec = new StringBuilder("c: int\n");
-    for (int length = 1; length <= 130; length++) {
-      String name = "n".repeat(length);
-      spec.append(name).append("_i: int\n");
-      spec.append(name).append("_f[1][1][1]: float\n");
-      spec.append("if c {\n  ").append(name).append("_s: word\n}\n");
-      spec.append("if c {\n  ").append(name).append("_d[1][1][1][1][1][1][1][1]: num\n}\n");
-      spec.append(name).append("_x: int\nlet ").append(name).append("_x = \"s\"\n");
+  /** A spec whose fields are of every kind, some of them optional. */
+  private static final class Fields {
+    /** Readers whose values have each kind. */
+    static final List<String> READERS =
+        List.of(
+            "int",
+            "float",
+            "word",
+            "bigint",
+            "matrix[1, 1] int",
+            "matrix[1, 1] float",
+            "choice { \"a\" => a { }, otherwise => b { } }");
+
+    private final StringBuilder required = new StringBuilder("c: int\n");
+    private final StringBuilder optional = new StringBuilder();
+    private int labels;
+
+    /** Adds a field of {@code reader} inside {@code depth} arrays. */
+    void add(String name, String reader, int depth, boolean isOptional) {
+      String declaration = ": " + repeat(depth, "[1] ") + reader + "\n";
+      if (isOptional) {
+        optional
+            .append("  optional ")
+            .append(name)
+            .append(": after \"L")
+            .append(labels++)
+            .append("\" ");
+        optional.append(declaration, 2, declaration.length());
+      } else {
+        required.append(name).append(declaration);
+      }
     }
-    // So many entries take more slots than a record has: the handles class gets a note instead.
-    assertNull(check(spec.toString()).recordClass());
+
+    String text() {
+      return optional.isEmpty()
+          ? required.toString()
+          : required + "sections until eof {\n" + optional + "}\n";
+    }
   }
 
   @Test
-  void recordsOfEveryWidth() throws FormatterException {
-    String[] kinds = {": int", "[1][1]: float", "[1]: word", ": num"};
+  void fieldsOfEveryKindAndWidth() throws FormatterException, NameClashException {
+    for (String reader : Fields.READERS) {
+      var fields = new Fields();
+      for (int length = 1; length <= 130; length++) {
+        String name = "n".repeat(length);
+        fields.add(name + "_r", reader, 0, false);
+        fields.add(name + "_a", reader, 3, false);
+        fields.add(name + "_o", reader, 0, true);
+        fields.add(name + "_d", reader, 7, true);
+        fields.add(name + "_x", reader, 9, false);
+      }
+      // So many fields take more slots than a record has: the handles class gets a note instead.
+      assertFalse(check(fields.text()), reader);
+    }
+  }
+
+  @Test
+  void recordsOfEveryWidth() throws FormatterException, NameClashException {
+    String[] readers = {"int", "float", "word", "bigint"};
+    int[] depths = {0, 2, 1, 0};
     for (int count = 1; count <= 4; count++) {
       for (int length = 1; length <= 60; length++) {
-        var spec = new StringBuilder("c: int\n");
+        var fields = new Fields();
         for (int index = 0; index < count; index++) {
           String name = "v" + index + "_" + "r".repeat(length);
-          spec.append(index % 2 == 0 ? "" : "if c {\n").append(name).append(kinds[index]);
-          spec.append(index % 2 == 0 ? "\n" : "\n}\n");
+          fields.add(name, readers[index], depths[index], index % 2 == 1);
         }
-        assertNotNull(check(spec.toString()).recordClass());
+        assertTrue(check(fields.text()));
       }
     }
   }
 
-  /** The value types of entries, as a spec writes them. */
-  private static final List<String> VALUE_TYPES = List.of("int", "float", "num", "word");
+  @Test
+  void nestedRecordsOfEveryWidth() throws FormatterException, NameClashException {
+    for (int length = 1; length <= 110; length++) {
+      String name = "r".repeat(length);
+      String text =
+          name
+              + ": [1] { a: int, b_c: float, d: { "
+              + name
+              + ": word, e: bigint } }\nz: { "
+              + name
+              + ": { } }\nsections until eof {\n  optional o_"
+              + name
+              + ": after \"o\" [1] { x: [1] { y: int } }\n}\n";
+      assertTrue(check(text));
+    }
+  }
 
   /**
-   * The deepest entry that the declarations are checked at. A component's type grows by six columns
+   * The deepest field that the declarations are checked at. A component's type grows by six columns
    * with each level, and google-java-format breaks it after each {@code <}, four columns further
    * in: from depth 23 on, every {@code <} of a component starts beyond column 100, so every level
    * breaks, and a deeper type adds only more of the same lines.
    */
   private static final int DEEPEST = 32;
 
-  private static String dimensions(int depth) {
-    return "[1]".repeat(depth);
-  }
+  /** The depth from which on every handle is dynamic, whatever the depth. */
+  private static final int DYNAMIC = 9;
 
-  /**
-   * {@return {@code entry}, of {@code valueType} at {@code depth}, inside a condition if {@code
-   * optional}}
-   */
-  private static String entry(String entry, String valueType, int depth, boolean optional) {
-    String declaration = entry + dimensions(depth) + ": " + valueType + "\n";
-    return optional ? "if c {\n  " + declaration + "}\n" : declaration;
+  /** Readers whose Java types differ in form: an array, a qualified name and a plain one. */
+  private static final List<String> FORMS = List.of("int", "word", "bigint", "matrix[1, 1] int");
+
+  /** Checks the record of {@code text}, and the handles too where the depth can change them. */
+  private static void checkAtDepth(int depth, String text)
+      throws FormatterException, NameClashException {
+    Generator generator = generator("formats", "Format", "format.iris", text);
+    if (depth <= DYNAMIC) {
+      assertFormatted(generator.handlesSource());
+      CHECKED.incrementAndGet();
+    }
+    assertFormatted(generator.recordSource());
+    CHECKED.incrementAndGet();
   }
 
   @Test
-  void declarationsOfEveryDepthAndNameWidth() throws FormatterException {
-    // Every value type, required and optional, with names from one character to the 24 that
-    // identifiers are cut to: components, handle fields, and both across the width of a line.
+  void declarationsOfEveryDepthAndNameWidth() throws FormatterException, NameClashException {
+    // Every form, required and optional, with names across the width of a line, in 3 records.
     for (int depth = 0; depth <= DEEPEST; depth++) {
-      var spec = new StringBuilder("c: int\n");
-      for (int kind = 0; kind < 2 * VALUE_TYPES.size(); kind++) {
-        char first = (char) ('p' + kind);
-        for (int length = 1; length <= 24; length++) {
-          String name = first + "x".repeat(length - 1);
-          spec.append(entry(name, VALUE_TYPES.get(kind / 2), depth, kind % 2 == 1));
+      for (int part = 0; part < 3; part++) {
+        var fields = new Fields();
+        for (int length = 1 + part; length <= 90; length += 3) {
+          for (int kind = 0; kind < 2 * FORMS.size(); kind += 1 + (depth + length) % 2) {
+            String name = (char) ('p' + kind / 2) + "x".repeat(length - 1) + kind % 2;
+            fields.add(name, FORMS.get(kind / 2), depth, kind % 2 == 1);
+          }
         }
+        checkAtDepth(depth, fields.text());
       }
-      assertNotNull(check(spec.toString()).recordClass(), "depth " + depth);
     }
   }
 
   @Test
-  void renamedDeclarationsOfEveryDepth() throws FormatterException {
-    // Entries that need @Entry, with entry names up to 120 characters wide, whose identifiers are
-    // cut to 24 characters and then take numeric suffixes of up to three digits.
+  void renamedDeclarationsOfEveryDepth() throws FormatterException, NameClashException {
+    // Fields that need @FieldPath, with names up to 120 characters wide.
     for (int depth = 0; depth <= DEEPEST; depth++) {
-      var spec = new StringBuilder("c: int\n");
-      for (int length = 0; length <= 120; length++) {
-        int kind = (length + depth) % (2 * VALUE_TYPES.size());
+      var fields = new Fields();
+      for (int length = 1; length <= 120; length++) {
+        int kind = (length + depth) % (2 * Fields.READERS.size());
         String name = "r_" + "y".repeat(length);
-        spec.append(entry(name, VALUE_TYPES.get(kind / 2), depth, kind % 2 == 1));
+        fields.add(name, Fields.READERS.get(kind / 2), depth, kind % 2 == 1);
       }
-      assertNotNull(check(spec.toString()).recordClass(), "depth " + depth);
+      checkAtDepth(depth, fields.text());
     }
   }
 
   @Test
-  void aSingleDeepComponent() throws FormatterException {
+  void aSingleDeepComponent() throws FormatterException, NameClashException {
     // A record of one component, which has the whole line after the record's name to itself.
     for (int depth = 0; depth <= DEEPEST; depth++) {
-      for (String valueType : VALUE_TYPES) {
-        for (int length : new int[] {1, 12, 24}) {
-          String name = "v".repeat(length);
-          check(entry(name, valueType, depth, false));
-          check("c: int\n" + entry(name, valueType, depth, true));
-          check("c: int\n" + entry("v_" + name, valueType, depth, true));
+      for (String reader : FORMS) {
+        String declaration = ": " + repeat(depth, "[1] ") + reader + "\n";
+        String after = ": after \"L\"" + declaration.substring(1);
+        for (String name : List.of("v", "v".repeat(24))) {
+          checkAtDepth(depth, name + declaration);
+          checkAtDepth(depth, "sections until eof { optional " + name + after + "}");
         }
+        checkAtDepth(depth, "r_v" + declaration);
       }
     }
   }
 
   @Test
-  void recordsOfTheMostSlots() throws FormatterException {
+  void recordsOfTheMostSlots() throws FormatterException, NameClashException {
     String ints =
         IntStream.range(0, 126).mapToObj(index -> "v" + index + ": int\n").collect(joining());
-    assertNotNull(check(ints + "w0: word\n").recordClass());
-    assertNotNull(check(ints + "w0: word\nw1: word\n").recordClass());
-    assertNull(check(ints + "w0: word\nw1: word\nw2: word\n").recordClass());
+    assertTrue(check(ints + "w0: word\n"));
+    assertTrue(check(ints + "w0: word\nw1: word\n"));
+    assertFalse(check(ints + "w0: word\nw1: word\nw2: word\n"));
+    // A nested record of too many slots is an untyped value, and leaves the root its type.
+    assertTrue(check("r: {\n" + ints + "w0: word\nw1: word\nw2: word\n}\n"));
   }
 
   @Test
-  void specsOfEveryLineWidthAndCount() throws FormatterException {
+  void librariesOfEveryWidth() throws FormatterException, NameClashException {
+    for (int length = 1; length <= 110; length++) {
+      String name = "l".repeat(length);
+      var library = new Generator.Declaration(name + ".iris", "library " + name + "\nlet a = 1\n");
+      var second = new Generator.Declaration("b.iris", "library other_" + name + "\n");
+      check(generator("formats", "Format", "format.iris", "a: int\n", library));
+      check(generator("formats", "Format", "format.iris", "a: int\n", library, second));
+      check(generator("formats", "Format", "f.iris", "a: int\n" + repeat(1000, "#\n"), library));
+    }
+  }
+
+  @Test
+  void specsOfEveryLineWidthAndCount() throws FormatterException, NameClashException {
     for (int length = 1; length <= 110; length++) {
       check("n".repeat(length) + ": int\n");
       check("a: int\n" + "#".repeat(length) + "\n");
@@ -221,19 +310,19 @@ class GoogleJavaFormatTest {
       check(repeat(count, "#\n") + "a:int\n");
       check(repeat(count, "#\n") + "a:int");
     }
-    check("");
-    check("# only a comment");
+    check("a:int\n\n\n");
+    check("#\na: int");
   }
 
   @Test
-  void specsOfMoreLinesThanOneMethodHolds() throws FormatterException {
+  void specsOfMoreLinesThanOneMethodHolds() throws FormatterException, NameClashException {
     for (int count : new int[] {999, 1000, 1001, 2001, 2002}) {
       check(repeat(count - 1, "#\n") + "a: int\n");
     }
   }
 
   @Test
-  void pathsAndTypesOfEveryWidth() throws FormatterException {
+  void pathsAndTypesOfEveryWidth() throws FormatterException, NameClashException {
     for (int length = 1; length <= 150; length++) {
       String path = "p".repeat(length) + ".iris";
       String spaced =

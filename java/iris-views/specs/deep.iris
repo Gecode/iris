@@ -1,19 +1,4 @@
-repeat 1 {
-repeat 1 {
-repeat 1 {
-repeat 1 {
-repeat 1 {
-repeat 1 {
-repeat 1 {
-repeat 1 {
-repeat 1 {
-v: int
-}
-}
-}
-}
-}
-}
-}
-}
-}
+# Records and values in up to nine arrays: the types change at depths 4 and 9.
+a: [1] { b: [1] { c: [1] { d: [1] { e: [1] { f: [1] { g: [1] { h: [1] { i: [1] int } } } } } } } }
+x: [1] [2] [1] [2] word
+y: [2] [1] [1] [1] [1] [1] [1] [1] [1] float

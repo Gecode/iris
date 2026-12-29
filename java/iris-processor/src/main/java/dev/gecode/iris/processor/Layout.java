@@ -3,7 +3,6 @@ package dev.gecode.iris.processor;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import org.jspecify.annotations.Nullable;
 
 /**
  * The layouts that google-java-format gives the generated classes, so that it leaves them as they
@@ -193,70 +192,6 @@ final class Layout {
     return MEMBER_COLUMN + (lines.size() > 1 ? 2 : 1) * CONTINUATION;
   }
 
-  /**
-   * {@return the lines of the handle declaration {@code public static final type name =
-   * factory(arguments);} at {@link #MEMBER_COLUMN}, with {@code .optional()} after the call if
-   * {@code optional}, as {@code iris gen --lang java} lays it out: on one line, broken after {@code
-   * =}, then with the call and {@code .optional()} apart, then with the arguments on a line of
-   * their own or each on one}
-   */
-  static List<String> handle(
-      String type, String name, String factory, List<String> arguments, boolean optional) {
-    String modifiers = "public static final ";
-    String call = factory + "(" + String.join(", ", arguments) + ")";
-    String tail = optional ? ".optional()" : "";
-    String oneLine = modifiers + type + " " + name + " = " + call + tail + ";";
-    if (fits(MEMBER_COLUMN, oneLine)) {
-      return List.of(at(MEMBER_COLUMN, oneLine));
-    }
-    List<String> lines = declaration(modifiers, type, name);
-    if (lines.size() > 1 && fits(0, lines.getLast() + " = " + call + tail + ";")) {
-      lines.set(lines.size() - 1, lines.getLast() + " = " + call + tail + ";");
-      return lines;
-    }
-    int valueColumn = valueColumn(lines);
-    lines.set(lines.size() - 1, lines.getLast() + " =");
-    if (fits(valueColumn, call + tail + ";")) {
-      lines.add(at(valueColumn, call + tail + ";"));
-      return lines;
-    }
-    if (!optional) {
-      lines.addAll(brokenCall(factory, arguments, ");", valueColumn, valueColumn + CONTINUATION));
-      return lines;
-    }
-    // A name no longer than the indent before a chain's arguments gains nothing from a break after
-    // it, so google-java-format keeps a single argument beside it.
-    boolean shortName = arguments.size() == 1 && factory.length() <= CONTINUATION;
-    if (shortName || fits(valueColumn, call)) {
-      lines.add(at(valueColumn, call));
-    } else {
-      // In a chain, the arguments go two levels in.
-      lines.addAll(
-          brokenCall(factory, arguments, ")", valueColumn, valueColumn + 2 * CONTINUATION));
-    }
-    lines.add(at(valueColumn + CONTINUATION, ".optional();"));
-    return lines;
-  }
-
-  /**
-   * {@return {@code factory(} at {@code column} and its arguments at {@code inner}, on one line if
-   * they fit and else one on each line, followed by {@code close}}
-   */
-  private static List<String> brokenCall(
-      String factory, List<String> arguments, String close, int column, int inner) {
-    List<String> lines = new ArrayList<>();
-    lines.add(at(column, factory + "("));
-    String together = String.join(", ", arguments) + close;
-    if (fits(inner, together)) {
-      lines.add(at(inner, together));
-      return lines;
-    }
-    for (int index = 0; index < arguments.size(); index++) {
-      lines.add(at(inner, arguments.get(index) + (index + 1 == arguments.size() ? close : ",")));
-    }
-    return lines;
-  }
-
   /** {@return the lines of {@code first value tail} at {@code column}} */
   static List<String> expression(String first, Expression value, String tail, int column) {
     String oneLine = first + value.flat() + tail;
@@ -319,72 +254,65 @@ final class Layout {
   }
 
   /**
-   * A record component.
-   *
-   * @param annotation the component's declaration annotation, such as {@code @Entry("n")}, or null
-   *     if it has none
-   * @param type the component's type
-   * @param name the component's name
+   * {@return a record component as google-java-format sees it: the type and name, which break
+   * before the name, after the annotation, which breaks before them and after its opening
+   * parenthesis}
    */
-  record Component(@Nullable String annotation, String type, String name) {
-    String flat() {
-      return doc().flat();
+  private static Doc component(RecordType.Component component) {
+    Doc declaration =
+        new Doc.Group(
+            CONTINUATION,
+            List.of(
+                Doc.type(component.type()),
+                new Doc.Break(" "),
+                new Doc.Token(component.identifier())));
+    String annotation = component.annotation();
+    if (annotation == null) {
+      return declaration;
     }
-
-    /**
-     * {@return the component as google-java-format sees it: the type and name, which break before
-     * the name, after the annotation, which breaks before them and after its opening parenthesis}
-     */
-    Doc doc() {
-      Doc declaration =
-          new Doc.Group(
-              CONTINUATION, List.of(Doc.type(type), new Doc.Break(" "), new Doc.Token(name)));
-      if (annotation == null) {
-        return declaration;
-      }
-      int open = annotation.indexOf('(');
-      Doc annotationDoc =
-          open < 0
-              ? new Doc.Token(annotation)
-              : new Doc.Group(
-                  CONTINUATION,
-                  List.of(
-                      new Doc.Token(annotation.substring(0, open + 1)),
-                      new Doc.Break(""),
-                      new Doc.Token(annotation.substring(open + 1))));
-      return new Doc.Group(CONTINUATION, List.of(annotationDoc, new Doc.Break(" "), declaration));
-    }
+    int open = annotation.indexOf('(');
+    Doc annotationDoc =
+        new Doc.Group(
+            CONTINUATION,
+            List.of(
+                new Doc.Token(annotation.substring(0, open + 1)),
+                new Doc.Break(""),
+                new Doc.Token(annotation.substring(open + 1))));
+    return new Doc.Group(CONTINUATION, List.of(annotationDoc, new Doc.Break(" "), declaration));
   }
 
   /**
-   * {@return the lines of the record header {@code modifiers record name(components) {}} at column
-   * 0, where {@code modifiers} is empty or ends with a space: broken after the modifiers if the
-   * header up to its {@code (} is too wide for a line, then on one line, else with the components
-   * on the next line, else each on a line of its own, laid out as {@link Component#doc} describes}
+   * {@return the lines of the record header {@code modifiers record name(components} and {@code
+   * close} at {@code column}, where {@code modifiers} is empty or ends with a space: broken after
+   * the modifiers if the header up to its {@code (} is too wide for a line, then on one line, else
+   * with the components on the next line, else each on a line of its own}
    */
-  static List<String> recordHeader(String modifiers, String name, List<Component> components) {
-    String flat = String.join(", ", components.stream().map(Component::flat).toList());
-    String close = ") {}";
+  static List<String> recordHeader(int column, String modifiers, RecordType record, String close) {
+    List<Doc> components = record.components().stream().map(Layout::component).toList();
+    String flat = String.join(", ", components.stream().map(Doc::flat).toList());
     List<String> lines =
         new ArrayList<>(
-            modified(0, modifiers, "record " + name + "(" + (components.isEmpty() ? close : "")));
-    String opening = lines.removeLast();
+            modified(
+                column,
+                modifiers,
+                "record " + record.name() + "(" + (components.isEmpty() ? close : "")));
     if (components.isEmpty()) {
-      lines.add(opening);
       return lines;
     }
+    String opening = lines.removeLast();
     if (fits(0, opening + flat + close)) {
       lines.add(opening + flat + close);
       return lines;
     }
     lines.add(opening);
-    if (fits(CONTINUATION, flat + close)) {
-      lines.add(at(CONTINUATION, flat + close));
+    int inner = column + CONTINUATION;
+    if (fits(inner, flat + close)) {
+      lines.add(at(inner, flat + close));
       return lines;
     }
     for (int index = 0; index < components.size(); index++) {
       String end = index + 1 == components.size() ? close : ",";
-      List<String> component = components.get(index).doc().lines(CONTINUATION, end.length());
+      List<String> component = components.get(index).lines(inner, end.length());
       component.set(component.size() - 1, component.getLast() + end);
       lines.addAll(component);
     }
@@ -426,7 +354,7 @@ final class Layout {
      */
     record Group(int indent, List<Doc> docs) implements Doc {}
 
-    /** {@return the document of {@code type}, written as {@link Handle} writes types} */
+    /** {@return the document of a type that a handle or a component has} */
     static Doc type(String type) {
       String nullable = "@Nullable ";
       if (type.startsWith(nullable)) {

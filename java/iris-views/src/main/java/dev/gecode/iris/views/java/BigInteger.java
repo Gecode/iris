@@ -2,6 +2,6 @@ package dev.gecode.iris.views.java;
 
 /** Takes the simple name of a platform type that generated code must not resolve to this class. */
 @java.lang.SuppressWarnings("AvoidCommonTypeNames") // The clash is the point.
-final class Number {
-  private Number() {}
+final class BigInteger {
+  private BigInteger() {}
 }

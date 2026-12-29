@@ -4,19 +4,22 @@ import static dev.gecode.iris.processor.Layout.MEMBER_COLUMN;
 import static dev.gecode.iris.processor.Layout.at;
 
 import dev.gecode.iris.processor.Layout.Call;
-import dev.gecode.iris.processor.Layout.Component;
 import dev.gecode.iris.processor.Layout.Expression;
 import dev.gecode.iris.processor.Layout.Select;
 import dev.gecode.iris.processor.Layout.Text;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.SequencedSet;
+import java.util.Set;
 import java.util.TreeSet;
-import org.jspecify.annotations.Nullable;
+import java.util.regex.Pattern;
 
 /**
  * Writes the classes that {@link IrisSpec} generates for one annotated type: the handles class and
- * the record, laid out as google-java-format lays them out, through {@link Layout}.
+ * the record, with those nested in it, laid out as google-java-format lays them out, through {@link
+ * Layout}.
  *
  * <p>The classes name the types of {@code java.lang} by their qualified names, so that a class of
  * the same simple name in the annotated type's package cannot take their place. No handle is named
@@ -24,102 +27,106 @@ import org.jspecify.annotations.Nullable;
  *
  * @param packageName the package of the annotated type, empty for the unnamed package
  * @param handlesClass the simple name of the handles class
- * @param recordClass the simple name of the record, or null if the entries do not fit one
  * @param publicClasses whether the annotated type, and so the generated classes, are public
  * @param path the path of the reader spec as the annotation gives it, its origin in messages
  * @param annotated the qualified name of the annotated type
  * @param text the text of the reader spec
- * @param handles the handles of its entries
+ * @param libraries the library declarations that the spec names
+ * @param handles the handles of its fields
+ * @param records the record and those nested in it, empty if the fields do not fit one
  */
 record Generator(
     String packageName,
     String handlesClass,
-    @Nullable String recordClass,
     boolean publicClasses,
     String path,
     String annotated,
     String text,
-    List<Handle> handles) {
+    List<Declaration> libraries,
+    List<Handle> handles,
+    List<RecordType> records) {
+  /**
+   * The declaration of a library.
+   *
+   * @param path its path as the annotation gives it
+   * @param text its text
+   */
+  record Declaration(String path, String text) {}
+
   /** The most literals in one call of {@code String.join}, which keeps a method's code small. */
   private static final int LITERALS_PER_METHOD = 1000;
+
+  /** The classes that the type of a handle can name, by their simple names. */
+  private static final Map<String, String> HANDLE_IMPORTS =
+      Map.ofEntries(
+          Map.entry("BigInteger", "java.math.BigInteger"),
+          Map.entry("List", "java.util.List"),
+          Map.entry("Nullable", "org.jspecify.annotations.Nullable"),
+          Map.entry("Value", "dev.gecode.iris.Value"),
+          field("BigIntField"),
+          field("BigIntMatrixField"),
+          field("BoolField"),
+          field("DynField"),
+          field("FloatField"),
+          field("FloatMatrixField"),
+          field("IntField"),
+          field("IntMatrixField"),
+          field("RecordField"),
+          field("StringField"),
+          field("Values"));
+
+  private static final Pattern WORD = Pattern.compile("\\w+");
 
   /** The method that joins the literals of the spec's text. */
   private static final String JOIN = "java.lang.String.join";
 
-  /**
-   * The most JVM parameter slots that the components of a record may take: a method takes at most
-   * 255 slots, and a constructor spends one on the object it constructs. {@link
-   * dev.gecode.iris.RecordReader} constructs a record of so many through reflection.
-   */
-  static final int MOST_RECORD_SLOTS = 254;
+  private static Map.Entry<String, String> field(String name) {
+    return Map.entry(name, "dev.gecode.iris.build." + name);
+  }
 
   /** {@return the source of the handles class} */
   String handlesSource() {
-    SequencedSet<String> imports = new TreeSet<>();
-    imports.add("dev.gecode.iris.Spec");
-    for (Handle handle : handles) {
-      handle.imports().stream()
-          .filter(name -> names(handle.handleType(), name))
-          .forEach(imports::add);
+    List<List<String>> methods = new ArrayList<>();
+    List<Expression> parse = new ArrayList<>();
+    parse.add(textOf(text, methods));
+    parse.add(new Text(Literals.quoted(path)));
+    if (!libraries.isEmpty()) {
+      List<Expression> parsed = new ArrayList<>();
+      for (Declaration library : libraries) {
+        parsed.add(
+            new Call(
+                "Library.parse",
+                List.of(
+                    textOf(library.text(), methods), new Text(Literals.quoted(library.path())))));
+      }
+      parse.add(new Call("List.of", parsed));
     }
-    if (recordClass != null) {
-      imports.add("dev.gecode.iris.RecordReader");
-      imports.add("java.lang.invoke.MethodHandles");
-    }
-    List<String> out = header();
-    if (!handles.isEmpty()) {
-      out.add("import static dev.gecode.iris.build.Iris.*;");
-      out.add("");
-    }
-    imports.forEach(name -> out.add("import " + name + ";"));
-    out.add("");
-    out.addAll(
-        Layout.javadoc(
-            0,
-            "The reader spec {@code "
-                + javadocText(path)
-                + "} and a typed handle for each of its entries, generated for {@link "
-                + simpleName(annotated)
-                + "}."));
-    out.addAll(Layout.modified(0, visibility() + "final ", "class " + handlesClass + " {"));
-    out.addAll(
+    List<String> members = new ArrayList<>();
+    members.addAll(
         Layout.javadoc(
             MEMBER_COLUMN,
             "The reader spec, parsed from the text that the file had at compile time."));
-    List<String> literals = Literals.lines(text);
-    Expression specText;
-    if (literals.size() <= LITERALS_PER_METHOD) {
-      specText = joined(literals);
-    } else {
-      List<Expression> parts = new ArrayList<>();
-      parts.add(new Text("\"\""));
-      for (int part = 0; part * LITERALS_PER_METHOD < literals.size(); part++) {
-        parts.add(new Text("text" + part + "()"));
-      }
-      specText = new Call(JOIN, parts);
-    }
-    out.addAll(
-        Layout.field(
-            "public static final ",
-            "Spec",
-            "spec",
-            new Call("Spec.parse", List.of(specText, new Text(Literals.quoted(path))))));
+    members.addAll(
+        Layout.field("public static final ", "Spec", "spec", new Call("Spec.parse", parse)));
     for (Handle handle : handles) {
-      out.add("");
-      out.addAll(
-          Layout.javadoc(MEMBER_COLUMN, "The entry {@code " + javadocText(handle.entry()) + "}."));
-      out.addAll(
-          Layout.handle(
-              handle.handleType(),
+      members.add("");
+      members.addAll(
+          Layout.javadoc(
+              MEMBER_COLUMN, "The field {@code " + Literals.javadoc(handle.path()) + "}."));
+      members.addAll(
+          Layout.field(
+              "public static final ",
+              handle.type(),
               handle.identifier(),
-              handle.factory(),
-              handle.arguments(),
-              handle.optional()));
+              new Call(
+                  handle.factory(),
+                  handle.arguments().stream().<Expression>map(Text::new).toList())));
     }
-    if (recordClass != null) {
-      out.add("");
-      out.addAll(Layout.javadoc(MEMBER_COLUMN, "Reads data into {@link " + recordClass + "}."));
-      out.addAll(
+    if (!records.isEmpty()) {
+      String recordClass = records.getFirst().name();
+      members.add("");
+      members.addAll(Layout.javadoc(MEMBER_COLUMN, "Reads data into {@link " + recordClass + "}."));
+      members.addAll(
           Layout.field(
               "public static final ",
               "RecordReader<" + recordClass + ">",
@@ -128,71 +135,99 @@ record Generator(
                   "spec.reader",
                   List.of(new Select(recordClass, "class"), new Text("MethodHandles.lookup()")))));
     }
-    out.add("");
-    out.addAll(Layout.modified(MEMBER_COLUMN, "private ", handlesClass + "() {}"));
-    if (literals.size() > LITERALS_PER_METHOD) {
-      for (int part = 0; part * LITERALS_PER_METHOD < literals.size(); part++) {
-        int from = part * LITERALS_PER_METHOD;
-        int to = Math.min(from + LITERALS_PER_METHOD, literals.size());
-        out.add("");
-        out.add(at(MEMBER_COLUMN, "private static java.lang.String text" + part + "() {"));
-        out.addAll(
-            Layout.expression(
-                "return ", joined(literals.subList(from, to)), ";", 2 * MEMBER_COLUMN));
-        out.add(at(MEMBER_COLUMN, "}"));
-      }
+    members.add("");
+    members.addAll(Layout.modified(MEMBER_COLUMN, "private ", handlesClass + "() {}"));
+    for (int method = 0; method < methods.size(); method++) {
+      members.add("");
+      members.add(at(MEMBER_COLUMN, "private static java.lang.String text" + method + "() {"));
+      members.addAll(
+          Layout.expression("return ", joined(methods.get(method)), ";", 2 * MEMBER_COLUMN));
+      members.add(at(MEMBER_COLUMN, "}"));
     }
+
+    SequencedSet<String> types = new TreeSet<>(List.of("dev.gecode.iris.Spec"));
+    if (!libraries.isEmpty()) {
+      types.add("dev.gecode.iris.Library");
+      types.add("java.util.List");
+    }
+    if (!records.isEmpty()) {
+      types.add("dev.gecode.iris.RecordReader");
+      types.add("java.lang.invoke.MethodHandles");
+    }
+    handles.forEach(handle -> addImports(handle.type(), HANDLE_IMPORTS, types));
+    List<String> out = header();
+    if (!handles.isEmpty()) {
+      out.add("import static dev.gecode.iris.build.Iris.*;");
+      out.add("");
+    }
+    types.forEach(name -> out.add("import " + name + ";"));
+    out.add("");
+    out.addAll(
+        Layout.javadoc(
+            0,
+            "The reader spec {@code "
+                + Literals.javadoc(path)
+                + "} and a typed handle for each field that it reads, generated for {@link "
+                + simpleName(annotated)
+                + "}."));
+    out.addAll(Layout.modified(0, visibility() + "final ", "class " + handlesClass + " {"));
+    out.addAll(members);
     out.add("}");
     return lines(out);
   }
 
-  /** {@return the source of the record} */
+  /** {@return the source of the record, with the records nested in it} */
   String recordSource() {
-    if (recordClass == null) {
-      throw new IllegalStateException("the entries do not fit a record");
-    }
-    SequencedSet<String> imports = new TreeSet<>();
-    for (Handle handle : handles) {
-      handle.imports().stream()
-          .filter(name -> names(handle.componentType(), name))
-          .forEach(imports::add);
-      if (handle.entryAnnotation() != null) {
-        imports.add("dev.gecode.iris.Entry");
+    SequencedSet<String> types = new TreeSet<>();
+    for (RecordType record : records) {
+      for (RecordType.Component component : record.components()) {
+        addImports(component.type(), RecordType.IMPORTS, types);
+        if (component.annotation() != null) {
+          types.add("dev.gecode.iris.FieldPath");
+        }
       }
     }
     List<String> out = header();
-    imports.forEach(name -> out.add("import " + name + ";"));
-    if (!imports.isEmpty()) {
+    types.forEach(name -> out.add("import " + name + ";"));
+    if (!types.isEmpty()) {
       out.add("");
     }
     out.addAll(
         Layout.javadoc(
             0,
-            "The entries of the reader spec {@code "
-                + javadocText(path)
-                + "}, as {@link "
+            "What the reader spec {@code "
+                + Literals.javadoc(path)
+                + "} reads, as {@link "
                 + handlesClass
-                + "#reader} reads them."));
+                + "#reader} gives it."));
     out.add("@java.lang.SuppressWarnings(\"ArrayRecordComponent\")");
-    List<Component> components = new ArrayList<>();
-    for (Handle handle : handles) {
-      components.add(
-          new Component(handle.entryAnnotation(), handle.componentType(), handle.identifier()));
+    RecordType root = records.getFirst();
+    List<RecordType> nested = records.subList(1, records.size());
+    out.addAll(Layout.recordHeader(0, visibility(), root, nested.isEmpty() ? ") {}" : ") {"));
+    for (RecordType record : nested) {
+      if (!record.equals(nested.getFirst())) {
+        out.add("");
+      }
+      // A link, since Error Prone takes a word in {@code} that is close to the name of a component
+      // for a misspelt one.
+      String field = Names.handle(record.path().replace('.', '_'));
+      out.addAll(
+          Layout.javadoc(MEMBER_COLUMN, "A record of {@link " + handlesClass + "#" + field + "}."));
+      out.addAll(Layout.recordHeader(MEMBER_COLUMN, visibility(), record, ") {}"));
     }
-    out.addAll(Layout.recordHeader(visibility(), recordClass, components));
+    if (!nested.isEmpty()) {
+      out.add("}");
+    }
     return lines(out);
   }
 
-  /** {@return the JVM parameter slots that a record of the entries takes} */
-  static int slots(List<Handle> handles) {
-    return handles.stream().mapToInt(Handle::slots).sum();
-  }
-
-  /** {@return whether {@code type} names the class that {@code qualified} imports} */
-  private static boolean names(String type, String qualified) {
-    return java.util.regex.Pattern.compile("\\b" + simpleName(qualified) + "\\b")
-        .matcher(type)
-        .find();
+  /** Adds the classes of {@code imports} that {@code type} names to {@code types}. */
+  private static void addImports(String type, Map<String, String> imports, Set<String> types) {
+    WORD.matcher(type)
+        .results()
+        .map(word -> imports.get(word.group()))
+        .filter(Objects::nonNull)
+        .forEach(types::add);
   }
 
   /** {@return the comment that names the generator, and the package} */
@@ -216,6 +251,24 @@ record Generator(
     return publicClasses ? "public " : "";
   }
 
+  /**
+   * {@return an expression that makes {@code text}: its lines joined, or the results of methods
+   * that join so many of them each, which this adds to {@code methods}}
+   */
+  private static Expression textOf(String text, List<List<String>> methods) {
+    List<String> literals = Literals.lines(text);
+    if (literals.size() <= LITERALS_PER_METHOD) {
+      return joined(literals);
+    }
+    List<Expression> parts = new ArrayList<>();
+    parts.add(new Text("\"\""));
+    for (int from = 0; from < literals.size(); from += LITERALS_PER_METHOD) {
+      parts.add(new Text("text" + methods.size() + "()"));
+      methods.add(literals.subList(from, Math.min(from + LITERALS_PER_METHOD, literals.size())));
+    }
+    return new Call(JOIN, parts);
+  }
+
   /** {@return {@code literals} as one expression: a literal alone, or joined} */
   private static Expression joined(List<String> literals) {
     if (literals.isEmpty()) {
@@ -235,17 +288,6 @@ record Generator(
     var out = new StringBuilder();
     lines.forEach(line -> out.append(line).append('\n'));
     return out.toString();
-  }
-
-  /** {@return {@code text} safe in a Javadoc code span and in a comment} */
-  private static String javadocText(String text) {
-    String quoted = Literals.quoted(text);
-    return quoted
-        .substring(1, quoted.length() - 1)
-        .replace("*/", "*&#47;")
-        .replace("@", "&#64;")
-        .replace("{", "&#123;")
-        .replace("}", "&#125;");
   }
 
   private static String simpleName(String qualified) {

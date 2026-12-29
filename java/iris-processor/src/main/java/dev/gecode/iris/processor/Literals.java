@@ -39,6 +39,17 @@ final class Literals {
     return literal.append('"').toString();
   }
 
+  /** {@return {@code text}, in ASCII, as it is written in a Javadoc code span and in a comment} */
+  static String javadoc(String text) {
+    String quoted = quoted(text);
+    return quoted
+        .substring(1, quoted.length() - 1)
+        .replace("*/", "*&#47;")
+        .replace("@", "&#64;")
+        .replace("{", "&#123;")
+        .replace("}", "&#125;");
+  }
+
   /**
    * Returns the literals of {@code text}: one for each line, with its line break, and a line wider
    * than a literal can hold in pieces that keep surrogate pairs whole.

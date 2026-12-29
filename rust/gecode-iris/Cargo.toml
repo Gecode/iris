@@ -60,6 +60,10 @@ name = "builder_round_trip_typescript"
 path = "tests/builder_round_trip_typescript.rs"
 
 [[test]]
+name = "builder_round_trip_java"
+path = "tests/builder_round_trip_java.rs"
+
+[[test]]
 name = "typescript_views"
 path = "tests/typescript_views.rs"
 

@@ -1,7 +1,5 @@
-n: int
-param p
-a[1]: int
-param q = a
-repeat n {
-  let r = a
+# Arms that disagree about the values or the arrays of a path.
+v: choice {
+  "a" => a { x: int, y: [2] int, z: { w: int }, u: { k: int } }
+  "b" => b { x: word, y: int, z: { w: float }, u: int }
 }
