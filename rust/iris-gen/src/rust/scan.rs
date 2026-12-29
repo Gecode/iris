@@ -148,9 +148,11 @@ pub(super) fn imports(code: &str, module: &str) -> String {
     }
     let mut text = format!("use gecode_iris::{module}::{{\n");
     let mut line = String::new();
-    for name in names {
-        // rustfmt keeps a column free after a list of imports.
-        if !line.is_empty() && TAB + line.len() + name.len() + 2 > LINE_WIDTH {
+    let last = names.len() - 1;
+    for (index, name) in names.into_iter().enumerate() {
+        // rustfmt keeps a column free after each line of imports but the last.
+        let after = if index == last { 1 } else { 2 };
+        if !line.is_empty() && TAB + line.len() + name.len() + after > LINE_WIDTH {
             text.push_str(&format!("    {}\n", line.trim_end()));
             line.clear();
         }
