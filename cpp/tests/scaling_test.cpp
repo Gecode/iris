@@ -112,33 +112,32 @@ constexpr std::array prepared{
            }},
 };
 
-/// The least time of a few preparations of `spec`
-std::chrono::nanoseconds time(const std::string &spec) {
-  std::chrono::nanoseconds least = std::chrono::nanoseconds::max();
-  for (int run = 0; run < 3; run++) {
-    const auto start = std::chrono::steady_clock::now();
+/// The time of `count` preparations of `spec`
+std::chrono::nanoseconds time(const std::string &spec, int count) {
+  const auto start = std::chrono::steady_clock::now();
+  for (int run = 0; run < count; run++)
     static_cast<void>(iris::Spec::parse(spec));
-    least =
-        std::min(least, std::chrono::duration_cast<std::chrono::nanoseconds>(
-                            std::chrono::steady_clock::now() - start));
-  }
-  return least;
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::steady_clock::now() - start);
 }
 
 void prepares_in_linear_time() {
   for (const Family &family : prepared) {
     const std::string small = family.spec(500);
     const std::string large = family.spec(4000);
-    // Eight times the reader spec allows 20 times the time, where a scan of
-    // all earlier names, arms or facts takes 64 times. Another process can
-    // slow one measurement, but hardly every one.
+    // One preparation of a reader spec eight times as long may take 4 times
+    // as long as eight preparations, where a scan of all earlier names, arms
+    // or facts takes eight times. Both take about as long, so other processes
+    // slow both alike, and the least times of all attempts count.
+    auto small_time = std::chrono::nanoseconds::max();
+    auto large_time = std::chrono::nanoseconds::max();
     bool linear = false;
-    for (int attempt = 0; !linear && (attempt < 5); attempt++) {
-      const auto small_time = time(small);
-      const auto large_time = time(large);
-      std::cout << family.name << ": N=500 " << small_time.count() / 1000
+    for (int attempt = 0; !linear && (attempt < 15); attempt++) {
+      small_time = std::min(small_time, time(small, 8));
+      large_time = std::min(large_time, time(large, 1));
+      std::cout << family.name << ": 8 of N=500 " << small_time.count() / 1000
                 << " us; N=4000 " << large_time.count() / 1000 << " us\n";
-      linear = large_time <= small_time * 20;
+      linear = large_time <= small_time * 4;
     }
     check(linear, family.name);
   }

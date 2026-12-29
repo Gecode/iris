@@ -108,30 +108,31 @@ const FAMILIES: [Family; 12] = [
     }),
 ];
 
-/// The least time of a few analyses of `source`.
-fn time(source: &str) -> Duration {
+/// The time of `count` analyses of `source`.
+fn time(source: &str, count: u32) -> Duration {
     let parsed = parse(source.as_bytes(), "reader", LanguageVersion::SUPPORTED).unwrap();
-    let times = (0..3).map(|_| {
-        let start = Instant::now();
+    let start = Instant::now();
+    for _ in 0..count {
         let analysis = analyze(&parsed);
-        let elapsed = start.elapsed();
         assert_eq!(analysis.first_error().map(|error| &error.message), None);
-        elapsed
-    });
-    times.min().unwrap()
+    }
+    start.elapsed()
 }
 
 #[test]
 fn preparation_scales_linearly() {
     for (name, family) in FAMILIES {
         let (small, large) = (family(500), family(4_000));
-        // Eight times the reader spec allows 20 times the time, where a scan
-        // of all earlier names, arms or facts takes 64 times. Another
-        // process can slow one measurement, but hardly every one.
-        let linear = (0..5).any(|_| {
-            let (small, large) = (time(&small), time(&large));
-            println!("{name}: N=500 {small:?}; N=4000 {large:?}");
-            large <= small * 20
+        // One analysis of a reader spec eight times as long may take four
+        // times as long as eight analyses, where a scan of all earlier names,
+        // arms or facts takes eight times. Both take about as long, so other
+        // processes slow both alike, and the least times of all attempts
+        // count.
+        let mut least = (Duration::MAX, Duration::MAX);
+        let linear = (0..15).any(|_| {
+            least = (least.0.min(time(&small, 8)), least.1.min(time(&large, 1)));
+            println!("{name}: 8 of N=500 {:?}; N=4000 {:?}", least.0, least.1);
+            least.1 <= least.0 * 4
         });
         assert!(linear, "{name}");
     }
