@@ -24,7 +24,7 @@ runs:
         HOMEBREW_NO_INSTALL_CLEANUP: '1'
       run: |
         case "$RUNNER_OS" in
-          Linux) sudo apt-get update && sudo apt-get install -y --no-install-recommends ccache ;;
+          Linux) sudo apt-get update && sudo apt-get install -y --no-upgrade --no-install-recommends ccache ;;
           macOS) brew install ccache ;;
           *) echo "::error::ccache is set up only on Linux and macOS runners"; exit 1 ;;
         esac

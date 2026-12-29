@@ -144,7 +144,7 @@ jobs:
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       # The build renders brand assets, and the C++ API reference with Doxygen.
       - name: Install SVG renderer and Doxygen
-        run: sudo apt-get update && sudo apt-get install -y librsvg2-bin doxygen
+        run: sudo apt-get update && sudo apt-get install -y --no-upgrade librsvg2-bin doxygen
       - run: npm ci
       - run: npm run build
       - run: npm run check

@@ -108,7 +108,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # libFuzzer ships in libclang-rt; Clang uses GCC 14's libstdc++.
       - name: Install compiler
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-20 libclang-rt-20-dev g++-14
+        run: sudo apt-get update && sudo apt-get install -y --no-upgrade --no-install-recommends clang-20 libclang-rt-20-dev g++-14
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: Install CMake and Ninja
         run: |
@@ -257,7 +257,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install compiler
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-20 libclang-rt-20-dev g++-14
+        run: sudo apt-get update && sudo apt-get install -y --no-upgrade --no-install-recommends clang-20 libclang-rt-20-dev g++-14
       - uses: ./.github/actions/rust-toolchain
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: Install CMake and Ninja
@@ -328,7 +328,7 @@ jobs:
         with:
           ref: e32d9f308c9593116505843ef1f3cb432250cd56
       - name: Install compiler
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-20 libclang-rt-20-dev g++-14
+        run: sudo apt-get update && sudo apt-get install -y --no-upgrade --no-install-recommends clang-20 libclang-rt-20-dev g++-14
       - uses: ./.github/actions/rust-toolchain
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: Install CMake and Ninja

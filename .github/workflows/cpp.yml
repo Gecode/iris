@@ -55,6 +55,11 @@ concurrency:
 # 1.0, so the jobs that test the Iris 0.1 library and its differential
 # against Rust check out the saved revision
 # e32d9f308c9593116505843ef1f3cb432250cd56 whole and need Rust too.
+#
+# The runner image has GCC 14 already. Without --no-upgrade, apt-get replaces
+# it with a newer build of the same release, 81 MB from a mirror that can take
+# a quarter of an hour.
+#
 # Full debug information more than doubles the cached target directories, and
 # the repository's caches share 10 GB. Line tables are enough for backtraces.
 env:
@@ -88,7 +93,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install compiler
         if: matrix.packages
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.packages }}
+        run: sudo apt-get update && sudo apt-get install -y --no-upgrade --no-install-recommends ${{ matrix.packages }}
       - uses: ./.github/actions/rust-toolchain
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: Install CMake and Ninja
@@ -139,7 +144,7 @@ jobs:
         with:
           ref: e32d9f308c9593116505843ef1f3cb432250cd56
       - name: Install compiler
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-20 libc++-20-dev libc++abi-20-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-upgrade --no-install-recommends clang-20 libc++-20-dev libc++abi-20-dev
       - uses: ./.github/actions/rust-toolchain
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: Install CMake and Ninja
@@ -276,7 +281,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install compiler
         if: matrix.packages
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.packages }}
+        run: sudo apt-get update && sudo apt-get install -y --no-upgrade --no-install-recommends ${{ matrix.packages }}
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: Install CMake and Ninja
         shell: bash
@@ -383,7 +388,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install compiler
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.packages }}
+        run: sudo apt-get update && sudo apt-get install -y --no-upgrade --no-install-recommends ${{ matrix.packages }}
       # TSan's shadow memory needs fewer random bits in mmap addresses than
       # the runner's kernel uses.
       - name: Reduce mmap randomization
@@ -430,7 +435,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install compiler and Doxygen
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-20 g++-14 doxygen
+        run: sudo apt-get update && sudo apt-get install -y --no-upgrade --no-install-recommends clang-20 g++-14 doxygen
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: Install CMake and Ninja
         run: |
@@ -479,7 +484,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install compiler
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.packages }}
+        run: sudo apt-get update && sudo apt-get install -y --no-upgrade --no-install-recommends ${{ matrix.packages }}
       - uses: ./.github/actions/rust-toolchain
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: Install CMake, Ninja, clang-format and clang-tidy
@@ -539,7 +544,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # libFuzzer ships in libclang-rt; Clang uses GCC 14's libstdc++.
       - name: Install compiler
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-20 libclang-rt-20-dev g++-14
+        run: sudo apt-get update && sudo apt-get install -y --no-upgrade --no-install-recommends clang-20 libclang-rt-20-dev g++-14
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: Install CMake and Ninja
         run: |
@@ -591,7 +596,7 @@ jobs:
         with:
           ref: e32d9f308c9593116505843ef1f3cb432250cd56
       - name: Install compiler
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-20 libclang-rt-20-dev g++-14
+        run: sudo apt-get update && sudo apt-get install -y --no-upgrade --no-install-recommends clang-20 libclang-rt-20-dev g++-14
       - uses: ./.github/actions/rust-toolchain
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: Install CMake and Ninja
