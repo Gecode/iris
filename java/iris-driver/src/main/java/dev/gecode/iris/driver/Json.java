@@ -1,18 +1,27 @@
 package dev.gecode.iris.driver;
 
+import dev.gecode.iris.Selector;
 import dev.gecode.iris.Spec;
 import java.util.LinkedHashMap;
 import java.util.SequencedMap;
+import java.util.function.Function;
 
-/** The JSON of the driver protocol: the documents of a parse and a stop, and the parameters. */
+/**
+ * The JSON of the driver protocol: the documents of a parse and a stop, the parameters and the
+ * selector.
+ */
 final class Json {
   /** The document of a successful parse. */
   static final String PARSED = "{\"iris\":\"" + Spec.languageVersion() + "\",\"parsed\":true}\n";
 
+  /** What the JSON is, for messages. */
+  private final String what;
+
   private final String text;
   private int position = 0;
 
-  private Json(String text) {
+  private Json(String what, String text) {
+    this.what = what;
     this.text = text;
   }
 
@@ -41,17 +50,36 @@ final class Json {
    *     a string, or an unpaired surrogate
    */
   static SequencedMap<String, String> params(String text) {
-    Json json = new Json(text);
-    SequencedMap<String, String> params = json.object();
-    json.skipSpace();
-    if (json.position != text.length()) {
-      throw json.invalid("content after the object");
+    Json json = new Json("params", text);
+    return json.object(name -> json.string());
+  }
+
+  /**
+   * Decodes {@code text}, a JSON object with one member: {@code index} or {@code key_int}, an
+   * integer, or {@code key_string}, a string.
+   *
+   * @throws IllegalArgumentException for anything else, such as an integer beyond 64 bits or a
+   *     negative index
+   */
+  static Selector selector(String text) {
+    Json json = new Json("selector", text);
+    SequencedMap<String, Selector> selectors =
+        json.object(name ->
+            switch (name) {
+              case "index" -> Selector.index(json.integer());
+              case "key_int" -> Selector.key(json.integer());
+              case "key_string" -> Selector.key(json.string());
+              default -> throw json.invalid("unknown member \"" + name + "\"");
+            });
+    if (selectors.size() != 1) {
+      throw json.invalid("expected one member");
     }
-    return params;
+    return selectors.firstEntry().getValue();
   }
 
   private IllegalArgumentException invalid(String problem) {
-    return new IllegalArgumentException("invalid params: " + problem + " at index " + position);
+    return new IllegalArgumentException(
+        "invalid " + what + ": " + problem + " at index " + position);
   }
 
   private void skipSpace() {
@@ -75,23 +103,46 @@ final class Json {
     }
   }
 
-  private SequencedMap<String, String> object() {
-    SequencedMap<String, String> entries = new LinkedHashMap<>();
+  /** Reads the whole text, an object whose members {@code value} reads, given their names. */
+  private <T> SequencedMap<String, T> object(Function<String, T> value) {
+    SequencedMap<String, T> entries = new LinkedHashMap<>();
     expect('{');
-    if (accept('}')) {
-      return entries;
+    if (!accept('}')) {
+      do {
+        skipSpace();
+        String name = string();
+        expect(':');
+        skipSpace();
+        if (entries.putIfAbsent(name, value.apply(name)) != null) {
+          throw invalid("repeated key");
+        }
+      } while (accept(','));
+      expect('}');
     }
-    do {
-      skipSpace();
-      String name = string();
-      expect(':');
-      skipSpace();
-      if (entries.putIfAbsent(name, string()) != null) {
-        throw invalid("repeated key");
-      }
-    } while (accept(','));
-    expect('}');
+    skipSpace();
+    if (position != text.length()) {
+      throw invalid("content after the object");
+    }
     return entries;
+  }
+
+  private long integer() {
+    int start = position;
+    if (position < text.length() && text.charAt(position) == '-') {
+      position++;
+    }
+    int digits = position;
+    while (position < text.length() && "0123456789".indexOf(text.charAt(position)) >= 0) {
+      position++;
+    }
+    if (position - digits > 1 && text.charAt(digits) == '0') {
+      throw invalid("an integer starts with 0");
+    }
+    try {
+      return Long.parseLong(text.substring(start, position));
+    } catch (NumberFormatException e) {
+      throw invalid("expected an integer of 64 bits");
+    }
   }
 
   private String string() {

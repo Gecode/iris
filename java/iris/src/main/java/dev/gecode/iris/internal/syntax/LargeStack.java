@@ -92,6 +92,19 @@ public final class LargeStack {
   }
 
   /**
+   * Runs {@code work} as {@link #call(Supplier)} does.
+   *
+   * @throws CancellationException if the caller is interrupted before the work ends, with the
+   *     caller's interrupt status set
+   */
+  public static void run(Runnable work) {
+    call(() -> {
+      work.run();
+      return work;
+    });
+  }
+
+  /**
    * Ends the work of the current thread if it is interrupted, as the work of an interrupted caller
    * is. Work that can run long calls this at least once per token, statement, reader, array
    * element, or input line. The interrupt status stays set.

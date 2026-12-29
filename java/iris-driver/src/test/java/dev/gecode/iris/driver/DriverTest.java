@@ -143,10 +143,8 @@ class DriverTest {
   void refusesRequestFormsOfLaterTasksBeforeLoadingFiles() {
     String spec = directory.resolve("missing.iris").toString();
     String data = directory.resolve("missing-input").toString();
-    assertRefused("v1-042", "read_all", spec, data);
-    assertRefused("v1-042", "catalog", spec, data, "--format", "json");
-    assertRefused("v1-042", "read", spec, data, "--selector", "{\"index\":0}");
     assertRefused("v1-043", "dzn", spec, data);
+    assertRefused("v1-043", "dzn", spec, data, "--selector", "{\"index\":0}");
     assertRefused("v1-043", "read", spec, data, "--library", "a.iris-library");
     assertRefused("v1-043", "parse", spec, "--library", "a.iris-library");
     assertRefused("v1-043", "read", spec, data, "--params", "{\"k\":\"1\"}");
@@ -154,9 +152,73 @@ class DriverTest {
 
   @Test
   void refusesASpecThatALaterTaskReads() throws IOException {
-    String row = Files.writeString(directory.resolve("row.iris"), "row: chars \"ab\"\n").toString();
-    assertRefused("v1-042", "parse", row);
-    assertRefused("v1-042", "read", row, input);
+    String bounded =
+        Files.writeString(directory.resolve("param.iris"), "param k: int = 1\nn: 0..k\n")
+            .toString();
+    assertRefused("v1-043", "parse", bounded);
+    assertRefused("v1-043", "read", bounded, input);
+  }
+
+  @Test
+  void writesTheCatalogDocument() {
+    String document = "{\"iris\":\"1.0\",\"catalog\":[{\"index\":0,\"rejection\":null}]}\n";
+    assertEquals(new Result(0, document), run("catalog", valid, input));
+    assertEquals(new Result(0, document), run("catalog", valid, input, "--format", "json"));
+  }
+
+  @Test
+  void writesEveryInstance() throws IOException {
+    String numbers =
+        Files.writeString(directory.resolve("numbers.iris"), "instances key n { n: int }\n")
+            .toString();
+    String two = Files.writeString(directory.resolve("two"), "5 6\n").toString();
+    String schema = "{\"record\":[[\"n\",\"int\"]]}";
+    assertEquals(
+        new Result(
+            0,
+            "{\"iris\":\"1.0\",\"schema\":{\"array\":"
+                + schema
+                + "},\"data\":[{\"n\":5},{\"n\":6}]}\n"),
+        run("read_all", numbers, two));
+    String second = "{\"iris\":\"1.0\",\"schema\":" + schema + ",\"data\":{\"n\":6}}\n";
+    for (String selector : List.of("{\"index\":1}", " { \"key_int\" : 6 } ")) {
+      assertEquals(new Result(0, second), run("read", numbers, two, "--selector", selector));
+    }
+    Result wrongType = run("read", numbers, two, "--selector", "{\"key_string\":\"6\"}");
+    assertEquals(1, wrongType.status());
+    assertTrue(wrongType.document().contains("E-CALL-SELECTOR"), wrongType.document());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "",
+        "{}",
+        "0",
+        "{\"index\":-1}",
+        "{\"index\":\"0\"}",
+        "{\"index\":1.0}",
+        "{\"index\":01}",
+        "{\"index\":9223372036854775808}",
+        "{\"index\":}",
+        "{\"key\":1}",
+        "{\"key_int\":-}",
+        "{\"key_int\":\"1\"}",
+        "{\"key_string\":1}",
+        "{\"index\":0,\"key_int\":1}",
+        "{\"index\":0} x",
+      })
+  void rejectsMalformedSelectors(String selector) {
+    assertEquals(new Result(2, ""), run("read", valid, input, "--selector", selector));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"read_all", "catalog"})
+  void writesTheErrorDocumentOfAnyOperation(String operation) throws IOException {
+    String word = Files.writeString(directory.resolve("word"), "a\n").toString();
+    Result result = run(operation, valid, word);
+    assertEquals(1, result.status());
+    assertTrue(result.document().contains("E-INPUT-TOKEN"), result.document());
   }
 
   @ParameterizedTest
@@ -195,9 +257,10 @@ class DriverTest {
     assertTrue(result.document().endsWith("\"}}\n"), result.document());
   }
 
-  @Test
-  void stopsOnAnUnreadableInput() {
-    assertStops("io", "read", valid, directory.resolve("missing").toString());
+  @ParameterizedTest
+  @ValueSource(strings = {"read", "read_all", "catalog"})
+  void stopsOnAnUnreadableInput(String operation) {
+    assertStops("io", operation, valid, directory.resolve("missing").toString());
   }
 
   @Test
@@ -232,7 +295,10 @@ class DriverTest {
     assertEquals(new Result(2, ""), run("parse", valid, "--params", "{\"a\":\"1\"}"));
     assertEquals(new Result(2, ""), run("parse", valid, "--format", "json"));
     assertEquals(new Result(2, ""), run("read", valid, "in", "--format", "json"));
-    assertEquals(new Result(2, ""), run("parse", valid, "--selector", "{}"));
+    for (String operation : List.of("read_all", "catalog")) {
+      assertEquals(new Result(2, ""), run(operation, valid, input, "--selector", "{\"index\":0}"));
+    }
+    assertEquals(new Result(2, ""), run("parse", valid, "--selector", "{\"index\":0}"));
     assertEquals(new Result(2, ""), run("catalog", valid, "in", "--format", "xml"));
     assertEquals(new Result(2, ""), run("catalog", valid, "in", "--format"));
   }

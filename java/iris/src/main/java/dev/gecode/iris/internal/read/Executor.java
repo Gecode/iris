@@ -1,6 +1,7 @@
 package dev.gecode.iris.internal.read;
 
 import dev.gecode.iris.ErrorCode;
+import dev.gecode.iris.InstanceKey;
 import dev.gecode.iris.IrisError;
 import dev.gecode.iris.IrisException;
 import dev.gecode.iris.Span;
@@ -13,10 +14,12 @@ import dev.gecode.iris.internal.syntax.BigIntegers;
 import dev.gecode.iris.internal.syntax.LargeStack;
 import dev.gecode.iris.internal.syntax.Region;
 import dev.gecode.iris.internal.syntax.Text;
+import dev.gecode.iris.internal.syntax.Utf8;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +35,11 @@ import org.jspecify.annotations.Nullable;
  * first, then the token is located and converted, a sentinel tested, the range checked and the
  * adjustment applied. Checks run where they stand, after the fields before them. After the root
  * block only separators, line breaks and comment lines may remain.
+ *
+ * <p>The instances of a file run one after another in the columns after those of the prefix. A
+ * false check there rejects its instance, which then skips its other checks but is read to its end,
+ * since any other error fails the whole file. Each complete instance goes to a sink, which takes
+ * its record or leaves it to be overwritten.
  */
 public final class Executor {
   /** The packed span of a value that no input holds: a section's default. */
@@ -55,8 +63,13 @@ public final class Executor {
   /** The same for each record, array or matrix, by the start column of its copies. */
   private final @Nullable Origins[] rowOrigins;
 
-  private final List<String> strings;
-  private final List<BigInteger> bigs;
+  private final Pool<String> strings;
+  private final Pool<BigInteger> bigs;
+
+  /** The string of each character that a row without an alphabet has read in this instance. */
+  private final Map<String, Long> characters = new HashMap<>();
+
+  private final InstanceSink sink;
 
   /** The row of the record each block depth is reading. */
   private final int[] rows;
@@ -85,8 +98,15 @@ public final class Executor {
   /** Whether a field of that record has set its start. */
   private boolean recordStarted;
 
-  private Executor(Prepared prepared, Text input) {
+  /** The index of the instance that is being read, or -1 outside {@code instances}. */
+  private long instance = -1;
+
+  /** The first check that the instance has failed, or null. */
+  private @Nullable IrisError rejection;
+
+  private Executor(Prepared prepared, Text input, InstanceSink sink) {
     this.prepared = prepared;
+    this.sink = sink;
     this.input = new Input(input, prepared.settings());
     this.bytes = input.bytes();
     Prepared.Counts counts = prepared.counts();
@@ -109,8 +129,8 @@ public final class Executor {
     this.rowOrigins = new Origins[counts.starts()];
     this.openRecords = new int[counts.starts()];
     Arrays.fill(openRecords, -1);
-    this.strings = new ArrayList<>(prepared.literals());
-    this.bigs = new ArrayList<>(prepared.bigLiterals());
+    this.strings = new Pool<>(prepared.literals());
+    this.bigs = new Pool<>(prepared.bigLiterals());
     this.rows = new int[counts.depths()];
     this.payloads = new int[counts.payloads()];
     this.openSlots = new long[counts.payloads()];
@@ -120,16 +140,22 @@ public final class Executor {
   }
 
   /**
-   * Reads {@code input} with {@code prepared}.
+   * Reads the whole of {@code input} with {@code prepared}, giving each instance to {@code sink}. A
+   * reader spec without {@code instances} reads one, at index 0 and without a key.
    *
-   * @return the columns of the result
-   * @throws IrisException for the first input, structure, evaluation or check error
+   * @throws IrisException for the first error other than a check that rejects an instance
    */
-  public static Storage run(Prepared prepared, Text input) {
-    Executor executor = new Executor(prepared, input);
+  public static void run(Prepared prepared, Text input, InstanceSink sink) {
+    Executor executor = new Executor(prepared, input, sink);
     executor.block(prepared.plan(), 0, Input.NONE, null);
     executor.finish();
-    return new Storage(executor.values, executor.offsets, executor.strings, executor.bigs);
+    if (prepared.instances() == null) {
+      sink.accept(
+          0,
+          null,
+          null,
+          () -> new Storage(executor.values, executor.offsets, executor.strings, executor.bigs));
+    }
   }
 
   // State that the evaluator reads.
@@ -155,17 +181,16 @@ public final class Executor {
   }
 
   String string(long index) {
-    return strings.get((int) index);
+    return strings.get(index);
   }
 
   BigInteger big(long index) {
-    return bigs.get((int) index);
+    return bigs.get(index);
   }
 
   /** Returns the index of {@code value} in the pool of big integers. */
   long intern(BigInteger value) {
-    bigs.add(value);
-    return bigs.size() - 1L;
+    return bigs.add(value);
   }
 
   /** Returns the array of offsets column {@code column} that holds element {@code row}. */
@@ -459,8 +484,12 @@ public final class Executor {
         path.pop();
       }
       case Plan.Check check -> {
-        if (!evaluator.test(check.condition())) {
-          throw checkFailed(check);
+        if (rejection == null && !evaluator.test(check.condition())) {
+          IrisError failed = checkFailed(check);
+          if (instance < 0) {
+            throw new IrisException(failed);
+          }
+          rejection = failed;
         }
       }
       case Plan.Expect(Region literal, byte[] token) -> expect(literal, token);
@@ -472,7 +501,130 @@ public final class Executor {
       case Plan.Run(Plan.Reader reader) -> read(reader, row);
       case Plan.Sections sections ->
           new SectionReader(this, input, path, evaluator, sections, row).read();
+      case Plan.Instances instances -> instances(instances);
     }
+  }
+
+  // Instances.
+
+  private void instances(Plan.Instances instances) {
+    Plan.Times times = instances.count();
+    long count = times == null ? -1 : count(times, "the number of instances");
+    strings.share();
+    bigs.share();
+    for (long index = 0; times == null ? another(instances.line()) : index < count; index++) {
+      LargeStack.stopIfInterrupted();
+      instance = index;
+      InstanceKey key;
+      try {
+        key = instance(instances);
+      } catch (IrisException e) {
+        throw new IrisException(inInstance(e.error(), index));
+      }
+      instance = -1;
+      IrisError rejected = rejection == null ? null : inInstance(rejection, index);
+      rejection = null;
+      Prepared.Counts prefix = instances.prefix();
+      sink.accept(index, key, rejected, () -> take(prefix));
+      clear(prefix);
+    }
+  }
+
+  /** Returns whether the input has another instance, which starts with a token or a line. */
+  private boolean another(@Nullable Region line) {
+    if (line == null) {
+      return input.nextToken() >= 0;
+    }
+    finishLine(line);
+    return input.nextLine();
+  }
+
+  /** Reads an instance, whose record starts at the first of its own fields, and returns its key. */
+  private @Nullable InstanceKey instance(Plan.Instances instances) {
+    int entry = input.position();
+    beginRecord(recordStarts, recordRow);
+    actions(instances.body(), recordRow);
+    if (instances.count() == null && input.position() <= entry) {
+      throw new IrisException(
+          new IrisError(
+              ErrorCode.E_NO_PROGRESS,
+              "an instance read no input",
+              prepared.spec().span(instances.keyword()),
+              input.text().span(entry, entry),
+              path.toList(),
+              null,
+              List.of()));
+    }
+    Plan.Load key = instances.key();
+    if (key == null) {
+      return null;
+    }
+    long value;
+    if (key.type().direct()) {
+      value = evaluator.scalar(key);
+    } else {
+      Place place = evaluator.resolve(evaluator.place(key));
+      if (!(place.shape() instanceof Shape.ScalarShape scalar)) {
+        return null;
+      }
+      value = value(scalar.column(), place.row());
+    }
+    return instances.hasIntKey()
+        ? new InstanceKey.IntKey(value)
+        : new InstanceKey.StringKey(string(value));
+  }
+
+  /** Returns {@code error} as one of the instance at {@code index}. */
+  private static IrisError inInstance(IrisError error, long index) {
+    return new IrisError(
+        error.code(),
+        error.message(),
+        error.specSpan(),
+        error.inputSpan(),
+        error.path(),
+        index,
+        error.context());
+  }
+
+  /** Takes the record of an instance with its columns, which the next one replaces. */
+  private Storage take(Prepared.Counts prefix) {
+    Storage record = new Storage(values.clone(), offsets.clone(), strings.take(), bigs.take());
+    for (int k = prefix.values(); k < values.length; k++) {
+      values[k] = new Column();
+    }
+    for (int k = prefix.offsets(); k < offsets.length; k++) {
+      offsets[k] = new Column();
+    }
+    return record;
+  }
+
+  /** Clears what an instance stored, leaving only the values of the prefix. */
+  private void clear(Prepared.Counts prefix) {
+    for (int k = prefix.values(); k < values.length; k++) {
+      values[k].clear();
+      Column columnSpans = spans[k];
+      if (columnSpans != null) {
+        columnSpans.clear();
+      }
+      origins[k] = null;
+    }
+    for (int k = prefix.offsets(); k < offsets.length; k++) {
+      offsets[k].clear();
+      offsets[k].add(0);
+    }
+    for (int k = prefix.starts(); k < rowOrigins.length; k++) {
+      rowOrigins[k] = null;
+      if (k < starts.length) {
+        Column columnStarts = starts[k];
+        if (columnStarts != null) {
+          columnStarts.clear();
+        }
+      }
+    }
+    Arrays.fill(payloads, prefix.payloads(), payloads.length, 0);
+    strings.clear();
+    bigs.clear();
+    characters.clear();
   }
 
   /** Stores the value of an expression at {@code row} of {@code shape}. */
@@ -594,20 +746,19 @@ public final class Executor {
     }
   }
 
-  private IrisException checkFailed(Plan.Check check) {
+  private IrisError checkFailed(Plan.Check check) {
     List<IrisError.Witness> context = new ArrayList<>();
     Plan.Load at = check.at();
     Witnesses.Located witness =
         at == null ? witnesses.witness(check.condition(), context) : explicit(at);
-    return new IrisException(
-        new IrisError(
-            ErrorCode.E_CHECK_FAILED,
-            check.message(),
-            prepared.spec().span(check.keyword()),
-            witness.span(),
-            witness.path(),
-            null,
-            context));
+    return new IrisError(
+        ErrorCode.E_CHECK_FAILED,
+        check.message(),
+        prepared.spec().span(check.keyword()),
+        witness.span(),
+        witness.path(),
+        null,
+        context);
   }
 
   private void expect(Region literal, byte[] token) {
@@ -662,6 +813,7 @@ public final class Executor {
         span(scalar, row, lastStart, lastEnd);
         yield lastStart;
       }
+      case Plan.Characters characterRow -> characters(characterRow, row);
       case Plan.Block block -> {
         block(block, row, Input.NONE, null);
         yield start(block.starts(), row);
@@ -836,6 +988,44 @@ public final class Executor {
     };
   }
 
+  /** Reads the whole bounded line as the array of its characters at {@code row}. */
+  private int characters(Plan.Characters reader, int row) {
+    Plan.Scalar element = reader.element();
+    Map<String, Long> alphabet = element.words();
+    Column ends = offsets[reader.offsets()];
+    int base = (int) ends.get(row);
+    int start = input.position();
+    int end = input.limit();
+    putStart(reader.starts(), row, start);
+    int count = 0;
+    int at = start;
+    while (at < end) {
+      LargeStack.stopIfInterrupted();
+      int next = at + Utf8.sequenceLength(bytes, at, end);
+      String character = text(at, next);
+      Long value =
+          alphabet == null
+              ? characters.computeIfAbsent(character, strings::add)
+              : alphabet.get(character);
+      if (value == null) {
+        path.push(count);
+        throw inputError(
+            ErrorCode.E_INPUT_SYMBOL,
+            "the character is not in the alphabet",
+            element.region(),
+            at,
+            next);
+      }
+      store(element, base + count, value);
+      span(element, base + count, at, next);
+      count++;
+      at = next;
+    }
+    input.consume(end);
+    ends.add((long) base + count);
+    return start;
+  }
+
   /** Returns the value of the input from {@code start} up to {@code end}: a token or a capture. */
   private long convert(Plan.Scalar scalar, Bounds bounds, int start, int end) {
     return switch (scalar.kind()) {
@@ -893,8 +1083,7 @@ public final class Executor {
   }
 
   private long intern(int start, int end) {
-    strings.add(text(start, end));
-    return strings.size() - 1L;
+    return strings.add(text(start, end));
   }
 
   /** Parses the int token from {@code start} up to {@code end}, which {@code region} reads. */

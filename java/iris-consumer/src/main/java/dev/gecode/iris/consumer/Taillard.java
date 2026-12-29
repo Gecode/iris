@@ -1,46 +1,23 @@
 package dev.gecode.iris.consumer;
 
-import dev.gecode.iris.Spec;
+import dev.gecode.iris.Data;
 import dev.gecode.iris.Value;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.LongStream;
 
 /**
- * One of Taillard's flow shop or job shop instances, whose header says which it is.
+ * One of Taillard's flow shop or job shop instances, whose header says which it is. A file has
+ * several, and {@code formats/taillard} has their reader.
  *
+ * @param seed the seed that generated the times, which is the key of the instance
  * @param lower the lower bound on the makespan that the file gives
  * @param upper the upper bound on the makespan that the file gives
  * @param durations how long each step of each job takes, in the order the steps run
  * @param machines the machine of each step of each job, which count from 0
  */
 public record Taillard(
-    long lower, long upper, List<List<Long>> durations, List<List<Long>> machines) {
-  /** Reads one instance; a flow shop has a row for each machine and a job shop one for each job. */
-  public static final String READER =
-      """
-      type Count = 1..
-      shop: choice {
-        line "number of jobs, number of machines, initial seed, upper bound and lower bound :" => flow {
-          line "{jobs:Count} {machines:Count} {seed:int} {upper:int} {lower:int}"
-          line "processing times :"
-          duration_by_machine: matrix[machines, jobs] 0.. strict
-        }
-        line "Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound" => job {
-          line "{jobs:Count} {machines:Count} {seed:int} {machine_seed:int} {upper:int} {lower:int}"
-          line "Times"
-          duration_by_job: matrix[jobs, machines] 0.. strict
-          line "Machines"
-          order: matrix[jobs, machines] 1..machines subtract 1 strict
-          check all(row in order: distinct(row)) "machine repeated"
-        }
-      }
-      check shop.lower <= shop.upper "bounds reversed"
-      """;
-
-  /** The prepared reader, which every read shares. */
-  public static final Spec SPEC = Spec.parse(READER, "taillard.iris");
-
+    long seed, long lower, long upper, List<List<Long>> durations, List<List<Long>> machines) {
   /** Copies the lists, so that the instance is immutable. */
   public Taillard {
     durations = durations.stream().map(List::copyOf).toList();
@@ -48,14 +25,13 @@ public record Taillard(
   }
 
   /**
-   * Reads an instance.
+   * Copies read data.
    *
-   * @param input the text of the instance
+   * @param data an instance that the Taillard reader read
    * @return the instance
-   * @throws dev.gecode.iris.IrisException if the input does not match the reader
    */
-  public static Taillard read(String input) {
-    Value.VariantValue variant = SPEC.read(input, "instance").root().getVariant("shop");
+  public static Taillard of(Data data) {
+    Value.VariantValue variant = data.root().getVariant("shop");
     Value.RecordValue shop = variant.record();
     List<List<Long>> durations;
     List<List<Long>> machines;
@@ -75,6 +51,7 @@ public record Taillard(
       durations = Longs.rows(shop.getMatrix("duration_by_job"));
       machines = Longs.rows(shop.getMatrix("order"));
     }
-    return new Taillard(shop.getLong("lower"), shop.getLong("upper"), durations, machines);
+    return new Taillard(
+        shop.getLong("seed"), shop.getLong("lower"), shop.getLong("upper"), durations, machines);
   }
 }

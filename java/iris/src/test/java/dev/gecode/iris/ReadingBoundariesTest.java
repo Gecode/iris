@@ -170,4 +170,45 @@ class ReadingBoundariesTest {
     assertEquals("r.next", PathElement.text(requireNonNull(error.path())));
     assertEquals(new Span("in", 5, 5, 1, 6), error.inputSpan());
   }
+
+  private static IrisError failure(Spec spec, String input) {
+    return assertThrows(IrisException.class, () -> spec.read(input, "in")).error();
+  }
+
+  @Test
+  void aRowOfCharactersKeepsEveryScalarOfItsLine() {
+    Spec spec = Spec.parse("comment \"#\"\nrows: [3] line chars\n");
+    assertTrue(
+        spec.read(" a#\n\n😀å\r\n")
+            .toJson()
+            .endsWith("\"data\":{\"rows\":[[\" \",\"a\",\"#\"],[],[\"😀\",\"å\"]]}}\n"));
+  }
+
+  @Test
+  void aCharacterOfAnAlphabetIsLocatedByItsScalar() {
+    Spec spec = Spec.parse("rows: [2] line chars \".😀\\u{e5}\" as indices from 5\n");
+    Data data = spec.read(".å\n😀\n");
+    assertArrayEquals(new long[] {5, 7}, data.root().getArray("rows").getArray(0).toLongArray());
+    assertEquals(6, data.root().getArray("rows").getArray(1).getLong(0));
+
+    IrisError symbol = failure(spec, ".\n😀b.\n");
+    assertEquals(ErrorCode.E_INPUT_SYMBOL, symbol.code());
+    assertEquals(new Span("in", 6, 7, 2, 5), symbol.inputSpan());
+    assertEquals("rows[1][1]", PathElement.text(requireNonNull(symbol.path())));
+  }
+
+  @Test
+  void aCharacterIsTheWitnessOfACheck() {
+    Spec spec =
+        Spec.parse(
+            """
+            rows: [2] line chars
+            check all(row in rows: distinct(row)) "twice"
+            same = rows[0][1] == rows[1][0]
+            """);
+    assertTrue(spec.read("aå\nåb\n").root().getBoolean("same"));
+    IrisError twice = failure(spec, "ab\nåxå\n");
+    assertEquals(new Span("in", 6, 8, 2, 4), twice.inputSpan());
+    assertEquals("rows[1][2]", PathElement.text(requireNonNull(twice.path())));
+  }
 }

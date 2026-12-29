@@ -28,8 +28,9 @@ val cases =
 tasks.test {
   // A read must stop on a huge count before it allocates for it.
   maxHeapSize = "64m"
-  // The tests of the formats read the Specification's examples.
+  // The tests of the formats read the Specification's examples and the format library.
   systemProperty("iris.repository", repository.path)
+  inputs.dir(repository.resolve("formats")).withPathSensitivity(PathSensitivity.RELATIVE)
   for (name in cases) {
     inputs
         .dir(repository.resolve("conformance/cases/1.0/spec-examples/$name"))

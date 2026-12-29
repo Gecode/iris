@@ -42,66 +42,6 @@
       "task": "v1-043",
       "kind": "transport"
     },
-    "conformance/cases/1.0/carried/params-instances/instances-1": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/instances-10": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/carried/params-instances/instances-11": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/carried/params-instances/instances-14": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/carried/params-instances/instances-2": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/instances-3": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/instances-4": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/instances-5": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/carried/params-instances/instances-6": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/carried/params-instances/instances-7": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/instances-8": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/instances-9": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
     "conformance/cases/1.0/carried/params-instances/parameters-1": {
       "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
       "task": "v1-043",
@@ -123,153 +63,23 @@
       "kind": "transport"
     },
     "conformance/cases/1.0/carried/params-instances/params-1": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
       "kind": "transport"
     },
     "conformance/cases/1.0/carried/params-instances/params-2": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
       "kind": "transport"
     },
     "conformance/cases/1.0/carried/params-instances/params-3": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
       "kind": "transport"
     },
     "conformance/cases/1.0/carried/params-instances/params-4": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instance-records-1": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instance-records-2": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instance-records-3": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instances-1": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instances-10": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instances-11": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instances-12": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instances-13": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instances-14": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instances-15": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instances-16": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instances-17": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instances-18": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instances-19": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instances-2": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instances-20": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instances-3": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instances-4": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instances-5": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instances-6": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instances-7": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instances-8": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/params-instances/skipped-instances-9": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/pinned/alphabet-nul": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/carried/pinned/catalog-missing-order-a": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/pinned/catalog-missing-order-b": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
       "kind": "transport"
     },
     "conformance/cases/1.0/carried/pinned/dzn-cross-parent-shape": {
@@ -292,49 +102,9 @@
       "task": "v1-043",
       "kind": "transport"
     },
-    "conformance/cases/1.0/carried/pinned/select-empty-array": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/pinned/select-empty-float": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/pinned/select-float-spelling": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/pinned/select-name-space": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/pinned/select-name-suffix": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/pinned/select-whitespace": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
     "conformance/cases/1.0/carried/pinned/utf8-param-order": {
       "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
       "task": "v1-043",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/carried/reader-specs/settings-4": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/carried/smoke/catalog": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
       "kind": "transport"
     },
     "conformance/cases/1.0/carried/smoke/dzn": {
@@ -357,51 +127,6 @@
       "task": "v1-043",
       "kind": "transport"
     },
-    "conformance/cases/1.0/carried/types/alphabets-1": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/carried/types/alphabets-4": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/carried/types/alphabets-5": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/carried/types/alphabets-6": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/carried/types/alphabets-7": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/carried/types/alphabets-9": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/carried/types/arithmetic-6": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/carried/types/robustness-20": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/carried/types/types-1": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
     "conformance/cases/1.0/rules/data/dzn-name-before-value": {
       "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
       "task": "v1-043",
@@ -411,16 +136,6 @@
       "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
       "task": "v1-043",
       "kind": "transport"
-    },
-    "conformance/cases/1.0/rules/operations/catalog-decimal-key": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/rules/operations/instance-field-collision": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
     },
     "conformance/cases/1.0/rules/operations/library-break-before-literal": {
       "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
@@ -432,55 +147,10 @@
       "task": "v1-043",
       "kind": "transport"
     },
-    "conformance/cases/1.0/rules/operations/parenthesized-count": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--absent-key-index": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--all-first-rejection": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--all-shared-fields": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--ambiguous-no-selector": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--ambiguous-string-key": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
     "conformance/cases/1.0/spec-examples/cases--bigint-dzn": {
       "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
       "task": "v1-043",
       "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--catalog-rejections": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--colour-text": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--counted-instances-trailing": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--default-division": {
       "reason": "Libraries, parameters and dzn export need step 7.",
@@ -492,50 +162,10 @@
       "task": "v1-043",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/cases--fatal-after-rejection-catalog": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--fatal-after-rejection-read": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--fatal-after-rejection-read-all": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--first-rejection-guard": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
     "conformance/cases/1.0/spec-examples/cases--float-negative-zero-dzn": {
       "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
       "task": "v1-043",
       "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--format-jobshop-duplicate": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--format-sudoku-box": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--guarded-instance": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--incomplete-instance-count": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
     },
     "conformance/cases/1.0/spec-examples/cases--lazy-default": {
       "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
@@ -597,16 +227,6 @@
       "task": "v1-043",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/cases--rejected-tail-conversion": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--selected-before-rejection": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
     "conformance/cases/1.0/spec-examples/cases--simple-choice-dzn": {
       "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
       "task": "v1-043",
@@ -617,50 +237,10 @@
       "task": "v1-043",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/cases--taillard-catalog-spans": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--taillard-selected-rejection": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--typed-key-b": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/cases--unguarded-empty-min": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--unguarded-local-after-rejection": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/cases--zero-instances-all": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
     "conformance/cases/1.0/spec-examples/errors--error-call-parameter": {
       "reason": "Libraries, parameters and dzn export need step 7.",
       "task": "v1-043",
       "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/errors--error-call-selection": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/errors--error-call-selector": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
     },
     "conformance/cases/1.0/spec-examples/errors--error-export-name": {
       "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
@@ -677,11 +257,6 @@
       "task": "v1-043",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/errors--error-input-symbol": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
     "conformance/cases/1.0/spec-examples/errors--error-library-constant": {
       "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
       "task": "v1-043",
@@ -692,119 +267,9 @@
       "task": "v1-043",
       "kind": "transport"
     },
-    "conformance/cases/1.0/spec-examples/formats--format-binpack": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/formats--format-jobshop": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/formats--format-sudoku": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/formats--format-taillard": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/operations--instance-read": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
     "conformance/cases/1.0/spec-examples/operations--library-limit": {
       "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
       "task": "v1-043",
-      "kind": "transport"
-    },
-    "conformance/cases/1.0/spec-examples/reading--colour-indices": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "conformance/cases/1.0/spec-examples/reading--unicode-picture": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "formats/binpack/cases/catalog": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "formats/binpack/cases/missing-item": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "formats/binpack/cases/oversized-item": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "formats/binpack/cases/triplets": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "formats/binpack/cases/uniform-by-name": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "formats/jobshop/cases/duplicate-machine": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "formats/jobshop/cases/jsplib": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "formats/jobshop/cases/or-library": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "formats/sudoku/cases/bad-box-size": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "formats/sudoku/cases/four-by-four": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "formats/taillard/cases/flow-shop-second": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "formats/taillard/cases/job-shop": {
-      "reason": "Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "language"
-    },
-    "formats/taillard/cases/job-shop-catalog": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "formats/taillard/cases/repeated-machine": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
-      "kind": "transport"
-    },
-    "formats/taillard/cases/seed-selector": {
-      "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
-      "task": "v1-042",
       "kind": "transport"
     },
     "formats/wcnf/cases/unknown-variant": {

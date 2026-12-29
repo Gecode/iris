@@ -5,8 +5,6 @@ package dev.gecode.iris.internal.syntax;
  * cannot yet prepare or read, with its task in the development plan.
  */
 public enum Step {
-  /** Whole-file operations, selectors, instances and character rows. */
-  SIX("v1-042"),
   /** Libraries, parameters and dzn export. */
   SEVEN("v1-043");
 

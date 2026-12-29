@@ -1,8 +1,12 @@
 package dev.gecode.iris;
 
+import dev.gecode.iris.internal.prepare.Plan;
 import dev.gecode.iris.internal.prepare.Prepared;
 import dev.gecode.iris.internal.prepare.Preparer;
+import dev.gecode.iris.internal.prepare.Shape;
+import dev.gecode.iris.internal.prepare.Type;
 import dev.gecode.iris.internal.read.Executor;
+import dev.gecode.iris.internal.read.InstanceSink;
 import dev.gecode.iris.internal.syntax.LargeStack;
 import dev.gecode.iris.internal.syntax.Parser;
 import dev.gecode.iris.internal.syntax.Region;
@@ -14,7 +18,9 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -25,14 +31,15 @@ import org.jspecify.annotations.Nullable;
  * source error comes from {@link #parse}. A spec is immutable and keeps no state between reads, so
  * threads can share it and each read starts afresh.
  *
- * <p>This package reads the subset of the language that the opening job shop, DIMACS CNF, PSPLIB,
- * QAPLIB, tours with time windows, Nonogram, DIMACS colouring, TSPLIB and CVRPLIB need: int,
- * adjusted int, decimal, float and string scalars, blocks, bounded lines and line patterns,
- * conditional readers, counted, open, terminated and keyed arrays, full and packed matrices,
- * sections with labels, optional, repeated and keyed arms and defaults, the input settings, named
- * readers, discarded reads, local, computed and absent values, checked int and float arithmetic and
- * the aggregates. Parsing refuses any other form, which a later task implements, with an {@link
- * UnsupportedOperationException} naming that task.
+ * <p>An input is a file of one instance, or of several if the reader spec ends with an {@code
+ * instances} statement. A read returns the only instance or the one that a {@link Selector}
+ * selects, {@link #readAll(byte[])} returns all of them and {@link #catalog(byte[])} lists them.
+ * Each reads the whole file, and an error anywhere fails it. A check that fails in an instance only
+ * rejects that instance: a read of another one succeeds, and a catalog shows the rejection.
+ *
+ * <p>This package reads the whole language except parameters and libraries, including the constants
+ * of the intrinsic {@code iris} library. Parsing refuses those forms, which a later task
+ * implements, with an {@link UnsupportedOperationException} naming that task.
  *
  * <p>Parsing and reading run on a shared pool of threads with large stacks, at most one per
  * available processor; further calls wait for a thread. A caller that is interrupted before or
@@ -139,95 +146,397 @@ public final class Spec {
             List.of()));
   }
 
-  /** {@return the schema of the data that every read returns} */
+  /** {@return the schema of the data that every read returns, and of each instance} */
   public Schema.RecordSchema schema() {
     return prepared.shape().schema();
   }
 
   /**
-   * Reads an input without an origin.
+   * Returns the schema of the keys of instances, by which a {@link Selector} can select one.
    *
-   * @param input the bytes of the input
-   * @return the data read
-   * @throws IrisException for the first error
+   * @return an int or string schema, which is optional if an instance can lack its key, or null if
+   *     the reader spec declares no key
    */
-  public Data read(byte[] input) {
-    return run(input, null);
+  public @Nullable Schema keySchema() {
+    Plan.Instances instances = prepared.instances();
+    Plan.Load key = instances == null ? null : instances.key();
+    return switch (key == null ? null : key.type()) {
+      case null -> null;
+      case Type.Scalar scalar -> scalar.schema();
+      case Shape shape -> shape.schema();
+    };
   }
 
   /**
-   * Reads an input.
+   * Reads an input without an origin that has one instance.
+   *
+   * @param input the bytes of the input
+   * @return the data read
+   * @throws IrisException for the first error, or if there are several instances or none
+   */
+  public Data read(byte[] input) {
+    return readOne(input, null, null);
+  }
+
+  /**
+   * Reads an input that has one instance.
    *
    * @param input the bytes of the input
    * @param origin the name of the input in errors
    * @return the data read
-   * @throws IrisException for the first error
+   * @throws IrisException for the first error, or if there are several instances or none
    */
   public Data read(byte[] input, String origin) {
-    return run(input, origin);
+    return readOne(input, origin, null);
   }
 
   /**
-   * Reads an input with parameters.
+   * Reads an input with parameters that has one instance.
    *
    * @param input the bytes of the input
    * @param origin the name of the input in errors
    * @param params the parameters, which must be empty until parameters arrive with a later task
    * @return the data read
-   * @throws IrisException for the first error
+   * @throws IrisException for the first error, or if there are several instances or none
    * @throws UnsupportedOperationException if there are parameters
    */
   public Data read(byte[] input, String origin, Params params) {
     requireNoParams(params);
-    return run(input, origin);
+    return readOne(input, origin, null);
   }
 
   /**
-   * Reads an input without an origin.
+   * Reads an input without an origin that has one instance.
    *
    * @param input the text of the input
    * @return the data read
-   * @throws IrisException for the first error
+   * @throws IrisException for the first error, or if there are several instances or none
    * @throws IllegalArgumentException if the text has an unpaired surrogate, which has no UTF-8 form
    */
   public Data read(String input) {
-    return run(encode(input), null);
+    return readOne(encode(input), null, null);
   }
 
   /**
-   * Reads an input.
+   * Reads an input that has one instance.
    *
    * @param input the text of the input
    * @param origin the name of the input in errors
    * @return the data read
-   * @throws IrisException for the first error
+   * @throws IrisException for the first error, or if there are several instances or none
    * @throws IllegalArgumentException if the text has an unpaired surrogate, which has no UTF-8 form
    */
   public Data read(String input, String origin) {
-    return run(encode(input), origin);
+    return readOne(encode(input), origin, null);
   }
 
   /**
-   * Reads a file. Its path is the origin of the input.
+   * Reads a file that has one instance. Its path is the origin of the input.
    *
    * @param input the file
    * @return the data read
-   * @throws IrisException for the first error
+   * @throws IrisException for the first error, or if there are several instances or none
    * @throws UncheckedIOException if the file cannot be read
    */
   public Data read(Path input) {
-    byte[] bytes;
+    return readOne(bytes(input), input.toString(), null);
+  }
+
+  /**
+   * Reads one instance of an input without an origin.
+   *
+   * @param input the bytes of the input
+   * @param selector which instance to read
+   * @return the instance
+   * @throws IrisException for the first error in the file, if the selector fits no instance or
+   *     several, or for the first check that the instance fails
+   */
+  public Data read(byte[] input, Selector selector) {
+    return readOne(input, null, selector);
+  }
+
+  /**
+   * Reads one instance of an input.
+   *
+   * @param input the bytes of the input
+   * @param origin the name of the input in errors
+   * @param selector which instance to read
+   * @return the instance
+   * @throws IrisException for the first error in the file, if the selector fits no instance or
+   *     several, or for the first check that the instance fails
+   */
+  public Data read(byte[] input, String origin, Selector selector) {
+    return readOne(input, origin, selector);
+  }
+
+  /**
+   * Reads one instance of an input with parameters.
+   *
+   * @param input the bytes of the input
+   * @param origin the name of the input in errors
+   * @param params the parameters, which must be empty until parameters arrive with a later task
+   * @param selector which instance to read
+   * @return the instance
+   * @throws IrisException for the first error in the file, if the selector fits no instance or
+   *     several, or for the first check that the instance fails
+   * @throws UnsupportedOperationException if there are parameters
+   */
+  public Data read(byte[] input, String origin, Params params, Selector selector) {
+    requireNoParams(params);
+    return readOne(input, origin, selector);
+  }
+
+  /**
+   * Reads one instance of an input without an origin.
+   *
+   * @param input the text of the input
+   * @param selector which instance to read
+   * @return the instance
+   * @throws IrisException for the first error in the file, if the selector fits no instance or
+   *     several, or for the first check that the instance fails
+   * @throws IllegalArgumentException if the text has an unpaired surrogate, which has no UTF-8 form
+   */
+  public Data read(String input, Selector selector) {
+    return readOne(encode(input), null, selector);
+  }
+
+  /**
+   * Reads one instance of an input.
+   *
+   * @param input the text of the input
+   * @param origin the name of the input in errors
+   * @param selector which instance to read
+   * @return the instance
+   * @throws IrisException for the first error in the file, if the selector fits no instance or
+   *     several, or for the first check that the instance fails
+   * @throws IllegalArgumentException if the text has an unpaired surrogate, which has no UTF-8 form
+   */
+  public Data read(String input, String origin, Selector selector) {
+    return readOne(encode(input), origin, selector);
+  }
+
+  /**
+   * Reads one instance of a file. Its path is the origin of the input.
+   *
+   * @param input the file
+   * @param selector which instance to read
+   * @return the instance
+   * @throws IrisException for the first error in the file, if the selector fits no instance or
+   *     several, or for the first check that the instance fails
+   * @throws UncheckedIOException if the file cannot be read
+   */
+  public Data read(Path input, Selector selector) {
+    return readOne(bytes(input), input.toString(), selector);
+  }
+
+  /**
+   * Reads every instance of an input without an origin.
+   *
+   * @param input the bytes of the input
+   * @return the instances in the order of the file
+   * @throws IrisException for the first error in the file, or else for the first check that an
+   *     instance fails
+   */
+  public Instances readAll(byte[] input) {
+    return readEvery(input, null);
+  }
+
+  /**
+   * Reads every instance of an input.
+   *
+   * @param input the bytes of the input
+   * @param origin the name of the input in errors
+   * @return the instances in the order of the file
+   * @throws IrisException for the first error in the file, or else for the first check that an
+   *     instance fails
+   */
+  public Instances readAll(byte[] input, String origin) {
+    return readEvery(input, origin);
+  }
+
+  /**
+   * Reads every instance of an input with parameters.
+   *
+   * @param input the bytes of the input
+   * @param origin the name of the input in errors
+   * @param params the parameters, which must be empty until parameters arrive with a later task
+   * @return the instances in the order of the file
+   * @throws IrisException for the first error in the file, or else for the first check that an
+   *     instance fails
+   * @throws UnsupportedOperationException if there are parameters
+   */
+  public Instances readAll(byte[] input, String origin, Params params) {
+    requireNoParams(params);
+    return readEvery(input, origin);
+  }
+
+  /**
+   * Reads every instance of an input without an origin.
+   *
+   * @param input the text of the input
+   * @return the instances in the order of the file
+   * @throws IrisException for the first error in the file, or else for the first check that an
+   *     instance fails
+   * @throws IllegalArgumentException if the text has an unpaired surrogate, which has no UTF-8 form
+   */
+  public Instances readAll(String input) {
+    return readEvery(encode(input), null);
+  }
+
+  /**
+   * Reads every instance of an input.
+   *
+   * @param input the text of the input
+   * @param origin the name of the input in errors
+   * @return the instances in the order of the file
+   * @throws IrisException for the first error in the file, or else for the first check that an
+   *     instance fails
+   * @throws IllegalArgumentException if the text has an unpaired surrogate, which has no UTF-8 form
+   */
+  public Instances readAll(String input, String origin) {
+    return readEvery(encode(input), origin);
+  }
+
+  /**
+   * Reads every instance of a file. Its path is the origin of the input.
+   *
+   * @param input the file
+   * @return the instances in the order of the file
+   * @throws IrisException for the first error in the file, or else for the first check that an
+   *     instance fails
+   * @throws UncheckedIOException if the file cannot be read
+   */
+  public Instances readAll(Path input) {
+    return readEvery(bytes(input), input.toString());
+  }
+
+  /**
+   * Lists the instances of an input without an origin.
+   *
+   * @param input the bytes of the input
+   * @return the index, key and first failed check of each instance, in the order of the file
+   * @throws IrisException for the first error other than a check that an instance fails
+   */
+  public Catalog catalog(byte[] input) {
+    return list(input, null);
+  }
+
+  /**
+   * Lists the instances of an input.
+   *
+   * @param input the bytes of the input
+   * @param origin the name of the input in errors
+   * @return the index, key and first failed check of each instance, in the order of the file
+   * @throws IrisException for the first error other than a check that an instance fails
+   */
+  public Catalog catalog(byte[] input, String origin) {
+    return list(input, origin);
+  }
+
+  /**
+   * Lists the instances of an input with parameters.
+   *
+   * @param input the bytes of the input
+   * @param origin the name of the input in errors
+   * @param params the parameters, which must be empty until parameters arrive with a later task
+   * @return the index, key and first failed check of each instance, in the order of the file
+   * @throws IrisException for the first error other than a check that an instance fails
+   * @throws UnsupportedOperationException if there are parameters
+   */
+  public Catalog catalog(byte[] input, String origin, Params params) {
+    requireNoParams(params);
+    return list(input, origin);
+  }
+
+  /**
+   * Lists the instances of an input without an origin.
+   *
+   * @param input the text of the input
+   * @return the index, key and first failed check of each instance, in the order of the file
+   * @throws IrisException for the first error other than a check that an instance fails
+   * @throws IllegalArgumentException if the text has an unpaired surrogate, which has no UTF-8 form
+   */
+  public Catalog catalog(String input) {
+    return list(encode(input), null);
+  }
+
+  /**
+   * Lists the instances of an input.
+   *
+   * @param input the text of the input
+   * @param origin the name of the input in errors
+   * @return the index, key and first failed check of each instance, in the order of the file
+   * @throws IrisException for the first error other than a check that an instance fails
+   * @throws IllegalArgumentException if the text has an unpaired surrogate, which has no UTF-8 form
+   */
+  public Catalog catalog(String input, String origin) {
+    return list(encode(input), origin);
+  }
+
+  /**
+   * Lists the instances of a file. Its path is the origin of the input.
+   *
+   * @param input the file
+   * @return the index, key and first failed check of each instance, in the order of the file
+   * @throws IrisException for the first error other than a check that an instance fails
+   * @throws UncheckedIOException if the file cannot be read
+   */
+  public Catalog catalog(Path input) {
+    return list(bytes(input), input.toString());
+  }
+
+  /** Reads the instance that {@code selector} selects, or the only one if it is null. */
+  private Data readOne(byte[] input, @Nullable String origin, @Nullable Selector selector) {
+    if (selector != null) {
+      Selection.admit(selector, prepared);
+    }
+    Selection selection = new Selection(selector);
+    run(input, origin, selection);
+    return new Data(selection.result(), prepared.shape());
+  }
+
+  private Instances readEvery(byte[] input, @Nullable String origin) {
+    List<Data> records = new ArrayList<>();
+    AtomicReference<@Nullable IrisError> rejected = new AtomicReference<>();
+    run(
+        input,
+        origin,
+        (index, key, rejection, record) -> {
+          if (rejection != null && rejected.compareAndSet(null, rejection)) {
+            // The operation fails once the rest of the file is validated.
+            records.clear();
+          }
+          if (rejected.get() == null) {
+            records.add(new Data(record.get(), prepared.shape()));
+          }
+        });
+    IrisError first = rejected.get();
+    if (first != null) {
+      throw new IrisException(first);
+    }
+    return new Instances(prepared.shape(), records);
+  }
+
+  private Catalog list(byte[] input, @Nullable String origin) {
+    List<CatalogEntry> entries = new ArrayList<>();
+    run(
+        input,
+        origin,
+        (index, key, rejection, record) -> entries.add(new CatalogEntry(index, key, rejection)));
+    return new Catalog(entries);
+  }
+
+  private void run(byte[] input, @Nullable String origin, InstanceSink sink) {
+    Text text = new Text(input, origin);
+    LargeStack.run(() -> Executor.run(prepared, text, sink));
+  }
+
+  private static byte[] bytes(Path input) {
     try {
-      bytes = Files.readAllBytes(input);
+      return Files.readAllBytes(input);
     } catch (IOException e) {
       throw unreadable(input, e);
     }
-    return run(bytes, input.toString());
-  }
-
-  private Data run(byte[] input, @Nullable String origin) {
-    Text text = new Text(input, origin);
-    return new Data(LargeStack.call(() -> Executor.run(prepared, text)), prepared.shape());
   }
 
   private static void requireNoParams(Params params) {

@@ -58,6 +58,13 @@
   `getBigInteger`, `MatrixValue` gains `getBigInteger`, and arrays and
   matrices `toBigIntegerArray`. A projection passes through the arms of a
   choice, and an arm without the field gives an absent value.
+- `dev.gecode:iris` reads files with several instances and rows of characters:
+  `instances` with or without a count and a `key`, and `chars` as strings or
+  as indices into an alphabet, which reads the job shop, Sudoku, bin packing
+  and Taillard files of the format library. `Spec.read` takes a `Selector`, an
+  index or an `InstanceKey`; `Spec.readAll` returns `Instances`, and
+  `Spec.catalog` a `Catalog` whose `CatalogEntry` has the index, the key and
+  the rejection of an instance. `Spec.keySchema` gives the type of the key.
 - A check of a local condition, such as `let b = m[i][j] > 0`, reports the
   values that select its witness, here `i` and `j`, as context.
 - The driver reads 1.0 `parse` and `read` requests, answers `E-CALL-VERSION`

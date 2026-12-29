@@ -6,6 +6,7 @@ import dev.gecode.iris.ErrorCode;
 import dev.gecode.iris.IrisError;
 import dev.gecode.iris.IrisException;
 import dev.gecode.iris.Params;
+import dev.gecode.iris.Selector;
 import dev.gecode.iris.Spec;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -16,16 +17,17 @@ import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Answers one request of the driver protocol in {@code conformance/README.md}, with the additions
  * of its draft 1.0 transport.
  *
  * <p>A request for another language version answers with the caller error {@code E-CALL-VERSION}
- * before any file is read. A request form that a later task of the Java reader implements, such as
- * {@code read_all}, {@code catalog}, {@code dzn}, a selector, a library or parameters, is refused
- * as misuse with a diagnostic naming that task, and so is a reader spec that uses a form the reader
- * cannot prepare yet. A catalog in dzn is misuse for good, since catalog data has no dzn form.
+ * before any file is read. A request form that a later task of the Java reader implements, {@code
+ * dzn}, a library or parameters, is refused as misuse with a diagnostic naming that task, and so is
+ * a reader spec that uses a form the reader cannot prepare yet. A catalog in dzn is misuse for
+ * good, since catalog data has no dzn form.
  *
  * <p>A driver that answers with a spec of its own, such as one that a builder builds, passes a
  * {@link SpecLoader} in place of the one that parses the request's spec file.
@@ -34,9 +36,6 @@ public final class Driver {
   private static final int LANGUAGE_ERROR = 1;
   private static final int MISUSE = 2;
   private static final int HOST_FAILURE = 3;
-
-  /** The task that implements whole-file operations and selectors. */
-  private static final String WHOLE_FILES = "v1-042";
 
   /** The task that implements libraries, parameters and dzn export. */
   private static final String LIBRARIES = "v1-043";
@@ -109,14 +108,27 @@ public final class Driver {
     request.refuseLaterForms();
     try {
       Spec spec = loader.load(request.spec());
-      if (request.operation() == Operation.PARSE) {
-        return new Response(Json.PARSED, 0);
-      }
-      String input = request.input();
-      return new Response(spec.read(readFile(input), input).toJson(), 0);
+      return new Response(answer(request, spec), 0);
     } catch (IrisException e) {
       return new Response(e.error().toJson(), LANGUAGE_ERROR);
     }
+  }
+
+  private static String answer(Request request, Spec spec) throws IOException {
+    if (request.operation() == Operation.PARSE) {
+      return Json.PARSED;
+    }
+    String origin = request.input();
+    byte[] input = readFile(origin);
+    return switch (request.operation()) {
+      case READ_ALL -> spec.readAll(input, origin).toJson();
+      case CATALOG -> spec.catalog(input, origin).toJson();
+      default -> {
+        Selector selector = request.selector();
+        yield (selector == null ? spec.read(input, origin) : spec.read(input, origin, selector))
+            .toJson();
+      }
+    };
   }
 
   private static IrisError unsupportedVersion(String version) {
@@ -160,7 +172,7 @@ public final class Driver {
    * @param input the path of the input, which is empty for a parse
    * @param version the requested language version
    * @param params the parameters
-   * @param selected whether the request selects an instance
+   * @param selector the selector, or null
    * @param libraries whether the request supplies libraries
    */
   private record Request(
@@ -169,7 +181,7 @@ public final class Driver {
       String input,
       String version,
       Params params,
-      boolean selected,
+      @Nullable Selector selector,
       boolean libraries) {
     private static final String USAGE =
         "usage: iris-driver parse|read|read_all|catalog|dzn SPEC [INPUT] [--params JSON]"
@@ -191,7 +203,7 @@ public final class Driver {
       }
       String version = Spec.languageVersion();
       Params params = Params.of();
-      boolean selected = false;
+      Selector selector = null;
       boolean libraries = false;
       Set<String> seen = new HashSet<>();
       for (int k = positionals; k < args.length; k += 2) {
@@ -218,14 +230,14 @@ public final class Driver {
             if (operation != Operation.READ && operation != Operation.DZN) {
               throw new Misuse("--selector is only valid for read and dzn");
             }
-            selected = true;
+            selector = selector(CommandLine.utf8(args, k + 1));
           }
           case "--library" -> libraries = true;
           default -> throw new Misuse("unknown option or extra argument: " + option);
         }
       }
       String input = operation == Operation.PARSE ? "" : args[2];
-      return new Request(operation, args[1], input, version, params, selected, libraries);
+      return new Request(operation, args[1], input, version, params, selector, libraries);
     }
 
     private static Params params(Operation operation, String json) {
@@ -235,6 +247,14 @@ public final class Driver {
           throw new Misuse("parse requires empty params");
         }
         return params;
+      } catch (IllegalArgumentException e) {
+        throw new Misuse(String.valueOf(e.getMessage()));
+      }
+    }
+
+    private static Selector selector(String json) {
+      try {
+        return Json.selector(json);
       } catch (IllegalArgumentException e) {
         throw new Misuse(String.valueOf(e.getMessage()));
       }
@@ -253,28 +273,20 @@ public final class Driver {
 
     /** Refuses a request form that a later task of the Java reader implements. */
     void refuseLaterForms() {
-      switch (operation) {
-        case READ_ALL -> throw later("reading every instance with read_all", WHOLE_FILES);
-        case CATALOG -> throw later("cataloging instances", WHOLE_FILES);
-        case DZN -> throw later("dzn export", LIBRARIES);
-        default -> {
-          // Parse and read are implemented.
-        }
-      }
-      if (selected) {
-        throw later("selecting an instance", WHOLE_FILES);
+      if (operation == Operation.DZN) {
+        throw later("dzn export");
       }
       if (libraries) {
-        throw later("libraries", LIBRARIES);
+        throw later("libraries");
       }
       if (!params.values().isEmpty()) {
-        throw later("parameters", LIBRARIES);
+        throw later("parameters");
       }
     }
 
-    private static UnsupportedOperationException later(String feature, String task) {
+    private static UnsupportedOperationException later(String feature) {
       return new UnsupportedOperationException(
-          "the Java reader does not implement " + feature + " yet (task " + task + ")");
+          "the Java reader does not implement " + feature + " yet (task " + LIBRARIES + ")");
     }
   }
 }

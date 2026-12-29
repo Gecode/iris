@@ -58,49 +58,16 @@ final class PatternParser {
    * @throws IrisException if the pattern is malformed
    */
   static Ast.Pattern parse(Text spec, Token string, int depth, Consumer<Ast.Deferred> failures) {
-    byte[] bytes = spec.bytes();
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     List<Integer> offsets = new ArrayList<>();
-    int at = string.start() + 1;
-    int end = string.end() - 1;
-    while (at < end) {
-      int escapeEnd;
-      byte[] scalar;
-      if (bytes[at] == '\\') {
-        byte next = bytes[at + 1];
-        if (next == 'u') {
-          int close = at + 3;
-          while (bytes[close] != '}') {
-            close++;
-          }
-          int code =
-              Integer.parseInt(
-                  new String(bytes, at + 3, close - at - 3, StandardCharsets.US_ASCII), 16);
-          scalar = Character.toString(code).getBytes(StandardCharsets.UTF_8);
-          escapeEnd = close + 1;
-        } else {
-          char c =
-              switch (next) {
-                case 'n' -> '\n';
-                case 'r' -> '\r';
-                case 't' -> '\t';
-                default -> (char) next;
-              };
-          scalar = new byte[] {(byte) c};
-          escapeEnd = at + 2;
-        }
-      } else {
-        int length = Utf8.sequenceLength(bytes, at, end);
-        scalar = Arrays.copyOfRange(bytes, at, at + length);
-        escapeEnd = at + length;
+    for (Ast.Literal scalar : StringScalars.of(spec, string)) {
+      byte[] bytes = scalar.value().getBytes(StandardCharsets.UTF_8);
+      for (int k = 0; k < bytes.length; k++) {
+        offsets.add(scalar.region().start());
       }
-      for (int k = 0; k < scalar.length; k++) {
-        offsets.add(at);
-      }
-      out.writeBytes(scalar);
-      at = escapeEnd;
+      out.writeBytes(bytes);
     }
-    offsets.add(end);
+    offsets.add(string.end() - 1);
     int[] map = offsets.stream().mapToInt(Integer::intValue).toArray();
     return new PatternParser(spec, string, out.toByteArray(), map, depth, failures)
         .run(new Ast.Literal(string.value(), string.region()));

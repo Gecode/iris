@@ -391,16 +391,14 @@ public final class Parser {
         yield pending("parameters", Step.SEVEN, from(start));
       }
       case "instances" -> {
-        advance();
-        if (!atWord("key") && !at(Kind.OPEN_BRACE)) {
-          atom();
-        }
+        Region instances = advance().region();
+        Expression count = atWord("key") || at(Kind.OPEN_BRACE) ? null : atom();
+        Ast.Path key = null;
         if (atWord("key")) {
           advance();
-          path();
+          key = path();
         }
-        block();
-        yield pending("instances", Step.SIX, from(start));
+        yield new Ast.Instances(instances, count, key, block());
       }
       default -> null;
     };
@@ -562,13 +560,14 @@ public final class Parser {
       }
       case "chars" -> {
         advance();
+        Ast.Alphabet alphabet = null;
         if (at(Kind.STRING)) {
-          advance();
-          if (atWord("as")) {
-            indices();
-          }
+          Token string = peek();
+          Literal literal = literal();
+          List<Literal> symbols = StringScalars.of(spec, string);
+          alphabet = new Ast.Alphabet(literal, symbols, atWord("as") ? indices() : null);
         }
-        yield pending("a character row", Step.SIX, from(start));
+        yield new Ast.Characters(first.region(), alphabet, from(start));
       }
       case "keyed" -> {
         advance();

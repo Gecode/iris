@@ -66,7 +66,7 @@ final class CommandLine {
     return recover(args, index, encoding, source)
         .orElseThrow(() ->
             new IllegalStateException(
-                "non-ASCII --params needs a UTF-8 locale, Linux or JSON escapes; this locale"
+                "non-ASCII JSON needs a UTF-8 locale, Linux or JSON escapes; this locale"
                     + " uses "
                     + encoding));
   }

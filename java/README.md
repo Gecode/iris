@@ -7,7 +7,8 @@ describes them; milestone M4d builds them.
 
 The library reads Iris 1.0 only. `Spec.languageVersion()` returns `"1.0"`.
 It reads what the opening job shop, DIMACS CNF, PSPLIB, QAPLIB, tours with
-time windows, Nonogram, DIMACS colouring, TSPLIB, CVRPLIB and WCNF need:
+time windows, Nonogram, DIMACS colouring, TSPLIB, CVRPLIB, WCNF, Sudoku, bin
+packing and the multi-instance job shop and Taillard files need:
 
 - int scalars, ranges and adjusted ranges, `bigint` and its ranges, `float`
   and its ranges, exact `decimal` numbers, `word`, `rest` and `raw` strings, records, named readers,
@@ -23,6 +24,9 @@ time windows, Nonogram, DIMACS colouring, TSPLIB, CVRPLIB and WCNF need:
 - `line`, `line of`, `expect` and line patterns with captures;
 - `choice` between patterns for a token or for a line, with a fallback, and
   the test `is` of the arm that was read;
+- rows of characters with `chars`, as strings or as indices into an alphabet;
+- `instances`, up to the end of the input or with a count, with fields shared
+  by all instances and an optional `key`;
 - the settings `format`, `comment`, `stop`, `separators` and
   `ignore blank lines`, and `skip blank lines`;
 - `let` and computed values with checked int and float arithmetic, exact
@@ -35,7 +39,7 @@ It reads input into owned values and reports each failure with its spans in
 the reader spec and the input, and a failed check also with the witness and
 context that the Specification selects. A later form is refused with
 `UnsupportedOperationException`, whose message names the task that implements
-it. For example, `chars` names task v1-042 and parameters name task v1-043.
+it. Parameters, libraries and dzn export name task v1-043.
 
 ```java
 import dev.gecode.iris.Data;
@@ -94,6 +98,44 @@ value for something it is not throws `IllegalStateException`,
 `IllegalArgumentException` or `IndexOutOfBoundsException`, never
 `IrisException`, as that is a mistake in the calling code. A `Span` counts
 bytes from zero and gives the line and byte column of its start from one.
+
+A file with several instances needs a `Selector`, or an operation that returns
+them all:
+
+```java
+Spec spec = Spec.parse("""
+    instances key name {
+      name: word
+      n: 1..
+      times: [n] 0..
+      check sum(times) > 0 "no work"
+    }
+    """);
+String file = "a 2 3 4\nb 1 0\n";
+Data a = spec.read(file, Selector.key("a"));  // or Selector.index(0)
+for (CatalogEntry entry : spec.catalog(file)) {
+  entry.index();      // 0, then 1
+  entry.key();        // StringKey("a"), then StringKey("b")
+  entry.rejection();  // null, then the IrisError of the failed check "no work"
+}
+Instances all = spec.readAll(file);  // throws the rejection of b
+```
+
+Each operation reads the whole file first, so an error in any instance fails
+it, even if the selected one is complete. A failed check only rejects its
+instance: `catalog` lists the rejection, `read` throws it for the selected
+instance, and `readAll` throws the first. `read` without a selector accepts a
+file with exactly one instance. A selector that finds no instance, or a key that
+several have, fails with `E-CALL-SELECTION`, and a key of the wrong type with
+`E-CALL-SELECTOR`; `Spec.keySchema()` tells the type. An int key of a decimal
+counts units of its last place, as `getLong` does. `Instances` and `Catalog`
+are iterable, and their `toJson` writes the documents of the Specification.
+`read` and `catalog` keep the data of one instance at a time in memory, and
+`readAll` that of all of them. A spec without `instances` has one instance at
+index 0, without a key.
+
+A file can count far more instances than it holds when each reads nothing.
+There is no limit for that: interrupt the calling thread to stop the read.
 
 The spec builder in `dev.gecode.iris.build` still prints Iris 0.1. Its checks
 run, and its `spec` and `build` methods then throw
@@ -157,9 +199,9 @@ a project does.
 | Path | Contents |
 |---|---|
 | `iris/` | The library. `dev.gecode.iris` and the spec builder `dev.gecode.iris.build` are exported. `dev.gecode.iris.internal.syntax` holds the lexer and parser, `dev.gecode.iris.internal.prepare` turns a parsed spec into a read plan, and `dev.gecode.iris.internal.read` executes it into columns. |
-| `iris-driver/` | The conformance driver, which is not published. It reads 1.0 `parse` and `read` requests and answers `E-CALL-VERSION` for any other language version. A resource stop, or a file that it cannot read, exits with status 3 and writes a stop document. A later form, a whole-file read, a selector, parameters, `catalog` and `dzn` exit with status 2 and name their task on standard error; `catalog --format dzn` exits with status 2 for good, since catalog data has no dzn form. The JVM decodes arguments in the locale's encoding before `main` runs. Outside a UTF-8 locale on Linux, the driver reads the `--params` bytes from `/proc/self/cmdline`, and the POSIX start script `bin/iris-driver` runs the JVM with `LC_CTYPE` as `C.UTF-8` when the locale's character map is ASCII (`src/launcher/locale.sh`), so paths spelled in UTF-8 open as the Rust driver opens them. |
+| `iris-driver/` | The conformance driver, which is not published. It reads 1.0 `parse`, `read`, `read_all` and `catalog` requests, a `read` with a `--selector` in JSON, and answers `E-CALL-VERSION` for any other language version. A resource stop, or a file that it cannot read, exits with status 3 and writes a stop document. A later form, libraries, parameters and `dzn` exit with status 2 and name their task on standard error; a malformed selector and `catalog --format dzn` exit with status 2 for good, the latter since catalog data has no dzn form. The JVM decodes arguments in the locale's encoding before `main` runs. Outside a UTF-8 locale on Linux, the driver reads the `--params` bytes from `/proc/self/cmdline`, and the POSIX start script `bin/iris-driver` runs the JVM with `LC_CTYPE` as `C.UTF-8` when the locale's character map is ASCII (`src/launcher/locale.sh`), so paths spelled in UTF-8 open as the Rust driver opens them. |
 | `iris-kotlin/` | The Kotlin extensions, which read Iris 1.0 through `dev.gecode:iris`: paths, projections and bulk conversions of `Value`. Its `JobShopTest` reads the opening job shop of `iris-consumer` from Kotlin. Its spec builder still prints Iris 0.1 and refuses to build until task v1-046. See [iris-kotlin/README.md](iris-kotlin/README.md). |
-| `iris-consumer/` | A consumer of the public API, which is not published. `JobShop` reads the opening job shop reader into its own records, and its tests cover both routes through the data, empty rows, failures with their spans and a later read. `Cnf` and `Psplib` copy DIMACS CNF clauses and PSPLIB projects into records; their tests read the examples of the Specification from `conformance/cases/1.0/spec-examples` and check the schema, a short successor row and a huge discarded count. `Qaplib` and `TspTw` copy matrices and time windows, and their tests check a wrapped row, a short one and a reversed window. `Nonogram` and `Colouring` copy clues and graphs from sections, and their tests check label aliases, a clue that does not fit, a default weight and an absent one, and a repeated key. `Tsplib` and `Cvrplib` copy distances, from a packed matrix or worked out from coordinates, and demands in the order of their nodes, and their tests check a layout that comes too late, a missing matrix, demand rows in reverse and a depot with a demand. `Wcnf` copies the clauses of both WCNF forms, and its tests check a sum beyond 64 bits and a first form that never falls back to the second. `Taillard` reads flow shops and job shops by their headers, and its tests check each matrix layout, the other axis against a strict matrix and a repeated machine. The tests run with a 64 MiB heap. |
+| `iris-consumer/` | A consumer of the public API, which is not published. `JobShop` reads the opening job shop reader into its own records, and its tests cover both routes through the data, empty rows, failures with their spans and a later read. `Cnf` and `Psplib` copy DIMACS CNF clauses and PSPLIB projects into records; their tests read the examples of the Specification from `conformance/cases/1.0/spec-examples` and check the schema, a short successor row and a huge discarded count. `Qaplib` and `TspTw` copy matrices and time windows, and their tests check a wrapped row, a short one and a reversed window. `Nonogram` and `Colouring` copy clues and graphs from sections, and their tests check label aliases, a clue that does not fit, a default weight and an absent one, and a repeated key. `Tsplib` and `Cvrplib` copy distances, from a packed matrix or worked out from coordinates, and demands in the order of their nodes, and their tests check a layout that comes too late, a missing matrix, demand rows in reverse and a depot with a demand. `Wcnf` copies the clauses of both WCNF forms, and its tests check a sum beyond 64 bits and a first form that never falls back to the second. `Taillard` reads flow shops and job shops by their headers, and its tests check each matrix layout, the other axis against a strict matrix and a repeated machine. `JobShop`, `Taillard`, `Sudoku` and `BinPacking` also read whole files of the format library in `formats/`, and their tests check selection by index and key, a repeated seed, a rejected instance before a truncated one, sizes in exact tenths, and that a selection keeps one instance in memory. The tests run with a 64 MiB heap. |
 | `build-logic/` | The convention plugins `iris.java-conventions`, shared by the modules, `iris.kotlin-conventions`, `iris.kotlin-docs` for Dokka, and `iris.published` for the published modules: their POM metadata, sources and javadoc jars, signing and the Central Portal through the vanniktech Maven publish plugin. |
 | `gradle/libs.versions.toml` | The pinned versions. |
 | `CHANGELOG.md` | The changes of each release of the published modules. |
@@ -220,9 +262,9 @@ kinds of `Schema` and `Value`, and the error fields. `ErrorCodeTest` compares
 `./gradlew conformance` runs every case in `conformance/cases/1.0` with the
 installed driver's classes through the Rust runner and checks the development
 accounting of [`conformance/gaps/java.json`](../conformance/gaps/README.md).
-The 211 cases of the opening job shop, DIMACS CNF and PSPLIB, QAPLIB and time
-windows, Nonogram and DIMACS colouring, TSPLIB and CVRPLIB, and WCNF and
-ordered choices in
+The 246 cases of the opening job shop, DIMACS CNF and PSPLIB, QAPLIB and time
+windows, Nonogram and DIMACS colouring, TSPLIB and CVRPLIB, WCNF and ordered
+choices, and whole files and instances in
 [`docs/1.0-reader-cases.md`](../docs/1.0-reader-cases.md), with the two in
 `read/`, must pass, and so must every other case without an entry. A case with
 an entry must fail as the entry says.

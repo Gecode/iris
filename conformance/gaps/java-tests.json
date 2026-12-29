@@ -6,28 +6,8 @@
       "reason": "The saved test method reads 0.1 data or reaches 0.1 behavior that the live package refuses. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
       "replacement": "java/iris-driver/src/test/java/dev/gecode/iris/driver/DriverTest.java#refusesRequestFormsOfLaterTasksBeforeLoadingFiles"
     },
-    "java/iris-driver/src/test/java/dev/gecode/iris/driver/DriverTest.java#reportsAnUnreadableInputOfAnyOperationAsAHostFailure": {
-      "task": "v1-042",
-      "reason": "The saved test method reads 0.1 data or reaches 0.1 behavior that the live package refuses. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris-driver/src/test/java/dev/gecode/iris/driver/DriverTest.java#refusesRequestFormsOfLaterTasksBeforeLoadingFiles"
-    },
     "java/iris-driver/src/test/java/dev/gecode/iris/driver/DriverTest.java#writesDzn": {
       "task": "v1-043",
-      "reason": "The saved test method reads 0.1 data or reaches 0.1 behavior that the live package refuses. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris-driver/src/test/java/dev/gecode/iris/driver/DriverTest.java#refusesRequestFormsOfLaterTasksBeforeLoadingFiles"
-    },
-    "java/iris-driver/src/test/java/dev/gecode/iris/driver/DriverTest.java#writesTheCatalogDocument": {
-      "task": "v1-042",
-      "reason": "The saved test method reads 0.1 data or reaches 0.1 behavior that the live package refuses. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris-driver/src/test/java/dev/gecode/iris/driver/DriverTest.java#refusesRequestFormsOfLaterTasksBeforeLoadingFiles"
-    },
-    "java/iris-driver/src/test/java/dev/gecode/iris/driver/DriverTest.java#writesTheCatalogInDzn": {
-      "task": "v1-042",
-      "reason": "The saved test method reads 0.1 data or reaches 0.1 behavior that the live package refuses. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
-      "replacement": "java/iris-driver/src/test/java/dev/gecode/iris/driver/DriverTest.java#refusesRequestFormsOfLaterTasksBeforeLoadingFiles"
-    },
-    "java/iris-driver/src/test/java/dev/gecode/iris/driver/DriverTest.java#writesTheErrorDocumentOfAnyOperation": {
-      "task": "v1-042",
       "reason": "The saved test method reads 0.1 data or reaches 0.1 behavior that the live package refuses. The historical job runs it at the saved revision. The owning task restores it for 1.0.",
       "replacement": "java/iris-driver/src/test/java/dev/gecode/iris/driver/DriverTest.java#refusesRequestFormsOfLaterTasksBeforeLoadingFiles"
     },
@@ -125,11 +105,6 @@
       "task": "v1-043",
       "reason": "The saved source tests the 0.1 API or corpus. The historical job runs it at the saved revision. The owning task ports what it covers to 1.0.",
       "replacement": "java/iris/src/test/java/dev/gecode/iris/SpecTest.java"
-    },
-    "java/iris/src/test/java/dev/gecode/iris/CatalogTest.java": {
-      "task": "v1-042",
-      "reason": "The saved source tests the 0.1 API or corpus. The historical job runs it at the saved revision. The owning task ports what it covers to 1.0.",
-      "replacement": "java/iris/src/test/java/dev/gecode/iris/OpeningJobShopTest.java"
     },
     "java/iris/src/test/java/dev/gecode/iris/ConformanceTest.java#theDriverKeepsParamsInTheCLocale": {
       "task": "v1-043",

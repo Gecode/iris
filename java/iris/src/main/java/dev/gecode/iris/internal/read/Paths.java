@@ -124,6 +124,7 @@ final class Paths {
                     copied(new Step.Computed(compute.name(), compute.starts()), compute.shape());
                 case Plan.Run(Plan.Reader inline) -> find(inline);
                 case Plan.Sections sections -> sections(sections);
+                case Plan.Instances instances -> find(instances.body());
                 default -> false;
               };
           if (found) {
@@ -152,6 +153,9 @@ final class Paths {
       }
       case Plan.Repeat repeat ->
           isArray(repeat.offsets()) || below(new Step.Elements(repeat.offsets()), repeat.element());
+      case Plan.Characters characters ->
+          isArray(characters.offsets())
+              || below(new Step.Elements(characters.offsets()), characters.element());
       case Plan.Conditional conditional ->
           below(new Step.Chosen(conditional.index(), 0), conditional.then())
               || below(new Step.Chosen(conditional.index(), 1), conditional.otherwise());

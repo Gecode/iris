@@ -96,6 +96,10 @@ public final class Preparer {
   }
 
   private final Text spec;
+
+  /** The first number or pattern error, which the parser kept. */
+  private final Ast.@Nullable Deferred deferred;
+
   private final Facts facts = new Facts();
   private final Expressions expressions = new Expressions(this, facts);
   private final Settings.Builder settings;
@@ -124,8 +128,9 @@ public final class Preparer {
   /** The number of readers prepared so far inside uses of named readers. */
   private int expanded;
 
-  private Preparer(Text spec) {
+  private Preparer(Text spec, Ast.@Nullable Deferred deferred) {
     this.spec = spec;
+    this.deferred = deferred;
     this.settings = new Settings.Builder(spec);
   }
 
@@ -139,8 +144,8 @@ public final class Preparer {
    *     expands to too many readers
    */
   public static Prepared prepare(Text spec, Ast.Program program) {
-    var preparer = new Preparer(spec);
     Ast.Deferred deferred = program.deferred();
+    var preparer = new Preparer(spec, deferred);
     if (deferred == null) {
       return preparer.root(program);
     }
@@ -169,11 +174,15 @@ public final class Preparer {
         record.delivered(),
         new Plan.Block(root.actions(), 0, record.starts),
         settings.build(),
-        new Prepared.Counts(valueColumns, offsetColumns, startColumns, slots, depths, payloads),
+        counts(),
         checks ? spannedColumns : Set.of(),
         checks,
         literals,
         List.copyOf(bigLiterals.keySet()));
+  }
+
+  private Prepared.Counts counts() {
+    return new Prepared.Counts(valueColumns, offsetColumns, startColumns, slots, depths, payloads);
   }
 
   IrisException error(ErrorCode code, String message, Region region) {
@@ -303,9 +312,11 @@ public final class Preparer {
         }
         case Ast.Check(Region keyword, Expression condition, Ast.Path at, String message) -> {
           checks = true;
+          facts.inCheck(true);
           Plan.Expr prepared = expressions.condition(condition, scope);
           facts.check(prepared, scope);
           Plan.Load location = at == null ? null : expressions.location(at, scope);
+          facts.inCheck(false);
           actions.add(new Plan.Check(keyword, prepared, location, message));
         }
         case Ast.Expect(Ast.Literal token) -> {
@@ -356,9 +367,53 @@ public final class Preparer {
           actions.add(sections(sections, scope, context));
           start = first(start, Start.LINE);
         }
+        case Ast.Instances instances -> actions.add(instances(instances, scope));
       }
     }
     return new Statements(List.copyOf(actions), start);
+  }
+
+  /** Prepares the body of {@code instances} in a scope of its own after the prefix. */
+  private Plan.Instances instances(Ast.Instances instances, Scope prefix) {
+    Expression size = instances.count();
+    Plan.Times count = null;
+    if (size != null) {
+      Plan.Expr prepared =
+          expressions.typed(size, prefix, Type.Scalar.INT, "a count must be an int");
+      count = new Plan.Times(prepared, Expressions.region(size));
+    }
+    Prepared.Counts before = counts();
+    facts.enterInstance();
+    Scope scope = prefix.instance();
+    enter();
+    Statements body = statements(instances.block().statements(), scope, Context.TOKENS);
+    nesting--;
+    var block = new Plan.Block(body.actions(), scope.depth(), -1);
+    Ast.Path path = instances.key();
+    Plan.Load key = path == null ? null : key(path, scope);
+    if (count == null && body.start() == Start.NONE) {
+      throw error(
+          ErrorCode.E_SOURCE_CONTEXT,
+          "instances without a count need a body that reads input",
+          instances.keyword());
+    }
+    Region line = count == null && body.start() == Start.LINE ? lineKeyword(block) : null;
+    return new Plan.Instances(instances.keyword(), count, line, block, key, before);
+  }
+
+  /** Prepares the key of an instance, which is resolved after the body. */
+  private Plan.Load key(Ast.Path path, Scope scope) {
+    if (deferred != null
+        && deferred.failure().error().code() != ErrorCode.E_SOURCE_NUMBER
+        && deferred.region().start() > path.region().start()) {
+      // A malformed pattern in the body comes before an error in the key.
+      throw deferred.failure();
+    }
+    if (expressions.expression(path, scope) instanceof Plan.Load key
+        && (Plan.scalar(key) == Type.Scalar.INT || Plan.scalar(key) == Type.Scalar.STRING)) {
+      return key;
+    }
+    throw error(ErrorCode.E_SOURCE_TYPE, "an instance key is an int or a string", path.region());
   }
 
   /**
@@ -504,6 +559,7 @@ public final class Preparer {
       }
       case Ast.TextReader(Ast.TextForm form, Region region) -> text(form, region, context);
       case Ast.Vocabulary vocabulary -> vocabulary(vocabulary);
+      case Ast.Characters characters -> characters(characters, context);
       case Ast.Block(List<Ast.Statement> statements, Region region) -> {
         int depth = scope.depth() + 1;
         depths = Math.max(depths, depth + 1);
@@ -583,6 +639,11 @@ public final class Preparer {
             ErrorCode.E_SOURCE_DUPLICATE, "'" + text + "' is already listed", word.region());
       }
     }
+    return scalar(words(words, base, vocabulary.region()));
+  }
+
+  /** Returns the reader of {@code words}, or of their indices if there is a {@code base}. */
+  private Plan.Scalar words(Map<String, Long> words, Ast.@Nullable IntLiteral base, Region region) {
     if (base != null && base.value() > Long.MAX_VALUE - (words.size() - 1)) {
       throw error(
           ErrorCode.E_SOURCE_NUMBER,
@@ -590,8 +651,51 @@ public final class Preparer {
           base.region());
     }
     Plan.ScalarKind kind = base == null ? Plan.ScalarKind.CHOICE : Plan.ScalarKind.INDEX;
-    return scalar(
-        new Plan.Scalar(kind, column(), -1, null, null, Map.copyOf(words), vocabulary.region()));
+    return new Plan.Scalar(kind, column(), -1, null, null, Map.copyOf(words), region);
+  }
+
+  private Readied characters(Ast.Characters characters, Context context) {
+    needsLine(characters.keyword(), context);
+    Ast.Alphabet alphabet = characters.alphabet();
+    Plan.Scalar element =
+        alphabet == null
+            ? new Plan.Scalar(Plan.ScalarKind.WORD, column(), characters.region())
+            : alphabet(alphabet, characters.region());
+    int offsets = offsets();
+    int starts = startColumns++;
+    var shape = new Shape.ArrayShape(offsets, scalar(element).shape(), starts);
+    return new Readied(
+        new Plan.Characters(characters.keyword(), element, offsets, starts),
+        shape,
+        shape,
+        Start.TOKEN);
+  }
+
+  private Plan.Scalar alphabet(Ast.Alphabet alphabet, Region region) {
+    Ast.IntLiteral base = alphabet.base();
+    Map<String, Long> symbols = new HashMap<>();
+    for (Ast.Literal symbol : alphabet.symbols()) {
+      String text = symbol.value();
+      long value = base == null ? literal(text) : base.value() + symbols.size();
+      if (symbols.putIfAbsent(text, value) != null) {
+        throw error(
+            ErrorCode.E_SOURCE_DUPLICATE,
+            "the alphabet has this character already",
+            symbol.region());
+      }
+    }
+    if (symbols.isEmpty()) {
+      throw error(
+          ErrorCode.E_SOURCE_TYPE, "an alphabet has characters", alphabet.literal().region());
+    }
+    return words(symbols, base, region);
+  }
+
+  /** Requires that a reader of the rest of a line is, or may be, inside a bounded line. */
+  private void needsLine(Region keyword, Context context) {
+    if (context == Context.TOKENS) {
+      throw error(ErrorCode.E_SOURCE_CONTEXT, "this reader needs a bounded line", keyword);
+    }
   }
 
   private Readied layouts(Ast.LayoutsReader reader) {
@@ -676,8 +780,8 @@ public final class Preparer {
           case REST -> Plan.ScalarKind.REST;
           case RAW -> Plan.ScalarKind.RAW;
         };
-    if (kind != Plan.ScalarKind.WORD && context == Context.TOKENS) {
-      throw error(ErrorCode.E_SOURCE_CONTEXT, "this reader needs a bounded line", region);
+    if (kind != Plan.ScalarKind.WORD) {
+      needsLine(region, context);
     }
     return scalar(new Plan.Scalar(kind, column(), region));
   }
@@ -721,11 +825,10 @@ public final class Preparer {
               "an open repetition needs an element that reads input",
               brackets);
         }
-        if (element.plan() instanceof Plan.Scalar scalar && scalar.readsLine()) {
+        Region whole = wholeLine(element.plan());
+        if (whole != null) {
           throw error(
-              ErrorCode.E_SOURCE_CONTEXT,
-              "an open repetition cannot read the whole line",
-              scalar.region());
+              ErrorCode.E_SOURCE_CONTEXT, "an open repetition cannot read the whole line", whole);
         }
         boolean lines = context != Context.LINE && element.start() == Start.LINE;
         count = new Plan.Open(brackets, lines ? lineKeyword(element.plan()) : null);
@@ -760,6 +863,15 @@ public final class Preparer {
         new Shape.ArrayShape(offsets, element.shape(), starts),
         new Shape.ArrayShape(offsets, element.delivered(), starts),
         start);
+  }
+
+  /** Returns the keyword of {@code reader} if it reads the whole bounded line, or null. */
+  private static @Nullable Region wholeLine(Plan.Reader reader) {
+    return switch (reader) {
+      case Plan.Scalar scalar when scalar.readsLine() -> scalar.region();
+      case Plan.Characters characters -> characters.keyword();
+      default -> null;
+    };
   }
 
   private Readied matrix(Ast.Matrix matrix, Scope scope, Context context) {
@@ -1036,6 +1148,7 @@ public final class Preparer {
   private static @Nullable Region lineKeyword(Plan.Reader reader) {
     return switch (reader) {
       case Plan.Scalar scalar -> null;
+      case Plan.Characters characters -> null;
       case Plan.Line line -> line.keyword();
       case Plan.PatternLine line -> line.keyword();
       case Plan.Matrix matrix -> matrix.keyword();

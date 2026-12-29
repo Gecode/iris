@@ -57,7 +57,14 @@ public record IrisError(
 
   /** {@return the canonical error document, on one line with its final newline} */
   public String toJson() {
-    StringBuilder out = new StringBuilder("{\"iris\":\"1.0\",\"code\":\"");
+    StringBuilder out = new StringBuilder();
+    writeJson(out);
+    return out.append('\n').toString();
+  }
+
+  /** Appends the canonical error document without a final newline. */
+  void writeJson(StringBuilder out) {
+    out.append("{\"iris\":\"1.0\",\"code\":\"");
     out.append(code.text()).append("\",\"class\":\"").append(code.errorClass().text());
     out.append("\",\"message\":");
     Json.string(out, message);
@@ -81,7 +88,7 @@ public record IrisError(
       writeSpan(out, witness.inputSpan());
       out.append('}');
     }
-    return out.append("]}\n").toString();
+    out.append("]}");
   }
 
   private static void writeSpan(StringBuilder out, @Nullable Span span) {

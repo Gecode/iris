@@ -17,6 +17,10 @@ import org.jspecify.annotations.Nullable;
  * there keeps only its known arm. Expressions keep the declared types, so {@code flatten} still
  * removes the declared layer and each use of an optional value still demands it, but the fields of
  * a variant with a known arm are those of that arm.
+ *
+ * <p>A failed check rejects an instance without ending the read of the file, so the reads and
+ * computed values after a check of an instance cannot rely on what it establishes. Its later checks
+ * can, since a rejected instance skips them, and so can its result.
  */
 final class Facts {
   /** A step of a path, or what is known about the value at its end. */
@@ -92,6 +96,22 @@ final class Facts {
 
   private final Map<Path, Alias> aliases = new HashMap<>();
 
+  /** Whether the statements being prepared belong to an instance. */
+  private boolean inInstance;
+
+  /** Whether the expression being prepared belongs to a check. */
+  private boolean inCheck;
+
+  /** Notes that the statements prepared from now on belong to an instance. */
+  void enterInstance() {
+    inInstance = true;
+  }
+
+  /** Notes whether the expressions prepared from now on belong to a check. */
+  void inCheck(boolean check) {
+    inCheck = check;
+  }
+
   /**
    * Notes that the field {@code name} of the record at {@code depth} is {@code value}, if given.
    */
@@ -132,7 +152,12 @@ final class Facts {
       }
     }
     decide(guaranteed, scope);
-    scope.assume(guaranteed.stream().filter(Path::tellsValue).toList());
+    List<Path> values = guaranteed.stream().filter(Path::tellsValue).toList();
+    if (inInstance) {
+      scope.accept(values);
+    } else {
+      scope.assume(values);
+    }
   }
 
   /** Assumes in {@code scope} what {@code condition} tells about values if it is {@code value}. */
@@ -145,7 +170,7 @@ final class Facts {
   /** Returns the tag that the variant {@code expression} is known to have in {@code scope}. */
   @Nullable String knownTag(Plan.Expr expression, Scope scope) {
     Path path = path(expression);
-    return path == null ? null : tag(path, scope.facts());
+    return path == null ? null : tag(path, inCheck ? scope.acceptedFacts() : scope.facts());
   }
 
   private static @Nullable String tag(Path variant, List<Path> known) {
@@ -166,7 +191,7 @@ final class Facts {
     if (conditions.isEmpty()) {
       return;
     }
-    List<Path> known = scope.facts();
+    List<Path> known = scope.acceptedFacts();
     known.addAll(guaranteed);
     conditions.forEach((field, condition) -> {
       if (Boolean.TRUE.equals(decided(condition, known))) {

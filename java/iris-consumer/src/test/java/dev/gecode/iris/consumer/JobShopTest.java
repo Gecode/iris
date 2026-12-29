@@ -10,6 +10,7 @@ import dev.gecode.iris.ErrorCode;
 import dev.gecode.iris.IrisError;
 import dev.gecode.iris.IrisException;
 import dev.gecode.iris.PathElement;
+import dev.gecode.iris.Selector;
 import dev.gecode.iris.Span;
 import dev.gecode.iris.Spec;
 import java.util.ArrayList;
@@ -112,5 +113,46 @@ class JobShopTest {
     assertEquals(ErrorCode.E_INPUT_MISSING, failure.code());
     assertEquals(new Span("instance", 22, 22, 3, 1), failure.error().inputSpan());
     assertEquals("jobs[1]", path(failure.error()));
+  }
+
+  private static final String LIBRARY =
+      """
+      # two instances
+      instance ft02
+      2 2
+      0 3 1 2
+
+      1 2 0 1
+      +++
+      instance bad
+      1 2
+      0 3 0 4
+      instance ft02
+      1 1
+      0 5
+      """;
+
+  @Test
+  void aNamedInstanceOfALibraryFileIsTheSameJobShop() {
+    Example example = Example.format("jobshop", "or-library");
+    Data data = example.spec().read(example.input(), Selector.key("handmade-or"));
+    assertEquals(job(0, 2, 1, 3, 2, 1), JobShop.of(data).jobs().getFirst());
+    assertEquals("handmade-or", data.root().getString("name"));
+  }
+
+  @Test
+  void aNameThatTwoInstancesHaveSelectsNone() {
+    Spec spec = Example.format("jobshop", "or-library").spec();
+    var repeated =
+        assertThrows(IrisException.class, () -> spec.read(LIBRARY, Selector.key("ft02")));
+    assertEquals(ErrorCode.E_CALL_SELECTION, repeated.code());
+    assertEquals(
+        new JobShop(List.of(job(0, 3, 1, 2), job(1, 2, 0, 1))),
+        JobShop.of(spec.read(LIBRARY, Selector.index(0))));
+    assertEquals(
+        new JobShop(List.of(job(0, 5))), JobShop.of(spec.read(LIBRARY, Selector.index(2))));
+    var rejected = assertThrows(IrisException.class, () -> spec.read(LIBRARY, Selector.key("bad")));
+    assertEquals(1L, rejected.error().instance());
+    assertEquals("jobs[0].steps[1].machine", path(rejected.error()));
   }
 }

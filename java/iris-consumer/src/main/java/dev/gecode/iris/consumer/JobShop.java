@@ -69,7 +69,8 @@ public record JobShop(List<Job> jobs) {
   /**
    * Copies read data by walking its records.
    *
-   * @param data data that {@link #SPEC} read
+   * @param data data that {@link #SPEC} read, or an instance of a JSPLIB or OR-Library file that
+   *     the reader in {@code formats/jobshop} read, as both have the same jobs
    * @return the instance
    */
   public static JobShop of(Data data) {

@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -94,8 +95,17 @@ final class Scope {
   /** The number of this scope's bindings that a view sees, or -1 for all of them. */
   private final int limit;
 
+  /** The fields of the prefix, which the scope of an instance cannot declare again. */
+  private final Set<String> inherited;
+
   /** What the checks of this scope have established so far about scalars and literals. */
   private final List<Facts.Path> facts = new ArrayList<>();
+
+  /**
+   * What the checks of this scope establish for an instance that they do not reject. The rest of a
+   * rejected instance is still read and computed, so only other checks can rely on it.
+   */
+  private final List<Facts.Path> accepted = new ArrayList<>();
 
   private Scope(
       @Nullable Scope parent,
@@ -103,18 +113,29 @@ final class Scope {
       Fields record,
       @Nullable Scope owner,
       Map<String, Entry> names,
-      int limit) {
+      int limit,
+      Set<String> inherited) {
     this.parent = parent;
     this.depth = depth;
     this.record = record;
     this.owner = owner == null ? this : owner;
     this.names = names;
     this.limit = limit;
+    this.inherited = inherited;
   }
 
   /** Returns the scope of a block at {@code depth} inside {@code parent}, owning {@code record}. */
   static Scope block(@Nullable Scope parent, int depth, Fields record) {
-    return new Scope(parent, depth, record, null, new HashMap<>(), -1);
+    return new Scope(parent, depth, record, null, new HashMap<>(), -1, Set.of());
+  }
+
+  /**
+   * Returns the scope of an instance inside this one, the scope of the prefix: it adds fields to
+   * the same record, but their names are its own.
+   */
+  Scope instance() {
+    Set<String> fields = Set.copyOf(record.names);
+    return new Scope(this, depth, record, null, new HashMap<>(), -1, fields);
   }
 
   /**
@@ -122,20 +143,22 @@ final class Scope {
    * record: for a bare line block, an iteration index or an expression binder.
    */
   Scope inner() {
-    return new Scope(this, depth, record, owner, new HashMap<>(), -1);
+    return new Scope(this, depth, record, owner, new HashMap<>(), -1, Set.of());
   }
 
   /** Returns a view of the names bound in this scope so far: a named reader's definition's. */
   Scope view() {
-    Scope view = new Scope(parent, depth, record, owner, names, names.size());
+    Scope view = new Scope(parent, depth, record, owner, names, names.size(), Set.of());
     view.facts.addAll(facts);
+    view.accepted.addAll(accepted);
     return view;
   }
 
   /** Returns this view with its blocks nested in {@code use}'s depth and record. */
   Scope at(Scope use) {
-    Scope scope = new Scope(parent, use.depth, use.record, use.owner, names, limit);
+    Scope scope = new Scope(parent, use.depth, use.record, use.owner, names, limit, Set.of());
     scope.facts.addAll(facts);
+    scope.accepted.addAll(accepted);
     return scope;
   }
 
@@ -160,7 +183,9 @@ final class Scope {
 
   /** Returns whether {@code name} is bound in this scope or in the scope of its record. */
   boolean declares(String name) {
-    return names.containsKey(name) || owner.names.containsKey(name);
+    return names.containsKey(name)
+        || owner.names.containsKey(name)
+        || owner.inherited.contains(name);
   }
 
   /**
@@ -181,6 +206,11 @@ final class Scope {
     facts.addAll(established);
   }
 
+  /** Keeps facts that hold in the rest of this scope if its instance is not rejected. */
+  void accept(List<Facts.Path> established) {
+    accepted.addAll(established);
+  }
+
   /** {@return the number of facts that {@link #assume} has added to this scope} */
   int assumed() {
     return facts.size();
@@ -196,6 +226,16 @@ final class Scope {
     List<Facts.Path> visible = new ArrayList<>();
     for (Scope scope = this; scope != null; scope = scope.parent) {
       visible.addAll(scope.facts);
+    }
+    return visible;
+  }
+
+  /** {@return the facts that hold here unless a check has rejected the instance} */
+  List<Facts.Path> acceptedFacts() {
+    List<Facts.Path> visible = new ArrayList<>();
+    for (Scope scope = this; scope != null; scope = scope.parent) {
+      visible.addAll(scope.facts);
+      visible.addAll(scope.accepted);
     }
     return visible;
   }

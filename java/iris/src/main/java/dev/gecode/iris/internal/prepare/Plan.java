@@ -59,7 +59,16 @@ public final class Plan {
 
   /** A statement of a block. */
   public sealed interface Action
-      permits ReadField, Compute, Local, Check, Expect, LineOf, SkipBlankLines, Run, Sections {}
+      permits ReadField,
+          Compute,
+          Local,
+          Check,
+          Expect,
+          LineOf,
+          SkipBlankLines,
+          Run,
+          Sections,
+          Instances {}
 
   /**
    * Reads a field into the current record, or a value to discard.
@@ -149,6 +158,32 @@ public final class Plan {
       @Nullable Terminator terminator,
       int depth)
       implements Action {}
+
+  /**
+   * Reads the instances of a file, as the last statement of the root block. The statements before
+   * it are the prefix, whose fields every instance shares.
+   *
+   * @param keyword the keyword {@code instances}
+   * @param count the number of instances, or null to read them up to the logical end
+   * @param line the keyword that starts the line of an uncounted instance, or null if it starts
+   *     with a token
+   * @param body the reader of an instance, whose fields belong to the root record
+   * @param key the key of an instance, or null
+   * @param prefix the numbers of columns and counters before those of the body
+   */
+  public record Instances(
+      Region keyword,
+      @Nullable Times count,
+      @Nullable Region line,
+      Block body,
+      @Nullable Load key,
+      Prepared.Counts prefix)
+      implements Action {
+    /** {@return whether the key, if there is one, is an int rather than a string} */
+    public boolean hasIntKey() {
+      return key != null && type(key).scalar() == Type.Scalar.INT;
+    }
+  }
 
   /**
    * The line that ends sections.
@@ -242,7 +277,16 @@ public final class Plan {
 
   /** A reader. */
   public sealed interface Reader
-      permits Scalar, Block, Line, PatternLine, Repeat, KeyedRows, Matrix, Conditional, Choice {}
+      permits Scalar,
+          Characters,
+          Block,
+          Line,
+          PatternLine,
+          Repeat,
+          KeyedRows,
+          Matrix,
+          Conditional,
+          Choice {}
 
   /** What a scalar reader converts. */
   public enum ScalarKind {
@@ -311,6 +355,18 @@ public final class Plan {
       return kind == ScalarKind.REST || kind == ScalarKind.RAW;
     }
   }
+
+  /**
+   * Reads the whole bounded line as an array of its characters.
+   *
+   * @param keyword the keyword {@code chars}
+   * @param element the reader of a character, which accepts any, as a word, or those of a
+   *     vocabulary; its region is that of the whole reader
+   * @param offsets the column of the array's offsets
+   * @param starts the start column of the array
+   */
+  public record Characters(Region keyword, Scalar element, int offsets, int starts)
+      implements Reader {}
 
   /**
    * The bounds of a number, of its type.

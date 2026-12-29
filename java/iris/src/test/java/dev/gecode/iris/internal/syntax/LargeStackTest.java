@@ -9,6 +9,7 @@ import dev.gecode.iris.Spec;
 import dev.gecode.iris.internal.prepare.Prepared;
 import dev.gecode.iris.internal.prepare.Preparer;
 import dev.gecode.iris.internal.read.Executor;
+import dev.gecode.iris.internal.read.InstanceSink;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -39,6 +40,8 @@ class LargeStackTest {
           "n: int\nrows: [n] {\n  x: int\n}\ncheck distinct(rows.x) \"repeated\"\n"
               .getBytes(StandardCharsets.US_ASCII),
           null);
+
+  private static final InstanceSink NO_SINK = (index, key, rejection, record) -> {};
 
   private static final Text SMALL_INPUT =
       new Text("2\n1\n2\n".getBytes(StandardCharsets.US_ASCII), null);
@@ -150,8 +153,8 @@ class LargeStackTest {
   @Test
   void readingStopsOnAnInterrupt() {
     Prepared prepared = Preparer.prepare(SMALL_SPEC, Parser.parse(SMALL_SPEC));
-    Executor.run(prepared, SMALL_INPUT);
-    assertStopsOnAnInterrupt(() -> Executor.run(prepared, SMALL_INPUT));
+    Executor.run(prepared, SMALL_INPUT, NO_SINK);
+    assertStopsOnAnInterrupt(() -> Executor.run(prepared, SMALL_INPUT, NO_SINK));
   }
 
   @Test

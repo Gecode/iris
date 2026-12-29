@@ -46,6 +46,7 @@ public final class Ast {
           InlineLine,
           LineOf,
           Sections,
+          Instances,
           Misplaced,
           Pending {}
 
@@ -63,6 +64,7 @@ public final class Ast {
           RangeReader,
           Adjusted,
           TextReader,
+          Characters,
           Vocabulary,
           Block,
           Line,
@@ -250,6 +252,18 @@ public final class Ast {
    */
   public record Sections(
       Region keyword, Region until, @Nullable Pattern terminator, boolean skipOther, List<Arm> arms)
+      implements Statement {}
+
+  /**
+   * The statement {@code instances count key path { ... }}, which reads the instances of a file.
+   *
+   * @param keyword the keyword {@code instances}
+   * @param count the number of instances, or null to read instances up to the logical end
+   * @param key the path of an instance's key, or null
+   * @param block the statements that read one instance
+   */
+  public record Instances(
+      Region keyword, @Nullable Expression count, @Nullable Path key, Block block)
       implements Statement {}
 
   /** How often a section can occur, as the word before its arm says. */
@@ -471,6 +485,25 @@ public final class Ast {
    * @param region the keyword
    */
   public record TextReader(TextForm form, Region region) implements Reader {}
+
+  /**
+   * The reader {@code chars}, which reads a whole bounded line as an array of its characters.
+   *
+   * @param keyword the keyword {@code chars}
+   * @param alphabet the characters it accepts, or null for any
+   * @param region the keyword through the last part
+   */
+  public record Characters(Region keyword, @Nullable Alphabet alphabet, Region region)
+      implements Reader {}
+
+  /**
+   * The alphabet {@code "s"} or {@code "s" as indices from b} of {@code chars}.
+   *
+   * @param literal the string of symbols
+   * @param symbols the symbols in order, each with its spelling inside the string
+   * @param base the index of the first symbol if the reader reads indices, or null
+   */
+  public record Alphabet(Literal literal, List<Literal> symbols, @Nullable IntLiteral base) {}
 
   /**
    * A closed vocabulary {@code one of "a" | "b"}.

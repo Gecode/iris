@@ -42,16 +42,16 @@ exactly the cases in `rust.json`, with the same rule for refused requests.
 
 `java.json` names the unfinished cases of the Java driver in the same way.
 `./gradlew conformance` in `java/` executes every draft and format case
-through the Rust runner. The 209 cases of the opening job shop, the DIMACS CNF
+through the Rust runner. The 244 cases of the opening job shop, the DIMACS CNF
 and PSPLIB step, the QAPLIB and time windows step, the Nonogram and DIMACS
-colouring step, the TSPLIB and CVRPLIB step, and the WCNF and ordered choices
-step of `docs/1.0-reader-cases.md` and the 2 in `read/` must pass without an
+colouring step, the TSPLIB and CVRPLIB step, the WCNF and ordered choices
+step, and the whole files and instances step of `docs/1.0-reader-cases.md` and the 2 in `read/` must pass without an
 entry. The driver refuses a later form with exit
 status 2 and names the task in its standard error. Each entry's task is that
 named task, so it follows the first feature the case needs rather than its
 row in the reader-case table. A case whose request the driver does not accept
-yet, such as a selector, parameters, `read_all`, `catalog` or `dzn`, is a
-transport gap. `java-tests.json` lists the suspended Gradle modules, test
+yet, which has libraries, parameters or the operation `dzn`, is a transport
+gap. `java-tests.json` lists the suspended Gradle modules, test
 files and test methods, with the task that ports each and its live
 replacement. `TestInventoryTest` checks that every module in `java/` is built
 or listed, and that every listed path is gone.

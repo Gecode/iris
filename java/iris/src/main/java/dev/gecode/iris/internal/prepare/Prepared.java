@@ -4,6 +4,7 @@ import dev.gecode.iris.internal.syntax.Text;
 import java.math.BigInteger;
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A reader spec ready to read inputs: its result shape, its plan and what a read needs.
@@ -37,6 +38,14 @@ public record Prepared(
     spannedColumns = Set.copyOf(spannedColumns);
     literals = List.copyOf(literals);
     bigLiterals = List.copyOf(bigLiterals);
+  }
+
+  /** {@return the statement {@code instances} that ends the reader spec, or null} */
+  public Plan.@Nullable Instances instances() {
+    List<Plan.Action> actions = plan.actions();
+    return !actions.isEmpty() && actions.getLast() instanceof Plan.Instances instances
+        ? instances
+        : null;
   }
 
   /**
