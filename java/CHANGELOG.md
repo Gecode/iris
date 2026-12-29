@@ -118,6 +118,13 @@
   whose named readers expand to more than 262144 readers. The levels are those
   of the Rust, C++, Python and TypeScript readers, so all five accept the same
   nesting.
+- Preparation takes time near linear in the arms, branches, labels, names,
+  named tests and comment prefixes of a reader spec: a choice of 4,000 branches
+  with a check on each took eight seconds and takes 53 ms. A chain of
+  tests that each use the one before twice no longer doubles the time per
+  test. A section header is found by one walk of its line, and a branch of a
+  choice with more than eight by one walk of the text that its pattern starts
+  with. The work charged for both bounds the bytes compared.
 - An invalid character or string anywhere in a reader spec comes before a
   syntax error, the first of them in the source, NUL included, and a syntax
   error before every other error. The others are reported in source order,

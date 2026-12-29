@@ -3,7 +3,6 @@ package dev.gecode.iris.internal.prepare;
 import dev.gecode.iris.internal.syntax.Ast;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -54,11 +53,14 @@ final class Scope {
     private final List<String> names = new ArrayList<>();
     private final List<Shape> shapes = new ArrayList<>();
 
-    /** The shapes that a result has, where checks can make an optional value required. */
+    /** The shapes that a result has before the checks require anything. */
     private final List<Shape> delivered = new ArrayList<>();
 
+    /** What the checks require of the values of the fields, by the name of the field. */
+    private final Map<String, Needs> needs = new HashMap<>();
+
     /** The fields of {@code required when} sections, each with its condition. */
-    final Map<String, Plan.Expr> conditions = new LinkedHashMap<>();
+    final Facts.Requirements requirements = new Facts.Requirements();
 
     final int starts;
 
@@ -71,15 +73,26 @@ final class Scope {
       return new Shape.RecordShape(names, shapes, starts);
     }
 
-    /** Returns the shape of the record in a result. */
+    /**
+     * Returns the shape of the record in a result, where checks can make an optional value
+     * required, once all of its statements are prepared.
+     */
     Shape.RecordShape delivered() {
-      return new Shape.RecordShape(names, delivered, starts);
+      List<Shape> required = new ArrayList<>(delivered);
+      if (!needs.isEmpty()) {
+        for (int k = 0; k < required.size(); k++) {
+          Needs need = needs.get(names.get(k));
+          if (need != null) {
+            required.set(k, need.apply(required.get(k)));
+          }
+        }
+      }
+      return new Shape.RecordShape(names, required, starts);
     }
 
     /** Makes the value at {@code steps} below field {@code name} required in a result. */
     void require(String name, List<Facts.Step> steps) {
-      int field = names.indexOf(name);
-      delivered.set(field, Facts.required(delivered.get(field), steps));
+      needs.computeIfAbsent(name, field -> new Needs()).add(steps);
     }
   }
 
@@ -99,13 +112,13 @@ final class Scope {
   private final Set<String> inherited;
 
   /** What the checks of this scope have established so far about scalars and literals. */
-  private final List<Facts.Path> facts = new ArrayList<>();
+  private final FactList facts;
 
   /**
    * What the checks of this scope establish for an instance that they do not reject. The rest of a
    * rejected instance is still read and computed, so only other checks can rely on it.
    */
-  private final List<Facts.Path> accepted = new ArrayList<>();
+  private final FactList accepted;
 
   private Scope(
       @Nullable Scope parent,
@@ -114,7 +127,8 @@ final class Scope {
       @Nullable Scope owner,
       Map<String, Entry> names,
       int limit,
-      Set<String> inherited) {
+      Set<String> inherited,
+      @Nullable Scope known) {
     this.parent = parent;
     this.depth = depth;
     this.record = record;
@@ -122,11 +136,13 @@ final class Scope {
     this.names = names;
     this.limit = limit;
     this.inherited = inherited;
+    this.facts = known == null ? new FactList() : new FactList(known.facts);
+    this.accepted = known == null ? new FactList() : new FactList(known.accepted);
   }
 
   /** Returns the scope of a block at {@code depth} inside {@code parent}, owning {@code record}. */
   static Scope block(@Nullable Scope parent, int depth, Fields record) {
-    return new Scope(parent, depth, record, null, new HashMap<>(), -1, Set.of());
+    return new Scope(parent, depth, record, null, new HashMap<>(), -1, Set.of(), null);
   }
 
   /**
@@ -135,7 +151,7 @@ final class Scope {
    */
   Scope instance() {
     Set<String> fields = Set.copyOf(record.names);
-    return new Scope(this, depth, record, null, new HashMap<>(), -1, fields);
+    return new Scope(this, depth, record, null, new HashMap<>(), -1, fields, null);
   }
 
   /**
@@ -143,23 +159,17 @@ final class Scope {
    * record: for a bare line block, an iteration index or an expression binder.
    */
   Scope inner() {
-    return new Scope(this, depth, record, owner, new HashMap<>(), -1, Set.of());
+    return new Scope(this, depth, record, owner, new HashMap<>(), -1, Set.of(), null);
   }
 
   /** Returns a view of the names bound in this scope so far: a named reader's definition's. */
   Scope view() {
-    Scope view = new Scope(parent, depth, record, owner, names, names.size(), Set.of());
-    view.facts.addAll(facts);
-    view.accepted.addAll(accepted);
-    return view;
+    return new Scope(parent, depth, record, owner, names, names.size(), Set.of(), this);
   }
 
   /** Returns this view with its blocks nested in {@code use}'s depth and record. */
   Scope at(Scope use) {
-    Scope scope = new Scope(parent, use.depth, use.record, use.owner, names, limit, Set.of());
-    scope.facts.addAll(facts);
-    scope.accepted.addAll(accepted);
-    return scope;
+    return new Scope(parent, use.depth, use.record, use.owner, names, limit, Set.of(), this);
   }
 
   int depth() {
@@ -203,12 +213,12 @@ final class Scope {
 
   /** Keeps facts that a check established for the rest of this scope. */
   void assume(List<Facts.Path> established) {
-    facts.addAll(established);
+    established.forEach(facts::add);
   }
 
   /** Keeps facts that hold in the rest of this scope if its instance is not rejected. */
   void accept(List<Facts.Path> established) {
-    accepted.addAll(established);
+    established.forEach(accepted::add);
   }
 
   /** {@return the number of facts that {@link #assume} has added to this scope} */
@@ -218,26 +228,24 @@ final class Scope {
 
   /** Forgets every fact of this scope but the first {@code kept}. */
   void forget(int kept) {
-    facts.subList(kept, facts.size()).clear();
+    facts.truncate(kept);
   }
 
-  /** {@return the facts that hold here} */
-  List<Facts.Path> facts() {
-    List<Facts.Path> visible = new ArrayList<>();
+  /**
+   * Returns the first fact with one of {@code keys} that holds here, or null. Those of an enclosing
+   * scope come first.
+   *
+   * @param accept whether to include the facts that hold unless a check has rejected the instance
+   */
+  Facts.@Nullable Path fact(List<Facts.Path> keys, boolean accept) {
+    Facts.Path found = null;
     for (Scope scope = this; scope != null; scope = scope.parent) {
-      visible.addAll(scope.facts);
+      Facts.Path later = accept ? scope.accepted.first(keys) : null;
+      Facts.Path earlier = scope.facts.first(keys);
+      Facts.Path here = earlier == null ? later : earlier;
+      found = here == null ? found : here;
     }
-    return visible;
-  }
-
-  /** {@return the facts that hold here unless a check has rejected the instance} */
-  List<Facts.Path> acceptedFacts() {
-    List<Facts.Path> visible = new ArrayList<>();
-    for (Scope scope = this; scope != null; scope = scope.parent) {
-      visible.addAll(scope.facts);
-      visible.addAll(scope.accepted);
-    }
-    return visible;
+    return found;
   }
 
   /** Binds {@code name} in this scope only. */

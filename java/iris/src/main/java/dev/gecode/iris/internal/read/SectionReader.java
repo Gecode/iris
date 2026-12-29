@@ -3,6 +3,7 @@ package dev.gecode.iris.internal.read;
 import dev.gecode.iris.ErrorCode;
 import dev.gecode.iris.IrisException;
 import dev.gecode.iris.internal.prepare.Plan;
+import dev.gecode.iris.internal.prepare.Prefixes;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -92,6 +93,44 @@ final class SectionReader {
   /** A line that starts with a label of an arm, which ends at {@code end}. */
   private record Header(int arm, Plan.Label label, int start, int end) {}
 
+  /** The labels that a line starts with, of which one is its header. */
+  private final class Matches implements Prefixes.Found {
+    private final int lineEnd;
+
+    /** The place of the label that is the whole line, of an arm that reads after it, or -1. */
+    private int after = -1;
+
+    /** The place of the first other label, or -1, and where it ends. */
+    private int inline = -1;
+
+    private int inlineEnd;
+
+    Matches(int lineEnd) {
+      this.lineEnd = lineEnd;
+    }
+
+    @Override
+    public void text(int place, int end) {
+      Plan.Header header = sections.headers().labels().get(place);
+      if (sections.arms().get(header.arm()).after()) {
+        if (end == lineEnd) {
+          after = place;
+        }
+      } else if ((inline < 0 || place < inline) && ends(header.label().text(), end)) {
+        inline = place;
+        inlineEnd = end;
+      }
+    }
+
+    /** Returns whether {@code label} ends at a colon or token boundary, which is at {@code at}. */
+    private boolean ends(byte[] label, int at) {
+      return (label.length > 0 && label[label.length - 1] == ':')
+          || at == lineEnd
+          || bytes[at] == ':'
+          || input.tokenEnd(at) == at;
+    }
+  }
+
   void read() {
     Plan.Terminator terminator = sections.terminator();
     while (true) {
@@ -157,55 +196,15 @@ final class SectionReader {
    * after it must be the whole line, and then wins over one that the line continues.
    */
   private @Nullable Header header(int start, int end) {
-    Header inline = null;
-    for (int k = 0; k < progress.length; k++) {
-      Plan.Arm arm = sections.arms().get(k);
-      work.charge(arm.labels().size());
-      for (Plan.Label label : arm.labels()) {
-        int labelEnd = labelEnd(label.text(), start, end);
-        if (labelEnd < 0) {
-          continue;
-        }
-        if (arm.after() && labelEnd == end) {
-          return new Header(k, label, start, end);
-        }
-        if (!arm.after() && inline == null) {
-          inline = new Header(k, label, start, labelEnd);
-        }
-      }
+    var matches = new Matches(end);
+    work.charge(1 + sections.headers().texts().walk(bytes, start, end, matches));
+    boolean whole = matches.after >= 0;
+    int place = whole ? matches.after : matches.inline;
+    if (place < 0) {
+      return null;
     }
-    return inline;
-  }
-
-  /**
-   * Returns where {@code label} ends in a line that starts with it, or -1. A space of the label
-   * matches any blanks and its colons can have blanks around them.
-   */
-  private int labelEnd(byte[] label, int start, int end) {
-    int at = start;
-    for (int k = 0; k < label.length; k++) {
-      int next = label[k] == ' ' || label[k] == ':' ? PatternMatcher.trimStart(bytes, at, end) : at;
-      if (label[k] == ' ') {
-        if (next == at) {
-          return -1;
-        }
-        at = next;
-        continue;
-      }
-      if (next == end || bytes[next] != label[k]) {
-        return -1;
-      }
-      at = next + 1;
-      if (label[k] == ':' && k + 1 < label.length && label[k + 1] != ':') {
-        at = PatternMatcher.trimStart(bytes, at, end);
-      }
-    }
-    boolean complete =
-        (label.length > 0 && label[label.length - 1] == ':')
-            || at == end
-            || bytes[at] == ':'
-            || input.tokenEnd(at) == at;
-    return complete ? at : -1;
+    Plan.Header header = sections.headers().labels().get(place);
+    return new Header(header.arm(), header.label(), start, whole ? end : matches.inlineEnd);
   }
 
   /** Reads the section that {@code header} starts. */

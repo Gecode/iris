@@ -1,0 +1,157 @@
+package dev.gecode.iris.internal.prepare;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * How facts decide a bool. A named test is the same decision wherever it is used, so decisions form
+ * a graph in which a chain of named tests can be long and each can use the one before it twice.
+ * Therefore {@link #keys} and {@link Decider} visit each decision once and do not recurse, and they
+ * compare decisions by identity.
+ */
+sealed interface Decision {
+  /** A bool that no fact decides. */
+  Decision UNKNOWN = new Constant(null);
+
+  /** A bool that is known without facts, or that no fact decides if {@code value} is null. */
+  record Constant(@Nullable Boolean value) implements Decision {}
+
+  /** The opposite of {@code operand}. */
+  record Not(Decision operand) implements Decision {}
+
+  /** Both of two bools, or one of them unless {@code and}. */
+  record Logic(boolean and, Decision left, Decision right) implements Decision {}
+
+  /** Whether the value at {@code path} is present. */
+  record Present(Facts.Path path) implements Decision {}
+
+  /** Whether the variant at {@code path} has the arm {@code tag}. */
+  record Tag(Facts.Path path, String tag) implements Decision {}
+
+  /** Whether the scalar at {@code path} equals {@code literal}, or differs unless {@code equal}. */
+  record Equal(Facts.Path path, Plan.Const literal, boolean equal) implements Decision {}
+
+  /** Returns the decisions that {@code decision} is made of. */
+  private static List<Decision> operands(Decision decision) {
+    return switch (decision) {
+      case Not(Decision operand) -> List.of(operand);
+      case Logic(boolean and, Decision left, Decision right) -> List.of(left, right);
+      case Constant constant -> List.of();
+      case Present present -> List.of();
+      case Tag tag -> List.of();
+      case Equal equal -> List.of();
+    };
+  }
+
+  /**
+   * Returns the keys of the facts of which the first decides {@code decision}, or none if its
+   * operands decide it.
+   */
+  private static List<Facts.Path> own(Decision decision) {
+    return switch (decision) {
+      case Present(Facts.Path path) -> List.of(path);
+      case Tag(Facts.Path path, String tag) -> List.of(path.then(Facts.Known.TAG));
+      case Equal(Facts.Path path, Plan.Const literal, boolean equal) ->
+          List.of(path.then(Facts.Known.VALUE), path.then(new Facts.Step.Unequal(literal)));
+      case Constant constant -> List.of();
+      case Not not -> List.of();
+      case Logic logic -> List.of();
+    };
+  }
+
+  /** Returns the keys of the facts that can decide {@code decision}. */
+  static Set<Facts.Path> keys(Decision decision) {
+    Set<Facts.Path> keys = new LinkedHashSet<>();
+    Set<Decision> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+    Deque<Decision> pending = new ArrayDeque<>(List.of(decision));
+    while (!pending.isEmpty()) {
+      Decision next = pending.pop();
+      if (seen.add(next)) {
+        keys.addAll(own(next));
+        operands(next).forEach(pending::push);
+      }
+    }
+    return keys;
+  }
+
+  /** Decides bools by one set of facts, each decision once. */
+  final class Decider {
+    /** Returns the first fact that has one of some keys, or null. */
+    private final Function<List<Facts.Path>, Facts.@Nullable Path> facts;
+
+    /** The bools decided so far, among them those that the facts leave open. */
+    private final IdentityHashMap<Decision, Constant> decided = new IdentityHashMap<>();
+
+    Decider(Function<List<Facts.Path>, Facts.@Nullable Path> facts) {
+      this.facts = facts;
+    }
+
+    /** Returns the value that {@code decision} has wherever the facts hold, or null. */
+    @Nullable Boolean decide(Decision decision) {
+      Deque<Decision> pending = new ArrayDeque<>(List.of(decision));
+      while (!pending.isEmpty()) {
+        Decision next = pending.peek();
+        List<Decision> open = new ArrayList<>(operands(next));
+        open.removeIf(decided::containsKey);
+        if (open.isEmpty()) {
+          pending.pop();
+          decided.put(next, new Constant(value(next)));
+        } else {
+          open.forEach(pending::push);
+        }
+      }
+      return known(decision);
+    }
+
+    private @Nullable Boolean known(Decision decision) {
+      Constant constant = decided.get(decision);
+      return constant == null ? null : constant.value();
+    }
+
+    /** Returns the value of {@code decision}, whose operands are decided. */
+    private @Nullable Boolean value(Decision decision) {
+      return switch (decision) {
+        case Constant(Boolean value) -> value;
+        case Not(Decision operand) -> {
+          Boolean value = known(operand);
+          yield value == null ? null : !value;
+        }
+        case Logic(boolean and, Decision one, Decision other) -> {
+          Boolean left = known(one);
+          Boolean right = known(other);
+          Boolean decisive = !and;
+          if (decisive.equals(left) || decisive.equals(right)) {
+            yield decisive;
+          }
+          yield (left == null || right == null) ? null : !decisive;
+        }
+        case Present present -> facts.apply(own(present)) == null ? null : true;
+        case Tag test -> {
+          Facts.Path fact = facts.apply(own(test));
+          yield fact == null
+              ? null
+              : fact.steps().getLast() instanceof Facts.Step.Tag(String tag)
+                  && tag.equals(test.tag());
+        }
+        case Equal test -> {
+          Facts.Path fact = facts.apply(own(test));
+          if (fact == null) {
+            yield null;
+          }
+          boolean same =
+              fact.steps().getLast() instanceof Facts.Step.Equal(Plan.Const literal)
+                  && literal.equals(test.literal());
+          yield same == test.equal();
+        }
+      };
+    }
+  }
+}

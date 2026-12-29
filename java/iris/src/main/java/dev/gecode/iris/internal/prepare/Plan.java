@@ -146,6 +146,7 @@ public final class Plan {
    * @param keyword the keyword {@code sections}
    * @param until the keyword {@code until}
    * @param arms the arms in order
+   * @param headers the labels of the arms
    * @param skipOther whether a line that no label matches is skipped
    * @param terminator the terminator line, or null if the sections end with the input
    * @param depth the depth of the current record
@@ -154,6 +155,7 @@ public final class Plan {
       Region keyword,
       Region until,
       List<Arm> arms,
+      Headers headers,
       boolean skipOther,
       @Nullable Terminator terminator,
       int depth)
@@ -222,6 +224,22 @@ public final class Plan {
    * @param region the quoted string
    */
   public record Label(byte[] text, Region region) {}
+
+  /**
+   * The labels of all arms, among which a read finds those that a line starts with.
+   *
+   * @param texts their texts
+   * @param labels the labels in the order of the reader spec, which are the places of the texts
+   */
+  public record Headers(Prefixes texts, List<Header> labels) {}
+
+  /**
+   * A label and its arm.
+   *
+   * @param arm the number of the arm
+   * @param label the label
+   */
+  public record Header(int arm, Label label) {}
 
   /** How often an arm occurs, and where its value is stored. */
   public sealed interface Occurrence permits Required, Default, Optional, Many, Keyed {}
@@ -483,10 +501,18 @@ public final class Plan {
    * @param keyword the keyword {@code choice}, which reports a missing or unknown item
    * @param lines whether the patterns match whole lines
    * @param branches the branches in order
+   * @param leading the literal text with which the pattern of each branch starts, or null if there
+   *     are so few branches that a read tries each of them
    * @param index the value column that tells which branch was selected, and the row of its record
    * @param starts the start column of the variant
    */
-  public record Choice(Region keyword, boolean lines, List<Branch> branches, int index, int starts)
+  public record Choice(
+      Region keyword,
+      boolean lines,
+      List<Branch> branches,
+      @Nullable Prefixes leading,
+      int index,
+      int starts)
       implements Reader {}
 
   /**

@@ -2,12 +2,20 @@ package dev.gecode.iris.internal.prepare;
 
 import dev.gecode.iris.internal.syntax.Ast;
 import dev.gecode.iris.internal.syntax.Region;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Deque;
 import java.util.List;
+import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 
 /** The rules that keep the labels of sections and their terminator apart. */
 final class Labels {
+  private static final Pattern BLANKS = Pattern.compile("[ \\t]+");
+  private static final Pattern COLON = Pattern.compile(" ?: ?");
+
   private Labels() {}
 
   /**
@@ -35,12 +43,15 @@ final class Labels {
    * beside a colon, where a match allows any number of them.
    */
   static String normalized(String label) {
-    return collapsed(label).replaceAll("^ | $", "");
+    String collapsed = collapsed(label);
+    int start = collapsed.startsWith(" ") ? 1 : 0;
+    int end = collapsed.length();
+    return collapsed.substring(start, end > start && collapsed.endsWith(" ") ? end - 1 : end);
   }
 
   /** Returns {@code text} with one space for each run of blanks, and none beside a colon. */
   static String collapsed(String text) {
-    return text.replaceAll("[ \\t]+", " ").replaceAll(" ?: ?", ":");
+    return COLON.matcher(BLANKS.matcher(text).replaceAll(" ")).replaceAll(":");
   }
 
   /** Returns the text of {@code label} up to its first space or colon. */
@@ -54,36 +65,50 @@ final class Labels {
 
   /** Returns the first label that a line could match together with an earlier one, or null. */
   static @Nullable Region overlapping(List<Label> labels) {
-    for (int k = 0; k < labels.size(); k++) {
-      for (Label earlier : labels.subList(0, k)) {
-        if (overlap(earlier, labels.get(k))) {
-          return labels.get(k).region();
+    // The labels that a label starts with sort before it, and those between them and it start with
+    // them too, so the inline ones among them form a stack.
+    int[] sorted =
+        IntStream.range(0, labels.size())
+            .boxed()
+            .sorted(Comparator.comparing(place -> labels.get(place).text()))
+            .mapToInt(Integer::intValue)
+            .toArray();
+    Deque<Integer> starts = new ArrayDeque<>();
+    String lastAfter = null;
+    int first = labels.size();
+    for (int place : sorted) {
+      Label label = labels.get(place);
+      while (!starts.isEmpty() && !label.text().startsWith(labels.get(starts.peek()).text())) {
+        starts.pop();
+      }
+      for (int start : starts) {
+        if (covers(label, labels.get(start).text())) {
+          first = Math.min(first, Math.max(start, place));
         }
       }
+      if (!label.after()) {
+        starts.push(place);
+      } else {
+        // Of equal labels, the earlier one comes first.
+        if (label.text().equals(lastAfter)) {
+          first = Math.min(first, place);
+        }
+        lastAfter = label.text();
+      }
     }
-    return null;
+    return first < labels.size() ? labels.get(first).region() : null;
   }
 
-  private static boolean overlap(Label one, Label other) {
-    if (one.after() && other.after()) {
-      return one.text().equals(other.text());
-    }
-    if (one.after() == other.after()) {
-      return covers(one.text(), other.text()) || covers(other.text(), one.text());
-    }
-    // A line that is just the text of both belongs to the arm that reads after it.
-    Label line = one.after() ? one : other;
-    Label prefix = one.after() ? other : one;
-    return !line.text().equals(prefix.text()) && covers(line.text(), prefix.text());
-  }
-
-  /** Returns whether each line that starts with the label {@code line} matches {@code prefix}. */
-  private static boolean covers(String line, String prefix) {
-    if (!line.startsWith(prefix)) {
-      return false;
-    }
-    String rest = line.substring(prefix.length());
-    return rest.isEmpty() || prefix.endsWith(":") || rest.startsWith(" ") || rest.startsWith(":");
+  /**
+   * Returns whether each line that matches {@code label} also matches the inline label {@code
+   * prefix}, with which it starts. A line that is just the text of both belongs to an arm that
+   * reads after it.
+   */
+  private static boolean covers(Label label, String prefix) {
+    String rest = label.text().substring(prefix.length());
+    return rest.isEmpty()
+        ? !label.after()
+        : prefix.endsWith(":") || rest.startsWith(" ") || rest.startsWith(":");
   }
 
   /**

@@ -2,11 +2,11 @@ package dev.gecode.iris.internal.prepare;
 
 import dev.gecode.iris.internal.syntax.Ast;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -43,6 +43,15 @@ final class Facts {
     record Unequal(Plan.Const literal) implements Step {}
   }
 
+  /** The last step of the key of facts that tell something about one value. */
+  enum Known implements Step {
+    /** Which arm it has: the key of every {@link Step.Tag}. */
+    TAG,
+
+    /** Which literal it equals: the key of every {@link Step.Equal}. */
+    VALUE
+  }
+
   /**
    * A path from a field or slot through fields and whole arrays. As a fact, its value is present;
    * if it ends in {@link Step.Tag}, {@link Step.Equal} or {@link Step.Unequal}, that is known about
@@ -53,7 +62,7 @@ final class Facts {
    * @param steps the steps after it
    */
   record Path(int place, @Nullable String field, List<Step> steps) {
-    private Path then(Step step) {
+    Path then(Step step) {
       return then(List.of(step));
     }
 
@@ -72,15 +81,28 @@ final class Facts {
             case Step.Unequal unequal -> true;
             case Step.Member member -> false;
             case Step.Each each -> false;
+            case Known known -> false;
           };
     }
 
-    /** Returns whether this path tells what the value at {@code value} is. */
-    private boolean tells(Path value) {
-      return tellsValue()
-          && place == value.place
-          && Objects.equals(field, value.field)
-          && steps.subList(0, steps.size() - 1).equals(value.steps);
+    /**
+     * Returns what facts are looked up by. The facts that give one value a tag have one key, and so
+     * have those that make it equal to a literal, since the first of them decides every test of the
+     * value. Another fact is its own key.
+     */
+    Path key() {
+      Step known =
+          steps.isEmpty()
+              ? null
+              : switch (steps.getLast()) {
+                case Step.Tag tag -> Known.TAG;
+                case Step.Equal equal -> Known.VALUE;
+                default -> null;
+              };
+      if (known == null) {
+        return this;
+      }
+      return new Path(place, field, steps.subList(0, steps.size() - 1)).then(known);
     }
   }
 
@@ -93,7 +115,7 @@ final class Facts {
   private sealed interface Alias {
     record Same(Path path) implements Alias {}
 
-    record Test(Outcomes outcomes, Plan.Expr condition) implements Alias {}
+    record Test(Outcomes outcomes, Decision decision) implements Alias {}
   }
 
   private final Map<Path, Alias> aliases = new HashMap<>();
@@ -147,7 +169,7 @@ final class Facts {
       certain.add(name);
     }
     if (Plan.type(value).scalar() == Type.Scalar.BOOL && !optional(value)) {
-      aliases.put(name, new Alias.Test(outcomes(value), value));
+      aliases.put(name, new Alias.Test(outcomes(value), decision(value)));
       return;
     }
     Path path = path(value);
@@ -187,7 +209,7 @@ final class Facts {
   /** Returns the tag that the variant {@code expression} is known to have in {@code scope}. */
   @Nullable String knownTag(Plan.Expr expression, Scope scope) {
     Path path = path(expression);
-    return path == null ? null : tag(path, inCheck ? scope.acceptedFacts() : scope.facts());
+    return path == null ? null : tag(path, scope, inCheck);
   }
 
   /**
@@ -212,7 +234,7 @@ final class Facts {
             new Plan.Load(load.root(), load.selectors().subList(0, k), base, load.region());
         Shape known = Shape.present(base);
         Path path = path(variant);
-        String tag = path == null ? null : tag(path, scope.acceptedFacts());
+        String tag = path == null ? null : tag(path, scope, true);
         if (tag != null && known.content() instanceof Shape.VariantShape arms) {
           known = Shape.known(known, arms.arm(tag));
         }
@@ -223,70 +245,134 @@ final class Facts {
     return present;
   }
 
-  private static @Nullable String tag(Path variant, List<Path> known) {
-    for (Path fact : known) {
-      if (fact.tells(variant) && fact.steps().getLast() instanceof Step.Tag(String tag)) {
-        return tag;
-      }
-    }
-    return null;
+  private static @Nullable String tag(Path variant, Scope scope, boolean accepted) {
+    Path fact = scope.fact(List.of(variant.then(Known.TAG)), accepted);
+    return fact != null && fact.steps().getLast() instanceof Step.Tag(String tag) ? tag : null;
   }
 
   /**
-   * Requires each {@code required when} field of the record of {@code scope} whose condition holds
-   * wherever the facts of {@code scope} and {@code guaranteed} do.
+   * Notes that the field {@code name} of the record of {@code scope}, a {@code required when}
+   * section, is present in every accepted instance where {@code condition} holds.
    */
-  void decide(List<Path> guaranteed, Scope scope) {
-    Map<String, Plan.Expr> conditions = scope.record().conditions;
-    if (conditions.isEmpty()) {
-      return;
-    }
-    List<Path> known = scope.acceptedFacts();
-    known.addAll(guaranteed);
-    conditions.forEach((field, condition) -> {
-      if (Boolean.TRUE.equals(decided(condition, known))) {
-        scope.record().require(field, List.of());
-      }
-    });
+  void require(String name, Plan.Expr condition, Scope scope) {
+    scope.record().requirements.add(name, decision(condition));
   }
 
-  /** Returns the value that {@code condition} has wherever {@code known} holds, or null. */
-  private @Nullable Boolean decided(Plan.Expr condition, List<Path> known) {
+  /**
+   * Requires each field that {@link #require} noted for the record of {@code scope} after the first
+   * {@code earlier} ones, if its condition holds wherever the facts of {@code scope} do.
+   */
+  void decideFrom(int earlier, Scope scope) {
+    Requirements requirements = scope.record().requirements;
+    if (requirements.size() > earlier) {
+      var decider = new Decision.Decider(keys -> scope.fact(keys, true));
+      requirements.from(earlier).forEach(requirement -> requirement.decide(decider, scope));
+    }
+  }
+
+  /**
+   * Requires each field that {@link #require} noted for the record of {@code scope} whose condition
+   * holds wherever the facts of {@code scope} and {@code guaranteed} do. A condition was decided by
+   * the facts of the scope when they were established, so only those with a new key are tried.
+   */
+  private static void decide(List<Path> guaranteed, Scope scope) {
+    Requirements requirements = scope.record().requirements;
+    if (requirements.size() == 0) {
+      return;
+    }
+    var added = new FactList();
+    guaranteed.forEach(added::add);
+    var decider =
+        new Decision.Decider(keys -> {
+          Path fact = scope.fact(keys, true);
+          return fact == null ? added.first(keys) : fact;
+        });
+    for (Path fact : guaranteed) {
+      Path key = fact.key();
+      List<Requirement> decided = requirements.decidedBy(key);
+      if (!decided.isEmpty() && scope.fact(List.of(key), true) == null) {
+        decided.forEach(requirement -> requirement.decide(decider, scope));
+      }
+    }
+  }
+
+  /** The {@code required when} sections of a record. */
+  static final class Requirements {
+    private final List<Requirement> all = new ArrayList<>();
+
+    /** Those that a fact with a key can decide, in the order of their sections. */
+    private final Map<Path, List<Requirement>> byKey = new HashMap<>();
+
+    private void add(String field, Decision condition) {
+      var requirement = new Requirement(field, condition);
+      all.add(requirement);
+      for (Path key : Decision.keys(condition)) {
+        byKey.computeIfAbsent(key, fact -> new ArrayList<>()).add(requirement);
+      }
+    }
+
+    int size() {
+      return all.size();
+    }
+
+    private List<Requirement> from(int earlier) {
+      return all.subList(earlier, all.size());
+    }
+
+    private List<Requirement> decidedBy(Path key) {
+      return byKey.getOrDefault(key, List.of());
+    }
+  }
+
+  /** The field of a {@code required when} section and its condition. */
+  private static final class Requirement {
+    private final String field;
+    private final Decision condition;
+
+    /** Whether the facts have decided the condition true. */
+    private boolean met;
+
+    Requirement(String field, Decision condition) {
+      this.field = field;
+      this.condition = condition;
+    }
+
+    void decide(Decision.Decider decider, Scope scope) {
+      if (!met && Boolean.TRUE.equals(decider.decide(condition))) {
+        met = true;
+        scope.record().require(field, List.of());
+      }
+    }
+  }
+
+  /** Returns how facts decide {@code condition}, a bool. */
+  private Decision decision(Plan.Expr condition) {
     return switch (condition) {
-      case Plan.Const constant -> constant.value() != 0;
+      case Plan.Const constant -> new Decision.Constant(constant.value() != 0);
       case Plan.Load load ->
           (load.selectors().isEmpty()
                   && aliases.get(name(load.root())) instanceof Alias.Test(var outcomes, var test))
-              ? decided(test, known)
-              : null;
-      case Plan.Not not -> {
-        Boolean operand = decided(not.operand(), known);
-        yield operand == null ? null : !operand;
-      }
-      case Plan.Logic logic -> {
-        Boolean left = decided(logic.left(), known);
-        Boolean right = decided(logic.right(), known);
-        Boolean decisive = !logic.and();
-        if (decisive.equals(left) || decisive.equals(right)) {
-          yield decisive;
-        }
-        yield (left == null || right == null) ? null : !decisive;
-      }
+              ? test
+              : Decision.UNKNOWN;
+      case Plan.Not not -> new Decision.Not(decision(not.operand()));
+      case Plan.Logic logic ->
+          new Decision.Logic(logic.and(), decision(logic.left()), decision(logic.right()));
       case Plan.Present present -> {
         Path path = path(present.target());
-        yield (path != null && known.contains(path)) ? true : null;
+        yield path == null ? Decision.UNKNOWN : new Decision.Present(path);
       }
       case Plan.TagTest test -> {
         Path path = path(test.target());
-        String tag = path == null ? null : tag(path, known);
-        yield tag == null ? null : tag.equals(test.tag());
+        yield path == null ? Decision.UNKNOWN : new Decision.Tag(path, test.tag());
       }
       case Plan.Compare compare when !compare.operator().ordered() -> {
         Equality equality = equality(compare);
-        Boolean equal = equality == null ? null : equal(equality, known);
-        yield equal == null ? null : equal == (compare.operator() == Ast.Operator.EQUAL);
+        yield equality == null
+            ? Decision.UNKNOWN
+            : new Decision.Equal(
+                equality.path(), equality.literal(), compare.operator() == Ast.Operator.EQUAL);
       }
-      default -> null;
+      default -> Decision.UNKNOWN;
     };
   }
 
@@ -304,22 +390,6 @@ final class Facts {
     Path path = path(left instanceof Plan.Const ? right : left);
     Plan.Expr literal = left instanceof Plan.Const ? left : right;
     return path == null ? null : new Equality(path, (Plan.Const) literal);
-  }
-
-  /** Returns whether the first fact in {@code known} that tells says that the two are equal. */
-  private static @Nullable Boolean equal(Equality equality, List<Path> known) {
-    for (Path fact : known) {
-      if (fact.tells(equality.path())) {
-        if (fact.steps().getLast() instanceof Step.Equal(Plan.Const literal)) {
-          return literal.equals(equality.literal());
-        }
-        if (fact.steps().getLast() instanceof Step.Unequal(Plan.Const literal)
-            && literal.equals(equality.literal())) {
-          return false;
-        }
-      }
-    }
-    return null;
   }
 
   private static Path name(Plan.Root root) {
@@ -433,61 +503,27 @@ final class Facts {
     return new Outcomes(List.copyOf(whenTrue), List.copyOf(whenFalse));
   }
 
+  /** Returns the paths of {@code left} and those of {@code right} that it lacks. */
   private static List<Path> union(List<Path> left, List<Path> right) {
-    List<Path> all = new ArrayList<>(left);
-    for (Path path : right) {
-      if (!left.contains(path)) {
-        all.add(path);
-      }
+    Collection<Path> known = forLookup(left);
+    List<Path> added = right.stream().filter(path -> !known.contains(path)).toList();
+    if (added.isEmpty()) {
+      return left;
     }
+    List<Path> all = new ArrayList<>(left.size() + added.size());
+    all.addAll(left);
+    all.addAll(added);
     return List.copyOf(all);
   }
 
+  /** Returns the paths of {@code left} that {@code right} has too. */
   private static List<Path> common(List<Path> left, List<Path> right) {
-    return left.stream().filter(right::contains).toList();
+    Collection<Path> known = forLookup(right);
+    return left.stream().filter(known::contains).toList();
   }
 
-  /** Returns {@code shape} with the value at {@code steps} below it, and those above, required. */
-  static Shape required(Shape shape, List<Step> steps) {
-    if (shape instanceof Shape.IndexedShape indexed) {
-      return new Shape.IndexedShape(indexed.index(), required(indexed.element(), steps), false);
-    }
-    if (steps.isEmpty()) {
-      return shape;
-    }
-    List<Step> rest = steps.subList(1, steps.size());
-    return switch (steps.getFirst()) {
-      case Step step when shape instanceof Shape.ChosenShape chosen ->
-          new Shape.ChosenShape(
-              chosen.index(), chosen.arms().stream().map(arm -> required(arm, steps)).toList());
-      case Step.Member(String name) when shape instanceof Shape.RecordShape record ->
-          required(record, name, rest);
-      case Step.Member(String name) when shape instanceof Shape.VariantShape variant ->
-          new Shape.VariantShape(
-              variant.index(),
-              variant.arms().stream()
-                  .map(arm -> new Shape.ArmShape(arm.tag(), required(arm.record(), name, rest)))
-                  .toList(),
-              variant.starts(),
-              variant.only());
-      case Step.Tag(String tag) when shape instanceof Shape.VariantShape variant ->
-          Shape.known(variant, variant.arm(tag));
-      case Step.Each each when shape instanceof Shape.ArrayShape array ->
-          new Shape.ArrayShape(
-              array.offsets(), required(array.element(), rest), array.starts(), array.projected());
-      default -> shape;
-    };
-  }
-
-  /** Returns {@code record} with the value at {@code steps} below the field, if it has one. */
-  private static Shape.RecordShape required(
-      Shape.RecordShape record, String name, List<Step> steps) {
-    int field = record.names().indexOf(name);
-    if (field < 0) {
-      return record;
-    }
-    List<Shape> fields = new ArrayList<>(record.fields());
-    fields.set(field, required(fields.get(field), steps));
-    return new Shape.RecordShape(record.names(), fields, record.starts());
+  /** Returns {@code paths} as a collection that finds one of many paths without a scan. */
+  private static Collection<Path> forLookup(List<Path> paths) {
+    return paths.size() > 8 ? new HashSet<>(paths) : paths;
   }
 }

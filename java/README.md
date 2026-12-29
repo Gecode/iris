@@ -324,6 +324,14 @@ add a form, parse it into a node of `Ast`, prepare that node, and execute the
 plan node it yields. A value is found again through a `Place`, its shape and
 row, from which `Paths` derives the result path only when a check fails.
 
+Preparation finds names, tags, fields, facts, labels and prefixes through
+indexes, so its time stays near linear in the size of a reader spec.
+`FactList` keeps what checks and tests establish, `Decision` what a condition
+decides from it without recursion, and `ChosenArms` and `VariantArms` the
+fields that several arms share. `Prefixes` holds the sorted leading text of
+labels and patterns. Reading walks it once to find the header of a line, or the
+branches of a choice with more than eight that an item can match.
+
 A reader spec may nest 256 levels deep, by the rule that all readers share
 ([conformance/README.md](../conformance/README.md#nesting)). `Nesting` holds
 the maximum. The parser counts the levels of the text, and preparation those
@@ -381,6 +389,9 @@ when nothing changed.
 `NestingTest` reads every form of
 [`conformance/nesting.toml`](../conformance/README.md#nesting) at the 256
 levels of the maximum and checks that one more level is a resource stop.
+`ScalingTest` checks that the time of preparation and the work of finding
+headers and branches stay near linear in the size of a reader spec, with the
+errors, matches and facts of the indexes behind that.
 
 `DznTest` loads the dzn of nested offsets, choices, big integers and floats in
 small models when `IRIS_MINIZINC` names a MiniZinc executable, and skips that

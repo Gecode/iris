@@ -21,8 +21,8 @@ import java.util.OptionalLong;
  *   <li>one for each parameter, statement, reader, element, instance, section and input line, and
  *       for each node of an expression each time it is evaluated;
  *   <li>one for each byte of the input, so a maximum below the size of the input always stops, and
- *       again for a byte that several branches of a choice are tried on, or that is passed to count
- *       lines for an error or a rejected instance;
+ *       again for a byte that a section label or a branch of a choice is compared with, or that is
+ *       passed to count lines for an error or a rejected instance;
  *   <li>one for each value copied, summed or compared by a function over an array, and for each
  *       character of a string compared;
  *   <li>one for each column of values that an instance has, rejected and discarded ones included;

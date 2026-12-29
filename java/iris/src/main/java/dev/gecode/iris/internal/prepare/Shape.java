@@ -76,9 +76,12 @@ public sealed interface Shape extends Type {
    * known which reader of a conditional read the array.
    */
   static Shape element(Shape array) {
-    List<Shape> elements =
-        array.alternatives().stream().map(alternative -> ((Rows) alternative).element()).toList();
-    return elements.size() == 1 ? elements.getFirst() : new ChosenShape(-1, elements);
+    return switch (array) {
+      case Rows rows -> rows.element();
+      case IndexedShape indexed -> element(indexed.element());
+      case ChosenShape chosen -> chosen.arms().element();
+      default -> throw new IllegalStateException("no elements: " + array);
+    };
   }
 
   /**
@@ -93,17 +96,12 @@ public sealed interface Shape extends Type {
       case MissingShape missing -> true;
       case Rows rows -> agrees(rows.element());
       case IndexedShape indexed -> agrees(indexed.element());
-      case ChosenShape chosen -> {
-        Schema first = required(chosen.present().schema());
-        yield chosen.arms().stream()
-            .allMatch(arm ->
-                arm instanceof MissingShape
-                    || (agrees(arm) && required(arm.schema()).equals(first)));
-      }
+      case ChosenShape chosen -> chosen.arms().agrees();
     };
   }
 
-  private static Schema required(Schema schema) {
+  /** Returns {@code schema} without the layer that lets a value be absent. */
+  static Schema required(Schema schema) {
     return schema instanceof Schema.OptionalSchema(Schema element) ? element : schema;
   }
 
@@ -117,13 +115,7 @@ public sealed interface Shape extends Type {
     return switch (shape) {
       case IndexedShape indexed ->
           new IndexedShape(indexed.index(), present(indexed.element()), false);
-      case ChosenShape chosen ->
-          new ChosenShape(
-              chosen.index(),
-              chosen.arms().stream()
-                  .filter(arm -> !(arm instanceof MissingShape))
-                  .map(Shape::present)
-                  .toList());
+      case ChosenShape chosen -> new ChosenShape(chosen.index(), chosen.arms().required());
       default -> shape;
     };
   }
@@ -136,8 +128,7 @@ public sealed interface Shape extends Type {
       case IndexedShape indexed ->
           new IndexedShape(indexed.index(), known(indexed.element(), arm), indexed.absent());
       case ChosenShape chosen ->
-          new ChosenShape(
-              chosen.index(), chosen.arms().stream().map(one -> known(one, arm)).toList());
+          new ChosenShape(chosen.index(), chosen.arms().map(one -> known(one, arm)));
       default -> shape;
     };
   }
@@ -239,10 +230,10 @@ public sealed interface Shape extends Type {
    * @param arms the shapes of the arms, whose schemas agree except on whether a value is present;
    *     at least one of them has a value
    */
-  record ChosenShape(int index, List<Shape> arms) implements Shape {
-    /** Copies the list. */
-    public ChosenShape {
-      arms = List.copyOf(arms);
+  record ChosenShape(int index, ChosenArms arms) implements Shape {
+    /** A value that one of {@code arms} stored, each of which has a value. */
+    public ChosenShape(int index, List<Shape> arms) {
+      this(index, ChosenArms.of(arms));
     }
 
     /** Packs the number of an arm and the row of its value. */
@@ -257,12 +248,7 @@ public sealed interface Shape extends Type {
 
     /** Returns the shape of the first arm that can have a value. */
     private Shape present() {
-      for (Shape arm : arms) {
-        if (!(arm instanceof MissingShape)) {
-          return arm;
-        }
-      }
-      throw new IllegalStateException("no arm has a value: " + this);
+      return arms.present().getFirst();
     }
 
     @Override
@@ -280,20 +266,13 @@ public sealed interface Shape extends Type {
 
     @Override
     public @Nullable Shape select(String name) {
-      List<Shape> selected = new ArrayList<>(arms.size());
-      for (Shape arm : arms) {
-        Shape field = arm.select(name);
-        if (field == null) {
-          return null;
-        }
-        selected.add(field);
-      }
-      return new ChosenShape(index, selected);
+      ChosenArms selected = arms.select(name);
+      return selected == null ? null : new ChosenShape(index, selected);
     }
 
     @Override
     public boolean optional() {
-      return arms.stream().anyMatch(Shape::optional);
+      return arms.optional();
     }
 
     @Override
@@ -306,19 +285,14 @@ public sealed interface Shape extends Type {
       List<CellLayout> first = present().layouts();
       return first != null
               && !optional()
-              && arms.stream()
-                  .allMatch(arm -> arm instanceof MissingShape || sameTable(first, arm.layouts()))
+              && arms.present().stream().allMatch(arm -> sameTable(first, arm.layouts()))
           ? first
           : null;
     }
 
     @Override
     public List<Shape> alternatives() {
-      return arms.stream()
-          .filter(arm -> !(arm instanceof MissingShape))
-          .flatMap(arm -> arm.alternatives().stream())
-          .distinct()
-          .toList();
+      return arms.alternatives();
     }
   }
 
@@ -331,10 +305,10 @@ public sealed interface Shape extends Type {
    * @param starts the start column of the variant, or -1
    * @param only the number of the arm that a check or an enclosing test leaves, or -1 for any arm
    */
-  record VariantShape(int index, List<ArmShape> arms, int starts, int only) implements Shape {
-    /** Copies the list. */
-    public VariantShape {
-      arms = List.copyOf(arms);
+  record VariantShape(int index, VariantArms arms, int starts, int only) implements Shape {
+    /** A variant of {@code arms}, of which a value can have any. */
+    public VariantShape(int index, List<ArmShape> arms, int starts) {
+      this(index, VariantArms.of(arms), starts, -1);
     }
 
     @Override
@@ -353,12 +327,7 @@ public sealed interface Shape extends Type {
 
     /** Returns the number of the arm {@code tag}, or -1 if there is none. */
     public int arm(String tag) {
-      for (int k = 0; k < arms.size(); k++) {
-        if (arms.get(k).tag().equals(tag)) {
-          return k;
-        }
-      }
-      return -1;
+      return arms.arm(tag);
     }
 
     /**
@@ -368,16 +337,8 @@ public sealed interface Shape extends Type {
      */
     @Override
     public @Nullable Shape select(String name) {
-      List<Shape> selected = new ArrayList<>(arms.size());
-      boolean found = false;
-      for (int k = 0; k < arms.size(); k++) {
-        RecordShape record = arms.get(k).record();
-        boolean excluded = only >= 0 && k != only;
-        Shape field = excluded ? null : record.select(name);
-        found |= field != null;
-        selected.add(field == null ? new MissingShape(record, name, excluded) : field);
-      }
-      return found ? new ChosenShape(index, selected) : null;
+      ChosenArms selected = arms.select(name, only);
+      return selected == null ? null : new ChosenShape(index, selected);
     }
   }
 
@@ -513,11 +474,15 @@ public sealed interface Shape extends Type {
    * @param fields the shape of each field
    * @param starts the start column of the record, or -1
    */
-  record RecordShape(List<String> names, List<Shape> fields, int starts) implements Shape {
-    /** Copies the lists. */
+  record RecordShape(FieldNames names, List<Shape> fields, int starts) implements Shape {
+    /** Copies the list. */
     public RecordShape {
-      names = List.copyOf(names);
       fields = List.copyOf(fields);
+    }
+
+    /** A record of the fields {@code names}. */
+    public RecordShape(List<String> names, List<Shape> fields, int starts) {
+      this(FieldNames.of(names), fields, starts);
     }
 
     @Override

@@ -171,6 +171,20 @@ class NestingTest {
   }
 
   @Test
+  void aLongChainOfNamedTestsNestsNoExpression() throws InterruptedException {
+    var chain = new StringBuilder("k: int\nlet b0 = k == 1\n");
+    for (int k = 1; k <= 20_000; k++) {
+      chain.append("let b%d = b%d && b0\n".formatted(k, k - 1));
+    }
+    chain.append("sections until eof {\n  required when b20000 a: \"a\" int\n}\n");
+    onASmallStack(() -> {
+      Spec spec = Spec.parse(chain.toString());
+      assertEquals(2, spec.read("2\n").root().getLong("k"));
+      assertThrows(IrisException.class, () -> spec.read("1\n"));
+    });
+  }
+
+  @Test
   void theSignOfAZeroIsALevel() {
     // The uses of named readers put 254 levels around the bound, which holds two more.
     String bound = "type T0 = %s..9\n";

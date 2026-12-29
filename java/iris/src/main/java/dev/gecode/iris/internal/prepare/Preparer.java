@@ -15,14 +15,16 @@ import dev.gecode.iris.internal.syntax.Text;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.BitSet;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -40,6 +42,9 @@ public final class Preparer {
 
   /** The most readers that the uses of named readers may expand to. */
   private static final int MAX_READERS = 1 << 18;
+
+  /** The most branches of which a read tries each one. */
+  private static final int FEW_BRANCHES = 8;
 
   /** Where a reader runs: in token mode, inside a bounded line, or in a named reader's body. */
   private enum Context {
@@ -63,7 +68,7 @@ public final class Preparer {
   private final Facts facts = new Facts();
   private final Expressions expressions;
   private final Settings.Builder settings;
-  private Set<Integer> spannedColumns = new HashSet<>();
+  private final Spans spans = new Spans();
   private final List<String> literals = new ArrayList<>();
   private final Map<String, Integer> literalIndices = new HashMap<>();
   private final Map<BigInteger, Integer> bigLiterals =
@@ -139,7 +144,7 @@ public final class Preparer {
         new Plan.Block(root.actions(), 0, record.starts),
         settings.build(),
         counts(),
-        checks ? spannedColumns : Set.of(),
+        checks ? spans.columns : Set.of(),
         checks,
         literals,
         List.copyOf(bigLiterals.keySet()),
@@ -198,19 +203,71 @@ public final class Preparer {
     facts.field(name, value, scope);
   }
 
-  /** Keeps the input span of every scalar of {@code shape}, which a check can select. */
-  void span(Shape shape) {
-    switch (shape) {
-      case Shape.ScalarShape scalar -> spannedColumns.add(scalar.column());
-      case Shape.Rows rows -> span(rows.element());
-      case Shape.IndexedShape indexed -> span(indexed.element());
-      case Shape.ChosenShape chosen -> chosen.arms().forEach(this::span);
-      case Shape.RecordShape record -> record.fields().forEach(this::span);
-      case Shape.VariantShape variant -> variant.arms().forEach(arm -> span(arm.record()));
-      case Shape.MissingShape missing -> {
-        // It has no value.
+  /** The columns whose input spans a read keeps for its checks. */
+  private static final class Spans {
+    private final Set<Integer> columns = new HashSet<>();
+
+    /** The records and the lists of arms whose columns are all among them, by identity. */
+    private final Set<Object> complete = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    /** What was added to each of the sets, in order. */
+    private final List<Integer> addedColumns = new ArrayList<>();
+
+    private final List<Object> added = new ArrayList<>();
+
+    void add(Shape shape) {
+      switch (shape) {
+        case Shape.ScalarShape scalar -> {
+          if (columns.add(scalar.column())) {
+            addedColumns.add(scalar.column());
+          }
+        }
+        case Shape.Rows rows -> add(rows.element());
+        case Shape.IndexedShape indexed -> add(indexed.element());
+        case Shape.ChosenShape chosen -> {
+          if (starts(chosen.arms())) {
+            chosen.arms().present().forEach(this::add);
+          }
+        }
+        case Shape.RecordShape record -> {
+          if (starts(record)) {
+            record.fields().forEach(this::add);
+          }
+        }
+        case Shape.VariantShape variant -> {
+          if (starts(variant.arms())) {
+            variant.arms().forEach(arm -> add(arm.record()));
+          }
+        }
+        case Shape.MissingShape missing -> {
+          // It has no value.
+        }
       }
     }
+
+    /** Notes that every column of {@code values} is added, and returns whether that is new. */
+    private boolean starts(Object values) {
+      return complete.add(values) && added.add(values);
+    }
+
+    /** Returns these columns' state, to which {@link #restore} goes back. */
+    int[] state() {
+      return new int[] {addedColumns.size(), added.size()};
+    }
+
+    void restore(int[] state) {
+      while (addedColumns.size() > state[0]) {
+        columns.remove(addedColumns.removeLast());
+      }
+      while (added.size() > state[1]) {
+        complete.remove(added.removeLast());
+      }
+    }
+  }
+
+  /** Keeps the input span of every scalar of {@code shape}, which a check can select. */
+  void span(Shape shape) {
+    spans.add(shape);
   }
 
   /** The actions of a block and how its first input operation starts. */
@@ -450,8 +507,7 @@ public final class Preparer {
               variant.arms().stream()
                   .map(arm -> new Shape.ArmShape(arm.tag(), (Shape.RecordShape) copy(arm.record())))
                   .toList(),
-              startColumns++,
-              -1);
+              startColumns++);
       case Shape.MissingShape missing -> throw new IllegalStateException("no value: " + missing);
     };
   }
@@ -472,7 +528,7 @@ public final class Preparer {
     int savedSlots = slots;
     int savedPayloads = payloads;
     int savedUses = uses.size();
-    Set<Integer> spanned = new HashSet<>(spannedColumns);
+    int[] spanned = spans.state();
     reader(reader, view, Context.EITHER);
     valueColumns = values;
     offsetColumns = offsets;
@@ -480,7 +536,7 @@ public final class Preparer {
     slots = savedSlots;
     payloads = savedPayloads;
     uses.subList(savedUses, uses.size()).clear();
-    spannedColumns = spanned;
+    spans.restore(spanned);
   }
 
   /** Requires that a construct that starts a physical line is not inside a bounded line. */
@@ -1077,10 +1133,50 @@ public final class Preparer {
     int index = column();
     int starts = startColumns++;
     return new Readied(
-        new Plan.Choice(choice.keyword(), lines, List.copyOf(branches), index, starts),
-        new Shape.VariantShape(index, arms, starts, -1),
-        new Shape.VariantShape(index, delivered, starts, -1),
+        new Plan.Choice(
+            choice.keyword(), lines, List.copyOf(branches), leading(branches), index, starts),
+        new Shape.VariantShape(index, arms, starts),
+        new Shape.VariantShape(index, delivered, starts),
         lines ? Start.LINE : Start.TOKEN);
+  }
+
+  /**
+   * Returns the literal text with which the pattern of each branch starts, or null for a few
+   * branches. The fallback starts with none.
+   */
+  private static @Nullable Prefixes leading(List<Plan.Branch> branches) {
+    if (branches.size() <= FEW_BRANCHES) {
+      return null;
+    }
+    List<byte[]> texts = new ArrayList<>(branches.size());
+    for (Plan.Branch branch : branches) {
+      List<Plan.Part> parts = branch.parts();
+      texts.add(leadingText(parts == null ? List.of() : parts).getBytes(StandardCharsets.UTF_8));
+    }
+    return new Prefixes(texts);
+  }
+
+  /** Returns the literal text before the first capture, as {@link Prefixes} normalizes it. */
+  private static String leadingText(List<Plan.Part> parts) {
+    var text = new StringBuilder();
+    boolean blank = false;
+    for (Plan.Part part : parts) {
+      switch (part) {
+        case Plan.Fixed(byte[] fixed) -> {
+          if (blank) {
+            text.append(' ');
+          }
+          blank = false;
+          text.append(new String(fixed, StandardCharsets.UTF_8));
+        }
+        // A blank before a capture can be absent.
+        case Plan.Blank(boolean optional, boolean beforeRest) -> blank = !optional;
+        case Plan.Capture capture -> {
+          return text.toString();
+        }
+      }
+    }
+    return text.toString();
   }
 
   /** Checks that a pattern can match one item, and one that no pattern before it matches first. */
@@ -1236,6 +1332,7 @@ public final class Preparer {
 
   private Plan.Sections sections(Ast.Sections sections, Scope scope, Context context) {
     startsLine(sections.keyword(), context);
+    int required = scope.record().requirements.size();
     List<PreparedArm> prepared = new ArrayList<>();
     for (Ast.Arm arm : sections.arms()) {
       LargeStack.stopIfInterrupted();
@@ -1244,15 +1341,24 @@ public final class Preparer {
     List<Labels.Label> labels = Labels.of(sections.arms());
     checkLabel(Labels.overlapping(labels), "this label overlaps an earlier one");
     List<Plan.Arm> arms = new ArrayList<>();
+    List<Plan.Header> headers = new ArrayList<>(labels.size());
+    Map<String, Integer> numbers = new HashMap<>();
+    for (int k = 0; k < prepared.size(); k++) {
+      String name = prepared.get(k).plan().name();
+      if (name != null) {
+        numbers.put(name, k);
+      }
+    }
     for (PreparedArm arm : prepared) {
       Plan.Arm plan = arm.plan();
+      plan.labels().forEach(label -> headers.add(new Plan.Header(arms.size(), label)));
       arms.add(
           new Plan.Arm(
               plan.name(),
               plan.labels(),
               plan.after(),
               plan.occurrence(),
-              prerequisites(arm.uses(), scope.depth(), prepared),
+              prerequisites(arm.uses(), scope.depth(), numbers, prepared),
               plan.reader(),
               plan.payload()));
     }
@@ -1268,11 +1374,14 @@ public final class Preparer {
       terminator =
           new Plan.Terminator(line, word == null ? null : word.getBytes(StandardCharsets.UTF_8));
     }
-    facts.decide(List.of(), scope);
+    facts.decideFrom(required, scope);
     return new Plan.Sections(
         sections.keyword(),
         sections.until(),
         List.copyOf(arms),
+        new Plan.Headers(
+            new Prefixes(headers.stream().map(header -> header.label().text()).toList()),
+            List.copyOf(headers)),
         sections.skipOther(),
         terminator,
         scope.depth());
@@ -1303,26 +1412,29 @@ public final class Preparer {
     return word;
   }
 
-  /** Returns the arms among {@code uses}, each of which must have a value once it is read. */
-  private int[] prerequisites(List<Use> uses, int depth, List<PreparedArm> arms) {
-    BitSet needed = new BitSet();
+  /**
+   * Returns the arms among {@code uses}, each of which must have a value once it is read.
+   *
+   * @param numbers the number of the arm of each name
+   */
+  private int[] prerequisites(
+      List<Use> uses, int depth, Map<String, Integer> numbers, List<PreparedArm> arms) {
+    Set<Integer> needed = new TreeSet<>();
     for (Use use : uses) {
-      for (int k = 0; k < arms.size(); k++) {
-        Plan.Arm arm = arms.get(k).plan();
-        if (use.depth() != depth || !use.name().equals(arm.name())) {
-          continue;
-        }
-        if (!(arm.occurrence() instanceof Plan.Required
-            || arm.occurrence() instanceof Plan.Default)) {
-          throw error(
-              ErrorCode.E_SOURCE_CONTEXT,
-              "a section can only use an earlier one that occurs exactly once or has a default",
-              use.region());
-        }
-        needed.set(k);
+      Integer number = use.depth() == depth ? numbers.get(use.name()) : null;
+      if (number == null) {
+        continue;
       }
+      Plan.Occurrence occurrence = arms.get(number).plan().occurrence();
+      if (!(occurrence instanceof Plan.Required || occurrence instanceof Plan.Default)) {
+        throw error(
+            ErrorCode.E_SOURCE_CONTEXT,
+            "a section can only use an earlier one that occurs exactly once or has a default",
+            use.region());
+      }
+      needed.add(number);
     }
-    return needed.stream().toArray();
+    return needed.stream().mapToInt(Integer::intValue).toArray();
   }
 
   private PreparedArm arm(Ast.Arm arm, Scope scope, Context context) {
@@ -1393,7 +1505,7 @@ public final class Preparer {
     if (!discarded) {
       addField(name.text(), shape, delivered, null, scope);
       if (condition != null) {
-        scope.record().conditions.put(name.text(), condition);
+        facts.require(name.text(), condition, scope);
       }
     }
     boolean atRecord =

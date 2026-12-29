@@ -8,6 +8,7 @@ import dev.gecode.iris.ResourceStopException;
 import dev.gecode.iris.Span;
 import dev.gecode.iris.internal.prepare.Numbers;
 import dev.gecode.iris.internal.prepare.Plan;
+import dev.gecode.iris.internal.prepare.Prefixes;
 import dev.gecode.iris.internal.prepare.Prepared;
 import dev.gecode.iris.internal.prepare.Shape;
 import dev.gecode.iris.internal.syntax.Ast;
@@ -25,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -940,10 +942,14 @@ public final class Executor {
       }
       end = input.tokenEnd(start);
     }
-    for (int k = 0; k < choice.branches().size(); k++) {
+    int[] candidates = candidates(choice, start, end);
+    int tests = candidates == null ? choice.branches().size() : candidates.length;
+    for (int test = 0; test < tests; test++) {
+      int k = candidates == null ? test : candidates[test];
       Plan.Branch branch = choice.branches().get(k);
-      work.charge(1 + (long) end - start);
       List<Plan.Part> parts = branch.parts();
+      // A match compares each byte of the item a bounded number of times.
+      work.charge(1 + (long) end - start + (parts == null ? 0 : parts.size()));
       int[] slices = parts == null ? null : PatternMatcher.match(bytes, start, end, parts);
       if (parts != null && (slices == null || !PatternMatcher.spells(bytes, slices, parts))) {
         continue;
@@ -977,6 +983,21 @@ public final class Executor {
         choice.keyword(),
         start,
         end);
+  }
+
+  /**
+   * Returns the numbers of the branches that can match the item from {@code start} up to {@code
+   * end}, in order: those whose leading text it starts with. Returns null if a read tries each
+   * branch.
+   */
+  private int @Nullable [] candidates(Plan.Choice choice, int start, int end) {
+    Prefixes leading = choice.leading();
+    if (leading == null) {
+      return null;
+    }
+    var candidates = IntStream.builder();
+    work.charge(1 + leading.walk(bytes, start, end, (place, textEnd) -> candidates.add(place)));
+    return candidates.build().sorted().toArray();
   }
 
   private int conditional(Plan.Conditional conditional, int row) {

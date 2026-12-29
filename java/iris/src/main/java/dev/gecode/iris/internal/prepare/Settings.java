@@ -9,7 +9,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.NavigableSet;
 import java.util.Set;
+import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -35,8 +37,12 @@ public record Settings(
   static final class Builder {
     private final Text spec;
     private final Set<Class<?>> seen = new HashSet<>();
-    private final List<byte[]> comments = new ArrayList<>();
-    private byte @Nullable [] stop;
+    private final List<String> comments = new ArrayList<>();
+    private @Nullable String stop;
+
+    /** The comment and stop prefixes, none of which starts with another. */
+    private final NavigableSet<byte[]> prefixes = new TreeSet<>(Arrays::compareUnsigned);
+
     private List<Integer> separators = List.of();
     private boolean ignoreBlankLines;
 
@@ -79,25 +85,25 @@ public record Settings(
     }
 
     /** Checks a comment or stop prefix against the empty prefix and the earlier ones. */
-    private byte[] prefix(Ast.Literal literal) {
+    private String prefix(Ast.Literal literal) {
       byte[] prefix = literal.value().getBytes(StandardCharsets.UTF_8);
       if (prefix.length == 0) {
         throw spec.sourceError(
             ErrorCode.E_SOURCE_PATTERN, "a line prefix cannot be empty", literal.region());
       }
-      List<byte[]> earlier = new ArrayList<>(comments);
-      if (stop != null) {
-        earlier.add(stop);
+      // Whatever sorts between two texts, of which one starts with the other, starts with it too.
+      // So only the neighbours of the new prefix can overlap it.
+      byte[] before = prefixes.floor(prefix);
+      byte[] after = prefixes.ceiling(prefix);
+      if ((before != null && startsWith(prefix, before))
+          || (after != null && startsWith(after, prefix))) {
+        throw spec.sourceError(
+            ErrorCode.E_SOURCE_DUPLICATE,
+            "this prefix overlaps an earlier comment or stop prefix",
+            literal.region());
       }
-      for (byte[] other : earlier) {
-        if (startsWith(prefix, other) || startsWith(other, prefix)) {
-          throw spec.sourceError(
-              ErrorCode.E_SOURCE_DUPLICATE,
-              "this prefix overlaps an earlier comment or stop prefix",
-              literal.region());
-        }
-      }
-      return prefix;
+      prefixes.add(prefix);
+      return literal.value();
     }
 
     private static boolean startsWith(byte[] text, byte[] prefix) {
@@ -127,14 +133,7 @@ public record Settings(
     }
 
     Settings build() {
-      List<String> prefixes = new ArrayList<>();
-      comments.forEach(prefix -> prefixes.add(new String(prefix, StandardCharsets.UTF_8)));
-      byte[] stopPrefix = stop;
-      return new Settings(
-          prefixes,
-          stopPrefix == null ? null : new String(stopPrefix, StandardCharsets.UTF_8),
-          separators,
-          ignoreBlankLines);
+      return new Settings(comments, stop, separators, ignoreBlankLines);
     }
   }
 }
