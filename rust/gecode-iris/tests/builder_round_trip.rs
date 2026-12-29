@@ -441,16 +441,20 @@ impl Project {
     }
 
     fn check_formatting(&self, specs: &[Generated]) {
-        let mut rustfmt = Command::new("rustfmt");
-        rustfmt.args(["--check", "--edition", "2024"]);
+        let mut files = Vec::new();
         for spec in specs.iter().filter(|spec| !spec.at_limit) {
-            rustfmt.arg(self.source(&spec.module));
-            rustfmt.arg(self.source(&format!("view_{}", spec.module)));
+            files.push(self.source(&spec.module));
+            files.push(self.source(&format!("view_{}", spec.module)));
         }
         for name in ["view", "empty"] {
-            rustfmt.arg(self.root.join(format!("src/bin/forms/{name}.rs")));
+            files.push(self.root.join(format!("src/bin/forms/{name}.rs")));
         }
-        self.expect_success(rustfmt, "rustfmt");
+        // Windows allows 32 KiB in a command line.
+        for batch in files.chunks(100) {
+            let mut rustfmt = Command::new("rustfmt");
+            rustfmt.args(["--check", "--edition", "2024"]).args(batch);
+            self.expect_success(rustfmt, "rustfmt");
+        }
     }
 
     fn lint(&self) {
