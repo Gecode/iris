@@ -127,10 +127,14 @@ fn widths() -> (String, String) {
     for length in 1..=LONGEST_NAME {
         let name = "n".repeat(length);
         writeln!(spec, "  optional {name}_s: \"S{length}\" word").unwrap();
-        writeln!(spec, "  optional {name}_d: \"D{length}\" [1] [1] [1] float").unwrap();
+        writeln!(
+            spec,
+            "  optional {name}_d: after \"D{length}\" [1] [1] [1] float"
+        )
+        .unwrap();
     }
     spec.push_str("}\n");
-    input.push_str("S1 w\nD2 1.5\n");
+    input.push_str("S1 w\nD2\n1.5\n");
     (spec, input)
 }
 

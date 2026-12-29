@@ -242,8 +242,10 @@ class SpecTest {
   @Test
   void anInvalidTokenAnywhereComesBeforeASyntaxError() {
     assertSourceError(ErrorCode.E_SOURCE_CHARACTER, 13, 15, "format dimacsé\n");
-    // NUL is rejected with the encoding, before any other error.
-    assertSourceError(ErrorCode.E_SOURCE_CHARACTER, 6, 7, "x: \"a\n\0");
+    // The first forbidden character or invalid string wins, whatever it is.
+    assertSourceError(ErrorCode.E_SOURCE_STRING, 3, 7, "x: \"a\n\0");
+    assertSourceError(ErrorCode.E_SOURCE_CHARACTER, 6, 7, "x: int\u000b# \0\n");
+    assertSourceError(ErrorCode.E_SOURCE_CHARACTER, 9, 10, "expect \"a\u000bb\"\n");
     assertSourceError(ErrorCode.E_SOURCE_STRING, 14, 19, "x: [2] { {} }\n\"open");
     assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 9, 10, "x: [2] { {int} }\n");
   }

@@ -77,6 +77,25 @@ Decoded decode(const Text &spec, Bytes literal) {
 /// Return whether `c` is a blank of a pattern or line
 constexpr bool is_pattern_blank(char c) { return (c == ' ') || (c == '\t'); }
 
+/// Whether a capture can take a reader of `kind`: a built-in token reader,
+/// a numeric range, `rest` or a named reader
+bool capture_form(ReaderKind kind) {
+  switch (kind) {
+  case ReaderKind::Int:
+  case ReaderKind::BigInt:
+  case ReaderKind::Float:
+  case ReaderKind::Decimal:
+  case ReaderKind::Layouts:
+  case ReaderKind::Word:
+  case ReaderKind::Rest:
+  case ReaderKind::Named:
+  case ReaderKind::Vocabulary:
+    return true;
+  default:
+    return false;
+  }
+}
+
 /// Splits a pattern into its parts
 class Scanner {
 public:
@@ -106,6 +125,10 @@ public:
       parts.erase(parts.begin());
     while (!parts.empty() && (parts.back().kind == PatternPartKind::Blank))
       parts.pop_back();
+    for (std::size_t i = 0; i + 1 < parts.size(); i++)
+      if ((parts[i].kind == PatternPartKind::Capture) &&
+          (parts[i].reader->kind == ReaderKind::Rest))
+        invalid("a capture before the last reads the rest of the line");
     for (std::size_t i = 0; i < parts.size(); i++) {
       const bool before = (i > 0) &&
                           (parts[i - 1].kind == PatternPartKind::Literal) &&
@@ -167,6 +190,8 @@ private:
     } catch (const Error &) {
       invalid("the reader of a capture is malformed");
     }
+    if (!capture_form(parsed->kind))
+      invalid("a capture reads more than one token or the rest of the line");
     return {
         .kind = PatternPartKind::Capture,
         .name = {.text = String(name), .range = source(open + 1, open + colon)},

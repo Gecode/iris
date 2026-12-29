@@ -1,0 +1,5 @@
+# Derivation: An index keeps the path of the value it selects, so row is m[1]. It starts at its
+#   first cell, at 4.
+operation = "read"
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

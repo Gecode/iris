@@ -1,0 +1,5 @@
+n: int
+k: int
+offset: [2] int
+xs: [2] int
+check xs[n - offset[k]] > 5 "small"

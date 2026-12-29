@@ -1,0 +1,4 @@
+n: int
+xs: [n] int
+let ok = xs[n - 1] > 5
+check ok == true "small"

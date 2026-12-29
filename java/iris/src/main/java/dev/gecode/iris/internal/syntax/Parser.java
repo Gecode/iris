@@ -616,7 +616,7 @@ public final class Parser {
     Expression columns = expression();
     expect(Kind.CLOSE_BRACKET);
     Region prefix = from(start);
-    if (at(Kind.OPEN_BRACKET) || at(Kind.OPEN_BRACE) || atWord("line") || atWord("matrix")) {
+    if (atOtherReader()) {
       throw unexpected();
     }
     Reader cell = reader();
@@ -731,7 +731,24 @@ public final class Parser {
     return number(expect(Kind.BIG), signStart, negative);
   }
 
+  /** Returns whether a reader of another form than a scalar comes next. */
+  private boolean atOtherReader() {
+    Token next = peek();
+    return switch (next.kind()) {
+      case OPEN_BRACKET, OPEN_BRACE -> true;
+      case WORD ->
+          switch (next.value()) {
+            case "line", "matrix", "if", "keyed", "choice", "chars", "raw" -> true;
+            default -> false;
+          };
+      default -> false;
+    };
+  }
+
   private Reader scalar() {
+    if (atOtherReader()) {
+      throw unexpected();
+    }
     Token first = peek();
     int start = first.start();
     if (first.kind() == Kind.WORD) {

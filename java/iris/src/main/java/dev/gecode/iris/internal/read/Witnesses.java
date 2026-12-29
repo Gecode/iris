@@ -102,9 +102,10 @@ final class Witnesses {
       return;
     }
     Found found = value instanceof Plan.Load ? path(value) : located(find(value, -1));
-    boolean condition =
-        type == Type.Scalar.BOOL && (!(value instanceof Plan.Load) || isLocal(value));
-    locals[slot] = found == null || condition ? found : new Found(found.place(), List.of());
+    locals[slot] =
+        found == null || type.scalar() == Type.Scalar.BOOL
+            ? found
+            : new Found(found.place(), List.of());
   }
 
   /** Returns whether {@code value} names a local scalar or a binder over scalars. */
@@ -138,10 +139,7 @@ final class Witnesses {
       case Plan.Logic logic ->
           find(evaluator.test(logic.left()) == logic.and() ? logic.right() : logic.left(), binder);
       case Plan.Compare compare -> operand(compare, binder);
-      case Plan.Size size -> {
-        Found counted = find(size.target(), binder);
-        yield counted == null ? null : new Found(counted.place(), List.of());
-      }
+      case Plan.Size size -> find(size.target(), binder);
       case Plan.Present present -> find(present.target(), binder);
       case Plan.TagTest test -> find(test.target(), binder);
       case Plan.Extremum extremum -> element(extremum.target(), evaluator.extremum(extremum));
@@ -247,32 +245,41 @@ final class Witnesses {
     return new Found(place, subscripts);
   }
 
-  /** Adds the input values that compute the subscripts within {@code expression}, in order. */
-  private void subscripts(Plan.Expr expression, List<Place> subscripts) {
-    switch (expression) {
-      case Plan.Load load -> {
-        for (Plan.Selector selector : load.selectors()) {
-          if (selector instanceof Plan.Subscript subscript) {
-            subscripts(subscript.index(), subscripts);
-            Place place = select(subscript.index());
-            if (place != null) {
-              subscripts.add(place);
-            }
-          }
+  /** Adds the input values that compute the subscripts of the array or path {@code selected}. */
+  private void subscripts(Plan.Expr selected, List<Place> subscripts) {
+    if (selected instanceof Plan.Flatten flatten) {
+      subscripts(flatten.target(), subscripts);
+    } else if (selected instanceof Plan.Load load) {
+      for (Plan.Selector selector : load.selectors()) {
+        if (selector instanceof Plan.Subscript subscript) {
+          inputs(subscript.index(), subscripts);
         }
       }
+    }
+  }
+
+  /**
+   * Adds the input values that compute {@code operand} of a subscript, in evaluation order. Those
+   * of a path are the ones of its own subscripts and then the value that it selects.
+   */
+  private void inputs(Plan.Expr operand, List<Place> inputs) {
+    switch (operand) {
       case Plan.Arith arith -> {
-        subscripts(arith.left(), subscripts);
-        subscripts(arith.right(), subscripts);
+        inputs(arith.left(), inputs);
+        inputs(arith.right(), inputs);
       }
-      case Plan.Negate negate -> subscripts(negate.operand(), subscripts);
-      case Plan.Round round -> subscripts(round.operand(), subscripts);
-      case Plan.Extremum extremum -> subscripts(extremum.target(), subscripts);
-      case Plan.Sum sum -> subscripts(sum.target(), subscripts);
-      case Plan.Flatten flatten -> subscripts(flatten.target(), subscripts);
-      case Plan.Fold fold -> subscripts(fold.collection(), subscripts);
+      case Plan.Negate negate -> inputs(negate.operand(), inputs);
+      case Plan.Round round -> inputs(round.operand(), inputs);
+      case Plan.Size size -> inputs(size.target(), inputs);
+      case Plan.Sum sum -> inputs(sum.target(), inputs);
+      case Plan.Fold fold -> inputs(fold.collection(), inputs);
+      case Plan.Flatten flatten -> inputs(flatten.target(), inputs);
       default -> {
-        // The other expressions select no subscript for a value in them.
+        Found found = located(find(operand, -1));
+        if (found != null) {
+          inputs.addAll(found.subscripts());
+          inputs.add(found.place());
+        }
       }
     }
   }

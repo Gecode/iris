@@ -1,0 +1,5 @@
+# Derivation: y is an alias of x, a computed value of the record r. It has the path r.x and starts
+#   where r does, at the 7 at 2, the first token that r reads.
+operation = "read"
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

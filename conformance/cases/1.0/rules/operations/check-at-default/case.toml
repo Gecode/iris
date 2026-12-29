@@ -1,0 +1,4 @@
+# Derivation: The at path names a, whose value the default supplied: it has a path and no token.
+operation = "read"
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

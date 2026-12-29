@@ -15,6 +15,7 @@
 #include <source_location>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -114,6 +115,17 @@ void rejects_characters_and_strings() {
           "a control in a comment");
     check(in_comment.spec_span() && in_comment.spec_span()->start == 10,
           "the control's span");
+  }
+  // The first forbidden character wins, NUL included, also within a string
+  using namespace std::string_view_literals;
+  for (const auto &[source, start] :
+       {std::pair{"n: int # a\v\0\n"sv, 10U}, std::pair{"@ \0"sv, 0U},
+        std::pair{"check n \"a\0\\q\""sv, 10U},
+        std::pair{"check n \"a\vb\""sv, 10U}}) {
+    const iris::Error first = lex_error(std::string(source));
+    check(first.code() == iris::ErrorCode::SourceCharacter &&
+              first.spec_span() && first.spec_span()->start == start,
+          "the first forbidden character");
   }
   const iris::Error unclosed = lex_error("check 1 == 1 \"open\nx: int");
   check(unclosed.code() == iris::ErrorCode::SourceString, "unclosed string");

@@ -11,6 +11,7 @@ use gecode_iris_syntax::{
     Children, DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange,
     closest_name, shown_text,
 };
+use std::sync::Arc;
 
 impl BinaryOperator {
     fn from_token(text: &str) -> Option<Self> {
@@ -201,28 +202,43 @@ impl Resolver<'_> {
     }
     fn index_expression(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
         let base = self.value_path(&operand(node, 0))?;
+        // The bracket comes before the index, and so does its error.
+        let schema = self.indexed(node, &base)?;
         let index = self.expression(&operand(node, 1))?;
-        self.index_of(node, base, index)
+        self.index_of(node, base, schema, index)
+    }
+    /// The complete bracketed subscript of `node`, which both kinds of
+    /// misuse select.
+    fn subscript(node: &SyntaxNode) -> TextRange {
+        let tokens = tokens(node);
+        TextRange::new(
+            tokens[0].text_range().start(),
+            tokens.last().expect("closing bracket").text_range().end(),
+        )
+    }
+    /// The schema of an element of `base`, which `node` indexes.
+    #[inline(never)]
+    fn indexed(&mut self, node: &SyntaxNode, base: &Expression) -> Result<Arc<Schema>, Error> {
+        self.shapes.element(&base.schema).ok_or_else(|| {
+            self.error(
+                ErrorCode::Type,
+                Self::subscript(node),
+                "index needs an array",
+            )
+        })
     }
     #[inline(never)]
     fn index_of(
         &mut self,
         node: &SyntaxNode,
         base: Expression,
+        schema: Arc<Schema>,
         index: Expression,
     ) -> Result<Expression, Error> {
-        let tokens = tokens(node);
-        // Both kinds of misuse select the complete bracketed subscript.
-        let subscript = TextRange::new(
-            tokens[0].text_range().start(),
-            tokens.last().expect("closing bracket").text_range().end(),
-        );
+        let subscript = Self::subscript(node);
         if index.schema.operand() != &Schema::Int {
             return Err(self.error(ErrorCode::Type, subscript, "an index is an int"));
         }
-        let Some(schema) = self.shapes.element(&base.schema) else {
-            return Err(self.error(ErrorCode::Type, subscript, "index needs an array"));
-        };
         Ok(Expression {
             kind: ExpressionKind::Index {
                 subscript,

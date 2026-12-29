@@ -61,6 +61,8 @@ impl Execution<'_> {
                     {
                         self.copied(self.location(&value), target, mode)
                     }
+                    // A row of a matrix is an input value like the matrix.
+                    Evaluated::MatrixRow { .. } => self.copied(self.location(&value), target, mode),
                     _ => (len > first)
                         .then(|| self.start(element, first))
                         .flatten()
@@ -169,6 +171,11 @@ impl Execution<'_> {
             return self.computed(target, mode);
         };
         match mode {
+            // The temporary matrix of a row is dropped, so keep its start.
+            Mode::Move { floor } if location.column >= floor && location.matrix_row.is_some() => {
+                self.input(location)
+                    .map_or(Origin::None, |bytes| Origin::Start(bytes.start))
+            }
             Mode::Move { floor } if location.column >= floor => {
                 match &self.origins[location.column][location.row] {
                     Origin::Value(source) => self.copied(Some(*source), target, mode),

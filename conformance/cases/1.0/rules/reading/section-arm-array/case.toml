@@ -1,0 +1,4 @@
+# Derivation: Without after an arm takes a scalar or a block, so the [ is unexpected.
+operation = "parse"
+section = "spec/1.0/reading.md#sections"
+source = "spec:spec/1.0/reading.md#sections"

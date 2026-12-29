@@ -97,9 +97,6 @@ public final class Preparer {
 
   private final Text spec;
 
-  /** The first number or pattern error, which the parser kept. */
-  private final Ast.@Nullable Deferred deferred;
-
   private final Facts facts = new Facts();
   private final Expressions expressions = new Expressions(this, facts);
   private final Settings.Builder settings;
@@ -108,6 +105,14 @@ public final class Preparer {
   private final Map<String, Integer> literalIndices = new HashMap<>();
   private final Map<BigInteger, Integer> bigLiterals =
       new LinkedHashMap<>(Map.of(BigInteger.ZERO, 0));
+
+  /**
+   * How far into the spec preparation has come: the start of the last statement that it began, or
+   * the end of the body of {@code instances}. An error found from here on comes after everything
+   * before this point, even if it lies in the definition of a reader that is used here.
+   */
+  private int reached;
+
   private int valueColumns;
   private int offsetColumns;
   private int startColumns;
@@ -128,9 +133,8 @@ public final class Preparer {
   /** The number of readers prepared so far inside uses of named readers. */
   private int expanded;
 
-  private Preparer(Text spec, Ast.@Nullable Deferred deferred) {
+  private Preparer(Text spec) {
     this.spec = spec;
-    this.deferred = deferred;
     this.settings = new Settings.Builder(spec);
   }
 
@@ -145,7 +149,7 @@ public final class Preparer {
    */
   public static Prepared prepare(Text spec, Ast.Program program) {
     Ast.Deferred deferred = program.deferred();
-    var preparer = new Preparer(spec, deferred);
+    var preparer = new Preparer(spec);
     if (deferred == null) {
       return preparer.root(program);
     }
@@ -154,11 +158,11 @@ public final class Preparer {
       preparer.root(program);
     } catch (IrisException e) {
       Span span = e.error().specSpan();
-      if (span != null && span.start() < start) {
+      if (span != null && Math.max(span.start(), preparer.reached) < start) {
         throw e;
       }
     } catch (Refusal e) {
-      if (e.region().start() < start) {
+      if (Math.max(e.region().start(), preparer.reached) < start) {
         throw e;
       }
     }
@@ -267,6 +271,7 @@ public final class Preparer {
     boolean first = true;
     for (Ast.Statement statement : statements) {
       LargeStack.stopIfInterrupted();
+      reached = Math.max(reached, statement.start());
       boolean late = executable;
       boolean leading = first;
       first = false;
@@ -390,6 +395,7 @@ public final class Preparer {
     nesting--;
     var block = new Plan.Block(body.actions(), scope.depth(), -1);
     Ast.Path path = instances.key();
+    reached = Math.max(reached, instances.block().region().end());
     Plan.Load key = path == null ? null : key(path, scope);
     if (count == null && body.start() == Start.NONE) {
       throw error(
@@ -403,12 +409,6 @@ public final class Preparer {
 
   /** Prepares the key of an instance, which is resolved after the body. */
   private Plan.Load key(Ast.Path path, Scope scope) {
-    if (deferred != null
-        && deferred.failure().error().code() != ErrorCode.E_SOURCE_NUMBER
-        && deferred.region().start() > path.region().start()) {
-      // A malformed pattern in the body comes before an error in the key.
-      throw deferred.failure();
-    }
     if (expressions.expression(path, scope) instanceof Plan.Load key
         && (Plan.scalar(key) == Type.Scalar.INT || Plan.scalar(key) == Type.Scalar.STRING)) {
       return key;

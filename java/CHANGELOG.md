@@ -66,7 +66,9 @@
   `Spec.catalog` a `Catalog` whose `CatalogEntry` has the index, the key and
   the rejection of an instance. `Spec.keySchema` gives the type of the key.
 - A check of a local condition, such as `let b = m[i][j] > 0`, reports the
-  values that select its witness, here `i` and `j`, as context.
+  values that select its witness, here `i` and `j`, as context. A computed
+  subscript adds each input value that it uses, so `check xs[n - 1] > 5`
+  names `n`.
 - The driver reads 1.0 `parse` and `read` requests, answers `E-CALL-VERSION`
   for any other language version, and refuses later forms with exit status 2.
   `catalog --format dzn` is misuse for good, since catalog data has no dzn
@@ -76,10 +78,12 @@
   than 256 deep, with its named readers expanded, is a resource stop, an
   `IllegalStateException` without a `StackOverflowError` behind it. So is one
   whose named readers expand to more than 262144 readers.
-- NUL in a reader spec comes before every other error, as an invalid encoding
-  does. An invalid character or string anywhere in it comes before a syntax
-  error, and a syntax error before every other error. The others are
-  reported in source order, numbers and patterns included.
+- An invalid character or string anywhere in a reader spec comes before a
+  syntax error, the first of them in the source, NUL included, and a syntax
+  error before every other error. The others are reported in source order,
+  numbers and patterns included: the error of an earlier statement comes
+  before one that a later statement puts into the definition of a named
+  reader.
 - A line break may stand where a statement cannot be complete: inside
   parentheses and brackets, after an operator, after the `:` or `=` of a
   declaration, and before the message of a check. Elsewhere it ends the

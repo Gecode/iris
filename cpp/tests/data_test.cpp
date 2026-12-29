@@ -323,8 +323,8 @@ void reads_floats_and_decimals() {
 /// A reader whose optional arms and keyed rows leave values absent
 constexpr std::string_view sparse = R"(sections until "END" {
   optional title: "t" rest
-  optional values: "v" [] int
-  optional grid: "g" matrix[1, 2] int
+  optional values: after "v" line [] int
+  optional grid: after "g" matrix[1, 2] int
   optional point: "p" { x: int, y: int }
   weights: "w" keyed 1..2 of int
 }

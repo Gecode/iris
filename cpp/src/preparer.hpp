@@ -8,6 +8,7 @@
 
 #include <iris/library.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <limits>
 #include <memory>
@@ -181,6 +182,12 @@ public:
   Preparer(std::span<const Library> libraries, const Text &spec);
 
   Plan plan(const SpecSyntax &syntax);
+  /// Return the place of `error`, found where preparation has come, among
+  /// the errors of the reader spec: an error in the definition of a reader
+  /// comes no earlier than the statement that uses it
+  [[nodiscard]] std::size_t place(const Error &error) const {
+    return std::max(error.spec_span()->start, reached_);
+  }
 
 private:
   [[noreturn]] void fail(ErrorCode code, std::string_view message,
@@ -258,9 +265,8 @@ private:
 
   // Statements and readers
   PlanInstances instances(const InstanceBlock &block, std::size_t root);
-  /// Throw the error of the parser that comes before the errors of the key
-  /// path `key`, which is resolved after the body, if there is one
-  void body_before_key(const Expr &key) const;
+  /// Note that preparation has come to `position` of the reader spec
+  void reach(std::size_t position) { reached_ = std::max(reached_, position); }
   Seq<Node<PlanStmt>> statements(const Seq<Node<Stmt>> &body,
                                  const Target &target, LineContext context);
   Node<PlanStmt> statement(const Stmt &stmt, const Target &target,
@@ -393,6 +399,9 @@ private:
   const Text &spec_;
   /// The error that the parser deferred, if there is one
   const Error *deferred_ = nullptr;
+  /// How far into the reader spec preparation has come: the start of the
+  /// last statement that it began, or the end of the body of `instances`
+  std::size_t reached_ = 0;
   InputSettings input_;
   Seq<Namespace> namespaces_;
   Seq<Scope> scopes_;

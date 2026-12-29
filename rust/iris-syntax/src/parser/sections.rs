@@ -66,7 +66,7 @@ impl Parser<'_> {
         }
         self.name()?;
         self.require(":")?;
-        if self.at("after") && self.next_kind_is(K::String) {
+        if self.at("after") {
             self.bump();
             self.labels()?;
             self.pass_break();
@@ -76,7 +76,14 @@ impl Parser<'_> {
         if self.at("keyed") {
             return self.sparse_keyed();
         }
-        self.read_type()?;
+        self.arm_reader()
+    }
+    /// A block, or a scalar with an optional default.
+    fn arm_reader(&mut self) -> PResult {
+        if self.at("{") {
+            return self.read_type();
+        }
+        self.scalar_type()?;
         self.default()
     }
     /// `keyed LOWER..UPPER of PAYLOAD`, where the payload is a scalar with
@@ -90,8 +97,7 @@ impl Parser<'_> {
             self.require("..")?;
             self.sum()?;
             self.require("of")?;
-            self.read_type()?;
-            self.default()
+            self.arm_reader()
         })();
         self.finish();
         result

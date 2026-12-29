@@ -664,7 +664,7 @@ items: [k] choice {
   "s" => text { name: word }
 }
 sections until eof {
-  required when metric == "E" w: "W" [k] int
+  required when metric == "E" w: after "W" [k] int
   x: "X" float default 1.5
 }
 check metric == "E" "explicit"
@@ -673,9 +673,9 @@ name = label
                                               "dzn.iris", libraries(), memory);
     iris::Params params(memory);
     params.set("k", "3");
-    const iris::Data data =
-        spec.read_text("E\nn 1 s a-name-longer-than-a-short-one n 2\nW 1 2 3\n",
-                       "dzn", params);
+    const iris::Data data = spec.read_text(
+        "E\nn 1 s a-name-longer-than-a-short-one n 2\nW\n1 2 3\n", "dzn",
+        params);
     check(!data.schema().field("w").optional(), "a narrowed field");
     const std::pmr::string dzn = data.dzn();
     check(dzn.contains("w = [1, 2, 3];") &&

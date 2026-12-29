@@ -1,0 +1,4 @@
+# Derivation: A parameter is a scalar, so the [ is unexpected.
+operation = "parse"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#prepare-once"

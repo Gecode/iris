@@ -1,0 +1,4 @@
+n: int
+xs: [n] int
+let k = n - 1
+check xs[k] > 5 "small"

@@ -1,0 +1,5 @@
+# Derivation: The key is resolved in the completed record, so the number in the body comes before
+#   the unknown name of the key.
+operation = "parse"
+section = "spec/1.0/errors.md#errors-and-stops"
+source = "spec:spec/1.0/errors.md#errors-and-stops"

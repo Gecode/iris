@@ -13,7 +13,7 @@ use crate::{
     names::{DefinitionKind, Producer, RecordSources},
 };
 use gecode_iris_syntax::{
-    DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange,
+    DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange, TextSize,
     is_reserved_name,
 };
 
@@ -91,6 +91,7 @@ impl Resolver<'_> {
         let mut instances = None;
         let mut placement = Placement::default();
         for child in node.children() {
+            self.reach(span(&child).start());
             if super::settings::is_setting(&child) {
                 self.setting(&child, &mut placement)?;
                 continue;
@@ -171,6 +172,8 @@ impl Resolver<'_> {
             // A rejected instance still yields its key, so the key relies on
             // no tag that the body's checks establish.
             resolver.scopes.forget(kept);
+            // The key belongs to the completed record.
+            resolver.reach(span(&body).end());
             let key = key.map(|node| resolver.instance_key(&node)).transpose()?;
             Ok((statements, key))
         })?;
@@ -192,6 +195,10 @@ impl Resolver<'_> {
             first_field,
             key,
         })
+    }
+    /// Note that preparation has come to `position`.
+    fn reach(&mut self, position: TextSize) {
+        self.reached = self.reached.max(position);
     }
     /// The value at a path, which the literals `true` and `false` are not.
     pub(super) fn value_path(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
@@ -242,6 +249,7 @@ impl Resolver<'_> {
     ) -> Result<Vec<Statement>, Error> {
         let mut statements = Vec::new();
         for child in node.children() {
+            self.reach(span(&child).start());
             self.statement(&child, target, context)
                 .map(|statement| statements.extend(statement))?;
         }

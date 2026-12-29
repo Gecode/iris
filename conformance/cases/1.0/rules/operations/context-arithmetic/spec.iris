@@ -1,0 +1,4 @@
+n: int
+j: int
+xs: [n] int
+check xs[n - j] > 5 "small"

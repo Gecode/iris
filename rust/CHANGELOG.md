@@ -28,6 +28,22 @@
   expression there is a syntax error too. Each error is at the first token
   that cannot continue, also when an option word such as `layout` or a bound
   comes before a `:` or `=`.
+- The first forbidden character of a reader spec is reported, where NUL used
+  to win, and a vertical tab, form feed or lone CR in a string is one too.
+- Without `after` a section arm takes a scalar reader or a block, as the
+  payload of a keyed arm does. A matrix element and a parameter take a scalar
+  reader. Another reader there is a syntax error at its first token, and so is
+  the token after an `after` without a label.
+- The context of a failed check lists each input value that a computed
+  subscript of the witness uses, so `check xs[n - 1] > 5` names `n`, also for
+  a witness that `size` selects. A local value adds the input value it selects,
+  and a local bool keeps the context of its condition unless it is compared.
+- A subscript of a value that is no array is reported before an error inside
+  the brackets, so `n[missing]` is a type error for an int `n`.
+- `row = m[1]` keeps the path `m[1]` in a failed `check size(row)`.
+- The error of an earlier statement of a reader spec comes before one that a
+  later statement puts into the definition of a named reader, such as a nested
+  line, whatever kind the errors are.
 - `true` as a layout path or before a subscript in a path is an unknown name,
   and a boolean constant of a library as a check's location is a type error.
 - An instance key may be an exact decimal, whose key is the int in units.

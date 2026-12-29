@@ -551,7 +551,7 @@ impl Parser<'_> {
             K::Param => {
                 self.described_name("a parameter name")?;
                 self.require_open(":")?;
-                self.read_type()?;
+                self.scalar_type()?;
                 if self.at("=") {
                     self.require_open("=")?;
                     self.expression()?;

@@ -1,0 +1,6 @@
+# Derivation: offset[k] is 1, so the witness is xs[1], the 5 at [10,11). From left to right the
+#   subscript is computed from n at [0,1), then from k at [2,3), which selects offset[1], and then
+#   from offset[1] at [6,7).
+operation = "read"
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

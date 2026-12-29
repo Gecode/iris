@@ -1,0 +1,5 @@
+# Derivation: 1e309 has type float, although it is out of range, so it is no index. The type error
+#   is at the subscript [1e309], which starts before the literal.
+operation = "parse"
+section = "spec/1.0/operations.md#exact-diagnostic-spans"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

@@ -1,0 +1,5 @@
+# Derivation: A CR that no LF follows is a forbidden character everywhere, strings included, at
+#   [9,10). The spec is spec.bin because a committed .iris file holds valid Iris.
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/reading.md#source"

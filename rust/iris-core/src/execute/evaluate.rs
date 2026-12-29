@@ -47,11 +47,12 @@ impl Execution<'_> {
     pub(super) fn field(&self, value: Evaluated, slot: usize) -> Evaluated {
         match value {
             Evaluated::Absent(absence) => Evaluated::Absent(absence),
-            Evaluated::Gathered(elements) => Evaluated::Gathered(
+            Evaluated::Gathered(elements, source) => Evaluated::Gathered(
                 elements
                     .iter()
                     .map(|element| self.field(element.clone(), slot))
                     .collect(),
+                source,
             ),
             Evaluated::Stored(mut selected) => match &self.columns[selected.column] {
                 Column::Record { fields, .. } => {
@@ -78,11 +79,12 @@ impl Execution<'_> {
     pub(super) fn member(&self, value: Evaluated, member: &Arc<Member>) -> Evaluated {
         match value {
             Evaluated::Absent(absence) => Evaluated::Absent(absence),
-            Evaluated::Gathered(elements) => Evaluated::Gathered(
+            Evaluated::Gathered(elements, source) => Evaluated::Gathered(
                 elements
                     .iter()
                     .map(|element| self.member(element.clone(), member))
                     .collect(),
+                source,
             ),
             Evaluated::Stored(mut selected) => match &self.columns[selected.column] {
                 Column::Variant { tags, rows, arms } => {
@@ -129,7 +131,7 @@ impl Execution<'_> {
                 Column::Matrix { shapes, .. } => shapes[selected.row].0,
                 _ => unreachable!("resolved array"),
             },
-            Evaluated::Gathered(elements) => elements.len(),
+            Evaluated::Gathered(elements, _) => elements.len(),
             Evaluated::MatrixRow { column, row, .. } => {
                 let Column::Matrix { shapes, .. } = &self.columns[*column] else {
                     unreachable!("a matrix row's column")
@@ -186,7 +188,7 @@ impl Execution<'_> {
                 }
                 value
             }
-            Evaluated::Gathered(elements) => elements[index].clone(),
+            Evaluated::Gathered(elements, _) => elements[index].clone(),
             _ => unreachable!("prepared array"),
         }
     }
@@ -262,10 +264,14 @@ impl Execution<'_> {
             .and_then(|value| self.demand(value, expression.span))
     }
     /// Evaluate `expression` where no witness is pending, as for a
-    /// computed field, forgetting the subscripts it evaluates.
+    /// computed field, forgetting the subscripts it evaluates. A boolean
+    /// keeps those on its witness's path, for a check of a local one.
     pub(super) fn compute(&mut self, expression: &Expression) -> Result<Evaluated, Failure> {
         let mark = self.subscripts.len();
         let value = self.evaluate(expression);
+        if let Ok(Evaluated::Bool(value, witness)) = value {
+            return Ok(Evaluated::Bool(value, self.subscripted(witness, mark)));
+        }
         self.subscripts.truncate(mark);
         value
     }
@@ -438,7 +444,11 @@ impl Execution<'_> {
                 }
             }
         }
-        Ok(Evaluated::Gathered(elements.into()))
+        let source = match array {
+            Evaluated::Gathered(_, source) => *source,
+            _ => self.location(array),
+        };
+        Ok(Evaluated::Gathered(elements.into(), source))
     }
     /// `all` or `any` over the elements of `source`, each bound at `level`.
     /// A failing `all` is located by its body's witness, or else by the
@@ -601,6 +611,7 @@ impl Execution<'_> {
         schema: &Schema,
         name: TextRange,
     ) -> Result<Evaluated, Failure> {
+        self.contribute(array);
         let collection = self.subscripts.len();
         let mut total = zero(schema);
         for index in 0..self.array_len(array) {
@@ -772,6 +783,18 @@ impl Execution<'_> {
         self.value(index)
             .and_then(|index| self.element_at(base, &index, subscript))
     }
+    /// Note that `value` is an operand of a subscript: the input it selects,
+    /// or the array that `flatten` gathers, is context for a witness on the
+    /// subscript's path. Its own subscripts are noted before it. Arithmetic
+    /// and sums occur in the operand of a witness only inside a subscript,
+    /// so what they note elsewhere is dropped with their subscripts.
+    fn contribute(&mut self, value: &Evaluated) {
+        let location = match value {
+            Evaluated::Gathered(_, source) => *source,
+            _ => self.location(value),
+        };
+        self.subscripts.extend(location);
+    }
     /// The element of `base` at `index`.
     #[inline(never)]
     fn element_at(
@@ -780,11 +803,7 @@ impl Execution<'_> {
         index: &Evaluated,
         subscript: TextRange,
     ) -> Result<Evaluated, Failure> {
-        // An input value that computes a subscript is context for a
-        // witness on this path.
-        if let Some(location) = self.location(index) {
-            self.subscripts.push(location);
-        }
+        self.contribute(index);
         let index = self.integer(index);
         match usize::try_from(index) {
             Ok(index) if index < self.array_len(base) => Ok(self.element_of(base, index)),
@@ -816,8 +835,12 @@ impl Execution<'_> {
         let span = argument.span;
         match function {
             Function::Size => {
-                let location = self.location(array).filter(|_| self.witnesses(argument));
-                self.subscripts.truncate(mark);
+                // Its value locates a size, but the array that `flatten`
+                // gathers only contributes to a subscript.
+                let location = self.location(array);
+                if location.is_none() {
+                    self.contribute(array);
+                }
                 let size = self.size(array, argument.schema.required())?;
                 Ok(Evaluated::Size(size as i64, location))
             }
@@ -829,7 +852,10 @@ impl Execution<'_> {
                     self.subscripted(witness.map(Witness::new), mark),
                 ))
             }
-            Function::Sum => self.sum(array, &expression.schema, span, name_span),
+            Function::Sum => {
+                self.contribute(array);
+                self.sum(array, &expression.schema, span, name_span)
+            }
             Function::Min => self.extremum(array, false, span, name_span),
             Function::Max => self.extremum(array, true, span, name_span),
         }
@@ -872,11 +898,12 @@ impl Execution<'_> {
     }
     #[inline(never)]
     fn rounded_of(
-        &self,
+        &mut self,
         rounding: Rounding,
         name_span: TextRange,
         value: &Evaluated,
     ) -> Result<Evaluated, Failure> {
+        self.contribute(value);
         round(rounding, self.float(value))
             .map(Evaluated::Int)
             .ok_or_else(|| {
@@ -926,6 +953,9 @@ impl Execution<'_> {
         operand: &Expression,
         value: Evaluated,
     ) -> Result<Evaluated, Failure> {
+        if operator == UnaryOperator::Negate {
+            self.contribute(&value);
+        }
         match operator {
             // A negated direct path keeps its location, but no witness
             // descends through a negation into a compound operand.
@@ -1004,9 +1034,13 @@ impl Execution<'_> {
                     )
                 })
             }
-            BinaryOperator::Arithmetic(arithmetic) => self.value(right).and_then(|right_value| {
-                self.arithmetic(arithmetic, &left_value, &right_value, operator_span)
-            }),
+            BinaryOperator::Arithmetic(arithmetic) => {
+                self.contribute(&left_value);
+                self.value(right).and_then(|right_value| {
+                    self.contribute(&right_value);
+                    self.arithmetic(arithmetic, &left_value, &right_value, operator_span)
+                })
+            }
         }
     }
     /// The comparison of the evaluated `operands`, whose subscripts start

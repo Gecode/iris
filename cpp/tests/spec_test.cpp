@@ -180,8 +180,8 @@ void reads_parameters() {
                         iris::ErrorCode::SourceContext, 7, 12),
         "a parameter after a field");
   check(source_error_at(prepare_error("param k: [2] int\n"),
-                        iris::ErrorCode::SourceType, 9, 16),
-        "a parameter of an array, at the whole reader");
+                        iris::ErrorCode::SourceSyntax, 9, 10),
+        "a parameter of an array, at its bracket");
   check(source_error_at(prepare_error("param k: 1.. subtract 1\n"),
                         iris::ErrorCode::SourceContext, 13, 21),
         "an adjustment, at `subtract`");
@@ -200,9 +200,10 @@ void reads_parameters() {
 }
 
 void checks_sections_before_reading() {
-  const iris::Error many = prepare_error(
-      "sections until eof { many a: \"a\" int\n b: \"b\" [size(a)] int }\n");
-  check(source_error_at(many, iris::ErrorCode::SourceContext, 51, 52),
+  const iris::Error many =
+      prepare_error("sections until eof { many a: \"a\" int\n b: after \"b\" "
+                    "[size(a)] int }\n");
+  check(source_error_at(many, iris::ErrorCode::SourceContext, 57, 58),
         "a payload that uses an arm of many values, at the use");
   const iris::Error modifier =
       prepare_error("sections until eof { optional n: \"n\" int default 2 }");
@@ -1133,7 +1134,7 @@ void copies_and_narrows() {
   constexpr std::string_view required = "metric: word\n"
                                         "sections until eof {\n"
                                         "  required when metric == \"E\" w: "
-                                        "\"W\" [2] int\n}\n";
+                                        "after \"W\" [2] int\n}\n";
   check(iris::Spec::parse(required).schema().field("w").optional(),
         "an undecided condition leaves the arm optional");
   check(!iris::Spec::parse(std::string(required) +

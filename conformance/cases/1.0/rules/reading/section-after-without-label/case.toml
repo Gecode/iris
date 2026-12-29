@@ -1,0 +1,4 @@
+# Derivation: Labels follow after, so the unexpected token is the reader int and not the after.
+operation = "parse"
+section = "spec/1.0/reading.md#sections"
+source = "spec:spec/1.0/reading.md#sections"

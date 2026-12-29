@@ -64,8 +64,8 @@ struct SpecImpl {
 
 namespace {
 
-/// Throw E-SPEC-UTF8 at the first invalid sequence of `spec`, and
-/// E-SOURCE-CHARACTER at its first NUL (spec/1.0/reading.md, source)
+/// Throw E-SPEC-UTF8 at the first invalid sequence of `spec`
+/// (spec/1.0/reading.md, source)
 void check_encoding(const detail::Text &spec) {
   if (const std::optional<std::size_t> bad =
           detail::find_invalid_utf8(spec.bytes)) {
@@ -75,11 +75,6 @@ void check_encoding(const detail::Text &spec) {
                                "the reader spec is not valid UTF-8", spec,
                                {*bad, *bad + size});
   }
-  if (const std::size_t nul = spec.bytes.find('\0');
-      nul != std::string_view::npos)
-    throw detail::source_error(ErrorCode::SourceCharacter,
-                               "a reader spec cannot contain NUL", spec,
-                               {nul, nul + 1});
 }
 
 /// Return the bytes of the file at `path`; throws std::system_error if it

@@ -1,0 +1,3 @@
+i: int
+rows: [2] { n: int, ys: [n] int }
+check size(rows[i].ys) > 2 "short"

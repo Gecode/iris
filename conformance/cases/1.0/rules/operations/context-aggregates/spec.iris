@@ -1,0 +1,5 @@
+xs: [2] int
+m: matrix[1, 2] int
+zs: [1] int
+ys: [5] int
+check ys[size(xs) + max(flatten(m)) + sum(z in zs: z * xs[0])] > 5 "small"

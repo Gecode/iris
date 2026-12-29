@@ -1,0 +1,5 @@
+# Derivation: The check fails on the condition that ok names, whose witness is xs[1], the 4 at
+#   [4,5), with n at [0,1) as context.
+operation = "read"
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

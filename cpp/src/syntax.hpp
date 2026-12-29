@@ -439,6 +439,8 @@ struct InstanceBlock {
   Node<Expr> key{};
   /// The statements read once for each instance
   Seq<Node<Stmt>> body{};
+  /// The start of the brace that closes the body
+  std::size_t close = 0;
 };
 
 /// A parsed reader spec
@@ -489,7 +491,7 @@ private:
 };
 
 /**
- * Parse the reader spec `spec`, which is valid UTF-8 without NUL
+ * Parse the reader spec `spec`, which is valid UTF-8
  *
  * Throws ResourceStop for too deep nesting, and else Error for the first
  * syntax error. The first number, pattern, name, type or placement error is

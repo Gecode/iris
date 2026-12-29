@@ -1,0 +1,5 @@
+# Derivation: The witness is xs[2], the 5 at [8,9). Its subscript n - j is computed from n at
+#   [0,1) and j at [2,3), in that order. The literal in the comparison is no context.
+operation = "read"
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

@@ -135,25 +135,6 @@ Bytes chars_keyword(Bytes range) {
           .end = range.start + std::string_view("chars").size()};
 }
 
-/// Whether a capture can take a reader of `kind`: a built-in token reader,
-/// a numeric range, `rest` or a named reader
-bool capture_form(ReaderKind kind) {
-  switch (kind) {
-  case ReaderKind::Int:
-  case ReaderKind::BigInt:
-  case ReaderKind::Float:
-  case ReaderKind::Decimal:
-  case ReaderKind::Layouts:
-  case ReaderKind::Word:
-  case ReaderKind::Rest:
-  case ReaderKind::Named:
-  case ReaderKind::Vocabulary:
-    return true;
-  default:
-    return false;
-  }
-}
-
 } // namespace
 
 /// Return the layout table of the values of `reader`, if one layouts
@@ -448,22 +429,13 @@ void Preparer::declarable(const Name &name, const Target &target) {
  * Statements
  */
 
-void Preparer::body_before_key(const Expr &key) const {
-  // Numbers are checked before preparation, so their errors keep the order of
-  // the source
-  if (!deferred_ || (deferred_->code() == ErrorCode::SourceNumber))
-    return;
-  const auto &span = deferred_->spec_span();
-  if (span && (span->start > key.range.start))
-    throw Error(*deferred_);
-}
-
 /// Prepare `instances [COUNT] [key PATH] { ... }` after the prefix, whose
 /// body writes the fields of the root record `root` after the prefix's, in
 /// a scope inside the prefix's
 PlanInstances Preparer::instances(const InstanceBlock &block,
                                   std::size_t root) {
   size_++;
+  reach(block.keyword.start);
   PlanInstances plan{.keyword = block.keyword};
   if (block.count) {
     Typed count = expression(*block.count);
@@ -476,8 +448,9 @@ PlanInstances Preparer::instances(const InstanceBlock &block,
   const Target target{.record = root, .enclosing = level(), .fresh = true};
   push_scope();
   plan.body = statements(block.body, target, LineContext::Unbounded);
+  // The key belongs to the completed record
+  reach(block.close);
   if (block.key) {
-    body_before_key(*block.key);
     // A rejected instance still has its key, which therefore relies on no
     // tag that the checks of the body establish
     forget(0);
@@ -514,6 +487,7 @@ Seq<Node<PlanStmt>> Preparer::statements(const Seq<Node<Stmt>> &body,
 Node<PlanStmt> Preparer::statement(const Stmt &stmt, const Target &target,
                                    LineContext context) {
   size_++;
+  reach((stmt.keyword.end != 0) ? stmt.keyword.start : stmt.name.range.start);
   switch (stmt.kind) {
   case StmtKind::Read:
     return read(stmt, target, context);
@@ -1292,9 +1266,6 @@ Seq<PlanPatternPart> Preparer::pattern(const Seq<PatternPart> &parts,
     PlanPatternPart plan{
         .kind = part.kind, .text = part.text, .optional = part.optional};
     if (part.kind == PatternPartKind::Capture) {
-      if (!capture_form(part.reader->kind))
-        fail(ErrorCode::SourcePattern,
-             "a capture reads one token or the rest of the line", literal);
       const bool discarded = part.name.text == "_";
       if (!discarded)
         declarable(part.name, target);
@@ -1340,7 +1311,7 @@ Plan prepare(const SpecSyntax &syntax, std::span<const Library> libraries,
   try {
     static_cast<void>(preparer->plan(syntax));
   } catch (const Error &error) {
-    if (error.spec_span()->start < syntax.deferred->spec_span()->start)
+    if (preparer->place(error) < syntax.deferred->spec_span()->start)
       throw;
   }
   throw Error(*syntax.deferred);

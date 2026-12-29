@@ -34,19 +34,13 @@ final class Lexer {
    * Returns the tokens of {@code spec}, whose bytes are valid UTF-8, ending with an {@link
    * Kind#END} token.
    *
-   * @throws IrisException for the first NUL, as for an invalid encoding, or else for the first
-   *     invalid character or string
+   * @throws IrisException for the first invalid character or string
    */
   static List<Token> lex(Text spec) {
     return new Lexer(spec).run();
   }
 
   private List<Token> run() {
-    for (int k = 0; k < bytes.length; k++) {
-      if (bytes[k] == 0) {
-        throw character(k, k + 1);
-      }
-    }
     while (offset < bytes.length) {
       LargeStack.stopIfInterrupted();
       next();
@@ -63,11 +57,10 @@ final class Lexer {
       case '#' -> skipComment();
       case '\n' -> lineBreaks();
       case '\r' -> {
-        if (at(offset + 1) == '\n') {
-          lineBreaks();
-        } else {
+        if (forbidden(start)) {
           throw character(start, start + 1);
         }
+        lineBreaks();
       }
       case '"' -> string();
       default -> {
@@ -94,17 +87,23 @@ final class Lexer {
     return at < bytes.length ? bytes[at] & 0xff : -1;
   }
 
+  /**
+   * Returns whether the character at {@code at} cannot occur anywhere in a reader spec, comments
+   * and strings included: NUL, a vertical tab, a form feed or a CR that no LF follows.
+   */
+  private boolean forbidden(int at) {
+    int c = at(at);
+    return c == 0 || c == 0x0b || c == '\f' || (c == '\r' && at(at + 1) != '\n');
+  }
+
   private String text(int start, int end) {
     return new String(bytes, start, end - start, java.nio.charset.StandardCharsets.UTF_8);
   }
 
-  /**
-   * Skips a comment up to its line break. A vertical tab or a form feed cannot occur in a reader
-   * spec, comments included.
-   */
+  /** Skips a comment up to its line break. */
   private void skipComment() {
     while (offset < bytes.length && bytes[offset] != '\n' && bytes[offset] != '\r') {
-      if (bytes[offset] == 0x0b || bytes[offset] == '\f') {
+      if (forbidden(offset)) {
         throw character(offset, offset + 1);
       }
       offset++;
@@ -261,12 +260,12 @@ final class Lexer {
         add(Kind.STRING, start, offset, value.toString());
         return;
       }
-      if (c == -1 || c == '\n' || (c == '\r' && at(offset + 1) == '\n')) {
+      if (forbidden(offset)) {
+        throw character(offset, offset + 1);
+      }
+      if (c == -1 || c == '\n' || c == '\r') {
         throw spec.sourceError(
             ErrorCode.E_SOURCE_STRING, "unterminated string", new Region(start, bytes.length));
-      }
-      if (c == 0) {
-        throw character(offset, offset + 1);
       }
       if (c < 0x20) {
         throw spec.sourceError(
@@ -329,9 +328,12 @@ final class Lexer {
   /**
    * Returns the error of the string from {@code start} whose escape the character at {@code last}
    * ends, or the end of the reader spec. The region includes that character, also a line break or
-   * the closing quote.
+   * the closing quote. A forbidden character there is the error instead.
    */
   private IrisException badEscape(int start, int last) {
+    if (forbidden(last)) {
+      return character(last, last + 1);
+    }
     int end = last;
     if (last < bytes.length) {
       end += Utf8.sequenceLength(bytes, last, bytes.length);

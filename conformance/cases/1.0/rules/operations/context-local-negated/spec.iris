@@ -1,0 +1,4 @@
+i: int
+rows: [2] { a: int, ok = a > 5 }
+let bad = !rows[i].ok
+check !bad "small"

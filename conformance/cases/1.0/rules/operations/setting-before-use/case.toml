@@ -1,0 +1,5 @@
+# Derivation: The setting is an error in the second statement. It comes before the nested line
+#   that the third makes of the definition in the first.
+operation = "parse"
+section = "spec/1.0/errors.md#errors-and-stops"
+source = "spec:spec/1.0/errors.md#errors-and-stops"

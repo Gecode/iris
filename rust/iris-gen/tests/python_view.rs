@@ -59,7 +59,7 @@ fn each_value_type_gives_its_handle_class() {
 
 #[test]
 fn a_field_that_may_be_absent_has_an_optional_type() {
-    let source = "kind: word\nsections until eof {\n  optional s: \"S\" [2] int\n  \
+    let source = "kind: word\nsections until eof {\n  optional s: after \"S\" [2] int\n  \
                   required when kind == \"t\" t: \"T\" { v: float }\n}\n";
     let text = code(source);
     for line in [

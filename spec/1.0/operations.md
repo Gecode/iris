@@ -236,13 +236,17 @@ and the capture name. Source offsets always refer to the unescaped reader-spec
 bytes. A malformed decoded pattern instead selects the entire quoted string.
 An integer literal beyond 64 bits still has type int, so
 `x = 1n + 99999999999999999999` is a type error at the operator, which comes
-before the literal in the source.
+before the literal in the source. A float literal out of range has type float
+in the same way, so `xs[1e309]` is a type error at the subscript, whose bracket
+comes before the literal.
+For the same reason a subscript of a value that is no array is an error before
+any error inside the brackets.
 
 | Failure | Source span | Input span and path |
 |---|---|---|
 | Encoding | Null for input; invalid byte sequence for source | First invalid sequence; null path because the physical line is validated before dispatch |
 | Forbidden source character | That Unicode scalar's bytes | Null |
-| Malformed source string | From opening quote through the invalid escape, or to source EOF if unclosed. An escape that `\u{` opens includes the character that ends it, such as the closing quote; `\u` without a brace ends after the `u` | Null |
+| Malformed source string | From opening quote through the invalid escape or control character, or to source EOF if unclosed. An escape that `\u{` opens includes the character that ends it, such as the closing quote; `\u` without a brace ends after the `u` | Null |
 | Syntax | Unexpected token, or zero-width source EOF for a missing token. A break that cannot stand there is zero-width at the end of its line, after a comment | Null |
 | Source number | The complete numeric literal, including its sign | Null |
 | Name or library reference | First unresolved or forbidden name component | Null |
@@ -271,6 +275,10 @@ before the literal in the source.
 | False check | `check` keyword | Effective source of the selected witness; witness path |
 | Export schema, name or value | Null | Null; first unsupported schema, conflicting field or unwritable value path |
 
+`_` adds no element to a path. An error at `a` in `r: { _: { a: int } }` has the
+path `r.a`, and one in `r: { _: int }` the path `r`. An element of a discarded
+array still adds its index.
+
 A local calculation has no result field, but an evaluation failure names that
 local binding in `path`. An error in a check uses its current record unless
 an absent demand identifies a more precise path. For a failed section order,
@@ -288,16 +296,43 @@ source. `min` and `max` keep the first selected extremum's path and source.
 A computed value with no unique selected input uses a zero-width start of
 its defining record and its own field path. A scalar comparison outside a
 binder prefers a direct path operand to such a derived value. Literal-only
-checks select the current record. Missing optional values have a path and
-no input span. An explicit `at` path overrides this selection, including its
-effective source, but not the source span of the `check` keyword.
+checks select the current record. Missing optional values and values supplied
+by a `default` have a path and no input span. The selection passes over such a
+value as over a literal. An explicit `at` path overrides this selection,
+including its effective source, but not the source span of the `check` keyword,
+and can name such a value. A row of a matrix starts at its first cell. With
+`f = m[1]`, a failed `check size(f) > 5 "short"` has the path `m[1]`.
 
 The ordered `context` array contains, first, the paths of enclosing
 expression-binder elements, outermost first. Then include the input paths
 used to compute dynamic subscripts on the selected witness path, in
 left-to-right evaluation order. Follow aliases to their input paths. Omit
-literals, absent values, the witness itself and repeated paths, keeping the
-first occurrence. Ordinary reader repetition indices already occur in the
+literals, absent and defaulted values, the witness itself and repeated paths,
+keeping the first occurrence.
+
+A computed subscript contributes each input value that is an operand of its
+calculation:
+
+- A path contributes the inputs of its own subscripts and then the value it
+  selects.
+- Arithmetic, a sign and a rounding function contribute the inputs of their
+  operands. In `xs[n - offset[k]]` these are `n`, `k` and `offset[..]`.
+- `min` and `max` contribute the element that they select, after the inputs of
+  the subscripts in their argument.
+- `size` and `sum` contribute the array or string they are applied to, and a
+  sum over a binder the array it ranges over, but nothing from its filter and
+  body. In place of `flatten(m)` take `m`.
+- An iteration index, a parameter and a library constant contribute nothing.
+
+A local value contributes the one input value that it selects, if any, and not
+how it was computed or selected. After `let k = n - 9` the witness of a failed
+`check xs[k] > 5 "small"` has no context, and after `let k = idx[j]` it has
+`idx[..]` without `j`. Name `k = n - 9` as a field to have it in the context.
+A local bool is a condition with a name: a check that fails on it alone, or
+under `!`, `&&` or `||`, has the witness of that condition with its context.
+Compared with `==` or `!=` it is a local value like any other.
+
+Ordinary reader repetition indices already occur in the
 witness path and add no context entries. Other operands of a comparison do
 not add context. Each context span is that value's effective source. No
 additional implementation-specific entries are permitted.

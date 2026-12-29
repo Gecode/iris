@@ -1,0 +1,2 @@
+type Row = line "{"
+row: line Row

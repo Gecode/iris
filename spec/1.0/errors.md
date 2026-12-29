@@ -11,6 +11,22 @@ source encoding before syntax, then resolves declarations and checks types in
 source order before admitting arguments or opening input. Library declarations
 are validated in supplied order before resolving references to them.
 
+Encoding, characters, strings and syntax are each validated over the whole
+source before the next. After the encoding, one scan from the start of the
+source checks its characters and strings, and the first invalid character or
+string that it meets is the error, even after a syntax error in the source.
+A string that is not closed on its line is found at the end of that line, so
+its error comes before a forbidden character on a later line. Within a string
+the first forbidden character, control character or invalid escape wins.
+
+After syntax, statements are validated in source order, also those of a block,
+and the first statement with an error gives the error. A use of a named reader
+can put an error into its definition, for example a nested line. That error
+belongs to the statement with the use, so it comes after every error of the
+statements before that one, although its span is earlier. Within a statement a
+malformed pattern or an unrepresentable number comes after another error whose
+span starts before it. The key path of `instances` is validated after the body.
+
 ## Structured errors
 
 A canonical error is an object with exactly these members, all required:

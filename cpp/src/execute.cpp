@@ -240,6 +240,8 @@ void Executor::statement(const PlanStmt &statement) {
     path_.emplace_back(std::string_view(statement.name));
     Evaluated value = evaluate(*statement.expr);
     path_.pop_back();
+    // A local boolean keeps the context of its condition
+    subscripted(value, 0);
     bindings_.push_back(value);
     break;
   }
@@ -254,10 +256,9 @@ void Executor::statement(const PlanStmt &statement) {
     // The location is evaluated only when the check fails, and has no
     // context
     Error failed =
-        statement.at
-            ? check_failed(statement, location(evaluate(*statement.at)), {}, {})
-            : check_failed(statement, value.witness, value.context,
-                           value.subscripts);
+        statement.at ? check_failed(statement, named_by(*statement.at), {}, {})
+                     : check_failed(statement, value.witness, value.context,
+                                    value.subscripts);
     if (!instance_)
       throw failed;
     rejection_ = ErrorAccess::in_instance(failed, *instance_);

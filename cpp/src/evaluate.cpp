@@ -142,14 +142,15 @@ Evaluated Executor::evaluate(const PlanExpr &expr) {
   case PlanExprKind::Negate: {
     // Negating a float is exact
     if (expr.operand == Operand::Float)
-      return {.number = -value(*expr.left).number};
+      return {.number = -operand(*expr.left).number};
     if (expr.operand == Operand::BigInt) {
-      const Evaluated operand = value(*expr.left);
-      const std::string_view digits = bigint_of(operand);
+      const Evaluated negated = operand(*expr.left);
+      const std::string_view digits = bigint_of(negated);
       charge_digits(digits.size());
       return {.digits = negate_bigint(digits)};
     }
-    const std::optional<std::int64_t> value = checked_neg(integer(*expr.left));
+    const std::optional<std::int64_t> value =
+        checked_neg(operand(*expr.left).integer);
     if (!value)
       throw evaluation_error(ErrorCode::EvalOverflow, "integer overflow",
                              expr.op);
@@ -180,15 +181,13 @@ Evaluated Executor::evaluate(const PlanExpr &expr) {
     return value(*expr.right);
   }
   case PlanExprKind::Length: {
-    // A size is located by its string, without its subscripts
-    const std::size_t mark = subscripts_.size();
+    // A size is located by its string
     const Evaluated operand = value(*expr.left);
-    subscripts_.resize(mark);
     const std::string_view text = text_of(operand);
     work_.charge(text.size());
-    Evaluated counted{.integer = scalars(text)};
+    Evaluated counted{.integer = scalars(text), .source = location(operand)};
     if (witnesses(*expr.left))
-      counted.witness = location(operand);
+      counted.witness = counted.source;
     return counted;
   }
   case PlanExprKind::Aggregate:
@@ -225,6 +224,19 @@ Evaluated Executor::evaluate(const PlanExpr &expr) {
 
 Evaluated Executor::value(const PlanExpr &expr) {
   return demand(evaluate(expr), expr.range);
+}
+
+Evaluated Executor::operand(const PlanExpr &expr) {
+  Evaluated operand = value(expr);
+  contribute(operand);
+  return operand;
+}
+
+void Executor::contribute(const Evaluated &value) {
+  if (const std::optional<Cell> at = location(value))
+    subscripts_.push_back(*at);
+  else if (value.source)
+    subscripts_.push_back(*value.source);
 }
 
 Evaluated Executor::demand(Evaluated value, Bytes range) const {
@@ -275,7 +287,7 @@ Evaluated Executor::field(Evaluated value, std::size_t field) const {
     auto elements = make_shared<Seq<Evaluated>>();
     for (const Evaluated &element : *value.gathered)
       elements->push_back(this->field(element, field));
-    return {.gathered = std::move(elements)};
+    return {.gathered = std::move(elements), .source = value.source};
   }
   const Cell cell = value.cell();
   const SchemaNode &node = columns_.node(cell.column);
@@ -301,7 +313,7 @@ Evaluated Executor::member(Evaluated value, const PlanPathStep &step) const {
     auto elements = make_shared<Seq<Evaluated>>();
     for (const Evaluated &element : *value.gathered)
       elements->push_back(member(element, step));
-    return {.gathered = std::move(elements)};
+    return {.gathered = std::move(elements), .source = value.source};
   }
   const Cell cell = value.cell();
   const SchemaNode &node = columns_.node(cell.column);
@@ -458,12 +470,7 @@ Evaluated Executor::path(const PlanExpr &expr) {
       continue;
     }
     value = demand(std::move(value), step.base);
-    // An input value that computes a subscript is context for a witness on
-    // this path
-    const Evaluated subscript = this->value(*step.subscript);
-    if (const std::optional<Cell> at = location(subscript))
-      subscripts_.push_back(*at);
-    const std::int64_t index = subscript.integer;
+    const std::int64_t index = operand(*step.subscript).integer;
     if ((index < 0) || std::cmp_greater_equal(index, size_of(value)))
       throw evaluation_error(ErrorCode::EvalIndex, "index out of range",
                              step.range);
@@ -479,35 +486,31 @@ Evaluated Executor::compare(const PlanExpr &expr) {
   bounds[1] = subscripts_.size();
   const Evaluated right = value(*expr.right);
   bounds[2] = subscripts_.size();
-  // A failed comparison reports an operand read from the input, if any.
-  // Inside a quantifier only an operand that is a path depending on its
-  // binder can.
-  std::optional<std::pair<Cell, std::size_t>> first;
-  std::optional<std::pair<Cell, std::size_t>> token;
-  std::size_t at = 0;
-  for (const auto &[operand, evaluated] :
-       {std::pair{expr.left.get(), &left},
-        std::pair{expr.right.get(), &right}}) {
-    const std::size_t side = at++;
-    if (!binders_.empty() &&
-        ((operand->kind != PlanExprKind::Path) || !witnesses(*operand)))
-      continue;
-    // Nor does a witness descend into a computed boolean operand
-    if ((operand->kind != PlanExprKind::Path) &&
-        (expr.operand == Operand::Bool) && !evaluated->stored)
-      continue;
-    const std::optional<Cell> located = location(*evaluated);
-    if (!located)
-      continue;
-    if (!first)
-      first = {*located, side};
-    if (!token && from_token(*located))
-      token = {*located, side};
+  // A failed comparison reports its first operand that is a path with a
+  // location, which inside a quantifier must depend on its binder. Outside
+  // one its first uniquely selected value comes next, but a witness does not
+  // descend into a computed boolean.
+  std::optional<std::pair<Cell, std::size_t>> selected;
+  for (const bool paths : {true, false}) {
+    if (selected ||
+        (!paths && (!binders_.empty() || (expr.operand == Operand::Bool))))
+      break;
+    std::size_t at = 0;
+    for (const auto &[operand, evaluated] :
+         {std::pair{expr.left.get(), &left},
+          std::pair{expr.right.get(), &right}}) {
+      const std::size_t side = at++;
+      if (selected || (paths && ((operand->kind != PlanExprKind::Path) ||
+                                 !witnesses(*operand))))
+        continue;
+      if (const std::optional<Cell> located = location(*evaluated))
+        selected = {*located, side};
+    }
   }
   charge_compared(expr.operand, left, right);
   Evaluated compared{
       .truth = holds(expr.comparison, order(expr.operand, left, right))};
-  if (const auto &selected = token ? token : first) {
+  if (selected) {
     compared.witness = selected->first;
     // The witness keeps the subscripts of its own operand
     compared.subscripts.assign(
@@ -550,7 +553,7 @@ std::strong_ordering Executor::order(Operand operand, const Evaluated &a,
 
 Evaluated Executor::rounded(const PlanExpr &expr) {
   const std::optional<std::int64_t> rounded =
-      round_to_int(expr.function, value(*expr.left).number);
+      round_to_int(expr.function, operand(*expr.left).number);
   if (!rounded)
     throw evaluation_error(ErrorCode::EvalOverflow,
                            "the integer is outside the signed 64-bit range",
@@ -561,14 +564,14 @@ Evaluated Executor::rounded(const PlanExpr &expr) {
 Evaluated Executor::arithmetic(const PlanExpr &expr) {
   if (expr.operand == Operand::BigInt) {
     // A bigint takes only `+` and `-`
-    const Evaluated a = value(*expr.left);
-    const Evaluated b = value(*expr.right);
+    const Evaluated a = operand(*expr.left);
+    const Evaluated b = operand(*expr.right);
     return add(Operand::BigInt, a, b, expr.arithmetic, expr.op);
   }
   if (expr.operand == Operand::Float) {
     // Binary64 arithmetic rounded once, to a finite result
-    const double a = value(*expr.left).number;
-    const double b = value(*expr.right).number;
+    const double a = operand(*expr.left).number;
+    const double b = operand(*expr.right).number;
     double result = 0.0;
     switch (expr.arithmetic) {
     case Arithmetic::Add:
@@ -594,8 +597,8 @@ Evaluated Executor::arithmetic(const PlanExpr &expr) {
                              "the result is not a finite float", expr.op);
     return {.number = result};
   }
-  const std::int64_t x = integer(*expr.left);
-  const std::int64_t y = integer(*expr.right);
+  const std::int64_t x = operand(*expr.left).integer;
+  const std::int64_t y = operand(*expr.right).integer;
   const bool divides = (expr.arithmetic == Arithmetic::Divide) ||
                        (expr.arithmetic == Arithmetic::Remainder);
   if (divides && (y == 0))
@@ -634,15 +637,19 @@ Evaluated Executor::aggregate(const PlanExpr &expr) {
   const std::size_t size = size_of(array);
   switch (expr.function) {
   case Function::Size: {
-    // A size is located by its array, without its subscripts
-    subscripts_.resize(mark);
-    Evaluated counted{.integer = static_cast<std::int64_t>(size)};
+    // A size is located by its array, but one that `flatten` gathers only
+    // contributes to a subscript
+    Evaluated counted{.integer = static_cast<std::int64_t>(size),
+                      .source = location(array)};
+    if (!counted.source)
+      contribute(array);
     if (witnesses(*expr.left))
-      counted.witness = location(array);
+      counted.witness = counted.source;
     return counted;
   }
   case Function::Sum: {
     // Added in order from zero, a float one rounded at each step
+    contribute(array);
     Evaluated sum = zero(expr.operand);
     for (std::size_t index = 0; index < size; index++) {
       work_.charge();
@@ -763,7 +770,8 @@ Evaluated Executor::flatten(const PlanExpr &expr) {
       elements->push_back(element_of(element, at));
     }
   }
-  return {.gathered = std::move(elements)};
+  return {.gathered = std::move(elements),
+          .source = array.gathered ? array.source : location(array)};
 }
 
 /// Return whether all or any of the elements of an array satisfy the
@@ -829,7 +837,7 @@ Evaluated Executor::quantifier(const PlanExpr &expr) {
 
 /// The term is demanded at itself, and the sum fails at the function name
 Evaluated Executor::summation(const PlanExpr &expr) {
-  const Evaluated array = value(*expr.left);
+  const Evaluated array = operand(*expr.left);
   const std::size_t collection = subscripts_.size();
   Evaluated sum = zero(expr.operand);
   const std::size_t size = size_of(array);
@@ -870,14 +878,10 @@ void Executor::subscripted(Evaluated &value, std::size_t mark) {
   subscripts_.resize(mark);
 }
 
-bool Executor::from_token(Cell cell) const {
-  while (plan_.kept[cell.column] && (cell.row < origins_[cell.column].size())) {
-    const Origin &origin = origins_[cell.column][cell.row];
-    if (origin.kind != OriginKind::Value)
-      return origin.kind == OriginKind::Token;
-    cell = origin.cell;
-  }
-  return true;
+std::optional<Cell> Executor::named_by(const PlanExpr &at) {
+  const Evaluated named = evaluate(at);
+  const std::optional<Cell> located = location(named);
+  return located ? located : named.stored;
 }
 
 Path Executor::value_path(Cell cell) const {
@@ -915,16 +919,7 @@ Path Executor::value_path(Cell cell) const {
 Witness Executor::witness_of(Cell cell) const {
   Witness witness{.path = value_path(cell), .input_span = std::nullopt};
   if (cell.matrix_row) {
-    // A row starts at its first cell, and an empty one at its matrix
-    const Column &values = columns_.columns[cell.column];
-    const std::size_t width = values.shapes[cell.row].columns;
-    const std::optional<std::size_t> at =
-        (width > 0)
-            ? start({.column = columns_.node(cell.column).children.front(),
-                     .row =
-                         values.offsets[cell.row] + (*cell.matrix_row * width)})
-            : start({.column = cell.column, .row = cell.row});
-    if (at)
+    if (const std::optional<std::size_t> at = start(cell))
       witness.input_span = span_in(input_, {.start = *at, .end = *at});
     return witness;
   }

@@ -160,7 +160,8 @@ fn parameters_precede_reading_and_defaults_see_earlier_parameters() {
         code("param n: one of \"a\" as indices from 0"),
         Some("E-SOURCE-CONTEXT")
     );
-    assert_eq!(code("param n: [2] int"), Some("E-SOURCE-TYPE"));
+    assert_eq!(code("param n: [2] int"), Some("E-SOURCE-SYNTAX"));
+    assert_eq!(code("type T = [2] int\nparam n: T"), Some("E-SOURCE-TYPE"));
     assert_eq!(
         code("param n: int\nparam n: int"),
         Some("E-SOURCE-DUPLICATE")

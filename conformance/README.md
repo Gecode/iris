@@ -633,8 +633,8 @@ that no other case covered. The [format library](../formats/README.md)
 belongs to the same suite version and holds the format cases ported from
 0.1; select both roots together. [`COVERAGE-1.0.md`](COVERAGE-1.0.md) maps
 every rule heading of the Specification and every error code to cases.
-`cases/1.0` holds 713 cases: 270 extracted examples, two opening failures in
-`read/`, 371 carried cases and 70 in `rules/`.
+`cases/1.0` holds 750 cases: 270 extracted examples, two opening failures in
+`read/`, 371 carried cases and 107 in `rules/`.
 A published suite archive remains later work. The Rust and C++ drivers read
 every case, and [gaps](gaps/README.md) accounts for the other drivers.
 

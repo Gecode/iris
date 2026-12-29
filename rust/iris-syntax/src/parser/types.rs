@@ -17,6 +17,17 @@ impl Parser<'_> {
         }
         result
     }
+    /// A reader of one scalar, where the grammar takes no other. The name of
+    /// a reader is one, whose definition preparation checks.
+    pub(super) fn scalar_type(&mut self) -> PResult {
+        const OTHERS: &[&str] = &[
+            "[", "{", "line", "matrix", "if", "keyed", "choice", "chars", "raw",
+        ];
+        if OTHERS.iter().any(|other| self.at(other)) {
+            return self.fail(C::Syntax, "expected a scalar reader");
+        }
+        self.read_type()
+    }
     fn type_contents(&mut self) -> PResult {
         if self.at("[") {
             self.start(K::ArrayReader);
@@ -189,10 +200,7 @@ impl Parser<'_> {
         };
         self.finish();
         dimensions?;
-        if self.at("[") || self.at("{") || self.at("line") || self.at("matrix") {
-            return self.fail(C::Syntax, "expected a scalar reader");
-        }
-        self.read_type()?;
+        self.scalar_type()?;
         if self.at("strict") || self.at("wrapped") {
             self.bump();
             return Ok(());

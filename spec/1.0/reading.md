@@ -13,7 +13,9 @@ the productions that use them. At the start of a section arm `optional`,
 called key. The grammar checker leaves reserved-name checks to resolution.
 Use LF or CRLF, space and tab. A `#` outside a string starts a comment to the
 end of the line. A comment holds any character except NUL, a lone CR, a
-vertical tab and a form feed, which source forbids everywhere. Double-quoted
+vertical tab and a form feed, which source forbids everywhere. In a string
+each of them is a forbidden character too, and any other control character is
+an invalid string, so escape both. Double-quoted
 strings use `\n`, `\r`, `\t`, `\"`, `\\` and `\u{...}` for one Unicode scalar
 in hex. No normalization. Labels use literal text and the whitespace rules below.
 Only patterns allow captures. Parentheses group expressions. Reader
@@ -391,8 +393,9 @@ For `Count: 2\nPoints\n3 4\n5 6\nEND\n` the result is
    zero or once and always yields a value. A `required when` arm is
    optional unless its boolean holds at close. Its declared field is
    optional. Reject a duplicate before reading its payload.
-4. An inline arm reads the remainder as a bounded line. An `after`
-   arm consumes the header, then reads its body. At either header,
+4. An inline arm reads the remainder as a bounded line, with a scalar
+   reader or a block. An `after` arm consumes the header, then reads its
+   body with any reader. At either header,
    check prerequisites before the payload. Infer them from references
    to earlier arms anywhere in the reader, even in a conditional branch,
    a named reader or a zero-count repetition. Resolve them in declaration
@@ -424,7 +427,8 @@ reads one key and one payload on each matching line. The inclusive int
 bounds give the legal keys. Evaluate them once at the first header or
 close if unseen. A reversed range is empty. Require a representable
 length. Place the payload at key minus lower bound. Check each key before
-its payload, as for dense rows. A block payload can group several fields.
+its payload, as for dense rows. The payload is a scalar reader or a block,
+which can group several fields.
 At close, unfilled slots are absent or take the stated scalar default.
 The arm contributes one array even if no line matched.
 

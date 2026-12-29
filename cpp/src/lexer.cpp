@@ -26,12 +26,6 @@ std::optional<std::uint32_t> hex_digit(char c) {
   return std::nullopt;
 }
 
-/// Whether `c` ends a comment: a line break, or a form feed or vertical tab,
-/// which cannot occur anywhere in a reader spec
-bool ends_comment(char c) {
-  return (c == '\n') || (c == '\r') || (c == '\f') || (c == '\v');
-}
-
 class Lexer {
 public:
   /// A lexer of the bytes at `range` of `spec`
@@ -81,15 +75,32 @@ private:
         line_end = line_end.value_or(at_);
         at_ += 2;
       } else if (c == '#') {
-        // A comment ends before a line break or a character that cannot
-        // occur in a reader spec, which the next token reports
-        while ((at_ < bytes_.size()) && !ends_comment(bytes_[at_]))
+        // A comment ends before a line break or a forbidden character,
+        // which the next token reports
+        while ((at_ < bytes_.size()) && !forbidden(at_) &&
+               (bytes_[at_] != '\n') && (bytes_[at_] != '\r'))
           at_++;
       } else {
         break;
       }
     }
     return line_end;
+  }
+
+  /// Return whether the character at `at` cannot occur anywhere in a reader
+  /// spec, strings and comments included: NUL, a vertical tab, a form feed
+  /// or a CR that no LF follows (spec/1.0/reading.md, source)
+  [[nodiscard]] bool forbidden(std::size_t at) const {
+    const char c = bytes_[at];
+    if (c == '\r')
+      return (at + 1 >= bytes_.size()) || (bytes_[at + 1] != '\n');
+    return (c == '\0') || (c == '\v') || (c == '\f');
+  }
+
+  [[noreturn]] void bad_character(std::size_t at) const {
+    throw source_error(ErrorCode::SourceCharacter,
+                       "this character cannot occur here", spec_,
+                       {at, at + first_character(bytes_.substr(at)).size()});
   }
 
   Token next() {
@@ -113,9 +124,7 @@ private:
       at_++;
       return {.kind = TokenKind::Punct, .range = {start, at_}};
     }
-    throw source_error(
-        ErrorCode::SourceCharacter, "this character cannot occur here", spec_,
-        {start, start + first_character(bytes_.substr(at_)).size()});
+    bad_character(start);
   }
 
   /// Skip the digits at the cursor and return whether there were any
@@ -166,8 +175,12 @@ private:
             .range = {start, at_}};
   }
 
+  /// Fail on the string that starts at `start` and is found invalid at
+  /// `end`, unless the character before `end` is forbidden
   [[noreturn]] void bad_string(std::size_t start, std::size_t end,
                                std::string_view message) const {
+    if (forbidden(end - 1))
+      bad_character(end - 1);
     throw source_error(ErrorCode::SourceString, message, spec_, {start, end});
   }
 
@@ -184,8 +197,11 @@ private:
                 .range = {start, at_},
                 .text = std::move(text)};
       }
+      if (forbidden(at_))
+        bad_character(at_);
       if ((c == '\n') || (c == '\r'))
-        bad_string(start, bytes_.size(), "the string is not closed");
+        throw source_error(ErrorCode::SourceString, "the string is not closed",
+                           spec_, {start, bytes_.size()});
       if (static_cast<unsigned char>(c) < 0x20)
         bad_string(start, at_ + 1, "a string cannot contain this character");
       if (c != '\\') {

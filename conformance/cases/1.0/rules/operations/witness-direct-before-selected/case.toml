@@ -1,0 +1,5 @@
+# Derivation: Outside a binder the direct operand path n comes before the uniquely selected
+#   maximum, though it is on the right.
+operation = "read"
+section = "spec/1.0/operations.md#failures-and-locations"
+source = "spec:spec/1.0/operations.md#failures-and-locations"

@@ -91,6 +91,9 @@ struct Evaluated {
   Seq<Select> fields{};
   /// The elements of a computed array
   std::shared_ptr<const Seq<Evaluated>> gathered{};
+  /// The value that a size counts, or the stored array that `flatten`
+  /// gathers, which a subscript computed from this value reports
+  std::optional<Cell> source{};
 
   /// Return the cell of a stored value, which an absent value and an
   /// array that is not gathered always have
@@ -447,6 +450,15 @@ private:
   /// Evaluate `expr` and demand its value
   Evaluated value(const PlanExpr &expr);
   std::int64_t integer(const PlanExpr &expr) { return value(expr).integer; }
+  /// Evaluate the operand `expr` of an arithmetic or rounding operation,
+  /// which `contribute` notes, and demand its value
+  Evaluated operand(const PlanExpr &expr);
+  /// Note that `value` is an operand of a subscript: the input it selects,
+  /// or the array that `flatten` gathers, is context for a witness on the
+  /// subscript's path. Arithmetic and sums occur in the operand of a
+  /// witness only inside a subscript, so what they note elsewhere is
+  /// dropped with their subscripts.
+  void contribute(const Evaluated &value);
   /// Return `value`, or fail at `range` when it is absent
   [[nodiscard]] Evaluated demand(Evaluated value, Bytes range) const;
   /// Return the text of the string `value`
@@ -508,8 +520,9 @@ private:
   /// Charge the work of ordering `a` and `b` as `operand`: of the bytes of
   /// the shorter string or bigint, which the comparison may scan
   void charge_compared(Operand operand, const Evaluated &a, const Evaluated &b);
-  /// Return whether the effective source of `cell` is an input token
-  [[nodiscard]] bool from_token(Cell cell) const;
+  /// Return the value that the `at` path of a failed check names: the
+  /// input it selects, or a settled default itself
+  std::optional<Cell> named_by(const PlanExpr &at);
   /// Return the path of the value at `cell`
   [[nodiscard]] Path value_path(Cell cell) const;
   /// Return the error of the failed check `statement` whose witness is

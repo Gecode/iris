@@ -124,6 +124,7 @@ public:
     if (!at_punct("{"))
       syntax("expected the block of the instances");
     block.body = std::move(this->block()->body);
+    block.close = tokens_[at_ - 1].range.start;
     return block;
   }
 
@@ -197,26 +198,24 @@ private:
     deferred_start_ = range.start;
   }
   /// Return the parts of the pattern at `literal`; a malformed pattern is
-  /// deferred, as its syntax is the string's, and so is an unrepresentable
-  /// number in a capture. After a deferred error, the pattern stays unread,
-  /// as an error in it would come later.
+  /// deferred, as its syntax is the string's, and has no parts. An
+  /// unrepresentable number in a capture is deferred as well.
   Seq<PatternPart> pattern(Bytes literal) {
-    if (deferred_)
-      return {};
+    std::optional<Error> found;
+    Seq<PatternPart> parts;
     try {
-      std::optional<Error> number;
-      Seq<PatternPart> parts = parse_pattern(spec_, literal, depth_, number);
-      if (number) {
-        if (const auto &span = number->spec_span())
-          deferred_start_ = span->start;
-        deferred_ = std::move(number);
-      }
-      return parts;
+      parts = parse_pattern(spec_, literal, depth_, found);
     } catch (const Error &error) {
-      deferred_ = error;
-      deferred_start_ = literal.start;
-      return {};
+      found = error;
     }
+    if (found) {
+      const std::size_t start = found->spec_span()->start;
+      if (!deferred_ || (start < deferred_start_)) {
+        deferred_ = std::move(found);
+        deferred_start_ = start;
+      }
+    }
+    return parts;
   }
   /// Return a statement in place of one that a deferred error rejects
   [[nodiscard]] static Node<Stmt> rejected(Bytes keyword) {
@@ -432,7 +431,7 @@ private:
       made.name = std::move(declared);
       made.keyword = keyword;
     });
-    stmt->reader = reader();
+    stmt->reader = scalar();
     if (at_punct("=")) {
       take();
       skip_break();
@@ -578,7 +577,7 @@ private:
     }
     arm.name = name();
     expect(":");
-    if (at_name("after") && (peek(1).kind == TokenKind::String)) {
+    if (at_name("after")) {
       take();
       arm.after = true;
       arm.labels = labels();
@@ -594,7 +593,11 @@ private:
       arm.upper = sum();
       expect_word("of");
     }
-    arm.reader = reader();
+    if (at_punct("{")) {
+      arm.reader = reader();
+      return arm;
+    }
+    arm.reader = scalar();
     if (at_name("default")) {
       take();
       // An atom, of which preparation accepts only a bare literal
@@ -626,6 +629,18 @@ private:
     parsed->extent = {start,
                       tokens_[std::min(at_, tokens_.size()) - 1].range.end};
     return parsed;
+  }
+
+  /// Parse a reader of one scalar, where the grammar takes no other. The
+  /// name of a reader is one, whose definition preparation checks.
+  Node<Reader> scalar() {
+    static constexpr std::array<std::string_view, 7> others{
+        "line", "matrix", "if", "keyed", "choice", "chars", "raw"};
+    if (at_punct("[") || at_punct("{") ||
+        ((peek().kind == TokenKind::Name) &&
+         (std::ranges::find(others, text(peek())) != others.end())))
+      syntax("expected a scalar reader");
+    return reader();
   }
 
   /// Parse one reader of any form
@@ -981,9 +996,7 @@ private:
     expect(",");
     matrix->column_count = expression();
     matrix->range = {keyword.start, expect("]").range.end};
-    if (at_punct("[") || at_punct("{") || at_name("line") || at_name("matrix"))
-      syntax("expected a scalar reader");
-    matrix->element = reader();
+    matrix->element = scalar();
     if (at_name("strict") || at_name("wrapped")) {
       matrix->boundary =
           at_name("strict") ? RowBoundary::Strict : RowBoundary::Wrapped;

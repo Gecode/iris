@@ -1,0 +1,5 @@
+j: int
+idx: [2] int
+xs: [2] int
+let k = idx[j]
+check xs[k] > 5 "small"

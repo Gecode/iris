@@ -49,8 +49,8 @@ struct Token {
 };
 
 /**
- * Return the tokens of the reader spec `spec`, which is valid UTF-8 without
- * NUL, ending with an End token at its end
+ * Return the tokens of the reader spec `spec`, which is valid UTF-8, ending
+ * with an End token at its end
  *
  * Space, tab, comments and the line breaks inside parentheses and brackets
  * separate tokens and are not tokens themselves. Throws Error for a forbidden

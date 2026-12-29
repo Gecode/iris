@@ -1,0 +1,6 @@
+# Derivation: The string is found unclosed at the end of its line, before the NUL on the next. The
+#   error runs from the opening quote to the end of the source, [7,17). The spec is spec.bin because
+#   a committed .iris file holds valid Iris.
+operation = "parse"
+section = "spec/1.0/errors.md#errors-and-stops"
+source = "spec:spec/1.0/errors.md#errors-and-stops"

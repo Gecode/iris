@@ -1,0 +1,7 @@
+# Derivation: The subscript is 2 + 1 + 1 = 4, so the witness is ys[4], the 5 at [18,19). size
+#   contributes xs, which starts at 0; max the element that it selects from flatten(m), the 1 of
+#   m[0][1] at [6,7); and sum over a binder its collection zs, which starts at 8, without k of its
+#   body.
+operation = "read"
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

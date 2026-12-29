@@ -1,0 +1,6 @@
+# Derivation: !rows[i].ok locates at rows[1].ok, whose comparison selects its direct operand
+#   rows[1].a, the 2 at [4,5). bad names that condition, so a check of !bad has its witness and its
+#   context, i at [0,1).
+operation = "read"
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

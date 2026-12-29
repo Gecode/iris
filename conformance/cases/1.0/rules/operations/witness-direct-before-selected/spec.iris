@@ -1,0 +1,3 @@
+n: int
+m: matrix[1, 2] int
+check max(flatten(m)) < n "large"

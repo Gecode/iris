@@ -1,0 +1,5 @@
+sections until eof {
+  a: "A" int default 3
+  b: "B" int
+}
+check b > 5 at a "small"

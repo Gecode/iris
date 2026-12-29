@@ -138,8 +138,11 @@ fn only_line_feeds_spaces_and_tabs_are_blank() {
         ("x: int\ry: int\n", 6..7),
         ("x:\u{b}int\n", 2..3),
         ("x:\u{c}int\n", 2..3),
-        // A NUL comes first, wherever it is.
-        ("x:\u{c}int # \0\n", 9..10),
+        // The first one is reported, a NUL like any other, also in a string
+        // and before an invalid escape, and before a syntax error.
+        ("x:\u{c}int # \0\n", 2..3),
+        ("x int # \0 \u{b}\n", 8..9),
+        ("s = \"a\u{b}\0\\q\"\n", 6..7),
         ("s = \"a\0b\"\n", 6..7),
         ("x = 2 ^ 3\n", 6..7),
     ] {
@@ -182,6 +185,17 @@ fn syntax_errors_are_at_the_unexpected_token() {
         ("format dimacs\nx: int\n", 7..13),
         // Comparisons do not chain.
         ("x: int\nb = x == 1 == true\n", 18..20),
+        // An arm without `after`, the payload of a keyed arm, a matrix element
+        // and a parameter take a scalar reader, the first two also a block.
+        ("sections until eof { a: \"A\" [2] int }\n", 28..29),
+        (
+            "sections until eof { a: \"A\" keyed 1..3 of [2] int }\n",
+            42..43,
+        ),
+        ("m: matrix[1, 1] choice { \"A\" => a {} }\n", 16..22),
+        ("param p: [2] int\n", 9..10),
+        // Labels follow `after`.
+        ("sections until eof { a: after int }\n", 30..33),
         // A name that starts no statement.
         ("x int\n", 2..5),
         ("x", 1..1),

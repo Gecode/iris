@@ -1,0 +1,5 @@
+# Derivation: k = n - 1 selects no input value, so it adds no context to the witness xs[1], the 4
+#   at [4,5).
+operation = "read"
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

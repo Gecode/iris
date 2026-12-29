@@ -1,0 +1,6 @@
+# Derivation: The definition's pattern is malformed, and the second statement puts the
+#   definition's line inside another. The definition comes first in the source, so its own error
+#   does, at the string [16,19), although the keyword line at [11,15) starts before it.
+operation = "parse"
+section = "spec/1.0/errors.md#errors-and-stops"
+source = "spec:spec/1.0/errors.md#errors-and-stops"

@@ -1,0 +1,4 @@
+# Derivation: The element of a matrix is a scalar, and choice starts a reader of another form.
+operation = "parse"
+section = "spec/1.0/reading.md#keyed-rows-and-matrices"
+source = "spec:spec/1.0/reading.md#keyed-rows-and-matrices"

@@ -1,0 +1,4 @@
+# Derivation: The payload of a keyed arm is a scalar or a block, so the [ is unexpected.
+operation = "parse"
+section = "spec/1.0/reading.md#keyed-rows-and-matrices"
+source = "spec:spec/1.0/reading.md#keyed-rows-and-matrices"

@@ -1,0 +1,5 @@
+# Derivation: In a comparison ok counts as the input value that it selects, xs[1] at [4,5),
+#   without the context of its condition.
+operation = "read"
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

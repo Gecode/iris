@@ -1,0 +1,5 @@
+# Derivation: k selects idx[1], the 0 at [4,5), which is context of the witness xs[0] at [6,7).
+#   The j that selected it is not.
+operation = "read"
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

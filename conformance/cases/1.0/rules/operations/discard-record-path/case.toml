@@ -1,0 +1,4 @@
+# Derivation: _ adds no element, so the token x at [2,3) belongs to r.b.
+operation = "read"
+section = "spec/1.0/operations.md#exact-diagnostic-spans"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

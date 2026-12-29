@@ -22,7 +22,7 @@ use crate::{BigInt, Error, ErrorCode, Library, names};
 pub(crate) use expressions::INTRINSICS;
 use gecode_iris_syntax::{
     DecodedString, Diagnostic, DiagnosticCode, Parse, SourceLocation, SyntaxKind as K, SyntaxNode,
-    SyntaxToken, TextRange,
+    SyntaxToken, TextRange, TextSize,
 };
 pub use labels::Labels;
 pub use prefixes::Prefixes;
@@ -859,7 +859,9 @@ fn resolve(resolver: &mut Resolver<'_>) -> Result<Prepared, Error> {
     register(resolver.libraries).map_err(|error| resolver.literal_error.take().unwrap_or(error))?;
     let resolved = resolver.root(&parsed.syntax());
     let (settings, body, instances) = match (resolved, resolver.literal_error.take()) {
-        (Err(error), Some(literal)) if error.range.start() < literal.range.start() => {
+        (Err(error), Some(literal))
+            if error.range.start().max(resolver.reached) < literal.range.start() =>
+        {
             return Err(error);
         }
         (_, Some(literal)) => return Err(literal),
@@ -943,6 +945,11 @@ struct Resolver<'a> {
     /// The first malformed pattern or unrepresentable number, which ends
     /// preparation unless an error before it does.
     literal_error: Option<Error>,
+    /// How far into the spec preparation has come: the start of the last
+    /// statement that it began, or the end of the body of `instances`. An
+    /// error found from here on comes after everything before this point,
+    /// even if it lies in the definition of a reader that is used here.
+    reached: TextSize,
 }
 impl<'a> Resolver<'a> {
     fn new(parsed: &'a Parse, libraries: &'a [Library]) -> Self {
@@ -961,12 +968,18 @@ impl<'a> Resolver<'a> {
             deepest: 0,
             expanded: 0,
             literal_error: None,
+            reached: TextSize::default(),
         }
     }
     /// The first malformed pattern or number that no int or finite binary64
     /// represents, whichever starts first.
     fn first_literal_error(&self) -> Option<Error> {
-        let pattern = self.parsed.diagnostics().first().map(Error::from);
+        let pattern = self
+            .parsed
+            .syntax()
+            .descendants()
+            .filter(|node| node.kind() == K::Pattern)
+            .find_map(|node| self.pattern_fault(&node));
         let number = self
             .parsed
             .syntax()

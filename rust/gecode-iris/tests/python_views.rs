@@ -46,7 +46,7 @@ struct Module {
 /// field absent, names that Python has, and long names.
 fn extra_specs() -> Vec<(&'static str, String, Vec<String>)> {
     let deep = format!("a: {}int\nb: {}int\n", "[1] ".repeat(9), "[1] ".repeat(8));
-    let sections = "kind: word\nsections until eof {\n  optional s: \"S\" [2] int\n  \
+    let sections = "kind: word\nsections until eof {\n  optional s: after \"S\" [2] int\n  \
                     required when kind == \"t\" t: \"T\" { v: float }\n}\n\
                     check present(s) || kind == \"t\" \"s or t\"\n";
     let names = [
@@ -66,7 +66,7 @@ fn extra_specs() -> Vec<(&'static str, String, Vec<String>)> {
         (
             "sections",
             sections.to_owned(),
-            vec!["x\nS 1 2\n".into(), "t\nT 2.5\n".into()],
+            vec!["x\nS\n1 2\n".into(), "t\nT 2.5\n".into()],
         ),
         ("spellings", spellings, vec![format!("{spelled}w\n")]),
         ("widths", widths(), vec![widths_input()]),

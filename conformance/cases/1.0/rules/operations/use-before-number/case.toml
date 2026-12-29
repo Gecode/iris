@@ -1,0 +1,5 @@
+# Derivation: One statement has both errors. The nested line is at the keyword of the definition
+#   [11,15), which starts before the number.
+operation = "parse"
+section = "spec/1.0/errors.md#errors-and-stops"
+source = "spec:spec/1.0/errors.md#errors-and-stops"

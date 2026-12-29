@@ -48,7 +48,28 @@ public final class Ast {
           Sections,
           Instances,
           Misplaced,
-          Pending {}
+          Pending {
+    /** {@return the offset of the name or keyword that starts the statement} */
+    default int start() {
+      return switch (this) {
+        case Setting setting -> setting.keyword().start();
+        case FieldDeclaration field -> field.name().region().start();
+        case Computed computed -> computed.name().region().start();
+        case Local local -> local.name().region().start();
+        case TypeDefinition type -> type.name().region().start();
+        case Check check -> check.keyword().start();
+        case Expect expect -> expect.token().region().start();
+        case SkipBlankLines skip -> skip.keyword().start();
+        case InlinePattern line -> line.keyword().start();
+        case InlineLine line -> line.keyword().start();
+        case LineOf line -> line.keyword().start();
+        case Sections sections -> sections.keyword().start();
+        case Instances instances -> instances.keyword().start();
+        case Misplaced misplaced -> misplaced.keyword().start();
+        case Pending pending -> pending.region().start();
+      };
+    }
+  }
 
   /** A setting, which configures how the whole input is read. */
   public sealed interface Setting extends Statement

@@ -25,14 +25,15 @@ pub(crate) struct Lexed {
 
 /// Scan the complete source before the parser sees any token.
 ///
-/// A NUL anywhere, comments and strings included, is reported before every
-/// other diagnostic, as the source's encoding is validated before its
-/// tokens. Only LF, CRLF, space and tab are blank; a lone CR, like any other
-/// control character outside a comment or string, is a forbidden character.
+/// The diagnostics are in the order in which a scan of the source finds
+/// them, so the first is the first invalid character or string. Only LF,
+/// CRLF, space and tab are blank. NUL, a lone CR, a vertical tab and a form
+/// feed are forbidden characters anywhere, comments and strings included;
+/// one in a string precedes an error that a later character of the string
+/// causes.
 pub(crate) fn lex(source: &str, origin: Arc<str>) -> Lexed {
     let bytes = source.as_bytes();
     let mut tokens = Vec::new();
-    let mut nul_diagnostics = Vec::new();
     let mut diagnostics = Vec::new();
     let mut offset = 0;
     let mut line = 1;
@@ -106,10 +107,8 @@ pub(crate) fn lex(source: &str, origin: Arc<str>) -> Lexed {
                     if "{}[]()=<>+-*/%!,.:|".contains(ch) {
                         K::Punct
                     } else {
-                        if ch != '\0' {
-                            failure =
-                                Some((DiagnosticCode::Character, forbidden_character(ch), offset));
-                        }
+                        failure =
+                            Some((DiagnosticCode::Character, forbidden_character(ch), offset));
                         K::Invalid
                     }
                 }
@@ -119,24 +118,27 @@ pub(crate) fn lex(source: &str, origin: Arc<str>) -> Lexed {
         // escape, or to the end of the source when it is unclosed; its token
         // still ends at the line break, so that parsing can recover on the
         // next line.
-        if let Some((code, message, end)) = failure {
-            diagnostics.push(located(start, end, line, code, message));
+        let mut failure =
+            failure.map(|(code, message, end)| located(start, end, line, code, message));
+        let failed_at = failure
+            .as_ref()
+            .map_or(offset, |failure| failure.range.end().into());
+        if source[start..].starts_with(['"', '#']) {
+            for at in (start..offset).filter(|at| is_forbidden(bytes, *at)) {
+                if at >= failed_at {
+                    diagnostics.extend(failure.take());
+                }
+                let message = forbidden_character(bytes[at].into());
+                diagnostics.push(located(
+                    at,
+                    at + 1,
+                    line,
+                    DiagnosticCode::Character,
+                    message,
+                ));
+            }
         }
-        for (at, _) in source[start..offset].match_indices('\0') {
-            let at = start + at;
-            let line = line
-                + bytes[start..at]
-                    .iter()
-                    .filter(|&&byte| byte == b'\n')
-                    .count();
-            nul_diagnostics.push(located(
-                at,
-                at + 1,
-                line,
-                DiagnosticCode::Character,
-                "a reader spec cannot contain NUL".into(),
-            ));
-        }
+        diagnostics.extend(failure);
         tokens.push(Token {
             kind,
             range: start..offset,
@@ -147,10 +149,9 @@ pub(crate) fn lex(source: &str, origin: Arc<str>) -> Lexed {
             .filter(|&&byte| byte == b'\n')
             .count();
     }
-    nul_diagnostics.append(&mut diagnostics);
     Lexed {
         tokens,
-        diagnostics: nul_diagnostics,
+        diagnostics,
     }
 }
 
@@ -166,9 +167,20 @@ fn blank_end(bytes: &[u8], mut offset: usize) -> usize {
     offset
 }
 
+/// Whether the character at `offset` cannot occur anywhere in a source: NUL,
+/// a vertical tab, a form feed or a CR that no LF follows.
+fn is_forbidden(bytes: &[u8], offset: usize) -> bool {
+    match bytes[offset] {
+        0 | 0x0b | 0x0c => true,
+        b'\r' => bytes.get(offset + 1) != Some(&b'\n'),
+        _ => false,
+    }
+}
+
 /// The message for a character that no token admits here.
 fn forbidden_character(ch: char) -> String {
     match ch {
+        '\0' => "a reader spec cannot contain NUL".into(),
         '\r' => "a carriage return must be followed by a line feed".into(),
         '^' => "unexpected character '^' (Iris 1.0 has no power operator)".into(),
         _ => format!("unexpected character '{}'", shown_text(&ch.to_string())),
@@ -263,11 +275,9 @@ fn scan_string(source: &str, start: usize) -> StringScan {
                     failure,
                 };
             }
-            // A string ends at a line break; a CR that no LF follows is
-            // still no part of a string.
+            // A forbidden character is reported on its own.
+            _ if is_forbidden(bytes, offset) => offset += 1,
             b'\n' | b'\r' => return unclosed(offset, failure),
-            // A NUL is reported on its own, before any string error.
-            0 => offset += 1,
             control @ 0x01..=0x1f => {
                 failure.get_or_insert_with(|| StringFailure {
                     message: format!(

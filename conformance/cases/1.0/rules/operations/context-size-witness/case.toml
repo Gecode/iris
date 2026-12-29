@@ -1,0 +1,5 @@
+# Derivation: size locates its array, rows[1].ys, which starts at the 7 at 8. Its path has the
+#   subscript i, at [0,1).
+operation = "read"
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

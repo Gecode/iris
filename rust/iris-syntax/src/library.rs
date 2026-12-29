@@ -41,10 +41,9 @@ pub enum LiteralValue {
 }
 
 /// Parse a portable library declaration. A malformed declaration fails with
-/// `E-LIBRARY-SYNTAX` at its first forbidden character or invalid string, a
-/// NUL before others, then at its first unexpected token, or at the
-/// zero-width end for a missing one, which is the end of its line for a break
-/// that cannot stand there. In a declaration without such an error, a literal
+/// `E-LIBRARY-SYNTAX` at its first forbidden character or invalid string, then
+/// at its first unexpected token, or at the zero-width end for a missing one,
+/// which is the end of its line for a break that cannot stand there. In a declaration without such an error, a literal
 /// that its type cannot represent, a reserved name, or a second constant of
 /// one name, fails with `E-LIBRARY-CONSTANT`. Invalid UTF-8 fails with
 /// `E-SPEC-UTF8`, as in a reader spec.
@@ -67,7 +66,7 @@ pub fn parse_library(source: &[u8], origin: &str) -> Result<LibraryDeclaration, 
     };
     let lexed = lexer::lex(text, origin.clone());
     // A forbidden character or an invalid string is no part of a
-    // declaration; the first one, a NUL before others, is the failure.
+    // declaration; the first one is the failure.
     if let Some(diagnostic) = lexed.diagnostics.into_iter().next() {
         return Err(Diagnostic {
             code: DiagnosticCode::LibrarySyntax,

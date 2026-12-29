@@ -149,8 +149,8 @@ enum Evaluated {
     /// A missing value.
     Absent(Absence),
     /// An array computed by `flatten`, whose elements keep their own
-    /// paths and inputs.
-    Gathered(Rc<[Evaluated]>),
+    /// paths and inputs, and the stored array that it flattens.
+    Gathered(Rc<[Evaluated]>, Option<ValueLocation>),
     /// Row `index` of the matrix at `row` of the matrix column `column`, as
     /// an expression binder sees it: an array of that row's cells.
     MatrixRow {
@@ -659,6 +659,11 @@ impl<'a> Execution<'a> {
         match self.origins[column].get(row)? {
             Origin::Token(bytes) => Some(bytes.start),
             Origin::Start(at) => Some(*at),
+            Origin::Value(location) if location.matrix_row.is_some() => {
+                self.input(*location).map(|bytes| bytes.start)
+            }
+            // An alias of a computed value has no start of its own. Its input
+            // is the start of its record, which may be the one asking.
             Origin::Value(location) => self.start(location.column, location.row),
             Origin::Computed => None,
             // A present optional value starts where its element does.

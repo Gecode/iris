@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- The first forbidden character of a reader spec is reported, where NUL used
+  to win, and a vertical tab, form feed or lone CR in a string is one too.
+- Without `after` a section arm takes a scalar reader or a block, as the
+  payload of a keyed arm does. A matrix element and a parameter take a scalar
+  reader. Another reader there is a syntax error at its first token, and so is
+  the token after an `after` without a label.
+- The context of a failed check lists each input value that a computed
+  subscript of the witness uses, so `check xs[n - 1] > 5` names `n`, also for
+  a witness that `size` selects. A local value adds the input value it selects,
+  and a local bool keeps the context of its condition unless it is compared.
+- `at` can name a value that a default supplied, which has a path and no input
+  span. Outside a binder a direct path comes before a selected extremum on
+  either side of a comparison.
+- The error of an earlier statement of a reader spec comes before one that a
+  later statement puts into the definition of a named reader, such as a nested
+  line, whatever kind the errors are.
 - The CMake package accepts, from version 1.0, a request for any earlier
   minor version of the same major version. Within 0.x it still accepts only
   the same minor version.
