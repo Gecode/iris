@@ -362,8 +362,9 @@ compiles against every 1.x and behaves as documented.
 The ABI, apart: within 0.x the shared library's soname is
 `libiris.so.MAJOR.MINOR`, and the CMake package accepts only the same minor
 version, so a program links the minor version it was built against, with
-the same compiler and standard library. Whether 1.x keeps an ABI within a
-major version, and its soname rule, is still open.
+the same compiler and standard library. The soname rule stays in 1.x, which
+promises no ABI between minor versions; from 1.0 the CMake package accepts any
+later minor version of the same major version.
 
 - Copies and lifetimes: copies of a `Spec`, `Data`, `Instances` and
   `Catalog` share their immutable state. `Value`, `Schema`, `Projection`,

@@ -1170,3 +1170,30 @@ in `iris::build`. The maintainer chooses after trying the builders.
 | Which 1.0 changes builders must absorb, and when | design-017 (the change set), design-025 (the implementation plan) |
 | Whether the C++ API keeps requiring C++23 | [ADR 0009](adr/0009-cpp23-and-java27-baselines.md) and the Gecode 7 work |
 | Public contracts at publication | [ADR 0025](adr/0025-public-contracts.md). Each builder needs its own trial before a stability decision. |
+
+## 8. Decisions for 1.0
+
+Decided on 29 December 2026 in task v1-092, for the points that sections 3 to
+6 leave open. The stability of each builder is not among them; tasks v1-009 to
+v1-014 decide it. "Later" marks an addition that breaks no caller and can come
+in a 1.x release.
+
+| Point | Decision | Reason |
+|---|---|---|
+| TypeScript `toJSON`, `toPlainJSON`, `toCanonicalJSON` | Keep all three | `toJSON` must return a value for `JSON.stringify`, and the other two name the document that they write |
+| Python import name | Keep `gecode_iris` | `iris` on its own is the import name of another published package |
+| C++ `canonical_json()`, `ReadOptions`, `narrow`, `FieldValue` | Keep the names | They match the other languages, and a caller can name what iterating a record gives |
+| C++ source compatibility | Hold it across 1.x. From 1.0, `find_package(iris 1.N)` accepts any later 1.x | A package that refuses 1.3 for a program written against 1.2 contradicts the source contract |
+| C++ ABI | Promise none between minor versions. The soname stays `libiris.so.MAJOR.MINOR` | An ABI promise would fix every exported class layout and inline function for the whole of 1.x |
+| Rust `ReadOptions` | Mark it `#[non_exhaustive]`, with a setter for each option | The byte, deadline and other limits of [ADR 0021](adr/0021-resource-limits.md) can then follow in a minor version |
+| Rust `record::Schema` | Mark it `#[non_exhaustive]` | A later language version may add a type |
+| Rust `Selector`, `InstanceKey` | Keep them exhaustive | An index or a key, and an int or a string, are the whole of the Specification's selection |
+| Rust error spans | Return `std::ops::Range<usize>` instead of `rowan`'s `TextRange` | The public API should not depend on the version of a parser library |
+| Rust `Library::parse` and `Library::new` | Re-export their error as `gecode_iris::LibraryError` | A caller must be able to name it |
+| Rust 0.1 entry API of `Data` | Remove it from the public API | [ADR 0018](adr/0018-no-compatibility-requirement-for-1-0.md) asks for no compatibility, and paths and handles replace it |
+| Rust error and narrowing paths | Add one public way to display a whole path | Every caller writes the same loop today |
+| Libraries in `iris!` | Later. The documentation points to a generated view | A view already covers it |
+| Arms of an `iris!` choice, presence stated twice, narrowing at dynamic depth | Later | Each has a dynamic form today |
+| Generated record types in Python and TypeScript | Later, as separate output that the caller asks for. Views print handles only | A record type would become a stable generated interface before anyone has used one |
+| Rust record view names and `ViewError::RecordViewName` | Keep both | An accessor has the name of its handle, and a collision is an error rather than a suffix |
+| Names that the Rust and C++ builders keep | Keep them for the life of the process, as both document | Handles are `Copy`, outlive their builder and can be constants in a view. Owned names would end that, and a program that builds the same reader specs again allocates no new names |
