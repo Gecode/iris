@@ -498,7 +498,7 @@ mod handle_tests {
         )
         .unwrap();
         let view = gecode_iris_gen::rust_view(&gecode_iris_sema::analyze(&parsed)).unwrap();
-        let spec = ("spec".to_owned(), "gecode_iris::Spec".to_owned());
+        let spec = ("spec".to_owned(), "::gecode_iris::Spec".to_owned());
         std::iter::once(spec)
             .chain(view.handles.into_iter().map(|handle| {
                 let text = handle.handle_type.replace(' ', "");
