@@ -36,8 +36,8 @@
     ]
   },
   "devDependencies": {
-    "vscode-oniguruma": "1.7.0",
-    "vscode-textmate": "7.0.4",
+    "vscode-oniguruma": "2.0.1",
+    "vscode-textmate": "9.4.1",
     "vscode-tmgrammar-test": "0.1.3"
   }
 }
