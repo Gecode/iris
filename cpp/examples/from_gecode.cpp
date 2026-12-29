@@ -4,6 +4,8 @@
 // through handles, as `iris gen --lang cpp` prints them, and narrows the
 // integers to the ints that Gecode takes.
 
+#include "print.hpp"
+
 #include <iris/iris.hpp>
 
 #include <cstddef>
@@ -85,8 +87,8 @@ int run(std::span<const std::string_view> args) {
     const auto durations = data.get(jobshop::jobs_steps_duration);
     for (std::size_t j = 0; j < machines.size(); ++j) {
       std::println("job {}: machines {}, durations {}", j,
-                   iris::narrow<int>(machines[j]),
-                   iris::narrow<int>(durations[j]));
+                   list(iris::narrow<int>(machines[j])),
+                   list(iris::narrow<int>(durations[j])));
     }
     // Gecode's d.ints("duration") flattens the rows, as narrowing through
     // the handle does. The sum is of 64 bits, and the horizon must fit an

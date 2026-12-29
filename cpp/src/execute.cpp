@@ -596,11 +596,11 @@ Limits Executor::limits(const PlanReader &reader) {
   // The bounds are evaluated from left to right
   const auto limit = [&](const PlanExpr &bound, bool exclusive) {
     const Evaluated end = value(bound);
-    Limit limit{
+    Limit result{
         .integer = end.integer, .number = end.number, .exclusive = exclusive};
     if (reader.scalar == ScalarKind::BigInt)
-      limit.digits = bigint_of(end);
-    return limit;
+      result.digits = bigint_of(end);
+    return result;
   };
   Limits limits;
   if (reader.lower)

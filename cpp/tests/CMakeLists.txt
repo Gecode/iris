@@ -180,7 +180,7 @@ set(iris_compile_failures
   "operator_wrong_type|invalid operands|no match for .*operator|C267[0-9]"
   "no_numeric_promotion|invalid operands|no match for .*operator|C267[0-9]"
   "check_not_bool|no matching|no viable|cannot convert|could not convert|C2664|C2672"
-  "range_mixed_types|no matching|narrow|C2397|C2440|C2664"
+  "range_mixed_types|no matching|narrow|invalid initialization|C2397|C2440|C2664"
   "get_wrong_type|conversion|cannot convert|C2440"
   "get_wrong_depth|conversion|cannot convert|C2440"
   "maybe_where_required|conversion|cannot convert|C2440"

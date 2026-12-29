@@ -280,9 +280,8 @@ public:
   [[nodiscard]] auto span() const
     requires(std::same_as<V, std::int64_t> || std::same_as<V, double>)
   {
-    using Span = std::span<const V>;
     if (!rest_.empty() || (P == Presence::Maybe))
-      return std::optional<Span>();
+      return std::optional<std::span<const V>>();
     if constexpr (std::same_as<V, std::int64_t>)
       return detail::contiguous_ints(array_);
     else

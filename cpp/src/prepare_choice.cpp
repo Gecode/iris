@@ -185,7 +185,8 @@ Node<PlanReader> Preparer::choice(const Reader &reader, LineContext context) {
 PlanBranch Preparer::branch(const Branch &branch, const PlanReader &choice,
                             LineContext context) {
   PlanBranch plan{.fallback = branch.fallback.has_value(),
-                  .literal = branch.literal};
+                  .literal = branch.literal,
+                  .parts = {}};
   plan.column = add_node(Kind::Record);
   add_field(choice.column, branch.tag.text, plan.column);
   const Target target{.record = plan.column};

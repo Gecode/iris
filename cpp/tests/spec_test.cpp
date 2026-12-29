@@ -792,7 +792,7 @@ void reads_and_catalogs_all_instances() {
   check(rejection && (rejection->instance() == 1), "a rejected instance");
   std::size_t entries = 0;
   for (const iris::CatalogEntry &entry : catalog)
-    entries += (entry.index() == entries) ? 1 : 0;
+    entries += (entry.index() == entries) ? 1U : 0U;
   check(entries == 3, "entries in file order");
   const auto all = spec.try_read_all_text("a\n1 2 3\nb\n1\nc\n4 5 6\n");
   check(!all && all.error().instance() == 1, "read_all fails at a rejection");

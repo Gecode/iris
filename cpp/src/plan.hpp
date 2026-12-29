@@ -306,7 +306,7 @@ struct PlanReader {
   Node<PlanReader> element{};
   /// The quoted string and the parts of a pattern
   Bytes literal{};
-  Seq<PlanPatternPart> parts{};
+  Seq<PlanPatternPart> parts;
   /// The words of a vocabulary, or the symbols of the alphabet of `chars`,
   /// which has none when it reads every scalar
   Seq<String> words{};
@@ -333,7 +333,7 @@ struct PlanReader {
   std::int64_t base = 0;
   /// The branches of a choice, whose `keyword` is its `choice`, and whether
   /// they match whole lines rather than tokens
-  Seq<PlanBranch> branches{};
+  Seq<PlanBranch> branches;
   bool whole_line = false;
   /// The column the reader writes, or no_node for a count
   std::size_t column = no_node;
@@ -413,7 +413,7 @@ struct PlanBranch {
   /// The quoted string and the parts of its pattern, whose captures are the
   /// first fields of its arm record
   Bytes literal{};
-  Seq<PlanPatternPart> parts{};
+  Seq<PlanPatternPart> parts;
   /// The statements of its block, which write the rest of the record
   Seq<Node<PlanStmt>> body{};
   /// The record column of its arm

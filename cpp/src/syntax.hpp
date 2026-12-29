@@ -267,7 +267,7 @@ struct Reader {
   /// The quoted string of a pattern and its parts, or the alphabet string
   /// of `chars`, if it has one
   Bytes literal{};
-  Seq<PatternPart> parts{};
+  Seq<PatternPart> parts;
   /// The words of a vocabulary, or the symbols of the alphabet of `chars`,
   /// each with its spelling in the alphabet string
   Seq<Label> words{};
@@ -295,7 +295,7 @@ struct Reader {
   Bytes base_range{};
   Bytes line_keyword{};
   /// The branches of a choice, in source order
-  Seq<Branch> branches{};
+  Seq<Branch> branches;
 };
 
 /// The kind of a part of a pattern
@@ -327,7 +327,7 @@ struct Branch {
   std::optional<Bytes> fallback{};
   /// The quoted string of the pattern and its parts
   Bytes literal{};
-  Seq<PatternPart> parts{};
+  Seq<PatternPart> parts;
   /// The tag of the arm
   Name tag{};
   /// The statements of the arm's block

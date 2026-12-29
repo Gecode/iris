@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -27,9 +28,11 @@ bool is_control(char32_t c) {
 /// Return the cells the printable character `c` takes in a terminal: two
 /// for a character whose East_Asian_Width is W or F, one for any other
 std::size_t cell_width(char32_t c) {
-  const auto *range = std::ranges::lower_bound(
-      wide_ranges, c, std::less{}, [](const CodeRange &r) { return r.last; });
-  const bool is_wide = (range != wide_ranges.end()) && (range->first <= c);
+  // An array's iterators are pointers in some standard libraries only
+  const std::span<const CodeRange> ranges(wide_ranges);
+  const auto range = std::ranges::lower_bound(
+      ranges, c, std::less{}, [](const CodeRange &r) { return r.last; });
+  const bool is_wide = (range != ranges.end()) && (range->first <= c);
   return is_wide ? 2 : 1;
 }
 

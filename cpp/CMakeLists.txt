@@ -31,7 +31,9 @@ set(IRIS_CONFORMANCE_RUNNER "" CACHE FILEPATH
 function(iris_set_warnings target)
   if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(${target} PRIVATE
-      -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
+      -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion
+      # GCC's -Wshadow also reports a scoped enumerator named like a type.
+      $<IF:$<CXX_COMPILER_ID:GNU>,-Wshadow=local,-Wshadow>
       -Wold-style-cast -Wnon-virtual-dtor -Woverloaded-virtual
       -Wimplicit-fallthrough)
   elseif(MSVC)

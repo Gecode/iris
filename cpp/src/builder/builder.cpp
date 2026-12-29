@@ -80,7 +80,7 @@ std::pair<std::size_t, std::string> line_at(std::string_view text,
                                                                : newline + 1;
   std::size_t number = 1;
   for (std::size_t i = 0; i < start; i++)
-    number += (text[i] == '\n') ? 1 : 0;
+    number += (text[i] == '\n') ? 1U : 0U;
   std::string_view rest = text.substr(start);
   rest = rest.substr(0, rest.find('\n'));
   if (rest.ends_with('\r'))

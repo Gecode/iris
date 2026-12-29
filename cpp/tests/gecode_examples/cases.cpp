@@ -103,7 +103,7 @@ std::optional<std::string> expectation(const std::filesystem::path &dir,
 std::size_t string_end(std::string_view json, std::size_t start) {
   std::size_t at = start + 1;
   while (at < json.size() && json[at] != '"')
-    at += (json[at] == '\\') ? 2 : 1;
+    at += (json[at] == '\\') ? 2U : 1U;
   return std::min(at + 1, json.size());
 }
 
