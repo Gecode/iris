@@ -1011,8 +1011,8 @@ in units of `10^-p`, as the reader's documentation says.
 behind an off-by-default `unstable-build` feature. Views and `iris!` need no
 feature because they import `gecode_iris::handle`. View handles are the
 builder's `Field`, so the feature would not hide everything: its `std::ops`
-operators and its `dynamic` and `maybe` methods stay reachable through any
-view handle. The alternatives are a
+operators and its `dynamic`, `any_depth` and `maybe` methods stay reachable
+through any view handle. The alternatives are a
 stable builder, or a builder kept in a crate that stays below 1.0. The
 maintainer records the decision with the other builder tiers.
 
@@ -1140,8 +1140,8 @@ both forms.
   only by `build()`; bigints are written `big("...")`. Compile time is no
   friction: `<iris/build.hpp>`, 2,912 lines, adds about 0.1 s to a
   translation unit, and a generated builder compiles in about 0.9 s with
-  Apple Clang. `Field::maybe()` and `dynamic()` belong to the handle, so
-  views and builders share them.
+  Apple Clang. `Field::maybe()`, `dynamic()` and `any_depth()` belong to the
+  handle, so views and builders share them.
 
 **Opt-in options for v1-010.** None of them reaches data or views, since
 views include `<iris/handle.hpp>` alone and the builder's operators live

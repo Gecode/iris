@@ -116,14 +116,21 @@ keeps the presence it has outside. A check can establish more, as
 the success schema does not guarantee it.
 
 **Choices fit every arm.** A field of a choice arm has one path, the same in
-every arm that has it. Its handle has the value type and depth those arms
-agree on, and a dynamic value type or depth when they disagree. It is
-optional unless every arm has it.
+every arm that has it. It is optional unless every arm has it. Arms may give
+the field different value types or depths, as
+`choice { "a" => a { y: int }, "b" => b { y: float } }` does. The handle that
+an arm returns has the value type and depth of its own arm, so expressions in
+the arm are typed. It reads the data only when every arm agrees with it. When
+the arms disagree, the program reads the field through a dynamic form of
+either handle. A generated view has one handle per path: typed when the arms
+agree, and dynamic when they do not.
 
 **Every handle is checked at `build()`.** The builder records each handle it
 returns with its call site. `build()` checks each against the success
 schema of the checked spec: its path names a field, and its value type,
-depth and presence are the field's. A handle that does not fit is a builder
+depth and presence are the field's. A handle made in a choice arm is checked
+against the value type and depth of the field in that arm, and its presence
+against every arm. A handle that does not fit is a builder
 error at the call site that made it, not a wrong value or a failed `get`
 later.
 
@@ -138,7 +145,10 @@ language:
   `build()`, as `E-SOURCE-TYPE` when the types disagree.
 - **A dynamic handle** reads a field whose choice arms disagree, or whose
   depth is beyond what the language encodes. It reads the language's
-  dynamic view (Rust's `Values`, Java's `Value`, and so on).
+  dynamic view (Rust's `Values`, Java's `Value`, and so on). A handle from
+  an arm gives one: `.dynamic()` leaves its value type to the data, and
+  `.any_depth()`, `.anyDepth()` in TypeScript, its depth. Python's
+  `.dynamic()` leaves both.
 
 ### 3. Catch statically what is cheap, and the rest at `build()`
 
@@ -460,7 +470,10 @@ of its own, or one that can be absent, its own with
 `s.compute_as::<D1, Required, _>("copy", xs_x)`. `build()` checks every
 handle the builder returned against the success schema and reports one that
 does not fit, as `BuildErrorKind::Handle` or `Presence`, at the call that
-made it. `s.let_` returns
+made it. When the arms of a choice give a field different value types,
+`data.get(y.dynamic())` reads it as a `RecordRef`; when they give it
+different depths, `data.get(y.any_depth())` reads it as `Values`.
+`s.let_` returns
 a `Local`, an expression that is not a handle, since a local is not in the
 result. Operands must have one type, as Iris 1.0 requires, so an int
 compared with a string or multiplied by a float does not compile.
@@ -581,7 +594,9 @@ or `Rows` of depth 2 into a `std::vector<int>`, checking every value.
 computed field the depth and presence of its block, and
 `s.compute_as<D, P>(name, expr)` gives it others; `build()` checks each
 assertion and each handle against the success schema and reports one that
-does not fit, at the call that made it. `s.let(name, expr)` returns a
+does not fit, at the call that made it. `y.dynamic()` and `y.any_depth()`
+read a field whose choice arms disagree on its value type or its depth, as
+in Rust. `s.let(name, expr)` returns a
 `Local`, an expression that is not a handle, since a local is not in the
 result. Operands must have one type, as Iris 1.0 requires, so an int
 compared with a string or multiplied by a float does not compile;
@@ -666,8 +681,9 @@ block's record handle is `scope.record`. `required(handle)` asserts presence
 as in Rust, and `compute(name, expr, as_=ib.IntField[list[int]])` gives a
 computed field a handle type of its own. `build()` checks every handle against
 the success schema and raises `BuildError` with `kind` `"handle"` or
-`"presence"` at the call that made it. `let(name, expr)` returns an
-expression that is not a handle.
+`"presence"` at the call that made it. `y.dynamic()` is a `DynField`, which
+reads a field whose choice arms disagree on its value type or its depth.
+`let(name, expr)` returns an expression that is not a handle.
 
 Iris `/` and `%` are `ib.div()` and `ib.rem()`, `&& || !` are `& | ~`, and
 `x is tag` is `x.is_("tag")`. A record expression reads a field through
@@ -1063,7 +1079,9 @@ asserts that a check makes a field present, `compute(name, value, { depth,
 presence })` gives a computed field its own shape, and `build()` checks
 every handle the builder returned against the success schema, as
 `BuildError` kinds `"handle"` and `"presence"` at the call that made it.
-`let(name, value)` returns a `Local`, an expression that is not a handle.
+`y.dynamic()` and `y.anyDepth()` read a field whose choice arms disagree on
+its value type or its depth. `let(name, value)` returns a `Local`, an
+expression that is not a handle.
 
 Expressions are methods of their operands: `plus`, `minus`, `times`,
 `div`, `rem`, `neg`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `and`, `or`,
